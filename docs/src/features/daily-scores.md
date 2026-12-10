@@ -44,7 +44,7 @@ strain    = 100 × ln(1 + 4 × raw load / anchor) / ln(1 + 4), at most 100
 - The curve depends only on how the day compares with your anchor: a day at a quarter of your hardest scores about 43, half about 68, your hardest 100. Gains get harder toward the top, but an ordinary day is not read as "hard".
 - **All-day heart rate adds at most 15% of your anchor**, because your anchor is built from workout days. A day of walking can raise Strain a little, never to a hard day on its own.
 - A lifting entry counts as at most 600 minutes (a forgotten stop), as other workouts do.
-- **A watch workout and a logged lifting session for the same time** (linked with "calories" linking, on the same day) count once, as one session: the watch's minutes and heart rate zones against the logged sets, and the higher of the two counts. If the synced workout carries sets of its own, the larger set load is kept, never both added. A linked watch workout with no logged lifting sets on its day counts by its heart rate as before.
+- **A watch workout and a logged lifting session for the same time** (linked with "calories" linking, on the same day) count once, as one session: the watch's minutes and heart rate zones against the logged sets, and the higher of the two counts. A synced workout stored as several entries (Garmin saves a strength workout as one per exercise) is added up first, and if it carries sets of its own, the larger set load is kept, never both added. A linked watch workout with no logged lifting sets on its day counts by its heart rate as before.
 - Wording bands: under 10 rest, 10 to 39 light, 40 to 69 moderate, 70 to 89 hard, 90 and above very hard. They describe the day, never set a target.
 
 ### Training load: this week against your usual

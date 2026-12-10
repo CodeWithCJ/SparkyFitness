@@ -948,17 +948,19 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
 /**
  * A watch's whole-workout summary and the lifting exercises the user logged
  * inside it (same calorie_link_id, same day) are one session. They become one
- * entry: the watch's length and heart rate, counted once, plus a muscular
- * part, so the load picks whichever says more. The muscular part is the
- * larger of the synced entry's own sets (a Liftosaur import has some) and the
- * logged lifts' total, never both added. The two sides are told apart the way
- * calorie linking does (`isCalorieLinkWorkoutSource`: app-logged and Hevy
- * entries are the logged side). Only logged entries that survived the
- * query's own filters (a positive length) and carry lifting sets are folded
- * in; without one, the watch counts on its own. Lifts merge only into a
- * watch on their own day, so a day's load never depends on the range asked
- * for. Which lifts each watch takes is settled before anything is emitted,
- * so the input order does not matter.
+ * entry: the synced side's minutes and heart rate, counted once, plus a
+ * muscular part, so the load picks whichever says more. A synced session can
+ * be several entries (Garmin stores a strength workout as one per exercise,
+ * all linked), so the synced side is added up first: minutes and time in zone
+ * summed, average heart rate weighted by minutes, sets summed. The muscular
+ * part is the larger of that synced set total and the logged lifts' total,
+ * never both added. The two sides are told apart the way calorie linking does
+ * (`isCalorieLinkWorkoutSource`: app-logged and Hevy entries are the logged
+ * side). Only logged entries that survived the query's own filters (a
+ * positive length) and carry lifting sets are folded in; without one, the
+ * synced entries count on their own as before. Lifts merge only with synced
+ * entries of their own day, so a day's load never depends on the range asked
+ * for, and the result does not depend on the order of the rows.
  */
 function mergeLinkedWatchSessions(
   sessions: LinkableLoadSession[]
@@ -967,56 +969,99 @@ function mergeLinkedWatchSessions(
     s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
   const isLoggedSide = (s: LinkableLoadSession) =>
     isCalorieLinkWorkoutSource(s.source);
-  const liftsByGroup = new Map<string, LinkableLoadSession[]>();
+  const isLift = (s: LinkableLoadSession) =>
+    isLoggedSide(s) && typeof s.muscularLoad === 'number' && s.muscularLoad > 0;
+
+  const groups = new Map<
+    string,
+    { lifts: LinkableLoadSession[]; synced: LinkableLoadSession[] }
+  >();
   for (const s of sessions) {
     const key = groupKey(s);
-    if (
-      key === null ||
-      !isLoggedSide(s) ||
-      typeof s.muscularLoad !== 'number' ||
-      s.muscularLoad <= 0
-    ) {
+    if (key === null) continue;
+    const group = groups.get(key) ?? { lifts: [], synced: [] };
+    if (isLift(s)) group.lifts.push(s);
+    else if (!isLoggedSide(s)) group.synced.push(s);
+    groups.set(key, group);
+  }
+  const mergedKeys = new Set(
+    [...groups]
+      .filter(([, g]) => g.lifts.length > 0 && g.synced.length > 0)
+      .map(([key]) => key)
+  );
+
+  const out: TrainingLoadSessionRow[] = [];
+  const emitted = new Set<string>();
+  for (const s of sessions) {
+    const key = groupKey(s);
+    const group = key === null ? undefined : groups.get(key);
+    const merges =
+      key !== null &&
+      group !== undefined &&
+      mergedKeys.has(key) &&
+      (group.lifts.includes(s) || group.synced.includes(s));
+    if (!merges || group === undefined || key === null) {
+      out.push(toLoadSessionRow(s));
       continue;
     }
-    const list = liftsByGroup.get(key) ?? [];
-    list.push(s);
-    liftsByGroup.set(key, list);
-  }
-  // The first synced entry of each link and day takes all of its lifts.
-  const liftsByWatch = new Map<LinkableLoadSession, LinkableLoadSession[]>();
-  const consumed = new Set<LinkableLoadSession>();
-  for (const s of sessions) {
-    const key = groupKey(s);
-    if (key === null || isLoggedSide(s)) continue;
-    const lifts = liftsByGroup.get(key);
-    if (!lifts || lifts.length === 0) continue;
-    liftsByWatch.set(s, lifts);
-    for (const l of lifts) consumed.add(l);
-    liftsByGroup.delete(key);
-  }
-  const out: TrainingLoadSessionRow[] = [];
-  for (const s of sessions) {
-    if (consumed.has(s)) continue;
-    const lifts = liftsByWatch.get(s);
-    let muscularLoad = s.muscularLoad;
-    let effortAssumed = s.effortAssumed;
-    if (lifts) {
-      const logged = lifts.reduce((sum, l) => sum + (l.muscularLoad ?? 0), 0);
-      if (logged > (s.muscularLoad ?? 0)) {
-        muscularLoad = logged;
-        effortAssumed = lifts.some((l) => l.effortAssumed);
-      }
-    }
-    out.push({
-      day: s.day,
-      durationMinutes: s.durationMinutes,
-      avgHeartRate: s.avgHeartRate,
-      zoneSeconds: s.zoneSeconds,
-      muscularLoad,
-      effortAssumed,
-    });
+    if (emitted.has(key)) continue;
+    emitted.add(key);
+    out.push(combineLinkedSession(group.synced, group.lifts));
   }
   return out;
+}
+
+function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
+  return {
+    day: s.day,
+    durationMinutes: s.durationMinutes,
+    avgHeartRate: s.avgHeartRate,
+    zoneSeconds: s.zoneSeconds,
+    muscularLoad: s.muscularLoad,
+    effortAssumed: s.effortAssumed,
+  };
+}
+
+/** One session from a link's synced entries and the lifts logged inside it. */
+function combineLinkedSession(
+  synced: LinkableLoadSession[],
+  lifts: LinkableLoadSession[]
+): TrainingLoadSessionRow {
+  const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const hasZones = (s: LinkableLoadSession) =>
+    (s.zoneSeconds ?? []).some((z) => z.seconds > 0);
+  // Time in zone stands for the whole session only when every synced entry
+  // has it; otherwise the minutes-weighted average heart rate is used.
+  const zoneSeconds = synced.every(hasZones)
+    ? synced.flatMap((s) => s.zoneSeconds ?? [])
+    : null;
+  const withHr = synced.filter(
+    (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
+  );
+  const hrMinutes = withHr.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const avgHeartRate =
+    withHr.length === 0
+      ? null
+      : hrMinutes > 0
+        ? withHr.reduce(
+            (sum, s) => sum + (s.avgHeartRate ?? 0) * s.durationMinutes,
+            0
+          ) / hrMinutes
+        : withHr.reduce((sum, s) => sum + (s.avgHeartRate ?? 0), 0) /
+          withHr.length;
+  const syncedSets = synced.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
+  const loggedSets = lifts.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
+  const loggedWins = loggedSets > syncedSets;
+  return {
+    day: synced[0]!.day,
+    durationMinutes,
+    avgHeartRate,
+    zoneSeconds,
+    muscularLoad: loggedWins ? loggedSets : syncedSets > 0 ? syncedSets : null,
+    effortAssumed: loggedWins
+      ? lifts.some((s) => s.effortAssumed)
+      : synced.some((s) => s.effortAssumed),
+  };
 }
 
 async function getTrainingLoadSessions(

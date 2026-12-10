@@ -88,6 +88,39 @@ describe('mergeLinkedWatchSessions', () => {
     expect(both.find((s) => s.day === '2026-12-10')).toEqual(alone[0]);
   });
 
+  it('adds up a synced session stored as several entries first', () => {
+    const garmin = {
+      ...watch,
+      avgHeartRate: null,
+      zoneSeconds: null,
+      effortAssumed: false,
+    };
+    const a = { ...garmin, durationMinutes: 20, muscularLoad: 80 };
+    const b = { ...garmin, durationMinutes: 20, muscularLoad: 20 };
+    const manual = { ...lift, source: 'Manual', muscularLoad: 60 };
+    for (const order of [
+      [a, b, manual],
+      [b, a, manual],
+      [manual, b, a],
+    ]) {
+      const out = mergeLinkedWatchSessions(order);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ durationMinutes: 40, muscularLoad: 100 });
+      expect(sessionLoadParts(out[0]!, floors).load).toBe(100);
+    }
+  });
+
+  it('combines the heart rate of a several-entry synced session once', () => {
+    const half = {
+      ...watch,
+      durationMinutes: 20,
+      zoneSeconds: [{ zoneIndex: 4, seconds: 1200 }],
+    };
+    const [session] = mergeLinkedWatchSessions([half, { ...half }, lift]);
+    // 40 min in zone 4 is 160, above the 120 of the sets.
+    expect(sessionLoadParts(session!, floors).load).toBe(160);
+  });
+
   it('keeps the higher heart rate load of a hard linked watch workout', () => {
     // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
     const [session] = mergeLinkedWatchSessions([watch, lift]);
