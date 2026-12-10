@@ -11665,6 +11665,8 @@
     "drink": "Drink",
     "linkedDrink": "Linked to a food entry",
     "noWaterCredit": "No water",
+    "editTime": "Edit time for {{name}}, currently {{time}}",
+    "updateTimeFailed": "Could not update drink time",
     "deleteTitle": "Delete drink",
     "deleteMessage": "Delete this drink?",
     "deleteLinkedMessage": "Delete this drink? Its food diary entry is deleted too.",

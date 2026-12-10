@@ -2,16 +2,54 @@ import React from 'react';
 import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Toast from 'react-native-toast-message';
 import type { WaterIntakeLogEntry } from '@workspace/shared';
 import WaterLogScreen from '../../src/screens/WaterLogScreen';
 import {
   deleteWaterIntakeLogEntry,
   fetchWaterIntakeLog,
+  updateWaterIntakeLogTime,
 } from '../../src/services/api/measurementsApi';
+
+let mockTimeSheetProps: {
+  value: string;
+  commitOn?: string;
+  onSelectTime: (time: string) => void;
+} = {
+  value: '',
+  onSelectTime: () => {},
+};
+const mockTimeSheetPresent = jest.fn();
+
+jest.mock('../../src/components/TimeSheet', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ReactModule.forwardRef(
+      (
+        props: {
+          value: string;
+          commitOn?: string;
+          onSelectTime: (time: string) => void;
+        },
+        ref: React.Ref<unknown>
+      ) => {
+        ReactModule.useImperativeHandle(ref, () => ({
+          present: mockTimeSheetPresent,
+          dismiss: jest.fn(),
+        }));
+        mockTimeSheetProps = props;
+        return <View testID="time-sheet" />;
+      }
+    ),
+  };
+});
 
 jest.mock('../../src/services/api/measurementsApi', () => ({
   fetchWaterIntakeLog: jest.fn(),
   deleteWaterIntakeLogEntry: jest.fn(),
+  updateWaterIntakeLogTime: jest.fn(),
 }));
 
 jest.mock('../../src/hooks/usePreferences', () => ({
@@ -45,6 +83,9 @@ const mockFetch = fetchWaterIntakeLog as jest.MockedFunction<
 >;
 const mockDelete = deleteWaterIntakeLogEntry as jest.MockedFunction<
   typeof deleteWaterIntakeLogEntry
+>;
+const mockUpdateTime = updateWaterIntakeLogTime as jest.MockedFunction<
+  typeof updateWaterIntakeLogTime
 >;
 
 function entry(overrides: Partial<WaterIntakeLogEntry>): WaterIntakeLogEntry {
@@ -137,6 +178,90 @@ describe('WaterLogScreen', () => {
     expect(getByText('Drink')).toBeTruthy();
     expect(getByText('Apple Health')).toBeTruthy();
     expect(queryAllByLabelText(/^Delete /)).toHaveLength(2);
+    expect(queryAllByLabelText(/^Edit time for /)).toHaveLength(2);
+  }, 15_000);
+
+  it('edits a manual drink time and refreshes hydration and linked food caches', async () => {
+    const linked = entry({
+      id: 'log-1',
+      container_name: 'White Tea',
+      food_entry_id: 'food-1',
+      logged_at: '2026-11-02T09:15:00.000Z',
+    });
+    mockFetch.mockResolvedValue([linked]);
+    mockUpdateTime.mockResolvedValue({
+      ...linked,
+      logged_at: '2026-11-02T08:30:00.000Z',
+    });
+    const { findByLabelText, invalidate } = renderScreen();
+
+    fireEvent.press(
+      await findByLabelText('Edit time for White Tea, currently 09:15')
+    );
+    expect(mockTimeSheetPresent).toHaveBeenCalledWith('09:15');
+    expect(mockTimeSheetProps.commitOn).toBe('done');
+
+    await act(async () => {
+      mockTimeSheetProps.onSelectTime('08:30');
+    });
+
+    await waitFor(() =>
+      expect(mockUpdateTime).toHaveBeenCalledWith(
+        'log-1',
+        '2026-11-02T08:30:00.000Z'
+      )
+    );
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: ['waterIntakeLog', '2026-11-02'],
+        })
+      )
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ['dailySummary', '2026-11-02'],
+      })
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ['foodEntriesRange'],
+      })
+    );
+  });
+
+  it('does not call updateWaterIntakeLogTime when the selected time is unchanged', async () => {
+    mockFetch.mockResolvedValue([entry({ id: 'log-1' })]);
+    const { findByLabelText } = renderScreen();
+
+    fireEvent.press(
+      await findByLabelText('Edit time for Glass, currently 09:15')
+    );
+    await act(async () => {
+      mockTimeSheetProps.onSelectTime('09:15');
+    });
+
+    expect(mockUpdateTime).not.toHaveBeenCalled();
+  });
+
+  it('shows an error toast if updating a drink time fails', async () => {
+    mockFetch.mockResolvedValue([entry({ id: 'log-1' })]);
+    mockUpdateTime.mockRejectedValue(new Error('network error'));
+    const { findByLabelText } = renderScreen();
+
+    fireEvent.press(
+      await findByLabelText('Edit time for Glass, currently 09:15')
+    );
+    await act(async () => {
+      mockTimeSheetProps.onSelectTime('08:30');
+    });
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith({
+        type: 'error',
+        text1: 'Could not update drink time',
+      })
+    );
   });
 
   it('shows an empty state when nothing was logged', async () => {
