@@ -180,17 +180,20 @@ router.get(
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis } = req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  const normalizedBasis =
+    nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {
     const result = await foodEntryService.importFoodDiaryEntriesInBulk(
       req.userId,
       req.authenticatedUserId || req.userId,
       entries,
       scope || {},
-      overrideNutrition === true
+      overrideNutrition === true,
+      normalizedBasis
     );
     res.status(200).json(result);
   } catch (error) {

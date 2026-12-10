@@ -102,6 +102,9 @@ const EditFoodEntryDialog = ({
     entry?.variant_id || null
   );
   const [mealId, setMealId] = useState<string>(entry?.meal_type_id ?? '');
+  const [entryDate, setEntryDate] = useState<string>(
+    entry?.entry_date ? String(entry.entry_date).slice(0, 10) : ''
+  );
   const [entryTime, setEntryTime] = useState<string>(
     toHourMinute(entry?.entry_time) || ''
   );
@@ -350,6 +353,7 @@ const EditFoodEntryDialog = ({
               ? null
               : variantWithId.id || null,
           meal_type_id: mealId,
+          entry_date: entryDate || undefined,
           entry_time: entryTime || null,
           notes: entryNotes.trim() || null,
           // A new unit is saved as a new variant first; no cooked weight.
@@ -393,6 +397,7 @@ const EditFoodEntryDialog = ({
           selectedVariant.id === 'snapshot-variant'
             ? entry.variant_id || null
             : selectedVariant.id,
+        entry_date: entryDate || undefined,
         entry_time: entryTime || null,
         notes: entryNotes.trim() || null,
         cooked_quantity: cookedActive ? cookedResult.cookedQuantity : null,
@@ -608,6 +613,18 @@ const EditFoodEntryDialog = ({
                     />
                   </div>
                 )}
+
+                <div className="col-span-4 space-y-1 max-w-[280px]">
+                  <Label htmlFor="entryDate">
+                    {t('editFoodEntry.date', 'Date')}
+                  </Label>
+                  <Input
+                    id="entryDate"
+                    type="date"
+                    value={entryDate}
+                    onChange={(e) => setEntryDate(e.target.value)}
+                  />
+                </div>
 
                 <div className="col-span-4 space-y-1 max-w-[280px]">
                   <div className="flex items-center justify-between">

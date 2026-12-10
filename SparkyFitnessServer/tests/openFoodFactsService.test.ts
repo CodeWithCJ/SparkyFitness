@@ -31,8 +31,6 @@ const fetchMock = vi.fn();
 global.fetch = fetchMock;
 const EXPLICIT_ZERO_CORE_NUTRITION = { 'energy-kcal_100g': 0 };
 const SEARCH_A_LICIOUS_URL = 'https://search.openfoodfacts.org/search';
-const CORE_NUTRITION_SEARCH_CLAUSE =
-  '((nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:* OR nutriments.proteins_100g:* OR nutriments.carbohydrates_100g:* OR nutriments.fat_100g:*) OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))';
 // Fields the public Search-a-licious index has, as of issue #3760.
 const INDEXED_SEARCH_FIELDS = new Set([
   'product_name',
@@ -53,8 +51,6 @@ const queryFieldNames = (query: string) =>
       (match) => match[1]
     )
   );
-/** The nutrition clause the server appends after the free text. */
-const nutritionClauseOf = (query: string) => query.slice(query.indexOf('(('));
 
 describe('openFoodFactsService', () => {
   beforeEach(() => {
@@ -106,7 +102,7 @@ describe('openFoodFactsService', () => {
       const request = fetch.mock.calls[0][1];
       expect(JSON.parse(request.body)).toEqual(
         expect.objectContaining({
-          q: 'whole milk ((nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:* OR nutriments.proteins_100g:* OR nutriments.carbohydrates_100g:* OR nutriments.fat_100g:*) OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))',
+          q: 'whole milk',
           page: 2,
           page_size: 12,
           boost_phrase: true,
@@ -121,7 +117,7 @@ describe('openFoodFactsService', () => {
       });
     });
 
-    it('names only fields the public Search-a-licious index has', async () => {
+    it('sends the plain text query without an index nutrition pre-filter (#3905)', async () => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: () =>
@@ -131,38 +127,50 @@ describe('openFoodFactsService', () => {
       await searchOpenFoodFacts('whole milk');
 
       const { q } = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect([...queryFieldNames(nutritionClauseOf(q))].sort()).toEqual(
-        [
-          'nutriments.energy-kcal_100g',
-          'nutriments.energy-kj_100g',
-          'nutriments.proteins_100g',
-          'nutriments.carbohydrates_100g',
-          'nutriments.fat_100g',
-          'serving_quantity',
-          'nutrition_data_per',
-        ].sort()
-      );
+      expect(q).toBe('whole milk');
     });
 
-    it('keeps products declared per serving as search candidates', async () => {
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({ hits: [], page: 1, page_size: 20, count: 0 }),
+    it('keeps products whose nutriments are missing from the index but present on Product Opener (#3905)', async () => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === SEARCH_A_LICIOUS_URL) {
+          return {
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                hits: [
+                  { code: '2035700002564', product_name: 'Arista a fettine' },
+                ],
+                page: 1,
+                page_size: 20,
+                count: 1,
+              }),
+          };
+        }
+        if (String(url).includes('/api/v2/search?code=')) {
+          return {
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                products: [
+                  {
+                    code: '2035700002564',
+                    product_name: 'Arista a fettine',
+                    nutriments: {
+                      'energy-kcal_100g': 242,
+                      proteins_100g: 21,
+                      carbohydrates_100g: 0,
+                      fat_100g: 17,
+                    },
+                  },
+                ],
+              }),
+          };
+        }
+        throw new Error(`Unexpected request: ${url}`);
       });
 
-      await searchOpenFoodFacts('yogurt');
-
-      const { q } = JSON.parse(fetchMock.mock.calls[0][1].body);
-      const clause = nutritionClauseOf(q);
-      // The serving branch is one alternative of the outer OR group, not a
-      // condition every product must meet.
-      expect(clause.startsWith('((')).toBe(true);
-      expect(
-        clause.endsWith(
-          ' OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))'
-        )
-      ).toBe(true);
+      const result = await searchOpenFoodFacts('arista');
+      expect(result.products.map((p) => p.code)).toEqual(['2035700002564']);
     });
 
     it('returns products when Search-a-licious refuses fields missing from its index (#3760)', async () => {
@@ -1151,7 +1159,7 @@ describe('openFoodFactsService', () => {
 
         const result = await searchOpenFoodFacts('Kirkland bagel');
 
-        expect(searchQueries()[1]).toMatch(/^brands:kirkland bagel /);
+        expect(searchQueries()[1]).toBe('brands:kirkland bagel');
         expect(result.products.map((product) => product.code)).toEqual([
           'bagel',
           'named',
@@ -1173,8 +1181,8 @@ describe('openFoodFactsService', () => {
         const result = await searchOpenFoodFacts('bagel kirkland');
 
         expect(searchQueries().slice(1)).toEqual([
-          expect.stringMatching(/^brands:bagel kirkland /),
-          expect.stringMatching(/^brands:kirkland bagel /),
+          'brands:bagel kirkland',
+          'brands:kirkland bagel',
         ]);
         expect(result.products.map((product) => product.code)).toEqual([
           'bagel',
@@ -1190,7 +1198,7 @@ describe('openFoodFactsService', () => {
 
         await searchOpenFoodFacts('kirkland:* (bagel)');
 
-        expect(searchQueries()[1]).toMatch(/^brands:kirkland bagel /);
+        expect(searchQueries()[1]).toBe('brands:kirkland bagel');
       });
 
       it('does not ask again when a hit already has every word', async () => {
@@ -1310,7 +1318,7 @@ describe('openFoodFactsService', () => {
         }
       });
 
-      it('sends the same nutrition clause on every Search-a-licious request', async () => {
+      it('sends clean Search-a-licious queries without nutrition pre-filter on brand retries', async () => {
         fetchMock
           .mockResolvedValueOnce(hitsResponse([namedKirkland]))
           .mockResolvedValueOnce(hitsResponse([]))
@@ -1320,10 +1328,11 @@ describe('openFoodFactsService', () => {
         await searchOpenFoodFacts('bagel kirkland');
 
         const queries = searchQueries();
-        expect(queries).toHaveLength(3);
-        for (const query of queries) {
-          expect(query.endsWith(` ${CORE_NUTRITION_SEARCH_CLAUSE}`)).toBe(true);
-        }
+        expect(queries).toEqual([
+          'bagel kirkland',
+          'brands:bagel kirkland',
+          'brands:kirkland bagel',
+        ]);
       });
 
       it('keeps a brand hit that has no barcode', async () => {

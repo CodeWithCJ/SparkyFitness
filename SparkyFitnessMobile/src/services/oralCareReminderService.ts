@@ -4,6 +4,7 @@ import {
   hasNotificationPermission,
   notificationCopy,
   ORAL_CARE_CHANNEL_ID,
+  ORAL_CARE_REMINDER_CATEGORY,
 } from './notifications';
 import {
   MAX_ORAL_CARE_REMINDERS,
@@ -199,6 +200,7 @@ async function scheduleOralCareReminders(
             'Two minutes for your teeth, then log it.'
           ),
           sound: true,
+          categoryIdentifier: ORAL_CARE_REMINDER_CATEGORY,
           data: {
             kind: ORAL_CARE_REMINDER_KIND,
             time,

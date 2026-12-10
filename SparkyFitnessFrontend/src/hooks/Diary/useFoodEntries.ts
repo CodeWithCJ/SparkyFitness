@@ -125,11 +125,19 @@ export const useImportFoodDiaryCsvMutation = () => {
       entries,
       scope,
       overrideNutrition,
+      nutritionBasis,
     }: {
       entries: FoodDiaryImportRow[];
       scope: FoodDiaryImportScope;
       overrideNutrition: boolean;
-    }) => importFoodDiaryEntriesFromCsv(entries, scope, overrideNutrition),
+      nutritionBasis?: 'per_portion' | 'per_serving';
+    }) =>
+      importFoodDiaryEntriesFromCsv(
+        entries,
+        scope,
+        overrideNutrition,
+        nutritionBasis
+      ),
     onSuccess: () => invalidate(),
   });
 };

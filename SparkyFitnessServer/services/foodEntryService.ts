@@ -347,21 +347,21 @@ function rowHasAnyNutrients(row: FoodDiaryImportRow): boolean {
   return rowHasNutrients(row) || rowCustomNutrients(row) !== undefined;
 }
 
+export type FoodDiaryNutritionBasis = 'per_portion' | 'per_serving';
+
 // The entry snapshot override for a row. When the row supplies its own
-// nutrients they represent the totals for the portion in quantity+unit, so we
-// also pin serving_size/serving_unit to that portion — otherwise the diary
-// would rescale the provided totals by (quantity / matched-variant
-// serving_size) and show the wrong numbers for a matched food whose serving
-// differs from the row. With no nutrients supplied we override nothing and let
-// the matched/selected variant drive the (correctly scaled) snapshot.
+// nutrients they represent the totals for the portion in quantity+unit (or per
+// 1 unit when nutritionBasis === 'per_serving'), so we pin serving_size/serving_unit
+// accordingly — otherwise the diary would rescale the provided totals.
 function buildEntrySnapshotOverride(
-  row: FoodDiaryImportRow
+  row: FoodDiaryImportRow,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Record<string, unknown> {
   const filled = pickFilledNutrients(row);
   const customNutrients = rowCustomNutrients(row);
   if (Object.keys(filled).length === 0 && !customNutrients) return {};
   return {
-    serving_size: Number(row.quantity),
+    serving_size: nutritionBasis === 'per_serving' ? 1 : Number(row.quantity),
     serving_unit: row.unit,
     ...filled,
     ...(customNutrients ? { custom_nutrients: customNutrients } : {}),
@@ -427,7 +427,8 @@ async function resolveFoodDiaryImportFood(
   userId: string,
   row: FoodDiaryImportRow,
   scope: FoodDiaryImportScope,
-  overrideNutrition: boolean
+  overrideNutrition: boolean,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Promise<{ foodId?: string; variantId?: string; error?: string }> {
   const foodName = (row.food_name || '').trim();
   if (!foodName) {
@@ -435,6 +436,9 @@ async function resolveFoodDiaryImportFood(
   }
   const hasNutrients = rowHasAnyNutrients(row);
   const customNutrients = rowCustomNutrients(row);
+  const basisServingSize = (
+    nutritionBasis === 'per_serving' ? 1 : row.quantity
+  ) as NutrientValue;
 
   // 1. Name-only match within the selected scope (own > family > public,
   // most-recently-logged breaking ties) — reference directly, never clone.
@@ -463,7 +467,7 @@ async function resolveFoodDiaryImportFood(
     // pinned to the row's portion, matching the imported totals.
     if (overrideNutrition && hasNutrients && visible.user_id === userId) {
       await foodRepository.updateFoodVariantNutrition(variantId, userId, {
-        serving_size: row.quantity as NutrientValue,
+        serving_size: basisServingSize,
         serving_unit: row.unit,
         ...pickFilledNutrients(row),
         custom_nutrients: customNutrients,
@@ -473,6 +477,7 @@ async function resolveFoodDiaryImportFood(
   }
 
   // 2. A food this importer previously created for this exact name.
+  // Keep its existing serving basis intact unless overrideNutrition is enabled (#3661).
   const prior = await foodRepository.findFoodByProviderExternalId(
     userId,
     foodName,
@@ -480,9 +485,9 @@ async function resolveFoodDiaryImportFood(
   );
   if (prior) {
     const variantId = prior.default_variant_id || prior.default_variant?.id;
-    if (hasNutrients && variantId) {
+    if (overrideNutrition && hasNutrients && variantId) {
       await foodRepository.updateFoodVariantNutrition(variantId, userId, {
-        serving_size: row.quantity as NutrientValue,
+        serving_size: basisServingSize,
         serving_unit: row.unit,
         ...pickFilledNutrients(row),
         custom_nutrients: customNutrients,
@@ -509,7 +514,7 @@ async function resolveFoodDiaryImportFood(
     provider_type: 'csv_import',
     provider_external_id: foodName,
     provider_verified: false,
-    serving_size: row.quantity as NutrientValue,
+    serving_size: basisServingSize,
     serving_unit: row.unit,
     source: 'imported',
     ...pickFilledNutrients(row),
@@ -525,7 +530,8 @@ async function importSingleFoodDiaryRow(
   row: FoodDiaryImportRow,
   scope: FoodDiaryImportScope,
   overrideNutrition: boolean,
-  index: number
+  index: number,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Promise<any> {
   const quantity = Number(row.quantity);
   if (!row.quantity || isNaN(quantity) || quantity <= 0) {
@@ -538,7 +544,8 @@ async function importSingleFoodDiaryRow(
     authenticatedUserId,
     row,
     scope,
-    overrideNutrition
+    overrideNutrition,
+    nutritionBasis
   );
   if (resolution.error) {
     return { error: resolution.error, entry: row };
@@ -558,7 +565,7 @@ async function importSingleFoodDiaryRow(
         // CSV nutrient values are authoritative for this entry's snapshot
         // when present, even when the food itself was matched — they never
         // mutate the matched library food.
-        ...buildEntrySnapshotOverride(row),
+        ...buildEntrySnapshotOverride(row, nutritionBasis),
       },
       actingUserId
     );
@@ -582,7 +589,8 @@ async function importAdHocFoodDiaryMealGroup(
     rows: { row: FoodDiaryImportRow; index: number }[];
   },
   scope: FoodDiaryImportScope,
-  overrideNutrition: boolean
+  overrideNutrition: boolean,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Promise<{ processed: ImportRowResult[]; errors: ImportRowError[] }> {
   const processed: ImportRowResult[] = [];
   const errors: ImportRowError[] = [];
@@ -617,7 +625,8 @@ async function importAdHocFoodDiaryMealGroup(
       authenticatedUserId,
       row,
       scope,
-      overrideNutrition
+      overrideNutrition,
+      nutritionBasis
     );
     if (resolution.error) {
       errors.push({ error: resolution.error, entry: row });
@@ -640,7 +649,7 @@ async function importAdHocFoodDiaryMealGroup(
           quantity,
           unit: row.unit,
           entry_date: group.date,
-          ...buildEntrySnapshotOverride(row),
+          ...buildEntrySnapshotOverride(row, nutritionBasis),
         },
         actingUserId
       );
@@ -663,7 +672,8 @@ async function importFoodDiaryEntriesInBulk(
   actingUserId: string,
   rows: FoodDiaryImportRow[],
   scope: FoodDiaryImportScope = {},
-  overrideNutrition = false
+  overrideNutrition = false,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ) {
   // Overriding stored food nutrition is only ever allowed against the user's
   // own foods, so ignore any family/public scope flags when it is on.
@@ -709,7 +719,8 @@ async function importFoodDiaryEntriesInBulk(
       row,
       effectiveScope,
       overrideNutrition,
-      index
+      index,
+      nutritionBasis
     );
     if (result.error) errors.push({ error: result.error, entry: result.entry });
     else processed.push(result.data);
@@ -750,7 +761,8 @@ async function importFoodDiaryEntriesInBulk(
           actingUserId,
           group,
           effectiveScope,
-          overrideNutrition
+          overrideNutrition,
+          nutritionBasis
         );
         processed.push(...adHoc.processed);
         errors.push(...adHoc.errors);

@@ -22,6 +22,8 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 jest.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 jest.mock('@/hooks/Diary/useFoodEntries', () => ({
   useCopyFoodEntriesFromYesterdayMutation: () => ({ mutate: jest.fn() }),
+  useUpdateFoodEntryMutation: () => ({ mutateAsync: jest.fn() }),
+  useUpdateFoodEntryMealMutation: () => ({ mutateAsync: jest.fn() }),
 }));
 jest.mock('@/components/AllergenBadges', () => ({
   __esModule: true,

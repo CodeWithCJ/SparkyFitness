@@ -562,8 +562,20 @@ async function findFoodByBarcode(barcode: string, userId: string) {
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
       ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
-      WHERE f.barcode = $1 AND f.user_id = $2 AND f.is_quick_food = FALSE
-      ORDER BY f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
+      WHERE f.barcode = $1
+        AND f.is_quick_food = FALSE
+        AND (
+          f.user_id = $2
+          OR f.user_id IN (
+            SELECT fa.family_user_id
+            FROM family_access fa
+            WHERE fa.owner_user_id = $2
+              AND fa.is_active = TRUE
+              AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
+              AND (fa.access_permissions->>'can_access_food_library')::boolean = TRUE
+          )
+        )
+      ORDER BY (f.user_id = $2) DESC, f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
       LIMIT 1`,
       [barcode, userId]
     );

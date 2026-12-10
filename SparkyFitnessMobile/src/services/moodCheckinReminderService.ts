@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import {
   ensureMoodCheckinChannel,
   MOOD_CHECKIN_CHANNEL_ID,
+  MOOD_CHECKIN_REMINDER_CATEGORY,
   notificationCopy,
 } from './notifications';
 import {
@@ -70,6 +71,7 @@ export async function scheduleMoodCheckinReminders(
             'Take a quick check-in: mood, energy and focus.'
           ),
           sound: true,
+          categoryIdentifier: MOOD_CHECKIN_REMINDER_CATEGORY,
           data: { kind: MOOD_CHECKIN_KIND },
         },
         trigger: {

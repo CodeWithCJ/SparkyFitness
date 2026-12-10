@@ -9,6 +9,7 @@ import { addLog } from './LogService';
 import { currentServerId } from './notificationServerScope';
 import {
   COACHES_CHANNEL_ID,
+  COACH_NUDGE_CATEGORY,
   COACH_MESSAGE_KIND,
   ensureCoachesChannel,
   hasNotificationPermission,
@@ -132,6 +133,7 @@ export async function notifyNewCoachMessages(): Promise<number> {
           title,
           body,
           sound: true,
+          categoryIdentifier: COACH_NUDGE_CATEGORY,
           data: {
             kind: COACH_MESSAGE_KIND,
             coachId: message.coach_id,

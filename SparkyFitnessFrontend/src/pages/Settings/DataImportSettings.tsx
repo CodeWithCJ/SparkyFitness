@@ -122,8 +122,15 @@ export const DataImportSettings = () => {
   const handleFoodDiarySave = (
     entries: FoodDiaryImportRow[],
     scope: FoodDiaryImportScope,
-    overrideNutrition: boolean
-  ) => importFoodDiaryCsv({ entries, scope, overrideNutrition });
+    overrideNutrition: boolean,
+    nutritionBasis?: 'per_portion' | 'per_serving'
+  ) =>
+    importFoodDiaryCsv({
+      entries,
+      scope,
+      overrideNutrition,
+      nutritionBasis,
+    });
 
   // Mirrors AddExerciseDialog.handleImportFromCSV: surfaces the 409 duplicate
   // conflict as a toast instead of failing silently.

@@ -13,6 +13,7 @@ interface DiaryEntrySelectionBarProps {
   cancelSelection: () => void;
   confirmDelete: () => void;
   openMove: () => void;
+  openSetTime?: () => void;
 }
 
 export function createDiaryEntrySelectionHeader(
@@ -23,6 +24,7 @@ export function createDiaryEntrySelectionHeader(
     cancelSelection,
     confirmDelete,
     openMove,
+    openSetTime,
   }: DiaryEntrySelectionBarProps
 ) {
   const disabled = selectedCount === 0 || isPending;
@@ -39,6 +41,21 @@ export function createDiaryEntrySelectionHeader(
       disabled: isPending,
     },
     right: [
+      ...(openSetTime
+        ? [
+            {
+              kind: 'icon' as const,
+              sfSymbol: 'clock',
+              ionicon: 'time-outline',
+              accessibilityLabel: t('diarySelection.setTime', {
+                defaultValue: 'Time',
+              }),
+              identifier: 'diary-selection-time',
+              onPress: () => openSetTime(),
+              disabled,
+            },
+          ]
+        : []),
       {
         kind: 'icon',
         sfSymbol: 'arrow.left.arrow.right',
@@ -67,11 +84,7 @@ export default function DiaryEntrySelectionBar(
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const textColor = useCSSVariable('--color-text-primary') as string;
-  const {
-    title,
-    left,
-    right: [move, remove],
-  } = createDiaryEntrySelectionHeader(t, props);
+  const { title, left, right } = createDiaryEntrySelectionHeader(t, props);
   return (
     <View style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center gap-2 border-b border-border px-3 py-2">
@@ -87,16 +100,16 @@ export default function DiaryEntrySelectionBar(
         <Text className="flex-1 text-sm font-semibold text-text-primary">
           {title}
         </Text>
-        <Button variant="ghost" onPress={move.onPress} disabled={move.disabled}>
-          {move.accessibilityLabel}
-        </Button>
-        <Button
-          variant="ghost"
-          onPress={remove.onPress}
-          disabled={remove.disabled}
-        >
-          {remove.accessibilityLabel}
-        </Button>
+        {right.map((action) => (
+          <Button
+            key={action.identifier}
+            variant="ghost"
+            onPress={action.onPress}
+            disabled={action.disabled}
+          >
+            {action.accessibilityLabel}
+          </Button>
+        ))}
       </View>
     </View>
   );

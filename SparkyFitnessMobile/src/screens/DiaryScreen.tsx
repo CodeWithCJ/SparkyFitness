@@ -44,6 +44,7 @@ import DateNavigator from '../components/DateNavigator';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import DiaryEntrySelectionBar, {
   createDiaryEntrySelectionHeader,
 } from '../components/DiaryEntrySelectionBar';
@@ -222,6 +223,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     enabled: isConnected || isOffline,
   });
   const moveSheetRef = useRef<CopyMealSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({
     date: selectedDate,
     entries: summary?.foodEntries ?? [],
@@ -255,6 +257,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         cancelSelection: () => selectionActions.current.cancelSelection(),
         confirmDelete: () => selectionActions.current.confirmDelete(),
         openMove: () => selectionActions.current.openMove(),
+        openSetTime: () => timeSheetRef.current?.present(),
       });
       setNativeHeaderItems(headerNavigation, {
         title: selection.title,
@@ -1025,6 +1028,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           </View>
         </GestureDetector>
         {moveSheet}
+        <TimeSheet
+          ref={timeSheetRef}
+          value=""
+          onSelectTime={(time) => diarySelection.applyTime(time || null)}
+        />
         <CalendarSheet
           ref={calendarRef}
           selectedDate={selectedDate}
@@ -1044,7 +1052,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const content = (
     <>
       {isSelecting ? (
-        <DiaryEntrySelectionBar {...diarySelection} />
+        <DiaryEntrySelectionBar
+          {...diarySelection}
+          openSetTime={() => timeSheetRef.current?.present()}
+        />
       ) : !isConnectionLoading && (isConnected || isOffline) ? (
         <DateNavigator
           title={t('diary.title', { defaultValue: 'Diary' })}
@@ -1074,6 +1085,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       )}
       {renderedContent}
       {moveSheet}
+      <TimeSheet
+        ref={timeSheetRef}
+        value=""
+        onSelectTime={(time) => diarySelection.applyTime(time || null)}
+      />
       <CalendarSheet
         ref={calendarRef}
         selectedDate={selectedDate}

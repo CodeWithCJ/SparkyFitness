@@ -1,3 +1,4 @@
+import { macroCalorieMismatch } from '@workspace/shared';
 import React, {
   useEffect,
   useLayoutEffect,
@@ -1512,6 +1513,35 @@ const FoodForm: React.FC<FoodFormProps> = ({
               }}
               keyboardType="decimal-pad"
             />
+            {(() => {
+              const cal = parseFloat(form.calories || '');
+              const p = parseFloat(form.protein || '');
+              const c = parseFloat(form.carbs || '');
+              const f = parseFloat(form.fat || '');
+              const a = parseFloat(form.alcoholG || '');
+              const mismatch = macroCalorieMismatch({
+                calories: Number.isFinite(cal) ? cal : null,
+                protein: Number.isFinite(p) ? p : null,
+                carbs: Number.isFinite(c) ? c : null,
+                fat: Number.isFinite(f) ? f : null,
+                alcohol: Number.isFinite(a) ? a : null,
+              });
+              if (!mismatch) return null;
+              return (
+                <Text className="text-xs text-amber-600 dark:text-amber-400">
+                  {t('foodForm.macroCalorieMismatch', {
+                    defaultValue:
+                      'Entered energy does not match macros (~{{expected}} {{unit}}).',
+                    expected: Math.round(
+                      energyUnit === 'kJ'
+                        ? mismatch.expectedKcal * 4.184
+                        : mismatch.expectedKcal
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                  })}
+                </Text>
+              );
+            })()}
           </View>
           <View className="flex-row gap-3">
             {renderNumericField(

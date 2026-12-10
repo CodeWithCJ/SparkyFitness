@@ -298,6 +298,7 @@ describe('MealTypeDetailScreen', () => {
         nativeTitle: '1 selected',
         left: { kind: 'dismiss', accessibilityLabel: 'Cancel' },
         right: [
+          { kind: 'icon', accessibilityLabel: 'Time' },
           { kind: 'icon', accessibilityLabel: 'Move' },
           { kind: 'icon', accessibilityLabel: 'Delete' },
         ],
