@@ -213,7 +213,10 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
   // effective one, so "remaining" and "eaten" add up to it; the base goal and
   // the burned part sit beneath.
   // Mobile shows the same since #3137.
-  const showEffectiveGoal = display.exerciseCredited > 0;
+  // With nothing burned, a credit of a calorie or so is only the server's
+  // rounding of eaten and remaining, not energy earned back.
+  const showEffectiveGoal =
+    display.exerciseCredited > 0 && totalCaloriesBurned > 0;
 
   const calorieGoalPref = goalTypePreferences?.['calories'];
   const isTargetBand =

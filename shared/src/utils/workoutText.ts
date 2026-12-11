@@ -81,6 +81,7 @@ export function formatWorkoutAsText(
   for (const exercise of session.exercises) {
     const exerciseLines: string[] = [];
     let workingSet = 0;
+    let setShowedDistance = false;
     const modality = resolveExerciseModality(
       exercise.exercise_snapshot?.modality,
       exercise.exercise_snapshot?.category ?? null
@@ -107,6 +108,7 @@ export function formatWorkoutAsText(
       }
       if (set.distance != null && set.distance > 0) {
         parts.push(distance(set.distance));
+        setShowedDistance = true;
       }
       if (parts.length === 0) continue;
       const label = isWarmupSetType(set.set_type)
@@ -128,6 +130,13 @@ export function formatWorkoutAsText(
         parts.push(distance(exercise.distance));
       }
       if (parts.length > 0) exerciseLines.push(parts.join(' · '));
+    } else if (
+      !setShowedDistance &&
+      exercise.distance != null &&
+      exercise.distance > 0
+    ) {
+      // Some imports keep the distance on the exercise only, not its sets.
+      exerciseLines.push(distance(exercise.distance));
     }
     lines.push('');
     lines.push(exercise.exercise_snapshot?.name ?? '');

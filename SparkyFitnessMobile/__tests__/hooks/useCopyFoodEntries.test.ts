@@ -153,6 +153,26 @@ describe('useCopyFoodEntries', () => {
       invalidateSpy.mockRestore();
     });
 
+    test('tells the person when the account cannot be read, and sends nothing', async () => {
+      const { getActiveServerConfig } = jest.requireMock(
+        '../../src/services/storage'
+      ) as { getActiveServerConfig: jest.Mock };
+      getActiveServerConfig.mockRejectedValueOnce(new Error('storage'));
+      const { result } = renderHook(() => useCopyFoodEntries(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+
+      await act(async () => {
+        await result.current.copyMealToDays([toDay('2026-05-16')]);
+      });
+
+      expect(mockCopyFoodEntries).not.toHaveBeenCalled();
+      expect(Toast.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
+      expect(result.current.isPending).toBe(false);
+    });
+
     test('reports success when every day was copied', async () => {
       mockCopyFoodEntries.mockResolvedValue(undefined);
       const { result } = renderHook(() => useCopyFoodEntries(), {

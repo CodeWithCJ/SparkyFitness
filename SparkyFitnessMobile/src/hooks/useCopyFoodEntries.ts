@@ -57,7 +57,21 @@ export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
       try {
         // Every day goes to the account the copy started for, even if the
         // active account changes part-way through.
-        const serverConfig = (await getActiveServerConfig()) ?? undefined;
+        // null: the account could not be read; nothing is sent.
+        const serverConfig = await getActiveServerConfig().then(
+          (config) => config ?? undefined,
+          () => null
+        );
+        if (serverConfig === null) {
+          Toast.show({
+            type: 'error',
+            text1: t('foodEntryCopy.failed', {
+              defaultValue: 'Failed to copy meal',
+            }),
+            text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+          });
+          return;
+        }
         for (const payload of payloads.slice(0, COPY_MEAL_MAX_DAYS)) {
           try {
             await copyFoodEntries(payload, serverConfig);

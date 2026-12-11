@@ -124,4 +124,24 @@ describe('formatWorkoutAsText (#3693)', () => {
     expect(text).not.toContain('45 reps');
     expect(text).toContain('Set 1: 24 kg · 0.02 km');
   });
+
+  it('adds the exercise distance when its sets carry none', () => {
+    const text = formatWorkoutAsText(
+      {
+        name: null,
+        notes: null,
+        exercises: [
+          {
+            exercise_snapshot: { name: 'Run', modality: 'duration_distance' },
+            notes: null,
+            duration_minutes: 20,
+            distance: 3.2,
+            sets: [set({ duration: 1200 })],
+          },
+        ],
+      },
+      options()
+    );
+    expect(text).toContain('Run\nSet 1: 1200s\n3.2 km');
+  });
 });

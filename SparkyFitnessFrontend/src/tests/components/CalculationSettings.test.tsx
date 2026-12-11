@@ -32,6 +32,7 @@ let mockCyclingMode = 'off';
 let mockCyclingOffsets = [0, 0, 0, 0, 0, 0, 0];
 let mockCalorieCycling: unknown = undefined;
 let mockRemaining = 1300;
+let mockBurned = 0;
 const defaultCalorieInputs: CalorieInputs = {
   rules: CALORIE_RULE_DEFAULTS,
   age: 36,
@@ -113,7 +114,7 @@ jest.mock('@/hooks/Diary/useDailyProgress', () => ({
         bmr: 1800,
         goal: 2300,
         eaten: 1000,
-        burned: 0,
+        burned: mockBurned,
         net: 1000,
         remaining: mockRemaining,
         progress: 43,
@@ -153,6 +154,7 @@ beforeEach(() => {
   mockCyclingOffsets = [0, 0, 0, 0, 0, 0, 0];
   mockCalorieCycling = undefined;
   mockRemaining = 1300;
+  mockBurned = 0;
   mockWeeklyGoalPlans = [];
 });
 
@@ -715,6 +717,7 @@ describe('DailyProgress effective goal (#2752)', () => {
   it('shows the goal plus calories earned back, with the parts beneath', () => {
     // Goal 2300, eaten 1000: 1462 remaining means 162 was earned back.
     mockRemaining = 1462;
+    mockBurned = 162;
     render(
       <MemoryRouter>
         <DailyProgress selectedDate="2026-10-22" />
@@ -724,6 +727,18 @@ describe('DailyProgress effective goal (#2752)', () => {
     expect(
       screen.getByTestId('daily-progress-goal-breakdown')
     ).toHaveTextContent('2300 + 162 burned');
+  });
+
+  it('does not show a rounding residual as burned calories', () => {
+    // Nothing burned: a one-calorie gap is the server's rounding.
+    mockRemaining = 1301;
+    render(
+      <MemoryRouter>
+        <DailyProgress selectedDate="2026-10-22" />
+      </MemoryRouter>
+    );
+    expect(screen.getByTestId('daily-progress-goal')).toHaveTextContent('2300');
+    expect(screen.queryByTestId('daily-progress-goal-breakdown')).toBeNull();
   });
 
   it('shows the plain goal when no exercise is earned back', () => {
