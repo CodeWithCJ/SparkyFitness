@@ -632,6 +632,44 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBeUndefined();
   });
 
+  it('re-derives set-derived duration when adding a set on a Workout Plan entry', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Workout Plan',
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(7.2);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('preserves recorded duration when adding a set on an external synced entry even when rest timers equal duration', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Health Connect',
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
   it('keeps an independently recorded manual duration when only rest_time changes on a timed set', async () => {
     renderDialog(
       makeEntry({

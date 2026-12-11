@@ -140,6 +140,66 @@ describe('shouldRederiveDurationFromSets', () => {
     ).toBe(true);
   });
 
+  it('re-derives for all user-originated sources (case-insensitive) and absent/blank sources when duration came from sets', () => {
+    const userSources: Array<string | null | undefined> = [
+      'manual',
+      'Manual',
+      ' MANUAL ',
+      'sparky',
+      'Sparky',
+      'workout preset',
+      'Workout Preset',
+      'workout plan',
+      'Workout Plan',
+      null,
+      undefined,
+      '',
+      '   ',
+    ];
+
+    for (const source of userSources) {
+      expect(
+        shouldRederiveDurationFromSets({
+          initialDurationMinutes: 2,
+          initialSets: [{ duration: null, rest_time: 120 }],
+          nextSets: [
+            { duration: null, rest_time: 120 },
+            { duration: null, rest_time: 60 },
+          ],
+          setsChanged: true,
+          durationEdited: false,
+          provenance: { source },
+        })
+      ).toBe(true);
+    }
+  });
+
+  it('preserves recorded duration for external synced sources even when rest total equals duration', () => {
+    const externalSources = [
+      'Health Connect',
+      'Garmin',
+      'garmin',
+      'healthkit',
+      'Strava',
+    ];
+
+    for (const source of externalSources) {
+      expect(
+        shouldRederiveDurationFromSets({
+          initialDurationMinutes: 2,
+          initialSets: [{ duration: null, rest_time: 120 }],
+          nextSets: [
+            { duration: null, rest_time: 120 },
+            { duration: null, rest_time: 60 },
+          ],
+          setsChanged: true,
+          durationEdited: false,
+          provenance: { source },
+        })
+      ).toBe(false);
+    }
+  });
+
   it('re-derives when initial duration matched rest-only sets and a set is added', () => {
     expect(
       shouldRederiveDurationFromSets({

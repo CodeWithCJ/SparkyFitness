@@ -1,4 +1,8 @@
-import { setsDurationMinutes, type TimedSetLike } from '@workspace/shared';
+import {
+  isUserOriginatedSource,
+  setsDurationMinutes,
+  type TimedSetLike,
+} from '@workspace/shared';
 
 const DERIVED_DURATION_TOLERANCE_MIN = 0.05;
 const DURATION_CHANGE_EPSILON_MIN = 1e-9;
@@ -59,8 +63,10 @@ function hasLiveOrTelemetryProvenance(
   ) {
     return true;
   }
-  const normalizedSource = provenance?.source?.trim().toLowerCase();
-  if (normalizedSource && normalizedSource !== 'manual') {
+  if (
+    provenance?.source?.trim() &&
+    !isUserOriginatedSource(provenance.source)
+  ) {
     return true;
   }
   return (
