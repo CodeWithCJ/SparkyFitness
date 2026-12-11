@@ -161,6 +161,16 @@ describe('Plate inventory routes (v2)', () => {
       }),
     ],
     [
+      'two bars with the same name, ignoring case and spaces',
+      (b: ReturnType<typeof validBody>) => ({
+        ...b,
+        bars: [
+          { ...b.bars[0]!, name: 'Gym  bar' },
+          { ...b.bars[1]!, name: 'gym bar ' },
+        ],
+      }),
+    ],
+    [
       'more pairs than the limit',
       (b: ReturnType<typeof validBody>) => ({
         ...b,

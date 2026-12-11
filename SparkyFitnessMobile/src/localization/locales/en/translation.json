@@ -11230,7 +11230,11 @@
     "unitLb": "lb",
     "cantBeMade": "When the weight can't be made",
     "oneSide": "One side of the bar",
-    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates."
+    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates.",
+    "barNameInvalid": "Give each bar its own name, up to 60 characters. Two bars cannot share a name.",
+    "barNameHint": "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
+    "exercisesRenamed_one": "Updated the bar name in {{count}} exercise.",
+    "exercisesRenamed_other": "Updated the bar name in {{count}} exercises."
   },
   "trainingCalendar": {
     "load": {

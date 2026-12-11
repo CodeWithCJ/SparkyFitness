@@ -94,6 +94,7 @@ import {
 import { getSupersetRuns } from '../utils/workoutSupersets';
 import { storedWeightInUnit } from '../utils/unitConversions';
 import { shouldFollowActive, swipePageDelta } from '../utils/focusView';
+import { useSavedBars } from '../hooks/usePlateInventory';
 
 type FocusExercise = PresetSessionResponse['exercises'][number];
 
@@ -348,7 +349,8 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   const liveBpm = useLiveHeartRate(String(exercise.id));
   const zoneColor = useHeartRateZoneColor(liveBpm);
   const plateEquipment = snapshot?.equipment ?? null;
-  const showPlates = usesBarbell(plateEquipment) && !cardioForm;
+  const savedBars = useSavedBars();
+  const showPlates = usesBarbell(plateEquipment, savedBars) && !cardioForm;
   // Once a set is logged (or a hold started) the lifter knows the movement, so
   // the demo shrinks and the current set takes the screen. The stored
   // minimize / enlarge preference only governs exercises not yet started; a

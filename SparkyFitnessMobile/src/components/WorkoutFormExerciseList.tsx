@@ -955,7 +955,8 @@ const WorkoutFormExerciseList = forwardRef<
           }
         }}
         onOpenPlateCalculator={
-          setTypeTarget != null && usesBarbell(setTypeTarget.equipment)
+          setTypeTarget != null &&
+          usesBarbell(setTypeTarget.equipment, plateInventory.bars)
             ? () => {
                 const typed = Number(
                   setTypeTarget.weightText.replace(',', '.').trim()

@@ -1,8 +1,8 @@
 import { api } from '@/api/api';
 import type {
   GetPlateInventoryResponse,
-  PlateInventoryResponse,
   SavePlateInventoryBody,
+  SavePlateInventoryResponse,
 } from '@workspace/shared';
 
 export const fetchPlateInventory =
@@ -12,7 +12,7 @@ export const fetchPlateInventory =
 
 export const savePlateInventory = async (
   data: SavePlateInventoryBody
-): Promise<PlateInventoryResponse> => {
+): Promise<SavePlateInventoryResponse> => {
   return api.put('/v2/plate-inventory', { body: data });
 };
 

@@ -29,7 +29,7 @@ export function buildWatchPlateConfig(
   stored: StoredPlateInventory | null | undefined,
   fallbackUnit: PlateUnit
 ): WatchPlateConfigPayload | undefined {
-  if (!usesBarbell(equipment)) return undefined;
+  if (!usesBarbell(equipment, stored?.bars)) return undefined;
   const inventory: PlateInventoryConfig = inventoryConfigFrom(
     stored,
     fallbackUnit

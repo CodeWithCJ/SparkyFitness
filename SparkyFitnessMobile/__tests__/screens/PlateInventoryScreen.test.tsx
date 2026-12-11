@@ -149,6 +149,16 @@ describe('PlateInventoryScreen', () => {
     expect(screen.getByText(/Check the weights and pairs/)).toBeTruthy();
   });
 
+  it('does not save two bars with the same name and says why', () => {
+    renderScreen();
+    const names = screen.getAllByLabelText('Name');
+    fireEvent.changeText(names[0]!, 'Gym bar');
+    fireEvent.changeText(names[1]!, 'gym  BAR');
+    fireEvent.press(screen.getByText('Save'));
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText(/Two bars cannot share a name/)).toBeTruthy();
+  });
+
   it('numbers each bar so several of the same type stay distinguishable', () => {
     renderScreen();
     fireEvent.press(screen.getByText('Add bar'));

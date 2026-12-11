@@ -119,6 +119,13 @@ jest.mock('../../src/components/ActiveWorkoutSetDetail', () => {
   };
 });
 
+// Saved bars come from the plate inventory query; these tests have no
+// QueryClient and no named bars.
+jest.mock('../../src/hooks/usePlateInventory', () => ({
+  ...jest.requireActual('../../src/hooks/usePlateInventory'),
+  useSavedBars: () => undefined,
+}));
+
 // Body weight only matters to bodyweight exercises; the card must not need a
 // QueryClient for it in these tests.
 const mockUseBodyWeightKg = jest.fn(

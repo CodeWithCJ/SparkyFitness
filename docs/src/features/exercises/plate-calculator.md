@@ -12,7 +12,7 @@ Work out which plates go on each side of the bar for the weight you want to lift
    - **lb:** 45, 35, 25, 10, 5, 2.5 and 1.25, with a 45 lb bar (plus a 35 lb women's bar, an EZ bar and a trap bar).
 3. Change how many **pairs** of each plate you have. A pair is one plate for each side. Set a size to 0 pairs to leave it unused.
 4. Add odd plates, such as 1 kg plates or 0.25 kg change plates, with **Add plate**. Weights can have up to three decimals.
-5. Edit the bars you own: name, weight and type (barbell, women's bar, EZ bar, trap bar or other).
+5. Edit the bars you own: their name and weight. **Add bar** adds one more (up to 10). Each bar needs its own name; two bars cannot share one.
 6. Switch on **Collars count** if the collars you use weigh something, and enter the weight of **one** collar.
 
 Plates are measured in the unit you pick for the inventory. If your app is set to another unit, the calculator converts the target weight exactly and tells you the result in the inventory's unit.
@@ -29,6 +29,24 @@ You see the bar weight, the plates for **each side** (heaviest first) and the to
 If the weight cannot be built with your plates, nothing is rounded for you. The calculator shows the nearest weight you **can** load below and above the target and how far each one is from it.
 
 The calculator finds every weight your plates can make, so it still gets it right when you own only one pair of a size, or have unusual plates. It uses the fewest plates, and the heaviest plates first when there is a choice.
+
+## Which bar an exercise uses
+
+The calculator, the plate strip in the one-exercise view, warm-up sets and the watch pick a bar from the exercise's **equipment**:
+
+1. A bar you have **named** that is listed in the equipment, such as "Safety squat bar". If several are listed, the one higher in your Plates & bars list wins.
+2. Otherwise your trap bar when the equipment mentions a trap or hex bar, then your EZ bar when it mentions an EZ bar.
+3. Otherwise your barbell.
+
+### Use your own bars as equipment
+
+When you create or edit an exercise, the **Equipment** field suggests the bars you have named first. Picking one also adds **Barbell** (or **E-Z curl bar** for an EZ bar), so exercise alternatives still treat it as a barbell lift. You can remove that tag; it is not added back.
+
+An exercise that names one of your bars gets the plate calculator even without a Barbell tag.
+
+### Renaming a bar
+
+When you rename a bar and save, every one of **your own** exercises that listed the old name is updated to the new one, and the app tells you how many changed. Past workouts keep the equipment they were logged with. A workout already in progress keeps the old name until you start the next one.
 
 ## Sharing
 

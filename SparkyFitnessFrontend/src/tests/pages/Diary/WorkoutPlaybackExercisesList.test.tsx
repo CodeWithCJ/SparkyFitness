@@ -18,6 +18,9 @@ jest.mock('@/pages/Diary/AdaptiveSuggestionNotice', () => ({
   __esModule: true,
   default: () => null,
 }));
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  usePlateInventory: () => ({ data: null }),
+}));
 jest.mock('@/components/PlateCalculator/PlateCalculatorDialog', () => ({
   PlateCalculatorDialog: () => null,
 }));

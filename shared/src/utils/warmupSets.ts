@@ -115,7 +115,8 @@ export function warmupBarWeightKg(
   inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null | undefined
 ): number | undefined {
   if (inventory == null) return undefined;
-  if (!usesBarbell(equipment) || usesDumbbells(equipment)) return undefined;
+  if (!usesBarbell(equipment, inventory.bars) || usesDumbbells(equipment))
+    return undefined;
   const bar = suggestBar(equipment, inventory.bars);
   if (bar == null || !(bar.weight > 0)) return undefined;
   return inventory.unit === 'kg' ? bar.weight : bar.weight * KG_PER_LB;

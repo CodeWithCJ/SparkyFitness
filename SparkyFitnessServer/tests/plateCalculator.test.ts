@@ -8,8 +8,16 @@ import {
   PLATE_PRESETS,
   plateCalcInputFor,
   presetInventory,
+  barNamedInEquipment,
+  barNameKey,
+  barRenames,
+  renameBarTags,
+  resolveBarEquipment,
   suggestBar,
   usesBarbell,
+  withBarEquipmentSuggestions,
+  withBarKindForNewBarTags,
+  type PlateBar,
   type PlateDenomination,
 } from '@workspace/shared';
 
@@ -290,6 +298,146 @@ describe('plate helpers', () => {
     expect(suggestBar(['trap bar'], bars)?.kind).toBe('trap');
     expect(suggestBar(['barbell'], [])).toBeNull();
     expect(suggestBar(['trap bar'], [bars[0]!])?.kind).toBe('barbell');
+  });
+});
+
+describe('bars named in equipment', () => {
+  const bars: PlateBar[] = [
+    { id: 'b1', name: null, kind: 'barbell', weight: 20 },
+    { id: 'b2', name: null, kind: 'trap', weight: 25 },
+    { id: 'b3', name: null, kind: 'ez', weight: 7.5 },
+    { id: 'ssb', name: 'Safety  squat bar ', kind: 'other', weight: 30 },
+    { id: 'ohio', name: 'Rogue Ohio', kind: 'barbell', weight: 20.4 },
+  ];
+
+  it('compares names ignoring case and spaces', () => {
+    expect(barNameKey('  Safety   Squat Bar ')).toBe('safety squat bar');
+    expect(barNamedInEquipment(['safety squat bar'], bars)?.id).toBe('ssb');
+    expect(barNamedInEquipment('ROGUE ohio', bars)?.id).toBe('ohio');
+    expect(barNamedInEquipment(['barbell'], bars)).toBeNull();
+    expect(barNamedInEquipment(['', '  '], bars)).toBeNull();
+    expect(barNamedInEquipment(['Rogue Ohio'], null)).toBeNull();
+  });
+
+  it('puts a named bar ahead of the trap, EZ and barbell rules', () => {
+    expect(suggestBar(['Trap bar', 'Safety squat bar'], bars)?.id).toBe('ssb');
+    expect(
+      suggestBar(['barbell', 'E-Z curl bar', 'Rogue Ohio'], bars)?.id
+    ).toBe('ohio');
+    // The first bar in the person's order wins when several are named.
+    expect(suggestBar(['Rogue Ohio', 'Safety squat bar'], bars)?.id).toBe(
+      'ssb'
+    );
+    expect(suggestBar(['trap bar'], bars)?.id).toBe('b2');
+  });
+
+  it('treats an exercise that names a bar as loaded on a bar', () => {
+    expect(usesBarbell(['Safety squat bar'])).toBe(false);
+    expect(usesBarbell(['Safety squat bar'], bars)).toBe(true);
+    expect(usesBarbell(['dumbbell'], bars)).toBe(false);
+  });
+
+  it('suggests named bars first, each name once', () => {
+    const withDuplicate: PlateBar[] = [
+      ...bars,
+      { id: 'x', name: 'safety squat bar', kind: 'other', weight: 1 },
+    ];
+    expect(
+      withBarEquipmentSuggestions(['barbell', 'rogue ohio'], withDuplicate)
+    ).toEqual(['Safety  squat bar', 'barbell', 'rogue ohio']);
+    expect(withBarEquipmentSuggestions(['barbell'], undefined)).toEqual([
+      'barbell',
+    ]);
+  });
+
+  it("stores a typed bar name in the bar's spelling", () => {
+    const resolve = (input: string) => `resolved:${input.trim()}`;
+    expect(resolveBarEquipment(' rogue ohio ', bars, resolve)).toBe(
+      'Rogue Ohio'
+    );
+    expect(resolveBarEquipment('Kettlebell', bars, resolve)).toBe(
+      'resolved:Kettlebell'
+    );
+  });
+
+  it('adds the built-in tag only when a bar tag is newly added', () => {
+    expect(withBarKindForNewBarTags([], ['Safety squat bar'], bars)).toEqual([
+      'Safety squat bar',
+      'barbell',
+    ]);
+    const ez: PlateBar[] = [
+      { id: 'e', name: 'My curl bar', kind: 'ez', weight: 8 },
+    ];
+    expect(withBarKindForNewBarTags([], ['My curl bar'], ez)).toEqual([
+      'My curl bar',
+      'e-z curl bar',
+    ]);
+    // Already a bar lift: nothing added.
+    expect(
+      withBarKindForNewBarTags(['Barbell'], ['Barbell', 'Rogue Ohio'], bars)
+    ).toEqual(['Barbell', 'Rogue Ohio']);
+    // Removing Barbell later is respected.
+    expect(
+      withBarKindForNewBarTags(
+        ['Safety squat bar', 'barbell'],
+        ['Safety squat bar'],
+        bars
+      )
+    ).toEqual(['Safety squat bar']);
+    expect(withBarKindForNewBarTags([], ['Bench'], bars)).toEqual(['Bench']);
+  });
+
+  it('finds the bars a save renames, by id', () => {
+    const before = [
+      { id: 'a', name: 'SSB' },
+      { id: 'b', name: null },
+      { id: 'c', name: 'Old' },
+      { id: 'd', name: 'Gone' },
+    ];
+    const after = [
+      { id: 'a', name: 'Safety squat bar' },
+      { id: 'b', name: 'Now named' },
+      { id: 'c', name: 'Old' },
+    ];
+    expect([...barRenames(before, after)]).toEqual([
+      ['ssb', 'Safety squat bar'],
+    ]);
+    // A spelling change still renames the tags.
+    expect([
+      ...barRenames([{ id: 'a', name: 'ssb' }], [{ id: 'a', name: 'SSB' }]),
+    ]).toEqual([['ssb', 'SSB']]);
+    // Another bar now carries the old name, so its tags stay with that bar.
+    expect(
+      barRenames(
+        [
+          { id: 'a', name: 'Ohio' },
+          { id: 'b', name: 'Other' },
+        ],
+        [
+          { id: 'a', name: 'Power bar' },
+          { id: 'b', name: 'Ohio' },
+        ]
+      ).has('ohio')
+    ).toBe(false);
+  });
+
+  it('renames tags, swaps included, and keeps each tag once', () => {
+    const renames = new Map([
+      ['a', 'B'],
+      ['b', 'A'],
+    ]);
+    expect(renameBarTags(['a', 'barbell', 'b'], renames)).toEqual([
+      'B',
+      'barbell',
+      'A',
+    ]);
+    expect(
+      renameBarTags(
+        ['SSB', 'Safety squat bar'],
+        new Map([['ssb', 'Safety squat bar']])
+      )
+    ).toEqual(['Safety squat bar']);
+    expect(renameBarTags(['barbell', 'barbell'], renames)).toBeNull();
   });
 });
 

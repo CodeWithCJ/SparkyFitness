@@ -657,7 +657,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         e.sets.some((s) => String(s.id) === setId)
       );
       const equipment = ex?.exercise_snapshot?.equipment ?? null;
-      if (!ex || !usesBarbell(equipment)) return null;
+      if (!ex || !usesBarbell(equipment, plateInventory.bars)) return null;
       const set = ex.sets.find((s) => String(s.id) === setId);
       // The focus strip passes the weight it shows (typed or assumed), so the
       // calculator opens on the same target.
@@ -672,7 +672,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         setNumber: set?.set_number,
       };
     },
-    [plannedSetValues]
+    [plannedSetValues, plateInventory.bars]
   );
   const openPlateCalculator = useCallback(
     (setId: string, weightKg?: number | null) => {
@@ -736,7 +736,10 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const focusedSetCompleted = completedSetIds[focusedSetId] != null;
     const showCalculator =
       focusedField === 'weight' &&
-      usesBarbell(focusedExercise?.exercise_snapshot?.equipment);
+      usesBarbell(
+        focusedExercise?.exercise_snapshot?.equipment,
+        plateInventory.bars
+      );
     return [
       ...(showCalculator
         ? [
@@ -802,6 +805,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     completedSetIds,
     metricColumn,
     openPlateCalculator,
+    plateInventory.bars,
     setFocusedSetKey,
     logLocked,
     t,

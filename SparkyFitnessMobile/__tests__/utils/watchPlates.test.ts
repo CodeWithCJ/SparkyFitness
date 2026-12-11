@@ -21,6 +21,24 @@ describe('buildWatchPlateConfig', () => {
     expect(buildWatchPlateConfig(null, null, 'kg')).toBeUndefined();
   });
 
+  it('uses a bar the equipment names, with no barbell tag needed', () => {
+    const config = buildWatchPlateConfig(
+      ['Safety squat bar'],
+      {
+        weight_unit: 'kg',
+        bars: [
+          { id: 'a', name: null, kind: 'barbell', weight: 20 },
+          { id: 's', name: 'Safety squat bar', kind: 'other', weight: 30 },
+        ],
+        plates: [{ weight: 20, pairs: 2 }],
+        collars_enabled: false,
+        collar_weight: 0,
+      },
+      'kg'
+    );
+    expect(config?.barWeight).toBe(30);
+  });
+
   it('uses the standard kg set and a 20 kg bar when nothing is saved', () => {
     const config = buildWatchPlateConfig(['barbell'], null, 'kg');
     expect(config).toMatchObject({

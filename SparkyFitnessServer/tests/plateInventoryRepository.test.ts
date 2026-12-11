@@ -20,10 +20,13 @@ const row = {
   created_at: '2026-10-24T00:00:00Z',
   updated_at: '2026-10-24T00:00:00Z',
 };
-const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({
-  rows: [row],
-  rowCount: 1,
-}));
+type QueryResult = { rows: Record<string, unknown>[]; rowCount: number };
+const query = vi.fn(
+  async (_sql: string, _params?: unknown[]): Promise<QueryResult> => ({
+    rows: [row],
+    rowCount: 1,
+  })
+);
 const release = vi.fn();
 
 beforeEach(() => {
@@ -61,13 +64,98 @@ describe('plateInventoryRepository', () => {
       },
       'delegate-1'
     );
-    const [sql, params] = query.mock.calls[0]!;
-    expect(sql).toContain('ON CONFLICT (user_id) DO UPDATE');
+    const upsert = query.mock.calls.find(([sql]) =>
+      sql.includes('ON CONFLICT (user_id) DO UPDATE')
+    );
+    expect(upsert).toBeDefined();
+    const [, params] = upsert!;
     expect(params?.[0]).toBe('user-1');
     expect(params?.[2]).toBe(
       JSON.stringify([{ id: 'b1', name: null, kind: 'barbell', weight: 20 }])
     );
     expect(params?.[6]).toBe('delegate-1');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("renames a renamed bar in the person's exercise tags in the same transaction", async () => {
+    const calls: string[] = [];
+    query.mockImplementation(async (sql: string) => {
+      calls.push(sql.trim().split(/\s+/).slice(0, 2).join(' '));
+      if (sql.includes('FOR UPDATE')) {
+        return {
+          rows: [
+            { bars: [{ id: 'b1', name: 'SSB', kind: 'other', weight: 30 }] },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('SELECT id, equipment FROM exercises')) {
+        return {
+          rows: [
+            { id: 'e1', equipment: '["ssb","barbell"]' },
+            { id: 'e2', equipment: '["dumbbell"]' },
+            { id: 'e3', equipment: '"SSB"' },
+          ],
+          rowCount: 3,
+        };
+      }
+      return { rows: [row], rowCount: 1 };
+    });
+
+    const saved = await savePlateInventory('user-1', {
+      weight_unit: 'kg',
+      bars: [{ id: 'b1', name: 'Safety squat bar', kind: 'other', weight: 30 }],
+      plates: [{ weight: 20, pairs: 2 }],
+      collars_enabled: false,
+      collar_weight: 2.5,
+    });
+
+    expect(saved.exercises_renamed).toBe(2);
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE exercises')
+    );
+    expect(update?.[1]).toEqual([
+      ['e1', 'e3'],
+      [
+        JSON.stringify(['Safety squat bar', 'barbell']),
+        JSON.stringify(['Safety squat bar']),
+      ],
+      'user-1',
+    ]);
+    expect(calls[0]).toBe('BEGIN');
+    expect(calls.at(-1)).toBe('COMMIT');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('touches no exercise when no bar was renamed', async () => {
+    const saved = await savePlateInventory('user-1', {
+      weight_unit: 'kg',
+      bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+    });
+    expect(saved.exercises_renamed).toBe(0);
+    expect(query.mock.calls.some(([sql]) => sql.includes('exercises'))).toBe(
+      false
+    );
+  });
+
+  it('rolls back and releases the client when the save fails', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('ON CONFLICT')) throw new Error('boom');
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(
+      savePlateInventory('user-1', {
+        weight_unit: 'kg',
+        bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+      })
+    ).rejects.toThrow('boom');
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
     expect(release).toHaveBeenCalledOnce();
   });
 

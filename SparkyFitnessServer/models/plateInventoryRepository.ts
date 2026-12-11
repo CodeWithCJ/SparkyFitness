@@ -1,8 +1,17 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import type {
-  PlateInventoryResponse,
-  SavePlateInventoryBody,
+import {
+  barRenames,
+  renameBarTags,
+  type PlateBar,
+  type PlateInventoryResponse,
+  type SavePlateInventoryBody,
+  type SavePlateInventoryResponse,
 } from '@workspace/shared';
+import {
+  normalizeToStringArray,
+  parseJsonArrayField,
+} from '../utils/exerciseJsonFields.js';
 
 const COLUMNS = `id, user_id, weight_unit, bars, plates, collars_enabled,
   collar_weight, created_at, updated_at`;
@@ -41,14 +50,62 @@ export async function getPlateInventory(
   }
 }
 
-/** Creates the person's inventory or replaces the one they have. */
+/**
+ * Puts renamed bars' new names into the equipment tags of the person's own
+ * exercises, so an exercise that named a bar keeps naming it. Past workout
+ * entries keep their own copy of the equipment and are left as they were.
+ * Returns how many exercises changed.
+ */
+async function renameBarTagsOnExercises(
+  client: PoolClient,
+  userId: string,
+  renames: ReadonlyMap<string, string>
+): Promise<number> {
+  const result = await client.query<{ id: string; equipment: string }>(
+    `SELECT id, equipment FROM exercises
+      WHERE user_id = $1 AND equipment IS NOT NULL
+        AND equipment <> '' AND equipment <> '[]'`,
+    [userId]
+  );
+  const ids: string[] = [];
+  const equipment: string[] = [];
+  for (const row of result.rows) {
+    const tags = normalizeToStringArray(
+      parseJsonArrayField(row.equipment, 'bar rename')
+    );
+    const renamed = renameBarTags(tags, renames);
+    if (!renamed) continue;
+    ids.push(row.id);
+    equipment.push(JSON.stringify(renamed));
+  }
+  if (ids.length === 0) return 0;
+  await client.query(
+    `UPDATE exercises AS e
+        SET equipment = v.equipment, updated_at = NOW()
+       FROM unnest($1::uuid[], $2::text[]) AS v(id, equipment)
+      WHERE e.id = v.id AND e.user_id = $3`,
+    [ids, equipment, userId]
+  );
+  return ids.length;
+}
+
+/**
+ * Creates the person's inventory or replaces the one they have. A bar renamed
+ * in the same save is renamed in the person's exercise equipment tags too.
+ */
 export async function savePlateInventory(
   userId: string,
   data: SavePlateInventoryBody,
   authenticatedUserId?: string
-): Promise<PlateInventoryResponse> {
+): Promise<SavePlateInventoryResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    const previous = await client.query(
+      'SELECT bars FROM plate_inventories WHERE user_id = $1 FOR UPDATE',
+      [userId]
+    );
+    const previousBars: PlateBar[] | undefined = previous.rows[0]?.bars;
     const actor = authenticatedUserId ?? userId;
     const result = await client.query(
       `INSERT INTO plate_inventories (
@@ -74,7 +131,18 @@ export async function savePlateInventory(
         actor,
       ]
     );
-    return mapRow(result.rows[0]);
+    const renames = previousBars
+      ? barRenames(previousBars, data.bars)
+      : new Map<string, string>();
+    const exercisesRenamed =
+      renames.size > 0
+        ? await renameBarTagsOnExercises(client, userId, renames)
+        : 0;
+    await client.query('COMMIT');
+    return { ...mapRow(result.rows[0]), exercises_renamed: exercisesRenamed };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
