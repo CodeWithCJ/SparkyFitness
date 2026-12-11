@@ -595,6 +595,50 @@ internal fun wallTimeToMonotonicCutoff(
   return (monoNowMs - elapsedSincePauseMs).coerceAtLeast(0L)
 }
 
+internal data class PauseCutoffResolution(
+  val monotonicCutoffMs: Long,
+  val shouldLatch: Boolean
+)
+
+/**
+ * Translates a wall-clock pause timestamp into the monotonic clock domain while guarding
+ * against wall-clock NTP/timezone jumps since the workout started.
+ *
+ * When `abs((wallNowMs - monoNowMs) - sessionWallMinusMonoMs) <= driftToleranceMs`, translates
+ * via [wallTimeToMonotonicCutoff] (clamped to `>= sessionStartMonoMs`) and marks `shouldLatch = true`.
+ * When a wall-clock jump exceeds [driftToleranceMs], falls back conservatively to [monoNowMs]
+ * without trimming known active time or latching an uncertain cutoff (`shouldLatch = false`).
+ */
+internal fun resolveMonotonicPauseCutoff(
+  wallPausedAtMs: Long,
+  wallNowMs: Long,
+  monoNowMs: Long,
+  sessionWallMinusMonoMs: Long?,
+  sessionStartMonoMs: Long,
+  driftToleranceMs: Long = 5_000L
+): PauseCutoffResolution {
+  val safeFloorMs = sessionStartMonoMs.coerceAtLeast(0L)
+  if (sessionWallMinusMonoMs != null) {
+    val currentOffset = wallNowMs - monoNowMs
+    val drift = abs(currentOffset - sessionWallMinusMonoMs)
+    if (drift > driftToleranceMs) {
+      return PauseCutoffResolution(
+        monotonicCutoffMs = monoNowMs.coerceAtLeast(safeFloorMs),
+        shouldLatch = false
+      )
+    }
+  }
+  val translated = wallTimeToMonotonicCutoff(
+    wallPausedAtMs = wallPausedAtMs,
+    wallNowMs = wallNowMs,
+    monoNowMs = monoNowMs
+  ).coerceAtLeast(safeFloorMs)
+  return PauseCutoffResolution(
+    monotonicCutoffMs = translated,
+    shouldLatch = true
+  )
+}
+
 /**
  * Resolves which exercise owns active heart-rate, calorie, and elapsed-duration telemetry.
  * While resting after a completed set, telemetry remains attributed to the completed set's
@@ -628,7 +672,8 @@ class WatchExerciseTelemetryAccumulator {
     val localExerciseEntryId: String,
     val samples: List<HeartRateSample>,
     val activeEnergyKcal: Double?,
-    val durationMinutes: Double?
+    val durationMinutes: Double?,
+    val clientId: String = UUID.randomUUID().toString()
   )
 
   private class EntryBucket {
@@ -867,7 +912,8 @@ class WatchExerciseTelemetryAccumulator {
               localExerciseEntryId = entryId,
               samples = samplesCopy,
               activeEnergyKcal = kcal,
-              durationMinutes = durationMin
+              durationMinutes = durationMin,
+              clientId = UUID.randomUUID().toString()
             )
           )
         }
@@ -1062,8 +1108,16 @@ internal fun matchReconciledWatchExercisesWithBaselines(
 internal class DeferredWatchTelemetryStore(
   private val maxSessions: Int = 5,
   private val loadPersisted: () -> String? = { null },
-  private val savePersisted: (String?) -> Boolean = { true }
+  private val savePersisted: (String?) -> Boolean = { true },
+  hydrateOnInit: Boolean = true
 ) {
+  internal data class PlannedResolution(
+    val entries: List<Triple<String, String, HeartRateBatch>>
+  ) {
+    val batches: List<HeartRateBatch>
+      get() = entries.map { it.third }
+  }
+
   private data class PendingItem(
     val name: String,
     val telemetry: WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry,
@@ -1080,13 +1134,40 @@ internal class DeferredWatchTelemetryStore(
 
   private val lock = Any()
   private val bySession = LinkedHashMap<String, Entry>()
+  private var hydrated: Boolean = false
+  private var persistenceDirty: Boolean = false
 
   init {
-    synchronized(lock) {
-      hydrateLocked(loadPersisted())
+    if (hydrateOnInit) {
+      synchronized(lock) {
+        ensureHydratedLocked()
+      }
     }
   }
 
+  fun ensureHydrated() = synchronized(lock) {
+    ensureHydratedLocked()
+  }
+
+  private fun ensureHydratedLocked() {
+    if (hydrated) return
+    hydrated = true
+    hydrateLocked(loadPersisted())
+  }
+
+  fun hasDirtyPersistence(): Boolean = synchronized(lock) { persistenceDirty }
+
+  fun retryPersistence(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (!persistenceDirty) return@synchronized true
+    persistLocked()
+  }
+
+  /**
+   * Atomically persists retained unresolved `watch_ex_*` telemetry for [sessionId].
+   * Leaves in-memory [bySession] unchanged and returns `false` if [savePersisted] fails so
+   * callers can keep their recoverable snapshot and retry without ghost state.
+   */
   fun retain(
     sessionId: String,
     planExercises: List<PlannedExercise>,
@@ -1096,9 +1177,11 @@ internal class DeferredWatchTelemetryStore(
     ownerId: String = "",
     accountGen: Long = 0L
   ): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     if (unresolved.isEmpty()) {
-      val removed = bySession.remove(sessionId) != null
-      return@synchronized if (removed) persistLocked() else true
+      if (!bySession.containsKey(sessionId)) return@synchronized true
+      bySession.remove(sessionId)
+      return@synchronized persistLocked()
     }
     val namesById = planExercises.associate { it.exerciseEntryId to it.name }
     val fallbackKnownServerIds = planExercises
@@ -1108,34 +1191,48 @@ internal class DeferredWatchTelemetryStore(
     val pendingMap = LinkedHashMap<String, PendingItem>()
     for (item in unresolved) {
       val baseline = baselineServerIdsByLocal[item.localExerciseEntryId] ?: fallbackKnownServerIds
+      val stableClientId = item.clientId.trim().ifEmpty { UUID.randomUUID().toString() }
       pendingMap[item.localExerciseEntryId] = PendingItem(
         name = namesById[item.localExerciseEntryId] ?: "",
-        telemetry = item,
+        telemetry = if (stableClientId != item.clientId) item.copy(clientId = stableClientId) else item,
         baselineServerIds = baseline
       )
     }
-    bySession.remove(sessionId)
-    bySession[sessionId] = Entry(
+    val candidate = LinkedHashMap(bySession)
+    candidate.remove(sessionId)
+    candidate[sessionId] = Entry(
       sessionId = sessionId,
       ownerId = ownerId.trim(),
       accountGen = accountGen,
       matchedServerIds = HashSet(alreadyMatchedServerIds),
       pending = pendingMap
     )
-    while (bySession.size > maxSessions) {
-      val oldest = bySession.keys.firstOrNull() ?: break
-      bySession.remove(oldest)
+    while (candidate.size > maxSessions) {
+      val oldest = candidate.keys.firstOrNull() ?: break
+      candidate.remove(oldest)
     }
-    persistLocked()
+    val encoded = serializeEntries(candidate)
+    if (!savePersisted(encoded)) {
+      return@synchronized false
+    }
+    bySession.clear()
+    bySession.putAll(candidate)
+    persistenceDirty = false
+    true
   }
 
-  fun resolveFromPlanUpdate(
+  /**
+   * Computes matched `(localId, serverId, HeartRateBatch)` resolutions for [sessionId] using each
+   * item's stable persisted `clientId` WITHOUT mutating pending entries yet, so callers can
+   * perform async durable submission outside [lock] before invoking [commitResolution].
+   */
+  fun planResolution(
     sessionId: String,
     nextExercises: List<PlannedExercise>,
     ownerId: String? = null,
-    accountGen: Long? = null,
-    acceptResolved: (List<HeartRateBatch>) -> Boolean = { true }
-  ): List<HeartRateBatch> = synchronized(lock) {
+    accountGen: Long? = null
+  ): PlannedResolution = synchronized(lock) {
+    ensureHydratedLocked()
     val cleanOwner = ownerId?.trim()
     if (accountGen != null) {
       var pruned = false
@@ -1157,18 +1254,18 @@ internal class DeferredWatchTelemetryStore(
         persistLocked()
       }
     }
-    val entry = bySession[sessionId] ?: return@synchronized emptyList()
+    val entry = bySession[sessionId] ?: return@synchronized PlannedResolution(emptyList())
     if (accountGen != null && entry.accountGen != accountGen) {
-      return@synchronized emptyList()
+      return@synchronized PlannedResolution(emptyList())
     }
     if (!cleanOwner.isNullOrEmpty() && entry.ownerId.isNotEmpty() && entry.ownerId != cleanOwner) {
-      return@synchronized emptyList()
+      return@synchronized PlannedResolution(emptyList())
     }
     val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
     val removedLocal = entry.pending
       .filterKeys { localId -> !nextIds.contains(localId) }
       .map { (localId, item) -> localId to item.name }
-    if (removedLocal.isEmpty()) return@synchronized emptyList()
+    if (removedLocal.isEmpty()) return@synchronized PlannedResolution(emptyList())
     val baselines = removedLocal.associate { (localId, _) ->
       localId to (entry.pending[localId]?.baselineServerIds.orEmpty() + entry.matchedServerIds)
     }
@@ -1179,71 +1276,126 @@ internal class DeferredWatchTelemetryStore(
           baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
       }
       .map { it.exerciseEntryId to it.name }
-    if (candidateServer.isEmpty()) return@synchronized emptyList()
+    if (candidateServer.isEmpty()) return@synchronized PlannedResolution(emptyList())
     val matches = matchReconciledWatchExercisesWithBaselines(removedLocal, candidateServer, baselines)
-    if (matches.isEmpty()) return@synchronized emptyList()
-    val batches = ArrayList<HeartRateBatch>(matches.size)
-    val resolvedLocalIds = ArrayList<Pair<String, String>>(matches.size)
+    if (matches.isEmpty()) return@synchronized PlannedResolution(emptyList())
+    val planned = ArrayList<Triple<String, String, HeartRateBatch>>(matches.size)
     for ((localId, serverId) in matches) {
       val item = entry.pending[localId]?.telemetry ?: continue
-      resolvedLocalIds.add(localId to serverId)
-      batches.add(
-        HeartRateBatch(
-          clientId = UUID.randomUUID().toString(),
-          sessionId = entry.sessionId,
-          exerciseEntryId = serverId,
-          samples = item.samples,
-          activeEnergyKcal = item.activeEnergyKcal,
-          durationMinutes = item.durationMinutes,
-          allowDetachedSync = true,
-          ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
+      planned.add(
+        Triple(
+          localId,
+          serverId,
+          HeartRateBatch(
+            clientId = item.clientId,
+            sessionId = entry.sessionId,
+            exerciseEntryId = serverId,
+            samples = item.samples,
+            activeEnergyKcal = item.activeEnergyKcal,
+            durationMinutes = item.durationMinutes,
+            allowDetachedSync = true,
+            ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
+          )
         )
       )
     }
-    if (batches.isEmpty()) return@synchronized emptyList()
-    // Retain entries until downstream durable queue intake confirms acceptance.
-    if (!acceptResolved(batches)) return@synchronized emptyList()
-    for ((localId, serverId) in resolvedLocalIds) {
-      entry.pending.remove(localId)
-      entry.matchedServerIds.add(serverId)
+    PlannedResolution(planned)
+  }
+
+  /**
+   * Retires ONLY the entries from [planned] whose `clientId` appears in [acceptedClientIds],
+   * leaving any unaccepted entries intact with their original stable `clientId`.
+   * Returns `true` when persistence succeeded (or no mutations were needed).
+   */
+  fun commitResolution(
+    sessionId: String,
+    planned: PlannedResolution,
+    acceptedClientIds: Set<String>
+  ): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (acceptedClientIds.isEmpty() || planned.entries.isEmpty()) return@synchronized true
+    val entry = bySession[sessionId] ?: return@synchronized true
+    var changed = false
+    for ((localId, serverId, batch) in planned.entries) {
+      if (batch.clientId !in acceptedClientIds) continue
+      val current = entry.pending[localId]
+      if (current != null && current.telemetry.clientId == batch.clientId) {
+        entry.pending.remove(localId)
+        entry.matchedServerIds.add(serverId)
+        changed = true
+      }
     }
+    if (!changed) return@synchronized true
     if (entry.pending.isEmpty()) {
       bySession.remove(sessionId)
     }
     persistLocked()
-    batches
+  }
+
+  fun resolveFromPlanUpdate(
+    sessionId: String,
+    nextExercises: List<PlannedExercise>,
+    ownerId: String? = null,
+    accountGen: Long? = null,
+    acceptResolved: (List<HeartRateBatch>) -> Set<String> = { batches ->
+      batches.mapTo(HashSet()) { it.clientId }
+    }
+  ): List<HeartRateBatch> {
+    val planned = planResolution(
+      sessionId = sessionId,
+      nextExercises = nextExercises,
+      ownerId = ownerId,
+      accountGen = accountGen
+    )
+    if (planned.entries.isEmpty()) return emptyList()
+    val acceptedIds = acceptResolved(planned.batches)
+    if (acceptedIds.isEmpty()) return emptyList()
+    commitResolution(sessionId = sessionId, planned = planned, acceptedClientIds = acceptedIds)
+    return planned.batches.filter { it.clientId in acceptedIds }
   }
 
   fun hasPending(sessionId: String): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     bySession[sessionId]?.pending?.isNotEmpty() == true
   }
 
-  fun removeSession(sessionId: String) = synchronized(lock) {
+  fun removeSession(sessionId: String): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     if (bySession.remove(sessionId) != null) {
       persistLocked()
+    } else {
+      true
     }
   }
 
-  fun pruneRetired(retiredThroughGeneration: Long) = synchronized(lock) {
+  fun pruneRetired(retiredThroughGeneration: Long): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     val removed = bySession.entries.removeIf { (_, entry) ->
       entry.accountGen <= retiredThroughGeneration
     }
     if (removed) {
       persistLocked()
+    } else {
+      true
     }
   }
 
-  fun clear() = synchronized(lock) {
+  fun clear(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     bySession.clear()
     persistLocked()
   }
 
   private fun persistLocked(): Boolean {
-    if (bySession.isEmpty()) {
-      return savePersisted(null)
-    }
+    val ok = savePersisted(serializeEntries(bySession))
+    persistenceDirty = !ok
+    return ok
+  }
+
+  private fun serializeEntries(map: Map<String, Entry>): String? {
+    if (map.isEmpty()) return null
     val arr = JSONArray()
-    for (entry in bySession.values) {
+    for (entry in map.values) {
       val obj = JSONObject()
       obj.put("sessionId", entry.sessionId)
       obj.put("ownerId", entry.ownerId)
@@ -1255,6 +1407,7 @@ internal class DeferredWatchTelemetryStore(
       for ((localId, item) in entry.pending) {
         val pObj = JSONObject()
         pObj.put("localId", localId)
+        pObj.put("clientId", item.telemetry.clientId)
         pObj.put("name", item.name)
         val samplesArr = JSONArray()
         for (sample in item.telemetry.samples) {
@@ -1271,7 +1424,7 @@ internal class DeferredWatchTelemetryStore(
       obj.put("pending", pendingArr)
       arr.put(obj)
     }
-    return savePersisted(arr.toString())
+    return arr.toString()
   }
 
   private fun hydrateLocked(raw: String?) {
@@ -1298,6 +1451,7 @@ internal class DeferredWatchTelemetryStore(
             val pObj = pendingArr.optJSONObject(j) ?: continue
             val localId = pObj.optString("localId", "").trim()
             if (localId.isEmpty()) continue
+            val clientId = pObj.optString("clientId", "").trim().ifEmpty { UUID.randomUUID().toString() }
             val name = pObj.optString("name", "")
             val samples = mutableListOf<HeartRateSample>()
             val samplesArr = pObj.optJSONArray("samples")
@@ -1334,7 +1488,8 @@ internal class DeferredWatchTelemetryStore(
                 localExerciseEntryId = localId,
                 samples = samples,
                 activeEnergyKcal = kcal,
-                durationMinutes = durationMin
+                durationMinutes = durationMin,
+                clientId = clientId
               ),
               baselineServerIds = baselines
             )
@@ -1357,6 +1512,115 @@ internal class DeferredWatchTelemetryStore(
     } catch (_: Throwable) {
       bySession.clear()
     }
+  }
+}
+
+/**
+ * Holds recoverable snapshots of finished direct-started watch workouts while asynchronous IO
+ * handoff (`submitDirectWatchTelemetry` and `DeferredWatchTelemetryStore.retain`) completes.
+ * Reuses each batch's original stable `clientId` on retries, retires only accepted summaries,
+ * and retains unresolved items until `DeferredWatchTelemetryStore.retain` durably commits (or
+ * until a plan update resolves and submits them directly).
+ */
+internal class PendingFinishTelemetryStore(
+  private val maxSnapshots: Int = 8
+) {
+  internal data class Snapshot(
+    val snapshotId: String = UUID.randomUUID().toString(),
+    val sessionId: String,
+    val ownerId: String,
+    val accountGen: Long,
+    val remainingSummaries: List<HeartRateBatch>,
+    val unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>,
+    val unresolvedRetained: Boolean = false,
+    val planExercises: List<PlannedExercise>,
+    val baselineServerIdsByLocal: Map<String, Set<String>>,
+    val alreadyMatchedServerIds: Set<String>
+  )
+
+  private val lock = Any()
+  private val snapshots = LinkedHashMap<String, Snapshot>()
+
+  fun enqueue(snapshot: Snapshot) = synchronized(lock) {
+    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized
+    snapshots[snapshot.snapshotId] = snapshot
+    while (snapshots.size > maxSnapshots) {
+      val oldest = snapshots.keys.firstOrNull() ?: break
+      snapshots.remove(oldest)
+    }
+  }
+
+  fun listAll(): List<Snapshot> = synchronized(lock) { snapshots.values.toList() }
+
+  fun isEmpty(): Boolean = synchronized(lock) { snapshots.isEmpty() }
+
+  fun markSummariesAccepted(snapshotId: String, acceptedClientIds: Set<String>) = synchronized(lock) {
+    if (acceptedClientIds.isEmpty()) return@synchronized
+    val cur = snapshots[snapshotId] ?: return@synchronized
+    val remaining = cur.remainingSummaries.filterNot { it.clientId in acceptedClientIds }
+    val updated = cur.copy(remainingSummaries = remaining)
+    if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
+      snapshots.remove(snapshotId)
+    } else {
+      snapshots[snapshotId] = updated
+    }
+  }
+
+  fun markUnresolvedRetained(snapshotId: String) = synchronized(lock) {
+    val cur = snapshots[snapshotId] ?: return@synchronized
+    val updated = cur.copy(unresolvedRetained = true)
+    if (updated.remainingSummaries.isEmpty()) {
+      snapshots.remove(snapshotId)
+    } else {
+      snapshots[snapshotId] = updated
+    }
+  }
+
+  /**
+   * Fallback when `DeferredWatchTelemetryStore.retain` still cannot commit to disk but a plan
+   * update already provides server UUIDs for unresolved items inside a pending finish snapshot.
+   */
+  fun markUnresolvedDirectlyAccepted(
+    snapshotId: String,
+    acceptedClientIds: Set<String>,
+    matchedServerIds: Set<String>
+  ) = synchronized(lock) {
+    if (acceptedClientIds.isEmpty()) return@synchronized
+    val cur = snapshots[snapshotId] ?: return@synchronized
+    val remainingUnresolved = cur.unresolved.filterNot { it.clientId in acceptedClientIds }
+    val updated = cur.copy(
+      unresolved = remainingUnresolved,
+      alreadyMatchedServerIds = cur.alreadyMatchedServerIds + matchedServerIds
+    )
+    if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
+      snapshots.remove(snapshotId)
+    } else {
+      snapshots[snapshotId] = updated
+    }
+  }
+
+  fun removeSession(sessionId: String) = synchronized(lock) {
+    snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+  }
+
+  fun pruneRetired(currentGen: Long, activeOwner: String?) = synchronized(lock) {
+    val cleanOwner = activeOwner?.trim()
+    snapshots.entries.removeIf { (_, snap) ->
+      when {
+        snap.accountGen < currentGen -> true
+        snap.accountGen > currentGen -> false
+        !cleanOwner.isNullOrEmpty() && snap.ownerId.isNotEmpty() && snap.ownerId != cleanOwner -> true
+        else -> false
+      }
+    }
+  }
+
+  fun pruneThroughGeneration(retiredThroughGeneration: Long) = synchronized(lock) {
+    snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+  }
+
+  fun clear() = synchronized(lock) {
+    snapshots.clear()
   }
 }
 
@@ -1400,6 +1664,24 @@ internal class ActiveCalorieAccrualTracker {
   fun onResume(nowMs: Long, currentExerciseEntryId: String?) {
     lastAccrualMs = nowMs
     lastExerciseEntryId = currentExerciseEntryId
+    isPausedState = false
+    appliedPauseCutoffMs = null
+  }
+
+  /**
+   * Suspends active accrual across sensor-owner preemption without clearing [settledIntervals],
+   * so delayed pause cutoffs arriving while preempted can still trim pre-preemption intervals.
+   */
+  fun freezeForPreemption() {
+    lastAccrualMs = 0L
+  }
+
+  /**
+   * Clears pause state when a paused owner resumes while still preempted by another sensor owner,
+   * leaving `lastAccrualMs = 0L` so nothing accrues until the owner regains hardware sensors.
+   */
+  fun markResumedWhilePreempted() {
+    lastAccrualMs = 0L
     isPausedState = false
     appliedPauseCutoffMs = null
   }
