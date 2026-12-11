@@ -203,6 +203,26 @@ describe('mergeLinkedWatchSessions', () => {
     }
   });
 
+  it("uses the logged lift's heart rate when the synced side has none", () => {
+    // 40 min at 160 bpm is zone 4: 160 points, above the 120 of the sets.
+    const noHr = { ...watch, avgHeartRate: null, zoneSeconds: null };
+    const liftWithHr = { ...lift, source: 'Manual', avgHeartRate: 160 };
+    for (const order of [
+      [noHr, liftWithHr],
+      [liftWithHr, noHr],
+    ]) {
+      const out = mergeLinkedWatchSessions(order);
+      expect(out).toHaveLength(1);
+      expect(sessionLoadParts(out[0]!, floors)).toEqual({
+        load: 160,
+        muscular: 0,
+      });
+    }
+    // With heart rate on both sides, only the synced side's counts.
+    const [both] = mergeLinkedWatchSessions([watch, liftWithHr]);
+    expect(both).toMatchObject({ avgHeartRate: 165 });
+  });
+
   it('keeps the higher heart rate load of a hard linked watch workout', () => {
     // 40 min in zone 4 is 160 points; one lift at RPE 6 is 120.
     const [session] = mergeLinkedWatchSessions([watch, lift]);

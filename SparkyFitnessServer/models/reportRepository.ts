@@ -1030,24 +1030,29 @@ function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
 /** Time in zone at least this share of a session's minutes covers all of it. */
 const ZONES_COVER_SESSION_SHARE = 0.9;
 
-/** One session from a link's synced entries and the lifts logged inside it. */
-function combineLinkedSession(
-  synced: LinkableLoadSession[],
-  lifts: LinkableLoadSession[]
-): TrainingLoadSessionRow {
-  const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
-  // Time in zone of every synced entry that has it, added up. Garmin puts a
+/**
+ * The heart rate of several entries that make up one session of
+ * `durationMinutes`.
+ */
+function combinedHeartRate(
+  entries: LinkableLoadSession[],
+  durationMinutes: number
+): Pick<
+  TrainingLoadSessionRow,
+  'zoneSeconds' | 'avgHeartRate' | 'uncoveredHeartRate'
+> {
+  // Time in zone of every entry that has it, added up. Garmin puts a
   // whole strength workout's zones on its first entry only (`attachHrZones`),
   // and entries that each carry their own interval add up the same way. When
   // the zones cover the session's minutes, or no entry is left with only an
   // average heart rate, they speak for it. Otherwise the recorded zones are
   // kept and the entries that have only an average heart rate are counted on
   // top, for their own minutes, so neither observation is dropped.
-  const recordedZones = synced.flatMap((s) =>
+  const recordedZones = entries.flatMap((s) =>
     (s.zoneSeconds ?? []).filter((z) => z.seconds > 0)
   );
   const zoneMinutes = recordedZones.reduce((sum, z) => sum + z.seconds / 60, 0);
-  const uncoveredEntries = synced.filter(
+  const uncoveredEntries = entries.filter(
     (s) =>
       !(s.zoneSeconds ?? []).some((z) => z.seconds > 0) &&
       s.avgHeartRate !== null &&
@@ -1064,7 +1069,7 @@ function combineLinkedSession(
           bpm: s.avgHeartRate ?? 0,
         }))
       : null;
-  const withHr = synced.filter(
+  const withHr = entries.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
   );
   const hrMinutes = withHr.reduce((sum, s) => sum + s.durationMinutes, 0);
@@ -1078,6 +1083,23 @@ function combineLinkedSession(
           ) / hrMinutes
         : withHr.reduce((sum, s) => sum + (s.avgHeartRate ?? 0), 0) /
           withHr.length;
+  return { zoneSeconds, avgHeartRate, uncoveredHeartRate };
+}
+
+/** One session from a link's synced entries and the lifts logged inside it. */
+function combineLinkedSession(
+  synced: LinkableLoadSession[],
+  lifts: LinkableLoadSession[]
+): TrainingLoadSessionRow {
+  const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
+  // Heart rate comes from the synced side; when it recorded none (a Garmin
+  // strength upload without a strap), the logged lifts' own heart rate from
+  // a paired watch is used instead. One side only, so it counts once.
+  const syncedHr = combinedHeartRate(synced, durationMinutes);
+  const { zoneSeconds, avgHeartRate, uncoveredHeartRate } =
+    syncedHr.zoneSeconds !== null || syncedHr.avgHeartRate !== null
+      ? syncedHr
+      : combinedHeartRate(lifts, durationMinutes);
   const syncedSets = synced.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedSets = lifts.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedWins = loggedSets > syncedSets;
