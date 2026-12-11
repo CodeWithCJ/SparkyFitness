@@ -124,10 +124,28 @@ async function handleFastingEnd(expectedFastId?: unknown): Promise<void> {
   });
 }
 
+function isCategoryEnabledForSnooze(
+  category: string | null | undefined
+): boolean {
+  const prefs = useAppPreferencesStore.getState();
+  if (!prefs.notificationsEnabled) return false;
+  switch (category) {
+    case HYDRATION_REMINDER_CATEGORY:
+      return prefs.waterReminderEnabled;
+    case FASTING_GOAL_CATEGORY:
+      return prefs.fastingGoalNotificationsEnabled;
+    case COACH_NUDGE_CATEGORY:
+      return prefs.coachNotificationsEnabled;
+    default:
+      return true;
+  }
+}
+
 async function handleQuickSnooze(
   response: Notifications.NotificationResponse
 ): Promise<void> {
   const content = response.notification.request.content;
+  if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
   const snoozeMinutes =
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
   const snoozeDate = new Date(Date.now() + snoozeMinutes * 60 * 1000);
@@ -139,7 +157,7 @@ async function handleQuickSnooze(
       body: content.body ?? undefined,
       sound: true,
       categoryIdentifier: content.categoryIdentifier ?? undefined,
-      data: content.data ?? undefined,
+      data: { ...(content.data ?? {}), snoozed: true },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
