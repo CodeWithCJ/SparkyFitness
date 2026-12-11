@@ -119,6 +119,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `exercise_entry_activity_details` | Heart rate, distance, activity data |
 | `shoes` | Running-shoe inventory with retirement mileage; linked from `exercise_entries.shoe_id` |
 | `plate_inventories` | Bars and plates a person owns, for the plate calculator (one row per user) |
+| `gym_machines` | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id` |
 | `action_tags` | NFC tags: a random tag code plus the saved action a tap runs (owner-only) |
 | `exercise_entry_laps` | Lap split intervals for workouts |
 | `exercise_entry_hr_zones` | Heart-rate time-in-zone splits per workout |
@@ -142,7 +143,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `water_intake` | Total water logged for the day |
 | `water_intake_entries` | Individual logged water cups |
 | `water_containers` | Configured container sizes |
-| `sleep_entries` | Sleep logs (bedtime, wake time) |
+| `sleep_entries` | Sleep logs (bedtime, wake time). `sleep_score` is only what a device reported; `sparky_sleep_score` is Sparky's own score for every night |
 | `sleep_entry_stages` | Sleep stage breakdowns (REM, Deep, Light) |
 | `sleep_need_calculations` | AI sleep need calculations |
 | `daily_sleep_need` | Sleep goals calculated for the day |
@@ -153,7 +154,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 ### Fasting, Mood, Medications, & Symptoms (Tier 1/3: Owner-Only or Delegate-Write)
 | Table | Purpose |
 |-------|---------|
-| `fasting_logs` | Fasting timeline logs (start/end fast) |
+| `fasting_logs` | Fasting timeline logs (start/end fast, plus optional outcome, reasons, difficulty and note) |
 | `user_fasting_preferences` | Intermittent fasting targets, auto-calculation config, and alert timing |
 | `mood_entries` | Logged mood check-ins, several per day: optional mood, energy and focus ratings, tags and journal notes, with a timestamp and a `source` (`manual`, `garmin` or `import`) |
 | `mindfulness_sessions` | Logged mindfulness, meditation, and breathwork sessions |
@@ -221,6 +222,7 @@ Written only by the server (owner pool) after `services/challengeService.ts` has
 | `user_nutrient_goal_preferences` | Per-user minimum/maximum/target goal direction override per nutrient (predefined or custom) |
 | `user_water_containers` | Configured container sizes |
 | `custom_reports` | A person's saved Custom reports (Reports > Custom, web): a name and a validated JSON config of up to six metric or formula series, chart options and bucket. Owner-only, up to 50 per person, names unique per person |
+| `lab_report_scan_jobs` | A lab report scan running or finished on the server while the app polls it (#3954): status, the reviewable result or the error. Owner-only; the result is deleted once read and every row expires after an hour |
 | `user_calorie_rule_history` | Calorie settings in force from each change on, so past days keep their target |
 | `user_dashboard_layouts` | Rearranged dashboard widget positions, and the main web tabs a person hid (`page_key` `web-tabs`) |
 | `user_medication_display_preferences` | GLP-1/Medication display preferences |

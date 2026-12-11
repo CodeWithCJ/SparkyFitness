@@ -20,6 +20,13 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: () =>
+    Promise.resolve({ adaptive_suggestions: true }),
+  fetchWorkoutCoachingSignals: () =>
+    Promise.resolve({ adaptive_suggestions: true, signals: [] }),
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
@@ -43,6 +50,12 @@ jest.mock('react-router-dom', () => ({
 }));
 
 let mockActiveUserId = 'user-1';
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: mockActiveUserId }),
 }));

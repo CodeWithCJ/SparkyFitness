@@ -82,6 +82,8 @@ import EquipmentScreen from '../screens/EquipmentScreen';
 import ShoesScreen from '../screens/ShoesScreen';
 import ShoeFormScreen from '../screens/ShoeFormScreen';
 import PlateInventoryScreen from '../screens/PlateInventoryScreen';
+import MachinesScreen from '../screens/MachinesScreen';
+import MachineFormScreen from '../screens/MachineFormScreen';
 import AiSettingsScreen from '../screens/AiSettingsScreen';
 import FoodSettingsScreen from '../screens/FoodSettingsScreen';
 import CustomNutrientsScreen from '../screens/CustomNutrientsScreen';
@@ -143,6 +145,7 @@ import SymptomDefinitionEditorScreen from '../screens/SymptomDefinitionEditorScr
 import DailyNutritionDetailsScreen from '../screens/DailyNutritionDetailsScreen';
 import NutrientTrendsScreen from '../screens/NutrientTrendsScreen';
 import ExerciseStatisticsScreen from '../screens/ExerciseStatisticsScreen';
+import DailyScoresDetailScreen from '../screens/DailyScoresDetailScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import NutritionReportScreen from '../screens/NutritionReportScreen';
 import SleepAnalyticsScreen from '../screens/SleepAnalyticsScreen';
@@ -267,6 +270,8 @@ export const SafeEquipment = withErrorBoundary(EquipmentScreen, 'Equipment', { c
 export const SafeShoes = withErrorBoundary(ShoesScreen, 'Shoes', { canGoBack: true });
 export const SafeShoeForm = withErrorBoundary(ShoeFormScreen, 'ShoeForm', { canGoBack: true });
 export const SafePlateInventory = withErrorBoundary(PlateInventoryScreen, 'PlateInventory', { canGoBack: true });
+export const SafeMachines = withErrorBoundary(MachinesScreen, 'Machines', { canGoBack: true });
+export const SafeMachineForm = withErrorBoundary(MachineFormScreen, 'MachineForm', { canGoBack: true });
 export const SafeAiSettings = withErrorBoundary(AiSettingsScreen, 'AiSettings', { canGoBack: true });
 export const SafeFoodSettings = withErrorBoundary(FoodSettingsScreen, 'FoodSettings', { canGoBack: true });
 export const SafeCustomNutrients = withErrorBoundary(CustomNutrientsScreen, 'CustomNutrients', { canGoBack: true });
@@ -297,6 +302,7 @@ export const SafeWhatsNew = withErrorBoundary(WhatsNewScreen, 'WhatsNew', { canG
 export const SafeDailyNutritionDetails = withErrorBoundary(DailyNutritionDetailsScreen, 'DailyNutritionDetails', { canGoBack: true });
 export const SafeNutrientTrends = withErrorBoundary(NutrientTrendsScreen, 'NutrientTrends', { canGoBack: true });
 export const SafeExerciseStatistics = withErrorBoundary(ExerciseStatisticsScreen, 'ExerciseStatistics', { canGoBack: true });
+export const SafeDailyScoresDetail = withErrorBoundary(DailyScoresDetailScreen, 'DailyScoresDetail', { canGoBack: true });
 export const SafeRecordActivity = withErrorBoundary(RecordActivityScreen, 'RecordActivity', { canGoBack: true });
 export const SafeReports = withErrorBoundary(ReportsScreen, 'Reports', { canGoBack: true });
 export const SafeNutritionReport = withErrorBoundary(NutritionReportScreen, 'NutritionReport', { canGoBack: true });

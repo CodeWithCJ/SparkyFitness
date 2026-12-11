@@ -7,6 +7,7 @@ import { log } from '../config/logging.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { canActForUser } from '../utils/actForUser.js';
 import adminActivityLogRepository from '../models/adminActivityLogRepository.js';
+import type { MenstruationStatus } from '@workspace/shared';
 /**
  * Gets consistent user data by ID.
  * Used internally by various app services.
@@ -103,11 +104,31 @@ async function getUserProfile(targetUserId: any) {
     throw error;
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function updateUserProfile(targetUserId: any, profileData: any) {
+/** Fields a profile update may carry; a field left out keeps its value. */
+export interface UserProfileUpdate {
+  full_name?: string | null;
+  phone_number?: string | null;
+  date_of_birth?: string | Date | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  gender?: string | null;
+  menstruation_status?: MenstruationStatus | null;
+}
+
+async function updateUserProfile(
+  targetUserId: string,
+  profileData: UserProfileUpdate
+) {
   try {
-    const { full_name, phone_number, date_of_birth, bio, avatar_url, gender } =
-      profileData;
+    const {
+      full_name,
+      phone_number,
+      date_of_birth,
+      bio,
+      avatar_url,
+      gender,
+      menstruation_status,
+    } = profileData;
     const updatedProfile = await userRepository.updateUserProfile(
       targetUserId,
       full_name,
@@ -115,7 +136,8 @@ async function updateUserProfile(targetUserId: any, profileData: any) {
       date_of_birth,
       bio,
       avatar_url,
-      gender
+      gender,
+      menstruation_status
     );
     if (!updatedProfile) {
       throw new Error('Profile not found or no changes made.');

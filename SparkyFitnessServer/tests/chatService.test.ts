@@ -1381,6 +1381,304 @@ describe('chatService', () => {
       expect(sent).toContain('fb932a4f-9862-4a4d-8c2d-fcf7f4688acb');
     });
 
+    // Prose about a call inside the model's own earlier reply taught it to
+    // write that prose instead of calling the tool.
+    it.each(['parts', 'content'] as const)(
+      'replays finished calls in %s as tool calls and results, not prose',
+      async (field) => {
+        const model = scriptModel([textStep('Logged.')]);
+
+        await chatService.processChatMessage(
+          [
+            { role: 'user', content: 'i had 3 pancakes for breakfast' },
+            {
+              role: 'assistant',
+              [field]: [
+                { type: 'step-start' },
+                {
+                  type: 'tool-sparky_manage_food',
+                  toolCallId: 'call-1',
+                  state: 'output-available',
+                  input: {
+                    action: 'lookup_food_nutrition',
+                    food_name: 'pancake',
+                  },
+                  output:
+                    'Found match in internal: Pancakes, plain. ID: fb932a4f',
+                },
+                { type: 'step-start' },
+                { type: 'text', text: 'How big were they?' },
+              ],
+            },
+            { role: 'user', content: '100g each' },
+          ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+          'svc-1',
+          activeUserId,
+          actorUserId
+        );
+
+        const prompt = model.doGenerateCalls[0].prompt;
+        expect(prompt.map((message) => message.role)).toEqual([
+          'system',
+          'user',
+          'assistant',
+          'tool',
+          'assistant',
+          'user',
+        ]);
+        // Mistral accepts only nine letters or digits, whoever made the id.
+        const replayedId = expect.stringMatching(/^[A-Za-z0-9]{9}$/);
+        expect(prompt[2].content).toEqual([
+          expect.objectContaining({
+            type: 'tool-call',
+            toolCallId: replayedId,
+            toolName: 'sparky_manage_food',
+          }),
+        ]);
+        expect(prompt[3].content).toEqual([
+          expect.objectContaining({
+            type: 'tool-result',
+            toolCallId: (prompt[2].content as { toolCallId: string }[])[0]
+              .toolCallId,
+          }),
+        ]);
+        expect(JSON.stringify(prompt[3].content)).toContain('ID: fb932a4f');
+        expect(JSON.stringify(prompt)).not.toContain(
+          'Earlier this conversation'
+        );
+      }
+    );
+
+    // Some providers reject a recorded call to a tool the request leaves out.
+    it('keeps a call to a tool not sent this turn as a note', async () => {
+      const model = scriptModel([textStep('Logged.')]);
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'i had 3 pancakes for breakfast' },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-sparky_manage_food',
+                toolCallId: 'call-1',
+                state: 'output-available',
+                input: {
+                  action: 'lookup_food_nutrition',
+                  food_name: 'pancake',
+                },
+                output:
+                  'Found match in internal: Pancakes, plain. ID: fb932a4f',
+              },
+              { type: 'text', text: 'How big were they?' },
+            ],
+          },
+          { role: 'user', content: 'log a 30 minute walk' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId,
+        false,
+        ['exercise']
+      );
+
+      expect(modelToolNames(model)).not.toContain('sparky_manage_food');
+      const prompt = model.doGenerateCalls[0].prompt;
+      expect(prompt.map((message) => message.role)).toEqual([
+        'system',
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(JSON.stringify(prompt[2].content)).toContain(
+        'Earlier this conversation you called sparky_manage_food'
+      );
+      expect(JSON.stringify(prompt)).not.toContain('"tool-call"');
+    });
+
+    // The mobile app drops step-start markers when it reloads history.
+    it('keeps a lookup before the write that used it when markers are missing', async () => {
+      const model = scriptModel([textStep('Done.')]);
+      const call = (toolCallId: string, action: string) => ({
+        type: 'tool-sparky_manage_food',
+        toolCallId,
+        state: 'output-available',
+        input: { action, food_name: 'pancake' },
+        output: `${action} ok`,
+      });
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'log a pancake' },
+          {
+            role: 'assistant',
+            parts: [
+              call('call-1', 'lookup_food_nutrition'),
+              call('call-2', 'log_food'),
+              { type: 'text', text: 'Logged.' },
+            ],
+          },
+          { role: 'user', content: 'thanks' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const prompt = model.doGenerateCalls[0].prompt;
+      expect(prompt.map((message) => message.role)).toEqual([
+        'system',
+        'user',
+        'assistant',
+        'tool',
+        'assistant',
+        'tool',
+        'assistant',
+        'user',
+      ]);
+      expect(JSON.stringify(prompt[3].content)).toContain(
+        'lookup_food_nutrition ok'
+      );
+      expect(JSON.stringify(prompt[6].content)).toContain('Logged.');
+    });
+
+    it('keeps a finished call with no saved input as a note', async () => {
+      const model = scriptModel([textStep('Logged.')]);
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'what did i log' },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-sparky_manage_food',
+                toolCallId: 'call-1',
+                state: 'output-available',
+                output: 'Breakfast: Pancakes, plain',
+              },
+            ],
+          },
+          { role: 'user', content: 'thanks' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(sent).toContain('Earlier this conversation you called');
+      expect(sent).not.toContain('"tool-call"');
+    });
+
+    it('replays only the call and result, not saved approval or provider data', async () => {
+      const model = scriptModel([textStep('Done.')]);
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'delete my lunch' },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-sparky_manage_food',
+                toolCallId: 'call-1',
+                state: 'output-available',
+                input: { action: 'delete_entry', food_name: 'Soup' },
+                output: 'Deleted Soup.',
+                approval: { id: 'approval-1', approved: true },
+                callProviderMetadata: { openai: { itemId: 'fc_old' } },
+              },
+            ],
+          },
+          { role: 'user', content: 'thanks' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(sent).toContain('"tool-call"');
+      expect(sent).not.toContain('approval-1');
+      expect(sent).not.toContain('fc_old');
+    });
+
+    it('keeps a call with a very large input as a note', async () => {
+      const model = scriptModel([textStep('Logged.')]);
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'log my week' },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-sparky_manage_food',
+                toolCallId: 'call-1',
+                state: 'output-available',
+                input: { action: 'log_food', notes: 'x'.repeat(2500) },
+                output: 'Logged 40 foods.',
+              },
+            ],
+          },
+          { role: 'user', content: 'thanks' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(sent).toContain('Earlier this conversation you called');
+      expect(sent).not.toContain('"tool-call"');
+    });
+
+    it('keeps an earlier hosted web search as a note', async () => {
+      vi.mocked(chatRepository.getAiServiceSettingForBackend).mockResolvedValue(
+        { ...aiServiceSetting, model_name: 'gpt-6' }
+      );
+      const real =
+        await vi.importActual<typeof import('@ai-sdk/openai')>(
+          '@ai-sdk/openai'
+        );
+      vi.mocked(createOpenAI).mockImplementation(
+        () =>
+          Object.assign(() => mockModelHolder.current, {
+            chat: () => mockModelHolder.current,
+            tools: real.createOpenAI({ apiKey: 'sk-test' }).tools,
+          }) as unknown as ReturnType<typeof createOpenAI>
+      );
+      const model = scriptModel([textStep('Logged.')]);
+
+      await chatService.processChatMessage(
+        [
+          { role: 'user', content: 'find a pancake recipe' },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-web_search',
+                toolCallId: 'ws-1',
+                state: 'output-available',
+                input: {},
+                output: { action: { type: 'search', query: 'pancakes' } },
+              },
+            ],
+          },
+          { role: 'user', content: 'log one' },
+        ] as unknown as Parameters<typeof chatService.processChatMessage>[0],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      expect(modelToolNames(model)).toContain('web_search');
+      const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(sent).toContain('Earlier this conversation you called web_search');
+      expect(sent).not.toContain('"tool-call"');
+    });
+
     it.each(['parts', 'content'] as const)(
       'omits earlier outside output and error text from %s on the blocking path',
       async (field) => {

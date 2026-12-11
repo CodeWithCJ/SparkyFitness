@@ -86,7 +86,11 @@ export { useMealTypes } from './useMealTypes';
 export { useDeleteFood } from './useDeleteFood';
 export { useCaffeineKinetics } from './useCaffeineKinetics';
 export { useBloodAlcohol } from './useBloodAlcohol';
-export { useFoodVariants } from './useFoodVariants';
+export {
+  useFoodVariants,
+  useSetDefaultFoodVariant,
+  useDeleteFoodVariant,
+} from './useFoodVariants';
 export type { StepsDataPoint, WeightDataPoint } from './useMeasurementsRange';
 export { useHealthTrends } from './useHealthTrends';
 export { useSuggestedExercises } from './useSuggestedExercises';

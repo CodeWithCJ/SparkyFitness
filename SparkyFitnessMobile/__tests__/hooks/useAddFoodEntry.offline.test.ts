@@ -5,7 +5,11 @@ import {
   useAddFoodEntry,
 } from '../../src/hooks/useAddFoodEntry';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
-import { createFoodVariant, saveFood } from '../../src/services/api/foodsApi';
+import {
+  createFoodVariant,
+  saveFood,
+  updateFood,
+} from '../../src/services/api/foodsApi';
 import { ApiError } from '../../src/services/api/errors';
 import { TimeoutError } from '../../src/utils/concurrency';
 import { createTestQueryClient, createQueryWrapper } from './queryTestUtils';
@@ -17,6 +21,11 @@ jest.mock('../../src/services/api/foodsApi', () => ({
   createFoodVariant: jest.fn(),
   fetchFoodVariants: jest.fn(),
   saveFood: jest.fn(),
+  updateFood: jest.fn(),
+}));
+const mockSetFoodEntryImages = jest.fn();
+jest.mock('../../src/services/api/entryImagesApi', () => ({
+  setFoodEntryImages: (...args: unknown[]) => mockSetFoodEntryImages(...args),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 const mockQueueFoodEntry = jest.fn();
@@ -147,6 +156,32 @@ describe('useAddFoodEntry while the server is unreachable', () => {
     expect(Toast.show).not.toHaveBeenCalledWith(
       expect.objectContaining({
         text1: 'Failed to add food',
+      })
+    );
+  });
+
+  test('uploads no photo for an entry kept on the phone', async () => {
+    mockCreate.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodEntry.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        createEntryPayload: libraryFood,
+        entryImages: { order: ['__new__0'], newUris: ['file:///plate.jpg'] },
+        alsoSetFoodImages: true,
+      });
+    });
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(isPendingEntry(onSuccess.mock.calls[0][0])).toBe(true);
+    expect(mockSetFoodEntryImages).not.toHaveBeenCalled();
+    expect(updateFood).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledTimes(1);
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'info',
+        text2: expect.stringContaining('photo'),
       })
     );
   });

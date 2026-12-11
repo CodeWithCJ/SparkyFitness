@@ -7800,8 +7800,7 @@
       "level": {
         "high": "Listo para una sesión intensa.",
         "moderate": "Bien para una sesión normal, pero no para tu máximo esfuerzo.",
-        "low": "No recuperado. Un día suave o de descanso es la mejor opción.",
-        "noData": "No hay suficientes datos aún. Registra entrenamientos y sueño para ver tu preparación."
+        "low": "No recuperado. Un día suave o de descanso es la mejor opción."
       },
       "form": {
         "fresh": "Fresco: el entrenamiento reciente es ligero en relación con tu nivel.",
@@ -7815,19 +7814,12 @@
         "restingHeartRate": "Frecuencia cardíaca en reposo",
         "hrv": "VFC"
       },
-      "vital": {
-        "hrv": "{{current}} ms frente a tu habitual {{baseline}} ms",
-        "hrvNights": "{{current}} ms frente a tu habitual {{baseline}} ms (mediana de {{count}} noches)",
-        "restingHeartRate": "{{current}} ppm frente a tu habitual {{baseline}} ppm",
-        "restingHeartRateNights": "{{current}} ppm frente a tu habitual {{baseline}} ppm (mediana de {{count}} noches)"
-      },
       "loadFailed": "No se pudo cargar tu estado de preparación.",
       "outOf": "preparación sobre 100",
       "fitness": "Aptitud física",
       "fatigue": "Fatiga",
       "formLabel": "Forma",
-      "title": "Preparación y Forma",
-      "subtitle": "Qué tan preparado estás hoy, según tu forma de entrenamiento, sueño y frecuencia cardíaca en reposo."
+      "title": "Preparación y Forma"
     }
   },
   "aiSettings": {
@@ -10436,7 +10428,6 @@
     "result": {
       "missing": "Esta prueba ya no está guardada.",
       "when": "{{date}} · {{test}}",
-      "derived": "Ritmo de umbral {{pace}}. En un 5K equivale a unos {{time}}.",
       "changeTitle": "Desde tu prueba del {{date}}",
       "changeThreshold": "Ritmo de umbral: {{change}}.",
       "pacesTitle": "Tus ritmos de entrenamiento",

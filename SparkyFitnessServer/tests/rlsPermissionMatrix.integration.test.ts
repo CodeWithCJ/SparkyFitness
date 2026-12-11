@@ -222,6 +222,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     coach_nudges: 'owner',
     plate_inventories: 'owner',
     custom_reports: 'owner',
+    lab_report_scan_jobs: 'owner',
     action_tags: 'owner',
     // diary
     exercise_entries: 'diary',
@@ -232,6 +233,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
+    gym_machines: 'diary',
     user_allergen_preferences: 'diary',
     user_custom_nutrients: 'diary',
     user_goals: 'diary',

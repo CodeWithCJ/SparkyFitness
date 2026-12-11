@@ -4,8 +4,15 @@ import {
   DEFAULT_WARMUP_METHOD,
   findWarmupBaseIndex,
   normalizeWarmupMethod,
+  presetInventory,
+  scaleSavedWarmupKg,
   usesDumbbells,
+  warmupBarWeightKg,
 } from '@workspace/shared';
+
+const KG_PER_LB = 0.45359237;
+/** Stored kg back in pounds, to one decimal, as the app shows it. */
+const inLbs = (kg: number) => Math.round((kg / KG_PER_LB) * 10) / 10;
 
 describe('calculateWarmupSets', () => {
   it('follows the default 40% x 5, 60% x 5, 80% x 3 in kilograms', () => {
@@ -75,6 +82,226 @@ describe('calculateWarmupSets', () => {
     expect(calculateWarmupSets(0, 'kg')).toEqual([]);
     expect(calculateWarmupSets(-5, 'kg')).toEqual([]);
     expect(calculateWarmupSets(Number.NaN, 'kg')).toEqual([]);
+  });
+});
+
+describe('calculateWarmupSets with an empty bar', () => {
+  it("raises a light working weight's first steps to the bar and merges them (kg)", () => {
+    // 35 kg bench: without a bar 15, 20, 27.5. With a 20 kg bar the 15 and
+    // the 20 both become the bar, which is kept once with the first reps.
+    expect(calculateWarmupSets(35, 'kg')).toEqual([
+      { weightKg: 15, reps: 5 },
+      { weightKg: 20, reps: 5 },
+      { weightKg: 27.5, reps: 3 },
+    ]);
+    expect(calculateWarmupSets(35, 'kg', { barWeightKg: 20 })).toEqual([
+      { weightKg: 20, reps: 5 },
+      { weightKg: 27.5, reps: 3 },
+    ]);
+  });
+
+  it("raises a light working weight's first steps to the bar (lbs)", () => {
+    // 65 lb at a 5 lb step: 25, 40, 50 without a bar; 45, 50 with a 45 lb bar.
+    const working = 65 * KG_PER_LB;
+    expect(
+      calculateWarmupSets(working, 'lbs').map((s) => inLbs(s.weightKg))
+    ).toEqual([25, 40, 50]);
+    const sets = calculateWarmupSets(working, 'lbs', {
+      barWeightKg: 45 * KG_PER_LB,
+    });
+    expect(sets.map((s) => inLbs(s.weightKg))).toEqual([45, 50]);
+    expect(sets.map((s) => s.reps)).toEqual([5, 3]);
+  });
+
+  it('leaves a normal working weight unchanged', () => {
+    expect(calculateWarmupSets(100, 'kg', { barWeightKg: 20 })).toEqual(
+      calculateWarmupSets(100, 'kg')
+    );
+    const working = 225 * KG_PER_LB;
+    const sets = calculateWarmupSets(working, 'lbs', {
+      barWeightKg: 45 * KG_PER_LB,
+    });
+    expect(sets).toEqual(calculateWarmupSets(working, 'lbs'));
+    expect(sets.map((s) => inLbs(s.weightKg))).toEqual([90, 135, 180]);
+  });
+
+  it('gives just the bar, or nothing, when the working weight is near it', () => {
+    expect(calculateWarmupSets(22.5, 'kg', { barWeightKg: 20 })).toEqual([
+      { weightKg: 20, reps: 5 },
+    ]);
+    expect(calculateWarmupSets(20, 'kg', { barWeightKg: 20 })).toEqual([]);
+    expect(calculateWarmupSets(15, 'kg', { barWeightKg: 20 })).toEqual([]);
+  });
+
+  it('gives nothing when the working weight equals the bar in pounds', () => {
+    // 15 kg is 33.0693 lb once rounded, a hair under the 33.06934 lb working
+    // weight; compared in kg there is nothing to warm up with.
+    expect(calculateWarmupSets(15, 'lbs', { barWeightKg: 15 })).toEqual([]);
+  });
+
+  it('uses the bar as it is when its unit differs from the display unit', () => {
+    // A 20 kg bar for someone who reads pounds is 44.1 lb, not 45.
+    const sets = calculateWarmupSets(65 * KG_PER_LB, 'lbs', {
+      barWeightKg: 20,
+    });
+    expect(sets[0]).toEqual({ weightKg: 20, reps: 5 });
+  });
+
+  it('keeps every step at or above the bar, climbing, and under the working weight', () => {
+    for (const w of [22.5, 25, 30, 35, 42.5, 50, 62.5, 80, 140]) {
+      const weights = calculateWarmupSets(w, 'kg', { barWeightKg: 20 }).map(
+        (s) => s.weightKg
+      );
+      expect(weights.every((x) => x >= 20 && x < w)).toBe(true);
+      for (let i = 1; i < weights.length; i++) {
+        expect(weights[i]!).toBeGreaterThan(weights[i - 1]!);
+      }
+    }
+  });
+
+  it('ignores an unusable bar weight', () => {
+    expect(calculateWarmupSets(35, 'kg', { barWeightKg: 0 })).toEqual(
+      calculateWarmupSets(35, 'kg')
+    );
+    expect(calculateWarmupSets(35, 'kg', { barWeightKg: Number.NaN })).toEqual(
+      calculateWarmupSets(35, 'kg')
+    );
+  });
+});
+
+describe('scaleSavedWarmupKg', () => {
+  it('moves a saved warm-up with the working weight, by its share', () => {
+    // 40 kg before 60 is 2/3; 2/3 of 102.5 is 68.3, rounded to 67.5.
+    expect(scaleSavedWarmupKg(40, 60, 102.5, 'kg')).toBe(67.5);
+    // ...and down again when the working weight drops.
+    expect(scaleSavedWarmupKg(40, 60, 45, 'kg')).toBe(30);
+  });
+
+  it("rounds to the lifter's step and works in pounds", () => {
+    expect(scaleSavedWarmupKg(40, 60, 102.5, 'kg', { increment: 1.25 })).toBe(
+      68.75
+    );
+    // 65 lb before 135 lb, now 185 lb: 89.1, rounded to 90 lb.
+    const kg = scaleSavedWarmupKg(
+      65 * KG_PER_LB,
+      135 * KG_PER_LB,
+      185 * KG_PER_LB,
+      'lbs'
+    );
+    expect(inLbs(kg!)).toBe(90);
+  });
+
+  it('keeps a barbell warm-up saved at or under the empty bar at the bar', () => {
+    expect(scaleSavedWarmupKg(20, 60, 140, 'kg', { barWeightKg: 20 })).toBe(20);
+    expect(scaleSavedWarmupKg(15, 60, 60, 'kg', { barWeightKg: 20 })).toBe(20);
+    // A share that would land under the bar is raised to it.
+    expect(scaleSavedWarmupKg(25, 100, 60, 'kg', { barWeightKg: 20 })).toBe(20);
+  });
+
+  it('keeps the saved weight when there is nothing to scale by', () => {
+    expect(scaleSavedWarmupKg(42, 60, 60, 'kg')).toBe(42);
+    expect(scaleSavedWarmupKg(40, null, 100, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(40, 0, 100, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(40, 60, null, 'kg')).toBe(40);
+    expect(scaleSavedWarmupKg(null, 60, 100, 'kg')).toBeNull();
+    // The same working weight as the preset: exactly as the lifter saved it,
+    // even a warm-up saved at the working weight.
+    expect(scaleSavedWarmupKg(60, 60, 60, 'kg')).toBe(60);
+  });
+
+  it('caps a warm-up saved at or above the working set below the working weight', () => {
+    // After a deload (100 -> 90 kg), a warm-up saved at the old working
+    // weight is the largest loadable step under 90, never 100.
+    expect(scaleSavedWarmupKg(100, 100, 90, 'kg')).toBe(87.5);
+    // One saved heavier than the working set (70 before 60) is capped too,
+    // when the working weight moves up (100: 97.5) or down (50: 47.5).
+    expect(scaleSavedWarmupKg(70, 60, 100, 'kg')).toBe(97.5);
+    expect(scaleSavedWarmupKg(70, 60, 50, 'kg')).toBe(47.5);
+    // ...on the lifter's step, in pounds (225 -> 185 lb: 180 lb).
+    expect(
+      scaleSavedWarmupKg(
+        225 * KG_PER_LB,
+        225 * KG_PER_LB,
+        185 * KG_PER_LB,
+        'lbs'
+      )
+    ).toBeCloseTo(180 * KG_PER_LB, 4);
+    // Never under the bar: 60 before 60, deloaded to 21 kg on a 20 kg bar,
+    // has no 2.5 kg step between the bar and 21, so it is the bar.
+    expect(scaleSavedWarmupKg(60, 60, 21, 'kg', { barWeightKg: 20 })).toBe(20);
+    // ...and a step above the bar when one fits (25 kg: 22.5).
+    expect(scaleSavedWarmupKg(60, 60, 25, 'kg', { barWeightKg: 20 })).toBe(
+      22.5
+    );
+  });
+
+  it('never returns a bar heavier than a working weight under the bar', () => {
+    // 15 kg typed on a barbell: the saved bar warm-up scales (1/3 of 15).
+    expect(scaleSavedWarmupKg(20, 60, 15, 'kg', { barWeightKg: 20 })).toBe(5);
+    // ...and rounds to the step with no bar floor (1/3 of 16 is 5.33 -> 5).
+    expect(
+      scaleSavedWarmupKg(20, 60, 16, 'kg', { increment: 2.5, barWeightKg: 20 })
+    ).toBe(5);
+    // Still the bar when the working weight is unknown.
+    expect(scaleSavedWarmupKg(15, 60, null, 'kg', { barWeightKg: 20 })).toBe(
+      20
+    );
+  });
+
+  it('falls back to the bar, never the heavier saved weight, when no step fits', () => {
+    // 59.5 before 60 against 22 kg rounds to 22.5, steps down to 20, which is
+    // under a 45 lb bar (20.41 kg): the bar, not the 59.5 kg saved weight.
+    const bar = 45 * KG_PER_LB;
+    expect(
+      scaleSavedWarmupKg(59.5, 60, 22, 'kg', { barWeightKg: bar })
+    ).toBeCloseTo(bar, 6);
+  });
+
+  it('drops a step that rounds to nothing when there is no bar', () => {
+    // As calculateWarmupSets drops it: no weight, not an unloadable share.
+    // 0.5 before 60 is 0.0083; of 80 that is 0.67 kg, 0 on a 2.5 kg step.
+    expect(scaleSavedWarmupKg(0.5, 60, 80, 'kg')).toBeNull();
+    // No 2.5 kg step under a 2 kg working weight (was 1.98 and 1.99 kg).
+    expect(scaleSavedWarmupKg(59.5, 60, 2, 'kg')).toBeNull();
+    expect(scaleSavedWarmupKg(59.9, 60, 2, 'kg')).toBeNull();
+    // The bar, when there is one lighter than the working set.
+    expect(scaleSavedWarmupKg(0.5, 60, 80, 'kg', { barWeightKg: 20 })).toBe(20);
+  });
+
+  it('stays under the working weight', () => {
+    // 57.5 before 60 is 0.958; of 22.5 that rounds up to 22.5, so it steps
+    // down to 20.
+    expect(scaleSavedWarmupKg(57.5, 60, 22.5, 'kg')).toBe(20);
+  });
+});
+
+describe('warmupBarWeightKg', () => {
+  it('is the inventory bar that suits a barbell exercise, in kg', () => {
+    expect(warmupBarWeightKg(['Barbell'], presetInventory('kg'))).toBe(20);
+    expect(warmupBarWeightKg(['EZ Bar'], presetInventory('kg'))).toBe(7.5);
+    expect(warmupBarWeightKg(['Trap Bar'], presetInventory('kg'))).toBe(25);
+    expect(warmupBarWeightKg(['barbell'], presetInventory('lbs'))).toBeCloseTo(
+      45 * KG_PER_LB,
+      6
+    );
+  });
+
+  it('follows bars the person saved', () => {
+    expect(
+      warmupBarWeightKg(['barbell'], {
+        unit: 'kg',
+        bars: [{ id: 'b', name: 'Gym bar', kind: 'barbell', weight: 15 }],
+      })
+    ).toBe(15);
+  });
+
+  it('is undefined for anything not loaded on a bar', () => {
+    const kg = presetInventory('kg');
+    expect(warmupBarWeightKg(['Dumbbell'], kg)).toBeUndefined();
+    expect(warmupBarWeightKg(['barbell', 'dumbbell'], kg)).toBeUndefined();
+    expect(warmupBarWeightKg(['Machine'], kg)).toBeUndefined();
+    expect(warmupBarWeightKg(null, kg)).toBeUndefined();
+    expect(warmupBarWeightKg(['barbell'], null)).toBeUndefined();
   });
 });
 

@@ -60,14 +60,14 @@ describe('formatSleepDuration', () => {
     // translated yet -- which is exactly what happened to time.minutesShort.
     // Polish grammar itself is covered in foodUnitLocalization.test.ts.
     const stubCopy: Record<string, string> = {
-      'time.hoursShort': 'godz.',
-      'time.minutesShort': 'min',
+      'time.hoursShort': 'T:hr',
+      'time.minutesShort': 'T:min',
     };
     const stubT = ((key: string, options?: { defaultValue?: string }) =>
       stubCopy[key] ?? options?.defaultValue ?? key) as unknown as TFunction;
 
     expect(formatSleepDuration(27000, i18n.t)).toBe('7h 30m');
-    expect(formatSleepDuration(27000, stubT)).toBe('7godz. 30min');
+    expect(formatSleepDuration(27000, stubT)).toBe('7T:hr 30T:min');
   });
 });
 

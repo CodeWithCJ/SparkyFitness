@@ -502,7 +502,9 @@ async function resolveFoodDiaryImportFood(
     brand: (row.brand as string) || null,
     user_id: userId,
     is_custom: true,
-    is_quick_food: true,
+    // A food made from a diary row is a library food: later imports reuse it by
+    // name, so it must stay searchable (is_quick_food hides it from search).
+    is_quick_food: false,
     shared_with_public: false,
     provider_type: 'csv_import',
     provider_external_id: foodName,
@@ -861,6 +863,7 @@ interface FoodEntryUpdateOptions {
   // MCP normalizes a quantity/unit edit without choosing a new catalog
   // variant, so it must preserve the historical nutrition reference.
   preserveSnapshot?: boolean;
+  syncParentMeal?: boolean;
 }
 
 async function updateFoodEntry(
@@ -1012,6 +1015,15 @@ async function updateFoodEntry(
         entryData.custom_nutrients
       );
     }
+    const parentSync =
+      options.syncParentMeal &&
+      (entryData.entry_time !== undefined ||
+        entryData.meal_type_id !== undefined)
+        ? {
+            mealTypeId: entryData.meal_type_id ?? undefined,
+            entryTime: entryData.entry_time ?? undefined,
+          }
+        : undefined;
     const updatedEntry = await foodRepository.updateFoodEntry(
       entryId,
       authenticatedUserId,
@@ -1031,7 +1043,8 @@ async function updateFoodEntry(
           entryData.notes !== undefined ? entryData.notes : existingEntry.notes,
         cooked_quantity: resolveUpdatedCookedQuantity(entryData, existingEntry),
       }, // Ensure meal_type_id and correct variant_id are passed
-      newSnapshotData // Pass the new snapshot data
+      newSnapshotData, // Pass the new snapshot data
+      ...(parentSync ? [parentSync] : [])
     );
     if (!updatedEntry) {
       throw new Error('Food entry not found or not authorized to update.');
@@ -2714,6 +2727,7 @@ export interface FoodEntryMealMeta {
   quantity: number | null;
   unit: string | null;
   meal_type_id: string | null;
+  entry_time?: string | null;
 }
 
 async function getFoodEntryMealMeta(
@@ -2733,6 +2747,7 @@ async function getFoodEntryMealMeta(
         : null,
     unit: row.unit ?? null,
     meal_type_id: row.meal_type_id ?? null,
+    entry_time: row.entry_time ?? null,
   };
 }
 
@@ -2763,6 +2778,41 @@ async function moveFoodEntryMealToMealType(
     );
     throw error;
   }
+}
+// The amount and unit last logged for a food, for the "last used" starting
+// quantity; null when it was never logged on its own.
+async function getLastLoggedPortion(userId: string, foodId: string) {
+  return foodRepository.getLastLoggedPortion(userId, foodId);
+}
+// Metadata-only change of a logged meal's time of day (parent and components),
+// without the delete-and-rebuild of updateFoodEntryMeal.
+async function setFoodEntryMealTime(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  entryTime: string
+): Promise<MealEntryMoveResult> {
+  return foodEntryMealRepository.setFoodEntryMealTime(
+    foodEntryMealId,
+    entryTime,
+    authenticatedUserId,
+    actingUserId
+  );
+}
+// Metadata-only change of a logged meal's meal type and time of day together,
+// in one transaction (parent and components), so neither applies alone.
+async function updateFoodEntryMealMetadata(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  changes: { mealTypeId?: string; entryTime?: string }
+): Promise<MealEntryMoveResult> {
+  return foodEntryMealRepository.updateFoodEntryMealMetadata(
+    foodEntryMealId,
+    changes,
+    authenticatedUserId,
+    actingUserId
+  );
 }
 async function updateFoodEntryMeal(
   authenticatedUserId: string,
@@ -4324,6 +4374,8 @@ export { copyAllFoodEntriesFromYesterday };
 export { getDailyNutritionSummary };
 export { createFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
+export { setFoodEntryMealTime };
+export { updateFoodEntryMealMetadata };
 export { getFoodEntryMealMeta };
 export { updateFoodEntryMeal };
 export { getFoodEntryMealWithComponents };
@@ -4337,6 +4389,7 @@ export { copyFoodEntriesToUser };
 export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
+export { getLastLoggedPortion };
 export default {
   moveDiaryEntries,
   getLastCookedFoodEntry,
@@ -4352,6 +4405,9 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  getLastLoggedPortion,
+  setFoodEntryMealTime,
+  updateFoodEntryMealMetadata,
   getFoodEntryMealMeta,
   updateFoodEntryMeal,
   getFoodEntryMealWithComponents,

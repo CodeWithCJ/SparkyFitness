@@ -10328,7 +10328,6 @@
   },
   "fitnessFatigue": {
     "title": "Preparación y estado de forma",
-    "subtitle": "Qué tan listo estás hoy, según tu forma de entrenamiento, sueño y frecuencia cardíaca en reposo.",
     "loadFailed": "Error al cargar la preparación y el estado de forma.",
     "outOf": "preparación sobre 100",
     "fitness": "Forma física",
@@ -10338,8 +10337,7 @@
     "level": {
       "high": "¡A tope! Listo para una sesión intensa.",
       "moderate": "Bien para una sesión normal, pero no la más exigente.",
-      "low": "Sin recuperar. Lo mejor es optar por un día suave o descansar.",
-      "noData": "No hay suficientes datos aún. Registra entrenamientos y sueño para ver tu preparación."
+      "low": "Sin recuperar. Lo mejor es optar por un día suave o descansar."
     },
     "status": {
       "fresh": "Fresco: el entrenamiento reciente es liviano comparado con la base que has construido.",
@@ -10352,12 +10350,6 @@
       "sleep": "Sueño",
       "restingHeartRate": "Frecuencia cardíaca en reposo",
       "hrv": "VFC"
-    },
-    "vital": {
-      "hrv": "{{current}} ms frente a tus {{baseline}} ms habituales",
-      "hrvNights": "{{current}} ms frente a tus {{baseline}} ms habituales (mediana de {{count}} noches)",
-      "restingHeartRate": "{{current}} ppm frente a tus {{baseline}} ppm habituales",
-      "restingHeartRateNights": "{{current}} ppm frente a tus {{baseline}} ppm habituales (mediana de {{count}} noches)"
     }
   },
   "runEstimates": {

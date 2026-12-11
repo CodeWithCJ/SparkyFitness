@@ -22,13 +22,17 @@ import {
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
-import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
-import { addDays } from '../utils/dateUtils';
+import type {
+  MedicationDetail,
+  MedicationEntry,
+  MedicationEntryStatus,
+} from '@workspace/shared';
+import { addDays, getDeviceTimezone } from '../utils/dateUtils';
 import {
   belongsToOtherServer,
   currentServerConfig,
 } from './notificationServerScope';
-import { isDoseLogged } from '../utils/medications';
+import { doseEntryLookup, isDoseLogged } from '../utils/medications';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   acknowledgeNativeMedicationActionResults,
@@ -435,7 +439,9 @@ export async function syncSnoozedMedicationReminders(
   desiredKeys: Set<string>,
   activeSnoozeNotifications: Notifications.NotificationContent[] = [],
   ownedMedicationIds?: Set<string>,
-  todayEntries?: MedicationEntry[]
+  todayEntries?: MedicationEntry[],
+  medications?: readonly MedicationDetail[],
+  timezone: string = getDeviceTimezone()
 ): Promise<Set<string>> {
   return withPendingActionsLock(async () => {
     const read = await tryReadSnoozedReminders();
@@ -545,12 +551,21 @@ export async function syncSnoozedMedicationReminders(
       }
 
       const entriesForDate = await getEntriesForDate(candidate.entryDate);
+      const loggedEntry =
+        entriesForDate === null
+          ? null
+          : doseEntryLookup(
+              medications,
+              entriesForDate,
+              candidate.entryDate,
+              timezone
+            );
       const hasUnloggedDose =
-        entriesForDate === null ||
+        loggedEntry === null ||
         candidate.doses.some(
           (d) =>
             (!ownedMedicationIds || ownedMedicationIds.has(d.medicationId)) &&
-            !isDoseLogged(entriesForDate, d.medicationId, d.scheduleId)
+            !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
       if (hasUnloggedDose) {
         retainedBaseKeys.add(candidate.baseKey);
@@ -589,8 +604,9 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
   if (!serverConfig) return false;
   let ownedMedicationIds: Set<string>;
   let activeUserIds: Set<string>;
+  let medications: MedicationDetail[];
   try {
-    const medications = await listMedications({ serverConfig });
+    medications = await listMedications({ serverConfig });
     ownedMedicationIds = new Set(medications.map((m) => m.id));
     activeUserIds = new Set(
       medications
@@ -653,8 +669,14 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           serverConfig,
         });
 
+        const loggedEntry = doseEntryLookup(
+          medications,
+          existing,
+          record.entryDate,
+          getDeviceTimezone()
+        );
         const unlogged = ownedDoses.filter(
-          (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
 
         if (unlogged.length > 0) {
@@ -1263,8 +1285,14 @@ async function handleNotificationAction(
       serverConfig,
     });
 
+    const loggedEntry = doseEntryLookup(
+      medications,
+      existing,
+      entryDate,
+      getDeviceTimezone()
+    );
     const unlogged = doses.filter(
-      (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+      (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
     );
 
     if (unlogged.length === 0) {

@@ -1,4 +1,5 @@
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
+import type { TrainingConsistencyModality } from '@workspace/shared';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
@@ -7,6 +8,7 @@ import {
   getExerciseDashboardData,
   getTrainingConsistency,
   getStrengthVolume,
+  getDailyScores,
   getFitnessFatigue,
   getRunEstimates,
   getAlcoholWeekReport,
@@ -171,17 +173,32 @@ export const useExerciseDashboardData = (
   });
 };
 
-export const useTrainingConsistency = (userId?: string | null) => {
+export const useTrainingConsistency = (
+  userId?: string | null,
+  modality: TrainingConsistencyModality = 'all'
+) => {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: reportKeys.trainingConsistency(userId ?? undefined),
-    queryFn: () => getTrainingConsistency(userId ?? undefined),
+    queryKey: reportKeys.trainingConsistency(userId ?? undefined, modality),
+    queryFn: () => getTrainingConsistency(userId ?? undefined, modality),
     enabled: !!userId,
     meta: {
       errorMessage: t(
         'trainingConsistency.loadFailed',
         'Failed to load training consistency.'
       ),
+    },
+  });
+};
+
+export const useDailyScores = (date: string, userId?: string | null) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.dailyScores(date, userId ?? undefined),
+    queryFn: () => getDailyScores(date, userId ?? undefined),
+    enabled: !!userId && !!date,
+    meta: {
+      errorMessage: t('dailyScores.loadFailed', 'Failed to load daily scores.'),
     },
   });
 };

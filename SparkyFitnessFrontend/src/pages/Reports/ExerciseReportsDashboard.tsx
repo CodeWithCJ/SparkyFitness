@@ -185,7 +185,11 @@ const ExerciseReportsDashboard = ({
     activeUserId
   );
   const workoutDays = workoutDaysData?.days ?? [];
-  const { data: trainingConsistency } = useTrainingConsistency(activeUserId);
+  // The Strength view counts only lifting days (#3516).
+  const { data: trainingConsistency } = useTrainingConsistency(
+    activeUserId,
+    viewMode === 'strength' ? 'strength' : 'all'
+  );
   const { data: strengthVolume } = useStrengthVolume(activeUserId);
   const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
   const { data: runEstimates } = useRunEstimates(activeUserId);

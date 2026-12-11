@@ -71,6 +71,7 @@ import {
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { getTodayDate, addDays, getDeviceTimezone } from '../utils/dateUtils';
+import { useDeviceTimezone } from './useDeviceClock';
 import {
   medicationsForWatch,
   watchMedicationWrite,
@@ -130,7 +131,7 @@ import {
 import { presetName } from '../components/recording/IntervalSetup';
 import { programWorkoutLabel } from '../components/recording/RunProgramCard';
 import { getAppLocale } from '../localization';
-import { normalizeEnergyUnit } from '@workspace/shared';
+import { normalizeEnergyUnit, sleepScoreOf } from '@workspace/shared';
 
 /** Saved workouts the watch may start. Presets with no exercises are omitted:
  * the server rejects a session that has none. */
@@ -733,6 +734,17 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // today's numbers, by its own reckoning, and every staleness guard it owns
   // passed on data from the day before.
   const [summaryDate, setSummaryDate] = useState(getTodayDate);
+  // What day it is depends on the timezone, so a change of it can move the day too.
+  // Roll onto the new day in the same render: left to the next watch event, the push
+  // this change triggers would send the old day's empty workout list and no day figures.
+  const deviceTimezone = useDeviceTimezone();
+  const [seenTimezone, setSeenTimezone] = useState(deviceTimezone);
+  if (seenTimezone !== deviceTimezone) {
+    setSeenTimezone(deviceTimezone);
+    // Read when React applies the update: a plain call here has no inputs, so the
+    // compiler may keep the date from an earlier render.
+    setSummaryDate(() => getTodayDate());
+  }
   const summaryDateRef = useRef(summaryDate);
   useEffect(() => {
     summaryDateRef.current = summaryDate;
@@ -910,6 +922,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // Null until both queries have answered: an empty list is a real "nothing
   // scheduled today" and must not be mistaken for "not loaded yet". Null
   // while Medications is off too, whatever is still cached.
+  // The timezone decides which slot a dose logged without one fills, so a change of it
+  // must recompute the statuses the watch shows.
   const watchMedications = useMemo(
     () =>
       !medicationsOff && activeMedications && medicationEntries
@@ -917,7 +931,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             activeMedications,
             medicationEntries,
             summaryDate,
-            getDeviceTimezone(),
+            deviceTimezone,
             timeFormat
           )
         : null,
@@ -926,6 +940,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       activeMedications,
       medicationEntries,
       summaryDate,
+      deviceTimezone,
       timeFormat,
     ]
   );
@@ -1040,8 +1055,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       totalSeconds: Math.round(mainAsleepSeconds + napSeconds),
       timeInBedSeconds: Math.round(mainInBedSeconds),
       sleepScore:
-        mainSleep?.sleep_score != null
-          ? Math.round(mainSleep.sleep_score)
+        mainSleep && sleepScoreOf(mainSleep) != null
+          ? Math.round(sleepScoreOf(mainSleep) ?? 0)
           : null,
       bedtime: bedtime === '—' ? '' : bedtime,
       wakeTime: wakeTime === '—' ? '' : wakeTime,
@@ -2731,7 +2746,21 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           fromDate: payload.entryDate,
           toDate: payload.entryDate,
         });
-        const write = watchMedicationWrite(payload, entries);
+        // The slots matter too: an entry logged without one (the web, the API)
+        // belongs to a single slot, the one nearest the time it was taken. A
+        // failure here goes to the catch below like a failed entry read: without
+        // the slots a tap could duplicate a dose or clear nothing, and the catch
+        // releases the client id so the watch retries.
+        const medications = await queryClient.ensureQueryData({
+          queryKey: medicationsListQueryKey({ activeOnly: true }),
+          queryFn: () => listMedications({ activeOnly: true }),
+        });
+        const write = watchMedicationWrite(
+          payload,
+          entries,
+          medications,
+          getDeviceTimezone()
+        );
         if (write.kind === 'delete') {
           await deleteEntry(write.entryId);
         } else if (write.kind === 'update') {

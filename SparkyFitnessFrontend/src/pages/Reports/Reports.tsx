@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BarChart3 } from 'lucide-react';
 import { FastingReport } from '@/pages/Reports/FastingReport';
 import MedicationReports from '@/pages/Reports/MedicationReports';
 import SymptomsReport from '@/pages/Symptoms/SymptomsReport';
@@ -7,7 +8,10 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { FeatureRoute } from '@/components/FeatureRoute';
-import { withoutHiddenCategories } from '@workspace/shared';
+import {
+  withoutHiddenCategories,
+  type CustomReportPlacement,
+} from '@workspace/shared';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
@@ -58,6 +62,8 @@ import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+import { CustomReportWidget } from '@/pages/Reports/CustomReports/CustomReportWidget';
+import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 
 /**
  * Reports > Fasting with its own data, so the other reports never wait for it
@@ -84,7 +90,7 @@ const FastingReportTab = ({
 
 const Reports = () => {
   const { t } = useTranslation();
-  const { activeUserId } = useActiveUser();
+  const { activeUserId, isActingOnBehalf } = useActiveUser();
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
   const {
     formatDateInUserTimezone,
@@ -139,6 +145,9 @@ const Reports = () => {
 
   const [activeTab, setActiveTab] = useState(
     searchParams.get('tab') || 'charts'
+  );
+  const { data: customReports = [] } = useCustomReportList(
+    activeTab !== 'compare' && activeTab !== 'table'
   );
 
   const [selectedTable, setSelectedTable] = useState<TableFilterValue>('all');
@@ -245,6 +254,60 @@ const Reports = () => {
     calorieBalanceByDate,
   });
 
+  const combinedMeasurementWidgets = useMemo(() => {
+    if (isActingOnBehalf) return measurementChartWidgets;
+    const pinned = customReports
+      .filter((r) => r.config.placements?.includes('measurements'))
+      .map((report) => ({
+        key: `custom-report:${report.id}`,
+        title: report.name,
+        icon: BarChart3,
+        render: () => (
+          <CustomReportWidget
+            report={report}
+            startDate={startDate}
+            endDate={endDate}
+          />
+        ),
+      }));
+    return pinned.length > 0
+      ? [...measurementChartWidgets, ...pinned]
+      : measurementChartWidgets;
+  }, [
+    isActingOnBehalf,
+    customReports,
+    measurementChartWidgets,
+    startDate,
+    endDate,
+  ]);
+
+  const combinedNutritionWidgets = useMemo(() => {
+    if (isActingOnBehalf) return nutritionReportWidgets;
+    const pinned = customReports
+      .filter((r) => r.config.placements?.includes('nutrition'))
+      .map((report) => ({
+        key: `custom-report:${report.id}`,
+        title: report.name,
+        icon: BarChart3,
+        render: () => (
+          <CustomReportWidget
+            report={report}
+            startDate={startDate}
+            endDate={endDate}
+          />
+        ),
+      }));
+    return pinned.length > 0
+      ? [...nutritionReportWidgets, ...pinned]
+      : nutritionReportWidgets;
+  }, [
+    isActingOnBehalf,
+    customReports,
+    nutritionReportWidgets,
+    startDate,
+    endDate,
+  ]);
+
   const defaultHiddenNutrientKeys = useMemo(() => {
     if (legacyReportChartPref?.visible_nutrients) {
       const visibleSet = new Set(legacyReportChartPref.visible_nutrients);
@@ -292,6 +355,27 @@ const Reports = () => {
 
   info(loggingLevel, 'Reports: Rendering reports component.');
 
+  const renderPinnedCustomReports = (placement: CustomReportPlacement) => {
+    if (isActingOnBehalf) return null;
+    const pinned = customReports.filter((r) =>
+      r.config.placements?.includes(placement)
+    );
+    if (pinned.length === 0) return null;
+    return (
+      <div className="grid gap-6 md:grid-cols-2">
+        {pinned.map((report) => (
+          <ChartErrorBoundary key={report.id}>
+            <CustomReportWidget
+              report={report}
+              startDate={startDate}
+              endDate={endDate}
+            />
+          </ChartErrorBoundary>
+        ))}
+      </div>
+    );
+  };
+
   const renderActiveContent = () => {
     switch (activeTab) {
       case 'charts':
@@ -299,7 +383,7 @@ const Reports = () => {
           <ChartErrorBoundary>
             <WidgetGrid
               pageKey="reports-nutrients"
-              widgets={nutritionReportWidgets}
+              widgets={combinedNutritionWidgets}
               generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
               defaultHidden={defaultHiddenNutrientKeys}
             />
@@ -311,7 +395,7 @@ const Reports = () => {
             <ChartErrorBoundary>
               <WidgetGrid
                 pageKey="reports-measurements"
-                widgets={measurementChartWidgets}
+                widgets={combinedMeasurementWidgets}
                 generateDefaultLayouts={
                   generateReportsMeasurementsDefaultLayouts
                 }
@@ -333,26 +417,32 @@ const Reports = () => {
         );
       case 'heart-rate':
         return (
-          <ChartErrorBoundary>
-            <HeartRateAnalyticsCard
-              startDate={startDate}
-              endDate={endDate}
-              exerciseEntries={exerciseEntries}
-              restingHeartRateData={measurementData.map((m) => ({
-                date: m.entry_date,
-                resting_heart_rate: m.resting_heart_rate ?? null,
-              }))}
-            />
-          </ChartErrorBoundary>
+          <div className="space-y-6">
+            <ChartErrorBoundary>
+              <HeartRateAnalyticsCard
+                startDate={startDate}
+                endDate={endDate}
+                exerciseEntries={exerciseEntries}
+                restingHeartRateData={measurementData.map((m) => ({
+                  date: m.entry_date,
+                  resting_heart_rate: m.resting_heart_rate ?? null,
+                }))}
+              />
+            </ChartErrorBoundary>
+            {renderPinnedCustomReports('heartRate')}
+          </div>
         );
       case 'fasting':
         // Reached by address while Fasting is off, it says so instead of
         // showing the report, as Medications does.
         return (
           <FeatureRoute feature="fasting">
-            <ChartErrorBoundary>
-              <FastingReportTab startDate={startDate} endDate={endDate} />
-            </ChartErrorBoundary>
+            <div className="space-y-6">
+              <ChartErrorBoundary>
+                <FastingReportTab startDate={startDate} endDate={endDate} />
+              </ChartErrorBoundary>
+              {renderPinnedCustomReports('fasting')}
+            </div>
           </FeatureRoute>
         );
       case 'oral-care':
@@ -360,26 +450,35 @@ const Reports = () => {
         // showing the report, as Medications does.
         return (
           <FeatureRoute feature="oralCare">
-            <ChartErrorBoundary>
-              <OralCareReport startDate={startDate} endDate={endDate} />
-            </ChartErrorBoundary>
+            <div className="space-y-6">
+              <ChartErrorBoundary>
+                <OralCareReport startDate={startDate} endDate={endDate} />
+              </ChartErrorBoundary>
+              {renderPinnedCustomReports('oralCare')}
+            </div>
           </FeatureRoute>
         );
       case 'exercise-charts':
         return (
-          <ChartErrorBoundary>
-            <ExerciseReportsDashboard
-              exerciseDashboardData={exerciseDashboardData}
-              startDate={startDate}
-              endDate={endDate}
-            />
-          </ChartErrorBoundary>
+          <div className="space-y-6">
+            <ChartErrorBoundary>
+              <ExerciseReportsDashboard
+                exerciseDashboardData={exerciseDashboardData}
+                startDate={startDate}
+                endDate={endDate}
+              />
+            </ChartErrorBoundary>
+            {renderPinnedCustomReports('exercise')}
+          </div>
         );
       case 'sleep-analytics':
         return (
-          <ChartErrorBoundary>
-            <SleepReport startDate={startDate} endDate={endDate} />
-          </ChartErrorBoundary>
+          <div className="space-y-6">
+            <ChartErrorBoundary>
+              <SleepReport startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+            {renderPinnedCustomReports('sleep')}
+          </div>
         );
       case 'stress-analytics':
         return (
@@ -412,6 +511,7 @@ const Reports = () => {
                 </p>
               )}
             </ChartErrorBoundary>
+            {renderPinnedCustomReports('stress')}
           </div>
         );
       case 'table':
@@ -487,34 +587,40 @@ const Reports = () => {
         // settings are kept).
         return (
           <FeatureRoute feature="medications">
-            <ChartErrorBoundary>
-              <MedicationReports
-                startDate={startDate}
-                endDate={endDate}
-                nutritionData={nutritionData}
-                tabularData={tabularData}
-                exerciseEntries={exerciseEntries}
-                measurementData={measurementData.map((m) => ({
-                  entry_date: m.entry_date,
-                  weight: m.weight ?? null,
-                }))}
-                customCategories={customCategories}
-                customMeasurementsData={customMeasurementsData}
-                sleepAnalyticsData={sleepAnalyticsData}
-                medications={medications}
-                medicationEntries={medicationEntries}
-                symptomEntries={symptomEntries}
-                injections={injections}
-                titrationSteps={titrationSteps}
-              />
-            </ChartErrorBoundary>
+            <div className="space-y-6">
+              <ChartErrorBoundary>
+                <MedicationReports
+                  startDate={startDate}
+                  endDate={endDate}
+                  nutritionData={nutritionData}
+                  tabularData={tabularData}
+                  exerciseEntries={exerciseEntries}
+                  measurementData={measurementData.map((m) => ({
+                    entry_date: m.entry_date,
+                    weight: m.weight ?? null,
+                  }))}
+                  customCategories={customCategories}
+                  customMeasurementsData={customMeasurementsData}
+                  sleepAnalyticsData={sleepAnalyticsData}
+                  medications={medications}
+                  medicationEntries={medicationEntries}
+                  symptomEntries={symptomEntries}
+                  injections={injections}
+                  titrationSteps={titrationSteps}
+                />
+              </ChartErrorBoundary>
+              {renderPinnedCustomReports('medications')}
+            </div>
           </FeatureRoute>
         );
       case 'symptoms-reports':
         return (
-          <ChartErrorBoundary>
-            <SymptomsReport startDate={startDate} endDate={endDate} />
-          </ChartErrorBoundary>
+          <div className="space-y-6">
+            <ChartErrorBoundary>
+              <SymptomsReport startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+            {renderPinnedCustomReports('symptoms')}
+          </div>
         );
       default:
         return null;

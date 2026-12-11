@@ -10,6 +10,8 @@ interface WidgetFrameProps {
   editMode: boolean;
   /** Drop the border and background (and let content overflow) outside edit mode. */
   seamless?: boolean;
+  /** With `seamless`, draws the vertical timeline rail (default). Turn off for a standalone seamless widget. */
+  rail?: boolean;
   isMax: boolean;
   onToggleMax: () => void;
   onHide: () => void;
@@ -33,6 +35,7 @@ const WidgetFrame = ({
   title,
   editMode,
   seamless = false,
+  rail = true,
   isMax,
   onToggleMax,
   onHide,
@@ -61,7 +64,7 @@ const WidgetFrame = ({
           : 'relative h-full w-full overflow-hidden rounded-lg border border-border/60 bg-card'
       }
     >
-      {seamless && !editMode && (
+      {seamless && rail && !editMode && (
         <span
           className="pointer-events-none absolute -bottom-4 left-[44px] top-0 w-px bg-border"
           aria-hidden="true"

@@ -193,9 +193,9 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       // readable column on wide windows (src/components/ReadableWidthLayout.tsx).
       supportsTablet: true,
       infoPlist: {
-        // iPhone stays portrait (the `orientation` in app.json). iPad allows
-        // every orientation, which iPadOS also requires for Split View, Slide
-        // Over and Stage Manager windows.
+        // iPhone follows the device (the `orientation` in app.json is
+        // "default"). iPad allows every orientation, which iPadOS also
+        // requires for Split View, Slide Over and Stage Manager windows.
         'UISupportedInterfaceOrientations~ipad': [
           'UIInterfaceOrientationPortrait',
           'UIInterfaceOrientationPortraitUpsideDown',
@@ -283,6 +283,7 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
           }),
       adaptiveIcon: {
         foregroundImage: './assets/icons/adaptiveicon.png',
+        monochromeImage: './assets/icons/monochromeicon.png',
         backgroundColor: '#FFFFFF',
       },
     },
@@ -355,7 +356,6 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       './plugins/withExactAlarmModule',
       './plugins/withBackgroundWater',
       './plugins/withQuickActionLaunchGuard',
-      './plugins/withTabletRotation',
       './plugins/withWorkoutNotification',
       './plugins/withWearOs',
       './plugins/withEnrichedMarkdownNoMath',

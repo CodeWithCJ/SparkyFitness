@@ -9,9 +9,11 @@ import type {
   ExerciseStatsResponse,
   EntryExerciseSnapshotResponse,
   ExerciseSessionResponse,
+  PresetExerciseMachine,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
   ProgressionEvaluationResult,
+  WarmupOptions,
   WorkoutFormat,
   EnergyUnit,
 } from '@workspace/shared';
@@ -40,6 +42,7 @@ import {
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
   setsDurationMinutes,
+  scaleSavedWarmupKg,
   sourceDisplayName,
   weightRampStepIndexes,
 } from '@workspace/shared';
@@ -49,6 +52,7 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
   PrSetMap,
+  SetStartedMap,
 } from '../stores/activeWorkoutStore';
 import type { WorkoutDraftExercise, WorkoutDraftSet } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
@@ -892,6 +896,9 @@ export interface WorkoutCardExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Gym machine linked in a preset (#3990), shown under the name. */
+  machine_id?: string | null;
+  machine?: PresetExerciseMachine | null;
 }
 
 /**
@@ -928,6 +935,8 @@ export function draftExerciseToCardExercise(
     deload_percent: exercise.deloadPercent ?? null,
     amrap_bonus_reps: exercise.amrapBonusReps ?? null,
     amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+    machine_id: exercise.machineId ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: snapshot,
     sets: exercise.sets.map((set, index) => {
       const weight = parseSetWeight(set.weight, modality);
@@ -973,6 +982,8 @@ export function presetExerciseToCardExercise(
     deload_percent: exercise.deload_percent ?? null,
     amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
     amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    machine_id: exercise.machine_id ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: {
       name: exercise.exercise_name,
       category: exercise.category ?? null,
@@ -1185,6 +1196,47 @@ export interface AssumedSetOverrides {
    * step in `weightUnit`. Replaces the progression increment.
    */
   progressionLoadFactor?: number | null;
+  /**
+   * How a planned warm-up follows the working weight (#3835): the step it
+   * rounds to (display unit) and, for a barbell exercise, the empty bar (kg).
+   * Defaults to the plate step and no bar.
+   */
+  warmupOptions?: Pick<WarmupOptions, 'increment' | 'barWeightKg'>;
+}
+
+/**
+ * A planned warm-up's weight, scaled from the preset to today's first working
+ * set (`workingKg`, typed or assumed). The preset's warm-up is read as a share
+ * of its own first working set, as {@link scaleSavedWarmupKg} describes. Null
+ * when no loadable warm-up fits under the working weight (the step is
+ * dropped: no weight to suggest); undefined when the set is not a planned
+ * warm-up.
+ */
+function scaledPlannedWarmupKg(
+  sets: readonly AssumableSet[],
+  setIndex: number,
+  plannedBySetId: Record<string, PlannedSetValues> | undefined,
+  workingKg: number | null | undefined,
+  overrides: AssumedSetOverrides | undefined
+): number | null | undefined {
+  const set = sets[setIndex];
+  if (set == null || !isWarmupSetType(set.set_type)) return undefined;
+  const plannedKg = plannedBySetId?.[String(set.id)]?.weight;
+  if (plannedKg == null) return undefined;
+  const workingIndex = sets.findIndex(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  );
+  const plannedWorkingKg =
+    workingIndex >= 0
+      ? plannedBySetId?.[String(sets[workingIndex]!.id)]?.weight
+      : null;
+  return scaleSavedWarmupKg(
+    plannedKg,
+    plannedWorkingKg,
+    workingKg,
+    overrides?.weightUnit ?? 'kg',
+    overrides?.warmupOptions
+  );
 }
 
 /**
@@ -1210,6 +1262,11 @@ export interface AssumedSetOverrides {
  * eligible set's weight is base + step × increment, rounded to a loadable
  * weight. The base is the first set's *placeholder*, never what was typed or
  * logged into it, so lifting heavier on set 1 does not move later sets.
+ *
+ * A warm-up the plan gives a weight is the exception to all of the above: it
+ * is the plan's warm-up scaled to the first working set's weight (typed, else
+ * its placeholder), so saved warm-ups move with progression instead of
+ * repeating last session's numbers (#3835).
  */
 /**
  * Pairs each current set with its counterpart in the last session, warm-ups
@@ -1309,7 +1366,7 @@ export function resolveAssumedSetValues(
     } as AssumedSetValues,
   };
   const alignedPrevious = alignPreviousSets(sets, previousSets);
-  return sets.map((set, index) => {
+  const resolved = sets.map((set, index) => {
     const tier = set.set_type === 'warmup' ? 'warmup' : 'working';
     const previous = alignedPrevious[index];
     const planned = plannedBySetId?.[String(set.id)];
@@ -1411,6 +1468,26 @@ export function resolveAssumedSetValues(
     lastEffective[tier].distance = set.distance ?? assumed.distance;
     return assumed;
   });
+
+  // Planned warm-ups follow the first working set as it now stands (typed, or
+  // its placeholder after progression), which comes after them in the list.
+  const firstWorkingIndex = sets.findIndex(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  );
+  const workingKg =
+    firstWorkingIndex >= 0
+      ? (sets[firstWorkingIndex]!.weight ?? resolved[firstWorkingIndex]!.weight)
+      : null;
+  return resolved.map((assumed, index) => {
+    const scaled = scaledPlannedWarmupKg(
+      sets,
+      index,
+      plannedBySetId,
+      workingKg,
+      overrides
+    );
+    return scaled === undefined ? assumed : { ...assumed, weight: scaled };
+  });
 }
 
 /**
@@ -1420,12 +1497,22 @@ export function resolveAssumedSetValues(
  * Increments that are weights are kg.
  */
 export interface LiveExerciseConfig {
+  /** The gym machine linked in the preset and its settings (#3990). */
+  machine?: PresetExerciseMachine | null;
   progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | null;
   equipment_brand?: string | null;
   ramp_increment?: number | null;
+  /**
+   * How planned warm-ups follow the working weight (#3835): the lifter's
+   * warm-up rounding step in the display unit, and the empty bar in kg for a
+   * barbell exercise. Filled in at live start from the app preferences and
+   * the plate inventory; absent means the plate step and no bar.
+   */
+  warmup_increment?: number | null;
+  warmup_bar_kg?: number | null;
   /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
   failures_allowed?: number | null;
   deload_percent?: number | null;
@@ -1441,6 +1528,7 @@ export function liveExerciseConfigFromPreset(
   exercise: Partial<LiveExerciseConfig>
 ): LiveExerciseConfig {
   return {
+    machine: exercise.machine ?? null,
     progression_mode: exercise.progression_mode ?? null,
     rep_goal: exercise.rep_goal ?? null,
     increment_type: exercise.increment_type ?? null,
@@ -1681,6 +1769,10 @@ export function resolveLiveAssumedSetValues(
       rampIncrementKg,
       weightUnit,
       adaptiveLoadFactor: adaptive.loadFactor,
+      warmupOptions: {
+        increment: config?.warmup_increment ?? undefined,
+        barWeightKg: config?.warmup_bar_kg ?? undefined,
+      },
       progressionLoadFactor,
     }
   );
@@ -1817,6 +1909,38 @@ export function isTempSetId(id: number): boolean {
 }
 
 /**
+ * Whether the server that returned `session` stores a set's start (#2840).
+ * Feature detection, not a version check: a server that stores it returns
+ * `started_at` on every set, `null` included, and an older one leaves the key
+ * out and rejects it in a request (its set schema is strict). Sets added
+ * locally carry no key, so one set the server returned is enough.
+ */
+export function sessionStoresSetStart(
+  session: PresetSessionResponse | null
+): boolean {
+  if (session == null) return false;
+  return session.exercises.some((exercise) =>
+    exercise.sets.some((set) => Object.hasOwn(set, 'started_at'))
+  );
+}
+
+/**
+ * Whether saves of the live workout may carry set starts: a server reply for
+ * this workout showed support (`setStartSupported`), or the session at hand
+ * does. Kept apart from the sets because a local edit can replace every set
+ * the server returned (an exercise swap to another modality makes a new
+ * default set) while the server stays the same.
+ */
+export function storesSetStart(state: {
+  setStartSupported?: boolean;
+  session: PresetSessionResponse | null;
+}): boolean {
+  return (
+    state.setStartSupported === true || sessionStoresSetStart(state.session)
+  );
+}
+
+/**
  * Build the `exercises` payload for a preset-session PUT from a live session
  * snapshot (the active-workout autosave path). Session values are already
  * metric (kg), so unlike the draft builder there is no unit conversion or
@@ -1827,7 +1951,8 @@ export function buildSessionExercisesPayload(
   completedSetIds: CompletedSetMap,
   prSetIds: PrSetMap,
   startedAtMs?: number | null,
-  resumedDurationMinutes?: Record<string, number>
+  resumedDurationMinutes?: Record<string, number>,
+  setStartedAt?: SetStartedMap
 ): PresetSessionExerciseRequest[] {
   const timing = buildSessionExerciseTiming(
     session,
@@ -1835,6 +1960,10 @@ export function buildSessionExercisesPayload(
     startedAtMs,
     resumedDurationMinutes
   );
+  // The caller passes starts only for a server that stores them (see
+  // `storesSetStart`); a set without one is omitted, so the server keeps its
+  // value.
+  const starts = setStartedAt ?? {};
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
@@ -1853,6 +1982,7 @@ export function buildSessionExercisesPayload(
     superset_group: exercise.superset_group ?? null,
     sets: exercise.sets.map((set, setIndex) => {
       const completedMs = completedSetIds[String(set.id)];
+      const startedMs = starts[String(set.id)];
       return {
         ...(!isTempSetId(set.id) ? { id: set.id } : {}),
         set_number: setIndex + 1,
@@ -1867,6 +1997,12 @@ export function buildSessionExercisesPayload(
         rir: set.rir ?? null,
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
+        ...(startedMs !== undefined
+          ? {
+              started_at:
+                startedMs != null ? new Date(startedMs).toISOString() : null,
+            }
+          : {}),
         is_pr: prSetIds[String(set.id)] === true,
       };
     }),
@@ -2719,6 +2855,9 @@ export function buildPresetExercisesPayload(
         deload_percent: exercise.deloadPercent ?? null,
         amrap_bonus_reps: exercise.amrapBonusReps ?? null,
         amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+        // Always sent: an exercise added in the form starts without a machine
+        // instead of the server carrying one over (#3990).
+        machine_id: exercise.machineId ?? null,
         sets: exercise.sets.map((set, setIndex) => {
           const weight = parseSetWeight(set.weight, modality);
           const reps = parseInt(set.reps, 10);
@@ -2925,6 +3064,87 @@ function canonicalExercisesEqual(
   );
 }
 
+/**
+ * The warm-up weights a preset update saves, so each keeps its share of the
+ * first working set the preset will store (#3835). A preset's warm-up is read
+ * as a share of its first working set, and the working weight it keeps is
+ * not always the one lifted (a progression bump keeps the preset's own).
+ *
+ * A warm-up left as the workout scaled it (empty, or logged at its
+ * placeholder) keeps the preset's share. One the lifter set, or added during
+ * the workout, keeps its share of the working weight lifted today. Either is
+ * then put against the saved working weight, rounded as the live workout
+ * rounds it, and a barbell warm-up at or under the empty bar stays the bar.
+ */
+function withSavedWarmupShares(
+  exercise: Pick<WorkoutCardExercise, 'id' | 'sets'> & {
+    exercise_id: string | null;
+  },
+  sets: CanonicalPresetSet[],
+  opts: {
+    plannedSetValues: Record<string, PlannedSetValues>;
+    assumeSources?: Omit<AssumedValueSources, 'plannedSetValues'>;
+  }
+): CanonicalPresetSet[] {
+  if (!sets.some((set) => isWarmupSetType(set.set_type))) return sets;
+  const workingIndex = exercise.sets.findIndex(
+    (set) => !isWarmupOrDropSetType(set.set_type)
+  );
+  if (workingIndex < 0) return sets;
+  const workingSet = exercise.sets[workingIndex]!;
+  const planned = opts.plannedSetValues;
+  const sources = opts.assumeSources;
+  const assumed =
+    sources == null
+      ? null
+      : resolveLiveAssumedSetValues(
+          exercise,
+          historyForExercise(sources.previousSessionSets, exercise.exercise_id),
+          { ...sources, plannedSetValues: planned }
+        );
+  const savedWorkingKg = sets[workingIndex]?.weight ?? null;
+  const plannedWorkingKg = planned[String(workingSet.id)]?.weight ?? null;
+  const liftedWorkingKg =
+    workingSet.weight ??
+    assumed?.[workingIndex]?.weight ??
+    plannedWorkingKg ??
+    null;
+  const config = sources?.exerciseConfigs?.[String(exercise.id)];
+  const unit = sources?.weightUnit ?? 'kg';
+  const options = {
+    increment: config?.warmup_increment ?? undefined,
+    barWeightKg: config?.warmup_bar_kg ?? undefined,
+  };
+
+  return sets.map((canonical, index) => {
+    const set = exercise.sets[index];
+    if (set == null || !isWarmupSetType(set.set_type)) return canonical;
+    const plannedKg = planned[String(set.id)]?.weight ?? null;
+    const placeholderKg = assumed?.[index]?.weight ?? null;
+    const asScaled =
+      set.weight == null || sameLoggedValue(set.weight, placeholderKg);
+    const weight =
+      asScaled && plannedKg != null
+        ? scaleSavedWarmupKg(
+            plannedKg,
+            plannedWorkingKg,
+            savedWorkingKg,
+            unit,
+            options
+          )
+        : scaleSavedWarmupKg(
+            set.weight ?? canonical.weight,
+            liftedWorkingKg,
+            savedWorkingKg,
+            unit,
+            options
+          );
+    // A step dropped against the saved working weight keeps what is saved.
+    if (weight == null) return canonical;
+    return { ...canonical, weight: canonicalDecimal(weight) };
+  });
+}
+
 /** Same exercises in the same order, with the same number and kind of sets:
  * what changes when the lifter adds, drops or reorders work, as opposed to
  * just loading a different weight or reps. */
@@ -3076,15 +3296,19 @@ export function buildPresetUpdateExercises(
           : {}),
         sets: untouchedFabricatedSet
           ? []
-          : exercise.sets.map((set, setIndex) =>
-              canonicalizeSessionSet(
-                set,
-                setIndex + 1,
-                modality,
-                opts.completedSetIds[String(set.id)] != null,
-                opts.plannedSetValues[String(set.id)],
-                autoApplied?.[setIndex]
-              )
+          : withSavedWarmupShares(
+              exercise,
+              exercise.sets.map((set, setIndex) =>
+                canonicalizeSessionSet(
+                  set,
+                  setIndex + 1,
+                  modality,
+                  opts.completedSetIds[String(set.id)] != null,
+                  opts.plannedSetValues[String(set.id)],
+                  autoApplied?.[setIndex]
+                )
+              ),
+              opts
             ),
       };
     }

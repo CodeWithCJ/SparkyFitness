@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import NutritionSummaryCard from '@/pages/Diary/NutritionSummaryCard';
 import { DEFAULT_GOALS } from '@/constants/goals';
@@ -6,9 +6,31 @@ import { DEFAULT_GOALS } from '@/constants/goals';
 let mockShowNetCarbs = false;
 let mockVisibleNutrients = ['carbs'];
 
+let mockDisplayMode: 'consumed' | 'remaining' | 'both' = 'consumed';
+const mockSetDisplayMode = jest.fn();
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    nutrientDisplayMode: mockDisplayMode,
+    setNutrientDisplayMode: mockSetDisplayMode,
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue ?? _key,
+    t: (
+      _key: string,
+      defaultValue?: string,
+      options?: Record<string, string>
+    ) =>
+      (defaultValue ?? _key).replace(
+        /\{\{(\w+)\}\}/g,
+        (_m, name: string) => options?.[name] ?? ''
+      ),
   }),
 }));
 
@@ -114,4 +136,79 @@ describe('NutritionSummaryCard calorie budget', () => {
     );
     expect(parseFloat(bar?.style.width ?? '0')).toBeCloseTo(49.375);
   });
+});
+
+describe('NutritionSummaryCard eaten, left or both (#2792)', () => {
+  const renderProtein = (eaten: number, goal: number) =>
+    render(
+      <NutritionSummaryCard
+        selectedDate="2026-05-15"
+        dayTotals={{
+          calories: 0,
+          protein: eaten,
+          carbs: 0,
+          fat: 0,
+          dietary_fiber: 0,
+        }}
+        goals={{ ...DEFAULT_GOALS, protein: goal }}
+        energyUnit="kcal"
+        convertEnergy={(value) => value}
+      />
+    );
+
+  beforeEach(() => {
+    mockShowNetCarbs = false;
+    mockVisibleNutrients = ['protein'];
+    mockDisplayMode = 'consumed';
+    mockSetDisplayMode.mockClear();
+  });
+
+  it('shows what was eaten against the goal by default', () => {
+    renderProtein(17, 174);
+
+    expect(screen.getByText('17.0g')).toBeInTheDocument();
+    expect(screen.getByText('of 174.0g')).toBeInTheDocument();
+  });
+
+  it('shows what is left when asked', () => {
+    mockDisplayMode = 'remaining';
+    renderProtein(17, 174);
+
+    expect(screen.getByText('157.0g')).toBeInTheDocument();
+    expect(screen.getByText('left of 174.0g')).toBeInTheDocument();
+  });
+
+  it('shows eaten with what is left when asked for both', () => {
+    mockDisplayMode = 'both';
+    renderProtein(17, 174);
+
+    expect(screen.getByText('17.0g')).toBeInTheDocument();
+    expect(screen.getByText('157.0g left of 174.0g')).toBeInTheDocument();
+  });
+
+  it('shows how far over the goal a nutrient is in the left view', () => {
+    mockDisplayMode = 'remaining';
+    renderProtein(180, 174);
+
+    expect(screen.getByText('6.0g')).toBeInTheDocument();
+    expect(screen.getByText('over the goal of 174.0g')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['consumed', 'remaining'],
+    ['remaining', 'both'],
+    ['both', 'consumed'],
+  ] as const)(
+    'moves from %s to %s when a tile is tapped',
+    (from, expectedNext) => {
+      mockDisplayMode = from;
+      renderProtein(17, 174);
+
+      fireEvent.click(
+        screen.getByTitle('Tap to switch between eaten, left and both')
+      );
+
+      expect(mockSetDisplayMode).toHaveBeenLastCalledWith(expectedNext);
+    }
+  );
 });

@@ -1,7 +1,14 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
+import { formatLocalizedNumber } from '../localization';
 import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import GoalPresetsSection from '../components/GoalPresetsSection';
@@ -38,6 +45,7 @@ import type {
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import {
   AddedSugarAlgorithm,
+  allMacrosArePercentage,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
   SugarCalculationAlgorithm,
@@ -49,7 +57,14 @@ import {
   dayOfWeek,
   getAutoCalculateFamily,
   isCalorieCyclingAvailable,
+  isMenstruationStatus,
+  MACRO_KCAL_PER_GRAM,
+  MACRO_KEYS,
+  macroModeOf,
+  resolveMacroGrams,
   type AlgorithmBundle,
+  type MacroKey,
+  type MacroMode,
   type UserNutrientData,
   normalizeEnergyUnit,
 } from '@workspace/shared';
@@ -67,6 +82,8 @@ import {
   WATER_UNIT_LABELS,
   volumeFromMl,
   volumeToMl,
+  weightFromKg,
+  weightToKg,
 } from '../utils/unitConversions';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import EnergyFormInput from '../components/EnergyFormInput';
@@ -146,16 +163,53 @@ const ENERGY_FIELDS: ReadonlySet<GoalField> = new Set([
   'target_exercise_calories_burned',
 ]);
 
+const formatGoalDraft = (
+  value: number | null | undefined,
+  decimals = 2
+): string => {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return '0';
+  return String(Number(num.toFixed(decimals)));
+};
+
+const toMacroModeDrafts = (goals: DailyGoals): Record<MacroKey, string> => ({
+  protein:
+    macroModeOf(goals, 'protein') === 'percentage'
+      ? formatGoalDraft(goals.protein_percentage, 1)
+      : macroModeOf(goals, 'protein') === 'g_per_kg'
+        ? formatGoalDraft(goals.protein_g_per_kg, 3)
+        : formatGoalDraft(goals.protein, 1),
+  carbs:
+    macroModeOf(goals, 'carbs') === 'percentage'
+      ? formatGoalDraft(goals.carbs_percentage, 1)
+      : macroModeOf(goals, 'carbs') === 'g_per_kg'
+        ? formatGoalDraft(goals.carbs_g_per_kg, 3)
+        : formatGoalDraft(goals.carbs, 1),
+  fat:
+    macroModeOf(goals, 'fat') === 'percentage'
+      ? formatGoalDraft(goals.fat_percentage, 1)
+      : macroModeOf(goals, 'fat') === 'g_per_kg'
+        ? formatGoalDraft(goals.fat_g_per_kg, 3)
+        : formatGoalDraft(goals.fat, 1),
+});
+
 const toDrafts = (
   goals: DailyGoals,
   waterUnit: string
 ): Record<GoalField, string> => {
   const drafts = Object.fromEntries(
-    ALL_FIELDS.map((field) => [field, String(goals[field] ?? 0)])
+    ALL_FIELDS.map((field) => [
+      field,
+      formatGoalDraft(
+        goals[field],
+        field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
+      ),
+    ])
   ) as Record<GoalField, string>;
   // Water is stored in ml; the field is edited in the user's water unit.
-  drafts.water_goal_ml = String(
-    Number(volumeFromMl(goals.water_goal_ml ?? 0, waterUnit).toFixed(2))
+  drafts.water_goal_ml = formatGoalDraft(
+    volumeFromMl(goals.water_goal_ml ?? 0, waterUnit),
+    2
   );
   return drafts;
 };
@@ -193,6 +247,10 @@ const PRESET_KEYS: (keyof DailyGoals)[] = [
   'protein_percentage',
   'carbs_percentage',
   'fat_percentage',
+  'protein_g_per_kg',
+  'carbs_g_per_kg',
+  'fat_g_per_kg',
+  'macro_reference_weight_kg',
   'breakfast_percentage',
   'lunch_percentage',
   'dinner_percentage',
@@ -305,14 +363,52 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const cyclingActiveOnDay =
     cyclingDay !== undefined ? cyclingDay.status === 'active' : isCycling;
   const waterUnit = preferences?.water_display_unit ?? 'ml';
+  const weightUnit: 'kg' | 'lbs' =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
   const { profile } = useProfile();
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({ date });
+  const latestWeightKg =
+    Number(latestMeasurements?.weight) > 0
+      ? Number(latestMeasurements?.weight)
+      : null;
   const [base, setBase] = useState(goals);
   const [initialDrafts, setInitialDrafts] = useState(() =>
     toDrafts(goals, waterUnit)
   );
   const [drafts, setDrafts] = useState(initialDrafts);
+  const [macroModes, setMacroModes] = useState<Record<MacroKey, MacroMode>>(
+    () => ({
+      protein: macroModeOf(goals, 'protein'),
+      carbs: macroModeOf(goals, 'carbs'),
+      fat: macroModeOf(goals, 'fat'),
+    })
+  );
+  const [macroModeDrafts, setMacroModeDrafts] = useState<
+    Record<MacroKey, string>
+  >(() => toMacroModeDrafts(goals));
+  const [refWeightDraft, setRefWeightDraft] = useState<string>(() => {
+    const kg =
+      goals.macro_reference_weight_kg && goals.macro_reference_weight_kg > 0
+        ? goals.macro_reference_weight_kg
+        : latestWeightKg;
+    if (!kg || kg <= 0) return '';
+    return String(Math.round(weightFromKg(kg, weightUnit) * 10) / 10);
+  });
+  const prevWeightUnitRef = useRef<'kg' | 'lbs'>(weightUnit);
+  useEffect(() => {
+    const prevUnit = prevWeightUnitRef.current;
+    if (prevUnit === weightUnit) return;
+    prevWeightUnitRef.current = weightUnit;
+    setRefWeightDraft((current) => {
+      const parsed = parseDraft(current);
+      if (!current.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+        return current;
+      }
+      const kg = weightToKg(parsed, prevUnit);
+      return String(Math.round(weightFromKg(kg, weightUnit) * 10) / 10);
+    });
+  }, [weightUnit]);
   const { isConnected } = useServerConnection();
   const { customNutrients } = useCustomNutrients({ enabled: isConnected });
   const [initialCustomDrafts, setInitialCustomDrafts] = useState(() =>
@@ -389,6 +485,9 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       calories: Number.isFinite(calcCalories) ? calcCalories : 0,
       totalFatGrams: Number.isFinite(calcFat) ? calcFat : 0,
       activityLevel: activity,
+      menstruationStatus: isMenstruationStatus(profile.menstruation_status)
+        ? profile.menstruation_status
+        : null,
     };
   })();
 
@@ -508,6 +607,12 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const buildGoals = useCallback((): DailyGoals | null => {
     const next: DailyGoals = { ...base };
     for (const field of ALL_FIELDS) {
+      if (
+        (field === 'protein' || field === 'carbs' || field === 'fat') &&
+        macroModes[field] !== 'grams'
+      ) {
+        continue;
+      }
       // Leave untouched fields exactly as the server returned them, so an
       // unset goal (null/absent) is not saved back as 0.
       if (drafts[field] === initialDrafts[field]) continue;
@@ -581,6 +686,81 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       });
       return null;
     }
+
+    const anyGPerKg = MACRO_KEYS.some((m) => macroModes[m] === 'g_per_kg');
+    const parsedRefWeight = parseDraft(refWeightDraft);
+    const refWeightKg =
+      anyGPerKg && Number.isFinite(parsedRefWeight) && parsedRefWeight > 0
+        ? weightToKg(parsedRefWeight, weightUnit)
+        : anyGPerKg && latestWeightKg && latestWeightKg > 0
+          ? latestWeightKg
+          : null;
+
+    if (anyGPerKg && (!refWeightKg || refWeightKg <= 0)) {
+      Toast.show({
+        type: 'error',
+        text1: t('goals.goalsSettings.referenceWeightRequired', {
+          defaultValue: 'Enter a reference weight to calculate g/kg targets.',
+        }),
+      });
+      return null;
+    }
+
+    if (allMacrosArePercentage(macroModes)) {
+      const pctSum = MACRO_KEYS.reduce((sum, m) => {
+        const val = parseDraft(macroModeDrafts[m]);
+        return sum + (Number.isFinite(val) ? val : 0);
+      }, 0);
+      if (Math.round(pctSum) !== 100) {
+        Toast.show({
+          type: 'error',
+          text1: t('goals.mealDistribution.mustBe100', {
+            defaultValue: 'Must be 100% to save',
+          }),
+        });
+        return null;
+      }
+    }
+
+    const cal = Number(next.calories) || 0;
+    const fiber = Number(next.dietary_fiber) || 0;
+    next.macro_reference_weight_kg = anyGPerKg ? refWeightKg : null;
+
+    for (const m of MACRO_KEYS) {
+      const mode = macroModes[m];
+      if (mode === 'grams') {
+        next[`${m}_percentage`] = null;
+        next[`${m}_g_per_kg`] = null;
+      } else {
+        const val = parseDraft(macroModeDrafts[m]);
+        if (!Number.isFinite(val) || val < 0) {
+          Toast.show({
+            type: 'error',
+            text1: t('goals.invalidValue', {
+              defaultValue: 'Enter a valid number for every goal.',
+            }),
+          });
+          return null;
+        }
+        next[m] = resolveMacroGrams({
+          macro: m,
+          mode,
+          value: val,
+          calories: cal,
+          dietaryFiber: fiber,
+          referenceWeightKg: refWeightKg,
+          round: true,
+        });
+        if (mode === 'percentage') {
+          next[`${m}_percentage`] = val;
+          next[`${m}_g_per_kg`] = null;
+        } else {
+          next[`${m}_g_per_kg`] = val;
+          next[`${m}_percentage`] = null;
+        }
+      }
+    }
+
     return next;
   }, [
     base,
@@ -593,6 +773,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     mealDrafts,
     initialMealDrafts,
     waterUnit,
+    macroModes,
+    macroModeDrafts,
+    refWeightDraft,
+    weightUnit,
+    latestWeightKg,
     t,
   ]);
 
@@ -756,6 +941,22 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     setCustomDrafts(nextCustomDrafts);
     setInitialMealDrafts(nextMeals);
     setMealDrafts(nextMeals);
+    setMacroModes({
+      protein: macroModeOf(nextBase, 'protein'),
+      carbs: macroModeOf(nextBase, 'carbs'),
+      fat: macroModeOf(nextBase, 'fat'),
+    });
+    setMacroModeDrafts(toMacroModeDrafts(nextBase));
+    const nextRefKg =
+      nextBase.macro_reference_weight_kg &&
+      nextBase.macro_reference_weight_kg > 0
+        ? nextBase.macro_reference_weight_kg
+        : latestWeightKg;
+    setRefWeightDraft(
+      nextRefKg && nextRefKg > 0
+        ? String(Math.round(weightFromKg(nextRefKg, weightUnit) * 10) / 10)
+        : ''
+    );
     Toast.show({
       type: 'success',
       text1: t('goals.presets.applied', {
@@ -856,39 +1057,163 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     </Button>
   );
 
+  const macroUnitSegments: Segment<MacroMode>[] = [
+    {
+      key: 'grams',
+      label: t('goals.goalsSettings.unitGramsShort', { defaultValue: 'g' }),
+    },
+    {
+      key: 'percentage',
+      label: t('goals.goalsSettings.unitPercentShort', { defaultValue: '%' }),
+    },
+    {
+      key: 'g_per_kg',
+      label: t('goals.goalsSettings.unitGPerKgShort', {
+        defaultValue: 'g/kg',
+      }),
+    },
+  ];
+
+  const parsedRefWeightKg = (() => {
+    const num = parseDraft(refWeightDraft);
+    if (Number.isFinite(num) && num > 0) return weightToKg(num, weightUnit);
+    return latestWeightKg;
+  })();
+
+  const handleMacroModeSelect = (macro: MacroKey, nextMode: MacroMode) => {
+    const prevMode = macroModes[macro];
+    if (prevMode === nextMode) return;
+    const cal = Number.isFinite(calcCalories) ? calcCalories : 0;
+    const fiber = parseDraft(drafts.dietary_fiber);
+    const fiberNum = Number.isFinite(fiber) ? fiber : 0;
+    const currentVal = parseDraft(
+      prevMode === 'grams' ? drafts[macro] : macroModeDrafts[macro]
+    );
+    const currentGrams = Number.isFinite(currentVal)
+      ? resolveMacroGrams({
+          macro,
+          mode: prevMode,
+          value: currentVal,
+          calories: cal,
+          dietaryFiber: fiberNum,
+          referenceWeightKg: parsedRefWeightKg,
+          round: true,
+        })
+      : 0;
+
+    setMacroModes((prev) => ({ ...prev, [macro]: nextMode }));
+    if (nextMode === 'grams') {
+      setDrafts((prev) => ({ ...prev, [macro]: String(currentGrams) }));
+    } else if (nextMode === 'percentage') {
+      const macroCal = Math.max(0, cal - fiberNum * 2);
+      const est =
+        macroCal > 0
+          ? Math.round(
+              ((currentGrams * MACRO_KCAL_PER_GRAM[macro]) / macroCal) * 100
+            )
+          : 0;
+      setMacroModeDrafts((prev) => ({ ...prev, [macro]: String(est) }));
+    } else {
+      const wKg = parsedRefWeightKg;
+      const est =
+        wKg && wKg > 0 ? Math.round((currentGrams / wKg) * 10) / 10 : 0;
+      setMacroModeDrafts((prev) => ({ ...prev, [macro]: String(est) }));
+      if (!refWeightDraft && latestWeightKg && latestWeightKg > 0) {
+        setRefWeightDraft(
+          String(Math.round(weightFromKg(latestWeightKg, weightUnit) * 10) / 10)
+        );
+      }
+    }
+  };
+
   const renderFields = (fields: GoalField[]) =>
-    fields.map((field) => (
-      <View key={field} className="gap-1">
-        <Text className="text-sm font-medium text-text-primary">
-          {labels[field]}
-        </Text>
-        {ENERGY_FIELDS.has(field) ? (
-          <EnergyFormInput
-            kcalValue={drafts[field]}
-            onChangeKcal={(text) =>
-              setDrafts((prev) => ({ ...prev, [field]: text }))
-            }
-            keyboardType="decimal-pad"
-            accessibilityLabel={labels[field]}
-            testID={`goal-input-${field}`}
-          />
-        ) : (
-          <FormInput
-            value={drafts[field]}
-            onChangeText={(text) =>
-              setDrafts((prev) => ({ ...prev, [field]: text }))
-            }
-            keyboardType="decimal-pad"
-            accessibilityLabel={labels[field]}
-            testID={`goal-input-${field}`}
-          />
-        )}
-        {userData &&
-          getAutoCalculateFamily(field) !== null &&
-          renderCalculate(field as NutrientGoalField)}
-        {directionDrafts[field] && renderDirection(field as NutrientGoalField)}
-      </View>
-    ));
+    fields.map((field) => {
+      const isMacro =
+        field === 'protein' || field === 'carbs' || field === 'fat';
+      const macroMode = isMacro ? macroModes[field] : 'grams';
+      const cal = Number.isFinite(calcCalories) ? calcCalories : 0;
+      const fiber = parseDraft(drafts.dietary_fiber);
+      const fiberNum = Number.isFinite(fiber) ? fiber : 0;
+      const activeValue = isMacro
+        ? macroMode === 'grams'
+          ? drafts[field]
+          : macroModeDrafts[field]
+        : drafts[field];
+      const parsedActive = parseDraft(activeValue);
+      const previewGrams =
+        isMacro && macroMode !== 'grams' && Number.isFinite(parsedActive)
+          ? resolveMacroGrams({
+              macro: field,
+              mode: macroMode,
+              value: parsedActive,
+              calories: cal,
+              dietaryFiber: fiberNum,
+              referenceWeightKg: parsedRefWeightKg,
+              round: true,
+            })
+          : null;
+
+      const fieldLabel = isMacro
+        ? macroMode === 'percentage'
+          ? labels[field].replace(/\s*\([^)]*\)$/, ' (%)')
+          : macroMode === 'g_per_kg'
+            ? labels[field].replace(/\s*\([^)]*\)$/, ' (g/kg)')
+            : labels[field]
+        : labels[field];
+
+      return (
+        <View key={field} className="gap-1">
+          <Text className="text-sm font-medium text-text-primary">
+            {fieldLabel}
+          </Text>
+          {isMacro && (
+            <SegmentedControl
+              segments={macroUnitSegments}
+              activeKey={macroMode}
+              onSelect={(mode) => handleMacroModeSelect(field, mode)}
+            />
+          )}
+          {ENERGY_FIELDS.has(field) ? (
+            <EnergyFormInput
+              kcalValue={drafts[field]}
+              onChangeKcal={(text) =>
+                setDrafts((prev) => ({ ...prev, [field]: text }))
+              }
+              keyboardType="decimal-pad"
+              accessibilityLabel={labels[field]}
+              testID={`goal-input-${field}`}
+            />
+          ) : (
+            <FormInput
+              value={activeValue}
+              onChangeText={(text) => {
+                if (isMacro && macroMode !== 'grams') {
+                  setMacroModeDrafts((prev) => ({ ...prev, [field]: text }));
+                } else {
+                  setDrafts((prev) => ({ ...prev, [field]: text }));
+                }
+              }}
+              keyboardType="decimal-pad"
+              accessibilityLabel={fieldLabel}
+              testID={`goal-input-${field}`}
+            />
+          )}
+          {previewGrams !== null && (
+            <Text className="text-xs text-text-secondary">
+              {t('goals.goalsSettings.calculatedMacroGrams', {
+                defaultValue: '= {{grams}} g',
+                grams: formatLocalizedNumber(previewGrams),
+              })}
+            </Text>
+          )}
+          {userData &&
+            getAutoCalculateFamily(field) !== null &&
+            renderCalculate(field as NutrientGoalField)}
+          {directionDrafts[field] &&
+            renderDirection(field as NutrientGoalField)}
+        </View>
+      );
+    });
 
   const sectionTitle = (text: string) => (
     <Text className="text-base font-semibold text-text-primary pt-2">
@@ -995,6 +1320,56 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         t('goals.sections.macros', { defaultValue: 'Calories & macros' })
       )}
       {renderFields(MACRO_FIELDS)}
+      {MACRO_KEYS.some((m) => macroModes[m] === 'g_per_kg') && (
+        <View className="gap-2 rounded-xl border border-border bg-surface p-3">
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="text-sm font-medium text-text-primary">
+              {t('goals.goalsSettings.referenceWeightWithUnit', {
+                defaultValue: 'Reference weight ({{unit}})',
+                unit: weightUnit,
+              })}
+            </Text>
+            {latestWeightKg !== null && (
+              <Button
+                variant="secondary"
+                className="py-1.5"
+                textClassName="text-xs"
+                onPress={() =>
+                  setRefWeightDraft(
+                    String(
+                      Math.round(
+                        weightFromKg(latestWeightKg, weightUnit) * 10
+                      ) / 10
+                    )
+                  )
+                }
+              >
+                {t('goals.goalsSettings.useLatestWeighIn', {
+                  defaultValue: 'Use latest ({{weight}} {{unit}})',
+                  weight: formatLocalizedNumber(
+                    Math.round(weightFromKg(latestWeightKg, weightUnit) * 10) /
+                      10
+                  ),
+                  unit: weightUnit,
+                })}
+              </Button>
+            )}
+          </View>
+          <FormInput
+            value={refWeightDraft}
+            onChangeText={setRefWeightDraft}
+            keyboardType="decimal-pad"
+            accessibilityLabel={t(
+              'goals.goalsSettings.referenceWeightWithUnit',
+              {
+                defaultValue: 'Reference weight ({{unit}})',
+                unit: weightUnit,
+              }
+            )}
+            testID="goal-input-reference-weight"
+          />
+        </View>
+      )}
       {sectionTitle(
         t('goals.sections.nutrients', { defaultValue: 'Other nutrients' })
       )}

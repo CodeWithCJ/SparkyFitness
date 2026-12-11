@@ -67,7 +67,8 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
   const deleteEntryMutation = useDeleteMedicationEntry();
   const { entryForDue, logDose, toggleTaken, logPrn } = useLogDose(
     selectedDate,
-    entries
+    entries,
+    med ? [med] : undefined
   );
 
   const [iconDanger, textSecondary] = useCSSVariable([

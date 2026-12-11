@@ -65,7 +65,7 @@ struct WorkoutMoreUpNextPage: View {
                 if next != nil, checkIn.context.exerciseDoNow == true, let anchor = store.currentStep?.exerciseEntryId, let next {
                     cardButton(String(localized: "watch.workout.doFirst", defaultValue: "Do first")) {
                         session.sendWorkoutEdit(.doExerciseNow(exerciseEntryId: next.exerciseEntryId, anchorEntryId: anchor))
-                        store.jumpToExercise(next.exerciseEntryId)
+                        store.doExerciseNow(next.exerciseEntryId)
                     }
                 }
                 cardButton(String(localized: "watch.workout.moreList", defaultValue: "List"), action: onOpenList)

@@ -17,24 +17,19 @@ import { ExpandedGoals } from '@/types/goals';
 import { WaterAndExerciseFields } from './WaterAndExerciseFields';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
-import { buildGoalsPayload, getMealPercentage } from '@/utils/goals';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import {
+  buildGoalsPayload,
+  finalizeMacrosForSave,
+  getMealPercentage,
+  isMacroDistributionValid,
+} from '@/utils/goals';
 import { useNutrientAutoCalculate } from '@/hooks/Goals/useNutrientAutoCalculate';
 import { NutrientAutoCalculate } from './NutrientAutoCalculate';
 import { AutoCalculateToolbar } from './AutoCalculateToolbar';
+import { MacroTargetsSection } from './MacroTargetsSection';
+import { useMostRecentWeightQuery } from '@/hooks/Diary/useDailyProgress';
 import { CalorieCyclingGoalHint } from '@/components/CalorieCyclingGoalHint';
 import { useCalorieCyclingForDay } from '@/hooks/Goals/useCalorieCyclingActive';
-
-const calculateGrams = (
-  calories: number,
-  percentage: number,
-  nutrient: 'protein' | 'carbs' | 'fat',
-  dietaryFiber: number = 0
-) => {
-  const factor = nutrient === 'fat' ? 9 : 4;
-  const adjustedCalories = Math.max(0, calories - dietaryFiber * 2);
-  return Math.round((adjustedCalories * (percentage / 100)) / factor);
-};
 
 interface DailyGoalsProps {
   goals: ExpandedGoals;
@@ -61,6 +56,8 @@ export const DailyGoals = ({
   const { user } = useAuth();
   const { data: customNutrients } = useCustomNutrients();
   const { data: mealTypes = [] } = useMealTypes();
+  const { data: weightData } = useMostRecentWeightQuery();
+  const latestWeightKg = weightData?.weight ? Number(weightData.weight) : null;
 
   const autoCalcCandidateKeys = useMemo(
     () =>
@@ -92,10 +89,6 @@ export const DailyGoals = ({
     goals.calories !== initialCalories
   );
 
-  const [macroInputType, setMacroInputType] = useState<'grams' | 'percentages'>(
-    goals.protein_percentage !== null ? 'percentages' : 'grams'
-  );
-
   const visibleMeals = useMemo(
     () => mealTypes.filter((m) => m.is_visible),
     [mealTypes]
@@ -112,16 +105,10 @@ export const DailyGoals = ({
     return percentages;
   }, [goals, visibleMeals]);
 
-  const currentMacroTotal = useMemo(() => {
-    if (macroInputType === 'grams') return 100;
-    return (
-      (goals.protein_percentage || 0) +
-      (goals.carbs_percentage || 0) +
-      (goals.fat_percentage || 0)
-    );
-  }, [goals, macroInputType]);
-
-  const isMacroValid = Math.round(currentMacroTotal) === 100;
+  const isMacroValid = useMemo(
+    () => isMacroDistributionValid(goals, latestWeightKg),
+    [goals, latestWeightKg]
+  );
 
   const handleApplySelected = () => {
     applySelected((updates) => setGoals((prev) => ({ ...prev, ...updates })));
@@ -132,25 +119,7 @@ export const DailyGoals = ({
 
   const handleSaveGoals = async () => {
     if (!user) return;
-    const finalGoals = { ...goals };
-    if (macroInputType === 'percentages') {
-      const cal = finalGoals.calories;
-      const fiber = finalGoals.dietary_fiber || 0;
-      const adjustedCal = Math.max(0, cal - fiber * 2);
-      finalGoals.protein = Math.round(
-        (adjustedCal * (finalGoals.protein_percentage || 0)) / 100 / 4
-      );
-      finalGoals.carbs = Math.round(
-        (adjustedCal * (finalGoals.carbs_percentage || 0)) / 100 / 4
-      );
-      finalGoals.fat = Math.round(
-        (adjustedCal * (finalGoals.fat_percentage || 0)) / 100 / 9
-      );
-    } else {
-      finalGoals.protein_percentage = null;
-      finalGoals.carbs_percentage = null;
-      finalGoals.fat_percentage = null;
-    }
+    const finalGoals = finalizeMacrosForSave(goals, latestWeightKg);
     // Only a manual calorie edit overrides the adaptive/goal-mode setup;
     // changing macros alone must leave it intact.
     const caloriesEdited = finalGoals.calories !== initialCalories;
@@ -241,110 +210,15 @@ export const DailyGoals = ({
                 cycling={calorieCycling}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t('goals.goalsSettings.macrosBy', 'Macros By')}</Label>
-              <RadioGroup
-                value={macroInputType}
-                onValueChange={(v: 'grams' | 'percentages') =>
-                  setMacroInputType(v)
-                }
-                className="flex h-10 items-center gap-4 border rounded-md px-3"
-              >
-                <div className="flex items-center gap-1.5">
-                  <RadioGroupItem value="grams" id="m-g" />
-                  <Label htmlFor="m-g" className="text-xs cursor-pointer">
-                    {t('goals.goalsSettings.grams', 'Grams')}
-                  </Label>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <RadioGroupItem value="percentages" id="m-p" />
-                  <Label htmlFor="m-p" className="text-xs cursor-pointer">
-                    {t('goals.goalsSettings.percentages', 'Percentages')}
-                  </Label>
-                </div>
-              </RadioGroup>
-            </div>
           </div>
 
           {/* Macro Inputs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            {(['protein', 'carbs', 'fat'] as const).map((m) => (
-              <div key={m} className="space-y-1.5">
-                <Label className="text-xs capitalize">
-                  {t(m, m)} {macroInputType === 'grams' ? '(g)' : '(%)'}
-                </Label>
-                <NumericInput
-                  step={0.1}
-                  decimals={1}
-                  min={0}
-                  max={macroInputType === 'percentages' ? 100 : undefined}
-                  value={
-                    macroInputType === 'grams'
-                      ? (goals[m] ?? 0)
-                      : Number(
-                          goals[`${m}_percentage` as keyof ExpandedGoals] ?? 0
-                        )
-                  }
-                  onValueChange={(val) => {
-                    setGoals((prev) => ({
-                      ...prev,
-                      [macroInputType === 'grams' ? m : `${m}_percentage`]:
-                        val ?? 0,
-                    }));
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-
-          {macroInputType === 'percentages' && (
-            <div className="space-y-2 mb-6">
-              <div
-                className={`text-sm font-medium text-right ${isMacroValid ? 'text-green-600' : 'text-destructive'}`}
-              >
-                {t(
-                  'goals.goalsSettings.total',
-                  'Total: {{currentMacroTotal}}%',
-                  { currentMacroTotal }
-                )}{' '}
-                {!isMacroValid && (
-                  <span>{`(${t('goals.mealDistribution.mustBe100', 'Must be 100% to save')})`}</span>
-                )}
-              </div>
-              <div className="p-3 bg-muted/50 rounded-md text-xs text-muted-foreground grid grid-cols-3 gap-2">
-                <span>
-                  {t('goals.goalsSettings.proteinG', 'Protein: {{grams}}g', {
-                    grams: calculateGrams(
-                      goals.calories,
-                      goals.protein_percentage || 0,
-                      'protein',
-                      goals.dietary_fiber
-                    ),
-                  })}
-                </span>
-                <span>
-                  {t('goals.goalsSettings.carbsG', 'Carbs: {{grams}}g', {
-                    grams: calculateGrams(
-                      goals.calories,
-                      goals.carbs_percentage || 0,
-                      'carbs',
-                      goals.dietary_fiber
-                    ),
-                  })}
-                </span>
-                <span>
-                  {t('goals.goalsSettings.fatG', 'Fat: {{grams}}g', {
-                    grams: calculateGrams(
-                      goals.calories,
-                      goals.fat_percentage || 0,
-                      'fat',
-                      goals.dietary_fiber
-                    ),
-                  })}
-                </span>
-              </div>
-            </div>
-          )}
+          <MacroTargetsSection
+            goals={goals}
+            onUpdate={setGoals}
+            latestWeightKg={latestWeightKg}
+            idPrefix="daily-goals"
+          />
 
           <Separator className="my-5" />
 

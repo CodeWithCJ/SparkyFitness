@@ -295,6 +295,9 @@ export function useRecipeSource(mealId: string, scope: string | null) {
 interface RecipeImportReviewState {
   key: string;
   mappings: Record<string, RecipeImportMapping>;
+  removedIds: string[];
+  forgettingIds: string[];
+  forgottenIds: string[];
   suggestions: RecipeImportSuggestionResponse['ingredients'];
   warnings: string[];
   progress: { done: number; total: number } | null;
@@ -385,6 +388,9 @@ export function useRecipeImport(
     return {
       key,
       mappings: scope ? recipeImportInitialMappings(preview.ingredients) : {},
+      removedIds: [],
+      forgettingIds: [],
+      forgottenIds: [],
       suggestions: [],
       warnings: [],
       progress: null,
@@ -427,6 +433,21 @@ export function useRecipeImport(
       error: null,
     });
   }
+  function removeIngredient(ingredientId: string) {
+    if (!valid() || session.state.saved || session.state.saving) return;
+    const mappings = { ...session.state.mappings };
+    delete mappings[ingredientId];
+    update({
+      removedIds: session.state.removedIds.includes(ingredientId)
+        ? session.state.removedIds
+        : [...session.state.removedIds, ingredientId],
+      mappings,
+      suggestions: session.state.suggestions.filter(
+        (row) => row.ingredientId !== ingredientId
+      ),
+      error: null,
+    });
+  }
   async function forgetSavedMapping(
     ingredientId: string,
     mappingId: string
@@ -434,20 +455,47 @@ export function useRecipeImport(
     if (!valid() || session.state.saving || session.state.saved) return false;
     const mappings = { ...session.state.mappings };
     delete mappings[ingredientId];
-    update({ mappings });
-    return forgetOwnedRecipeMapping(
-      client,
-      scope,
-      preview.providerId,
-      mappingId,
-      valid
-    );
+    update({
+      mappings,
+      forgettingIds: session.state.forgettingIds.includes(ingredientId)
+        ? session.state.forgettingIds
+        : [...session.state.forgettingIds, ingredientId],
+    });
+    try {
+      const removed = await forgetOwnedRecipeMapping(
+        client,
+        scope,
+        preview.providerId,
+        mappingId,
+        valid
+      );
+      if (removed && valid()) {
+        const cleared = { ...session.state.mappings };
+        delete cleared[ingredientId];
+        update({
+          mappings: cleared,
+          forgottenIds: session.state.forgottenIds.includes(ingredientId)
+            ? session.state.forgottenIds
+            : [...session.state.forgottenIds, ingredientId],
+        });
+      }
+      return removed;
+    } finally {
+      if (valid()) {
+        update({
+          forgettingIds: session.state.forgettingIds.filter(
+            (id) => id !== ingredientId
+          ),
+        });
+      }
+    }
   }
   async function suggest(useAi: boolean) {
     if (!valid() || session.state.suggesting || session.state.saved) return;
     const ids = preview.ingredients
       .filter(
         (row) =>
+          !session.state.removedIds.includes(row.ingredientId) &&
           !row.issues.includes('linked_recipe') &&
           !session.state.mappings[row.ingredientId]
       )
@@ -521,13 +569,16 @@ export function useRecipeImport(
             'Check your meals library before trying again. The save outcome is uncertain.',
         })
       );
-    const mappings = preview.ingredients.map(
+    const visibleIngredients = preview.ingredients.filter(
+      (row) => !session.state.removedIds.includes(row.ingredientId)
+    );
+    const mappings = visibleIngredients.map(
       (row) => session.state.mappings[row.ingredientId]
     );
     if (
       !mappings.length ||
       mappings.some((row) => !row) ||
-      preview.ingredients.some((row) => row.issues.includes('linked_recipe'))
+      visibleIngredients.some((row) => row.issues.includes('linked_recipe'))
     )
       throw new Error(
         t('recipeImport.finishReview', {
@@ -583,5 +634,12 @@ export function useRecipeImport(
       });
     }
   }
-  return { ...state, confirm, forgetSavedMapping, suggest, save };
+  return {
+    ...state,
+    confirm,
+    removeIngredient,
+    forgetSavedMapping,
+    suggest,
+    save,
+  };
 }

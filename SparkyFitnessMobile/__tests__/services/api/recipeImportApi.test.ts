@@ -25,7 +25,7 @@ it('lists private saved mappings using the pinned owner connection', async () =>
   await listRecipeMappings('provider /', 2, config);
   expect(request).toHaveBeenCalledWith(
     expect.objectContaining({
-      endpoint: '/api/v2/recipe-imports/mealie/provider%20%2F/mappings?page=2',
+      endpoint: '/api/v2/recipe-imports/provider%20%2F/mappings?page=2',
       serverConfig: config,
     })
   );
@@ -40,8 +40,7 @@ it('forgets only the saved mapping using DELETE on the pinned owner connection',
   await forgetRecipeMapping('provider /', 'mapping /', config);
   expect(request).toHaveBeenCalledWith(
     expect.objectContaining({
-      endpoint:
-        '/api/v2/recipe-imports/mealie/provider%20%2F/mappings/mapping%20%2F',
+      endpoint: '/api/v2/recipe-imports/provider%20%2F/mappings/mapping%20%2F',
       method: 'DELETE',
       serverConfig: config,
     })

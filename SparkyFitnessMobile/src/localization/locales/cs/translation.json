@@ -7382,8 +7382,7 @@
       "level": {
         "high": "Připraveni na náročný trénink.",
         "moderate": "Vhodné pro běžný trénink, ale ne pro ten nejtěžší.",
-        "low": "Nejste zregenerovaní. Lepší je lehký den nebo odpočinek.",
-        "noData": "Zatím není dost údajů. Zaznamenejte tréninky a spánek a uvidíte svou připravenost."
+        "low": "Nejste zregenerovaní. Lepší je lehký den nebo odpočinek."
       },
       "form": {
         "fresh": "Svěží: nedávný trénink je lehký ve srovnání s tím, co jste si vybudovali.",
@@ -7397,19 +7396,12 @@
         "restingHeartRate": "Klidová tepová frekvence",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms oproti vašemu obvyklému {{baseline}} ms",
-        "hrvNights": "{{current}} ms oproti vašemu obvyklému {{baseline}} ms (medián z {{count}} nocí)",
-        "restingHeartRate": "{{current}} tep/min oproti vašemu obvyklému {{baseline}} tep/min",
-        "restingHeartRateNights": "{{current}} tep/min oproti vašemu obvyklému {{baseline}} tep/min (medián z {{count}} nocí)"
-      },
       "loadFailed": "Vaši připravenost se nepodařilo načíst.",
       "outOf": "připravenost ze 100",
       "fitness": "Kondice",
       "fatigue": "Únava",
       "formLabel": "Forma",
-      "title": "Připravenost a forma",
-      "subtitle": "Jak jste dnes připraveni, podle tréninkové formy, spánku a klidové tepové frekvence."
+      "title": "Připravenost a forma"
     },
     "paceZones": {
       "title": "Tempové zóny",
@@ -11024,7 +11016,6 @@
     "result": {
       "missing": "Tento test už není uložen.",
       "when": "{{date}} · {{test}}",
-      "derived": "Prahové tempo {{pace}}. Na 5 km to odpovídá asi {{time}}.",
       "changeTitle": "Od vašeho testu dne {{date}}",
       "changeThreshold": "Prahové tempo: {{change}}.",
       "pacesTitle": "Vaše tréninková tempa",
