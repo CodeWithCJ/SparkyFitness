@@ -171,16 +171,20 @@ describe('exercise modality writers', () => {
         load_convention: 'per_side',
       });
       // The exercise and its entries change in one transaction.
-      expect(mockClient.query).toHaveBeenCalledTimes(4);
+      expect(mockClient.query).toHaveBeenCalledTimes(5);
       expect(mockClient.query.mock.calls[0][0]).toBe('BEGIN');
+      // Taken before the update, so an entry being logged waits for it.
+      expect(mockClient.query.mock.calls[1][0]).toContain(
+        'pg_advisory_xact_lock('
+      );
       expect(
-        mockClient.query.mock.calls[1][1][UPDATE_LOAD_CONVENTION_PARAM]
+        mockClient.query.mock.calls[2][1][UPDATE_LOAD_CONVENTION_PARAM]
       ).toBe('per_side');
-      const [sql, params] = mockClient.query.mock.calls[2];
+      const [sql, params] = mockClient.query.mock.calls[3];
       expect(sql).toContain('UPDATE exercise_entries SET load_convention');
       // Only the editing person's own entries follow, not a delegate's.
       expect(params).toEqual(['per_side', id, userId]);
-      expect(mockClient.query.mock.calls[3][0]).toBe('COMMIT');
+      expect(mockClient.query.mock.calls[4][0]).toBe('COMMIT');
     });
 
     it('rolls everything back when the entries update fails', async () => {
