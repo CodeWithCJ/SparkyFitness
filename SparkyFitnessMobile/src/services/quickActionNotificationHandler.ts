@@ -7,7 +7,10 @@ import {
   belongsToOtherServer,
   currentServerId,
 } from './notificationServerScope';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  useAppPreferencesStore,
+  whenPreferencesHydrated,
+} from '../stores/appPreferencesStore';
 import {
   COACH_NUDGE_CATEGORY,
   COACHES_CHANNEL_ID,
@@ -145,6 +148,7 @@ async function handleQuickSnooze(
   response: Notifications.NotificationResponse
 ): Promise<void> {
   const content = response.notification.request.content;
+  await whenPreferencesHydrated();
   if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
   const snoozeMinutes =
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
