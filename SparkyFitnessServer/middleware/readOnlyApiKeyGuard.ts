@@ -14,7 +14,13 @@ const ALLOWED_API_KEY_AUTH_MUTATION_PATHS = new Set<string>();
 
 function normalizeAuthPath(req: AuthRouteRequest): string {
   const raw = req.path ?? req.originalUrl?.split('?')[0] ?? '';
-  const collapsed = raw.replace(/\/+/g, '/').replace(/\/+$/, '');
+  let pathname = raw;
+  try {
+    pathname = new URL(raw, 'http://localhost').pathname;
+  } catch {
+    // Fall back to raw path if URL parsing fails.
+  }
+  const collapsed = pathname.replace(/\/+/g, '/').replace(/\/+$/, '');
   return collapsed || '/';
 }
 

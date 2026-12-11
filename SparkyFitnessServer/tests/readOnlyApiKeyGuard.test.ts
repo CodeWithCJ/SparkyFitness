@@ -56,6 +56,13 @@ describe('isApiKeyAuthRouteBlocked', () => {
         })
       ).resolves.toBe(true);
     }
+    await expect(
+      isApiKeyAuthRouteBlocked({
+        method: 'GET',
+        path: '/api/auth/x/../admin/list-users',
+        headers: KEY_HEADERS,
+      })
+    ).resolves.toBe(true);
   });
 
   it('blocks an API key on /api/auth/change-password', async () => {
