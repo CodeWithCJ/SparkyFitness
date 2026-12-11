@@ -208,6 +208,12 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
     ),
   };
 
+  // #2752: when exercise earns calories back (Dynamic Goal, Percentage
+  // earn-back), the goal shown is the day's effective one, so "remaining" and
+  // "eaten" add up to it; the base goal and the exercise part sit beneath.
+  // Mobile shows the same since #3137.
+  const showEffectiveGoal = display.exerciseCredited > 0;
+
   const calorieGoalPref = goalTypePreferences?.['calories'];
   const isTargetBand =
     calorieGoalPref?.goalType === 'target' &&
@@ -505,10 +511,12 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 }`}
               >
                 <Flag className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-0.5 sm:mr-1 shrink-0" />
-                <span>
+                <span data-testid="daily-progress-goal">
                   {isTargetBand
                     ? `${targetMinConverted}–${targetMaxConverted}`
-                    : display.goal}
+                    : showEffectiveGoal
+                      ? display.goal + display.exerciseCredited
+                      : display.goal}
                 </span>
               </div>
               <div className="text-xs dark:text-slate-400 text-gray-500 whitespace-nowrap">
@@ -518,6 +526,21 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   { energyUnitString: getEnergyUnitString(energyUnit) }
                 )}
               </div>
+              {!isTargetBand && showEffectiveGoal && (
+                <div
+                  className="text-[10px] dark:text-slate-500 text-gray-400 whitespace-nowrap"
+                  data-testid="daily-progress-goal-breakdown"
+                >
+                  {t(
+                    'exercise.dailyProgress.goalWithExercise',
+                    '{{base}} + {{exercise}} exercise',
+                    {
+                      base: display.goal,
+                      exercise: display.exerciseCredited,
+                    }
+                  )}
+                </div>
+              )}
               {cyclingLabel && (
                 <Badge
                   variant="secondary"

@@ -117,6 +117,7 @@ import {
   quantizeSetWeightKg,
   resolveCurrentSetId,
   SET_TYPE_OPTIONS,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
@@ -171,7 +172,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   const { preferences } = usePreferences();
-  const weightUnit = (preferences?.default_weight_unit ?? 'kg') as 'kg' | 'lbs';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { getImageSource } = useExerciseImageSource();

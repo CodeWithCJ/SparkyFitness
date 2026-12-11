@@ -131,8 +131,13 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     [isSystemMealType, summary, mealTypeName]
   );
 
-  const { copyMeal, isPending: isCopying } = useCopyFoodEntries({
+  const {
+    copyMeal,
+    copyMealToDays,
+    isPending: isCopying,
+  } = useCopyFoodEntries({
     onSuccess: () => copySheetRef.current?.dismiss(),
+    onManySuccess: () => copySheetRef.current?.dismiss(),
   });
   // "other" is a synthetic bucket that aggregates every non-standard meal type,
   // so it has no single real meal type to copy from (the server would match
@@ -364,6 +369,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         ref={copySheetRef}
         isPending={isCopying}
         onCopy={(payload) => copyMeal(payload)}
+        onCopyMany={(payloads) => void copyMealToDays(payloads)}
       />
       <CopyMealSheet
         ref={moveSheetRef}

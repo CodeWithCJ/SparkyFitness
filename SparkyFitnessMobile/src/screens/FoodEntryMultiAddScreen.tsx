@@ -32,7 +32,14 @@ import type { TFunction } from 'i18next';
 import { useFoodSearchSelection } from '../hooks/useFoodSearchSelection';
 import type { BasketRow } from '../hooks/useFoodSearchSelection';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
-import { formatDateLabel } from '../utils/dateUtils';
+import {
+  formatDateLabel,
+  getDeviceTimezone,
+  getTodayDate,
+} from '../utils/dateUtils';
+import { prefillEntryTime, userHourMinute } from '@workspace/shared';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
+import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatServingUnit } from '../utils/foodDetails';
 import { getMealTypeDisplayLabel } from '../utils/mealNutrition';
@@ -246,6 +253,37 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
 
   const { submitBatch, isSubmitting } = useAddFoodEntriesBatch();
 
+  // #2731: one time for every food of the batch, prefilled like single add
+  // (the meal's default time, or now for today) and following the bulk meal
+  // until the person picks a time.
+  const timeSheetRef = useRef<TimeSheetRef>(null);
+  const [entryTime, setEntryTime] = useState('');
+  const entryTimeTouched = useRef(false);
+  const bulkMealDefaultTime = mealTypeById.get(
+    effectiveBulkMealTypeId
+  )?.default_time;
+  useEffect(() => {
+    if (entryTimeTouched.current) return;
+    setEntryTime(
+      prefillEntryTime({
+        defaultTime: bulkMealDefaultTime,
+        isToday: date === getTodayDate(),
+        tz: getDeviceTimezone(),
+      })
+    );
+  }, [date, bulkMealDefaultTime]);
+  const handleSelectEntryTime = (time: string) => {
+    if (isSubmitting) return;
+    entryTimeTouched.current = true;
+    setEntryTime(time);
+  };
+  const handleSetEntryTimeNow = () => {
+    const { hour, minute } = userHourMinute(getDeviceTimezone());
+    handleSelectEntryTime(
+      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+    );
+  };
+
   // Rows excluded from a plain "Add all": a confirmed rejection is safe to
   // retry (the server told us it did not commit), but an unknown outcome may
   // already be in the diary — resubmitting it needs the explicit per-row
@@ -278,8 +316,9 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
       quantityText: row.quantityText,
       mealTypeId: row.mealTypeId || resolvedDefaultMealTypeId,
       entryDate: date,
+      entryTime,
     }),
-    [date, resolvedDefaultMealTypeId]
+    [date, resolvedDefaultMealTypeId, entryTime]
   );
 
   const runBatch = useCallback(
@@ -446,6 +485,61 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
                   </TouchableOpacity>
                 )}
               />
+            </View>
+
+            <View className="flex-row items-center">
+              <TouchableOpacity
+                onPress={() => timeSheetRef.current?.present()}
+                disabled={isSubmitting}
+                activeOpacity={0.7}
+                className="flex-row items-center"
+                accessibilityRole="button"
+                accessibilityLabel={t(
+                  'foodEntryMultiAdd.accessibility.timeForAll',
+                  {
+                    time:
+                      formatTimeLabel(entryTime, preferences?.time_format) ??
+                      t('foodEntryAdd.labels.none', { defaultValue: 'None' }),
+                    defaultValue: 'Time for all items: {{time}}',
+                  }
+                )}
+              >
+                <Text className="text-text-secondary text-base mr-2">
+                  {t('foodEntryAdd.labels.time', { defaultValue: 'Time' })}
+                </Text>
+                <Text className="text-text-primary text-base font-medium mr-1">
+                  {formatTimeLabel(entryTime, preferences?.time_format) ??
+                    t('foodEntryAdd.labels.none', { defaultValue: 'None' })}
+                </Text>
+                <Icon
+                  name="chevron-down"
+                  size={12}
+                  color={textMuted}
+                  weight="medium"
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                disabled={isSubmitting}
+                className="ml-4"
+                onPress={handleSetEntryTimeNow}
+              >
+                <Text className="text-text-link text-sm font-medium">
+                  {t('foodEntryAdd.actions.now', { defaultValue: 'Now' })}
+                </Text>
+              </TouchableOpacity>
+              {entryTime !== '' && (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  disabled={isSubmitting}
+                  className="ml-4"
+                  onPress={() => handleSelectEntryTime('')}
+                >
+                  <Text className="text-text-link text-sm font-medium">
+                    {t('foodEntryAdd.actions.clear', { defaultValue: 'Clear' })}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {hasUnknownRows && (
@@ -657,6 +751,11 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
           onPress={handleAddAll}
         />
       </KeyboardAvoidingView>
+      <TimeSheet
+        ref={timeSheetRef}
+        value={entryTime}
+        onSelectTime={handleSelectEntryTime}
+      />
     </View>
   );
 };

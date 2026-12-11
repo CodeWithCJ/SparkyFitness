@@ -116,6 +116,7 @@ import {
 import {
   liveExerciseConfigFromPreset,
   makeDefaultStartSet,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
 import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
@@ -411,7 +412,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   );
 
   const { preferences } = usePreferences();
-  const weightUnit = (preferences?.default_weight_unit as 'kg' | 'lbs') ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const weightMode = preferences?.default_weight_unit ?? 'kg';

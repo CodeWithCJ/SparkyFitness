@@ -1,4 +1,5 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import { useCopyFoodEntries } from '../../src/hooks/useCopyFoodEntries';
 import { copyFoodEntries } from '../../src/services/api/foodEntriesApi';
 import {
@@ -97,5 +98,69 @@ describe('useCopyFoodEntries', () => {
       expect(result.current.isPending).toBe(false);
     });
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  describe('copyMealToDays (#2920)', () => {
+    const toDay = (targetDate: string) => ({ ...payload, targetDate });
+
+    test('copies to each day in order and keeps going past a failed day', async () => {
+      mockCopyFoodEntries
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce(undefined);
+      const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+      const onManySuccess = jest.fn();
+      const { result } = renderHook(
+        () => useCopyFoodEntries({ onManySuccess }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+
+      await act(async () => {
+        await result.current.copyMealToDays([
+          toDay('2026-05-16'),
+          toDay('2026-05-17'),
+          toDay('2026-05-18'),
+        ]);
+      });
+
+      expect(
+        mockCopyFoodEntries.mock.calls.map(([sent]) => sent.targetDate)
+      ).toEqual(['2026-05-16', '2026-05-17', '2026-05-18']);
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ['dailySummary', '2026-05-18'],
+        refetchType: 'all',
+      });
+      expect(invalidateSpy).not.toHaveBeenCalledWith({
+        queryKey: ['dailySummary', '2026-05-17'],
+        refetchType: 'all',
+      });
+      expect(onManySuccess).toHaveBeenCalledWith(['2026-05-16', '2026-05-18']);
+      expect(Toast.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text2: expect.stringContaining('2026-05-17'),
+        })
+      );
+      expect(result.current.isPending).toBe(false);
+      invalidateSpy.mockRestore();
+    });
+
+    test('reports success when every day was copied', async () => {
+      mockCopyFoodEntries.mockResolvedValue(undefined);
+      const { result } = renderHook(() => useCopyFoodEntries(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+
+      await act(async () => {
+        await result.current.copyMealToDays([
+          toDay('2026-05-16'),
+          toDay('2026-05-17'),
+        ]);
+      });
+
+      expect(Toast.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'success' })
+      );
+    });
   });
 });

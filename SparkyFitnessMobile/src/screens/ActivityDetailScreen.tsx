@@ -37,6 +37,7 @@ import {
   setDistanceFromKm,
   setDistanceUnitLabel,
   resolveSnapshotModality,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import {
   useDeleteExerciseEntry,
@@ -98,7 +99,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
-  const weightUnit = (preferences?.default_weight_unit as 'kg' | 'lbs') ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
 
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
   const linkSheetRef = useRef<LinkSyncedWorkoutSheetRef>(null);

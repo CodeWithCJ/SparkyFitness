@@ -1428,6 +1428,7 @@
       "eaten2": "{{energyUnitString}} eaten",
       "burned2": "{{energyUnitString}} burned",
       "goal2": "{{energyUnitString}} goal",
+      "goalWithExercise": "{{base}} + {{exercise}} exercise",
       "days2": "{{daysOfData}} days",
       "remaining2": "remaining {{energyUnitString}}",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (Measured)",
@@ -1970,6 +1971,15 @@
     "exerciseEntryDeletedSuccessfully": "Exercise entry deleted successfully.",
     "loadingExercises": "Loading exercises...",
     "deletePresetEntry": "Delete Preset Entry",
+    "copyWorkoutAsText": "Copy workout as text",
+    "workoutTextCopied": "Workout copied as text",
+    "workoutTextCopyFailed": "Could not copy",
+    "workoutText": {
+      "set": "Set {{number}}",
+      "warmup": "Warm-up",
+      "reps_one": "{{count}} rep",
+      "reps_other": "{{count}} reps"
+    },
     "editExerciseDescription": "Edit details below.",
     "noExercisesInPreset": "No exercises in this preset.",
     "startWorkout": "Start Workout",

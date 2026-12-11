@@ -51,7 +51,11 @@ import {
 import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
-import { inventoryConfigFrom, isBodyweightModality } from '@workspace/shared';
+import {
+  inventoryConfigFrom,
+  isBodyweightModality,
+  workoutWeightUnit,
+} from '@workspace/shared';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   extractPlannedSetValues,
@@ -157,10 +161,7 @@ async function loadPlateInventoryForStart() {
 function weightUnitOf(
   preferences: { default_weight_unit?: string | null } | null | undefined
 ): 'kg' | 'lbs' {
-  return preferences?.default_weight_unit === 'lbs' ||
-    preferences?.default_weight_unit === 'st_lbs'
-    ? 'lbs'
-    : 'kg';
+  return workoutWeightUnit(preferences?.default_weight_unit);
 }
 
 /** The account's weight unit from the cached preferences (kg until known). */

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Platform, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -28,6 +28,28 @@ import { addDays, dayToPickerDate, localDateToDay } from '@workspace/shared';
 import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
 
 const QUICK_TARGETS = ['now', 'today', 'tomorrow'] as const;
+/** The most days one meal is copied to at once (#2920). */
+const MAX_COPY_DAYS = 31;
+
+/**
+ * A day picked in the calendar as a local YYYY-MM-DD day string. The picker
+ * hands back a dayjs object, a Date or a string; going through a Date and
+ * the shared helper avoids a timezone day shift.
+ */
+function pickerDateToDay(date: DateType): string | null {
+  if (!date) return null;
+  let jsDate: Date;
+  if (date instanceof Date) {
+    jsDate = date;
+  } else if (typeof date === 'object' && 'toDate' in date) {
+    jsDate = date.toDate();
+  } else if (typeof date === 'string') {
+    jsDate = dayToPickerDate(date);
+  } else {
+    jsDate = new Date(date);
+  }
+  return localDateToDay(jsDate);
+}
 export type QuickTarget = (typeof QUICK_TARGETS)[number];
 
 /** Copying one food instead of a whole meal: titled by the food's name. */
@@ -52,7 +74,7 @@ interface MoveMealAction {
 }
 
 type CopyMealSheetProps = { isPending?: boolean } & (
-  | { move: MoveMealAction; onCopy?: never }
+  | { move: MoveMealAction; onCopy?: never; onCopyMany?: never }
   | {
       move?: never;
       /**
@@ -63,11 +85,16 @@ type CopyMealSheetProps = { isPending?: boolean } & (
         payload: CopyFoodEntriesPayload,
         target: { targetMealTypeId: string; quickTarget: QuickTarget | null }
       ) => void;
+      /**
+       * Offers "Several days" for a whole-meal copy (#2920): one payload per
+       * picked day, in date order.
+       */
+      onCopyMany?: (payloads: CopyFoodEntriesPayload[]) => void;
     }
 );
 
 const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
-  ({ isPending = false, onCopy, move }, ref) => {
+  ({ isPending = false, onCopy, onCopyMany, move }, ref) => {
     const { t, i18n: translationI18n } = useTranslation();
     const dateLocale = translationI18n.language.startsWith('pl')
       ? 'pl-PL'
@@ -100,6 +127,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     // The quick target the person tapped. It is about when to copy, so picking
     // another meal keeps it; picking a calendar day by hand clears it.
     const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
+    const [severalDays, setSeveralDays] = useState(false);
+    const [targetDates, setTargetDates] = useState<string[]>([]);
 
     useImperativeHandle(ref, () => ({
       present: (
@@ -119,6 +148,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         setTargetDate(sourceDate);
         setTargetMealTypeId(sourceMealTypeId);
         setQuickTarget(null);
+        setSeveralDays(false);
+        setTargetDates([]);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -127,23 +158,38 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     const renderBackdrop = useSheetBackdrop();
 
     const handleDateChange = useCallback(({ date }: { date: DateType }) => {
-      if (!date) return;
-      // The picker hands back a dayjs object; convert it to a Date, then to a
-      // local YYYY-MM-DD day string via the shared helper so there is no
-      // timezone day shift. A YYYY-MM-DD string is parsed with the same helper.
-      let jsDate: Date;
-      if (date instanceof Date) {
-        jsDate = date;
-      } else if (typeof date === 'object' && 'toDate' in date) {
-        jsDate = date.toDate();
-      } else if (typeof date === 'string') {
-        jsDate = dayToPickerDate(date);
-      } else {
-        jsDate = new Date(date);
-      }
-      setTargetDate(localDateToDay(jsDate));
+      const day = pickerDateToDay(date);
+      if (!day) return;
+      setTargetDate(day);
       setQuickTarget(null);
     }, []);
+
+    const handleDatesChange = useCallback(
+      ({ dates }: { dates: DateType[] }) => {
+        const days = dates
+          .map(pickerDateToDay)
+          .filter((day): day is string => day != null);
+        setTargetDates([...new Set(days)].sort().slice(0, MAX_COPY_DAYS));
+      },
+      []
+    );
+
+    const canCopySeveralDays =
+      onCopyMany != null && !move && source != null && !source.singleFood;
+    const isSeveralDays = canCopySeveralDays && severalDays;
+    // Copying a whole meal onto itself does nothing useful.
+    const severalDayTargets = useMemo(
+      () =>
+        targetDates.filter(
+          (day) =>
+            !(
+              source != null &&
+              day === source.date &&
+              source.mealTypeId === targetMealTypeId
+            )
+        ),
+      [targetDates, source, targetMealTypeId]
+    );
 
     const applyQuickTarget = useCallback(
       (target: QuickTarget) => {
@@ -200,7 +246,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     }, [source, mealTypes, displayMealType, t]);
 
     const handleCopy = useCallback(() => {
-      if (isPending || !source || !targetDate || !targetMealTypeId) return;
+      if (isPending || !source || !targetMealTypeId) return;
+      if (!isSeveralDays && !targetDate) return;
       if (move) {
         if (!move.isDestinationDisabled(targetDate, targetMealTypeId)) {
           move.onConfirm(targetDate, targetMealTypeId);
@@ -254,6 +301,19 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         return;
       }
 
+      if (isSeveralDays) {
+        if (severalDayTargets.length === 0) return;
+        onCopyMany?.(
+          severalDayTargets.map((day) => ({
+            sourceDate: source.date,
+            sourceMealType: source.mealTypeName,
+            targetDate: day,
+            targetMealType: targetType.name,
+          }))
+        );
+        return;
+      }
+
       onCopy(
         {
           sourceDate: source.date,
@@ -269,6 +329,9 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       targetMealTypeId,
       mealTypes,
       onCopy,
+      onCopyMany,
+      isSeveralDays,
+      severalDayTargets,
       move,
       isPending,
       t,
@@ -277,7 +340,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
     const actionLabel = move
       ? t('diarySelection.move', { defaultValue: 'Move' })
-      : t('copyMeal.copy', { defaultValue: 'Copy' });
+      : isSeveralDays
+        ? t('copyMeal.copyToDays', {
+            defaultValue: 'Copy to {{count}} days',
+            count: severalDayTargets.length,
+          })
+        : t('copyMeal.copy', { defaultValue: 'Copy' });
+    const severalDaysLabel = t('copyMeal.severalDays', {
+      defaultValue: 'Several days',
+    });
     const pendingLabel = move
       ? t('diarySelection.moving', { defaultValue: 'Moving…' })
       : t('copyMeal.copying', { defaultValue: 'Copying...' });
@@ -322,13 +393,31 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                 </Text>
               </View>
 
+              {canCopySeveralDays ? (
+                <View className="flex-row items-center justify-between mb-3">
+                  <Text className="text-text-primary text-base">
+                    {severalDaysLabel}
+                  </Text>
+                  <Switch
+                    accessibilityLabel={severalDaysLabel}
+                    value={severalDays}
+                    onValueChange={setSeveralDays}
+                    disabled={isPending}
+                  />
+                </View>
+              ) : null}
+
               {/* Quick targets */}
               <Text className="text-xs font-semibold uppercase text-text-muted mb-2">
                 {move
                   ? t('diarySelection.moveTo', { defaultValue: 'Move to' })
                   : t('copyMeal.copyTo', { defaultValue: 'Copy to' })}
               </Text>
-              <View className="flex-row flex-wrap gap-2 mb-4">
+              <View
+                className={`flex-row flex-wrap gap-2 mb-4 ${
+                  isSeveralDays ? 'hidden' : ''
+                }`}
+              >
                 {/* Now logs a single food at the current time. The meal copy
                     endpoint keeps each entry's own time, so a whole meal gets
                     Today and Tomorrow only. */}
@@ -368,12 +457,25 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
               {/* Target date */}
               <Text className="text-xs font-semibold uppercase text-text-muted mb-1">
-                {t('copyMeal.targetDate', { defaultValue: 'Target date' })}
+                {isSeveralDays
+                  ? t('copyMeal.targetDays', {
+                      defaultValue: 'Target days (up to {{max}})',
+                      max: MAX_COPY_DAYS,
+                    })
+                  : t('copyMeal.targetDate', { defaultValue: 'Target date' })}
               </Text>
               <DateTimePicker
-                mode="single"
-                date={dateValue}
-                onChange={handleDateChange}
+                {...(isSeveralDays
+                  ? {
+                      mode: 'multiple' as const,
+                      dates: targetDates.map(dayToPickerDate),
+                      onChange: handleDatesChange,
+                    }
+                  : {
+                      mode: 'single' as const,
+                      date: dateValue,
+                      onChange: handleDateChange,
+                    })}
                 locale={presentation.locale}
                 firstDayOfWeek={presentation.firstDayOfWeek}
                 components={{
@@ -453,13 +555,16 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                 accessibilityLabel={actionLabel}
                 disabled={
                   isPending ||
-                  !targetDate ||
                   !targetMealTypeId ||
+                  (isSeveralDays
+                    ? severalDayTargets.length === 0
+                    : !targetDate) ||
                   // Copying a whole meal onto itself does nothing useful, but a
                   // single food can be logged again in the same meal.
                   (move
                     ? move.isDestinationDisabled(targetDate, targetMealTypeId)
-                    : !source.singleFood &&
+                    : !isSeveralDays &&
+                      !source.singleFood &&
                       source.date === targetDate &&
                       source.mealTypeId === targetMealTypeId)
                 }

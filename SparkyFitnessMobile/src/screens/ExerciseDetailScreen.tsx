@@ -82,6 +82,7 @@ import type { RootStackScreenProps } from '../types/navigation';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import LinkifiedText from '../components/LinkifiedText';
 
 type ExerciseDetailScreenProps = RootStackScreenProps<'ExerciseDetail'>;
 
@@ -775,9 +776,9 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                       <Text className="text-text-secondary text-base font-semibold w-6">
                         {index + 1}.
                       </Text>
-                      <Text className="text-text-primary text-base flex-1 leading-6">
+                      <LinkifiedText className="text-text-primary text-base flex-1 leading-6">
                         {step}
-                      </Text>
+                      </LinkifiedText>
                     </View>
                   ))}
                 </View>
@@ -798,7 +799,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                       defaultValue: 'Description',
                     })}
                   </Text>
-                  <Text
+                  <LinkifiedText
                     className="text-text-primary text-base mt-1 leading-6"
                     numberOfLines={
                       descriptionIsLong && !descriptionExpanded
@@ -807,7 +808,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                     }
                   >
                     {description}
-                  </Text>
+                  </LinkifiedText>
                   {descriptionIsLong ? (
                     <Text className="text-accent-primary text-sm font-medium mt-2">
                       {descriptionExpanded
