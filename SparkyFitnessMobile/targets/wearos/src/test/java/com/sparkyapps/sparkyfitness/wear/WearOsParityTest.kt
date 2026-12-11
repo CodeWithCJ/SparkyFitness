@@ -11729,6 +11729,7 @@ class WearOsParityTest {
         assertEquals("srv-a", restoredPlan.ownerId)
         assertEquals(7L, restoredPlan.accountGen)
         assertEquals(3L, restoredPlan.seq)
+        assertEquals(0L, WorkoutSessionStore.rebaseHydratedResolutionPlan(restoredPlan).seq)
         assertEquals(listOf("lib-bench", "lib-row"), restoredPlan.exercises.map { it.exerciseId })
 
         var deferredDisk: String? = null

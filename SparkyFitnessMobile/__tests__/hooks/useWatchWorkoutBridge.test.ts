@@ -24146,5 +24146,97 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         DETACHED_OWNER_CONFIG
       );
     });
+
+    // A full trim down to 0 stores explicit 0 (instead of deleting) and reposts activeEnergyKcal: 0.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-to-zero',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [],
+        activeEnergyKcal: -10,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 0,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('triggers a follow-up flush for Apple workout zones that arrive while a sibling HR upload is in flight', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const wireAppleZones = [
+      { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+      { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+      { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+      { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+      { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+    ];
+
+    let resolveEntry1!: () => void;
+    const callOrder: string[] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        callOrder.push(`${entryId}:${body.appleZones ? 'zones' : 'hr'}`);
+        if (entryId === ownedEntry1) {
+          await new Promise<void>((resolve) => {
+            resolveEntry1 = resolve;
+          });
+        }
+      }
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Start Entry 1 HR POST (Entry 2 is not in Entry 1 pass's `ordered` list yet).
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'apple-midpost-ex1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([`${ownedEntry1}:hr`]);
+    });
+
+    // While Entry 1 is in flight, Entry 2 zones arrive and complete first.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'apple-midpost-ex2',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry2,
+        samples: [],
+        appleZones: wireAppleZones,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([`${ownedEntry1}:hr`, `${ownedEntry2}:zones`]);
+    });
+
+    // Now Entry 1 finishes -> follow-up flush MUST repost Entry 2 zones last!
+    await act(async () => {
+      resolveEntry1();
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([
+        `${ownedEntry1}:hr`,
+        `${ownedEntry2}:zones`,
+        `${ownedEntry2}:zones`,
+      ]);
+    });
   });
 });

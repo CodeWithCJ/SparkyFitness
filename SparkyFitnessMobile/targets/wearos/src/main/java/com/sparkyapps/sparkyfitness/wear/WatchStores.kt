@@ -5654,7 +5654,10 @@ class WorkoutSessionStore(private val context: Context) {
     )
     for ((sid, plan) in restored) {
       if (!pendingDeferredResolutionPlans.containsKey(sid)) {
-        pendingDeferredResolutionPlans[sid] = plan
+        // Rebase hydrated plan seq to 0L so the first fresh plan in the new
+        // process (`seq = 1L`) is never rejected behind a prior process's seq.
+        pendingDeferredResolutionPlans[sid] = rebaseHydratedResolutionPlan(plan)
+        latestDeferredPlanSeqBySession.putIfAbsent(sid, 0L)
       }
     }
     while (pendingDeferredResolutionPlans.size > MAX_PENDING_RESOLUTION_PLANS) {
@@ -6429,7 +6432,7 @@ class WorkoutSessionStore(private val context: Context) {
             telemetryAccumulator.currentCaptureToken() == boundCaptureToken
           ) {
             telemetryAccumulator.trimActiveEnergy(exerciseEntryId, trimKcal)
-            if (!normalizedIncoming.startedDirectOnWatch && trimKcal > 1e-6) {
+            if (_plan.value?.startedDirectOnWatch != true && trimKcal > 1e-6) {
               val roundedTrim = round(trimKcal * 100.0) / 100.0
               if (roundedTrim > 0.0) {
                 session?.sendHeartRateBatch(
@@ -8347,6 +8350,10 @@ class WorkoutSessionStore(private val context: Context) {
     private const val MAX_PENDING_RESOLUTION_PLANS = 32
     private const val KEY_PENDING_DEFERRED_PLANS = "pending_deferred_plans_v1"
     private val DIRECT_TELEMETRY_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
+
+    internal fun rebaseHydratedResolutionPlan(
+      plan: PendingResolutionPlan
+    ): PendingResolutionPlan = plan.copy(seq = 0L)
 
     internal fun serializePendingResolutionPlans(
       plans: Map<String, PendingResolutionPlan>

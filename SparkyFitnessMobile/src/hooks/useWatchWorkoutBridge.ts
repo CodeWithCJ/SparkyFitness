@@ -8355,11 +8355,7 @@ export function useWatchWorkoutBridge(
               if (deducted <= 0) continue;
               const nextKcal =
                 Math.round(Math.max(0, existing - deducted) * 100) / 100;
-              if (nextKcal > 0) {
-                session.energy.set(targetEntryId, nextKcal);
-              } else {
-                session.energy.delete(targetEntryId);
-              }
+              session.energy.set(targetEntryId, nextKcal);
               bumpEntryDirtyVersion(session, targetEntryId);
               session.unposted = true;
               remainingTrim =
@@ -8379,11 +8375,7 @@ export function useWatchWorkoutBridge(
             0,
             Math.round((existing + kcal) * 100) / 100
           );
-          if (nextKcal > 0) {
-            session.energy.set(exerciseEntryId, nextKcal);
-          } else {
-            session.energy.delete(exerciseEntryId);
-          }
+          session.energy.set(exerciseEntryId, nextKcal);
           bumpEntryDirtyVersion(session, exerciseEntryId);
           session.unposted = true;
           if (live?.startedAt != null && kcal > 0) {
@@ -8825,9 +8817,13 @@ export function useWatchWorkoutBridge(
                   session.appleZoneEntryId !== exerciseEntryId
                 ) {
                   // A sibling HR upload recreates computed zones on the server;
-                  // bump the device-zones entry so it reposts last and remains
-                  // authoritative even when already acknowledged in an earlier pass.
+                  // bump the device-zones entry and arm a follow-up flush so it
+                  // reposts last even if absent from this pass's `ordered` list
+                  // or concurrently acknowledged earlier (no-op if this pass
+                  // already posts and clears `session.unposted`).
                   bumpEntryDirtyVersion(session, session.appleZoneEntryId);
+                  session.unposted = true;
+                  triggerFollowUpFlush = true;
                 }
                 flushEntryBackoffRef.current.delete(entryBackoffKey);
                 attachedAnyEntry = true;
