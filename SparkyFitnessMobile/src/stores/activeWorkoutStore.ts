@@ -584,7 +584,8 @@ export interface ActiveWorkoutState {
    * does not send the setting (undefined) leaves the workout as it is.
    */
   refreshExerciseSettings: (
-    exercise: Pick<Exercise, 'id' | 'load_convention'>
+    exercise: Pick<Exercise, 'id' | 'load_convention'>,
+    options?: { onlyIfMissing?: boolean }
   ) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
   addExercise: (exercise: Exercise) => void;
@@ -2523,7 +2524,20 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             e.id === exercise.id ? { ...e, sets } : e
           ),
         };
-        set(buildSessionEditState(state, next));
+        // The copy starts from what the source was planned at, so it is not
+        // given the next set's history in its place.
+        const sourcePlan = state.plannedSetValues[setId];
+        set({
+          ...buildSessionEditState(state, next),
+          ...(sourcePlan
+            ? {
+                plannedSetValues: {
+                  ...state.plannedSetValues,
+                  [String(tempId)]: sourcePlan,
+                },
+              }
+            : {}),
+        });
       },
 
       addDropSetsToExercise: (entryId, baseWeightKg, unit) => {
@@ -2728,7 +2742,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set(buildSessionEditState(state, { ...session, name: trimmed }));
       },
 
-      refreshExerciseSettings: (exercise) => {
+      refreshExerciseSettings: (exercise, options) => {
         const state = get();
         const session = state.session;
         if (!session || exercise.load_convention === undefined) return;
@@ -2737,7 +2751,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           const snapshot = e.exercise_snapshot;
           if (
             snapshot?.id !== exercise.id ||
-            snapshot.load_convention === exercise.load_convention
+            snapshot.load_convention === exercise.load_convention ||
+            // A late answer to a fetch only fills a gap: a value the workout
+            // got meanwhile (the exercise was edited) is newer.
+            (options?.onlyIfMissing === true &&
+              snapshot.load_convention !== undefined)
           ) {
             return e;
           }

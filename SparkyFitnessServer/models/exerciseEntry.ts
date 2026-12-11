@@ -1403,10 +1403,13 @@ async function _createExerciseEntryWithClient(
       operation = 'updated';
     } else {
       // No existing entry, create a new one
-      // 1. Fetch the exercise details to create the snapshot
+      // 1. Fetch the exercise details to create the snapshot. FOR SHARE holds
+      // the row until this transaction ends, so a concurrent change of the
+      // exercise's volume counting waits and then reaches this new entry too.
       const exerciseSnapshotQuery = await client.query(
         `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention
-         FROM exercises WHERE id = $1`,
+         FROM exercises WHERE id = $1
+         FOR SHARE`,
         [entryData.exercise_id]
       );
       if (exerciseSnapshotQuery.rows.length === 0) {

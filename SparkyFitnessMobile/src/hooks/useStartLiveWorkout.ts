@@ -171,6 +171,12 @@ export function buildWatchWorkoutStartPayload(
   const restSecBySetId = new Map(
     steps.map((step) => [step.setId, step.restSec])
   );
+  // The set that follows each one in the running order. In a superset the
+  // other side of a pair is not next (A left, B left, A right, B right), and
+  // only a side that follows straight on skips the rest, as on the phone.
+  const nextStepSetId = new Map(
+    steps.map((step, index) => [step.setId, steps[index + 1]?.setId])
+  );
   const capEndsAtMs =
     timeCapSeconds != null && intervalPhases.length > 0
       ? Math.max(...intervalPhases.map((phase) => phase.endsAt))
@@ -222,9 +228,12 @@ export function buildWatchWorkoutStartPayload(
           restSeconds: restSecBySetId.get(setId) ?? 0,
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds: isSideSwitchAfter(exercise.sets, setIndex)
-            ? SIDE_SWITCH_REST_SEC
-            : (set.rest_time ?? getDefaultRestSec()),
+          restAfterSeconds:
+            isSideSwitchAfter(exercise.sets, setIndex) &&
+            nextStepSetId.get(setId) ===
+              String(exercise.sets[setIndex + 1]?.id)
+              ? SIDE_SWITCH_REST_SEC
+              : (set.rest_time ?? getDefaultRestSec()),
           setType: set.set_type ?? null,
           side: set.side ?? null,
         };

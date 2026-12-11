@@ -48,6 +48,22 @@ export function volumeMultiplier(
 }
 
 /**
+ * The volume counting an exercise of this modality can keep. A bodyweight
+ * exercise has no pair of dumbbells, so a per-hand choice made before the
+ * tracking type changed falls back to the whole load; every other choice
+ * stays as picked. Editors call it when the tracking type changes and before
+ * they save, so the saved value is the one the picker shows.
+ */
+export function loadConventionForModality(
+  convention: ExerciseLoadConvention,
+  modality: ExerciseModality
+): ExerciseLoadConvention {
+  return modality === 'bodyweight_reps' && convention === 'per_hand'
+    ? 'total'
+    : convention;
+}
+
+/**
  * Weight × reps for one set, with a bodyweight exercise's load as above and
  * the exercise's load convention applied. Estimated 1RM and PRs do not use
  * the convention, only volume does.

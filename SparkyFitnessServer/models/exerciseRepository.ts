@@ -49,6 +49,19 @@ async function updateExerciseEntriesSnapshot(
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    await client.query('BEGIN');
+    // The caller read the exercise's volume counting a moment ago and another
+    // request may have changed it since. Lock the exercise first, as
+    // updateExercise does, and take the value from the locked row, so the
+    // refresh can never put an older one back on the entries.
+    let loadConvention = newSnapshotData.load_convention ?? null;
+    if (loadConvention !== null) {
+      const current = await client.query(
+        'SELECT load_convention FROM exercises WHERE id = $1 FOR SHARE',
+        [exerciseId]
+      );
+      loadConvention = current.rows[0]?.load_convention ?? loadConvention;
+    }
     const result = await client.query(
       `UPDATE exercise_entries
        SET
@@ -66,10 +79,14 @@ async function updateExerciseEntriesSnapshot(
         userId,
         exerciseId,
         newSnapshotData.health_activity_type ?? null,
-        newSnapshotData.load_convention ?? null,
+        loadConvention,
       ]
     );
+    await client.query('COMMIT');
     return result.rowCount;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

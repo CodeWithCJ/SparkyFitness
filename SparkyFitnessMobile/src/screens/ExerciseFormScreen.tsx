@@ -23,6 +23,7 @@ import {
   isExerciseLoadConvention,
   isExerciseModality,
   isHealthActivityType,
+  loadConventionForModality,
   type ExerciseLoadConvention,
   CANONICAL_MUSCLES,
   CANONICAL_EQUIPMENT,
@@ -148,6 +149,20 @@ interface ExerciseFormState {
   level: string | null;
   force: string | null;
   mechanic: string | null;
+}
+
+/**
+ * The volume counting the form shows and saves: a per-hand choice made before
+ * the tracking type changed to bodyweight (which has no pair of dumbbells)
+ * reads as the whole load, so the saved value matches the picker.
+ */
+function effectiveLoadConvention(state: {
+  loadConvention: ExerciseLoadConvention;
+  modality: string | null;
+}): ExerciseLoadConvention {
+  return isExerciseModality(state.modality)
+    ? loadConventionForModality(state.loadConvention, state.modality)
+    : state.loadConvention;
 }
 
 interface ExerciseFormBodyProps {
@@ -414,7 +429,7 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
               defaultValue: 'Volume counting',
             }),
             loadConventionOptions,
-            state.loadConvention,
+            effectiveLoadConvention(state),
             (loadConvention) =>
               isExerciseLoadConvention(loadConvention) &&
               setState((prev) => ({ ...prev, loadConvention }))
@@ -676,8 +691,8 @@ const buildCreatePayload = (
   if (isHealthActivityType(state.healthActivityType)) {
     payload.health_activity_type = state.healthActivityType;
   }
-  if (state.loadConvention !== 'total') {
-    payload.load_convention = state.loadConvention;
+  if (effectiveLoadConvention(state) !== 'total') {
+    payload.load_convention = effectiveLoadConvention(state);
   }
 
   if (caloriesValue !== undefined) payload.calories_per_hour = caloriesValue;
@@ -861,8 +876,10 @@ const buildEditPayload = (
   ) {
     payload.health_activity_type = nextHealthActivityType;
   }
-  if (state.loadConvention !== (initial.load_convention ?? 'total')) {
-    payload.load_convention = state.loadConvention;
+  if (
+    effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')
+  ) {
+    payload.load_convention = effectiveLoadConvention(state);
   }
 
   if (

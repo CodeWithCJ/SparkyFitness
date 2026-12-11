@@ -592,9 +592,18 @@ async function updateExerciseEntry(
         authenticatedUserId
       );
       if (exercise) {
+        // An edit of the same exercise rates the sets by the volume counting
+        // the entry was logged with, which another person's later change to a
+        // shared exercise has not reached. A new or replaced exercise uses the
+        // library's.
+        const keepsLoggedConvention =
+          estimateExerciseId === existingEntry.exercise_id &&
+          typeof existingEntry.load_convention === 'string';
         estimateCaloriesFromSets =
           await calorieCalculationService.prepareCalorieEstimator(
-            exercise,
+            keepsLoggedConvention
+              ? { ...exercise, load_convention: existingEntry.load_convention }
+              : exercise,
             authenticatedUserId
           );
       } else {

@@ -8,6 +8,7 @@ import type { Exercise } from '@/types/exercises';
 import {
   deriveExerciseModality,
   isHealthActivityType,
+  loadConventionForModality,
   type ExerciseLoadConvention,
   type ExerciseModality,
 } from '@workspace/shared';
@@ -95,7 +96,11 @@ export function useAddCustomExerciseForm(
         ...(isHealthActivityType(newExerciseHealthActivityType)
           ? { health_activity_type: newExerciseHealthActivityType }
           : {}),
-        load_convention: newExerciseLoadConvention,
+        // What the picker shows: per hand is not offered to a bodyweight exercise.
+        load_convention: loadConventionForModality(
+          newExerciseLoadConvention,
+          newExerciseModality
+        ),
         calories_per_hour:
           manualCaloriesPerHour !== undefined
             ? manualCaloriesPerHour

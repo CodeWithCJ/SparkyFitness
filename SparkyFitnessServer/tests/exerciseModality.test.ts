@@ -166,7 +166,8 @@ describe('exercise modality writers', () => {
       const id = uuidv4();
       mockClient.query.mockReset();
       mockClient.query.mockResolvedValue({ rows: [{ id }] });
-      await exerciseDb.updateExercise(id, uuidv4(), {
+      const userId = uuidv4();
+      await exerciseDb.updateExercise(id, userId, {
         load_convention: 'per_side',
       });
       // The exercise and its entries change in one transaction.
@@ -177,7 +178,8 @@ describe('exercise modality writers', () => {
       ).toBe('per_side');
       const [sql, params] = mockClient.query.mock.calls[2];
       expect(sql).toContain('UPDATE exercise_entries SET load_convention');
-      expect(params).toEqual(['per_side', id]);
+      // Only the editing person's own entries follow, not a delegate's.
+      expect(params).toEqual(['per_side', id, userId]);
       expect(mockClient.query.mock.calls[3][0]).toBe('COMMIT');
     });
 

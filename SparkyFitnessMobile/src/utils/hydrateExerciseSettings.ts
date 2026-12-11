@@ -16,7 +16,9 @@ export async function hydrateExerciseSettings(
   if (exercise.load_convention !== undefined) return;
   try {
     const full = await fetchExerciseById(exercise.id);
-    useActiveWorkoutStore.getState().refreshExerciseSettings(full);
+    useActiveWorkoutStore.getState().refreshExerciseSettings(full, {
+      onlyIfMissing: true,
+    });
   } catch {
     // The snapshot stays as it was.
   }

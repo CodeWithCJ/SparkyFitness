@@ -31,7 +31,9 @@ import {
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
+  isExerciseLoadConvention,
   isExerciseModality,
+  loadConventionForModality,
   resolveExerciseModality,
   CANONICAL_MUSCLES,
   CANONICAL_EQUIPMENT,
@@ -118,7 +120,19 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
     try {
       const data = new FormData();
 
-      data.append('exerciseData', JSON.stringify(formData));
+      // The volume counting the picker shows: per hand is not offered to a
+      // bodyweight exercise, so a choice made before the tracking type changed
+      // is not saved.
+      const savedConvention = isExerciseLoadConvention(formData.load_convention)
+        ? loadConventionForModality(
+            formData.load_convention,
+            resolveExerciseModality(formData.modality, formData.category)
+          )
+        : formData.load_convention;
+      data.append(
+        'exerciseData',
+        JSON.stringify({ ...formData, load_convention: savedConvention })
+      );
       imageFiles.forEach((file) => data.append('images', file));
 
       await updateExercise({ id: exerciseToEdit.id, payload: data });

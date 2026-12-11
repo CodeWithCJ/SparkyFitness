@@ -835,11 +835,13 @@ async function updateExercise(
       ]
     );
     // The entries carry a copy of the setting, so the history the person has
-    // logged for this exercise follows it. RLS limits this to their own entries.
+    // logged for this exercise follows it. Only the editing person's own
+    // entries: a delegate with diary access may hold entries of someone else's
+    // for the same shared exercise, and those keep their own setting.
     if (loadConvention && result.rows[0]) {
       await client.query(
-        'UPDATE exercise_entries SET load_convention = $1 WHERE exercise_id = $2 AND load_convention <> $1',
-        [loadConvention, id]
+        'UPDATE exercise_entries SET load_convention = $1 WHERE exercise_id = $2 AND user_id = $3 AND load_convention <> $1',
+        [loadConvention, id, userId]
       );
     }
     if (loadConvention) await client.query('COMMIT');

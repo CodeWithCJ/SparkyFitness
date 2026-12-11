@@ -8,6 +8,7 @@ import {
   isExerciseModality,
   isWeightDistanceModality,
   isWeightDurationModality,
+  loadConventionForModality,
   modalityRecordsReps,
   resolveExerciseModality,
   setVolumeKg,
@@ -226,5 +227,17 @@ describe('load convention (#3157)', () => {
       "WHEN 'per_side' THEN CASE WHEN s.side IS NULL THEN 2 ELSE 1 END"
     );
     expect(sql).toContain('s.reps');
+  });
+
+  it('drops a per-hand choice a bodyweight exercise cannot keep', () => {
+    expect(loadConventionForModality('per_hand', 'bodyweight_reps')).toBe(
+      'total'
+    );
+    expect(loadConventionForModality('per_hand', 'weight_reps')).toBe(
+      'per_hand'
+    );
+    expect(loadConventionForModality('per_side', 'bodyweight_reps')).toBe(
+      'per_side'
+    );
   });
 });

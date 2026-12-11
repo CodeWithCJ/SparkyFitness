@@ -15,6 +15,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { useAuth } from '@/hooks/useAuth';
 import {
   isExerciseLoadConvention,
+  loadConventionForModality,
   resolveExerciseModality,
   type ExerciseLoadConvention,
   type ExerciseModality,
@@ -149,7 +150,10 @@ export function useEditExerciseForm() {
         modality: editExerciseModality,
         // 'automatic' clears the override server-side.
         health_activity_type: editExerciseHealthActivityType,
-        load_convention: editExerciseLoadConvention,
+        load_convention: loadConventionForModality(
+          editExerciseLoadConvention,
+          editExerciseModality
+        ),
         calories_per_hour: convertEnergy(
           editExerciseCalories,
           energyUnit,

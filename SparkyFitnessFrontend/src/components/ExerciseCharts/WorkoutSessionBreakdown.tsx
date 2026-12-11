@@ -148,7 +148,9 @@ export const WorkoutSessionBreakdown = ({
             reps *
             weightKg *
             volumeMultiplier(
-              snapshot?.['load_convention'] as string,
+              (snapshot?.['load_convention'] ??
+                (entry as { load_convention?: string | null } | undefined)
+                  ?.load_convention) as string | null | undefined,
               set?.side
             ),
           setType: set?.set_type || 'Working Set',
