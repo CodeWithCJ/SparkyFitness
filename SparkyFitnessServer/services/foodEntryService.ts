@@ -355,14 +355,38 @@ export type FoodDiaryNutritionBasis = 'per_portion' | 'per_serving';
 // accordingly — otherwise the diary would rescale the provided totals.
 function buildEntrySnapshotOverride(
   row: FoodDiaryImportRow,
-  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion',
+  matchedVariant?: Record<string, unknown>
 ): Record<string, unknown> {
   const filled = pickFilledNutrients(row);
   const customNutrients = rowCustomNutrients(row);
   if (Object.keys(filled).length === 0 && !customNutrients) return {};
+  const targetServingSize =
+    nutritionBasis === 'per_serving' ? 1 : Number(row.quantity);
+  const normalizedBase: Record<string, unknown> = {};
+  const variantServingSize = Number(matchedVariant?.serving_size);
+  if (
+    matchedVariant &&
+    Number.isFinite(variantServingSize) &&
+    variantServingSize > 0 &&
+    Number.isFinite(targetServingSize) &&
+    targetServingSize > 0 &&
+    targetServingSize !== variantServingSize
+  ) {
+    const ratio = targetServingSize / variantServingSize;
+    for (const field of DIARY_IMPORT_NUTRIENT_FIELDS) {
+      const raw = matchedVariant[field];
+      if (raw === undefined || raw === null) continue;
+      const num = Number(raw);
+      if (Number.isFinite(num)) {
+        normalizedBase[field] = num * ratio;
+      }
+    }
+  }
   return {
-    serving_size: nutritionBasis === 'per_serving' ? 1 : Number(row.quantity),
+    serving_size: targetServingSize,
     serving_unit: row.unit,
+    ...normalizedBase,
     ...filled,
     ...(customNutrients ? { custom_nutrients: customNutrients } : {}),
   };
@@ -429,7 +453,12 @@ async function resolveFoodDiaryImportFood(
   scope: FoodDiaryImportScope,
   overrideNutrition: boolean,
   nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
-): Promise<{ foodId?: string; variantId?: string; error?: string }> {
+): Promise<{
+  foodId?: string;
+  variantId?: string;
+  variant?: Record<string, unknown>;
+  error?: string;
+}> {
   const foodName = (row.food_name || '').trim();
   if (!foodName) {
     return { error: 'Missing food_name.' };
@@ -473,7 +502,10 @@ async function resolveFoodDiaryImportFood(
         custom_nutrients: customNutrients,
       });
     }
-    return { foodId: visible.id, variantId };
+    const matchedVariant = variants.find(
+      (v: { id?: string }) => v.id === variantId
+    ) as Record<string, unknown> | undefined;
+    return { foodId: visible.id, variantId, variant: matchedVariant };
   }
 
   // 2. A food this importer previously created for this exact name.
@@ -493,7 +525,11 @@ async function resolveFoodDiaryImportFood(
         custom_nutrients: customNutrients,
       });
     }
-    return { foodId: prior.id, variantId };
+    return {
+      foodId: prior.id,
+      variantId,
+      variant: prior.default_variant as Record<string, unknown> | undefined,
+    };
   }
 
   // 3. Auto-create — only if the row can describe its own nutrition.
@@ -565,7 +601,7 @@ async function importSingleFoodDiaryRow(
         // CSV nutrient values are authoritative for this entry's snapshot
         // when present, even when the food itself was matched — they never
         // mutate the matched library food.
-        ...buildEntrySnapshotOverride(row, nutritionBasis),
+        ...buildEntrySnapshotOverride(row, nutritionBasis, resolution.variant),
       },
       actingUserId
     );
@@ -649,7 +685,11 @@ async function importAdHocFoodDiaryMealGroup(
           quantity,
           unit: row.unit,
           entry_date: group.date,
-          ...buildEntrySnapshotOverride(row, nutritionBasis),
+          ...buildEntrySnapshotOverride(
+            row,
+            nutritionBasis,
+            resolution.variant
+          ),
         },
         actingUserId
       );

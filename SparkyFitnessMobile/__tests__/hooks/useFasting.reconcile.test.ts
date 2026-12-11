@@ -115,9 +115,13 @@ describe('reconcileFastGoalNotification', () => {
     await reconcileFastGoalNotification(fast);
 
     expect(mockSchedule).toHaveBeenCalledTimes(1);
-    expect(mockSchedule).toHaveBeenCalledWith(fast.target_end_time);
+    expect(mockSchedule).toHaveBeenCalledWith(fast.target_end_time, 'fast-1');
     expect(mockSchedulePreEnd).toHaveBeenCalledTimes(1);
-    expect(mockSchedulePreEnd).toHaveBeenCalledWith(fast.target_end_time, 30);
+    expect(mockSchedulePreEnd).toHaveBeenCalledWith(
+      fast.target_end_time,
+      30,
+      'fast-1'
+    );
     const stored = await AsyncStorage.getItem(GOAL_NOTIF_STORAGE_KEY);
     expect(JSON.parse(stored as string)).toEqual({
       fastId: 'fast-1',
@@ -133,7 +137,8 @@ describe('reconcileFastGoalNotification', () => {
     await reconcileFastGoalNotification(fast, undefined, 45);
     expect(mockSchedulePreEnd).toHaveBeenLastCalledWith(
       fast.target_end_time,
-      45
+      45,
+      'fast-1'
     );
 
     await reconcileFastGoalNotification(fast, undefined, 45);
@@ -143,7 +148,8 @@ describe('reconcileFastGoalNotification', () => {
     expect(mockSchedulePreEnd).toHaveBeenCalledTimes(2);
     expect(mockSchedulePreEnd).toHaveBeenLastCalledWith(
       fast.target_end_time,
-      10
+      10,
+      'fast-1'
     );
   });
 
@@ -219,7 +225,7 @@ describe('reconcileFastGoalNotification', () => {
     // Old alert cancelled, new one scheduled for the new target.
     expect(mockCancel).toHaveBeenCalledWith('notif-1');
     expect(mockCancel).toHaveBeenCalledWith('notif-pre-1');
-    expect(mockSchedule).toHaveBeenLastCalledWith(newTarget);
+    expect(mockSchedule).toHaveBeenLastCalledWith(newTarget, 'fast-1');
     expect(mockSchedule).toHaveBeenCalledTimes(2);
     const stored = await AsyncStorage.getItem(GOAL_NOTIF_STORAGE_KEY);
     expect(JSON.parse(stored as string)).toEqual({
@@ -391,8 +397,12 @@ describe('reconcileFastGoalNotification while it is not known whether fasting is
     );
 
     expect(mockCancel).toHaveBeenCalledWith('notif-1');
-    expect(mockSchedule).toHaveBeenLastCalledWith(newTarget);
-    expect(mockSchedulePreEnd).toHaveBeenLastCalledWith(newTarget, 45);
+    expect(mockSchedule).toHaveBeenLastCalledWith(newTarget, 'fast-1');
+    expect(mockSchedulePreEnd).toHaveBeenLastCalledWith(
+      newTarget,
+      45,
+      'fast-1'
+    );
     expect(await storedRecord()).toMatchObject({
       target: newTarget,
       notificationId: 'notif-2',
@@ -637,7 +647,11 @@ describe('useFastingGoalReconciler and the Fasting switch (#3487)', () => {
 
     view.rerender(input({ currentFast: fast, preEndMinutes: 45 }));
     await waitFor(() =>
-      expect(mockSchedulePreEnd).toHaveBeenCalledWith(fast.target_end_time, 45)
+      expect(mockSchedulePreEnd).toHaveBeenCalledWith(
+        fast.target_end_time,
+        45,
+        'fast-1'
+      )
     );
   });
 

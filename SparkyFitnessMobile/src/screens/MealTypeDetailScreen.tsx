@@ -373,6 +373,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
       <TimeSheet
         ref={timeSheetRef}
         value=""
+        commitOn="done"
         onSelectTime={(time) => diarySelection.applyTime(time || null)}
       />
     </View>

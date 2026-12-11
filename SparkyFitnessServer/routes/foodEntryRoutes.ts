@@ -1076,13 +1076,26 @@ router.put(
         error: 'cooked_quantity must be a positive number or null.',
       });
     }
+    const snapshotSensitiveKeys = [
+      'quantity',
+      'unit',
+      'variant_id',
+      'food_id',
+      'meal_type_id',
+      'entry_date',
+      'cooked_quantity',
+    ];
+    const hasSnapshotEdit = snapshotSensitiveKeys.some(
+      (k) => req.body[k] !== undefined
+    );
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
 
         req.originalUserId || req.userId,
         id,
-        req.body
+        req.body,
+        hasSnapshotEdit ? undefined : { preserveSnapshot: true }
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedEntry);

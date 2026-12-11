@@ -1031,6 +1031,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         <TimeSheet
           ref={timeSheetRef}
           value=""
+          commitOn="done"
           onSelectTime={(time) => diarySelection.applyTime(time || null)}
         />
         <CalendarSheet
@@ -1088,6 +1089,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       <TimeSheet
         ref={timeSheetRef}
         value=""
+        commitOn="done"
         onSelectTime={(time) => diarySelection.applyTime(time || null)}
       />
       <CalendarSheet

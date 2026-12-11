@@ -552,21 +552,16 @@ async function findFoodMatchCandidates(
     client.release();
   }
 }
-async function findFoodByBarcode(barcode: string, userId: string) {
+async function findFoodByBarcode(
+  barcode: string,
+  userId: string,
+  { includeFamily = true }: { includeFamily?: boolean } = {}
+) {
   barcode = normalizeBarcode(barcode);
   const client = await getClient(userId);
   try {
-    const result = await client.query(
-      `SELECT
-        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
-        ${DEFAULT_VARIANT_JSON_SQL}
-      FROM foods f
-      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
-      WHERE f.barcode = $1
-        AND f.is_quick_food = FALSE
-        AND (
-          f.user_id = $2
-          OR f.user_id IN (
+    const familyClause = includeFamily
+      ? `OR f.user_id IN (
             SELECT fa.owner_user_id
             FROM family_access fa
             WHERE fa.family_user_id = $2
@@ -577,7 +572,19 @@ async function findFoodByBarcode(barcode: string, userId: string) {
                 OR (fa.access_permissions->>'food_list')::boolean = TRUE
                 OR (fa.access_permissions->>'can_manage_diary')::boolean = TRUE
               )
-          )
+          )`
+      : '';
+    const result = await client.query(
+      `SELECT
+        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        ${DEFAULT_VARIANT_JSON_SQL}
+      FROM foods f
+      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+      WHERE f.barcode = $1
+        AND f.is_quick_food = FALSE
+        AND (
+          f.user_id = $2
+          ${familyClause}
         )
       ORDER BY (f.user_id = $2) DESC, f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
       LIMIT 1`,

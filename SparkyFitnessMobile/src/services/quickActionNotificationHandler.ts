@@ -87,9 +87,10 @@ async function handleOralCareLog(): Promise<void> {
   });
 }
 
-async function handleFastingEnd(): Promise<void> {
+async function handleFastingEnd(expectedFastId?: unknown): Promise<void> {
+  if (typeof expectedFastId !== 'string' || !expectedFastId) return;
   const active = await fetchCurrentFast();
-  if (!active || active.end_time) return;
+  if (!active || active.end_time || active.id !== expectedFastId) return;
   await endFast({
     id: active.id,
     startTime: active.start_time,
@@ -122,36 +123,55 @@ async function handleQuickSnooze(
   });
 }
 
-export function initQuickActionNotificationHandler(): () => void {
-  const sub = Notifications.addNotificationResponseReceivedListener(
-    (response) => {
-      const category = response.notification.request.content.categoryIdentifier;
-      if (!category || !HANDLED_CATEGORIES.has(category)) return;
-      const actionId = response.actionIdentifier;
-      if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+const handledResponseIds = new Set<string>();
 
-      void (async () => {
-        try {
-          if (actionId === HYDRATION_LOG_ACTION) {
-            await handleHydrationLog();
-          } else if (actionId === ORAL_CARE_LOG_ACTION) {
-            await handleOralCareLog();
-          } else if (actionId === FASTING_END_ACTION) {
-            await handleFastingEnd();
-          } else if (actionId === QUICK_SNOOZE_ACTION) {
-            await handleQuickSnooze(response);
-          }
-          await dismissDeliveredNotification(
-            response.notification.request.identifier
-          );
-        } catch (err) {
-          addLog(
-            `Quick notification action (${actionId}) failed: ${err instanceof Error ? err.message : String(err)}`,
-            'WARNING'
-          );
-        }
-      })();
+function processQuickActionResponse(
+  response: Notifications.NotificationResponse
+): void {
+  const category = response.notification.request.content.categoryIdentifier;
+  if (!category || !HANDLED_CATEGORIES.has(category)) return;
+  const actionId = response.actionIdentifier;
+  if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+
+  const responseKey = `${response.notification.request.identifier}:${actionId}`;
+  if (handledResponseIds.has(responseKey)) return;
+  handledResponseIds.add(responseKey);
+
+  void (async () => {
+    try {
+      if (actionId === HYDRATION_LOG_ACTION) {
+        await handleHydrationLog();
+      } else if (actionId === ORAL_CARE_LOG_ACTION) {
+        await handleOralCareLog();
+      } else if (actionId === FASTING_END_ACTION) {
+        await handleFastingEnd(
+          response.notification.request.content.data?.fastId
+        );
+      } else if (actionId === QUICK_SNOOZE_ACTION) {
+        await handleQuickSnooze(response);
+      }
+      await dismissDeliveredNotification(
+        response.notification.request.identifier
+      );
+    } catch (err) {
+      addLog(
+        `Quick notification action (${actionId}) failed: ${err instanceof Error ? err.message : String(err)}`,
+        'WARNING'
+      );
     }
+  })();
+}
+
+export function initQuickActionNotificationHandler(): () => void {
+  const last =
+    typeof Notifications.getLastNotificationResponse === 'function'
+      ? Notifications.getLastNotificationResponse()
+      : null;
+  if (last) {
+    processQuickActionResponse(last);
+  }
+  const sub = Notifications.addNotificationResponseReceivedListener(
+    processQuickActionResponse
   );
   return () => sub.remove();
 }

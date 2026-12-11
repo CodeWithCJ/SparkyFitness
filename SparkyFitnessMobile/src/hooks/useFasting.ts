@@ -451,9 +451,9 @@ async function reconcileNow(
     if (mode === 'keep' && !(await hasNotificationPermission())) return;
 
     const [notificationId, preEndNotificationId] = await Promise.all([
-      scheduleFastGoalNotification(target),
+      scheduleFastGoalNotification(target, currentFast.id),
       preEndMinutes > 0
-        ? scheduleFastPreEndNotification(target, preEndMinutes)
+        ? scheduleFastPreEndNotification(target, preEndMinutes, currentFast.id)
         : Promise.resolve(null),
     ]);
     if (notificationId || preEndNotificationId) {

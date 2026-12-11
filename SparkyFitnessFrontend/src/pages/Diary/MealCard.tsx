@@ -333,7 +333,7 @@ const MealCard = ({
       const timeVal = bulkEntryTime.trim() || null;
       await Promise.all(
         selectedItems.map((item) =>
-          'meal_id' in item && item.meal_id
+          'foods' in item && 'entry_date' in item
             ? updateFoodEntryMeal({
                 id: item.id,
                 data: { entry_time: timeVal },

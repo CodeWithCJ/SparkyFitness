@@ -881,7 +881,8 @@ export async function dismissDeliveredFastGoalAlerts(): Promise<void> {
  * past / invalid, or notification permission was denied.
  */
 export async function scheduleFastGoalNotification(
-  targetEndTime: string
+  targetEndTime: string,
+  fastId?: string
 ): Promise<string | null> {
   const prefs = useAppPreferencesStore.getState();
   if (!prefs.notificationsEnabled || !prefs.fastingGoalNotificationsEnabled)
@@ -908,7 +909,10 @@ export async function scheduleFastGoalNotification(
         ),
         sound: true,
         categoryIdentifier: FASTING_GOAL_CATEGORY,
-        data: { kind: FASTING_GOAL_ALERT_KIND },
+        data: {
+          kind: FASTING_GOAL_ALERT_KIND,
+          ...(fastId ? { fastId } : {}),
+        },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -963,7 +967,8 @@ export async function showOfflineUploadReminder(): Promise<boolean> {
  */
 export async function scheduleFastPreEndNotification(
   targetEndTime: string,
-  preEndMinutes: number = 30
+  preEndMinutes: number = 30,
+  fastId?: string
 ): Promise<string | null> {
   const prefs = useAppPreferencesStore.getState();
   if (!prefs.notificationsEnabled || !prefs.fastingGoalNotificationsEnabled)
@@ -992,7 +997,10 @@ export async function scheduleFastPreEndNotification(
         ),
         sound: true,
         categoryIdentifier: FASTING_GOAL_CATEGORY,
-        data: { kind: FASTING_GOAL_ALERT_KIND },
+        data: {
+          kind: FASTING_GOAL_ALERT_KIND,
+          ...(fastId ? { fastId } : {}),
+        },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

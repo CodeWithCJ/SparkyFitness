@@ -51,6 +51,7 @@ export interface UsdaNutrient {
   nutrientNumber?: string;
   // Search results expose the nutrient name flatly; detail results nest it.
   nutrientName?: string;
+  unitName?: string;
   nutrient?: {
     id?: number;
     number?: string;
@@ -117,7 +118,7 @@ function resolveUsdaNutrientId(n: UsdaNutrient): number | undefined {
   const directId = n.nutrientId ?? n.nutrient?.id;
   if (directId !== undefined && directId !== null) return directId;
 
-  const unitLower = n.nutrient?.unitName?.trim().toLowerCase();
+  const unitLower = (n.unitName ?? n.nutrient?.unitName)?.trim().toLowerCase();
   const numberKey = (n.nutrientNumber ?? n.nutrient?.number)?.trim();
   if (numberKey && USDA_NUMBER_TO_ID[numberKey] !== undefined) {
     // Energy number 208 can be reported in kJ; only map kcal to 1008.

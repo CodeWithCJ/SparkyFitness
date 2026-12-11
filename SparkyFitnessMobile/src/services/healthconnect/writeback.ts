@@ -352,12 +352,22 @@ const writeMindfulnessForDate = async (
       : Number.NaN;
     if (!Number.isFinite(startMs) && !Number.isFinite(endMs)) {
       if (durationMs <= 0) continue;
-      const anchor = session.created_at
+      const [y, m, d] = date.split('-').map(Number);
+      const dayStart = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+      const dayEnd = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+      const dayNoon = new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+      const createdMs = session.created_at
         ? new Date(session.created_at).getTime()
-        : new Date(`${date}T12:00:00.000Z`).getTime();
+        : Number.NaN;
+      const anchor =
+        Number.isFinite(createdMs) &&
+        createdMs >= dayStart &&
+        createdMs <= dayEnd
+          ? createdMs
+          : dayNoon;
       if (!Number.isFinite(anchor)) continue;
       endMs = anchor;
-      startMs = anchor - durationMs;
+      startMs = Math.max(dayStart, anchor - durationMs);
     } else if (Number.isFinite(startMs) && !Number.isFinite(endMs)) {
       endMs = startMs + durationMs;
     } else if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {
@@ -481,6 +491,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
   let bodyReadFailed = false;
+  let mindfulnessFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(
@@ -575,6 +586,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           );
           return false;
         }
+        mindfulnessFailed = true;
         addLog(
           `[Writeback] Failed ${mindfulnessMetric.defaultLabel} for ${date}: ${message(error)}`,
           'ERROR'
@@ -627,7 +639,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       }
     }
   }
-  return !bodyReadFailed;
+  return !bodyReadFailed && !mindfulnessFailed;
 };
 
 /**
@@ -709,7 +721,21 @@ const bodyTypesWithWriteAccess = async (): Promise<
  * keys is required, else change-detection would treat a later re-write as "unchanged".
  * Best-effort per record type; returns ok=false if any delete failed (partial).
  */
-export const removeWrittenData = async (
+export const removeWrittenData = (
+  range: WritebackDateRange | null
+): Promise<WritebackRemovalResult> => {
+  const result = writebackPhaseQueue.then(
+    () => runRemoveWrittenData(range),
+    () => runRemoveWrittenData(range)
+  );
+  writebackPhaseQueue = result.then(
+    () => true,
+    () => true
+  );
+  return result;
+};
+
+const runRemoveWrittenData = async (
   range: WritebackDateRange | null
 ): Promise<WritebackRemovalResult> => {
   // Toothbrushing is iOS-only (Health Connect has no record for it), so it is
