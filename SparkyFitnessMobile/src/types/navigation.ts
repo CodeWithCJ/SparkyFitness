@@ -563,6 +563,10 @@ export type RootStackParamList = {
   Equipment: undefined;
   Shoes: undefined;
   ShoeForm: { shoeId?: string };
+  Bikes: undefined;
+  BikeForm: { bikeId?: string };
+  BikeDetail: { bikeId: string };
+  BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
   Machines: undefined;
   MachineForm: { machineId?: string };

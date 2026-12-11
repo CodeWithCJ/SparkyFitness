@@ -57,6 +57,8 @@ BEGIN
     'run_programs',
     'run_goals',
     'shoes',
+    'bikes',
+    'bike_components',
     'plate_inventories',
     'gym_machines',
     'custom_reports',
@@ -799,6 +801,9 @@ SELECT create_checkin_policy('custom_measurements');
 SELECT create_diary_policy('exercise_entries');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');
+-- Bikes and their components are the same kind of equipment: diary delegates manage them.
+SELECT create_diary_policy('bikes');
+SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
 -- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
