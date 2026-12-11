@@ -16,6 +16,7 @@ import type {
   WarmupOptions,
   WorkoutFormat,
   EnergyUnit,
+  MachineWeightStack,
 } from '@workspace/shared';
 import {
   NO_ADAPTIVE_ADJUSTMENT,
@@ -39,6 +40,8 @@ import {
   isWeightDistanceModality,
   isWeightDurationModality,
   isWeightRampActive,
+  nearestOnMachineStackKg,
+  progressOnMachineStackKg,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
   setsDurationMinutes,
@@ -1202,6 +1205,14 @@ export interface AssumedSetOverrides {
    * Defaults to the plate step and no bar.
    */
   warmupOptions?: Pick<WarmupOptions, 'increment' | 'barWeightKg'>;
+  /**
+   * The weight stack of the machine the exercise is linked to (#3990). With
+   * one, progression goes up to the next weight the machine has, a deload or
+   * lighter day comes down to one, planned warm-ups are lowered to one, each
+   * step of a ramp lands on one, and a weight taken over as it is (planned, or
+   * last time's) goes to the nearest one.
+   */
+  machineStack?: MachineWeightStack | null;
 }
 
 /**
@@ -1235,7 +1246,7 @@ function scaledPlannedWarmupKg(
     plannedWorkingKg,
     workingKg,
     overrides?.weightUnit ?? 'kg',
-    overrides?.warmupOptions
+    { ...overrides?.warmupOptions, machineStack: overrides?.machineStack }
   );
 }
 
@@ -1268,6 +1279,19 @@ function scaledPlannedWarmupKg(
  * its placeholder), so saved warm-ups move with progression instead of
  * repeating last session's numbers (#3835).
  */
+/**
+ * A working set's prior weight plus the progression increment, raised to the
+ * next weight the linked machine has when it has a weight stack (#3990).
+ */
+function progressedWeightKg(
+  previousKg: number,
+  incrementKg: number,
+  machineStack: MachineWeightStack | null | undefined
+): number {
+  const raised = previousKg + incrementKg;
+  return progressOnMachineStackKg(machineStack, raised, previousKg) ?? raised;
+}
+
 /**
  * Pairs each current set with its counterpart in the last session, warm-ups
  * with warm-ups, drop sets with drop sets and working sets with working sets,
@@ -1388,12 +1412,17 @@ export function resolveAssumedSetValues(
         ? applyDeloadFactorKg(
             previous.weight as number,
             progressionLoadFactor,
-            overrides?.weightUnit ?? 'kg'
+            overrides?.weightUnit ?? 'kg',
+            overrides?.machineStack
           )
         : hasPreviousWorkingWeight &&
             progressionIncrementKg != null &&
             progressionIncrementKg > 0
-          ? (previous.weight as number) + progressionIncrementKg
+          ? progressedWeightKg(
+              previous.weight as number,
+              progressionIncrementKg,
+              overrides?.machineStack
+            )
           : (deloadCarryKg ?? previous?.weight);
     if (
       progressionLoadFactor != null &&
@@ -1416,11 +1445,19 @@ export function resolveAssumedSetValues(
         ? applyAdaptiveLoadFactorKg(
             sourceWeight,
             adaptiveLoadFactor,
-            overrides?.weightUnit ?? 'kg'
+            overrides?.weightUnit ?? 'kg',
+            overrides?.machineStack
           )
         : sourceWeight;
 
     let weight = adaptedSourceWeight ?? lastEffective[tier].weight;
+    // On a machine with a weight stack (#3990), a weight taken over as it is
+    // (planned, or last time's) goes to the nearest one the machine has;
+    // computed ones are already on it, so this leaves them alone.
+    if (weight != null && weight > 0) {
+      weight =
+        nearestOnMachineStackKg(overrides?.machineStack, weight) ?? weight;
+    }
     const rampStep = rampSteps?.[index] ?? null;
     if (rampStep === 0) {
       rampBaseKg = weight != null && weight > 0 ? weight : null;
@@ -1433,7 +1470,8 @@ export function resolveAssumedSetValues(
         rampBaseKg,
         rampStep,
         rampIncrementKg,
-        overrides?.weightUnit ?? 'kg'
+        overrides?.weightUnit ?? 'kg',
+        overrides?.machineStack
       );
     }
 
@@ -1624,6 +1662,7 @@ export function evaluateExerciseProgression(
       amrapBonusReps: config.amrap_bonus_reps ?? null,
       amrapBonusMultiplier: config.amrap_bonus_multiplier ?? null,
       weightUnit,
+      machineStack: config.machine?.weight_stack ?? null,
     },
     workingPreviousSets.length > 0
       ? {
@@ -1774,6 +1813,7 @@ export function resolveLiveAssumedSetValues(
         barWeightKg: config?.warmup_bar_kg ?? undefined,
       },
       progressionLoadFactor,
+      machineStack: config?.machine?.weight_stack ?? null,
     }
   );
 }

@@ -10912,7 +10912,33 @@
     "photo": "Photo",
     "photoOf": "Photo of {{name}}",
     "photoHint": "One photo per machine. Remove it to choose another.",
-    "failedToSavePhoto": "Failed to save the photo."
+    "failedToSavePhoto": "Failed to save the photo.",
+    "stack": {
+      "title": "Weight stack",
+      "span": "{{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.",
+      "unitKg": "kg",
+      "unitLb": "lb",
+      "from": "From",
+      "step": "Step",
+      "to": "To",
+      "rangeFieldLabel": "Range {{number}}: {{field}}",
+      "removeRange": "Remove range {{number}}",
+      "addRange": "Add range",
+      "addOns": "Add-on weights",
+      "addOnsHint": "Small weights you can add on top of any position, such as a 2.5 kg plate.",
+      "addOnLabel": "Add-on weight {{number}}",
+      "removeAddOn": "Remove add-on weight {{number}}",
+      "addAddOn": "Add add-on weight",
+      "issueIncomplete": "Fill in from, step and to for each range (a single weight needs no step).",
+      "issueRangeOrder": "A range cannot end below where it starts.",
+      "issueRangeEnd": "Range {{number}} does not end on one of its steps. End it at {{below}} or {{above}} {{unit}}. For weights beyond that, add another range.",
+      "issueRangeOverlap": "Ranges {{first}} and {{second}} overlap. Each range has to start above the end of the one below it.",
+      "issueTooMany": "That is more positions than a stack can have. Check the step.",
+      "issueInvalid": "Enter each weight as a number above 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} weight",
+      "preview_other": "{{weights}} {{unit}} · {{count}} weights"
+    }
   },
   "trainingPrograms": {
     "banner": {

@@ -19,6 +19,7 @@ const row = {
   brand: null,
   notes: 'Seat 4',
   image_url: null as string | null,
+  weight_stack: null as unknown,
   preset_count: '2',
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-02T00:00:00Z',
@@ -56,6 +57,7 @@ describe('gymMachineRepository', () => {
         brand: null,
         notes: 'Seat 4',
         image_url: null,
+        weight_stack: null,
         preset_count: 2,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
@@ -76,6 +78,7 @@ describe('gymMachineRepository', () => {
       'user-1',
       'Chest press',
       'R04',
+      null,
       null,
       null,
       'delegate-1',
@@ -99,8 +102,48 @@ describe('gymMachineRepository', () => {
       null,
       false,
       null,
+      false,
+      null,
       'user-1',
     ]);
+  });
+
+  it('stores a weight stack as JSON and reads it back', async () => {
+    const stack = {
+      unit: 'kg' as const,
+      ranges: [
+        { from: 4, step: 4, to: 24 },
+        { from: 29, step: 5, to: 109 },
+      ],
+      add_ons: [2.5],
+    };
+    query.mockResolvedValueOnce({
+      rows: [{ ...row, weight_stack: stack }],
+      rowCount: 1,
+    });
+    const created = await createGymMachine('user-1', {
+      name: 'Lat pulldown',
+      weight_stack: stack,
+    });
+    expect(query.mock.calls[0][1]?.[5]).toBe(JSON.stringify(stack));
+    expect(created.weight_stack).toEqual(stack);
+  });
+
+  it('clears a weight stack with null and leaves it alone when not sent', async () => {
+    await updateGymMachine('user-1', 'machine-1', { weight_stack: null });
+    expect(query.mock.calls[0][1]?.slice(10, 12)).toEqual([true, null]);
+    query.mockClear();
+    await updateGymMachine('user-1', 'machine-1', { name: 'X' });
+    expect(query.mock.calls[0][1]?.slice(10, 12)).toEqual([false, null]);
+  });
+
+  it('reads a stored stack that no longer parses as no stack', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ ...row, weight_stack: { unit: 'stones', ranges: [] } }],
+      rowCount: 1,
+    });
+    const [machine] = await getGymMachines('user-1');
+    expect(machine?.weight_stack).toBeNull();
   });
 
   it('returns null when the machine to update is not found', async () => {

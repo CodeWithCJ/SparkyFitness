@@ -44,7 +44,7 @@ import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { withAlpha } from '../utils/colors';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
-import { formatFocusWeight } from '../utils/focusView';
+import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
 import {
   parseDecimalInput,
   parseSignedDecimalInput,
@@ -398,6 +398,14 @@ function StepEditor({
       weightUnit,
       exercise.exercise_snapshot?.equipment
     ).increment ?? DEFAULT_WARMUP_PLATE_ROUNDING[weightUnit];
+  // On a machine with a weight stack (#3990), +/- moves one position along it.
+  const machineStack = useActiveWorkoutStore(
+    (s) => s.exerciseConfigs[String(exercise.id)]?.machine?.weight_stack
+  );
+  const weightStepFrom = useMemo(
+    () => machineStackStepper(machineStack, weightUnit),
+    [machineStack, weightUnit]
+  );
   const { assumed } = useMemberValues(
     exercise,
     sessionId,
@@ -420,6 +428,8 @@ function StepEditor({
         ? storedWeightInUnit(assumedWeightKg, weightUnit)
         : null,
     step: weightStep,
+    // A machine's stack holds added load only, never an assisted set's.
+    stepFrom: bodyweight ? undefined : weightStepFrom,
     min: bodyweight ? -Infinity : 0,
     format: (value) => formatFocusWeight(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,

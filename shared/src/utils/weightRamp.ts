@@ -3,6 +3,10 @@ import {
   isWarmupOrDropSetType,
   type DropSetWeightUnit,
 } from './dropSetCalculator.ts';
+import {
+  rampOnMachineStackKg,
+  type MachineWeightStack,
+} from './machineWeightStack.ts';
 
 // Within-session ramp: each successive working set of one exercise steps by
 // a fixed increment (negative ramps down). Unrelated to the progression
@@ -50,15 +54,25 @@ export function weightRampStepIndexes(
  * Weight in kg for the set `stepIndex` steps after the base set. The value is
  * rounded in the lifter's display unit (0.25 kg / 2.5 lb, like drop sets) so
  * it lands on a loadable weight, and floored at that smallest step so a
- * downward ramp never reaches zero. Step 0 returns the base unchanged.
+ * downward ramp never reaches zero. Step 0 returns the base unchanged. With
+ * a machine weight stack (#3990) each step lands on a weight the machine has
+ * instead (`rampOnMachineStackKg`).
  */
 export function calculateRampedWeightKg(
   baseWeightKg: number,
   stepIndex: number,
   rampIncrementKg: number,
-  unit: WeightRampUnit
+  unit: WeightRampUnit,
+  machineStack?: MachineWeightStack | null
 ): number {
   if (stepIndex <= 0) return baseWeightKg;
+  const onStack = rampOnMachineStackKg(
+    machineStack,
+    baseWeightKg,
+    stepIndex,
+    rampIncrementKg
+  );
+  if (onStack != null) return onStack;
   const roundIncrement = DROP_SET_ROUND_INCREMENT[unit];
   const toUnit = unit === 'kg' ? 1 : 1 / KG_PER_LB;
   const raw = (baseWeightKg + stepIndex * rampIncrementKg) * toUnit;

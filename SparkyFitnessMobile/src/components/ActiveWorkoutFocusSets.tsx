@@ -82,7 +82,7 @@ import {
   useAppPreferencesStore,
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
-import { formatFocusWeight } from '../utils/focusView';
+import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 
 interface Props {
@@ -168,6 +168,8 @@ interface FocusSetRowProps {
   weightUnit: 'kg' | 'lbs';
   /** +/- step for weight, in the display unit. */
   weightStep: number;
+  /** +/- along the linked machine's weight stack (#3990), replacing the step. */
+  weightStepFrom?: (base: number, direction: 1 | -1) => number | null;
   onCompleteSet: (setId: string) => void;
   onUncomplete: (setId: string) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
@@ -206,6 +208,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   metricColumn,
   weightUnit,
   weightStep,
+  weightStepFrom,
   onCompleteSet,
   onUncomplete,
   onCommitField,
@@ -289,6 +292,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
         ? storedWeightInUnit(assumed.weight, weightUnit)
         : null,
     step: weightStep,
+    // A machine's stack holds added load only, never an assisted set's.
+    stepFrom: bodyweight ? undefined : weightStepFrom,
     // An assisted bodyweight set carries a negative weight.
     min: bodyweight ? -Infinity : 0,
     format: (value) => formatFocusWeight(value, weightUnit),
@@ -925,6 +930,14 @@ function ActiveWorkoutFocusSets({
       weightUnit,
       exercise.exercise_snapshot?.equipment
     ).increment ?? DEFAULT_WARMUP_PLATE_ROUNDING[weightUnit];
+  // On a machine with a weight stack (#3990), +/- moves one position along it.
+  const machineStack = useActiveWorkoutStore(
+    (s) => s.exerciseConfigs[String(exercise.id)]?.machine?.weight_stack
+  );
+  const weightStepFrom = useMemo(
+    () => machineStackStepper(machineStack, weightUnit),
+    [machineStack, weightUnit]
+  );
   const bodyweightExercise = isBodyweightModality(modality);
   const bodyWeightKg = useBodyWeightKg(undefined, bodyweightExercise);
   const activeSetIndex = exercise.sets.findIndex(
@@ -1177,6 +1190,7 @@ function ActiveWorkoutFocusSets({
             metricColumn={effectiveMetricColumn}
             weightUnit={weightUnit}
             weightStep={weightStep}
+            weightStepFrom={weightStepFrom}
             bodyWeightKg={bodyWeightKg}
             onPressSetType={onPressSetType}
             onToggleSetDetail={onToggleSetDetail}

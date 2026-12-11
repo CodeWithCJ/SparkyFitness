@@ -29,6 +29,7 @@ import {
   updateWorkoutSetAtPointer,
   mergeLoadAdjustments,
   scaleDraftWarmups,
+  snapDraftExerciseToMachineStack,
   type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
@@ -566,6 +567,63 @@ describe('workoutPlayback utils', () => {
     );
     // 80 kg ≈ 176.4 lb → 141.1 → 112.9 → 90.3, each snapped to 2.5 lb.
     expect(lbWeights).toEqual([140, 112.5, 90]);
+  });
+
+  describe('on a machine with a weight stack (#3990)', () => {
+    // 4 kg steps from 4 to 24, then 5 kg steps up to 109.
+    const latMachine = {
+      id: 'machine-1',
+      name: 'Lat pulldown',
+      label: null,
+      brand: null,
+      notes: null,
+      weight_stack: {
+        unit: 'kg' as const,
+        ranges: [
+          { from: 4, step: 4, to: 24 },
+          { from: 29, step: 5, to: 109 },
+        ],
+        add_ons: [],
+      },
+    };
+    const latDraft = (ramp: number | null, weights: number[]) =>
+      createWorkoutPlaybackDraftFromPreset(
+        {
+          id: 'preset-lat',
+          user_id: 'user-1',
+          name: 'Back',
+          exercises: [
+            {
+              exercise_id: 'exercise-1',
+              exercise_name: 'Lat pulldown',
+              ramp_increment: ramp,
+              machine: latMachine,
+              sets: weights.map((weight, i) => ({
+                set_number: i + 1,
+                reps: 10,
+                rest_time: 90,
+                weight,
+              })),
+            },
+          ],
+        } as unknown as WorkoutPreset,
+        '2026-12-11'
+      ).exercises[0]!;
+
+    it('puts planned weights on the nearest weight the machine has', () => {
+      const snapped = snapDraftExerciseToMachineStack(latDraft(null, [32, 31]));
+      expect(snapped.sets.map((s) => s.weight)).toEqual([34, 29]);
+      const onStack = latDraft(null, [34, 39]);
+      expect(snapDraftExerciseToMachineStack(onStack)).toBe(onStack);
+    });
+
+    it('ramps from the snapped first working set along the stack', () => {
+      const ramped = applyWeightRampToDraftExercise(
+        snapDraftExerciseToMachineStack(latDraft(2.5, [32, 32, 32])),
+        'kg'
+      );
+      expect(ramped.sets.map((s) => s.weight)).toEqual([34, 39, 44]);
+    });
   });
 
   describe('applyWeightRampToDraftExercise', () => {

@@ -28,7 +28,7 @@ export interface WarmupDraft {
  * when the calculator is off.
  */
 export function buildWarmupDrafts(
-  exercise: Pick<WorkoutCardExercise, 'sets' | 'exercise_snapshot'>,
+  exercise: Pick<WorkoutCardExercise, 'sets' | 'exercise_snapshot' | 'machine'>,
   unit: 'kg' | 'lbs',
   preferences: Pick<
     AppPreferencesData,
@@ -52,7 +52,8 @@ export function buildWarmupDrafts(
       preferences,
       unit,
       exercise.exercise_snapshot?.equipment,
-      inventory
+      inventory,
+      exercise.machine?.weight_stack
     )
   );
   return warmups.map((w) => ({

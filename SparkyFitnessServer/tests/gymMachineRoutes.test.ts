@@ -131,6 +131,55 @@ describe('Gym machine routes (v2)', () => {
     expect(machineRepo.createGymMachine).not.toHaveBeenCalled();
   });
 
+  it('accepts a weight stack and passes it on', async () => {
+    vi.mocked(machineRepo.createGymMachine).mockResolvedValue({
+      id: MACHINE_ID,
+    } as Machine);
+    const weight_stack = {
+      unit: 'kg',
+      ranges: [
+        { from: 4, step: 4, to: 24 },
+        { from: 29, step: 5, to: 109 },
+      ],
+      add_ons: [2.5],
+    };
+    const res = await request(app)
+      .post('/api/v2/gym-machines')
+      .send({ name: 'Lat pulldown', weight_stack });
+    expect(res.statusCode).toBe(201);
+    expect(machineRepo.createGymMachine).toHaveBeenCalledWith(
+      'test-user-id',
+      { name: 'Lat pulldown', weight_stack },
+      'test-user-id'
+    );
+  });
+
+  it('rejects a weight stack that cannot be right', async () => {
+    const stack = (extra: Record<string, unknown>) => ({
+      name: 'Lat pulldown',
+      weight_stack: {
+        unit: 'kg',
+        ranges: [{ from: 5, step: 5, to: 100 }],
+        add_ons: [],
+        ...extra,
+      },
+    });
+    const bad = [
+      stack({ ranges: [] }),
+      stack({ ranges: [{ from: 50, step: 5, to: 10 }] }),
+      stack({ ranges: [{ from: 5, step: 0, to: 100 }] }),
+      stack({ ranges: [{ from: 1, step: 0.1, to: 100 }] }),
+      stack({ add_ons: [1, 2, 3, 4] }),
+      stack({ unit: 'stones' }),
+      stack({ ranges: [{ from: 4, step: 4, to: 99 }] }),
+    ];
+    for (const body of bad) {
+      const res = await request(app).post('/api/v2/gym-machines').send(body);
+      expect(res.statusCode).toBe(400);
+    }
+    expect(machineRepo.createGymMachine).not.toHaveBeenCalled();
+  });
+
   it('returns 404 for a missing machine and for an id that is not a uuid', async () => {
     vi.mocked(machineRepo.getGymMachineById).mockResolvedValue(null);
     const missing = await request(app).get(

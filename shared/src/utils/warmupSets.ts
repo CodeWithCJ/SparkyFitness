@@ -7,6 +7,12 @@ import {
   usesBarbell,
   type PlateInventoryConfig,
 } from './plateCalculator.ts';
+import {
+  hasMachineStack,
+  snapToMachineStackKg,
+  stepAlongMachineStackKg,
+  type MachineWeightStack,
+} from './machineWeightStack.ts';
 
 const KG_PER_LB = 0.45359237;
 
@@ -101,6 +107,13 @@ export interface WarmupOptions {
    * not loaded on a bar.
    */
   barWeightKg?: number;
+  /**
+   * The weight stack of the gym machine the exercise is done on (#3990).
+   * With one, each warm-up is lowered to a weight the machine has (so a
+   * warm-up never comes out heavier than planned) instead of being rounded
+   * to `increment`, and `barWeightKg` does not apply.
+   */
+  machineStack?: MachineWeightStack | null;
 }
 
 /**
@@ -142,6 +155,10 @@ export function calculateWarmupSets(
   options: WarmupOptions = {}
 ): WarmupSet[] {
   if (!Number.isFinite(workingWeightKg) || workingWeightKg <= 0) return [];
+  const method = options.method ?? DEFAULT_WARMUP_METHOD;
+  if (hasMachineStack(options.machineStack)) {
+    return machineWarmupSets(workingWeightKg, method, options.machineStack);
+  }
   // Compared in kg, before either is converted for display: in pounds a bar
   // equal to the working weight can round just under it.
   if (
@@ -151,7 +168,6 @@ export function calculateWarmupSets(
     return [];
   }
   const working = unit === 'kg' ? workingWeightKg : workingWeightKg / KG_PER_LB;
-  const method = options.method ?? DEFAULT_WARMUP_METHOD;
   const step =
     options.increment != null && options.increment > 0
       ? options.increment
@@ -177,6 +193,32 @@ export function calculateWarmupSets(
       unit === 'kg' ? weight : Math.round(weight * KG_PER_LB * 10000) / 10000,
     reps,
   }));
+}
+
+/**
+ * {@link calculateWarmupSets} on a machine: each step of the method lowered
+ * to a weight the stack has. A step with no position under it, or one that
+ * would not climb or not stay under the working weight, is dropped.
+ */
+function machineWarmupSets(
+  workingWeightKg: number,
+  method: readonly WarmupMethodStep[],
+  stack: MachineWeightStack
+): WarmupSet[] {
+  const sets: WarmupSet[] = [];
+  for (const { percent, reps } of method) {
+    const weightKg = snapToMachineStackKg(
+      stack,
+      (workingWeightKg * percent) / 100,
+      'down'
+    );
+    if (weightKg == null) continue;
+    const previous = sets.length > 0 ? sets[sets.length - 1]!.weightKg : 0;
+    if (weightKg > previous && weightKg < workingWeightKg - 0.005) {
+      sets.push({ weightKg, reps });
+    }
+  }
+  return sets;
 }
 
 /** kg in the display unit, without float noise (45 lb stays 45, not 45.0000001). */
@@ -226,9 +268,20 @@ export function scaleSavedWarmupKg(
   savedWorkingKg: number | null | undefined,
   workingKg: number | null | undefined,
   unit: DropSetWeightUnit,
-  options: Pick<WarmupOptions, 'increment' | 'barWeightKg'> = {}
+  options: Pick<
+    WarmupOptions,
+    'increment' | 'barWeightKg' | 'machineStack'
+  > = {}
 ): number | null {
   if (!usableKg(savedWarmupKg)) return savedWarmupKg ?? null;
+  if (hasMachineStack(options.machineStack)) {
+    return scaleSavedMachineWarmupKg(
+      savedWarmupKg,
+      savedWorkingKg,
+      workingKg,
+      options.machineStack
+    );
+  }
   // The empty bar is a floor only while today's working set is heavier than
   // it (or unknown); under the bar, warm-ups scale and round like any other.
   const barKg =
@@ -264,6 +317,27 @@ export function scaleSavedWarmupKg(
   // can be heavier than today's working set, nor an unloadable share).
   if (barKg != null && bar < working) return barKg;
   return null;
+}
+
+/**
+ * {@link scaleSavedWarmupKg} on a machine: the same share of today's working
+ * weight, lowered to a weight the stack has, and kept under the working
+ * weight (the next position down when the share reaches it). Null when no
+ * position is lighter than the working weight. With nothing to scale by, the
+ * saved weight is returned unchanged, as without a stack.
+ */
+function scaleSavedMachineWarmupKg(
+  savedWarmupKg: number,
+  savedWorkingKg: number | null | undefined,
+  workingKg: number | null | undefined,
+  stack: MachineWeightStack
+): number | null {
+  if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
+  if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
+  const share = savedWarmupKg / savedWorkingKg;
+  const weightKg = snapToMachineStackKg(stack, workingKg * share, 'down');
+  if (weightKg != null && weightKg < workingKg - 0.005) return weightKg;
+  return stepAlongMachineStackKg(stack, workingKg, -1);
 }
 
 export interface WarmupBaseCandidate {

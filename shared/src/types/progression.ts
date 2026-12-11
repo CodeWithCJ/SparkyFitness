@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { machineWeightStackSchema } from '../schemas/api/GymMachines.api.zod.ts';
 
 export const progressionModeSchema = z.enum([
   'rep_goal',
@@ -74,6 +75,12 @@ export const exerciseProgressionConfigSchema = z.object({
     .optional(),
   /** Unit the weights are in, so a deload rounds to a loadable step. */
   weightUnit: z.enum(['kg', 'lbs']).optional(),
+  /**
+   * The weight stack of the machine the exercise is linked to (#3990): a
+   * weight increase goes up to the next weight it has and a deload comes
+   * down to one. Null or absent: plate steps as before.
+   */
+  machineStack: machineWeightStackSchema.nullable().optional(),
 });
 
 export type ExerciseProgressionConfig = z.infer<

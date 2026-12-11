@@ -1,13 +1,20 @@
 import type { TFunction } from 'i18next';
 import type { WorkoutPreset } from '../types/workoutPresets';
 import type { CompletedSetMap } from '../stores/activeWorkoutStore';
-import type {
-  ExerciseModality,
-  ExerciseRecentSessionSet,
-  PresetSessionResponse,
+import {
+  hasMachineStack,
+  stepAlongMachineStackKg,
+  type ExerciseModality,
+  type ExerciseRecentSessionSet,
+  type MachineWeightStack,
+  type PresetSessionResponse,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
-import { distanceFromKm, storedWeightInUnit } from './unitConversions';
+import {
+  distanceFromKm,
+  storedWeightInUnit,
+  weightToKg,
+} from './unitConversions';
 import {
   effectiveSetDurationSec,
   formatDurationSeconds,
@@ -40,6 +47,27 @@ const SWIPE_DISTANCE = 64;
 const SWIPE_VELOCITY = 600;
 const SWIPE_MIN_DISTANCE = 20;
 const LAST_TIME_MAX_SETS = 5;
+
+/**
+ * The weight +/- of a focus stepper on a machine with a weight stack (#3990):
+ * one position along the stack from a display-unit weight, in the display
+ * unit; null past either end. Undefined without a usable stack, so the
+ * stepper keeps its fixed step.
+ */
+export function machineStackStepper(
+  stack: MachineWeightStack | null | undefined,
+  unit: 'kg' | 'lbs'
+): ((base: number, direction: 1 | -1) => number | null) | undefined {
+  if (!hasMachineStack(stack)) return undefined;
+  return (base, direction) => {
+    const next = stepAlongMachineStackKg(
+      stack,
+      weightToKg(base, unit),
+      direction
+    );
+    return next == null ? null : storedWeightInUnit(next, unit);
+  };
+}
 
 /** Whether the active exercise should pull the view, given the last manual move. */
 export function shouldFollowActive(

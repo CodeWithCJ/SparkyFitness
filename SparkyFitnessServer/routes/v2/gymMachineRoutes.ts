@@ -185,6 +185,30 @@ router.get('/:id', async (req, res, next) => {
  *               label: {type: string, nullable: true, maxLength: 30, description: 'Number or code on the machine, e.g. R04'}
  *               brand: {type: string, nullable: true, maxLength: 120}
  *               notes: {type: string, nullable: true, maxLength: 1000, description: 'Settings such as seat height'}
+ *               weight_stack:
+ *                 type: object
+ *                 nullable: true
+ *                 description: 'Weight stack in the unit printed on the machine; null clears it. Suggestions for linked preset exercises snap to these weights.'
+ *                 required: [unit, ranges, add_ons]
+ *                 properties:
+ *                   unit: {type: string, enum: [kg, lbs]}
+ *                   ranges:
+ *                     type: array
+ *                     minItems: 1
+ *                     maxItems: 6
+ *                     description: 'Evenly spaced pin positions, e.g. from 4 every 4 up to 24'
+ *                     items:
+ *                       type: object
+ *                       required: [from, step, to]
+ *                       properties:
+ *                         from: {type: number, minimum: 0.1}
+ *                         step: {type: number, minimum: 0.1}
+ *                         to: {type: number, minimum: 0.1}
+ *                   add_ons:
+ *                     type: array
+ *                     maxItems: 3
+ *                     description: 'Weights that can each be added once on top of any position'
+ *                     items: {type: number, minimum: 0.1}
  *     responses:
  *       201:
  *         description: The created machine
@@ -244,6 +268,30 @@ router.post('/', async (req, res, next) => {
  *               label: {type: string, nullable: true, maxLength: 30}
  *               brand: {type: string, nullable: true, maxLength: 120}
  *               notes: {type: string, nullable: true, maxLength: 1000}
+ *               weight_stack:
+ *                 type: object
+ *                 nullable: true
+ *                 description: 'Weight stack in the unit printed on the machine; null clears it. Suggestions for linked preset exercises snap to these weights.'
+ *                 required: [unit, ranges, add_ons]
+ *                 properties:
+ *                   unit: {type: string, enum: [kg, lbs]}
+ *                   ranges:
+ *                     type: array
+ *                     minItems: 1
+ *                     maxItems: 6
+ *                     description: 'Evenly spaced pin positions, e.g. from 4 every 4 up to 24'
+ *                     items:
+ *                       type: object
+ *                       required: [from, step, to]
+ *                       properties:
+ *                         from: {type: number, minimum: 0.1}
+ *                         step: {type: number, minimum: 0.1}
+ *                         to: {type: number, minimum: 0.1}
+ *                   add_ons:
+ *                     type: array
+ *                     maxItems: 3
+ *                     description: 'Weights that can each be added once on top of any position'
+ *                     items: {type: number, minimum: 0.1}
  *     responses:
  *       200:
  *         description: The updated machine
