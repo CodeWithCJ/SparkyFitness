@@ -932,6 +932,24 @@ class WatchExerciseTelemetryAccumulator {
     creditedIntervals.clear()
   }
 
+  /**
+   * Clears accumulated telemetry ONLY if this accumulator still belongs to [expectedSessionId],
+   * so an async post-finish durability callback cannot wipe a newly started workout session.
+   */
+  fun clearIfSession(expectedSessionId: String): Boolean = synchronized(lock) {
+    val cleanExpected = expectedSessionId.trim()
+    if (cleanExpected.isEmpty() || sessionId != cleanExpected) return@synchronized false
+    sessionId = null
+    activeExerciseEntryId = null
+    lastObservedMs = -1L
+    wasPaused = false
+    appliedPauseCutoffMs = null
+    buckets.clear()
+    idAliases.clear()
+    creditedIntervals.clear()
+    true
+  }
+
   private fun creditIntervalLocked(entryId: String, startMs: Long, endMs: Long) {
     if (endMs <= startMs) return
     val bucket = buckets.getOrPut(entryId) { EntryBucket() }
@@ -1112,7 +1130,9 @@ internal class DeferredWatchTelemetryStore(
   hydrateOnInit: Boolean = true
 ) {
   internal data class PlannedResolution(
-    val entries: List<Triple<String, String, HeartRateBatch>>
+    val entries: List<Triple<String, String, HeartRateBatch>>,
+    val ownerId: String = "",
+    val accountGen: Long = 0L
   ) {
     val batches: List<HeartRateBatch>
       get() = entries.map { it.third }
@@ -1165,8 +1185,9 @@ internal class DeferredWatchTelemetryStore(
 
   /**
    * Atomically persists retained unresolved `watch_ex_*` telemetry for [sessionId].
-   * Leaves in-memory [bySession] unchanged and returns `false` if [savePersisted] fails so
-   * callers can keep their recoverable snapshot and retry without ghost state.
+   * Leaves in-memory [bySession] and disk untouched and returns `false` if [savePersisted] fails
+   * OR if [bySession] is already at [maxSessions] capacity for other sessions (never silently
+   * evicting an older retained session), so callers keep their recoverable snapshot for retry.
    */
   fun retain(
     sessionId: String,
@@ -1180,8 +1201,17 @@ internal class DeferredWatchTelemetryStore(
     ensureHydratedLocked()
     if (unresolved.isEmpty()) {
       if (!bySession.containsKey(sessionId)) return@synchronized true
+      val candidate = LinkedHashMap(bySession)
+      candidate.remove(sessionId)
+      if (!savePersisted(serializeEntries(candidate))) {
+        return@synchronized false
+      }
       bySession.remove(sessionId)
-      return@synchronized persistLocked()
+      persistenceDirty = false
+      return@synchronized true
+    }
+    if (!bySession.containsKey(sessionId) && bySession.size >= maxSessions) {
+      return@synchronized false
     }
     val namesById = planExercises.associate { it.exerciseEntryId to it.name }
     val fallbackKnownServerIds = planExercises
@@ -1207,10 +1237,6 @@ internal class DeferredWatchTelemetryStore(
       matchedServerIds = HashSet(alreadyMatchedServerIds),
       pending = pendingMap
     )
-    while (candidate.size > maxSessions) {
-      val oldest = candidate.keys.firstOrNull() ?: break
-      candidate.remove(oldest)
-    }
     val encoded = serializeEntries(candidate)
     if (!savePersisted(encoded)) {
       return@synchronized false
@@ -1299,7 +1325,11 @@ internal class DeferredWatchTelemetryStore(
         )
       )
     }
-    PlannedResolution(planned)
+    PlannedResolution(
+      entries = planned,
+      ownerId = entry.ownerId,
+      accountGen = entry.accountGen
+    )
   }
 
   /**
@@ -1516,14 +1546,18 @@ internal class DeferredWatchTelemetryStore(
 }
 
 /**
- * Holds recoverable snapshots of finished direct-started watch workouts while asynchronous IO
- * handoff (`submitDirectWatchTelemetry` and `DeferredWatchTelemetryStore.retain`) completes.
- * Reuses each batch's original stable `clientId` on retries, retires only accepted summaries,
- * and retains unresolved items until `DeferredWatchTelemetryStore.retain` durably commits (or
- * until a plan update resolves and submits them directly).
+ * Durably holds recoverable snapshots of finished direct-started watch workouts while asynchronous
+ * IO handoff (`submitDirectWatchTelemetry` and `DeferredWatchTelemetryStore.retain`) completes.
+ * Survives process restarts via SharedPreferences JSON persistence, reuses each batch's original
+ * stable `clientId` on retries, retires only accepted summaries, and retains unresolved items
+ * until `DeferredWatchTelemetryStore.retain` durably commits (or until a plan update resolves and
+ * submits them directly).
  */
 internal class PendingFinishTelemetryStore(
-  private val maxSnapshots: Int = 8
+  private val maxSnapshots: Int = 16,
+  private val loadPersisted: () -> String? = { null },
+  private val savePersisted: (String?) -> Boolean = { true },
+  hydrateOnInit: Boolean = true
 ) {
   internal data class Snapshot(
     val snapshotId: String = UUID.randomUUID().toString(),
@@ -1540,40 +1574,142 @@ internal class PendingFinishTelemetryStore(
 
   private val lock = Any()
   private val snapshots = LinkedHashMap<String, Snapshot>()
+  private var hydrated: Boolean = false
+  private var persistenceDirty: Boolean = false
+  private val removedSessionsBeforeHydration = HashSet<String>()
+  private var prunedThroughGenerationBeforeHydration: Long? = null
+  private var clearedBeforeHydration: Boolean = false
 
-  fun enqueue(snapshot: Snapshot) = synchronized(lock) {
+  init {
+    if (hydrateOnInit) {
+      synchronized(lock) {
+        ensureHydratedLocked()
+      }
+    }
+  }
+
+  fun ensureHydrated() = synchronized(lock) {
+    ensureHydratedLocked()
+  }
+
+  private fun ensureHydratedLocked() {
+    if (hydrated) return
+    hydrated = true
+    val loaded = parseSnapshots(loadPersisted())
+    if (clearedBeforeHydration) {
+      if (loaded.isNotEmpty()) persistenceDirty = true
+      return
+    }
+    var droppedAny = false
+    val merged = LinkedHashMap<String, Snapshot>()
+    for (snap in loaded) {
+      val prunedGen = prunedThroughGenerationBeforeHydration
+      val retired = (prunedGen != null && snap.accountGen <= prunedGen) ||
+        snap.sessionId in removedSessionsBeforeHydration
+      if (retired) {
+        droppedAny = true
+        continue
+      }
+      if (!snapshots.containsKey(snap.snapshotId)) {
+        merged[snap.snapshotId] = snap
+      }
+    }
+    merged.putAll(snapshots)
+    snapshots.clear()
+    snapshots.putAll(merged)
+    while (snapshots.size > maxSnapshots) {
+      val oldest = snapshots.keys.firstOrNull() ?: break
+      snapshots.remove(oldest)
+      droppedAny = true
+    }
+    if (droppedAny) {
+      persistenceDirty = true
+    }
+  }
+
+  fun hasDirtyPersistence(): Boolean = synchronized(lock) { persistenceDirty }
+
+  fun persistNow(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    persistLocked()
+  }
+
+  fun retryPersistence(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (!persistenceDirty) return@synchronized true
+    persistLocked()
+  }
+
+  /**
+   * Records [snapshot] in memory without touching disk (safe to invoke synchronously on the main
+   * thread during `finishWorkout`); callers immediately follow up with [persistNow] on `Dispatchers.IO`.
+   */
+  fun enqueueInMemory(snapshot: Snapshot) = synchronized(lock) {
     if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized
     snapshots[snapshot.snapshotId] = snapshot
     while (snapshots.size > maxSnapshots) {
       val oldest = snapshots.keys.firstOrNull() ?: break
       snapshots.remove(oldest)
     }
+    persistenceDirty = true
   }
 
-  fun listAll(): List<Snapshot> = synchronized(lock) { snapshots.values.toList() }
+  /** Convenience helper for unit tests and IO callers that enqueue and persist immediately. */
+  fun enqueue(snapshot: Snapshot): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized true
+    snapshots[snapshot.snapshotId] = snapshot
+    while (snapshots.size > maxSnapshots) {
+      val oldest = snapshots.keys.firstOrNull() ?: break
+      snapshots.remove(oldest)
+    }
+    persistLocked()
+  }
 
-  fun isEmpty(): Boolean = synchronized(lock) { snapshots.isEmpty() }
+  fun contains(snapshotId: String): Boolean = synchronized(lock) {
+    snapshots.containsKey(snapshotId)
+  }
 
-  fun markSummariesAccepted(snapshotId: String, acceptedClientIds: Set<String>) = synchronized(lock) {
-    if (acceptedClientIds.isEmpty()) return@synchronized
-    val cur = snapshots[snapshotId] ?: return@synchronized
+  fun hasSession(sessionId: String): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    snapshots.values.any { it.sessionId == sessionId }
+  }
+
+  fun listAll(): List<Snapshot> = synchronized(lock) {
+    ensureHydratedLocked()
+    snapshots.values.toList()
+  }
+
+  fun isEmpty(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    snapshots.isEmpty()
+  }
+
+  fun markSummariesAccepted(snapshotId: String, acceptedClientIds: Set<String>): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (acceptedClientIds.isEmpty()) return@synchronized true
+    val cur = snapshots[snapshotId] ?: return@synchronized true
     val remaining = cur.remainingSummaries.filterNot { it.clientId in acceptedClientIds }
+    if (remaining.size == cur.remainingSummaries.size) return@synchronized true
     val updated = cur.copy(remainingSummaries = remaining)
     if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
       snapshots.remove(snapshotId)
     } else {
       snapshots[snapshotId] = updated
     }
+    persistLocked()
   }
 
-  fun markUnresolvedRetained(snapshotId: String) = synchronized(lock) {
-    val cur = snapshots[snapshotId] ?: return@synchronized
+  fun markUnresolvedRetained(snapshotId: String): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    val cur = snapshots[snapshotId] ?: return@synchronized true
     val updated = cur.copy(unresolvedRetained = true)
     if (updated.remainingSummaries.isEmpty()) {
       snapshots.remove(snapshotId)
     } else {
       snapshots[snapshotId] = updated
     }
+    persistLocked()
   }
 
   /**
@@ -1584,10 +1720,12 @@ internal class PendingFinishTelemetryStore(
     snapshotId: String,
     acceptedClientIds: Set<String>,
     matchedServerIds: Set<String>
-  ) = synchronized(lock) {
-    if (acceptedClientIds.isEmpty()) return@synchronized
-    val cur = snapshots[snapshotId] ?: return@synchronized
+  ): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    if (acceptedClientIds.isEmpty()) return@synchronized true
+    val cur = snapshots[snapshotId] ?: return@synchronized true
     val remainingUnresolved = cur.unresolved.filterNot { it.clientId in acceptedClientIds }
+    if (remainingUnresolved.size == cur.unresolved.size) return@synchronized true
     val updated = cur.copy(
       unresolved = remainingUnresolved,
       alreadyMatchedServerIds = cur.alreadyMatchedServerIds + matchedServerIds
@@ -1597,15 +1735,26 @@ internal class PendingFinishTelemetryStore(
     } else {
       snapshots[snapshotId] = updated
     }
+    persistLocked()
   }
 
-  fun removeSession(sessionId: String) = synchronized(lock) {
-    snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+  fun removeSessionInMemory(sessionId: String) = synchronized(lock) {
+    if (!hydrated) removedSessionsBeforeHydration.add(sessionId)
+    if (snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }) {
+      persistenceDirty = true
+    }
   }
 
-  fun pruneRetired(currentGen: Long, activeOwner: String?) = synchronized(lock) {
+  fun removeSession(sessionId: String): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    val removed = snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+    if (removed || persistenceDirty) persistLocked() else true
+  }
+
+  fun pruneRetired(currentGen: Long, activeOwner: String?): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
     val cleanOwner = activeOwner?.trim()
-    snapshots.entries.removeIf { (_, snap) ->
+    val removed = snapshots.entries.removeIf { (_, snap) ->
       when {
         snap.accountGen < currentGen -> true
         snap.accountGen > currentGen -> false
@@ -1613,14 +1762,252 @@ internal class PendingFinishTelemetryStore(
         else -> false
       }
     }
+    if (removed) persistLocked() else true
   }
 
-  fun pruneThroughGeneration(retiredThroughGeneration: Long) = synchronized(lock) {
-    snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+  fun pruneThroughGenerationInMemory(retiredThroughGeneration: Long) = synchronized(lock) {
+    if (!hydrated) {
+      val prev = prunedThroughGenerationBeforeHydration
+      prunedThroughGenerationBeforeHydration = if (prev == null) {
+        retiredThroughGeneration
+      } else {
+        max(prev, retiredThroughGeneration)
+      }
+    }
+    if (snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }) {
+      persistenceDirty = true
+    }
   }
 
-  fun clear() = synchronized(lock) {
+  fun pruneThroughGeneration(retiredThroughGeneration: Long): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    val removed = snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+    if (removed || persistenceDirty) persistLocked() else true
+  }
+
+  fun clearInMemory() = synchronized(lock) {
+    if (!hydrated) clearedBeforeHydration = true
     snapshots.clear()
+    persistenceDirty = true
+  }
+
+  fun clear(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    snapshots.clear()
+    persistLocked()
+  }
+
+  private fun persistLocked(): Boolean {
+    val ok = savePersisted(serializeSnapshots(snapshots.values))
+    persistenceDirty = !ok
+    return ok
+  }
+
+  private fun serializeSnapshots(items: Collection<Snapshot>): String? {
+    if (items.isEmpty()) return null
+    val arr = JSONArray()
+    for (snap in items) {
+      val obj = JSONObject()
+      obj.put("snapshotId", snap.snapshotId)
+      obj.put("sessionId", snap.sessionId)
+      obj.put("ownerId", snap.ownerId)
+      obj.put("accountGen", snap.accountGen)
+      obj.put("unresolvedRetained", snap.unresolvedRetained)
+      val sumArr = JSONArray()
+      for (b in snap.remainingSummaries) {
+        val bObj = JSONObject()
+        bObj.put("clientId", b.clientId)
+        bObj.put("sessionId", b.sessionId)
+        bObj.put("exerciseEntryId", b.exerciseEntryId)
+        val sArr = JSONArray()
+        for (s in b.samples) sArr.put(JSONObject().put("t", s.t).put("bpm", s.bpm))
+        bObj.put("samples", sArr)
+        b.activeEnergyKcal?.let { bObj.put("activeEnergyKcal", it) }
+        b.durationMinutes?.let { bObj.put("durationMinutes", it) }
+        bObj.put("allowDetachedSync", b.allowDetachedSync)
+        b.ownerId?.let { bObj.put("ownerId", it) }
+        sumArr.put(bObj)
+      }
+      obj.put("remainingSummaries", sumArr)
+      val unresArr = JSONArray()
+      for (u in snap.unresolved) {
+        val uObj = JSONObject()
+        uObj.put("localId", u.localExerciseEntryId)
+        uObj.put("clientId", u.clientId)
+        val sArr = JSONArray()
+        for (s in u.samples) sArr.put(JSONObject().put("t", s.t).put("bpm", s.bpm))
+        uObj.put("samples", sArr)
+        u.activeEnergyKcal?.let { uObj.put("activeEnergyKcal", it) }
+        u.durationMinutes?.let { uObj.put("durationMinutes", it) }
+        unresArr.put(uObj)
+      }
+      obj.put("unresolved", unresArr)
+      val planArr = JSONArray()
+      for (ex in snap.planExercises) {
+        planArr.put(JSONObject().put("exerciseEntryId", ex.exerciseEntryId).put("name", ex.name))
+      }
+      obj.put("planExercises", planArr)
+      val baseObj = JSONObject()
+      for ((localId, ids) in snap.baselineServerIdsByLocal) {
+        val idArr = JSONArray()
+        for (id in ids) idArr.put(id)
+        baseObj.put(localId, idArr)
+      }
+      obj.put("baselineServerIdsByLocal", baseObj)
+      val matchedArr = JSONArray()
+      for (id in snap.alreadyMatchedServerIds) matchedArr.put(id)
+      obj.put("alreadyMatchedServerIds", matchedArr)
+      arr.put(obj)
+    }
+    return arr.toString()
+  }
+
+  private fun parseSnapshots(raw: String?): List<Snapshot> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      val result = ArrayList<Snapshot>(arr.length())
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val snapshotId = obj.optString("snapshotId", "").trim().ifEmpty { UUID.randomUUID().toString() }
+        val sessionId = obj.optString("sessionId", "").trim()
+        if (sessionId.isEmpty()) continue
+        val ownerId = obj.optString("ownerId", "").trim()
+        val accountGen = obj.optLong("accountGen", 0L)
+        val unresolvedRetained = obj.optBoolean("unresolvedRetained", false)
+        val summaries = mutableListOf<HeartRateBatch>()
+        val sumArr = obj.optJSONArray("remainingSummaries")
+        if (sumArr != null) {
+          for (j in 0 until sumArr.length()) {
+            val bObj = sumArr.optJSONObject(j) ?: continue
+            val clientId = bObj.optString("clientId", "").trim().ifEmpty { UUID.randomUUID().toString() }
+            val bSessionId = bObj.optString("sessionId", sessionId).trim()
+            val entryId = bObj.optString("exerciseEntryId", "").trim()
+            if (entryId.isEmpty()) continue
+            val samples = mutableListOf<HeartRateSample>()
+            val sArr = bObj.optJSONArray("samples")
+            if (sArr != null) {
+              for (k in 0 until sArr.length()) {
+                val sObj = sArr.optJSONObject(k) ?: continue
+                val t = sObj.optString("t", "").trim()
+                val bpm = sObj.optDouble("bpm", Double.NaN)
+                if (t.isNotEmpty() && bpm.isFinite()) samples.add(HeartRateSample(t = t, bpm = bpm))
+              }
+            }
+            val kcal = if (bObj.has("activeEnergyKcal") && !bObj.isNull("activeEnergyKcal")) {
+              bObj.optDouble("activeEnergyKcal", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else null
+            val dur = if (bObj.has("durationMinutes") && !bObj.isNull("durationMinutes")) {
+              bObj.optDouble("durationMinutes", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else null
+            val bOwner = bObj.optString("ownerId", "").trim().ifEmpty { ownerId }.takeIf { it.isNotEmpty() }
+            summaries.add(
+              HeartRateBatch(
+                clientId = clientId,
+                sessionId = bSessionId,
+                exerciseEntryId = entryId,
+                samples = samples,
+                activeEnergyKcal = kcal,
+                durationMinutes = dur,
+                allowDetachedSync = bObj.optBoolean("allowDetachedSync", true),
+                ownerId = bOwner
+              )
+            )
+          }
+        }
+        val unresolved = mutableListOf<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>()
+        val unresArr = obj.optJSONArray("unresolved")
+        if (unresArr != null) {
+          for (j in 0 until unresArr.length()) {
+            val uObj = unresArr.optJSONObject(j) ?: continue
+            val localId = uObj.optString("localId", "").trim()
+            if (localId.isEmpty()) continue
+            val clientId = uObj.optString("clientId", "").trim().ifEmpty { UUID.randomUUID().toString() }
+            val samples = mutableListOf<HeartRateSample>()
+            val sArr = uObj.optJSONArray("samples")
+            if (sArr != null) {
+              for (k in 0 until sArr.length()) {
+                val sObj = sArr.optJSONObject(k) ?: continue
+                val t = sObj.optString("t", "").trim()
+                val bpm = sObj.optDouble("bpm", Double.NaN)
+                if (t.isNotEmpty() && bpm.isFinite()) samples.add(HeartRateSample(t = t, bpm = bpm))
+              }
+            }
+            val kcal = if (uObj.has("activeEnergyKcal") && !uObj.isNull("activeEnergyKcal")) {
+              uObj.optDouble("activeEnergyKcal", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else null
+            val dur = if (uObj.has("durationMinutes") && !uObj.isNull("durationMinutes")) {
+              uObj.optDouble("durationMinutes", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else null
+            unresolved.add(
+              WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = localId,
+                samples = samples,
+                activeEnergyKcal = kcal,
+                durationMinutes = dur,
+                clientId = clientId
+              )
+            )
+          }
+        }
+        val planExercises = mutableListOf<PlannedExercise>()
+        val planArr = obj.optJSONArray("planExercises")
+        if (planArr != null) {
+          for (j in 0 until planArr.length()) {
+            val pObj = planArr.optJSONObject(j) ?: continue
+            val entryId = pObj.optString("exerciseEntryId", "").trim()
+            if (entryId.isEmpty()) continue
+            planExercises.add(
+              PlannedExercise(
+                exerciseEntryId = entryId,
+                name = pObj.optString("name", ""),
+                sets = emptyList()
+              )
+            )
+          }
+        }
+        val baselines = HashMap<String, Set<String>>()
+        val baseObj = obj.optJSONObject("baselineServerIdsByLocal")
+        if (baseObj != null) {
+          val keys = baseObj.keys()
+          while (keys.hasNext()) {
+            val localId = keys.next()
+            val idArr = baseObj.optJSONArray(localId) ?: continue
+            val set = HashSet<String>()
+            for (k in 0 until idArr.length()) {
+              idArr.optString(k, "").trim().takeIf { it.isNotEmpty() }?.let { set.add(it) }
+            }
+            baselines[localId] = set
+          }
+        }
+        val matched = HashSet<String>()
+        val matchedArr = obj.optJSONArray("alreadyMatchedServerIds")
+        if (matchedArr != null) {
+          for (j in 0 until matchedArr.length()) {
+            matchedArr.optString(j, "").trim().takeIf { it.isNotEmpty() }?.let { matched.add(it) }
+          }
+        }
+        if (summaries.isNotEmpty() || (unresolved.isNotEmpty() && !unresolvedRetained)) {
+          result.add(
+            Snapshot(
+              snapshotId = snapshotId,
+              sessionId = sessionId,
+              ownerId = ownerId,
+              accountGen = accountGen,
+              remainingSummaries = summaries,
+              unresolved = unresolved,
+              unresolvedRetained = unresolvedRetained,
+              planExercises = planExercises,
+              baselineServerIdsByLocal = baselines,
+              alreadyMatchedServerIds = matched
+            )
+          )
+        }
+      }
+      result
+    } catch (_: Throwable) {
+      emptyList()
+    }
   }
 }
 

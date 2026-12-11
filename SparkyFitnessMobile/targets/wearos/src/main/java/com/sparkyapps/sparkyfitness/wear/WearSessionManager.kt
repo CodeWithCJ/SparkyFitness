@@ -780,18 +780,22 @@ class WearSessionManager private constructor(private val appContext: Context) :
             }
           }
         } else {
-          for (op in primaryAttemptOps) {
-            unpersistedOps[op.opId] = op
-            uncommittedOps.add(op)
-          }
+          // Do NOT insert failed additions into `unpersistedOps`; leave them exclusively with
+          // the producer (`PendingFinishTelemetryStore` / `DeferredWatchTelemetryStore`) so
+          // background drain never removes/duplicates unaccepted ops.
+          uncommittedOps.addAll(primaryAttemptOps)
         }
       }
 
       val spilledOps = mutableListOf<PendingDirectTelemetryOp>()
       if (excessAdditions.isNotEmpty()) {
+        val wasSpillDirty = spillDirty
+        val prevSpillRetryNextAttemptAtMs = spillRetryNextAttemptAtMs
         val spillAttemptOps = mutableListOf<PendingDirectTelemetryOp>()
+        val previousDeferred = LinkedHashMap<String, PendingDirectTelemetryOp?>()
         for (op in excessAdditions) {
           val existingDeferred = deferredExcessOps[op.opId]
+          previousDeferred[op.opId] = existingDeferred
           val sticky = op.pendingPhoneHandoff || (existingDeferred?.pendingPhoneHandoff == true)
           val stored = op.copy(pendingPhoneHandoff = sticky, nextAttemptAtMs = 0L)
           deferredExcessOps[op.opId] = stored
@@ -808,6 +812,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
             }
           }
         } else {
+          // Roll back newly staged spill entries so failed additions remain exclusively with
+          // the producer until a retry confirms durable persistence.
+          for ((opId, prev) in previousDeferred) {
+            if (prev == null) deferredExcessOps.remove(opId) else deferredExcessOps[opId] = prev
+          }
+          if (!wasSpillDirty && removedFromSpill.isEmpty()) {
+            spillDirty = false
+            spillRetryNextAttemptAtMs = prevSpillRetryNextAttemptAtMs
+          }
           uncommittedOps.addAll(spillAttemptOps)
         }
       } else if (removedFromSpill.isNotEmpty()) {
@@ -822,6 +835,33 @@ class WearSessionManager private constructor(private val appContext: Context) :
         uncommittedOps = uncommittedOps,
         overflowNeededCount = spilledOps.size
       )
+    }
+
+    /**
+     * Computes how many primary slots must be freed right now under lock so currently unpromoted
+     * spill entries for ([currentGen], [activeOwner]) can promote into primary slots, accounting
+     * for any free primary slots already available or spill entries already promoted by drain.
+     */
+    fun claimCurrentOverflowForSpill(
+      currentGen: Long,
+      activeOwner: String,
+      excludeIds: Set<String>
+    ): List<PendingDirectTelemetryOp> {
+      val unpromotedSpillCount = deferredExcessOps.values.count { op ->
+        op.accountGen == currentGen && op.ownerId == activeOwner && op.opId !in claimedOpIds
+      }
+      if (unpromotedSpillCount <= 0) return emptyList()
+      val primary = effectiveOps()
+      val freePrimarySlots = (maxOps - primary.size).coerceAtLeast(0)
+      val needed = (unpromotedSpillCount - freePrimarySlots).coerceAtLeast(0)
+      if (needed <= 0) return emptyList()
+      val candidates = primary
+        .filterNot { it.opId in excludeIds || it.opId in claimedOpIds }
+        .take(needed)
+      for (op in candidates) {
+        claimedOpIds.add(op.opId)
+      }
+      return candidates
     }
 
     fun claimOldestUnclaimedPrimaryForOverflow(
@@ -1827,6 +1867,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
       }
       replayPendingWorkoutRecoveries()
+      workoutStore.retryPendingDirectTelemetry()
       triggerDirectTelemetryDrain()
       refreshLiveFromServerThrottled()
       try {
@@ -2126,6 +2167,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                   }
                   checkInStore.resendQueued()
                   replayPendingWorkoutRecoveries()
+                  workoutStore.retryPendingDirectTelemetry()
                   triggerDirectTelemetryDrain()
                   refreshLiveFromServerThrottled(force = true)
                 }
@@ -2940,19 +2982,35 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
   override fun sendDirectWatchTelemetry(batches: List<HeartRateBatch>) {
     if (batches.isEmpty()) return
+    val capturedGen = checkInStore.currentAccountGeneration()
+    val capturedOwner = checkInStore.activeOwnerId()?.trim().orEmpty()
+    if (capturedOwner.isEmpty()) return
     scope.launch(Dispatchers.IO) {
-      submitDirectWatchTelemetry(batches)
+      submitDirectWatchTelemetry(
+        batches = batches,
+        expectedOwnerId = capturedOwner,
+        expectedAccountGen = capturedGen
+      )
     }
   }
 
-  override suspend fun submitDirectWatchTelemetry(batches: List<HeartRateBatch>): Set<String> =
+  override suspend fun submitDirectWatchTelemetry(
+    batches: List<HeartRateBatch>,
+    expectedOwnerId: String?,
+    expectedAccountGen: Long?
+  ): Set<String> =
     withContext(Dispatchers.IO) {
       if (batches.isEmpty()) return@withContext emptySet()
-      val currentGen = checkInStore.currentAccountGeneration()
-      val ownerId = checkInStore.activeOwnerId()?.trim().orEmpty()
-      if (ownerId.isEmpty()) return@withContext emptySet()
+      val currentGen = expectedAccountGen ?: checkInStore.currentAccountGeneration()
+      val targetOwnerId = (expectedOwnerId ?: checkInStore.activeOwnerId())?.trim().orEmpty()
+      if (targetOwnerId.isEmpty()) return@withContext emptySet()
       val permanentlyInvalidIds = LinkedHashSet<String>()
       val additions = batches.mapNotNull { batch ->
+        // Never overwrite a batch's captured owner with a different active account.
+        val batchOwner = batch.ownerId?.trim().orEmpty()
+        if (batchOwner.isNotEmpty() && batchOwner != targetOwnerId) {
+          return@mapNotNull null
+        }
         val opId = batch.clientId.ifBlank { UUID.randomUUID().toString() }
         val entryId = batch.exerciseEntryId.trim()
         if (!WatchTelemetryPayloadBuilder.isValidUuid(entryId)) {
@@ -2970,7 +3028,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         }
         PendingDirectTelemetryOp(
           opId = opId,
-          ownerId = ownerId,
+          ownerId = targetOwnerId,
           accountGen = currentGen,
           attempts = 0,
           nextAttemptAtMs = 0L,
@@ -2979,133 +3037,78 @@ class WearSessionManager private constructor(private val appContext: Context) :
             clientId = opId,
             exerciseEntryId = entryId,
             allowDetachedSync = true,
-            ownerId = ownerId
+            ownerId = targetOwnerId
           )
         )
       }
-      if (additions.isEmpty()) {
-        return@withContext if (
-          checkInStore.currentAccountGeneration() == currentGen &&
-          checkInStore.activeOwnerId()?.trim() == ownerId
-        ) {
-          permanentlyInvalidIds
-        } else {
-          emptySet()
-        }
-      }
 
-      // Phase 0 (IO thread): durably persist every new batch into available primary slots and/or
-      // the durable spill store BEFORE any async overflow handoff awaits Wear DataClient delivery,
-      // so a crash mid-overflow can never lose newly completed telemetry.
-      val intakeResult = synchronized(directTelemetryLock) {
+      // Phase 0 (IO thread): verify captured `(currentGen, targetOwnerId)` under lock before
+      // persisting or acknowledging any batch (including `permanentlyInvalidIds`), and durably
+      // persist every accepted batch into primary slots and/or the spill store BEFORE async
+      // overflow handoff runs. Failed additions remain solely with the producer for retry.
+      val intakeResult: DirectTelemetryIntakeResult = synchronized(directTelemetryLock) {
         if (
           checkInStore.currentAccountGeneration() != currentGen ||
-          checkInStore.activeOwnerId()?.trim() != ownerId
+          checkInStore.activeOwnerId()?.trim() != targetOwnerId
         ) {
           return@withContext emptySet()
+        }
+        if (additions.isEmpty()) {
+          return@withContext permanentlyInvalidIds
         }
         directTelemetryStore.intakeAdditions(additions, System.currentTimeMillis())
       }
 
-      scope.launch(Dispatchers.IO) {
-        // Phase 1: If any new additions overflowed into the durable spill store, asynchronously
-        // hand off oldest unclaimed primary ops to the phone bridge so primary slots open for
-        // promotion during the next drain pass.
-        if (intakeResult.overflowNeededCount > 0) {
+      if (intakeResult.acceptedOpIds.isNotEmpty()) {
+        scope.launch(Dispatchers.IO) {
+          // Phase 1: Recalculate CURRENT overflow needed under lock from unpromoted spill minus
+          // free primary slots so drain promotions are never followed by unnecessary evictions.
           val excludeIds = additions.map { it.opId }.toSet()
           val claimedOverflow: List<PendingDirectTelemetryOp> = synchronized(directTelemetryLock) {
             if (
               checkInStore.currentAccountGeneration() != currentGen ||
-              checkInStore.activeOwnerId()?.trim() != ownerId
+              checkInStore.activeOwnerId()?.trim() != targetOwnerId
             ) {
               return@launch
             }
-            directTelemetryStore.claimOldestUnclaimedPrimaryForOverflow(
-              count = intakeResult.overflowNeededCount,
+            directTelemetryStore.claimCurrentOverflowForSpill(
+              currentGen = currentGen,
+              activeOwner = targetOwnerId,
               excludeIds = excludeIds
             )
           }
-          val claimedOverflowIds = claimedOverflow.map { it.opId }
-          try {
-            for (evictedOp in claimedOverflow) {
-              val pinnedEvicted = evictedOp.copy(pendingPhoneHandoff = true)
-              val pinnedDurably = synchronized(directTelemetryLock) {
-                directTelemetryStore.ensureDurablePhoneHandoffPin(
-                  evictedOp.opId,
-                  System.currentTimeMillis()
-                )
-              }
-              if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
-                synchronized(directTelemetryLock) {
-                  directTelemetryStore.removeOp(evictedOp.opId, System.currentTimeMillis())
+          if (claimedOverflow.isNotEmpty()) {
+            val claimedOverflowIds = claimedOverflow.map { it.opId }
+            try {
+              for (evictedOp in claimedOverflow) {
+                val pinnedEvicted = evictedOp.copy(pendingPhoneHandoff = true)
+                val pinnedDurably = synchronized(directTelemetryLock) {
+                  directTelemetryStore.ensureDurablePhoneHandoffPin(
+                    evictedOp.opId,
+                    System.currentTimeMillis()
+                  )
                 }
-              } else {
-                val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
-                synchronized(directTelemetryLock) {
-                  directTelemetryStore.updateOp(evictedOp.opId) { existing ->
-                    existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.removeOp(evictedOp.opId, System.currentTimeMillis())
+                  }
+                } else {
+                  val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.updateOp(evictedOp.opId) { existing ->
+                      existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                    }
                   }
                 }
               }
-            }
-          } finally {
-            if (claimedOverflowIds.isNotEmpty()) {
+            } finally {
               synchronized(directTelemetryLock) {
                 directTelemetryStore.releaseClaims(claimedOverflowIds)
               }
             }
           }
+          triggerDirectTelemetryDrain()
         }
-
-        // Phase 2: If disk persistence failed for any additions, only attempt Wear DataClient
-        // handoff if a durable `pendingPhoneHandoff = true` pin commits first; otherwise leave
-        // backed off in memory so drain retries durable persistence.
-        if (intakeResult.uncommittedOps.isNotEmpty()) {
-          val uncommittedIds = intakeResult.uncommittedOps.map { it.opId }
-          val claimedUncommitted = synchronized(directTelemetryLock) {
-            if (
-              checkInStore.currentAccountGeneration() != currentGen ||
-              checkInStore.activeOwnerId()?.trim() != ownerId
-            ) {
-              return@launch
-            }
-            val toClaim = uncommittedIds.filterNot { directTelemetryStore.isClaimed(it) }
-            directTelemetryStore.claimOps(toClaim)
-            toClaim.toSet()
-          }
-          try {
-            for (op in intakeResult.uncommittedOps) {
-              if (op.opId !in claimedUncommitted) continue
-              val pinnedOp = op.copy(pendingPhoneHandoff = true)
-              val pinnedDurably = synchronized(directTelemetryLock) {
-                directTelemetryStore.ensureDurablePhoneHandoffPin(
-                  op.opId,
-                  System.currentTimeMillis()
-                )
-              }
-              if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedOp)) {
-                synchronized(directTelemetryLock) {
-                  directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
-                }
-              } else {
-                val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
-                synchronized(directTelemetryLock) {
-                  directTelemetryStore.updateOp(op.opId) { existing ->
-                    existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
-                  }
-                }
-              }
-            }
-          } finally {
-            if (claimedUncommitted.isNotEmpty()) {
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.releaseClaims(claimedUncommitted)
-              }
-            }
-          }
-        }
-
-        triggerDirectTelemetryDrain()
       }
       intakeResult.acceptedOpIds + permanentlyInvalidIds
     }

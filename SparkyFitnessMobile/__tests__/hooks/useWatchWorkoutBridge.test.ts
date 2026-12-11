@@ -22840,4 +22840,90 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
 
     expect(mockAttachTelemetry).not.toHaveBeenCalled();
   });
+
+  it('uses an absolute chunk-release deadline so slow sibling entry POSTs do not extend the 120s cap', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseFirstEntry!: () => void;
+      let notifyFirstStarted!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        notifyFirstStarted = resolve;
+      });
+      mockAttachTelemetry
+        .mockImplementationOnce(() => {
+          notifyFirstStarted();
+          return new Promise<void>((resolve) => {
+            releaseFirstEntry = resolve;
+          });
+        })
+        .mockResolvedValue(undefined);
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:02:00.000Z', bpm: 118 },
+        { t: '2026-12-10T14:02:30.000Z', bpm: 124 },
+      ];
+      // First deliver an incomplete chunk group for ownedEntry2 (firstSeenAt = t0).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'abs-deadline-ex2-chunk1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+          chunkGroupId: 'abs-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'abs-deadline-ex2-chunk1',
+        ]);
+      });
+
+      // Now deliver ownedEntry1, triggering a flush whose POST for ownedEntry1 takes 30s.
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'abs-deadline-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 15,
+          allowDetachedSync: true,
+        });
+      });
+      await firstStarted;
+
+      // 30s elapse while ownedEntry1's POST is in flight; then it finishes.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+        releaseFirstEntry();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Only 90s remain until t0 + 120s — advancing 90s must release ownedEntry2 right on time!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(90_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 11,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

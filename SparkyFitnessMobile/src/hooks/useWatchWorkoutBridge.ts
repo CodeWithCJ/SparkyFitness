@@ -1027,12 +1027,12 @@ function pruneExpiredIncompleteChunkGroups(
   session: SessionTelemetry,
   sessionId: string,
   nowMs: number = Date.now()
-): { released: boolean; earliestRemainingWaitMs: number | null } {
+): { released: boolean; earliestReleaseAtMs: number | null } {
   const groups = session.pendingChunkGroups;
-  if (!groups) return { released: false, earliestRemainingWaitMs: null };
+  if (!groups) return { released: false, earliestReleaseAtMs: null };
   let released = false;
   let changed = false;
-  let earliestRemainingWaitMs: number | null = null;
+  let earliestReleaseAtMs: number | null = null;
   const nextGroups: NonNullable<SessionTelemetry['pendingChunkGroups']> = {};
   for (const [groupKey, group] of Object.entries(groups)) {
     if (group.received.length >= group.count) {
@@ -1055,11 +1055,11 @@ function pruneExpiredIncompleteChunkGroups(
       );
       continue;
     }
-    const remaining = Math.max(1, INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS - elapsed);
-    earliestRemainingWaitMs =
-      earliestRemainingWaitMs == null
-        ? remaining
-        : Math.min(earliestRemainingWaitMs, remaining);
+    const releaseAtMs = firstSeenAt + INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS;
+    earliestReleaseAtMs =
+      earliestReleaseAtMs == null
+        ? releaseAtMs
+        : Math.min(earliestReleaseAtMs, releaseAtMs);
     nextGroups[groupKey] =
       group.firstSeenAt == null ? { ...group, firstSeenAt } : group;
   }
@@ -1067,7 +1067,7 @@ function pruneExpiredIncompleteChunkGroups(
     session.pendingChunkGroups =
       Object.keys(nextGroups).length > 0 ? nextGroups : undefined;
   }
-  return { released, earliestRemainingWaitMs };
+  return { released, earliestReleaseAtMs };
 }
 
 function countNonEvictableSessions(
@@ -8312,7 +8312,7 @@ export function useWatchWorkoutBridge(
         let attachedAnyEntry = false;
         let hadRetryableFailure = false;
         let heldForIncompleteChunks = false;
-        const { earliestRemainingWaitMs } = pruneExpiredIncompleteChunkGroups(
+        const { earliestReleaseAtMs } = pruneExpiredIncompleteChunkGroups(
           session,
           sessionId
         );
@@ -8473,15 +8473,12 @@ export function useWatchWorkoutBridge(
         ) {
           if (hadRetryableFailure) {
             scheduleFlushRetry(sessionId, ownerRef.current, flushEpoch);
-          } else if (
-            heldForIncompleteChunks &&
-            earliestRemainingWaitMs != null
-          ) {
+          } else if (heldForIncompleteChunks && earliestReleaseAtMs != null) {
             scheduleFlushRetry(
               sessionId,
               ownerRef.current,
               flushEpoch,
-              earliestRemainingWaitMs
+              Math.max(0, earliestReleaseAtMs - Date.now())
             );
           } else if (!session.unposted) {
             clearFlushRetryTimer(sessionId, true);
