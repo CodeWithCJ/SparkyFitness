@@ -12418,6 +12418,81 @@ class WearOsParityTest {
         assertTrue(resRestDeleted.isEmpty())
         assertTrue(unresRestDeleted.isEmpty())
 
+        // Phone-led bridge sender shares the same retired-exercise decision across regular slices
+        // and trailing-energy flushes, while still forwarding non-retired exercises once rest ends.
+        val restCaptureToken = acc.currentCaptureToken()
+        assertTrue(acc.isExerciseRetired(phoneRowUuid))
+        assertTrue(acc.isExerciseRetiredForCapture(phoneRowUuid, restCaptureToken))
+        assertTrue(acc.isExerciseRetiredForCapture(phoneRowUuid.uppercase(Locale.ROOT), restCaptureToken))
+        assertFalse(acc.isExerciseRetired(exBase))
+        assertFalse(acc.isExerciseRetiredForCapture(exBase, restCaptureToken))
+        assertFalse(acc.isExerciseRetiredForCapture("workout", restCaptureToken))
+
+        val retiredSample = HeartRateSample("2026-04-20T09:16:00Z", 124.0)
+        val activeSample = HeartRateSample("2026-04-20T09:16:30Z", 134.0)
+        val bridgeSlices = WatchSensorsController.mergeTelemetryByExercise(
+            samples = listOf(phoneRowUuid to retiredSample, exBase to activeSample),
+            energyByExercise = mapOf(phoneRowUuid to 3.5, exBase to 4.2)
+        )
+        val filteredRegularBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = bridgeSlices,
+            trailingEnergyKcal = null,
+            trailingExerciseEntryId = null,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-regular" }
+        )
+        assertEquals(1, filteredRegularBatches.size)
+        assertEquals(exBase, filteredRegularBatches.single().exerciseEntryId)
+        assertEquals(listOf(activeSample), filteredRegularBatches.single().samples)
+        assertEquals(4.2, filteredRegularBatches.single().activeEnergyKcal)
+
+        val droppedTrailingBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = emptyList(),
+            trailingEnergyKcal = 1.8,
+            trailingExerciseEntryId = restOwnerWhileDeleted,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-trailing-dropped" }
+        )
+        assertTrue(droppedTrailingBatches.isEmpty())
+
+        val ownerAfterRestEnds = resolveActiveTelemetryExerciseEntryId(
+            isResting = false,
+            restExerciseEntryId = null,
+            currentStepExerciseEntryId = exBase,
+            lastLoggedExerciseEntryId = null,
+            fallbackExerciseEntryId = exBase
+        )
+        assertEquals(exBase, ownerAfterRestEnds)
+        val resumedTrailingBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = emptyList(),
+            trailingEnergyKcal = 2.1,
+            trailingExerciseEntryId = ownerAfterRestEnds,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-trailing-resumed" }
+        )
+        assertEquals(1, resumedTrailingBatches.size)
+        assertEquals(exBase, resumedTrailingBatches.single().exerciseEntryId)
+        assertEquals(2.1, resumedTrailingBatches.single().activeEnergyKcal)
+
+        // Direct-started workouts still suppress all phone bridge batches, and stale capture tokens drop batches.
+        assertTrue(
+            WatchSensorsController.buildPhoneBridgeBatches(
+                sessionId = sessionId,
+                slices = bridgeSlices,
+                trailingEnergyKcal = null,
+                trailingExerciseEntryId = null,
+                suppressPhoneBridgeBatches = true,
+                shouldDropExercise = { false }
+            ).isEmpty()
+        )
+        assertTrue(acc.isExerciseRetiredForCapture(exBase, restCaptureToken - 1L))
+
         // PR #4086 R5 Thread #2: Retiring a UUID-correlated watch_ex_<uuid> before any reconciliation
         // also retires its embedded server UUID so a later echoed plan/batch cannot revive telemetry,
         // while retiring a legacy non-UUID watch_ex_* key never guesses or blocks unrelated server UUIDs.

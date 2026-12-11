@@ -5825,6 +5825,7 @@ class WatchSensorsController(
     val indoorStrideMeters: Double,
     val sendAsRecordingHr: Boolean,
     val suppressPhoneBridgeBatches: Boolean = false,
+    val shouldDropPhoneBridgeExercise: (String) -> Boolean = { false },
     val isPaused: Boolean = false,
     val onTelemetryBatch: ((String, List<HeartRateSample>, Double?) -> Unit)? = null,
     val onCaloriesTrimmed: ((String, Double) -> Unit)? = null,
@@ -5911,6 +5912,7 @@ class WatchSensorsController(
     indoorStrideMeters: Double = 0.0,
     sendAsRecordingHr: Boolean = false,
     suppressPhoneBridgeBatches: Boolean = false,
+    shouldDropPhoneBridgeExercise: (String) -> Boolean = { false },
     initialPaused: Boolean = false,
     onTelemetryBatch: ((String, List<HeartRateSample>, Double?) -> Unit)? = null,
     onCaloriesTrimmed: ((String, Double) -> Unit)? = null,
@@ -5931,6 +5933,7 @@ class WatchSensorsController(
       indoorStrideMeters = indoorStrideMeters,
       sendAsRecordingHr = sendAsRecordingHr,
       suppressPhoneBridgeBatches = suppressPhoneBridgeBatches,
+      shouldDropPhoneBridgeExercise = shouldDropPhoneBridgeExercise,
       isPaused = initialPaused,
       onTelemetryBatch = onTelemetryBatch,
       onCaloriesTrimmed = onCaloriesTrimmed,
@@ -6278,40 +6281,34 @@ class WatchSensorsController(
       samples = drained.map { it.exerciseEntryId to it.sample },
       energyByExercise = drainedEnergyByExercise
     )
+    var trailingEnergy: Double? = null
+    var trailingEntryId: String? = null
     if (slices.isNotEmpty()) {
       reportedCalories = accumulatedCalories
       for ((entryId, groupSamples, sliceKcal) in slices) {
         registration.onTelemetryBatch?.invoke(entryId, groupSamples, sliceKcal)
-        if (!registration.suppressPhoneBridgeBatches) {
-          transport.sendHeartRateBatch(
-            HeartRateBatch(
-              clientId = UUID.randomUUID().toString(),
-              sessionId = registration.sessionId,
-              exerciseEntryId = entryId,
-              samples = groupSamples,
-              activeEnergyKcal = sliceKcal?.takeIf { it > 0.0 }
-            )
-          )
-        }
       }
     } else if (includeTrailingEnergyOnly) {
       val energyDelta = (accumulatedCalories - reportedCalories).coerceAtLeast(0.0)
       if (energyDelta > 0.0) {
         reportedCalories = accumulatedCalories
         val currentEntryId = registration.exerciseEntryIdProvider()
+        trailingEnergy = energyDelta
+        trailingEntryId = currentEntryId
         registration.onTelemetryBatch?.invoke(currentEntryId, emptyList(), energyDelta)
-        if (!registration.suppressPhoneBridgeBatches) {
-          transport.sendHeartRateBatch(
-            HeartRateBatch(
-              clientId = UUID.randomUUID().toString(),
-              sessionId = registration.sessionId,
-              exerciseEntryId = currentEntryId,
-              samples = emptyList(),
-              activeEnergyKcal = energyDelta
-            )
-          )
-        }
       }
+    }
+    for (
+      batch in buildPhoneBridgeBatches(
+        sessionId = registration.sessionId,
+        slices = slices,
+        trailingEnergyKcal = trailingEnergy,
+        trailingExerciseEntryId = trailingEntryId,
+        suppressPhoneBridgeBatches = registration.suppressPhoneBridgeBatches,
+        shouldDropExercise = registration.shouldDropPhoneBridgeExercise
+      )
+    ) {
+      transport.sendHeartRateBatch(batch)
     }
     return settledCalories
   }
@@ -6549,6 +6546,42 @@ class WatchSensorsController(
         if (groupSamples.isEmpty() && kcal == null) null
         else Triple(entryId, groupSamples, kcal)
       }
+    }
+
+    internal fun buildPhoneBridgeBatches(
+      sessionId: String,
+      slices: List<Triple<String, List<HeartRateSample>, Double?>>,
+      trailingEnergyKcal: Double?,
+      trailingExerciseEntryId: String?,
+      suppressPhoneBridgeBatches: Boolean,
+      shouldDropExercise: (String) -> Boolean,
+      idGenerator: () -> String = { UUID.randomUUID().toString() }
+    ): List<HeartRateBatch> {
+      if (suppressPhoneBridgeBatches) return emptyList()
+      if (slices.isNotEmpty()) {
+        return slices.mapNotNull { (entryId, groupSamples, sliceKcal) ->
+          if (shouldDropExercise(entryId)) return@mapNotNull null
+          HeartRateBatch(
+            clientId = idGenerator(),
+            sessionId = sessionId,
+            exerciseEntryId = entryId,
+            samples = groupSamples,
+            activeEnergyKcal = sliceKcal?.takeIf { it.isFinite() && it > 0.0 }
+          )
+        }
+      }
+      val energyDelta = trailingEnergyKcal?.takeIf { it.isFinite() && it > 0.0 } ?: return emptyList()
+      val currentEntryId = trailingExerciseEntryId ?: return emptyList()
+      if (shouldDropExercise(currentEntryId)) return emptyList()
+      return listOf(
+        HeartRateBatch(
+          clientId = idGenerator(),
+          sessionId = sessionId,
+          exerciseEntryId = currentEntryId,
+          samples = emptyList(),
+          activeEnergyKcal = energyDelta
+        )
+      )
     }
   }
 }

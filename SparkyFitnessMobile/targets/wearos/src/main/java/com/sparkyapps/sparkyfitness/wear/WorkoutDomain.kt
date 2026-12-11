@@ -962,6 +962,29 @@ class WatchExerciseTelemetryAccumulator {
     }
   }
 
+  fun isExerciseRetired(exerciseEntryId: String): Boolean = synchronized(lock) {
+    if (sessionId == null) return@synchronized false
+    val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized false
+    val cleanId = resolveEntryKeyLocked(rawClean) ?: return@synchronized false
+    isDeletedLocked(rawClean) || isDeletedLocked(cleanId)
+  }
+
+  /**
+   * Returns `true` if [exerciseEntryId] has been retired in the capture identified by
+   * [expectedCaptureToken], or if that capture is no longer active (cleared/superseded).
+   */
+  fun isExerciseRetiredForCapture(
+    exerciseEntryId: String,
+    expectedCaptureToken: Long
+  ): Boolean = synchronized(lock) {
+    if (expectedCaptureToken <= 0L || sessionId == null || captureToken != expectedCaptureToken) {
+      return@synchronized true
+    }
+    val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized false
+    val cleanId = resolveEntryKeyLocked(rawClean) ?: return@synchronized false
+    isDeletedLocked(rawClean) || isDeletedLocked(cleanId)
+  }
+
   private fun isDeletedLocked(entryId: String): Boolean =
     entryId in deletedEntryIds || entryId.lowercase(Locale.ROOT) in deletedEntryIds
 

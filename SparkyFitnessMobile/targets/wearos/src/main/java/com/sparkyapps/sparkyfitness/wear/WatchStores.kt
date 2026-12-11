@@ -6452,6 +6452,9 @@ class WorkoutSessionStore(private val context: Context) {
         exerciseEntryIdProvider = { activeTelemetryExerciseEntryId() ?: "workout" },
         enableGps = false,
         suppressPhoneBridgeBatches = normalizedIncoming.startedDirectOnWatch,
+        shouldDropPhoneBridgeExercise = { exerciseEntryId ->
+          telemetryAccumulator.isExerciseRetiredForCapture(exerciseEntryId, boundCaptureToken)
+        },
         initialPaused = normalizedIncoming.pausedAtMs != null,
         onTelemetryBatch = { exerciseEntryId, samples, kcal ->
           if (
@@ -6467,7 +6470,11 @@ class WorkoutSessionStore(private val context: Context) {
             telemetryAccumulator.currentCaptureToken() == boundCaptureToken
           ) {
             telemetryAccumulator.trimActiveEnergy(exerciseEntryId, trimKcal)
-            if (_plan.value?.startedDirectOnWatch != true && trimKcal > 1e-6) {
+            if (
+              _plan.value?.startedDirectOnWatch != true &&
+              !telemetryAccumulator.isExerciseRetiredForCapture(exerciseEntryId, boundCaptureToken) &&
+              trimKcal > 1e-6
+            ) {
               val roundedTrim = round(trimKcal * 100.0) / 100.0
               if (roundedTrim > 0.0) {
                 session?.sendHeartRateBatch(
