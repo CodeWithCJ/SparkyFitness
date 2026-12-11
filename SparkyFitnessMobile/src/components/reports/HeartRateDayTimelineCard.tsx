@@ -20,6 +20,7 @@ import { usePreferences } from '../../hooks/usePreferences';
 import { addDays, getTodayDate } from '../../utils/dateUtils';
 import { formatHourLabel, formatTimeLabel } from '../../utils/entryTimeDisplay';
 import { formatLocalizedNumber } from '../../localization';
+import { zoneBandIndex } from '@workspace/shared';
 
 const X_TICKS = [0, 360, 720, 1080, 1440];
 
@@ -94,11 +95,6 @@ const HeartRateDayTimelineCard: React.FC<Props> = ({
 
   // The line and lone readings take the color of the person's zone
   const bands = useHeartRateZoneBands();
-  const bandIndexFor = useCallback(
-    (bpm: number) =>
-      bands.reduce((found, band, i) => (bpm >= band.lowerBpm ? i : found), 0),
-    [bands]
-  );
 
   // Readings with no recorded neighbour form a one-point segment the line
   // cannot draw, so they get a dot instead
@@ -288,7 +284,7 @@ const HeartRateDayTimelineCard: React.FC<Props> = ({
                             (p, i) =>
                               isolated[i] &&
                               typeof p.yValue === 'number' &&
-                              bandIndexFor(p.yValue) === b
+                              zoneBandIndex(p.yValue, bands) === b
                           )}
                           color={band.color}
                           radius={2}

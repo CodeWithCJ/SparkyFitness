@@ -440,6 +440,21 @@ export function zoneEdgeLines(
   }));
 }
 
+/**
+ * Which band a reading falls in: the last band whose floor it has reached, or
+ * 0 below the first. The line gradient and lone-reading dots both use this, so
+ * they always agree.
+ */
+export function zoneBandIndex(
+  bpm: number,
+  bands: readonly ColorBand[]
+): number {
+  return zoneEdges(bands).reduce(
+    (index, edge, i) => (bpm >= edge ? i + 1 : index),
+    0
+  );
+}
+
 /** One stop of a vertical line gradient; offset 0 is the top of the line. */
 export interface GradientStop {
   offset: number;
@@ -463,13 +478,7 @@ export function zoneGradientStops(
   const edges = zoneEdges(bands);
   const color = (index: number) =>
     bands[index]?.color ?? HEART_RATE_ZONE_COLORS[0];
-  const indexOf = (bpm: number) => {
-    let index = 0;
-    edges.forEach((edge, i) => {
-      if (bpm >= edge) index = i + 1;
-    });
-    return index;
-  };
+  const indexOf = (bpm: number) => zoneBandIndex(bpm, bands);
   if (!(maxBpm > minBpm)) {
     const solid = color(indexOf(maxBpm));
     return [
