@@ -379,6 +379,7 @@ const auth = betterAuth({
   // /api/admin/oidc-settings.
   disabledPaths: [
     '/token',
+    '/sso/callback',
     '/sso/register',
     '/sso/update-provider',
     '/sso/delete-provider',
@@ -1023,9 +1024,9 @@ const auth = betterAuth({
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
       providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
-      // Safe only while providersLimit is 0 and SSO registration/management paths
-      // are disabled so users cannot add providers; re-enabling registration
-      // would reintroduce an account-takeover bug.
+      // Only safe while users cannot register their own providers (see the
+      // Better Auth trustEmailVerified docs); registration and provider
+      // management are disabled above.
       trustEmailVerified: true,
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {

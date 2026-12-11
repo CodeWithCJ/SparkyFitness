@@ -23,6 +23,7 @@ describe('auth plugins', () => {
     const { auth } = await import('../auth.js');
     expect(auth.options.disabledPaths).toEqual(
       expect.arrayContaining([
+        '/sso/callback',
         '/sso/register',
         '/sso/update-provider',
         '/sso/delete-provider',
