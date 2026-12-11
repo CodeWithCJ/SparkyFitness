@@ -14,6 +14,7 @@ import {
   type ExerciseModality,
   type ExerciseSessionResponse,
   type CalorieLinkResolution,
+  isExerciseLoadConvention,
 } from '@workspace/shared';
 
 import { getClient } from '../db/poolManager.js';
@@ -163,6 +164,10 @@ function _buildExerciseEntryWithSnapshot(
     exercise_name,
     category,
     modality,
+    // How weight and reps count (total, per hand, per side): decides whether a
+    // client offers left and right sides. Kept out of the entry fields so it
+    // travels in the snapshot with the rest of the exercise's settings.
+    load_convention,
     source,
     images,
     primary_muscles,
@@ -235,6 +240,7 @@ function _buildExerciseEntryWithSnapshot(
       name: exercise_name as string,
       category: (category as string) ?? null,
       modality: (modality as ExerciseModality) ?? null,
+      ...(isExerciseLoadConvention(load_convention) ? { load_convention } : {}),
       images: _parseJsonArray(images),
       primary_muscles: _parseJsonArray(primary_muscles),
       secondary_muscles: _parseJsonArray(secondary_muscles),
