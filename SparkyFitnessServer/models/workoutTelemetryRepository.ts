@@ -447,6 +447,152 @@ export async function getHrZonesForExerciseEntry(
   }
 }
 
+/**
+ * A workout session imported from a lifting app, as the entry that will carry
+ * its heart rate: the session's longest entry, which holds the workout's
+ * duration, with the session's start and that duration.
+ */
+export interface ImportedSessionWithoutHeartRate {
+  id: string;
+  entry_date: string;
+  entry_time: string;
+  record_timezone: string | null;
+  /** The session's longest entry with a start time. */
+  duration_minutes: number;
+  /**
+   * The workout's own timing from the raw record the import keeps beside its
+   * entries, as stored text (Hevy's start and end, Liftosaur's start and
+   * duration in seconds). Unvalidated: the caller parses it and ignores what
+   * does not.
+   */
+  workout_start_time: string | null;
+  workout_end_time: string | null;
+  workout_date: string | null;
+  workout_duration_seconds: string | null;
+}
+
+/**
+ * Workout sessions imported from apps that record no heart rate of their own
+ * (Liftosaur, Hevy) between two calendar days that carry a start time and a
+ * duration, and of which no entry has heart rate yet. Their entries all start
+ * when the workout starts. The span is the workout's own length from the raw
+ * record kept beside the entries, else the session's longest entry, which
+ * holds an untimed workout's duration (Liftosaur gives the others 0; a timed
+ * Hevy exercise keeps its own on top, so summing them would overrun).
+ */
+export async function getImportedSessionsWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes,
+              workout_start_time, workout_end_time, workout_date,
+              workout_duration_seconds
+       FROM (
+         SELECT DISTINCT ON (exercise_preset_entry_id)
+                id,
+                exercise_preset_entry_id AS session_id,
+                to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
+                (MIN(entry_time) OVER session)::text AS entry_time,
+                record_timezone,
+                (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
+                   OVER session)::float8 AS duration_minutes,
+                -- The workout's own timing from the raw record the import
+                -- keeps beside each entry, as text: a value that is not a
+                -- time must not fail the query, so the caller parses it.
+                MAX(raw_start_time) OVER session AS workout_start_time,
+                MAX(raw_end_time) OVER session AS workout_end_time,
+                MAX(raw_date) OVER session AS workout_date,
+                MAX(raw_duration_seconds) OVER session AS workout_duration_seconds
+         FROM (
+           SELECT e.*,
+                  d.detail_data #>> '{workout,start_time}' AS raw_start_time,
+                  d.detail_data #>> '{workout,end_time}' AS raw_end_time,
+                  d.detail_data #>> '{workout,date}' AS raw_date,
+                  d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds
+           FROM exercise_entries e
+           LEFT JOIN LATERAL (
+             SELECT detail_data FROM exercise_entry_activity_details
+             WHERE exercise_entry_id = e.id
+               AND provider_name = e.source
+               AND detail_type = 'full_activity_data'
+             -- An edit can append a second raw row; prefer one that carries
+             -- the workout's timing, then the oldest (the import's own).
+             ORDER BY (detail_data #> '{workout,start_time}' IS NULL
+                       AND detail_data #> '{workout,durationSeconds}' IS NULL),
+                      created_at NULLS LAST, id
+             LIMIT 1
+           ) d ON TRUE
+         ) exercise_entries
+         WHERE user_id = $1
+           AND entry_date BETWEEN $2::date AND $3::date
+           AND source = ANY($4::text[])
+           AND exercise_preset_entry_id IS NOT NULL
+         WINDOW session AS (PARTITION BY exercise_preset_entry_id)
+         ORDER BY exercise_preset_entry_id, (exercise_entries.entry_time IS NULL),
+                  exercise_entries.duration_minutes DESC NULLS LAST,
+                  sort_order NULLS LAST, id
+       ) sessions
+       WHERE entry_time IS NOT NULL
+         -- Every entry of the session counts, whatever its source (a CSV row
+         -- can join a session by its preset) and also one whose start time
+         -- was cleared, so a session that has heart rate is never filled a
+         -- second time.
+         AND NOT EXISTS (
+           SELECT 1 FROM exercise_entries other
+           WHERE other.user_id = $1
+             AND other.exercise_preset_entry_id = sessions.session_id
+             AND other.avg_heart_rate IS NOT NULL
+         )
+       ORDER BY entry_date, entry_time`,
+      [userId, startDate, endDate, [...sources]]
+    )) as { rows: ImportedSessionWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Which of these exercise entry ids still exist for the user, in lowercase,
+ * read through the caller's client (and so its RLS).
+ */
+export async function getExistingExerciseEntryIdsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = (await client.query(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+    [userId, [...new Set(ids.map((id) => id.toLowerCase()))]]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id.toLowerCase()));
+}
+
+/** Which of these exercise entry ids still exist for the user. */
+export async function getExistingExerciseEntryIds(
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const client = await getClient(userId);
+  try {
+    return await getExistingExerciseEntryIdsWithClient(
+      client as unknown as TelemetryDbClient,
+      userId,
+      ids
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** A workout logged in SparkyFitness that has no heart rate yet. */
 export interface WorkoutEntryWithoutHeartRate {
   id: string;

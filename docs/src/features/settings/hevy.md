@@ -12,6 +12,10 @@ Hevy exercise templates also supply the primary and secondary muscle groups used
 
 Muscle metadata is best effort: if Hevy's template catalogue or a muscle update is unavailable, the workouts still import. Later syncs can fill missing muscles. The catalogue is skipped when all referenced Hevy exercises already have primary muscles, and unchanged library rows are not rewritten. An existing exercise of your own with the same name can be reused without changing its source or muscle fields; global public exercises and other users' exercises are not reused by this importer.
 
+### Heart rate
+
+Hevy records no heart rate. Heart rate from a watch or tracker you wore during the workout is added automatically: average and max heart rate, time in each zone and the heart rate graph, the same as for other workouts. It comes from the readings SparkyFitness already stores from your other sources (for example all-day heart rate from the mobile app, Health Connect, Apple Health or Garmin). One source is used per workout, the one with the most readings, so a watch that reaches SparkyFitness through two sources is not counted twice. A workout gets heart rate once readings have arrived through its end; each sync of its day and each heart rate upload checks again, so readings that arrive later are picked up. Readings that already belong to a workout recorded on the watch are left with that workout. Calories stay as imported.
+
 ### Link a Hevy workout to its health recording
 
 Hevy supplies exercises and sets, while a matching Health Connect or Apple Health recording can supply measured calories. In the web diary or the mobile workout details, open **Link a synced workout**, select the recording, and choose which calories count. A Hevy workout with no calorie estimate initially selects the synced recording's calories. You can choose another total or unlink at any time.

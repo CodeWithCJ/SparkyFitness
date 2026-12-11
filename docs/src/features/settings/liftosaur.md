@@ -50,6 +50,8 @@ The Liftosaur integration allows you to automatically import workouts, exercise 
 
 ![Liftosaur Exercise Diary Entry](/liftosaur_exercise_log.png)
 
+- **Heart rate**: Liftosaur records no heart rate. Heart rate from a watch or tracker you wore during the workout is added automatically: average and max heart rate, time in each zone and the heart rate graph, the same as for other workouts. It comes from the readings SparkyFitness already stores from your other sources (for example all-day heart rate from the mobile app, Health Connect, Apple Health or Garmin). One source is used per workout, the one with the most readings, so a watch that reaches SparkyFitness through two sources is not counted twice. A workout gets heart rate once readings have arrived through its end; each sync of its day and each heart rate upload checks again, so readings that arrive later are picked up. Readings that already belong to a workout recorded on the watch are left with that workout. Calories stay as imported.
+
 ### Body Measurements
 - **Measurements**: Body weight and measurement entries logged in Liftosaur are automatically imported into SparkyFitness.
 - **Which ones**: weight, body fat, neck, waist and hips map to your check-in measurements; chest, shoulders, biceps, calves, thighs and forearms map to custom measurement categories of the same name.

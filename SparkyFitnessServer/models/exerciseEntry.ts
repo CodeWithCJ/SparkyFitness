@@ -657,8 +657,15 @@ async function applyWatchTelemetryAtomically(
    * Drop the other exercises of the same session so a combined chart does
    * not count that time again.
    */
-  sessionZones = false
-): Promise<void> {
+  sessionZones = false,
+  /**
+   * Write nothing when the entry's workout session already has heart rate,
+   * checked under the row lock. The imported-workout fill reads its candidates
+   * before this lock, and a hand-entered average saved since must not be
+   * overwritten.
+   */
+  onlyIfSessionHasNoHeartRate = false
+): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
@@ -685,6 +692,20 @@ async function applyWatchTelemetryAtomically(
         // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
         error.status = 404;
         throw error;
+      }
+      if (onlyIfSessionHasNoHeartRate) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE user_id = $1
+             AND (id = $2 OR exercise_preset_entry_id = $3)
+             AND avg_heart_rate IS NOT NULL
+           LIMIT 1`,
+          [userId, id, entry.exercise_preset_entry_id ?? null]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
       }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
@@ -739,6 +760,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       await client.query('COMMIT');
+      return !skipHr && proposed.avg_heart_rate !== undefined;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
