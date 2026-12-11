@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   DEFAULT_COMPONENT_LIFE,
+  isValidTimeZone,
   computeComponentWear,
   type AssignBikeResponse,
   type BikeComponentResponse,
@@ -767,4 +768,30 @@ export async function assignBikeToExerciseEntry(
   } finally {
     client.release();
   }
+}
+
+/**
+ * The user's default active bike for a ride on `entryDate`, or null. A bike
+ * bought after the ride is skipped, and a bike with no purchase date counts
+ * from the day it was added (in the user's timezone), as the default shoe does.
+ */
+export async function getDefaultBikeForRideWithClient(
+  client: PoolClient,
+  userId: string,
+  entryDate: string
+): Promise<string | null> {
+  const prefs = await client.query<{ timezone: string | null }>(
+    'SELECT timezone FROM user_preferences WHERE user_id = $1',
+    [userId]
+  );
+  const stored = prefs.rows[0]?.timezone;
+  const timezone = stored && isValidTimeZone(stored) ? stored : 'UTC';
+  const result = await client.query<{ id: string }>(
+    `SELECT id FROM bikes
+     WHERE user_id = $1 AND is_default AND status = 'active'
+       AND $2::date >= COALESCE(purchase_date, (created_at AT TIME ZONE $3)::date)
+     LIMIT 1`,
+    [userId, entryDate, timezone]
+  );
+  return result.rows[0]?.id ?? null;
 }
