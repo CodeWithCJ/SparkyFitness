@@ -74,14 +74,25 @@ const MachineForm: React.FC<{
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
   );
-  // The weight stack (#3990), as typed; a new one starts in the lifter's unit.
+  // The weight stack (#3990), as typed; a new one starts in the lifter's
+  // unit. Until the unit is picked by hand, it follows the preference, which
+  // can arrive after the form opened; a saved stack keeps its own unit.
   const { preferences } = usePreferences();
-  const [stackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
-    machineStackToDraft(
-      machine?.weight_stack,
-      preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg'
-    )
+  const preferredUnit: MachineStackDraft['unit'] =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
+  const [typedStackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
+    machineStackToDraft(machine?.weight_stack, preferredUnit)
   );
+  const [stackUnitChosen, setStackUnitChosen] = useState(
+    machine?.weight_stack != null
+  );
+  const stackDraft = stackUnitChosen
+    ? typedStackDraft
+    : { ...typedStackDraft, unit: preferredUnit };
+  const handleStackChange = (next: MachineStackDraft) => {
+    if (next.unit !== stackDraft.unit) setStackUnitChosen(true);
+    setStackDraft(next);
+  };
   const {
     stack,
     issue: stackIssue,
@@ -260,7 +271,7 @@ const MachineForm: React.FC<{
 
       <MachineWeightStackEditor
         draft={stackDraft}
-        onChange={setStackDraft}
+        onChange={handleStackChange}
         stack={stack}
         issue={stackIssue}
         rangeEnd={stackRangeEnd}

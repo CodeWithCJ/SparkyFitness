@@ -321,10 +321,12 @@ export function scaleSavedWarmupKg(
 
 /**
  * {@link scaleSavedWarmupKg} on a machine: the same share of today's working
- * weight, lowered to a weight the stack has, and kept under the working
- * weight (the next position down when the share reaches it). Null when no
- * position is lighter than the working weight. With nothing to scale by, the
- * saved weight is returned unchanged, as without a stack.
+ * weight (the saved warm-up itself when the working weight is unchanged),
+ * lowered to a weight the stack has, and kept under the working weight (the
+ * next position down when the share reaches it). Null when no position fits
+ * under the target, so the step is dropped as the calculator drops it. With
+ * nothing to scale by, the saved weight is returned unchanged, as without a
+ * stack.
  */
 function scaleSavedMachineWarmupKg(
   savedWarmupKg: number,
@@ -333,10 +335,13 @@ function scaleSavedMachineWarmupKg(
   stack: MachineWeightStack
 ): number | null {
   if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
-  if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
-  const share = savedWarmupKg / savedWorkingKg;
-  const weightKg = snapToMachineStackKg(stack, workingKg * share, 'down');
-  if (weightKg != null && weightKg < workingKg - 0.005) return weightKg;
+  const targetKg = sameKg(savedWorkingKg, workingKg)
+    ? savedWarmupKg
+    : workingKg * (savedWarmupKg / savedWorkingKg);
+  const weightKg = snapToMachineStackKg(stack, targetKg, 'down');
+  if (weightKg == null) return null;
+  if (weightKg < workingKg - 0.005) return weightKg;
+  // The target reached the working weight: the next position under it.
   return stepAlongMachineStackKg(stack, workingKg, -1);
 }
 

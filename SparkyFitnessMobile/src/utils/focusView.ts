@@ -3,6 +3,7 @@ import type { WorkoutPreset } from '../types/workoutPresets';
 import type { CompletedSetMap } from '../stores/activeWorkoutStore';
 import {
   hasMachineStack,
+  machineStackWeightsKg,
   stepAlongMachineStackKg,
   type ExerciseModality,
   type ExerciseRecentSessionSet,
@@ -59,12 +60,16 @@ export function machineStackStepper(
   unit: 'kg' | 'lbs'
 ): ((base: number, direction: 1 | -1) => number | null) | undefined {
   if (!hasMachineStack(stack)) return undefined;
+  const positionsKg = machineStackWeightsKg(stack);
   return (base, direction) => {
-    const next = stepAlongMachineStackKg(
-      stack,
-      weightToKg(base, unit),
-      direction
+    // A position shown rounded in the display unit (12 kg as 26.5 lb, which
+    // reads back as 12.02 kg) is that position, so the next press moves on
+    // from it instead of landing on it again.
+    const shown = positionsKg.find(
+      (positionKg) => storedWeightInUnit(positionKg, unit) === base
     );
+    const fromKg = shown ?? weightToKg(base, unit);
+    const next = stepAlongMachineStackKg(stack, fromKg, direction);
     return next == null ? null : storedWeightInUnit(next, unit);
   };
 }

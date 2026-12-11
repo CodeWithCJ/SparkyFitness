@@ -34,6 +34,29 @@ describe('buildWarmupDrafts', () => {
     ]);
   });
 
+  it('keeps a machine position its own precision (#3990)', () => {
+    const exercise = {
+      sets: [{ id: 's1', set_type: null, weight: 10, reps: 5 }],
+      exercise_snapshot: { modality: 'weight_reps' },
+      machine: {
+        id: 'm1',
+        name: 'Cable',
+        label: null,
+        brand: null,
+        notes: null,
+        weight_stack: {
+          unit: 'kg',
+          ranges: [{ from: 1.25, step: 1.25, to: 10 }],
+          add_ons: [],
+        },
+      },
+    } as never;
+    // 40/60/80% of 10 kg lowered onto 1.25 kg steps: 3.75, 5, 7.5.
+    expect(
+      buildWarmupDrafts(exercise, 'kg', prefs).map((d) => d.weight)
+    ).toEqual(['3.75', '5', '7.5']);
+  });
+
   it('works in pounds', () => {
     // 225 lb (102.06 kg) at a 5 lb step: 90, 135, 180
     const drafts = buildWarmupDrafts(card(225 * 0.45359237), 'lbs', prefs);

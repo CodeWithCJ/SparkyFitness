@@ -4,7 +4,7 @@ import {
   isWarmupSetType,
   type PlateInventoryConfig,
 } from '@workspace/shared';
-import { weightFromKg } from './unitConversions';
+import { storedWeightInUnit, weightFromKg } from './unitConversions';
 import { resolveWarmupOptions } from './warmupSettings';
 import {
   isCardioModality,
@@ -56,8 +56,13 @@ export function buildWarmupDrafts(
       exercise.machine?.weight_stack
     )
   );
+  // On a machine stack, keep the position's own precision (3.75 kg must not
+  // become 3.8, which the machine does not have).
+  const onStack = exercise.machine?.weight_stack != null;
   return warmups.map((w) => ({
-    weight: weightFromKg(w.weightKg, unit).toFixed(1),
+    weight: onStack
+      ? String(storedWeightInUnit(w.weightKg, unit))
+      : weightFromKg(w.weightKg, unit).toFixed(1),
     reps: String(w.reps),
   }));
 }

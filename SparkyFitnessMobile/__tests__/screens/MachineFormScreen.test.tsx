@@ -57,8 +57,11 @@ jest.mock('../../src/components/FoodImagePicker', () => {
     ),
   };
 });
+let mockPreferences: { default_weight_unit: string } | undefined = {
+  default_weight_unit: 'kg',
+};
 jest.mock('../../src/hooks/usePreferences', () => ({
-  usePreferences: () => ({ preferences: { default_weight_unit: 'kg' } }),
+  usePreferences: () => ({ preferences: mockPreferences }),
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -100,6 +103,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPreferences = { default_weight_unit: 'kg' };
   mockCreate.mockResolvedValue({ id: 'machine-new' });
   mockUpdate.mockResolvedValue({ id: 'machine-1' });
   mockSetImage.mockResolvedValue({});
@@ -302,6 +306,33 @@ describe('MachineFormScreen (#3990)', () => {
     ).toBeTruthy();
     fireEvent.press(screen.getByText('Save'));
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('starts a new stack in the account unit once the preferences arrive', async () => {
+    mockPreferences = undefined;
+    const view = renderScreen();
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: {} },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '200');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          weight_stack: expect.objectContaining({ unit: 'lbs' }),
+        })
+      )
+    );
   });
 
   it('asks before deleting', () => {

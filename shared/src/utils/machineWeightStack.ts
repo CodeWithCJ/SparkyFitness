@@ -21,8 +21,11 @@ export const MACHINE_STACK_POSITIONS_MAX = 200;
 export const MACHINE_STACK_WEIGHT_MAX = 1000;
 /** Lightest step or add-on: lighter ones are typing errors. */
 export const MACHINE_STACK_STEP_MIN = 0.1;
-/** Decimals a stack weight may have. */
-export const MACHINE_STACK_DECIMALS = 3;
+/**
+ * Decimals a stack weight may have: set weights are stored with two (kg), so
+ * a position with more could not be logged as itself.
+ */
+export const MACHINE_STACK_DECIMALS = 2;
 
 /**
  * Two weights this close (in the machine's unit) are the same position. It
@@ -160,14 +163,20 @@ export function machineStackPositionCount(
  * add-on used at most once). Empty when the stack has no valid range.
  */
 export function machineStackWeights(stack: MachineWeightStack): number[] {
+  // Tolerate a value of another shape (a damaged or cached copy): no ranges
+  // is no stack, rather than an error that would stop a workout from starting.
+  if (!Array.isArray(stack.ranges)) return [];
   const positions = new Set<number>();
   for (const range of stack.ranges.slice(0, MACHINE_STACK_RANGES_MAX)) {
+    if (range == null || typeof range !== 'object') continue;
     for (const position of rangePositions(range)) positions.add(position);
   }
   if (positions.size === 0) return [];
   // Every sum of a subset of the add-ons, the empty one (0) included.
   let addOnSums = [0];
-  for (const addOn of stack.add_ons.slice(0, MACHINE_STACK_ADD_ONS_MAX)) {
+  const addOns = Array.isArray(stack.add_ons) ? stack.add_ons : [];
+  for (const addOn of addOns.slice(0, MACHINE_STACK_ADD_ONS_MAX)) {
+    if (typeof addOn !== 'number') continue;
     const units = toUnits(addOn);
     if (!(units > 0)) continue;
     addOnSums = [...addOnSums, ...addOnSums.map((sum) => sum + units)];
@@ -197,11 +206,24 @@ export function machineStackSpan(
   };
 }
 
+/**
+ * Every weight the machine can be set to, in kg as the apps store weights,
+ * lightest first. Empty without a usable stack.
+ */
+export function machineStackWeightsKg(
+  stack: MachineWeightStack | null | undefined
+): number[] {
+  const usable = usableStack(stack);
+  if (usable == null) return [];
+  return usable.weights.map((weight) => stackUnitToKg(weight, usable.unit));
+}
+
 /** A stack that gives at least one weight, or null. */
 function usableStack(
   stack: MachineWeightStack | null | undefined
 ): { unit: PlateUnit; weights: number[] } | null {
-  if (stack == null) return null;
+  if (stack == null || typeof stack !== 'object') return null;
+  if (stack.unit !== 'kg' && stack.unit !== 'lbs') return null;
   const weights = machineStackWeights(stack);
   return weights.length > 0 ? { unit: stack.unit, weights } : null;
 }
@@ -291,7 +313,12 @@ export function nearestOnMachineStackKg(
   const below = weightAtOrBelow(usable.weights, value);
   const above = weightAtOrAbove(usable.weights, value);
   if (below == null || above == null) return weightKg;
-  const nearest = above - value < value - below ? above : below;
+  // Compared in whole hundredths, so float noise at a midpoint (10.15
+  // between 10.1 and 10.2) cannot tip a tie to the heavier position.
+  const nearest =
+    Math.round((above - value) * SCALE) < Math.round((value - below) * SCALE)
+      ? above
+      : below;
   return stackUnitToKg(nearest, usable.unit);
 }
 
@@ -343,9 +370,10 @@ export function progressOnMachineStackKg(
 /**
  * A lighter session on a machine (deload, a lighter adaptive day): the kg
  * weight times the factor, lowered to a weight the machine has, and at least
- * one position under the weight it started from. The weight is kept when no
- * lighter position exists (already at the bottom of the stack). Null when
- * there is no stack, so the caller keeps its own plate-step rounding.
+ * one position under the weight it started from; a target under the stack
+ * takes its lightest position. The weight is kept when no lighter position
+ * exists (already at the bottom of the stack). Null when there is no stack,
+ * so the caller keeps its own plate-step rounding.
  */
 export function reduceOnMachineStackKg(
   stack: MachineWeightStack | null | undefined,
@@ -357,7 +385,14 @@ export function reduceOnMachineStackKg(
   const target = snapToMachineStackKg(stack, weightKg * loadFactor, 'down');
   const oneLighter = stepAlongMachineStackKg(stack, weightKg, -1);
   if (oneLighter == null) return weightKg;
-  return target == null ? oneLighter : Math.min(target, oneLighter);
+  if (target == null) {
+    // The target is under the stack: its lightest position.
+    const usable = usableStack(stack);
+    return usable == null
+      ? oneLighter
+      : stackUnitToKg(usable.weights[0]!, usable.unit);
+  }
+  return Math.min(target, oneLighter);
 }
 
 /**

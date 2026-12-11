@@ -13,6 +13,7 @@ import {
   machineStackPreview,
   machineStackToDraft,
   machineStackWeights,
+  machineStackWeightsKg,
   machineWeightStackSchema,
   nearestOnMachineStackKg,
   parseMachineWeightStack,
@@ -575,5 +576,75 @@ describe('overlapping ranges', () => {
       { from: 4, step: 4, to: 16 },
       { from: 20, step: 5, to: 100 },
     ]);
+  });
+});
+
+describe('review follow-ups (#4098)', () => {
+  const tens: MachineWeightStack = {
+    unit: 'kg',
+    ranges: [{ from: 10, step: 10, to: 100 }],
+    add_ons: [],
+  };
+
+  it('treats a stack of another shape as no stack instead of failing', () => {
+    const damaged = { unit: 'kg' } as unknown as MachineWeightStack;
+    expect(hasMachineStack(damaged)).toBe(false);
+    expect(snapToMachineStackKg(damaged, 40, 'up')).toBeNull();
+    expect(nearestOnMachineStackKg(damaged, 40)).toBeNull();
+    expect(calculateWarmupSets(40, 'kg', { machineStack: damaged })).toEqual(
+      calculateWarmupSets(40, 'kg')
+    );
+  });
+
+  it('takes the lighter position at a decimal midpoint', () => {
+    const fine: MachineWeightStack = {
+      unit: 'kg',
+      ranges: [{ from: 10.1, step: 0.1, to: 10.2 }],
+      add_ons: [],
+    };
+    expect(nearestOnMachineStackKg(fine, 10.15)).toBe(10.1);
+  });
+
+  it('deloads to the lightest position when the target is under the stack', () => {
+    const small: MachineWeightStack = {
+      unit: 'kg',
+      ranges: [{ from: 10, step: 1, to: 12 }],
+      add_ons: [],
+    };
+    expect(reduceOnMachineStackKg(small, 12, 0.5)).toBe(10);
+    expect(reduceOnMachineStackKg(small, 10, 0.5)).toBe(10);
+  });
+
+  it('allows at most two decimals, as set weights are stored', () => {
+    expect(
+      machineWeightStackSchema.safeParse({
+        unit: 'kg',
+        ranges: [{ from: 10, step: 0.125, to: 11 }],
+        add_ons: [],
+      }).success
+    ).toBe(false);
+  });
+
+  it('puts a saved warm-up on the stack when the working weight is unchanged', () => {
+    expect(scaleSavedWarmupKg(25, 50, 50, 'kg', { machineStack: tens })).toBe(
+      20
+    );
+  });
+
+  it('drops a saved warm-up with no position under its target', () => {
+    // 10 before 100 is 10%: 2 kg of today's 20 kg, under the stack.
+    expect(
+      scaleSavedWarmupKg(10, 100, 20, 'kg', { machineStack: tens })
+    ).toBeNull();
+  });
+});
+
+describe('machineStackWeightsKg', () => {
+  it('lists the weights in kg as the apps store them', () => {
+    expect(machineStackWeightsKg(poundStack).slice(0, 2)).toEqual([
+      4.5359, 9.0718,
+    ]);
+    expect(machineStackWeightsKg(legPress).slice(0, 2)).toEqual([10, 20]);
+    expect(machineStackWeightsKg(null)).toEqual([]);
   });
 });
