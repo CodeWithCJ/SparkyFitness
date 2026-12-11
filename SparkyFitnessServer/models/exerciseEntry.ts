@@ -1253,6 +1253,9 @@ async function bikeForNewEntryWithClient(
     return typeof entryData.bike_id === 'string' ? entryData.bike_id : null;
   }
   if (!((entryData.distance ?? 0) > 0)) return null;
+  // The app records an indoor ride under its own name; a trainer session is
+  // not on any bike's mileage unless the person assigns it.
+  if (/\bindoor\b/i.test(entryData.exercise_name ?? '')) return null;
   const { sport } = classifyActivitySport({
     exerciseName: entryData.exercise_name || snapshot.name,
     category: snapshot.category,
