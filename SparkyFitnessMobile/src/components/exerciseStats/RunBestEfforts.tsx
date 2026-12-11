@@ -1,10 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import {
-  type BestEffort,
-  type BestEffortBoardItem,
-} from '@workspace/shared';
+import { type BestEffort, type BestEffortBoardItem } from '@workspace/shared';
 import {
   bestEffortIdsForUnit,
   formatEffortTime,

@@ -2,10 +2,7 @@ import React from 'react';
 import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import {
-  type BestEffortBoardItem,
-  type BestEffortId,
-} from '@workspace/shared';
+import { type BestEffortBoardItem, type BestEffortId } from '@workspace/shared';
 import { formatLocalizedNumber, getAppLocale } from '../../localization';
 import {
   bestEffortIdsForUnit,
@@ -28,9 +25,7 @@ export const BEST_EFFORT_LABELS: Record<
   '1k': (t) =>
     t('exerciseStatistics.cardio.bestEfforts.d1k', { defaultValue: '1 km' }),
   '1mi': (t) =>
-    t('exerciseStatistics.cardio.bestEfforts.d1mi', {
-      defaultValue: '1 mile',
-    }),
+    t('exerciseStatistics.cardio.bestEfforts.d1mi', { defaultValue: '1 mile' }),
   '5k': (t) =>
     t('exerciseStatistics.cardio.bestEfforts.d5k', { defaultValue: '5 km' }),
   '10k': (t) =>
