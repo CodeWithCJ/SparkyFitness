@@ -31,4 +31,18 @@ describe('machineStackStepper (#3990)', () => {
       storedWeightInUnit(4, 'lbs')
     );
   });
+
+  it('treats positions that show as the same value as one step', () => {
+    // 8, 8.1, 8.13 and 8.23 kg: 8.1 and 8.13 both show as 17.9 lb.
+    const close: MachineWeightStack = {
+      unit: 'kg',
+      ranges: [{ from: 8, step: 4, to: 8 }],
+      add_ons: [0.1, 0.13],
+    };
+    const step = machineStackStepper(close, 'lbs')!;
+    const shown = storedWeightInUnit(8.1, 'lbs');
+    expect(storedWeightInUnit(8.13, 'lbs')).toBe(shown);
+    expect(step(shown, 1)).toBe(storedWeightInUnit(8.23, 'lbs'));
+    expect(step(shown, -1)).toBe(storedWeightInUnit(8, 'lbs'));
+  });
 });

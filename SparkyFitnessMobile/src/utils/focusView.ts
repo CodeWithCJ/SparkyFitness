@@ -69,7 +69,12 @@ export function machineStackStepper(
       (positionKg) => storedWeightInUnit(positionKg, unit) === base
     );
     const fromKg = shown ?? weightToKg(base, unit);
-    const next = stepAlongMachineStackKg(stack, fromKg, direction);
+    // Positions that show as the same value in this unit (8.1 and 8.13 kg are
+    // both 17.9 lb) count as one step, so a press always changes the value.
+    let next = stepAlongMachineStackKg(stack, fromKg, direction);
+    while (next != null && storedWeightInUnit(next, unit) === base) {
+      next = stepAlongMachineStackKg(stack, next, direction);
+    }
     return next == null ? null : storedWeightInUnit(next, unit);
   };
 }
