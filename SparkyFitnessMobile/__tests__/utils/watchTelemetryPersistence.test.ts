@@ -419,15 +419,15 @@ describe('watchTelemetryPersistence', () => {
     const firstWriteStarted = new Promise<void>((resolve) => {
       started = resolve;
     });
-    const setItem = jest
-      .spyOn(AsyncStorage, 'setItem')
-      .mockImplementation(async (_key, value) => {
-        written.push(value);
-        if (written.length === 1) {
-          started();
-          await gate;
-        }
-      });
+    const setItem = jest.spyOn(AsyncStorage, 'setItem');
+    const prevSetItem = setItem.getMockImplementation();
+    setItem.mockImplementation(async (_key, value) => {
+      written.push(value);
+      if (written.length === 1) {
+        started();
+        await gate;
+      }
+    });
 
     const older = new Map<string, WatchTelemetrySessionState>([
       [
@@ -455,7 +455,8 @@ describe('watchTelemetryPersistence', () => {
       expect(written[1].includes('"unposted"')).toBe(false);
       expect(JSON.parse(plain)['session-1'].unposted).toBe(false);
     } finally {
-      setItem.mockRestore();
+      if (prevSetItem) setItem.mockImplementation(prevSetItem);
+      else setItem.mockRestore();
     }
   });
 
@@ -583,6 +584,109 @@ describe('watchTelemetryPersistence', () => {
       { t: '2026-12-10T14:00:00.000Z', bpm: 110 },
       { t: '2026-12-10T14:01:00.000Z', bpm: 125 },
     ]);
+  });
+
+  it('round-trips pendingChunkGroups firstSeenAt (taking earliest on merge), ownerId, and inFlightSessions unposted override', async () => {
+    const saved = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-meta',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:00:00.000Z', bpm: 108 },
+                { t: '2026-12-10T14:00:30.000Z', bpm: 112 },
+              ],
+            ],
+          ]),
+          ownerId: OWNER,
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-meta': {
+              exerciseEntryId: 'ex-1',
+              count: 3,
+              received: [0],
+              firstSeenAt: 100_000,
+            },
+          },
+          unposted: false,
+          endedAt: 105_000,
+        }),
+      ],
+    ]);
+
+    // When a session is in-flight, serializeWatchTelemetry and writeWatchTelemetry
+    // must persist `unposted: true` even though in-memory `session.unposted` is false.
+    const inFlightMap = new Map<string, number>([['session-meta', 1]]);
+    const serializedInFlight = serializeWatchTelemetry(saved, inFlightMap);
+    const restoredInFlight = deserializeWatchTelemetry(
+      serializedInFlight,
+      create
+    );
+    expect(restoredInFlight.get('session-meta')?.unposted).toBe(true);
+    expect(restoredInFlight.get('session-meta')?.ownerId).toBe(OWNER);
+    expect(restoredInFlight.get('session-meta')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-meta': {
+        exerciseEntryId: 'ex-1',
+        count: 3,
+        received: [0],
+        firstSeenAt: 100_000,
+      },
+    });
+
+    await writeWatchTelemetry(saved, OWNER, inFlightMap);
+    const readBackInFlight = await readWatchTelemetry(create, OWNER);
+    expect(readBackInFlight.get('session-meta')?.unposted).toBe(true);
+    expect(readBackInFlight.get('session-meta')?.ownerId).toBe(OWNER);
+
+    // Once the in-flight POST settles, saving without it persists `unposted: false`.
+    await writeWatchTelemetry(saved, OWNER, new Map());
+    const readBackSettled = await readWatchTelemetry(create, OWNER);
+    expect(readBackSettled.get('session-meta')?.unposted).toBe(false);
+
+    // Merge preserves the earliest `firstSeenAt` and retains `ownerId`.
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-meta',
+        session({
+          pendingChunkGroups: {
+            'ex-1:grp-meta': {
+              exerciseEntryId: 'ex-1',
+              count: 3,
+              received: [1],
+              firstSeenAt: 140_000,
+            },
+          },
+          unposted: true,
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(live, restoredInFlight, create)).toBe(true);
+    expect(live.get('session-meta')?.ownerId).toBe(OWNER);
+    expect(live.get('session-meta')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-meta': {
+        exerciseEntryId: 'ex-1',
+        count: 3,
+        received: [0, 1],
+        firstSeenAt: 100_000,
+      },
+    });
+
+    // Legacy persisted detached sessions without `ownerId` are stamped on read.
+    const legacy = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-legacy-detached',
+        session({
+          verifiedEntryIds: new Set(['ex-1']),
+          unposted: true,
+          endedAt: 200_000,
+        }),
+      ],
+    ]);
+    await writeWatchTelemetry(legacy, OWNER);
+    const restoredLegacy = await readWatchTelemetry(create, OWNER);
+    expect(restoredLegacy.get('session-legacy-detached')?.ownerId).toBe(OWNER);
   });
 });
 

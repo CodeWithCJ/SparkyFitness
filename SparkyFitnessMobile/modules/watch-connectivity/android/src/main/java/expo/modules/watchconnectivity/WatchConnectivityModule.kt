@@ -10233,7 +10233,7 @@ internal object WatchConnectivityHub {
         )
       }
       "heartRateBatch" -> {
-        val event = synchronized(credentialsStateLock) {
+        val (event, rememberResult) = synchronized(credentialsStateLock) {
           if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
             return RouteOutcome.REJECTED
           }
@@ -10245,11 +10245,15 @@ internal object WatchConnectivityHub {
           ) ?: return RouteOutcome.CONSUMED
           synchronized(hrLock) {
             val built = buildHeartRateEvent(payload, verifiedOwner)
-            rememberHeartRateBatch(context, built)
-            built
+            val result = rememberHeartRateBatch(context, built)
+            built to result
           }
         }
-        mod?.emitEvent("onHeartRateBatch", event)
+        when (rememberResult) {
+          HeartRateRememberResult.STORED -> mod?.emitEvent("onHeartRateBatch", event)
+          HeartRateRememberResult.DROPPED -> return RouteOutcome.CONSUMED
+          HeartRateRememberResult.RETRY_LATER -> return RouteOutcome.REJECTED
+        }
       }
       "liveHeartRate" -> {
         val bpm = asDouble(payload["bpm"]) ?: return RouteOutcome.CONSUMED
@@ -10811,21 +10815,37 @@ internal object WatchConnectivityHub {
     return event
   }
 
-  private fun rememberHeartRateBatch(context: Context, event: Map<String, Any?>) {
+  private enum class HeartRateRememberResult {
+    STORED,
+    DROPPED,
+    RETRY_LATER
+  }
+
+  private fun rememberHeartRateBatch(
+    context: Context,
+    event: Map<String, Any?>
+  ): HeartRateRememberResult {
     prepareHrQueue(context)
     val clientId = event["clientId"] as? String ?: ""
-    if (clientId.isNotEmpty() && hrQueue.any { (it.event["clientId"] as? String) == clientId }) {
-      return
+    if (clientId.isNotEmpty()) {
+      val existing = hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
+      if (existing != null) {
+        return if (existing.stored) {
+          HeartRateRememberResult.STORED
+        } else {
+          HeartRateRememberResult.RETRY_LATER
+        }
+      }
     }
     val ownerId = event["ownerId"] as? String ?: ""
     if (ownerId.isEmpty()) {
       droppedHrBatches += 1
-      return
+      return HeartRateRememberResult.DROPPED
     }
     val encoded = mapToJsonObject(event).toString().toByteArray(Charsets.UTF_8)
     if (encoded.size > HEART_RATE_BATCH_BYTE_LIMIT) {
       droppedHrBatches += 1
-      return
+      return HeartRateRememberResult.DROPPED
     }
     val fileName = "${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
     val dir = hrQueueDir(context)
@@ -10833,6 +10853,11 @@ internal object WatchConnectivityHub {
     batch.stored = writeHrBatch(dir, batch)
     hrQueue.add(batch)
     trimHrQueue(context)
+    return if (batch.stored && hrQueue.any { it === batch }) {
+      HeartRateRememberResult.STORED
+    } else {
+      HeartRateRememberResult.RETRY_LATER
+    }
   }
 
   fun pendingHeartRateBatches(context: Context): List<Map<String, Any?>> {

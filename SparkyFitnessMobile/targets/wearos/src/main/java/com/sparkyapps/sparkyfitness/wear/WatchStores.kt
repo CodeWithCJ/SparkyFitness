@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -5414,7 +5415,22 @@ class WorkoutSessionStore(private val context: Context) {
   private val celebratedPrSetIds = mutableSetOf<String>()
   private val hrReadings = mutableListOf<Double>()
   private val telemetryAccumulator = WatchExerciseTelemetryAccumulator()
-  private val deferredWatchTelemetry = DeferredWatchTelemetryStore()
+  private val deferredTelemetryPrefs by lazy {
+    context.getSharedPreferences("sparky_wear_deferred_telemetry", Context.MODE_PRIVATE)
+  }
+  private val deferredWatchTelemetry by lazy {
+    DeferredWatchTelemetryStore(
+      loadPersisted = { deferredTelemetryPrefs.getString("entries_v1", null) },
+      savePersisted = { raw ->
+        val editor = deferredTelemetryPrefs.edit()
+        if (raw == null) editor.remove("entries_v1") else editor.putString("entries_v1", raw)
+        editor.commit()
+      }
+    )
+  }
+  private var restTelemetryExerciseEntryId: String? = null
+  private var latchedPauseWallMs: Long? = null
+  private var latchedPauseMonoMs: Long? = null
   private val localExerciseBaselineServerIds = HashMap<String, Set<String>>()
   private val reconciledServerIds = HashSet<String>()
 
@@ -5426,16 +5442,46 @@ class WorkoutSessionStore(private val context: Context) {
     get() = _steps.value.getOrNull(_stepIndex.value)
 
   private fun activeTelemetryExerciseEntryId(): String? =
-    currentStep?.exerciseEntryId
-      ?: _loggedSetOrder.value.lastOrNull()?.let { lastSetId ->
+    resolveActiveTelemetryExerciseEntryId(
+      isResting = _phase.value == Phase.REST,
+      restExerciseEntryId = restTelemetryExerciseEntryId,
+      currentStepExerciseEntryId = currentStep?.exerciseEntryId,
+      lastLoggedExerciseEntryId = _loggedSetOrder.value.lastOrNull()?.let { lastSetId ->
         _steps.value.firstOrNull { it.setId == lastSetId }?.exerciseEntryId
-      }
-      ?: _steps.value.lastOrNull()?.exerciseEntryId
+      },
+      fallbackExerciseEntryId = _steps.value.lastOrNull()?.exerciseEntryId
+    )
 
-  private fun observeTelemetryStep(nowMs: Long = System.currentTimeMillis()) {
+  private fun resolvePausedAtMonoMs(
+    pausedAtWallMs: Long?,
+    monoNowMs: Long = SystemClock.elapsedRealtime(),
+    wallNowMs: Long = System.currentTimeMillis()
+  ): Long? {
+    if (pausedAtWallMs == null) {
+      latchedPauseWallMs = null
+      latchedPauseMonoMs = null
+      return null
+    }
+    val prevWall = latchedPauseWallMs
+    val prevMono = latchedPauseMonoMs
+    if (prevWall != null && prevMono != null && pausedAtWallMs == prevWall) {
+      return prevMono
+    }
+    val translated = wallTimeToMonotonicCutoff(
+      wallPausedAtMs = pausedAtWallMs,
+      wallNowMs = wallNowMs,
+      monoNowMs = monoNowMs
+    )
+    latchedPauseWallMs = pausedAtWallMs
+    latchedPauseMonoMs = translated
+    return translated
+  }
+
+  private fun observeTelemetryStep(nowMs: Long = SystemClock.elapsedRealtime()) {
     val curPlan = _plan.value ?: return
     if (!isWorkoutActive) return
     val activeEntryId = activeTelemetryExerciseEntryId()
+    val pausedAtMonoMs = resolvePausedAtMonoMs(curPlan.pausedAtMs, monoNowMs = nowMs)
     sensors?.notifyActiveExerciseChanged(
       WorkoutSensorOwner.WORKOUT_SESSION,
       activeEntryId ?: "workout",
@@ -5445,11 +5491,11 @@ class WorkoutSessionStore(private val context: Context) {
       exerciseEntryId = activeEntryId,
       nowMs = nowMs,
       isPaused = curPlan.pausedAtMs != null,
-      pausedAtMs = curPlan.pausedAtMs
+      pausedAtMs = pausedAtMonoMs
     )
   }
 
-  private fun setStepIndex(index: Int, nowMs: Long = System.currentTimeMillis()) {
+  private fun setStepIndex(index: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
     _stepIndex.value = index
     observeTelemetryStep(nowMs)
   }
@@ -5467,19 +5513,23 @@ class WorkoutSessionStore(private val context: Context) {
     )
     for ((localId, serverId) in matches) {
       telemetryAccumulator.reconcileExerciseEntryId(localId, serverId)
+      if (restTelemetryExerciseEntryId == localId) {
+        restTelemetryExerciseEntryId = serverId
+      }
       localExerciseBaselineServerIds.remove(localId)
       reconciledServerIds.add(serverId)
     }
   }
 
   private fun resolveDeferredWatchTelemetry(incoming: ActiveWorkoutPlan) {
-    val resolved = deferredWatchTelemetry.resolveFromPlanUpdate(
+    val transport = session ?: return
+    deferredWatchTelemetry.resolveFromPlanUpdate(
       sessionId = incoming.sessionId,
-      nextExercises = incoming.exercises
+      nextExercises = incoming.exercises,
+      ownerId = checkInStore?.activeOwnerId(),
+      accountGen = checkInStore?.currentAccountGeneration(),
+      acceptResolved = { batches -> transport.sendDirectWatchTelemetry(batches) }
     )
-    if (resolved.isNotEmpty()) {
-      session?.sendDirectWatchTelemetry(resolved)
-    }
   }
 
   val isWorkoutActive: Boolean
@@ -5785,14 +5835,19 @@ class WorkoutSessionStore(private val context: Context) {
       _prBannerSetId.value = null
       _activePrBanner.value = null
       _stepIndex.value = 0
+      restTelemetryExerciseEntryId = null
+      latchedPauseWallMs = null
+      latchedPauseMonoMs = null
       _phase.value = Phase.ACTIVE_SET
       checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, true)
       localExerciseBaselineServerIds.clear()
       reconciledServerIds.clear()
+      val monoStartMs = SystemClock.elapsedRealtime()
+      resolvePausedAtMonoMs(normalizedIncoming.pausedAtMs, monoNowMs = monoStartMs)
       telemetryAccumulator.startSession(
         sessionId = normalizedIncoming.sessionId,
         activeExerciseEntryId = activeTelemetryExerciseEntryId(),
-        startedAtMs = System.currentTimeMillis(),
+        startedAtMs = monoStartMs,
         isPaused = normalizedIncoming.pausedAtMs != null
       )
       seedDraftsForCurrentStep()
@@ -5806,6 +5861,9 @@ class WorkoutSessionStore(private val context: Context) {
         initialPaused = normalizedIncoming.pausedAtMs != null,
         onTelemetryBatch = { exerciseEntryId, samples, kcal ->
           telemetryAccumulator.recordBatch(exerciseEntryId, samples, kcal)
+        },
+        onCaloriesTrimmed = { exerciseEntryId, trimKcal ->
+          telemetryAccumulator.trimActiveEnergy(exerciseEntryId, trimKcal)
         },
         ongoingConfig = buildOngoingConfig(normalizedIncoming),
         onHeartRate = { bpm ->
@@ -5844,11 +5902,14 @@ class WorkoutSessionStore(private val context: Context) {
       checkAndCelebratePrs(incoming.prSetIds)
       seedDraftsForCurrentStep()
       if (isWorkoutActive && prevPlan?.pausedAtMs != normalizedIncoming.pausedAtMs) {
+        val monoNow = SystemClock.elapsedRealtime()
+        val pausedAtMono = resolvePausedAtMonoMs(normalizedIncoming.pausedAtMs, monoNowMs = monoNow)
         sensors?.setWorkoutPaused(
-          WorkoutSensorOwner.WORKOUT_SESSION,
-          normalizedIncoming.pausedAtMs != null
+          owner = WorkoutSensorOwner.WORKOUT_SESSION,
+          paused = normalizedIncoming.pausedAtMs != null,
+          pausedAtMonoMs = pausedAtMono
         )
-        observeTelemetryStep()
+        observeTelemetryStep(monoNow)
       }
       if (isWorkoutActive && (
         prevPlan?.pausedAtMs != normalizedIncoming.pausedAtMs ||
@@ -5886,8 +5947,14 @@ class WorkoutSessionStore(private val context: Context) {
     }
     _plan.value = updated
     if (isWorkoutActive && cur.pausedAtMs != updated.pausedAtMs) {
-      sensors?.setWorkoutPaused(WorkoutSensorOwner.WORKOUT_SESSION, updated.pausedAtMs != null)
-      observeTelemetryStep()
+      val monoNow = SystemClock.elapsedRealtime()
+      val pausedAtMono = resolvePausedAtMonoMs(updated.pausedAtMs, monoNowMs = monoNow)
+      sensors?.setWorkoutPaused(
+        owner = WorkoutSensorOwner.WORKOUT_SESSION,
+        paused = updated.pausedAtMs != null,
+        pausedAtMonoMs = pausedAtMono
+      )
+      observeTelemetryStep(monoNow)
     }
     if (isWorkoutActive && (cur.pausedAtMs != updated.pausedAtMs || cur.excludedPauseSeconds != updated.excludedPauseSeconds)) {
       sensors?.updateWorkoutOngoingStatus(
@@ -5955,7 +6022,19 @@ class WorkoutSessionStore(private val context: Context) {
       cancelGetReady()
     }
 
-    // If the phone logged the set currently on screen, advance to the next open set
+    // Sync phone rest state when update accounts for all wrist-logged sets
+    val incomingRest = update.rest
+    val phoneCaughtUp = wristLoggedSetIds.all { phoneDone.contains(it) }
+    val enteringPhoneRest = incomingRest is PhoneRest.Resting &&
+      phoneCaughtUp &&
+      incomingRest != lastPhoneRest &&
+      _phase.value != Phase.COMPLETED &&
+      _phase.value != Phase.ASKING_PRESET_UPDATE
+
+    // If the phone logged the set currently on screen, advance to the next open set.
+    // When the same update also starts phone rest, hold rest telemetry on the completed
+    // exercise before advancing `_stepIndex` so rest is not attributed to the next exercise.
+    var completedOnPhoneExerciseId: String? = null
     if (curStepBefore != null &&
       phoneDone.contains(curStepBefore.setId) &&
       !wristLoggedSetIds.contains(curStepBefore.setId) &&
@@ -5963,13 +6042,15 @@ class WorkoutSessionStore(private val context: Context) {
       updatedSteps[_stepIndex.value].setId == curStepBefore.setId &&
       completedSetIds.contains(curStepBefore.setId)
     ) {
+      completedOnPhoneExerciseId = curStepBefore.exerciseEntryId
+      if (enteringPhoneRest) {
+        restTelemetryExerciseEntryId = curStepBefore.exerciseEntryId
+        _phase.value = Phase.REST
+      }
       val nextOpen = RestRule.nextIndex(_stepIndex.value, updatedSteps.map { completedSetIds.contains(it.setId) })
       setStepIndex(nextOpen ?: updatedSteps.size)
     }
 
-    // Sync phone rest state when update accounts for all wrist-logged sets
-    val incomingRest = update.rest
-    val phoneCaughtUp = wristLoggedSetIds.all { phoneDone.contains(it) }
     if (incomingRest != null && phoneCaughtUp && incomingRest != lastPhoneRest) {
       lastPhoneRest = incomingRest
       when (incomingRest) {
@@ -5978,7 +6059,20 @@ class WorkoutSessionStore(private val context: Context) {
             val now = System.currentTimeMillis()
             val remSec = max(0, ((incomingRest.endsAtMs - now) / 1000L).toInt())
             if (remSec > 0 && !StaleRest.isStale(incomingRest.endsAtMs, incomingRest.durationSeconds, restSkippedAtMs)) {
+              if (restTelemetryExerciseEntryId == null) {
+                restTelemetryExerciseEntryId = completedOnPhoneExerciseId
+                  ?: _loggedSetOrder.value.lastOrNull()?.let { lastSetId ->
+                    updatedSteps.firstOrNull { it.setId == lastSetId }?.exerciseEntryId
+                  }
+                  ?: curStepBefore?.exerciseEntryId
+              }
               startRestUntil(incomingRest.endsAtMs, max(incomingRest.durationSeconds, remSec))
+              observeTelemetryStep()
+            } else if (_phase.value == Phase.REST && restTimerJob == null) {
+              // Stale rest rejected after optimistic Phase.REST entry above: revert to active.
+              stopRestInternal()
+              _phase.value = Phase.ACTIVE_SET
+              observeTelemetryStep()
             }
           }
         }
@@ -5993,6 +6087,7 @@ class WorkoutSessionStore(private val context: Context) {
           if (_phase.value == Phase.REST) {
             stopRestInternal()
             _phase.value = Phase.ACTIVE_SET
+            observeTelemetryStep()
           }
         }
       }
@@ -6550,11 +6645,12 @@ class WorkoutSessionStore(private val context: Context) {
     val all = _steps.value
     val stepPos = all.indexOfFirst { it.setId == step.setId }.takeIf { it >= 0 } ?: _stepIndex.value
     val allDone = all.all { isCompleted(it) }
+    val monoNowMs = SystemClock.elapsedRealtime()
     if (allDone) {
       cancelGetReady()
       stopRestInternal()
-      setStepIndex(all.size, nowMs)
       _phase.value = Phase.ACTIVE_SET
+      setStepIndex(all.size, monoNowMs)
     } else if (wasDisplayedStep) {
       val nextIdx = RestRule.nextIndex(stepPos, all.map { isCompleted(it) })
       val restSec = if (nextIdx != null) {
@@ -6563,12 +6659,18 @@ class WorkoutSessionStore(private val context: Context) {
         0
       }
       if (nextIdx != null) {
-        setStepIndex(nextIdx, nowMs)
-        seedDraftsForCurrentStep()
         if (restSec > 0) {
+          // Keep rest-period telemetry attributed to the completed set's exercise until rest ends.
+          restTelemetryExerciseEntryId = step.exerciseEntryId
+          _phase.value = Phase.REST
+          setStepIndex(nextIdx, monoNowMs)
+          seedDraftsForCurrentStep()
           startRestTimer(restSec)
         } else {
+          restTelemetryExerciseEntryId = null
           _phase.value = Phase.ACTIVE_SET
+          setStepIndex(nextIdx, monoNowMs)
+          seedDraftsForCurrentStep()
         }
       }
     }
@@ -6754,12 +6856,17 @@ class WorkoutSessionStore(private val context: Context) {
       finishWorkout(notifyPhone = true)
     } else {
       val restSec = RestRule.restAfter(step.toRestStepFacts(), all[nextIndex].toRestStepFacts())
-      setStepIndex(nextIndex)
-      seedDraftsForCurrentStep()
       if (restSec > 0) {
+        restTelemetryExerciseEntryId = step.exerciseEntryId
+        _phase.value = Phase.REST
+        setStepIndex(nextIndex)
+        seedDraftsForCurrentStep()
         startRestTimer(restSec)
       } else {
+        restTelemetryExerciseEntryId = null
         _phase.value = Phase.ACTIVE_SET
+        setStepIndex(nextIndex)
+        seedDraftsForCurrentStep()
       }
     }
   }
@@ -6776,6 +6883,7 @@ class WorkoutSessionStore(private val context: Context) {
       )
     }
     _phase.value = Phase.ACTIVE_SET
+    observeTelemetryStep()
     Haptics.click()
   }
 
@@ -6894,19 +7002,30 @@ class WorkoutSessionStore(private val context: Context) {
     cancelGetReady()
     clearHold()
     clearStopwatch()
-    stopRestInternal()
+    // Stop active rest timers/cues, keeping `restTelemetryExerciseEntryId` intact through the
+    // final sensor flush and summary settlement so finishing mid-rest attributes rest to the
+    // completed exercise rather than the upcoming unstarted exercise.
+    restTimerJob?.cancel()
+    restTimerJob = null
+    restCues.cancel()
     setTimerJob?.cancel()
     _setTimerRunning.value = false
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = true)
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
 
     val finishedAtMs = System.currentTimeMillis()
+    val finishedMonoMs = SystemClock.elapsedRealtime()
     val effectiveEndMs = plan.pausedAtMs?.let { min(finishedAtMs, it) } ?: finishedAtMs
+    val pausedAtMonoMs = resolvePausedAtMonoMs(
+      pausedAtWallMs = plan.pausedAtMs,
+      monoNowMs = finishedMonoMs,
+      wallNowMs = finishedAtMs
+    )
     if (plan.startedDirectOnWatch) {
       val (summaries, unresolved) = telemetryAccumulator.buildSummariesWithUnresolved(
-        nowMs = finishedAtMs,
+        nowMs = finishedMonoMs,
         isPaused = plan.pausedAtMs != null,
-        pausedAtMs = plan.pausedAtMs
+        pausedAtMs = pausedAtMonoMs
       )
       if (summaries.isNotEmpty()) {
         session?.sendDirectWatchTelemetry(summaries)
@@ -6916,9 +7035,14 @@ class WorkoutSessionStore(private val context: Context) {
         planExercises = plan.exercises,
         unresolved = unresolved,
         baselineServerIdsByLocal = HashMap(localExerciseBaselineServerIds),
-        alreadyMatchedServerIds = reconciledServerIds.toSet()
+        alreadyMatchedServerIds = reconciledServerIds.toSet(),
+        ownerId = checkInStore?.activeOwnerId().orEmpty(),
+        accountGen = checkInStore?.currentAccountGeneration() ?: 0L
       )
     }
+    stopRestInternal()
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
     localExerciseBaselineServerIds.clear()
     reconciledServerIds.clear()
     telemetryAccumulator.clear()
@@ -7028,6 +7152,8 @@ class WorkoutSessionStore(private val context: Context) {
     setTimerJob?.cancel()
     _setTimerRunning.value = false
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
     localExerciseBaselineServerIds.clear()
     reconciledServerIds.clear()
     telemetryAccumulator.clear()
@@ -7115,6 +7241,8 @@ class WorkoutSessionStore(private val context: Context) {
     _setValues.value = emptyMap()
     _phase.value = Phase.IDLE
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
     localExerciseBaselineServerIds.clear()
     reconciledServerIds.clear()
     telemetryAccumulator.clear()
@@ -7139,6 +7267,7 @@ class WorkoutSessionStore(private val context: Context) {
     restTimerJob = null
     restCues.cancel()
     restEndsAtMs = 0L
+    restTelemetryExerciseEntryId = null
     _restRemainingSeconds.value = 0
     _restDurationSeconds.value = 0
     _restEndsAtMs.value = null
@@ -7184,10 +7313,12 @@ class WorkoutSessionStore(private val context: Context) {
           }
           restTimerJob = null
           restEndsAtMs = 0L
+          restTelemetryExerciseEntryId = null
           _restRemainingSeconds.value = 0
           _restDurationSeconds.value = 0
           _restEndsAtMs.value = null
           _phase.value = Phase.ACTIVE_SET
+          observeTelemetryStep()
           break
         }
         delay(500)
@@ -7200,14 +7331,15 @@ class WorkoutSessionStore(private val context: Context) {
     tickerJob = scope.launch {
       while (isActive && isWorkoutActive) {
         val now = System.currentTimeMillis()
+        val monoNow = SystemClock.elapsedRealtime()
         val curPlan = _plan.value
         val pauseOffsetSec = curPlan?.excludedPauseSeconds ?: 0
         _elapsedSeconds.value = max(0, ((now - startedAtMs) / 1000L).toInt() - pauseOffsetSec)
         telemetryAccumulator.onActiveExerciseObserved(
           exerciseEntryId = activeTelemetryExerciseEntryId(),
-          nowMs = now,
+          nowMs = monoNow,
           isPaused = curPlan?.pausedAtMs != null,
-          pausedAtMs = curPlan?.pausedAtMs
+          pausedAtMs = resolvePausedAtMonoMs(curPlan?.pausedAtMs, monoNowMs = monoNow, wallNowMs = now)
         )
 
         val capEnds = curPlan?.capEndsAtMs
@@ -7993,7 +8125,7 @@ interface WearSessionTransport {
   fun sendLiveOnly(payload: JSONObject) {}
   fun sendWatchRunFinished(result: WatchRunResult)
   fun sendHeartRateBatch(batch: HeartRateBatch)
-  fun sendDirectWatchTelemetry(batches: List<HeartRateBatch>) {}
+  fun sendDirectWatchTelemetry(batches: List<HeartRateBatch>): Boolean = false
   fun cancelWaterTap(clientId: String, ownerId: String) {}
   fun clearQueuedWatchTransfers(retiredThroughGeneration: Long = 0L) {}
   fun isClientIdInFlight(clientId: String): Boolean = false

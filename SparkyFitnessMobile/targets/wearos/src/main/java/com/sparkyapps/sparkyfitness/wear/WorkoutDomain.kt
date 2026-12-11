@@ -582,10 +582,46 @@ object WatchTelemetryPayloadBuilder {
 }
 
 /**
+ * Translates a wall-clock pause timestamp (e.g. `plan.pausedAtMs` from the phone) into the
+ * monotonic `elapsedRealtime()` clock domain at the boundary when the pause is observed, clamped
+ * so wall-clock skew cannot move the cutoff into the future or below zero.
+ */
+internal fun wallTimeToMonotonicCutoff(
+  wallPausedAtMs: Long,
+  wallNowMs: Long,
+  monoNowMs: Long
+): Long {
+  val elapsedSincePauseMs = (wallNowMs - wallPausedAtMs).coerceAtLeast(0L)
+  return (monoNowMs - elapsedSincePauseMs).coerceAtLeast(0L)
+}
+
+/**
+ * Resolves which exercise owns active heart-rate, calorie, and elapsed-duration telemetry.
+ * While resting after a completed set, telemetry remains attributed to the completed set's
+ * exercise until rest ends or is skipped and the next exercise's active interval begins.
+ */
+internal fun resolveActiveTelemetryExerciseEntryId(
+  isResting: Boolean,
+  restExerciseEntryId: String?,
+  currentStepExerciseEntryId: String?,
+  lastLoggedExerciseEntryId: String?,
+  fallbackExerciseEntryId: String?
+): String? {
+  if (isResting && !restExerciseEntryId.isNullOrBlank()) {
+    return restExerciseEntryId
+  }
+  return currentStepExerciseEntryId ?: lastLoggedExerciseEntryId ?: fallbackExerciseEntryId
+}
+
+/**
  * Accumulates per-exercise heart rate samples, HR-derived active calories, and
- * wall-clock active duration across a direct-started Wear OS strength workout so
+ * monotonic active duration across a direct-started Wear OS strength workout so
  * the watch can upload complete per-exercise telemetry directly to the server
  * (or hand off to the phone bridge on fallback) without partial-window overwrites.
+ *
+ * All interval timestamps (`startedAtMs`, `nowMs`, `pausedAtMs`) operate in the
+ * monotonic `elapsedRealtime()` domain so NTP / timezone / wall-clock jumps cannot
+ * distort active durations; sample timestamps remain ISO-8601 UTC wall-clock strings.
  */
 class WatchExerciseTelemetryAccumulator {
   data class UnresolvedWatchExerciseTelemetry(
@@ -611,7 +647,7 @@ class WatchExerciseTelemetryAccumulator {
   private val lock = Any()
   private var sessionId: String? = null
   private var activeExerciseEntryId: String? = null
-  private var lastObservedMs: Long = 0L
+  private var lastObservedMs: Long = -1L
   private var wasPaused: Boolean = false
   private var appliedPauseCutoffMs: Long? = null
   private val buckets = LinkedHashMap<String, EntryBucket>()
@@ -646,7 +682,7 @@ class WatchExerciseTelemetryAccumulator {
       if (isPaused && pausedAtMs != null && pausedAtMs < lastObservedMs) {
         trimCreditedAfterLocked(pausedAtMs)
         appliedPauseCutoffMs = pausedAtMs
-      } else if (prevId != null && lastObservedMs > 0L) {
+      } else if (prevId != null && lastObservedMs >= 0L) {
         val activeEndMs = if (isPaused) {
           (pausedAtMs ?: lastObservedMs).coerceAtMost(nowMs)
         } else {
@@ -699,6 +735,17 @@ class WatchExerciseTelemetryAccumulator {
     if (activeEnergyKcal != null && activeEnergyKcal.isFinite() && activeEnergyKcal > 0.0) {
       bucket.activeEnergyKcal += activeEnergyKcal
     }
+  }
+
+  /**
+   * Deducts post-pause calories that were already flushed into this accumulator before
+   * a delayed phone pause timestamp arrived, following any reconciled exercise ID aliases.
+   */
+  fun trimActiveEnergy(exerciseEntryId: String, trimKcal: Double) = synchronized(lock) {
+    if (sessionId == null || !trimKcal.isFinite() || trimKcal <= 0.0) return@synchronized
+    val cleanId = resolveEntryKeyLocked(exerciseEntryId) ?: return@synchronized
+    val bucket = buckets[cleanId] ?: return@synchronized
+    bucket.activeEnergyKcal = (bucket.activeEnergyKcal - trimKcal).coerceAtLeast(0.0)
   }
 
   /**
@@ -763,10 +810,10 @@ class WatchExerciseTelemetryAccumulator {
       // Settle the final active interval when the accumulator had not yet observed a pause,
       // or trim further if an earlier pause cutoff arrives while already paused.
       if (!wasPaused) {
-        if (isPaused && lastObservedMs > 0L && effectiveEndMs < lastObservedMs) {
+        if (isPaused && lastObservedMs >= 0L && effectiveEndMs < lastObservedMs) {
           trimCreditedAfterLocked(effectiveEndMs)
           appliedPauseCutoffMs = effectiveEndMs
-        } else if (activeExerciseEntryId != null && lastObservedMs > 0L && effectiveEndMs > lastObservedMs) {
+        } else if (activeExerciseEntryId != null && lastObservedMs >= 0L && effectiveEndMs > lastObservedMs) {
           creditIntervalLocked(activeExerciseEntryId!!, lastObservedMs, effectiveEndMs)
           if (isPaused && pausedAtMs != null) {
             appliedPauseCutoffMs = effectiveEndMs
@@ -831,7 +878,7 @@ class WatchExerciseTelemetryAccumulator {
   fun clear() = synchronized(lock) {
     sessionId = null
     activeExerciseEntryId = null
-    lastObservedMs = 0L
+    lastObservedMs = -1L
     wasPaused = false
     appliedPauseCutoffMs = null
     buckets.clear()
@@ -1004,14 +1051,18 @@ internal fun matchReconciledWatchExercisesWithBaselines(
 }
 
 /**
- * Retains unresolved `watch_ex_*` telemetry buckets captured during a finished direct-started
- * watch workout until a subsequent plan update for the same `sessionId` provides their
- * server-assigned exercise UUIDs. Each retained local entry keeps the snapshot of pre-existing
- * server UUIDs present when it was added so overlap snapshots (containing both `watch_ex_*`
- * and its newly created server UUID) still reconcile cleanly without matching older exercises.
+ * Durably retains unresolved `watch_ex_*` telemetry buckets captured during a finished
+ * direct-started watch workout (scoped by `ownerId` and `accountGen`) until a subsequent plan
+ * update for the same `sessionId` provides their server-assigned exercise UUIDs AND downstream
+ * durable intake accepts the resolved batches. Each retained local entry keeps the snapshot of
+ * pre-existing server UUIDs present when it was added so overlap snapshots (containing both
+ * `watch_ex_*` and its newly created server UUID) still reconcile cleanly without matching
+ * older exercises.
  */
 internal class DeferredWatchTelemetryStore(
-  private val maxSessions: Int = 5
+  private val maxSessions: Int = 5,
+  private val loadPersisted: () -> String? = { null },
+  private val savePersisted: (String?) -> Boolean = { true }
 ) {
   private data class PendingItem(
     val name: String,
@@ -1021,22 +1072,33 @@ internal class DeferredWatchTelemetryStore(
 
   private data class Entry(
     val sessionId: String,
+    val ownerId: String,
+    val accountGen: Long,
     val matchedServerIds: MutableSet<String>,
     val pending: LinkedHashMap<String, PendingItem>
   )
 
+  private val lock = Any()
   private val bySession = LinkedHashMap<String, Entry>()
+
+  init {
+    synchronized(lock) {
+      hydrateLocked(loadPersisted())
+    }
+  }
 
   fun retain(
     sessionId: String,
     planExercises: List<PlannedExercise>,
     unresolved: List<WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry>,
     baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap(),
-    alreadyMatchedServerIds: Set<String> = emptySet()
-  ) {
+    alreadyMatchedServerIds: Set<String> = emptySet(),
+    ownerId: String = "",
+    accountGen: Long = 0L
+  ): Boolean = synchronized(lock) {
     if (unresolved.isEmpty()) {
-      bySession.remove(sessionId)
-      return
+      val removed = bySession.remove(sessionId) != null
+      return@synchronized if (removed) persistLocked() else true
     }
     val namesById = planExercises.associate { it.exerciseEntryId to it.name }
     val fallbackKnownServerIds = planExercises
@@ -1055,6 +1117,8 @@ internal class DeferredWatchTelemetryStore(
     bySession.remove(sessionId)
     bySession[sessionId] = Entry(
       sessionId = sessionId,
+      ownerId = ownerId.trim(),
+      accountGen = accountGen,
       matchedServerIds = HashSet(alreadyMatchedServerIds),
       pending = pendingMap
     )
@@ -1062,18 +1126,49 @@ internal class DeferredWatchTelemetryStore(
       val oldest = bySession.keys.firstOrNull() ?: break
       bySession.remove(oldest)
     }
+    persistLocked()
   }
 
   fun resolveFromPlanUpdate(
     sessionId: String,
-    nextExercises: List<PlannedExercise>
-  ): List<HeartRateBatch> {
-    val entry = bySession[sessionId] ?: return emptyList()
+    nextExercises: List<PlannedExercise>,
+    ownerId: String? = null,
+    accountGen: Long? = null,
+    acceptResolved: (List<HeartRateBatch>) -> Boolean = { true }
+  ): List<HeartRateBatch> = synchronized(lock) {
+    val cleanOwner = ownerId?.trim()
+    if (accountGen != null) {
+      var pruned = false
+      val iter = bySession.entries.iterator()
+      while (iter.hasNext()) {
+        val entry = iter.next().value
+        val stale = when {
+          entry.accountGen < accountGen -> true
+          entry.accountGen > accountGen -> false
+          !cleanOwner.isNullOrEmpty() && entry.ownerId.isNotEmpty() && entry.ownerId != cleanOwner -> true
+          else -> false
+        }
+        if (stale) {
+          iter.remove()
+          pruned = true
+        }
+      }
+      if (pruned) {
+        persistLocked()
+      }
+    }
+    val entry = bySession[sessionId] ?: return@synchronized emptyList()
+    if (accountGen != null && entry.accountGen != accountGen) {
+      return@synchronized emptyList()
+    }
+    if (!cleanOwner.isNullOrEmpty() && entry.ownerId.isNotEmpty() && entry.ownerId != cleanOwner) {
+      return@synchronized emptyList()
+    }
     val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
     val removedLocal = entry.pending
       .filterKeys { localId -> !nextIds.contains(localId) }
       .map { (localId, item) -> localId to item.name }
-    if (removedLocal.isEmpty()) return emptyList()
+    if (removedLocal.isEmpty()) return@synchronized emptyList()
     val baselines = removedLocal.associate { (localId, _) ->
       localId to (entry.pending[localId]?.baselineServerIds.orEmpty() + entry.matchedServerIds)
     }
@@ -1084,13 +1179,14 @@ internal class DeferredWatchTelemetryStore(
           baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
       }
       .map { it.exerciseEntryId to it.name }
-    if (candidateServer.isEmpty()) return emptyList()
+    if (candidateServer.isEmpty()) return@synchronized emptyList()
     val matches = matchReconciledWatchExercisesWithBaselines(removedLocal, candidateServer, baselines)
-    if (matches.isEmpty()) return emptyList()
+    if (matches.isEmpty()) return@synchronized emptyList()
     val batches = ArrayList<HeartRateBatch>(matches.size)
+    val resolvedLocalIds = ArrayList<Pair<String, String>>(matches.size)
     for ((localId, serverId) in matches) {
-      val item = entry.pending.remove(localId)?.telemetry ?: continue
-      entry.matchedServerIds.add(serverId)
+      val item = entry.pending[localId]?.telemetry ?: continue
+      resolvedLocalIds.add(localId to serverId)
       batches.add(
         HeartRateBatch(
           clientId = UUID.randomUUID().toString(),
@@ -1099,62 +1195,265 @@ internal class DeferredWatchTelemetryStore(
           samples = item.samples,
           activeEnergyKcal = item.activeEnergyKcal,
           durationMinutes = item.durationMinutes,
-          allowDetachedSync = true
+          allowDetachedSync = true,
+          ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
         )
       )
+    }
+    if (batches.isEmpty()) return@synchronized emptyList()
+    // Retain entries until downstream durable queue intake confirms acceptance.
+    if (!acceptResolved(batches)) return@synchronized emptyList()
+    for ((localId, serverId) in resolvedLocalIds) {
+      entry.pending.remove(localId)
+      entry.matchedServerIds.add(serverId)
     }
     if (entry.pending.isEmpty()) {
       bySession.remove(sessionId)
     }
-    return batches
+    persistLocked()
+    batches
   }
 
-  fun hasPending(sessionId: String): Boolean = bySession[sessionId]?.pending?.isNotEmpty() == true
-
-  fun removeSession(sessionId: String) {
-    bySession.remove(sessionId)
+  fun hasPending(sessionId: String): Boolean = synchronized(lock) {
+    bySession[sessionId]?.pending?.isNotEmpty() == true
   }
 
-  fun clear() {
+  fun removeSession(sessionId: String) = synchronized(lock) {
+    if (bySession.remove(sessionId) != null) {
+      persistLocked()
+    }
+  }
+
+  fun pruneRetired(retiredThroughGeneration: Long) = synchronized(lock) {
+    val removed = bySession.entries.removeIf { (_, entry) ->
+      entry.accountGen <= retiredThroughGeneration
+    }
+    if (removed) {
+      persistLocked()
+    }
+  }
+
+  fun clear() = synchronized(lock) {
     bySession.clear()
+    persistLocked()
+  }
+
+  private fun persistLocked(): Boolean {
+    if (bySession.isEmpty()) {
+      return savePersisted(null)
+    }
+    val arr = JSONArray()
+    for (entry in bySession.values) {
+      val obj = JSONObject()
+      obj.put("sessionId", entry.sessionId)
+      obj.put("ownerId", entry.ownerId)
+      obj.put("accountGen", entry.accountGen)
+      val matchedArr = JSONArray()
+      for (id in entry.matchedServerIds) matchedArr.put(id)
+      obj.put("matchedServerIds", matchedArr)
+      val pendingArr = JSONArray()
+      for ((localId, item) in entry.pending) {
+        val pObj = JSONObject()
+        pObj.put("localId", localId)
+        pObj.put("name", item.name)
+        val samplesArr = JSONArray()
+        for (sample in item.telemetry.samples) {
+          samplesArr.put(JSONObject().put("t", sample.t).put("bpm", sample.bpm))
+        }
+        pObj.put("samples", samplesArr)
+        item.telemetry.activeEnergyKcal?.let { pObj.put("activeEnergyKcal", it) }
+        item.telemetry.durationMinutes?.let { pObj.put("durationMinutes", it) }
+        val baseArr = JSONArray()
+        for (bId in item.baselineServerIds) baseArr.put(bId)
+        pObj.put("baselineServerIds", baseArr)
+        pendingArr.put(pObj)
+      }
+      obj.put("pending", pendingArr)
+      arr.put(obj)
+    }
+    return savePersisted(arr.toString())
+  }
+
+  private fun hydrateLocked(raw: String?) {
+    if (raw.isNullOrBlank()) return
+    try {
+      val arr = JSONArray(raw)
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val sessionId = obj.optString("sessionId", "").trim()
+        if (sessionId.isEmpty()) continue
+        val ownerId = obj.optString("ownerId", "").trim()
+        val accountGen = obj.optLong("accountGen", 0L)
+        val matched = HashSet<String>()
+        val matchedArr = obj.optJSONArray("matchedServerIds")
+        if (matchedArr != null) {
+          for (j in 0 until matchedArr.length()) {
+            matchedArr.optString(j, "").trim().takeIf { it.isNotEmpty() }?.let { matched.add(it) }
+          }
+        }
+        val pendingMap = LinkedHashMap<String, PendingItem>()
+        val pendingArr = obj.optJSONArray("pending")
+        if (pendingArr != null) {
+          for (j in 0 until pendingArr.length()) {
+            val pObj = pendingArr.optJSONObject(j) ?: continue
+            val localId = pObj.optString("localId", "").trim()
+            if (localId.isEmpty()) continue
+            val name = pObj.optString("name", "")
+            val samples = mutableListOf<HeartRateSample>()
+            val samplesArr = pObj.optJSONArray("samples")
+            if (samplesArr != null) {
+              for (k in 0 until samplesArr.length()) {
+                val sObj = samplesArr.optJSONObject(k) ?: continue
+                val t = sObj.optString("t", "").trim()
+                val bpm = sObj.optDouble("bpm", Double.NaN)
+                if (t.isNotEmpty() && bpm.isFinite()) {
+                  samples.add(HeartRateSample(t = t, bpm = bpm))
+                }
+              }
+            }
+            val kcal = if (pObj.has("activeEnergyKcal") && !pObj.isNull("activeEnergyKcal")) {
+              pObj.optDouble("activeEnergyKcal", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else {
+              null
+            }
+            val durationMin = if (pObj.has("durationMinutes") && !pObj.isNull("durationMinutes")) {
+              pObj.optDouble("durationMinutes", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else {
+              null
+            }
+            val baselines = HashSet<String>()
+            val baseArr = pObj.optJSONArray("baselineServerIds")
+            if (baseArr != null) {
+              for (k in 0 until baseArr.length()) {
+                baseArr.optString(k, "").trim().takeIf { it.isNotEmpty() }?.let { baselines.add(it) }
+              }
+            }
+            pendingMap[localId] = PendingItem(
+              name = name,
+              telemetry = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = localId,
+                samples = samples,
+                activeEnergyKcal = kcal,
+                durationMinutes = durationMin
+              ),
+              baselineServerIds = baselines
+            )
+          }
+        }
+        if (pendingMap.isNotEmpty()) {
+          bySession[sessionId] = Entry(
+            sessionId = sessionId,
+            ownerId = ownerId,
+            accountGen = accountGen,
+            matchedServerIds = matched,
+            pending = pendingMap
+          )
+        }
+      }
+      while (bySession.size > maxSessions) {
+        val oldest = bySession.keys.firstOrNull() ?: break
+        bySession.remove(oldest)
+      }
+    } catch (_: Throwable) {
+      bySession.clear()
+    }
   }
 }
 
 /**
- * Tracks active elapsed time for HR-derived calorie accrual so ticks, pauses, resumes,
- * mid-interval exercise transitions, flushes, and stops credit only actual active elapsed
- * seconds to the exercise active during that interval.
+ * Tracks active elapsed time for HR-derived calorie accrual in the monotonic clock domain so
+ * ticks, pauses (including delayed pause cutoffs from the phone), resumes, mid-interval exercise
+ * transitions, flushes, and stops credit only actual active elapsed seconds to the exercise active
+ * during each interval.
  */
 internal class ActiveCalorieAccrualTracker {
+  internal data class PauseSettlement(
+    val creditExerciseId: String?,
+    val creditKcal: Double,
+    val trimmedByExercise: Map<String, Double>,
+    val totalTrimmedKcal: Double
+  )
+
+  private data class SettledInterval(
+    val exerciseEntryId: String?,
+    val startMs: Long,
+    var endMs: Long,
+    var kcal: Double
+  )
+
   var lastAccrualMs: Long = 0L
     private set
   var lastExerciseEntryId: String? = null
     private set
+  private var isPausedState: Boolean = false
+  private var appliedPauseCutoffMs: Long? = null
+  private val settledIntervals = ArrayList<SettledInterval>()
 
   fun reset(nowMs: Long = 0L, isPaused: Boolean = false, exerciseEntryId: String? = null) {
     lastAccrualMs = if (!isPaused && nowMs > 0L) nowMs else 0L
     lastExerciseEntryId = exerciseEntryId
+    isPausedState = isPaused
+    appliedPauseCutoffMs = null
+    settledIntervals.clear()
   }
 
   fun onResume(nowMs: Long, currentExerciseEntryId: String?) {
     lastAccrualMs = nowMs
     lastExerciseEntryId = currentExerciseEntryId
+    isPausedState = false
+    appliedPauseCutoffMs = null
   }
 
   fun onPause(
     nowMs: Long,
     hrBpm: Double?,
-    currentExerciseEntryId: String?
-  ): Pair<String?, Double> {
-    val settled = settle(
-      nowMs = nowMs,
-      hrBpm = hrBpm,
-      isPaused = false,
-      currentExerciseEntryId = currentExerciseEntryId
-    )
+    currentExerciseEntryId: String?,
+    pauseCutoffMs: Long? = null
+  ): PauseSettlement {
+    val effectiveCutoffMs = pauseCutoffMs?.coerceAtMost(nowMs) ?: nowMs
+    if (isPausedState) {
+      if (
+        pauseCutoffMs != null &&
+        (appliedPauseCutoffMs == null || effectiveCutoffMs < appliedPauseCutoffMs!!)
+      ) {
+        val (trimmedByEx, totalTrimmed) = trimSettledAfter(effectiveCutoffMs)
+        appliedPauseCutoffMs = effectiveCutoffMs
+        return PauseSettlement(
+          creditExerciseId = null,
+          creditKcal = 0.0,
+          trimmedByExercise = trimmedByEx,
+          totalTrimmedKcal = totalTrimmed
+        )
+      }
+      return PauseSettlement(
+        creditExerciseId = null,
+        creditKcal = 0.0,
+        trimmedByExercise = emptyMap(),
+        totalTrimmedKcal = 0.0
+      )
+    }
+
+    val (creditEx, creditKcal) = if (lastAccrualMs > 0L && effectiveCutoffMs < lastAccrualMs) {
+      null to 0.0
+    } else {
+      settle(
+        nowMs = effectiveCutoffMs,
+        hrBpm = hrBpm,
+        isPaused = false,
+        currentExerciseEntryId = currentExerciseEntryId
+      )
+    }
+    val (trimmedByEx, totalTrimmed) = trimSettledAfter(effectiveCutoffMs)
     lastAccrualMs = 0L
     lastExerciseEntryId = currentExerciseEntryId
-    return settled
+    isPausedState = true
+    appliedPauseCutoffMs = effectiveCutoffMs
+    return PauseSettlement(
+      creditExerciseId = creditEx,
+      creditKcal = creditKcal,
+      trimmedByExercise = trimmedByEx,
+      totalTrimmedKcal = totalTrimmed
+    )
   }
 
   fun settle(
@@ -1166,8 +1465,11 @@ internal class ActiveCalorieAccrualTracker {
     if (isPaused) {
       lastAccrualMs = 0L
       lastExerciseEntryId = currentExerciseEntryId
+      isPausedState = true
       return null to 0.0
     }
+    isPausedState = false
+    appliedPauseCutoffMs = null
     if (lastAccrualMs > 0L && nowMs < lastAccrualMs) {
       return null to 0.0
     }
@@ -1181,7 +1483,8 @@ internal class ActiveCalorieAccrualTracker {
       lastExerciseEntryId = currentExerciseEntryId
       return null to 0.0
     }
-    val dtMs = nowMs - lastAccrualMs
+    val prevAccrualMs = lastAccrualMs
+    val dtMs = nowMs - prevAccrualMs
     val creditExerciseId = lastExerciseEntryId ?: currentExerciseEntryId
     lastAccrualMs = nowMs
     lastExerciseEntryId = currentExerciseEntryId
@@ -1189,6 +1492,45 @@ internal class ActiveCalorieAccrualTracker {
     val dtSec = dtMs / 1000.0
     val kcalPerMin = ((hrBpm - 60.0).coerceAtLeast(25.0)) * 0.085
     val kcal = kcalPerMin * (dtSec / 60.0)
+    if (kcal > 0.0) {
+      settledIntervals.add(
+        SettledInterval(
+          exerciseEntryId = creditExerciseId,
+          startMs = prevAccrualMs,
+          endMs = nowMs,
+          kcal = kcal
+        )
+      )
+    }
     return creditExerciseId to kcal
+  }
+
+  private fun trimSettledAfter(cutoffMs: Long): Pair<Map<String, Double>, Double> {
+    var totalTrimmed = 0.0
+    val trimmedByExercise = LinkedHashMap<String, Double>()
+    for (i in settledIntervals.lastIndex downTo 0) {
+      val interval = settledIntervals[i]
+      if (interval.endMs <= cutoffMs) break
+      val trimKcal = if (interval.startMs >= cutoffMs) {
+        settledIntervals.removeAt(i)
+        interval.kcal
+      } else {
+        val totalMs = (interval.endMs - interval.startMs).toDouble()
+        val overlapMs = (interval.endMs - cutoffMs).toDouble()
+        val fraction = if (totalMs > 0.0) (overlapMs / totalMs).coerceIn(0.0, 1.0) else 0.0
+        val part = interval.kcal * fraction
+        interval.endMs = cutoffMs
+        interval.kcal = (interval.kcal - part).coerceAtLeast(0.0)
+        part
+      }
+      if (trimKcal > 0.0) {
+        totalTrimmed += trimKcal
+        val exId = interval.exerciseEntryId
+        if (!exId.isNullOrBlank()) {
+          trimmedByExercise[exId] = (trimmedByExercise[exId] ?: 0.0) + trimKcal
+        }
+      }
+    }
+    return trimmedByExercise to totalTrimmed
   }
 }

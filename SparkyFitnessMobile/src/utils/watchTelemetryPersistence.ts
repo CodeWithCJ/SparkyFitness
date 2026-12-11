@@ -226,6 +226,8 @@ export interface WatchTelemetryPendingChunkGroup {
   exerciseEntryId: string;
   count: number;
   received: number[];
+  /** Epoch ms when the first chunk of this group arrived, for bounded orphan release. */
+  firstSeenAt?: number;
 }
 
 export interface WatchTelemetrySessionState {
@@ -289,6 +291,11 @@ export interface WatchTelemetrySessionState {
    * cannot wipe the newer arm's finished buffer.
    */
   armedAt?: number | null;
+  /**
+   * Owning server config id recorded for detached watch-started telemetry so
+   * uploads stay pinned to that exact server config even during an account switch.
+   */
+  ownerId?: string | null;
 }
 
 interface PersistedSession {
@@ -306,9 +313,13 @@ interface PersistedSession {
   verifiedEntryIds?: string[];
   pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
   armedAt?: number | null;
+  ownerId?: string | null;
 }
 
-function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
+function toPersisted(
+  session: WatchTelemetrySessionState,
+  forceUnposted = false
+): PersistedSession {
   const hasPendingChunks =
     session.pendingChunkGroups != null &&
     Object.keys(session.pendingChunkGroups).length > 0;
@@ -319,7 +330,7 @@ function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
     durationFromTimeline: session.durationFromTimeline,
     handledBatchClientIds: [...session.handledBatchClientIds],
     entryDate: session.entryDate,
-    unposted: session.unposted,
+    unposted: session.unposted || forceUnposted,
     endedAt: session.endedAt,
     attribution: session.attribution,
     appleZones: session.appleZones ?? null,
@@ -331,6 +342,7 @@ function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
       ? { pendingChunkGroups: session.pendingChunkGroups }
       : {}),
     ...(session.armedAt != null ? { armedAt: session.armedAt } : {}),
+    ...(session.ownerId ? { ownerId: session.ownerId } : {}),
   };
 }
 
@@ -412,7 +424,10 @@ function isPersistedSession(value: unknown): value is PersistedSession {
             !Number.isInteger(idx) ||
             idx < 0 ||
             idx >= group.count
-        )
+        ) ||
+        (group.firstSeenAt != null &&
+          (typeof group.firstSeenAt !== 'number' ||
+            !Number.isFinite(group.firstSeenAt)))
       ) {
         return false;
       }
@@ -422,6 +437,9 @@ function isPersistedSession(value: unknown): value is PersistedSession {
     session.armedAt != null &&
     (typeof session.armedAt !== 'number' || !Number.isFinite(session.armedAt))
   ) {
+    return false;
+  }
+  if (session.ownerId != null && typeof session.ownerId !== 'string') {
     return false;
   }
   return true;
@@ -468,6 +486,10 @@ function fromPersisted(
           exerciseEntryId: group.exerciseEntryId,
           count: group.count,
           received: uniqueReceived,
+          ...(typeof group.firstSeenAt === 'number' &&
+          Number.isFinite(group.firstSeenAt)
+            ? { firstSeenAt: group.firstSeenAt }
+            : {}),
         };
       }
     }
@@ -478,16 +500,34 @@ function fromPersisted(
   if (typeof session.armedAt === 'number' && Number.isFinite(session.armedAt)) {
     next.armedAt = session.armedAt;
   }
+  if (typeof session.ownerId === 'string' && session.ownerId.length > 0) {
+    next.ownerId = session.ownerId;
+  }
   return next;
 }
 
+function isInFlightSession(
+  inFlightSessions:
+    ReadonlySet<string> | ReadonlyMap<string, number> | undefined,
+  sessionId: string
+): boolean {
+  if (!inFlightSessions) return false;
+  if (inFlightSessions instanceof Map) {
+    return (inFlightSessions.get(sessionId) ?? 0) > 0;
+  }
+  return inFlightSessions.has(sessionId);
+}
+
 export function serializeWatchTelemetry(
-  sessions: Map<string, WatchTelemetrySessionState>
+  sessions: Map<string, WatchTelemetrySessionState>,
+  inFlightSessions?: ReadonlySet<string> | ReadonlyMap<string, number>
 ): string {
   const persisted: Record<string, PersistedSession> = {};
   for (const [sessionId, session] of sessions) {
+    const forceUnposted = isInFlightSession(inFlightSessions, sessionId);
     if (
       !session.unposted &&
+      !forceUnposted &&
       session.samples.size === 0 &&
       session.energy.size === 0 &&
       session.durations.size === 0 &&
@@ -496,7 +536,7 @@ export function serializeWatchTelemetry(
     ) {
       continue;
     }
-    persisted[sessionId] = toPersisted(session);
+    persisted[sessionId] = toPersisted(session, forceUnposted);
   }
   return JSON.stringify(persisted);
 }
@@ -583,6 +623,9 @@ export function mergeWatchTelemetry(
     if (target.armedAt == null && incoming.armedAt != null) {
       target.armedAt = incoming.armedAt;
     }
+    if (!target.ownerId && incoming.ownerId) {
+      target.ownerId = incoming.ownerId;
+    }
     if (incoming.verifiedEntryIds && incoming.verifiedEntryIds.size > 0) {
       if (!target.verifiedEntryIds) {
         target.verifiedEntryIds = new Set(incoming.verifiedEntryIds);
@@ -611,10 +654,15 @@ export function mergeWatchTelemetry(
           delete mergedGroups[key];
           completedChunkGroup = true;
         } else {
+          const firstSeenAt =
+            existingGroup?.firstSeenAt != null && group.firstSeenAt != null
+              ? Math.min(existingGroup.firstSeenAt, group.firstSeenAt)
+              : (existingGroup?.firstSeenAt ?? group.firstSeenAt);
           mergedGroups[key] = {
             exerciseEntryId: group.exerciseEntryId,
             count,
             received: [...received].sort((a, b) => a - b),
+            ...(firstSeenAt != null ? { firstSeenAt } : {}),
           };
         }
       }
@@ -727,7 +775,17 @@ export async function readWatchTelemetry(
   // next write replaces it with ciphertext. A keychain or decrypt failure
   // throws, so the caller does not replace the stored buffer with empty.
   const json = raw.startsWith('{') ? raw : await openSealed(raw);
-  return deserializeWatchTelemetry(json, create);
+  const restored = deserializeWatchTelemetry(json, create);
+  for (const session of restored.values()) {
+    if (
+      !session.ownerId &&
+      session.verifiedEntryIds &&
+      session.verifiedEntryIds.size > 0
+    ) {
+      session.ownerId = ownerId;
+    }
+  }
+  return restored;
 }
 
 /**
@@ -776,7 +834,8 @@ export function settleWatchTelemetryWrites(): Promise<void> {
 
 export async function writeWatchTelemetry(
   sessions: Map<string, WatchTelemetrySessionState>,
-  ownerId: string | null
+  ownerId: string | null,
+  inFlightSessions?: ReadonlySet<string> | ReadonlyMap<string, number>
 ): Promise<void> {
   // No active config means nowhere to post, so nothing is saved. The native
   // queue keeps the batches, and none of them are acked.
@@ -788,7 +847,7 @@ export async function writeWatchTelemetry(
   // The key is the config that owned the snapshot, so a switch cannot
   // write this config's samples into the next one's buffer.
   const key = bufferKey(ownerId);
-  const serialized = serializeWatchTelemetry(sessions);
+  const serialized = serializeWatchTelemetry(sessions, inFlightSessions);
   const run = writeChain.then(async () => {
     if (serialized === '{}') {
       await AsyncStorage.removeItem(key);
