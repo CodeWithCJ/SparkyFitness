@@ -178,8 +178,32 @@ function stamp<T extends object>(batch: T): T & { ownerId: string } {
 
 async function useActiveConfig(ownerId: string | null): Promise<void> {
   clearServerConfigCache();
-  if (ownerId) await AsyncStorage.setItem('activeServerConfigId', ownerId);
-  else await AsyncStorage.removeItem('activeServerConfigId');
+  if (ownerId) {
+    const raw = await AsyncStorage.getItem('serverConfigs');
+    let configs: { id: string; url: string; apiKey: string }[] = [];
+    if (raw) {
+      try {
+        configs = JSON.parse(raw) as {
+          id: string;
+          url: string;
+          apiKey: string;
+        }[];
+      } catch {
+        configs = [];
+      }
+    }
+    if (!configs.some((c) => c.id === ownerId)) {
+      configs.push({
+        id: ownerId,
+        url: 'https://sparky.example.com',
+        apiKey: '',
+      });
+      await AsyncStorage.setItem('serverConfigs', JSON.stringify(configs));
+    }
+    await AsyncStorage.setItem('activeServerConfigId', ownerId);
+  } else {
+    await AsyncStorage.removeItem('activeServerConfigId');
+  }
 }
 
 function fire(event: string, payload: unknown) {
@@ -1067,7 +1091,8 @@ describe('useWatchWorkoutBridge', () => {
 
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ hrSamples: expect.any(Array) })
+      expect.objectContaining({ hrSamples: expect.any(Array) }),
+      expect.objectContaining({ id: OWNER })
     );
   });
 
@@ -1133,12 +1158,16 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
     expect(getStore().sessionId).toBeNull();
   });
 
@@ -1294,12 +1323,16 @@ describe('useWatchWorkoutBridge', () => {
       expect.any(String),
       false
     );
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('tells the watch to drop the workout when the phone discards it', async () => {
@@ -1402,15 +1435,21 @@ describe('useWatchWorkoutBridge', () => {
           { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
           { t: '2026-09-17T10:05:00.000Z', bpm: 144 },
         ],
-      })
+      }),
+      expect.objectContaining({ id: OWNER })
     );
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      durationMinutes: 3,
-    });
-    expect(mockAttachTelemetry).not.toHaveBeenCalledWith(
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ durationMinutes: 20 })
+      {
+        durationMinutes: 3,
+      },
+      expect.objectContaining({ id: OWNER })
     );
+    expect(
+      mockAttachTelemetry.mock.calls.filter(
+        ([id, body]) => id === 'ex-uuid-1' && body.durationMinutes === 20
+      )
+    ).toHaveLength(0);
   });
 
   it('does not let a later agreeing batch restore the watch duration', async () => {
@@ -1488,7 +1527,8 @@ describe('useWatchWorkoutBridge', () => {
     expect(posted).not.toContain(999999);
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ durationMinutes: 3 })
+      expect.objectContaining({ durationMinutes: 3 }),
+      expect.objectContaining({ id: OWNER })
     );
   });
 
@@ -1527,14 +1567,18 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:01:00.000Z', bpm: 131 },
-      ],
-      activeEnergyKcal: 20,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:01:00.000Z', bpm: 131 },
+        ],
+        activeEnergyKcal: 20,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('posts the longest duration the watch reported for the exercise', async () => {
@@ -1565,9 +1609,13 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      durationMinutes: 4.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        durationMinutes: 4.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('posts measured energy even when the series is too short to zone', async () => {
@@ -1593,9 +1641,13 @@ describe('useWatchWorkoutBridge', () => {
 
     // hrSamples omitted — one reading spans no time, so there is nothing to
     // bucket into zones — but the calories the watch measured still land.
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      activeEnergyKcal: 9,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        activeEnergyKcal: 9,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('does not double-attach when the watch reports a stop the phone already handled', async () => {
@@ -1675,15 +1727,19 @@ describe('useWatchWorkoutBridge', () => {
     // whatever one post contains, so a tail-only correction would overwrite
     // the workout's figures with its last minute's.
     expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
-    expect(mockAttachTelemetry).toHaveBeenLastCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
-        { t: '2026-09-17T10:00:30.000Z', bpm: 141 },
-      ],
-      activeEnergyKcal: 47,
-    });
+    expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
+          { t: '2026-09-17T10:00:30.000Z', bpm: 141 },
+        ],
+        activeEnergyKcal: 47,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('attaches a final batch for a workout too short to have sent one earlier', async () => {
@@ -1714,13 +1770,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 118 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 124 },
-      ],
-      activeEnergyKcal: 9,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 118 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 124 },
+        ],
+        activeEnergyKcal: 9,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('ignores a batch for a workout that was never this session', async () => {
@@ -1770,13 +1830,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-      activeEnergyKcal: 12.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('skips energy on a batch with no clientId so a redelivery cannot double calories', async () => {
@@ -1813,13 +1877,17 @@ describe('useWatchWorkoutBridge', () => {
 
     // Samples still merge (timestamp-deduped); energy is refused without a
     // clientId because transferUserInfo can redeliver the same delta.
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('stays subscribed while the server is offline and flushes when it returns', async () => {
@@ -1858,13 +1926,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
     expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-      activeEnergyKcal: 12.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('reports unposted telemetry so the phone only polls while a flush is outstanding', async () => {
@@ -1954,10 +2026,14 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: twoSamples,
-      activeEnergyKcal: 12,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: twoSamples,
+        activeEnergyKcal: 12,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('drops an entry the server permanently rejects instead of retrying it forever', async () => {
@@ -2231,13 +2307,17 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
 
     renderHook(() => useWatchWorkoutBridge(true, true));
     await waitFor(() => {
-      expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-        hrSamples: [
-          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        ],
-        activeEnergyKcal: 9,
-      });
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        'ex-uuid-1',
+        {
+          hrSamples: [
+            { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+            { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          ],
+          activeEnergyKcal: 9,
+        },
+        expect.objectContaining({ id: OWNER })
+      );
     });
   });
 
@@ -21003,9 +21083,11 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     { t: '2026-12-10T14:00:30.000Z', bpm: 114 },
   ];
 
-  const makeDetachedServerSession = (): PresetSessionResponse =>
+  const makeDetachedServerSession = (
+    id: string = detachedSessionId
+  ): PresetSessionResponse =>
     makeSession({
-      id: detachedSessionId,
+      id,
       entry_date: '2026-12-10',
       exercises: [
         {
@@ -21140,11 +21222,9 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       );
     });
     expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
-    expect(mockAttachTelemetry).not.toHaveBeenCalledWith(
-      foreignEntry,
-      expect.anything(),
-      expect.anything()
-    );
+    expect(
+      mockAttachTelemetry.mock.calls.filter(([id]) => id === foreignEntry)
+    ).toHaveLength(0);
   });
 
   it('drops and acks a detached batch when getWorkout returns 404', async () => {
@@ -22249,11 +22329,9 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         },
         DETACHED_OWNER_CONFIG
       );
-      expect(mockAttachTelemetry).not.toHaveBeenCalledWith(
-        ownedEntry1,
-        expect.anything(),
-        expect.anything()
-      );
+      expect(
+        mockAttachTelemetry.mock.calls.filter(([id]) => id === ownedEntry1)
+      ).toHaveLength(0);
     } finally {
       if (prevGetItem) getItemSpy.mockImplementation(prevGetItem);
       else getItemSpy.mockRestore();
@@ -23213,5 +23291,231 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('defers phone-started flush retryably when active ServerConfig is transiently missing instead of posting unpinned', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T16:00:00.000Z'));
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      act(() => {
+        getStore().startWorkout(makeSession());
+      });
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'phone-missing-cfg-1',
+          sessionId: 'session-1',
+          exerciseEntryId: 'ex-uuid-1',
+          samples: detachedSamples,
+          activeEnergyKcal: 18,
+        });
+      });
+
+      // Remove serverConfigs before finishing so getActiveServerConfig() resolves null.
+      await AsyncStorage.removeItem('serverConfigs');
+      clearServerConfigCache();
+
+      await act(async () => {
+        getStore().clearWorkout();
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+
+      // Must NOT fall back to 2-arg unpinned attachExerciseEntryWatchTelemetry.
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Restore serverConfigs and let the scheduled retry fire.
+      await AsyncStorage.setItem(
+        'serverConfigs',
+        JSON.stringify([DETACHED_OWNER_CONFIG])
+      );
+      clearServerConfigCache();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_500);
+      });
+
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          'ex-uuid-1',
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 18,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not let a staggered newer incomplete chunk group extend an earlier group 120s cap on the same exercise', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T16:10:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Group A chunk 0/2 arrives at t0.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'stagger-a-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [
+            { t: '2026-12-10T16:00:00.000Z', bpm: 118 },
+            { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
+          ],
+          activeEnergyKcal: 10,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-stagger-a',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['stagger-a-0']);
+      });
+
+      // 110s pass; Group B chunk 0/2 arrives on the SAME exercise at t0 + 110s.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(110_000);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'stagger-b-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [{ t: '2026-12-10T16:02:00.000Z', bpm: 130 }],
+          activeEnergyKcal: 7,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-stagger-b',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['stagger-b-0']);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advancing only 10s more (to t0 + 120s) must release BOTH incomplete groups on ownedEntry1!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: [
+              { t: '2026-12-10T16:00:00.000Z', bpm: 118 },
+              { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
+              { t: '2026-12-10T16:02:00.000Z', bpm: 130 },
+            ],
+            activeEnergyKcal: 17,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('honors native receivedAtMs on replayed detached incomplete chunk batches across phone restart', async () => {
+    jest.useFakeTimers();
+    try {
+      const restartNow = Date.parse('2026-12-10T16:20:00.000Z');
+      jest.setSystemTime(restartNow);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      mockPendingHeartRateBatches.mockResolvedValue([
+        stamp({
+          clientId: 'native-replay-chunk-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 14,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-native-restart',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: restartNow - 50_000,
+        }),
+      ]);
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'native-replay-chunk-0',
+        ]);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Only 70s remain of the original 120s window from receivedAtMs!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(70_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 14,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('falls back to a surviving server exercise entry when detached workoutEffort references a deleted watch exerciseEntryId', async () => {
+    const survivingOnly = makeSession({
+      id: detachedSessionId,
+      entry_date: '2026-12-10',
+      exercises: [
+        {
+          ...makeSession().exercises[0],
+          id: ownedEntry2,
+        },
+      ],
+    });
+    mockGetWorkout.mockResolvedValue(survivingOnly);
+    mockSetEffort.mockResolvedValue(undefined);
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fire('onWorkoutEffort', {
+        clientId: 'det-effort-deleted-entry',
+        sessionId: detachedSessionId,
+        rating: 8,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        exerciseEntryId: ownedEntry1,
+      });
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockSetEffort).toHaveBeenCalledWith(
+        ownedEntry2,
+        8,
+        DETACHED_OWNER_CONFIG
+      );
+    });
   });
 });

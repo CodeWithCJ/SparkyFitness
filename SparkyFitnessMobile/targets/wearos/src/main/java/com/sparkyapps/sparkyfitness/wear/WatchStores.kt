@@ -5472,8 +5472,7 @@ class WorkoutSessionStore(private val context: Context) {
   private var directTelemetryRetryJob: Job? = null
   private var directTelemetryRetryAttempts: Int = 0
   private var pendingLocalFinish: PendingLocalFinish? = null
-  @Volatile private var pendingLocalFinishToken: Long = 0L
-  @Volatile private var unpersistedLocalFinishSnapshotId: String? = null
+  @Volatile private var pendingLocalFinishRef: Pair<String, Long>? = null
   private val pendingDeferredResolutionPlans = LinkedHashMap<String, PendingResolutionPlan>()
   private var restTelemetryExerciseEntryId: String? = null
   private var pendingPhoneCompletedExerciseId: String? = null
@@ -5644,15 +5643,13 @@ class WorkoutSessionStore(private val context: Context) {
     if (deferredWatchTelemetry.hasDirtyPersistence()) {
       deferredWatchTelemetry.retryPersistence()
     }
-    val gatedSnapshotId = unpersistedLocalFinishSnapshotId
-    val finishStillDirty = pendingFinishTelemetry.hasDirtyPersistence()
-    if (gatedSnapshotId != null && !finishStillDirty) {
-      unpersistedLocalFinishSnapshotId = null
-      val waitingToken = pendingLocalFinishToken
-      if (waitingToken > 0L) {
-        scope.launch {
-          completePendingLocalFinishIfMatching(waitingToken)
-        }
+    val waitingRef = pendingLocalFinishRef
+    if (waitingRef != null && pendingFinishTelemetry.isDurablyPersisted(waitingRef.first)) {
+      scope.launch {
+        completePendingLocalFinishIfMatching(
+          captureToken = waitingRef.second,
+          snapshotId = waitingRef.first
+        )
       }
     }
     pendingDeferredResolutionPlans.entries.removeIf { (_, plan) ->
@@ -5662,17 +5659,19 @@ class WorkoutSessionStore(private val context: Context) {
           plan.ownerId.isNotEmpty() &&
           plan.ownerId != activeOwner)
     }
+    fun isSnapshotStillActive(snap: PendingFinishTelemetryStore.Snapshot): Boolean {
+      if (!pendingFinishTelemetry.contains(snap.snapshotId)) return false
+      val liveGen = checkInStore?.currentAccountGeneration() ?: 0L
+      if (snap.accountGen != liveGen) return false
+      val liveOwner = checkInStore?.activeOwnerId()?.trim().orEmpty()
+      if (liveOwner.isNotEmpty() && snap.ownerId.isNotEmpty() && snap.ownerId != liveOwner) {
+        return false
+      }
+      return true
+    }
     val transport = session
-    for (snapshot in pendingFinishTelemetry.listAll()) {
-      if (snapshot.accountGen != currentGen) continue
-      if (activeOwner.isNotEmpty() && snapshot.ownerId.isNotEmpty() && snapshot.ownerId != activeOwner) {
-        continue
-      }
-      // Do not dispatch stop or telemetry for an active local finish whose snapshot has not yet
-      // committed durably to SharedPreferences.
-      if (finishStillDirty && snapshot.snapshotId == gatedSnapshotId) {
-        continue
-      }
+    for (snapshot in pendingFinishTelemetry.listDurable()) {
+      if (!isSnapshotStillActive(snapshot)) continue
       val targetOwner = snapshot.ownerId.ifEmpty { activeOwner }
       if (snapshot.remainingSummaries.isNotEmpty() && transport != null && targetOwner.isNotEmpty()) {
         val acceptedIds = transport.submitDirectWatchTelemetry(
@@ -5680,10 +5679,11 @@ class WorkoutSessionStore(private val context: Context) {
           expectedOwnerId = targetOwner,
           expectedAccountGen = snapshot.accountGen
         )
-        if (acceptedIds.isNotEmpty()) {
+        if (acceptedIds.isNotEmpty() && pendingFinishTelemetry.contains(snapshot.snapshotId)) {
           pendingFinishTelemetry.markSummariesAccepted(snapshot.snapshotId, acceptedIds)
         }
       }
+      if (!isSnapshotStillActive(snapshot)) continue
       if (snapshot.unresolved.isNotEmpty() && !snapshot.unresolvedRetained) {
         val retainedOk = deferredWatchTelemetry.retain(
           sessionId = snapshot.sessionId,
@@ -5695,9 +5695,14 @@ class WorkoutSessionStore(private val context: Context) {
           accountGen = snapshot.accountGen
         )
         if (retainedOk) {
+          if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+            deferredWatchTelemetry.removeSession(snapshot.sessionId)
+            continue
+          }
           pendingFinishTelemetry.markUnresolvedRetained(snapshot.snapshotId)
         }
       }
+      if (!isSnapshotStillActive(snapshot)) continue
       val stop = snapshot.stopIntent
       if (stop != null && transport != null && targetOwner.isNotEmpty()) {
         val stopPayload = OutboundPayloads.workoutStop(
@@ -5715,21 +5720,22 @@ class WorkoutSessionStore(private val context: Context) {
           expectedAccountGen = snapshot.accountGen
         )
         if (stopAccepted) {
-          if (stop.sendPresetWaiting) {
+          if (stop.sendPresetWaiting && isSnapshotStillActive(snapshot)) {
             transport.sendMessageOrQueue(
               OutboundPayloads.presetUpdateAnswer(snapshot.sessionId, update = false, waiting = true),
               "presetUpdateAnswer"
             )
           }
-          pendingFinishTelemetry.markStopDispatched(snapshot.snapshotId)
+          if (pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+            pendingFinishTelemetry.markStopDispatched(snapshot.snapshotId)
+          }
         }
       }
     }
     resolvePendingDeferredPlansLocked(
       currentGen = currentGen,
       activeOwner = activeOwner,
-      transport = transport,
-      skipSnapshotId = if (finishStillDirty) gatedSnapshotId else null
+      transport = transport
     )
     if (
       !pendingFinishTelemetry.isEmpty() ||
@@ -5748,8 +5754,7 @@ class WorkoutSessionStore(private val context: Context) {
   private suspend fun resolvePendingDeferredPlansLocked(
     currentGen: Long,
     activeOwner: String,
-    transport: WearSessionTransport?,
-    skipSnapshotId: String? = null
+    transport: WearSessionTransport?
   ) {
     if (pendingDeferredResolutionPlans.isEmpty()) return
     val ownerFilter = activeOwner.takeIf { it.isNotEmpty() }
@@ -5766,6 +5771,9 @@ class WorkoutSessionStore(private val context: Context) {
         ownerId = ownerFilter,
         accountGen = currentGen
       )
+      if (planned.persistenceFailed) {
+        keepPlanForRetry = true
+      }
       if (planned.batches.isNotEmpty()) {
         if (transport != null && activeOwner.isNotEmpty()) {
           val acceptedIds = transport.submitDirectWatchTelemetry(
@@ -5773,12 +5781,12 @@ class WorkoutSessionStore(private val context: Context) {
             expectedOwnerId = planned.ownerId.ifEmpty { activeOwner },
             expectedAccountGen = planned.accountGen
           )
-          deferredWatchTelemetry.commitResolution(
+          val commitOk = deferredWatchTelemetry.commitResolution(
             sessionId = plan.sessionId,
             planned = planned,
             acceptedClientIds = acceptedIds
           )
-          if (acceptedIds.size < planned.batches.size) {
+          if (!commitOk || acceptedIds.size < planned.batches.size) {
             keepPlanForRetry = true
           }
         } else {
@@ -5787,12 +5795,10 @@ class WorkoutSessionStore(private val context: Context) {
       }
       // Fallback if `retain` still failed to commit to SharedPreferences for this session
       // while the plan update already carries the server UUIDs: resolve directly from the
-      // recoverable finish snapshot using each item's original stable `clientId`.
+      // durably persisted finish snapshot using each item's original stable `clientId`.
       val nextIds = plan.exercises.map { it.exerciseEntryId }.toSet()
-      for (snapshot in pendingFinishTelemetry.listAll()) {
-        if (skipSnapshotId != null && snapshot.snapshotId == skipSnapshotId) {
-          continue
-        }
+      for (snapshot in pendingFinishTelemetry.listDurable()) {
+        if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) continue
         if (snapshot.sessionId != plan.sessionId || snapshot.unresolvedRetained || snapshot.unresolved.isEmpty()) {
           continue
         }
@@ -5836,13 +5842,14 @@ class WorkoutSessionStore(private val context: Context) {
           ) to serverId
         }
         if (directBatches.isEmpty()) continue
+        if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) continue
         if (transport != null && activeOwner.isNotEmpty()) {
           val acceptedIds = transport.submitDirectWatchTelemetry(
             batches = directBatches.map { it.first },
             expectedOwnerId = snapshot.ownerId.ifEmpty { activeOwner },
             expectedAccountGen = snapshot.accountGen
           )
-          if (acceptedIds.isNotEmpty()) {
+          if (acceptedIds.isNotEmpty() && pendingFinishTelemetry.contains(snapshot.snapshotId)) {
             val matchedIds = directBatches
               .filter { it.first.clientId in acceptedIds }
               .mapTo(HashSet()) { it.second }
@@ -6221,8 +6228,7 @@ class WorkoutSessionStore(private val context: Context) {
       _activePrBanner.value = null
       _stepIndex.value = 0
       pendingLocalFinish = null
-      pendingLocalFinishToken = 0L
-      unpersistedLocalFinishSnapshotId = null
+      pendingLocalFinishRef = null
       restTelemetryExerciseEntryId = null
       pendingPhoneCompletedExerciseId = null
       pendingPhoneCompletedSetId = null
@@ -6395,7 +6401,7 @@ class WorkoutSessionStore(private val context: Context) {
       prevPendingUnlogs = pendingUnlogs
     )
     val newlyPhoneConfirmedIds = synced.phoneConfirmed.filter {
-      it !in prevPhoneConfirmed && it !in prevWristLogged
+      it in synced.completed && it !in prevPhoneConfirmed && it !in prevWristLogged
     }
     phoneConfirmedSetIds.clear()
     phoneConfirmedSetIds.addAll(synced.phoneConfirmed)
@@ -7432,12 +7438,13 @@ class WorkoutSessionStore(private val context: Context) {
     }
   }
 
-  private fun completePendingLocalFinishIfMatching(captureToken: Long) {
-    val active = pendingLocalFinish?.takeIf { it.captureToken == captureToken } ?: return
+  private fun completePendingLocalFinishIfMatching(captureToken: Long, snapshotId: String) {
+    val active = pendingLocalFinish?.takeIf {
+      it.captureToken == captureToken && it.snapshot.snapshotId == snapshotId
+    } ?: return
     pendingLocalFinish = null
-    pendingLocalFinishToken = 0L
-    if (unpersistedLocalFinishSnapshotId == active.snapshot.snapshotId) {
-      unpersistedLocalFinishSnapshotId = null
+    if (pendingLocalFinishRef == (snapshotId to captureToken)) {
+      pendingLocalFinishRef = null
     }
     val stillValid =
       _plan.value?.sessionId == active.sessionId &&
@@ -7481,27 +7488,26 @@ class WorkoutSessionStore(private val context: Context) {
   private fun attemptCommitPendingLocalFinish() {
     val pending = pendingLocalFinish ?: return
     if (pending.inFlight) return
+    val targetSnapshotId = pending.snapshot.snapshotId
+    val targetCaptureToken = pending.captureToken
     pendingLocalFinish = pending.copy(inFlight = true)
-    pendingLocalFinishToken = pending.captureToken
-    unpersistedLocalFinishSnapshotId = pending.snapshot.snapshotId
+    pendingLocalFinishRef = targetSnapshotId to targetCaptureToken
     scope.launch {
       val persisted = withContext(Dispatchers.IO) {
         directTelemetryIoMutex.withLock {
-          val saved = pendingFinishTelemetry.persistNow()
-          if (saved) {
-            if (unpersistedLocalFinishSnapshotId == pending.snapshot.snapshotId) {
-              unpersistedLocalFinishSnapshotId = null
-            }
-          } else {
+          val saved = pendingFinishTelemetry.persistSnapshot(targetSnapshotId)
+          if (!saved) {
             scheduleDirectTelemetryRetryLocked()
           }
           saved
         }
       }
-      val active = pendingLocalFinish?.takeIf { it.captureToken == pending.captureToken }
+      val active = pendingLocalFinish?.takeIf {
+        it.captureToken == targetCaptureToken && it.snapshot.snapshotId == targetSnapshotId
+      }
       if (active == null) {
         if (persisted) {
-          telemetryAccumulator.clearIfCaptureToken(pending.captureToken)
+          telemetryAccumulator.clearIfCaptureToken(targetCaptureToken)
         }
         return@launch
       }
@@ -7514,7 +7520,7 @@ class WorkoutSessionStore(private val context: Context) {
       val stillValid =
         _plan.value?.sessionId == active.sessionId &&
           (checkInStore?.currentAccountGeneration() ?: 0L) == active.accountGen
-      completePendingLocalFinishIfMatching(active.captureToken)
+      completePendingLocalFinishIfMatching(targetCaptureToken, targetSnapshotId)
       if (stillValid) {
         scope.launch(Dispatchers.IO) {
           directTelemetryIoMutex.withLock {
@@ -7592,7 +7598,7 @@ class WorkoutSessionStore(private val context: Context) {
       } else {
         rawSummaries
       }
-      if (summaries.isNotEmpty() || unresolved.isNotEmpty()) {
+      if (summaries.isNotEmpty() || unresolved.isNotEmpty() || notifyPhone) {
         val stopIntent = if (notifyPhone) {
           PendingFinishTelemetryStore.PendingStopIntent(
             stopClientId = "workoutStop_${plan.sessionId}_${UUID.randomUUID()}",
@@ -7752,8 +7758,7 @@ class WorkoutSessionStore(private val context: Context) {
     localExerciseBaselineServerIds.clear()
     reconciledServerIds.clear()
     pendingLocalFinish = null
-    pendingLocalFinishToken = 0L
-    unpersistedLocalFinishSnapshotId = null
+    pendingLocalFinishRef = null
     pendingPhoneCompletedExerciseId = null
     pendingPhoneCompletedSetId = null
     telemetryAccumulator.clear()
@@ -7866,8 +7871,7 @@ class WorkoutSessionStore(private val context: Context) {
     localExerciseBaselineServerIds.clear()
     reconciledServerIds.clear()
     pendingLocalFinish = null
-    pendingLocalFinishToken = 0L
-    unpersistedLocalFinishSnapshotId = null
+    pendingLocalFinishRef = null
     pendingPhoneCompletedExerciseId = null
     pendingPhoneCompletedSetId = null
     telemetryAccumulator.clear()

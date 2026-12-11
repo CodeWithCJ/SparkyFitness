@@ -10539,12 +10539,13 @@ class WearOsParityTest {
         assertEquals("srv-a", planned.ownerId)
         assertEquals(4L, planned.accountGen)
         assertEquals(listOf("cid-1"), planned.batches.map { it.clientId })
+        val snapshotAfterPlan = persistedRaw
 
         // Empty-list retain when persistence fails must return false and leave sess-1 intact.
         allowPersist = false
         assertFalse(store.retain("sess-1", basePlan, emptyList(), ownerId = "srv-a", accountGen = 4L))
         assertTrue(store.hasPending("sess-1"))
-        assertEquals(snapshotBeforeFull, persistedRaw)
+        assertEquals(snapshotAfterPlan, persistedRaw)
 
         // Once persistence recovers, empty-list retain removes sess-1 and allows sess-3 in.
         allowPersist = true
@@ -11269,5 +11270,249 @@ class WearOsParityTest {
         assertTrue(restartedFinish.markStopDispatched("snap-stop-1"))
         assertTrue(restartedFinish.isEmpty())
         assertNull(rawFinish)
+    }
+
+    @Test
+    fun directTelemetryReceiptsSpillPromotionDurableListAndFrozenPlannedBatches() {
+        val sessionId = "99999999-1111-4111-8111-999999999999"
+        val exServer1 = "aaaaaaaa-2222-4222-8222-111111111111"
+
+        fun makeOp(
+            id: String,
+            accountGen: Long = 10L,
+            ownerId: String = "srv-a",
+            attempts: Int = 0,
+            nextAttemptAtMs: Long = 0L,
+            pendingPhoneHandoff: Boolean = false
+        ) = WearSessionManager.PendingDirectTelemetryOp(
+            opId = id,
+            ownerId = ownerId,
+            accountGen = accountGen,
+            attempts = attempts,
+            nextAttemptAtMs = nextAttemptAtMs,
+            pendingPhoneHandoff = pendingPhoneHandoff,
+            batch = HeartRateBatch(
+                clientId = id,
+                sessionId = sessionId,
+                exerciseEntryId = exServer1,
+                samples = listOf(HeartRateSample("2026-12-10T20:00:00.000Z", 126.0)),
+                activeEnergyKcal = 9.0,
+                durationMinutes = 1.5,
+                allowDetachedSync = true,
+                ownerId = ownerId
+            )
+        )
+
+        // 1. DirectTelemetryQueueStore.intakeAdditions moving an existing dirty spill op into a
+        //    newly freed primary slot preserves `attempts`, `nextAttemptAtMs`, and sticky handoff.
+        var primary = mutableListOf(makeOp("p-old"))
+        var spill = mutableListOf(makeOp("s-move", attempts = 3, nextAttemptAtMs = 55_000L))
+        var receipts = LinkedHashMap<String, WearSessionManager.AcceptedTelemetryReceipt>()
+        var allowSpillWrite = false
+        fun buildQueue() = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primary.toList() },
+            savePersisted = { next ->
+                primary = next.toMutableList()
+                true
+            },
+            loadSpill = { spill.toList() },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    spill = next.toMutableList()
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(receipts) },
+            saveAcceptedReceipts = { next ->
+                receipts = LinkedHashMap(next)
+                true
+            },
+            maxOps = 1,
+            maxAcceptedReceipts = 4
+        )
+        val q1 = buildQueue()
+        // Mutate s-move in spill while spill write fails -> spillDirty = true with attempts=5.
+        assertFalse(
+            q1.updateOp("s-move") { existing ->
+                existing.copy(attempts = 5, nextAttemptAtMs = 92_000L, pendingPhoneHandoff = true)
+            }
+        )
+        // Free the primary slot, allow spill cleanup, and re-intake s-move with fresh attempts=0.
+        assertTrue(q1.removeOp("p-old", nowMs = 1_000L))
+        allowSpillWrite = true
+        val moved = q1.intakeAdditions(listOf(makeOp("s-move", attempts = 0, nextAttemptAtMs = 0L)), nowMs = 2_000L)
+        assertTrue(moved.allDurablyPersisted)
+        assertEquals(setOf("s-move"), moved.acceptedOpIds)
+        val promoted = primary.single()
+        assertEquals("s-move", promoted.opId)
+        assertEquals(5, promoted.attempts)
+        assertEquals(92_000L, promoted.nextAttemptAtMs)
+        assertTrue(promoted.pendingPhoneHandoff)
+
+        // 2. Durable acceptance receipts recognize already-uploaded & removed ops across restarts
+        //    without re-enqueuing, and prune on account retirement.
+        assertTrue(q1.removeOp("s-move", nowMs = 3_000L))
+        assertTrue(primary.isEmpty())
+        assertTrue(spill.isEmpty())
+        val restartedQ = buildQueue()
+        val duplicateAfterRestart = restartedQ.intakeAdditions(listOf(makeOp("s-move")), nowMs = 4_000L)
+        assertTrue(duplicateAfterRestart.allDurablyPersisted)
+        assertEquals(setOf("s-move"), duplicateAfterRestart.acceptedOpIds)
+        assertTrue(primary.isEmpty())
+        assertTrue(spill.isEmpty())
+        // Prune retired generations clears old receipts cleanly.
+        val (removedRetired, emptyAfterPrune) = restartedQ.pruneRetired(retiredThroughGeneration = 10L, nowMs = 5_000L)
+        assertTrue(removedRetired)
+        assertTrue(emptyAfterPrune)
+        assertTrue(receipts.isEmpty())
+
+        // 3. PendingFinishTelemetryStore.listDurable excludes uncommitted enqueueInMemory snapshots
+        //    until persistNow/persistSnapshot commits to disk.
+        var finishRaw: String? = null
+        var allowFinishSave = true
+        val finishStore = PendingFinishTelemetryStore(
+            loadPersisted = { finishRaw },
+            savePersisted = { next ->
+                if (allowFinishSave) {
+                    finishRaw = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val snapCommitted = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-durable-1",
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = 10L,
+            remainingSummaries = listOf(makeOp("sum-1").batch),
+            unresolved = emptyList(),
+            planExercises = emptyList(),
+            baselineServerIdsByLocal = emptyMap(),
+            alreadyMatchedServerIds = emptySet()
+        )
+        assertTrue(finishStore.enqueue(snapCommitted))
+        assertTrue(finishStore.isDurablyPersisted("snap-durable-1"))
+
+        allowFinishSave = false
+        val snapUncommitted = snapCommitted.copy(
+            snapshotId = "snap-uncommitted-2",
+            remainingSummaries = listOf(makeOp("sum-2").batch)
+        )
+        finishStore.enqueueInMemory(snapUncommitted)
+        assertFalse(finishStore.persistSnapshot("snap-uncommitted-2"))
+        assertFalse(finishStore.isDurablyPersisted("snap-uncommitted-2"))
+        assertEquals(listOf("snap-durable-1"), finishStore.listDurable().map { it.snapshotId })
+        assertEquals(listOf("snap-durable-1", "snap-uncommitted-2"), finishStore.listAll().map { it.snapshotId })
+
+        allowFinishSave = true
+        assertTrue(finishStore.persistSnapshot("snap-uncommitted-2"))
+        assertTrue(finishStore.isDurablyPersisted("snap-uncommitted-2"))
+        assertEquals(listOf("snap-durable-1", "snap-uncommitted-2"), finishStore.listDurable().map { it.snapshotId })
+
+        // 4. DeferredWatchTelemetryStore.planResolution persists frozen planned batch groups
+        //    BEFORE returning; across restart + new capture C on the same local exercise, the
+        //    already-planned group A+B keeps its exact clientId/payload while C plans separately.
+        var deferredRaw: String? = null
+        var allowDeferredSave = true
+        fun buildDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredRaw },
+            savePersisted = { next ->
+                if (allowDeferredSave) {
+                    deferredRaw = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val planBefore = listOf(PlannedExercise(exerciseEntryId = "watch_ex_freeze", name = "Curl", sets = emptyList()))
+        val planAfter = listOf(PlannedExercise(exerciseEntryId = exServer1, name = "Curl", sets = emptyList()))
+        val captureA = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:01:00.000Z", 120.0)),
+            activeEnergyKcal = 10.0,
+            durationMinutes = 1.0,
+            clientId = "cap-A"
+        )
+        val captureB = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:02:00.000Z", 128.0)),
+            activeEnergyKcal = 15.0,
+            durationMinutes = 1.5,
+            clientId = "cap-B"
+        )
+        val captureC = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:03:00.000Z", 132.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 0.5,
+            clientId = "cap-C"
+        )
+        val deferred1 = buildDeferred()
+        assertTrue(
+            deferred1.retain(
+                sessionId = sessionId,
+                planExercises = planBefore,
+                unresolved = listOf(captureA, captureB),
+                ownerId = "srv-a",
+                accountGen = 10L
+            )
+        )
+        // If persisting a new planned batch fails, planResolution reports persistenceFailed and
+        // does not emit an unpersisted planned group.
+        allowDeferredSave = false
+        val failedPlan = deferred1.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertTrue(failedPlan.persistenceFailed)
+        assertTrue(failedPlan.batches.isEmpty())
+
+        // Once persistence succeeds, A+B freezes and persists as plannedBatch AB.
+        allowDeferredSave = true
+        val planAB = deferred1.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertFalse(planAB.persistenceFailed)
+        assertEquals(1, planAB.batches.size)
+        val plannedABId = planAB.batches.single().clientId
+        assertEquals(25.0, planAB.batches.single().activeEnergyKcal)
+        assertEquals(setOf("cap-A", "cap-B"), planAB.entries.single().contributingClientIds)
+
+        // Simulate crash/restart before commitResolution persists, then capture C arrives for the
+        // same local exercise.
+        val deferredAfterRestart = buildDeferred()
+        assertTrue(
+            deferredAfterRestart.retain(
+                sessionId = sessionId,
+                planExercises = planBefore,
+                unresolved = listOf(captureC),
+                ownerId = "srv-a",
+                accountGen = 10L
+            )
+        )
+        val retryPlan = deferredAfterRestart.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertFalse(retryPlan.persistenceFailed)
+        assertEquals(2, retryPlan.batches.size)
+        val firstGroup = retryPlan.entries[0]
+        val secondGroup = retryPlan.entries[1]
+        assertEquals(plannedABId, firstGroup.batch.clientId)
+        assertEquals(25.0, firstGroup.batch.activeEnergyKcal)
+        assertEquals(setOf("cap-A", "cap-B"), firstGroup.contributingClientIds)
+        assertEquals("cap-C", secondGroup.batch.clientId)
+        assertEquals(8.0, secondGroup.batch.activeEnergyKcal)
+        assertEquals(setOf("cap-C"), secondGroup.contributingClientIds)
+
+        // Committing only plannedABId retires A+B while keeping C intact; committing C settles session.
+        assertTrue(deferredAfterRestart.commitResolution(sessionId, retryPlan, setOf(plannedABId)))
+        assertTrue(deferredAfterRestart.hasPending(sessionId))
+        val onlyCPlan = deferredAfterRestart.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertEquals(listOf("cap-C"), onlyCPlan.batches.map { it.clientId })
+        assertTrue(deferredAfterRestart.commitResolution(sessionId, onlyCPlan, setOf("cap-C")))
+        assertFalse(deferredAfterRestart.hasPending(sessionId))
+        assertNull(deferredRaw)
     }
 }

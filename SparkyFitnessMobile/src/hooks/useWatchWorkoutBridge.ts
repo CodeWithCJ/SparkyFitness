@@ -1033,7 +1033,12 @@ function pruneExpiredIncompleteChunkGroups(
   let released = false;
   let changed = false;
   let earliestReleaseAtMs: number | null = null;
-  const nextGroups: NonNullable<SessionTelemetry['pendingChunkGroups']> = {};
+  const incompleteEntries: {
+    groupKey: string;
+    group: NonNullable<SessionTelemetry['pendingChunkGroups']>[string];
+    firstSeenAt: number;
+  }[] = [];
+  const minFirstSeenAtByExercise = new Map<string, number>();
   for (const [groupKey, group] of Object.entries(groups)) {
     if (group.received.length >= group.count) {
       released = true;
@@ -1044,7 +1049,17 @@ function pruneExpiredIncompleteChunkGroups(
     if (group.firstSeenAt == null) {
       changed = true;
     }
-    const elapsed = Math.max(0, nowMs - firstSeenAt);
+    incompleteEntries.push({ groupKey, group, firstSeenAt });
+    const prevMin = minFirstSeenAtByExercise.get(group.exerciseEntryId);
+    if (prevMin == null || firstSeenAt < prevMin) {
+      minFirstSeenAtByExercise.set(group.exerciseEntryId, firstSeenAt);
+    }
+  }
+  const nextGroups: NonNullable<SessionTelemetry['pendingChunkGroups']> = {};
+  for (const { groupKey, group, firstSeenAt } of incompleteEntries) {
+    const exerciseEarliestFirstSeenAt =
+      minFirstSeenAtByExercise.get(group.exerciseEntryId) ?? firstSeenAt;
+    const elapsed = Math.max(0, nowMs - exerciseEarliestFirstSeenAt);
     if (elapsed >= INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) {
       released = true;
       changed = true;
@@ -1055,7 +1070,8 @@ function pruneExpiredIncompleteChunkGroups(
       );
       continue;
     }
-    const releaseAtMs = firstSeenAt + INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS;
+    const releaseAtMs =
+      exerciseEarliestFirstSeenAt + INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS;
     earliestReleaseAtMs =
       earliestReleaseAtMs == null
         ? releaseAtMs
@@ -3868,15 +3884,20 @@ export function useWatchWorkoutBridge(
 
           const head = queue[0];
           if (head.kind === 'effort') {
-            let entryId = head.payload.exerciseEntryId?.trim() || undefined;
-            let entryDate: string | null = null;
+            const preferredEntryId =
+              head.payload.exerciseEntryId?.trim() || undefined;
             try {
-              if (!entryId) {
-                const serverSession = await getWorkout(sessionId, pinnedConfig);
-                if (detachedEpochRef.current !== expectedEpoch) return;
-                entryDate = entryDateOf(serverSession);
-                entryId = serverSession.exercises[0]?.id;
-              }
+              const serverSession = await getWorkout(sessionId, pinnedConfig);
+              if (detachedEpochRef.current !== expectedEpoch) return;
+              const entryDate = entryDateOf(serverSession) ?? getTodayDate();
+              const serverExercises = Array.isArray(serverSession.exercises)
+                ? serverSession.exercises
+                : [];
+              const entryId =
+                preferredEntryId &&
+                serverExercises.some((ex) => ex.id === preferredEntryId)
+                  ? preferredEntryId
+                  : serverExercises[0]?.id;
               if (!entryId) {
                 await removeDetachedOps(
                   sessionId,
@@ -3903,13 +3924,6 @@ export function useWatchWorkoutBridge(
                 head.payload.rating,
                 effortConfigResult.config
               );
-              if (entryDate == null) {
-                const serverSession = await getWorkout(
-                  sessionId,
-                  effortConfigResult.config
-                ).catch(() => null);
-                entryDate = entryDateOf(serverSession) ?? getTodayDate();
-              }
               invalidateExerciseCache(queryClient, entryDate);
               await removeDetachedOps(
                 sessionId,
@@ -7610,7 +7624,17 @@ export function useWatchWorkoutBridge(
       // be in that buffer. Mutating now lets mergeEnergy add it twice.
       // The native queue keeps it for the replay after the merge.
       if (!restoredRef.current) return;
-      const arrivalAt = receivedAtOverride ?? Date.now();
+      const nowMs = Date.now();
+      const nativeReceivedAt =
+        typeof payload.receivedAtMs === 'number' &&
+        Number.isFinite(payload.receivedAtMs) &&
+        payload.receivedAtMs > 0
+          ? Math.min(payload.receivedAtMs, nowMs)
+          : undefined;
+      const arrivalAt =
+        receivedAtOverride != null && nativeReceivedAt != null
+          ? Math.min(receivedAtOverride, nativeReceivedAt)
+          : (receivedAtOverride ?? nativeReceivedAt ?? nowMs);
       // Only a batch stamped with the active server config is applied. One
       // for another config stays in the native queue for that config to
       // replay; acking would discard it. The native module stamps every
@@ -8134,11 +8158,23 @@ export function useWatchWorkoutBridge(
         if (receivedSet.size >= chunkMeta.count) {
           delete groups[groupKey];
         } else {
+          let exerciseEarliestFirstSeenAt =
+            existingGroup?.firstSeenAt ?? effectiveArrival;
+          for (const existing of Object.values(groups)) {
+            if (
+              existing.exerciseEntryId === payload.exerciseEntryId &&
+              existing.received.length < existing.count &&
+              existing.firstSeenAt != null &&
+              existing.firstSeenAt < exerciseEarliestFirstSeenAt
+            ) {
+              exerciseEarliestFirstSeenAt = existing.firstSeenAt;
+            }
+          }
           groups[groupKey] = {
             exerciseEntryId: payload.exerciseEntryId,
             count: chunkMeta.count,
             received: [...receivedSet].sort((a, b) => a - b),
-            firstSeenAt: existingGroup?.firstSeenAt ?? effectiveArrival,
+            firstSeenAt: exerciseEarliestFirstSeenAt,
           };
         }
         session.pendingChunkGroups =
@@ -8440,28 +8476,21 @@ export function useWatchWorkoutBridge(
           ) {
             break;
           }
-          let pinnedConfig: ServerConfig | undefined;
-          if (session.ownerId != null) {
-            if (activeConfig == null) {
-              session.unposted = true;
-              hadRetryableFailure = true;
-              break;
-            }
-            if (activeConfig.id !== session.ownerId) {
-              session.unposted = true;
-              break;
-            }
-            pinnedConfig = activeConfig;
-          } else if (activeConfig != null) {
-            if (
-              ownerRef.current != null &&
-              activeConfig.id !== ownerRef.current
-            ) {
-              session.unposted = true;
-              break;
-            }
-            pinnedConfig = activeConfig;
+          const expectedOwnerId = session.ownerId ?? ownerRef.current;
+          if (expectedOwnerId == null) {
+            session.unposted = true;
+            break;
           }
+          if (activeConfig == null) {
+            session.unposted = true;
+            hadRetryableFailure = true;
+            break;
+          }
+          if (activeConfig.id !== expectedOwnerId) {
+            session.unposted = true;
+            break;
+          }
+          const pinnedConfig: ServerConfig = activeConfig;
           try {
             const telemetryBody = {
               ...(hrSamples ? { hrSamples } : {}),
@@ -8469,18 +8498,11 @@ export function useWatchWorkoutBridge(
               ...(durationMinutes != null ? { durationMinutes } : {}),
               ...(appleZones ? { appleZones } : {}),
             };
-            if (pinnedConfig != null) {
-              await attachExerciseEntryWatchTelemetry(
-                exerciseEntryId,
-                telemetryBody,
-                pinnedConfig
-              );
-            } else {
-              await attachExerciseEntryWatchTelemetry(
-                exerciseEntryId,
-                telemetryBody
-              );
-            }
+            await attachExerciseEntryWatchTelemetry(
+              exerciseEntryId,
+              telemetryBody,
+              pinnedConfig
+            );
             attachedAnyEntry = true;
           } catch (error) {
             const status =

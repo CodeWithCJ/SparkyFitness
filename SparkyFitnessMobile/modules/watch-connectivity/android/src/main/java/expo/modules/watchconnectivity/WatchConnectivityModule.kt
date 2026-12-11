@@ -3443,7 +3443,8 @@ internal object WatchConnectivityHub {
                 barrierKey = item.barrierKey,
                 json = item.json,
                 scheduleRetry = false,
-                expectedEpoch = item.startEpoch
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
               )
               if (deferredOwnerEpoch.get() == item.startEpoch) {
                 requestCoalescedRetainedDrain(item.appCtx)
@@ -3468,7 +3469,8 @@ internal object WatchConnectivityHub {
                 barrierKey = null,
                 json = item.json,
                 scheduleRetry = true,
-                expectedEpoch = item.startEpoch
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
               )
             }
           }
@@ -3914,6 +3916,7 @@ internal object WatchConnectivityHub {
         val hasWatchClock = obj.optBoolean("hasWatchClock", false)
         val firstScanEpoch = obj.optLong("firstScanEpoch", 0L).coerceAtLeast(0L)
         val spilledFromPending = obj.optBoolean("spilledFromPending", false)
+        val producerNodeId = obj.optString("producerNodeId", "").trim()
         if (arrival > maxArrival) maxArrival = arrival
         loaded.add(
           DeferredLiveWatchItem(
@@ -3926,7 +3929,8 @@ internal object WatchConnectivityHub {
             hasWatchClock = hasWatchClock,
             firstScanEpoch = firstScanEpoch,
             authGen = effectiveAuthGen,
-            spilledFromPending = spilledFromPending
+            spilledFromPending = spilledFromPending,
+            producerNodeId = producerNodeId
           )
         )
       }
@@ -3988,6 +3992,7 @@ internal object WatchConnectivityHub {
             put("firstScanEpoch", item.firstScanEpoch)
             put("authGen", item.authGen)
             if (item.spilledFromPending) put("spilledFromPending", true)
+            if (item.producerNodeId.isNotEmpty()) put("producerNodeId", item.producerNodeId)
           }
         )
       }
@@ -4069,7 +4074,8 @@ internal object WatchConnectivityHub {
     val hasWatchClock: Boolean,
     val firstScanEpoch: Long = 0L,
     val authGen: Long = 0L,
-    val spilledFromPending: Boolean = false
+    val spilledFromPending: Boolean = false,
+    val producerNodeId: String = ""
   )
 
   private data class LiveMessageOrder(
@@ -4527,7 +4533,8 @@ internal object WatchConnectivityHub {
           hasWatchClock = entry.hasWatchClock,
           causalScanEpoch = effectiveScanEpoch,
           sourceRank = 1,
-          arrivalOrder = entry.arrivalOrder
+          arrivalOrder = entry.arrivalOrder,
+          producerNodeId = entry.producerNodeId
         )
       )
     }
@@ -4625,7 +4632,12 @@ internal object WatchConnectivityHub {
           candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
           continue
         }
-        val outcome = handleIncomingJsonOutcome(appCtx, candidate.json, expectedEpoch = startEpoch)
+        val outcome = handleIncomingJsonOutcome(
+          appCtx,
+          candidate.json,
+          expectedEpoch = startEpoch,
+          producerNodeId = candidate.producerNodeId
+        )
         if (deferredOwnerEpoch.get() != startEpoch) {
           return null
         }
@@ -4712,12 +4724,14 @@ internal object WatchConnectivityHub {
     expectedEpoch: Long,
     requireDurablePersist: Boolean = false,
     spilledFromPending: Boolean = false,
-    replaceTargetRaw: String? = null
+    replaceTargetRaw: String? = null,
+    producerNodeId: String = ""
   ): Pair<Boolean, Boolean> {
     if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
     val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, expectedEpoch)
     if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
     if (requireDurablePersist && !loaded) return false to false
+    val cleanProducerNodeId = producerNodeId.trim()
     val incomingKey = try {
       inboundDedupeKey(JSONObject(json))
     } catch (_: Throwable) {
@@ -4751,7 +4765,8 @@ internal object WatchConnectivityHub {
             seq = order.seq,
             isTerminal = order.isTerminal,
             hasWatchClock = order.hasWatchClock,
-            spilledFromPending = oldItem.spilledFromPending || spilledFromPending
+            spilledFromPending = oldItem.spilledFromPending || spilledFromPending,
+            producerNodeId = cleanProducerNodeId.ifEmpty { oldItem.producerNodeId }
           )
           var i = deferredLiveMessages.lastIndex
           while (i > replaceIdx) {
@@ -4803,7 +4818,8 @@ internal object WatchConnectivityHub {
         arrivalOrder = deferredLiveArrivalCounter.incrementAndGet(),
         hasWatchClock = order.hasWatchClock,
         authGen = currentAuthGen,
-        spilledFromPending = spilledFromPending
+        spilledFromPending = spilledFromPending,
+        producerNodeId = cleanProducerNodeId
       )
       deferredLiveMessages.add(item)
       saved = if (loaded) {
@@ -4817,12 +4833,20 @@ internal object WatchConnectivityHub {
         return false to false
       }
     } else {
-      var upgradedSpill = false
-      if (spilledFromPending && !deferredLiveMessages[existingIdx].spilledFromPending) {
-        deferredLiveMessages[existingIdx] = deferredLiveMessages[existingIdx].copy(spilledFromPending = true)
-        upgradedSpill = true
+      var upgradedExisting = false
+      var currentItem = deferredLiveMessages[existingIdx]
+      if (spilledFromPending && !currentItem.spilledFromPending) {
+        currentItem = currentItem.copy(spilledFromPending = true)
+        upgradedExisting = true
       }
-      if (loaded && (deferredLivePersistDirty || upgradedSpill)) {
+      if (cleanProducerNodeId.isNotEmpty() && currentItem.producerNodeId.isEmpty()) {
+        currentItem = currentItem.copy(producerNodeId = cleanProducerNodeId)
+        upgradedExisting = true
+      }
+      if (upgradedExisting) {
+        deferredLiveMessages[existingIdx] = currentItem
+      }
+      if (loaded && (deferredLivePersistDirty || upgradedExisting)) {
         saved = persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)
         if (requireDurablePersist && !saved) {
           return false to false
@@ -4842,7 +4866,8 @@ internal object WatchConnectivityHub {
     json: String,
     scheduleRetry: Boolean,
     expectedEpoch: Long,
-    requireDurablePersist: Boolean = false
+    requireDurablePersist: Boolean = false,
+    producerNodeId: String = ""
   ): Boolean {
     val (saved, shouldScheduleRetry) = synchronized(inboundLock) {
       deferLiveMessageUnderInboundLock(
@@ -4851,7 +4876,8 @@ internal object WatchConnectivityHub {
         json = json,
         scheduleRetry = scheduleRetry,
         expectedEpoch = expectedEpoch,
-        requireDurablePersist = requireDurablePersist
+        requireDurablePersist = requireDurablePersist,
+        producerNodeId = producerNodeId
       )
     }
     if (shouldScheduleRetry) {
@@ -10245,8 +10271,7 @@ internal object WatchConnectivityHub {
           ) ?: return RouteOutcome.CONSUMED
           synchronized(hrLock) {
             val built = buildHeartRateEvent(payload, verifiedOwner)
-            val result = rememberHeartRateBatch(context, built)
-            built to result
+            rememberHeartRateBatch(context, built)
           }
         }
         when (rememberResult) {
@@ -10824,13 +10849,13 @@ internal object WatchConnectivityHub {
   private fun rememberHeartRateBatch(
     context: Context,
     event: Map<String, Any?>
-  ): HeartRateRememberResult {
+  ): Pair<Map<String, Any?>, HeartRateRememberResult> {
     prepareHrQueue(context)
     val clientId = event["clientId"] as? String ?: ""
     if (clientId.isNotEmpty()) {
       val existing = hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
       if (existing != null) {
-        return if (existing.stored) {
+        return existing.event to if (existing.stored) {
           HeartRateRememberResult.STORED
         } else {
           HeartRateRememberResult.RETRY_LATER
@@ -10840,24 +10865,33 @@ internal object WatchConnectivityHub {
     val ownerId = event["ownerId"] as? String ?: ""
     if (ownerId.isEmpty()) {
       droppedHrBatches += 1
-      return HeartRateRememberResult.DROPPED
+      return event to HeartRateRememberResult.DROPPED
     }
-    val encoded = mapToJsonObject(event).toString().toByteArray(Charsets.UTF_8)
+    val nowMs = System.currentTimeMillis()
+    val stampedEvent = if (asDouble(event["receivedAtMs"])?.let { it.isFinite() && it > 0.0 } == true) {
+      event
+    } else {
+      LinkedHashMap(event).apply {
+        put("receivedAtMs", nowMs.toDouble())
+      }
+    }
+    val encoded = mapToJsonObject(stampedEvent).toString().toByteArray(Charsets.UTF_8)
     if (encoded.size > HEART_RATE_BATCH_BYTE_LIMIT) {
       droppedHrBatches += 1
-      return HeartRateRememberResult.DROPPED
+      return stampedEvent to HeartRateRememberResult.DROPPED
     }
-    val fileName = "${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
+    val fileName = "$nowMs-${UUID.randomUUID()}.json"
     val dir = hrQueueDir(context)
-    val batch = QueuedHrBatch(event = event, fileName = fileName, stored = false)
+    val batch = QueuedHrBatch(event = stampedEvent, fileName = fileName, stored = false)
     batch.stored = writeHrBatch(dir, batch)
     hrQueue.add(batch)
     trimHrQueue(context)
-    return if (batch.stored && hrQueue.any { it === batch }) {
+    val result = if (batch.stored && hrQueue.any { it === batch }) {
       HeartRateRememberResult.STORED
     } else {
       HeartRateRememberResult.RETRY_LATER
     }
+    return stampedEvent to result
   }
 
   fun pendingHeartRateBatches(context: Context): List<Map<String, Any?>> {

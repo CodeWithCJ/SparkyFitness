@@ -778,6 +778,12 @@ export interface WatchHeartRateBatchPayload {
   exerciseEntryId: string;
   samples: WatchHeartRateSamplePayload[];
   /**
+   * Phone wall-clock timestamp (epoch ms) when the native queue first stored
+   * this batch, preserved across restarts so incomplete chunk-group deadlines
+   * do not reset before detached verification.
+   */
+  receivedAtMs?: number;
+  /**
    * Active energy burned SINCE THE LAST BATCH, in kcal — a delta, not a
    * running total, so the phone can sum per exercise and have the parts add
    * up to the workout's real total. Absent when HealthKit reported no energy
