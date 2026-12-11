@@ -360,6 +360,7 @@ jest.mock('react-native-gesture-handler', () => {
       Simultaneous: makeChainableGesture,
       Exclusive: makeChainableGesture,
       Native: makeChainableGesture,
+      Manual: makeChainableGesture,
     },
     Swipeable: View,
     TouchableOpacity: View,

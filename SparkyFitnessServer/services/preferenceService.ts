@@ -13,6 +13,8 @@ import {
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   CHART_SCALE_MODES,
   TEMPERATURE_UNITS,
+  WEIGHT_PREFERENCE_UNITS,
+  workoutWeightUnit,
   DEFAULT_GLUCOSE_UNIT,
   isGlucoseUnit,
   DEFAULT_TEMPERATURE_UNIT,
@@ -382,6 +384,29 @@ function assertValidTemperatureUnit(
     );
   }
 }
+/**
+ * Weight unit (#4069): store only kg, lbs or st_lbs. A non-string is refused; an
+ * unknown string (such as `lb`) is saved as the unit every app already shows it
+ * as, so a client that sends back an older stored value still saves.
+ */
+function normalizeWeightUnitPreference(
+  preferenceData: Pick<UserPreferencesMutator, 'default_weight_unit'>
+) {
+  const unit: unknown = preferenceData.default_weight_unit;
+  if (unit === undefined) return;
+  if (typeof unit !== 'string') {
+    // A fixed message: converting an arbitrary value to text can itself throw.
+    throw Object.assign(
+      new Error(
+        `default_weight_unit must be one of: ${WEIGHT_PREFERENCE_UNITS.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+  if (!(WEIGHT_PREFERENCE_UNITS as readonly string[]).includes(unit)) {
+    preferenceData.default_weight_unit = workoutWeightUnit(unit);
+  }
+}
 /** Rejects unsupported display units before persistence, while allowing omitted partial updates. */
 function assertValidGlucoseUnit(
   preferenceData: Pick<UserPreferencesMutator, 'default_glucose_unit'>
@@ -453,6 +478,7 @@ async function updateUserPreferences(
     validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
+    normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
     const updatedPreferences = await preferenceRepository.updateUserPreferences(
       targetUserId,
@@ -580,6 +606,7 @@ async function upsertUserPreferences(
     validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
+    normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
     // Provide a default for calorie_goal_adjustment_mode if it's not present
     if (!preferenceData.calorie_goal_adjustment_mode) {

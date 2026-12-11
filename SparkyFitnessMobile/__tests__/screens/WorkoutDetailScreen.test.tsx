@@ -1,4 +1,5 @@
 import React from 'react';
+import { Share } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -492,6 +493,24 @@ describe('WorkoutDetailScreen', () => {
           sourceSession: session,
         }
       );
+    });
+  });
+
+  describe('share as text (#3693)', () => {
+    it('shares the workout with its sets in the person’s units', () => {
+      const shareSpy = jest
+        .spyOn(Share, 'share')
+        .mockResolvedValue({ action: 'sharedAction' });
+      const session = buildSession();
+      const screen = renderScreen(session);
+
+      fireEvent.press(screen.getByLabelText('Share workout as text'));
+
+      expect(shareSpy).toHaveBeenCalledTimes(1);
+      const { message } = shareSpy.mock.calls[0]![0] as { message: string };
+      expect(message).toContain('Bench Press');
+      expect(message).toMatch(/Set 1: .+ kg × \d+/);
+      shareSpy.mockRestore();
     });
   });
 

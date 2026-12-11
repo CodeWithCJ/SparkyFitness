@@ -2827,7 +2827,8 @@
     "healthActivityTypeHintHealthConnect": "Used when your workouts are written to Health Connect.",
     "healthActivityTypeCommon": "Common",
     "healthActivityTypeAll": "All activities",
-    "healthActivityTypeSearch": "Search activities"
+    "healthActivityTypeSearch": "Search activities",
+    "keepOnPhone": "Keep on this phone"
   },
   "cycleCard": {
     "mode": {
@@ -4843,6 +4844,7 @@
     },
     "accessibility": {
       "mealForAll": "Meal for all items: {{meal}}",
+      "timeForAll": "Time for all items: {{time}}",
       "mealForRow": "Meal for {{food}}: {{meal}}",
       "increaseQuantity": "Increase quantity",
       "decreaseQuantity": "Decrease quantity",
@@ -5112,7 +5114,8 @@
       "save": "Save",
       "reorder": "Reorder exercises",
       "saveAsPreset": "Save as preset",
-      "editWorkout": "Edit workout"
+      "editWorkout": "Edit workout",
+      "shareAsText": "Share workout as text"
     },
     "title": {
       "edit": "Edit Workout"
@@ -5120,6 +5123,12 @@
     "actions": {
       "startHere": "Start workout here",
       "deleteWorkout": "Delete Workout"
+    },
+    "share": {
+      "set": "Set {{number}}",
+      "warmup": "Warm-up",
+      "reps_one": "{{count}} rep",
+      "reps_other": "{{count}} reps"
     }
   },
   "vo2Estimate": {
@@ -6471,7 +6480,11 @@
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
-    "duplicateMessage": "Duplicate meal-type names cannot currently be used for Copy Meal."
+    "duplicateMessage": "Duplicate meal-type names cannot currently be used for Copy Meal.",
+    "severalDays": "Several days",
+    "targetDays": "Target days (up to {{max}})",
+    "copyToDays_one": "Copy to {{count}} day",
+    "copyToDays_other": "Copy to {{count}} days"
   },
   "ingredientRow": {
     "lastWarning": "This is the last ingredient. Add another before you can save, or use Delete Meal to remove the whole meal.",
@@ -6556,7 +6569,11 @@
     "success": "Meal copied",
     "failed": "Failed to copy meal",
     "foodSuccess": "Food copied",
-    "foodFailed": "Failed to copy food"
+    "foodFailed": "Failed to copy food",
+    "successDays_one": "Meal copied to {{count}} day",
+    "successDays_other": "Meal copied to {{count}} days",
+    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
     "title": "Copy from yesterday",
@@ -12149,7 +12166,8 @@
     "mealsKeptValue_other": "{{count}} meals",
     "diaryDaysKeptTitle": "Diary days",
     "diaryDaysKeptValue_one": "{{count}} day of food",
-    "diaryDaysKeptValue_other": "{{count}} days of food"
+    "diaryDaysKeptValue_other": "{{count}} days of food",
+    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one."
   },
   "challenges": {
     "card": {

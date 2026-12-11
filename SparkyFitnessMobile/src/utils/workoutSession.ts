@@ -45,6 +45,7 @@ import {
   scaleSavedWarmupKg,
   sourceDisplayName,
   weightRampStepIndexes,
+  workoutWeightUnit,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 // Type-only, so the store's runtime import of this module stays acyclic.
@@ -1007,8 +1008,9 @@ export function presetExerciseToCardExercise(
 }
 
 export function formatVolume(volumeKg: number, weightUnit: string): string {
-  const value = weightFromKg(volumeKg, weightUnit as 'kg' | 'lbs');
-  return `${formatLocalizedNumber(Math.round(value))} ${weightUnit}`;
+  const unit = workoutWeightUnit(weightUnit);
+  const value = weightFromKg(volumeKg, unit);
+  return `${formatLocalizedNumber(Math.round(value))} ${unit}`;
 }
 
 /** Compact historical-set text, e.g. `W 60 × 8`, `100 × 5`, `12 reps`, `45s`, or `30:00 · 5.2 km`; weight is unitless display units. */
@@ -1842,8 +1844,7 @@ export function describeActiveSetAssumed(
  * while a missing preference defaults to kg (the server-side storage unit).
  */
 export function normalizeWeightUnit(unit: string | undefined): 'kg' | 'lbs' {
-  if (unit == null || unit === 'kg') return 'kg';
-  return 'lbs';
+  return workoutWeightUnit(unit);
 }
 
 /** Elapsed workout clock as `MM:SS`, growing to `HH:MM:SS` past an hour. */
