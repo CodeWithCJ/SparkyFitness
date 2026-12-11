@@ -1024,9 +1024,7 @@ const auth = betterAuth({
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
       providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
-      // Only safe while users cannot register their own providers (see the
-      // Better Auth trustEmailVerified docs); registration and provider
-      // management are disabled above.
+      // Providers are configured by administrators; their email_verified claim is trusted.
       trustEmailVerified: true,
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {
