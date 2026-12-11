@@ -112,6 +112,7 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWarmupSetType,
   quantizeSetWeightKg,
@@ -133,6 +134,10 @@ type Props = RootStackScreenProps<'ActiveWorkout'>;
 
 /** Breathing room kept between the sets and the floating focus rest card. */
 const FOCUS_REST_OVERLAY_GAP = 16;
+
+/** Whether a logged record opens the full-screen PR card (Workout settings). */
+const celebratesRecords = () =>
+  useAppPreferencesStore.getState().focusCelebrateRecords;
 
 function ActiveWorkoutScreen({ navigation, route }: Props) {
   useLiveCoachingSignals();
@@ -821,7 +826,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   // What the focus view shows after a logged set: the effort sheet (only with
-  // the effort column on and no effort yet), then the PR card for a record.
+  // the effort column on and no effort yet), then the PR card for a record
+  // (unless Celebrate records is off).
   const [postSet, setPostSet] = useState<{
     setId: string;
     stage: 'effort' | 'pr';
@@ -837,8 +843,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       return;
     const modality = resolveSnapshotModality(exercise.exercise_snapshot);
     const column = useAppPreferencesStore.getState().activeWorkoutMetricColumn;
-    const effective =
-      isMetricClampedToRpe(modality) && column !== 'rir' ? 'rpe' : column;
+    const effective = effectiveMetricColumn(column, modality);
     const effortColumnOn = effective === 'rpe' || effective === 'rir';
     const hasEffort = set.rpe != null || set.rir != null;
     if (
@@ -848,7 +853,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       !isWarmupSetType(set.set_type)
     ) {
       setPostSet({ setId, stage: 'effort' });
-    } else if (state.prSetIds[setId]) {
+    } else if (state.prSetIds[setId] && celebratesRecords()) {
       setPostSet({ setId, stage: 'pr' });
     }
   }, []);
@@ -1238,7 +1243,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       );
     }
     const isPr =
-      postSetId != null && useActiveWorkoutStore.getState().prSetIds[postSetId];
+      postSetId != null &&
+      useActiveWorkoutStore.getState().prSetIds[postSetId] &&
+      celebratesRecords();
     setPostSet(isPr ? { setId: postSet.setId, stage: 'pr' } : null);
   };
   const prDetail = (() => {

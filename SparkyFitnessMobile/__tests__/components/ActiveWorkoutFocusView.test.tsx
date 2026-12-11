@@ -700,6 +700,119 @@ describe('ActiveWorkoutFocusView', () => {
       expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { reps: 0 });
     });
 
+    it('takes the RPE with the weight and reps before Log set', () => {
+      const order: string[] = [];
+      handlers.onCommitField.mockImplementation((id: string, patch: object) =>
+        order.push(`commit:${id}:${Object.keys(patch).join()}`)
+      );
+      handlers.onCompleteSet.mockImplementation((id: string) =>
+        order.push(`complete:${id}`)
+      );
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      const rpe = within(card).getByLabelText('RPE for set 1');
+      fireEvent(rpe, 'focus');
+      expect(handlers.onActivateRpe).toHaveBeenCalledWith('a-0');
+      fireEvent.changeText(rpe, '8');
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(handlers.onCommitField).toHaveBeenCalledWith('a-0', { rpe: 8 });
+      expect(order).toEqual(['commit:a-0:rpe', 'complete:a-0']);
+    });
+
+    it('leaves the effort cell out when the metric column is not effort', () => {
+      render(
+        viewElement(
+          'a',
+          {
+            supersetBorders: borders,
+            activeSetId: 'a-0',
+            metricColumn: 'volume',
+          },
+          superset
+        )
+      );
+      const card = screen.getByTestId('focus-superset-round-card');
+      expect(within(card).queryByLabelText('RPE for set 1')).toBeNull();
+    });
+
+    it('shows a finished round with its load and RPE', () => {
+      const logged = {
+        exercises: [
+          makeExercise('a', 'Triceps Pushdown', {
+            superset_group: 1,
+            sets: [
+              {
+                id: 'a-0',
+                set_number: 1,
+                set_type: 'normal',
+                weight: 30,
+                reps: 10,
+                rpe: 8,
+              },
+              { id: 'a-1', set_number: 2, set_type: 'normal' },
+            ],
+          }),
+          makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+        ],
+      } as any;
+      render(
+        viewElement(
+          'a',
+          {
+            supersetBorders: borders,
+            activeSetId: 'b-0',
+            completedSetIds: { 'a-0': {} },
+          },
+          logged
+        )
+      );
+      const row = screen.getByTestId('focus-superset-step-a-0');
+      expect(within(row).getByText('30 kg × 10 · RPE 8')).toBeTruthy();
+    });
+
+    it('shows the column metric and only the saved values on a finished round', () => {
+      const logged = {
+        exercises: [
+          makeExercise('a', 'Triceps Pushdown', {
+            superset_group: 1,
+            sets: [
+              {
+                id: 'a-0',
+                set_number: 1,
+                set_type: 'normal',
+                weight: null,
+                reps: 10,
+                rpe: 8,
+                rir: 2,
+              },
+              { id: 'a-1', set_number: 2, set_type: 'normal' },
+            ],
+          }),
+          makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+        ],
+      } as any;
+      render(
+        viewElement(
+          'a',
+          {
+            supersetBorders: borders,
+            activeSetId: 'b-0',
+            completedSetIds: { 'a-0': {} },
+            metricColumn: 'rir',
+          },
+          logged
+        )
+      );
+      const row = screen.getByTestId('focus-superset-step-a-0');
+      expect(within(row).getByText('– kg × 10 · RIR 2')).toBeTruthy();
+    });
+
     it('reports focus by render key and keeps a draft across an id swap', () => {
       const props = {
         supersetBorders: borders,
@@ -713,7 +826,7 @@ describe('ActiveWorkoutFocusView', () => {
         );
       fireEvent(reps(), 'focus');
       expect(handlers.onActivateSet).toHaveBeenCalledWith('key-a0', 'reps', {
-        fields: ['weight', 'reps'],
+        fields: ['weight', 'reps', 'rpe'],
       });
       fireEvent.changeText(reps(), '9');
       // Autosave swaps the temporary id for the server's; the key stays.
@@ -781,7 +894,7 @@ describe('ActiveWorkoutFocusView', () => {
       fireEvent.press(within(row).getByRole('button'));
       act(() => handleFor('a-0').advance());
       expect(handlers.onActivateSet).toHaveBeenCalledWith('b-0', 'weight', {
-        fields: ['weight', 'reps'],
+        fields: ['weight', 'reps', 'rpe'],
       });
     });
 
