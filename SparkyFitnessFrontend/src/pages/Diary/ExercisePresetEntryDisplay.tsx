@@ -34,8 +34,8 @@ import {
   earliestEntryTime,
   entryCaloriesCounted,
   isCalorieLinkWorkoutSource,
-  setsDurationMinutes,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   isPresetSessionConflictError,
@@ -221,12 +221,10 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     ) ?? 0;
 
   const totalMinutes =
-    presetEntry.exercises?.reduce((sum, ex) => {
-      const setsDuration = setsDurationMinutes(ex.sets);
-      // Fall back to the entry-level duration when the sets carry no per-set
-      // timers (e.g. rep-based sets synced from Hevy).
-      return sum + (setsDuration > 0 ? setsDuration : ex.duration_minutes || 0);
-    }, 0) ?? 0;
+    presetEntry.exercises?.reduce(
+      (sum, ex) => sum + entryDurationMinutes(ex),
+      0
+    ) ?? 0;
 
   const avgHR = (() => {
     const withHR =

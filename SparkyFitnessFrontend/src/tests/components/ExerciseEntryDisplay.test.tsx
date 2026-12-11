@@ -104,3 +104,52 @@ describe('ExerciseEntryDisplay workout effort', () => {
     expect(screen.queryByText(/Effort/)).not.toBeInTheDocument();
   });
 });
+
+describe('ExerciseEntryDisplay recorded strength duration', () => {
+  it('shows recorded duration_minutes instead of summing preset rest timers', () => {
+    renderCard(
+      makeEntry({
+        duration_minutes: 6,
+        sets: [
+          {
+            id: 1,
+            set_number: 1,
+            set_type: 'Working Set',
+            reps: 10,
+            weight: 25,
+            duration: null,
+            distance: null,
+            rest_time: 90,
+            notes: null,
+            rpe: null,
+            completed_at: null,
+            is_pr: false,
+          },
+          {
+            id: 2,
+            set_number: 2,
+            set_type: 'Working Set',
+            reps: 10,
+            weight: 25,
+            duration: null,
+            distance: null,
+            rest_time: 90,
+            notes: null,
+            rpe: null,
+            completed_at: null,
+            is_pr: false,
+          },
+        ],
+        exercise_snapshot: {
+          id: 'ex-2',
+          name: 'Incline Chest Press Machine',
+          category: 'Strength',
+          modality: 'weight_reps',
+        },
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    expect(screen.getByText('6m')).toBeInTheDocument();
+    expect(screen.queryByText('3m')).not.toBeInTheDocument();
+  });
+});
