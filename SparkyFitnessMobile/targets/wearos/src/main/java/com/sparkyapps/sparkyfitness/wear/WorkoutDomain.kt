@@ -2,6 +2,7 @@ package com.sparkyapps.sparkyfitness.wear
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -867,7 +868,7 @@ class WatchExerciseTelemetryAccumulator {
       appliedPauseCutoffMs = null
     }
     val nextKey = resolveEntryKeyLocked(exerciseEntryId)
-    activeExerciseEntryId = nextKey?.takeUnless { it in deletedEntryIds }
+    activeExerciseEntryId = nextKey?.takeUnless { isDeletedLocked(it) }
     lastObservedMs = max(lastObservedMs, nowMs)
     wasPaused = isPaused
   }
@@ -880,7 +881,7 @@ class WatchExerciseTelemetryAccumulator {
     if (sessionId == null) return@synchronized
     val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized
     val cleanId = resolveEntryKeyLocked(rawClean) ?: return@synchronized
-    if (rawClean in deletedEntryIds || cleanId in deletedEntryIds) return@synchronized
+    if (isDeletedLocked(rawClean) || isDeletedLocked(cleanId)) return@synchronized
     val bucket = buckets.getOrPut(cleanId) { EntryBucket() }
     for (sample in samples) {
       if (bucket.samples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
@@ -911,26 +912,41 @@ class WatchExerciseTelemetryAccumulator {
   /**
    * Retires telemetry for an exercise explicitly deleted by the wearer during this session,
    * removing any captured bucket/intervals and dropping delayed sensor flushes tagged with
-   * that entry ID (or its pre-reconciliation aliases) without affecting exercises that are
-   * merely absent from an intermediate phone plan.
+   * that entry ID, its pre-reconciliation aliases, or (for UUID-correlated `watch_ex_<uuid>`
+   * entries deleted before reconciliation) its embedded server UUID, without affecting
+   * exercises that are merely absent from an intermediate phone plan.
    */
   fun retireDeletedExercise(exerciseEntryId: String) = synchronized(lock) {
     val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized
     val resolvedClean = resolveEntryKeyLocked(rawClean) ?: rawClean
-    deletedEntryIds.add(rawClean)
-    deletedEntryIds.add(resolvedClean)
+    val toRetire = LinkedHashSet<String>(4)
+    toRetire.add(rawClean)
+    toRetire.add(resolvedClean)
+    extractWatchAddedExpectedUuid(rawClean)?.let { embeddedUuid ->
+      toRetire.add(embeddedUuid)
+      resolveEntryKeyLocked(embeddedUuid)?.let { toRetire.add(it) }
+    }
     for ((alias, target) in idAliases) {
-      if (target == resolvedClean || alias == rawClean) {
-        deletedEntryIds.add(alias)
+      if (target in toRetire || alias in toRetire) {
+        toRetire.add(alias)
+        toRetire.add(target)
       }
     }
-    buckets.remove(rawClean)
-    buckets.remove(resolvedClean)
-    creditedIntervals.removeAll { it.exerciseEntryId == rawClean || it.exerciseEntryId == resolvedClean }
-    if (activeExerciseEntryId == rawClean || activeExerciseEntryId == resolvedClean) {
+    for (id in toRetire) {
+      deletedEntryIds.add(id)
+      deletedEntryIds.add(id.lowercase(Locale.ROOT))
+      buckets.remove(id)
+    }
+    val retiredLower = toRetire.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
+    buckets.keys.removeAll { it.lowercase(Locale.ROOT) in retiredLower }
+    creditedIntervals.removeAll { it.exerciseEntryId.lowercase(Locale.ROOT) in retiredLower }
+    if (activeExerciseEntryId?.lowercase(Locale.ROOT) in retiredLower) {
       activeExerciseEntryId = null
     }
   }
+
+  private fun isDeletedLocked(entryId: String): Boolean =
+    entryId in deletedEntryIds || entryId.lowercase(Locale.ROOT) in deletedEntryIds
 
   /**
    * Reconciles a temporary watch-local exercise key (e.g. `watch_ex_...`) to its
@@ -947,7 +963,7 @@ class WatchExerciseTelemetryAccumulator {
         entry.setValue(cleanNew)
       }
     }
-    if (cleanOld in deletedEntryIds || cleanNew in deletedEntryIds) {
+    if (isDeletedLocked(cleanOld) || isDeletedLocked(cleanNew)) {
       retireDeletedExercise(cleanNew)
       return@synchronized
     }
@@ -1025,7 +1041,7 @@ class WatchExerciseTelemetryAccumulator {
       val resolved = ArrayList<HeartRateBatch>()
       val unresolved = ArrayList<UnresolvedWatchExerciseTelemetry>()
       for ((entryId, bucket) in buckets) {
-        if (entryId in deletedEntryIds) continue
+        if (isDeletedLocked(entryId)) continue
         val durationMin = if (bucket.activeDurationMs >= 1000L) {
           round((bucket.activeDurationMs / 60_000.0) * 100.0) / 100.0
         } else {
@@ -1101,7 +1117,7 @@ class WatchExerciseTelemetryAccumulator {
   }
 
   private fun creditIntervalLocked(entryId: String, startMs: Long, endMs: Long) {
-    if (endMs <= startMs || entryId in deletedEntryIds) return
+    if (endMs <= startMs || isDeletedLocked(entryId)) return
     val bucket = buckets.getOrPut(entryId) { EntryBucket() }
     bucket.activeDurationMs += (endMs - startMs)
     creditedIntervals.add(CreditedInterval(entryId, startMs, endMs))

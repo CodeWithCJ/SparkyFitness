@@ -7196,9 +7196,6 @@ class WorkoutSessionStore(private val context: Context) {
               localExerciseBaselineServerIds.remove(ex.exerciseEntryId)
               unresolvedWatchAddedExercises.remove(ex.exerciseEntryId)
               telemetryAccumulator.retireDeletedExercise(ex.exerciseEntryId)
-              if (restTelemetryExerciseEntryId == ex.exerciseEntryId) {
-                restTelemetryExerciseEntryId = null
-              }
               removed = true
             }
             if (removed) {
@@ -7253,9 +7250,6 @@ class WorkoutSessionStore(private val context: Context) {
           localExerciseBaselineServerIds.remove(effectiveAction.exerciseEntryId)
           unresolvedWatchAddedExercises.remove(effectiveAction.exerciseEntryId)
           telemetryAccumulator.retireDeletedExercise(effectiveAction.exerciseEntryId)
-          if (restTelemetryExerciseEntryId == effectiveAction.exerciseEntryId) {
-            restTelemetryExerciseEntryId = null
-          }
           pruneRemovedSetIds(removedSetIds)
         }
       }

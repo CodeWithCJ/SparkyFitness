@@ -12392,5 +12392,58 @@ class WearOsParityTest {
         val (resAfterDeleteRecon, unresAfterDeleteRecon) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
         assertTrue(resAfterDeleteRecon.isEmpty())
         assertTrue(unresAfterDeleteRecon.isEmpty())
+
+        // PR #4086 R5 Thread #1: Keeping the deleted exercise ID as restTelemetryExerciseEntryId
+        // during an active rest drops rest telemetry instead of transferring it to the next exercise B.
+        val restOwnerWhileDeleted = resolveActiveTelemetryExerciseEntryId(
+            isResting = true,
+            restExerciseEntryId = phoneRowUuid,
+            currentStepExerciseEntryId = exBase,
+            lastLoggedExerciseEntryId = null,
+            fallbackExerciseEntryId = exBase
+        )
+        assertEquals(phoneRowUuid, restOwnerWhileDeleted)
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = phoneRowUuid, startedAtMs = 0L)
+        acc.retireDeletedExercise(phoneRowUuid)
+        acc.onActiveExerciseObserved(exerciseEntryId = restOwnerWhileDeleted, nowMs = 30_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = restOwnerWhileDeleted!!,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:15:00Z", 125.0),
+                HeartRateSample("2026-04-20T09:15:30Z", 122.0)
+            ),
+            activeEnergyKcal = 5.0
+        )
+        val (resRestDeleted, unresRestDeleted) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resRestDeleted.isEmpty())
+        assertTrue(unresRestDeleted.isEmpty())
+
+        // PR #4086 R5 Thread #2: Retiring a UUID-correlated watch_ex_<uuid> before any reconciliation
+        // also retires its embedded server UUID so a later echoed plan/batch cannot revive telemetry,
+        // while retiring a legacy non-UUID watch_ex_* key never guesses or blocks unrelated server UUIDs.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.retireDeletedExercise(deletedWatchId)
+        acc.onActiveExerciseObserved(exerciseEntryId = otherRowUuid, nowMs = 30_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:20:00Z", 136.0),
+                HeartRateSample("2026-04-20T09:20:30Z", 140.0)
+            ),
+            activeEnergyKcal = 11.0
+        )
+        acc.retireDeletedExercise("watch_ex_legacy")
+        acc.onActiveExerciseObserved(exerciseEntryId = exBase, nowMs = 60_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = exBase,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:21:00Z", 142.0),
+                HeartRateSample("2026-04-20T09:21:30Z", 144.0)
+            ),
+            activeEnergyKcal = 9.0
+        )
+        val (resEmbeddedRetire, unresEmbeddedRetire) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
+        assertEquals(listOf(exBase), resEmbeddedRetire.map { it.exerciseEntryId })
+        assertTrue(unresEmbeddedRetire.isEmpty())
     }
 }
