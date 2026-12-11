@@ -919,17 +919,38 @@ class WatchExerciseTelemetryAccumulator {
   fun retireDeletedExercise(exerciseEntryId: String) = synchronized(lock) {
     val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized
     val resolvedClean = resolveEntryKeyLocked(rawClean) ?: rawClean
-    val toRetire = LinkedHashSet<String>(4)
-    toRetire.add(rawClean)
-    toRetire.add(resolvedClean)
-    extractWatchAddedExpectedUuid(rawClean)?.let { embeddedUuid ->
-      toRetire.add(embeddedUuid)
-      resolveEntryKeyLocked(embeddedUuid)?.let { toRetire.add(it) }
+    val toRetire = LinkedHashSet<String>(6)
+    val retiredLower = HashSet<String>(6)
+    fun addRetired(id: String) {
+      if (toRetire.add(id)) {
+        retiredLower.add(id.lowercase(Locale.ROOT))
+      }
     }
-    for ((alias, target) in idAliases) {
-      if (target in toRetire || alias in toRetire) {
-        toRetire.add(alias)
-        toRetire.add(target)
+    addRetired(rawClean)
+    addRetired(resolvedClean)
+    extractWatchAddedExpectedUuid(rawClean)?.let { embeddedUuid ->
+      addRetired(embeddedUuid)
+      resolveEntryKeyLocked(embeddedUuid)?.let { addRetired(it) }
+    }
+    for (id in toRetire.toList()) {
+      if (WatchTelemetryPayloadBuilder.isValidUuid(id)) {
+        val localCounterpart = "watch_ex_${id.lowercase(Locale.ROOT)}"
+        addRetired(localCounterpart)
+        resolveEntryKeyLocked(localCounterpart)?.let { addRetired(it) }
+      }
+    }
+    var addedAny = true
+    while (addedAny) {
+      addedAny = false
+      for ((alias, target) in idAliases) {
+        val aliasLower = alias.lowercase(Locale.ROOT)
+        val targetLower = target.lowercase(Locale.ROOT)
+        if (aliasLower in retiredLower || targetLower in retiredLower) {
+          if (retiredLower.add(aliasLower)) addedAny = true
+          if (retiredLower.add(targetLower)) addedAny = true
+          toRetire.add(alias)
+          toRetire.add(target)
+        }
       }
     }
     for (id in toRetire) {
@@ -937,7 +958,6 @@ class WatchExerciseTelemetryAccumulator {
       deletedEntryIds.add(id.lowercase(Locale.ROOT))
       buckets.remove(id)
     }
-    val retiredLower = toRetire.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
     buckets.keys.removeAll { it.lowercase(Locale.ROOT) in retiredLower }
     creditedIntervals.removeAll { it.exerciseEntryId.lowercase(Locale.ROOT) in retiredLower }
     if (activeExerciseEntryId?.lowercase(Locale.ROOT) in retiredLower) {

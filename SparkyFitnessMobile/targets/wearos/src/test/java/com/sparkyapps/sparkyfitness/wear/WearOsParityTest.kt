@@ -12445,5 +12445,31 @@ class WearOsParityTest {
         val (resEmbeddedRetire, unresEmbeddedRetire) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
         assertEquals(listOf(exBase), resEmbeddedRetire.map { it.exerciseEntryId })
         assertTrue(unresEmbeddedRetire.isEmpty())
+
+        // Mixed-case alias retirement (watch_ex_temp_123 -> otherRowUuid, retired as watch_ex_TEMP_123)
+        // AND symmetric retirement of server UUID U dropping an unaliased watch_ex_U bucket.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = "watch_ex_temp_123", startedAtMs = 0L)
+        acc.reconcileExerciseEntryId("watch_ex_temp_123", otherRowUuid)
+        acc.retireDeletedExercise("watch_ex_TEMP_123")
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:25:00Z", 136.0),
+                HeartRateSample("2026-04-20T09:25:30Z", 139.0)
+            ),
+            activeEnergyKcal = 8.0
+        )
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$phoneRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:26:00Z", 134.0),
+                HeartRateSample("2026-04-20T09:26:30Z", 137.0)
+            ),
+            activeEnergyKcal = 7.0
+        )
+        acc.retireDeletedExercise(phoneRowUuid)
+        val (resSymRetire, unresSymRetire) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resSymRetire.isEmpty())
+        assertTrue(unresSymRetire.isEmpty())
     }
 }
