@@ -953,4 +953,36 @@ describe('useStartLiveWorkout', () => {
     expect(curl.equipment).toBe('Dumbbell');
     expect(curl.plates).toBeUndefined();
   });
+
+  it('sends no plates for a plate-loaded machine, whose split the watch cannot show', () => {
+    const base = makeSession().exercises[0];
+    appQueryClient.setQueryData(
+      ['gymMachines'],
+      [{ name: 'Leg press', plate_loaded: true, weight_horns: 2 }]
+    );
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout({
+        ...makeSession(),
+        exercises: [
+          {
+            ...base,
+            id: 'press',
+            exercise_snapshot: {
+              ...base.exercise_snapshot,
+              equipment: ['barbell', 'Leg press'],
+            },
+          } as typeof base,
+        ],
+      });
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    const [press] = mockStartWorkout.mock.calls[0][0].exercises;
+    expect(press.plates).toBeUndefined();
+    appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
+  });
 });

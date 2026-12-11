@@ -3,8 +3,10 @@ import type { PlateInventoryResponse } from '@workspace/shared';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
 import { usePlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
 
+let mockMachines: { name: string; plate_loaded: boolean }[] | undefined;
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   usePlateInventory: jest.fn(),
+  usePlateMachines: () => mockMachines,
 }));
 
 const stored = (
@@ -121,5 +123,42 @@ describe('PlateCalculatorDialog', () => {
       expect(screen.getByText(/10 kg per side/)).toBeTruthy()
     );
     expect(screen.getByRole('combobox').textContent).toContain('EZ bar');
+  });
+
+  describe('plate-loaded machines', () => {
+    afterEach(() => {
+      mockMachines = undefined;
+    });
+
+    it('loads the linked machine on one horn after its starting weight', () => {
+      (usePlateInventory as jest.Mock).mockReturnValue({
+        data: stored({ plates: [{ weight: 20, pairs: 2 }] }),
+      });
+      renderDialog({
+        equipment: ['machine'],
+        machine: {
+          name: 'Leg press',
+          plate_loaded: true,
+          base_weight_kg: 20,
+          weight_horns: 1,
+        },
+      });
+      expect(screen.getByText('Starting weight 20 kg')).toBeTruthy();
+      expect(
+        screen.getByLabelText('Plates on each horn').textContent
+      ).toContain('4 × 20 kg');
+      expect(screen.queryByLabelText('Bar')).toBeNull();
+    });
+
+    it('finds a plate-loaded machine the equipment names', () => {
+      (usePlateInventory as jest.Mock).mockReturnValue({
+        data: stored({ plates: [{ weight: 20, pairs: 2 }] }),
+      });
+      mockMachines = [{ name: 'Hack squat', plate_loaded: true }];
+      renderDialog({ equipment: ['Hack squat'], weightKg: 80 });
+      expect(
+        screen.getByText(/Hack squat · starting weight 0 kg · 2 horns/)
+      ).toBeTruthy();
+    });
   });
 });

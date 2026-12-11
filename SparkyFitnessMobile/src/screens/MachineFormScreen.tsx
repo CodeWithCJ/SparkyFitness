@@ -7,12 +7,21 @@ import {
   GYM_MACHINE_BRAND_MAX,
   GYM_MACHINE_LABEL_MAX,
   GYM_MACHINE_NAME_MAX,
+  GYM_MACHINE_BASE_WEIGHT_MAX_KG,
   GYM_MACHINE_NOTES_MAX,
+  LOADING_POINTS_MAX,
+  machineBaseWeightIn,
+  plateLoadedMachineNameProblem,
   type CreateGymMachineBody,
   type GymMachineResponse,
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
+import StepperInput, { useStepperDraft } from '../components/StepperInput';
+import Switch from '../components/ui/Switch';
+import { usePreferences } from '../hooks/usePreferences';
+import { parseDecimalInput } from '../utils/numericInput';
+import { weightToKg } from '../utils/unitConversions';
 import FoodImagePicker from '../components/FoodImagePicker';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
@@ -35,6 +44,21 @@ const FieldLabel: React.FC<{ title: string }> = ({ title }) => (
 );
 
 const optionalText = (value: string) => value.trim() || null;
+
+/**
+ * The typed starting weight in kg, rounded as stored; null when blank,
+ * undefined when it is not a valid weight.
+ */
+const baseWeightKgFrom = (
+  text: string,
+  unit: 'kg' | 'lbs'
+): number | null | undefined => {
+  if (text.trim() === '') return null;
+  const value = parseDecimalInput(text);
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  const kg = Number(weightToKg(value, unit).toFixed(3));
+  return kg <= GYM_MACHINE_BASE_WEIGHT_MAX_KG ? kg : undefined;
+};
 
 const MachineForm: React.FC<{
   machine: GymMachineResponse | null;
@@ -65,12 +89,40 @@ const MachineForm: React.FC<{
   const [label, setLabel] = useState(machine?.label ?? '');
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
+  const { preferences } = usePreferences();
+  const weightUnit: 'kg' | 'lbs' =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
+  // Plate loading: the calculator subtracts the starting weight and splits
+  // the plates evenly over the horns.
+  const [plateLoaded, setPlateLoaded] = useState(
+    machine?.plate_loaded ?? false
+  );
+  const [baseWeightText, setBaseWeightText] = useState(() =>
+    machine?.base_weight_kg != null
+      ? String(machineBaseWeightIn(machine.base_weight_kg, weightUnit))
+      : ''
+  );
+  const [horns, setHorns] = useState(machine?.weight_horns ?? 2);
+  const hornsDraft = useStepperDraft({
+    value: horns,
+    min: 1,
+    max: LOADING_POINTS_MAX,
+    onCommit: setHorns,
+  });
+  const baseWeightKg = baseWeightKgFrom(baseWeightText, weightUnit);
+  const baseWeightInvalid = plateLoaded && baseWeightKg === undefined;
   // One photo per machine; a picked photo is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
   );
 
   const nameMissing = name.trim() === '';
+  // A plate-loaded machine's name becomes an equipment tag.
+  const nameBuiltIn = plateLoadedMachineNameProblem({
+    name,
+    plate_loaded: plateLoaded,
+  });
+  const cannotSave = nameMissing || baseWeightInvalid || nameBuiltIn;
   const isSaving =
     createMutation.isPending ||
     updateMutation.isPending ||
@@ -101,12 +153,15 @@ const MachineForm: React.FC<{
   };
 
   const handleSave = async () => {
-    if (nameMissing || isBusy) return;
+    if (cannotSave || isBusy) return;
     const data: CreateGymMachineBody = {
       name: name.trim(),
       label: optionalText(label),
       brand: optionalText(brand),
       notes: optionalText(notes),
+      plate_loaded: plateLoaded,
+      weight_horns: horns,
+      ...(baseWeightKg !== undefined ? { base_weight_kg: baseWeightKg } : {}),
     };
     let savedId: string;
     try {
@@ -186,6 +241,14 @@ const MachineForm: React.FC<{
             {t('machines.nameRequired', { defaultValue: 'Enter a name.' })}
           </Text>
         )}
+        {nameBuiltIn && (
+          <Text className="text-sm text-icon-danger mt-1">
+            {t('machines.nameBuiltIn', {
+              defaultValue:
+                'A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.',
+            })}
+          </Text>
+        )}
         <View className="mt-4">
           <FieldLabel title={t('machines.label', { defaultValue: 'Number' })} />
           <FormInput
@@ -238,11 +301,92 @@ const MachineForm: React.FC<{
         </View>
       </View>
 
+      <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1 pr-3">
+            <Text className="text-base font-semibold text-text-primary">
+              {t('machines.plateLoaded', { defaultValue: 'Plate loaded' })}
+            </Text>
+            <Text className="text-xs text-text-muted mt-1">
+              {t('machines.plateLoadedHint', {
+                defaultValue:
+                  'The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.',
+              })}
+            </Text>
+          </View>
+          <Switch
+            value={plateLoaded}
+            onValueChange={setPlateLoaded}
+            disabled={isBusy}
+            accessibilityLabel={t('machines.plateLoaded', {
+              defaultValue: 'Plate loaded',
+            })}
+          />
+        </View>
+        {plateLoaded && (
+          <>
+            <View className="mt-4">
+              <FieldLabel
+                title={t('machines.baseWeight', {
+                  defaultValue: 'Starting weight ({{unit}})',
+                  unit: weightUnit === 'lbs' ? 'lb' : 'kg',
+                })}
+              />
+              <FormInput
+                value={baseWeightText}
+                onChangeText={setBaseWeightText}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                accessibilityLabel={t('machines.baseWeight', {
+                  defaultValue: 'Starting weight ({{unit}})',
+                  unit: weightUnit === 'lbs' ? 'lb' : 'kg',
+                })}
+              />
+              <Text className="text-xs text-text-muted mt-1">
+                {t('machines.baseWeightHint', {
+                  defaultValue:
+                    'What the sled or arms weigh with no plates on. Leave it blank to log plates only.',
+                })}
+              </Text>
+              {baseWeightInvalid && (
+                <Text className="text-sm text-icon-danger mt-1">
+                  {t('machines.baseWeightInvalid', {
+                    defaultValue: 'Enter a weight of 0 or more.',
+                  })}
+                </Text>
+              )}
+            </View>
+            <View className="mt-4">
+              <FieldLabel
+                title={t('machines.weightHorns', {
+                  defaultValue: 'Weight horns you load',
+                })}
+              />
+              <StepperInput
+                {...hornsDraft}
+                keyboardType="number-pad"
+                accessibilityLabels={{
+                  decrement: t('machines.fewerHorns', {
+                    defaultValue: 'Fewer horns',
+                  }),
+                  input: t('machines.weightHorns', {
+                    defaultValue: 'Weight horns you load',
+                  }),
+                  increment: t('machines.moreHorns', {
+                    defaultValue: 'More horns',
+                  }),
+                }}
+              />
+            </View>
+          </>
+        )}
+      </View>
+
       <Button
         variant="primary"
         onPress={() => void handleSave()}
         loading={isSaving}
-        disabled={nameMissing || isBusy}
+        disabled={cannotSave || isBusy}
       >
         {t('common.save', { defaultValue: 'Save' })}
       </Button>

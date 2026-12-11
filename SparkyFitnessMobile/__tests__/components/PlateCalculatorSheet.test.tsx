@@ -12,9 +12,24 @@ import PlateCalculatorSheet from '../../src/components/PlateCalculatorSheet';
 import { usePlateInventory } from '../../src/hooks/usePlateInventory';
 import { initializeI18n } from '../../src/localization/i18n';
 
-jest.mock('../../src/hooks/usePlateInventory', () => ({
-  usePlateInventory: jest.fn(),
-}));
+// usePlateSetup reads the same mocked inventory; machines come from the
+// `machine` a test passes (no saved machine list here).
+let mockPlateMachines: { name: string; plate_loaded: boolean }[] = [];
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const usePlateInventory = jest.fn();
+  const { plateMachineFor } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory,
+    usePlateSetup: (
+      unit: 'kg' | 'lbs',
+      equipment: readonly string[] | null | undefined,
+      machine: unknown
+    ) => ({
+      ...usePlateInventory(unit),
+      machine: plateMachineFor(equipment, machine, mockPlateMachines),
+    }),
+  };
+});
 
 const mockInventory = (inventory: PlateInventoryConfig) =>
   jest.mocked(usePlateInventory).mockReturnValue({
@@ -62,6 +77,33 @@ describe('PlateCalculatorSheet', () => {
     fireEvent.press(screen.getByText('Done'));
     fireEvent.press(screen.getByTestId('focus-sheet-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a plate-loaded machine on its horns after the starting weight', () => {
+    renderSheet({
+      targetWeight: 100,
+      equipment: ['machine'],
+      machine: {
+        name: 'Leg press',
+        plate_loaded: true,
+        base_weight_kg: 20,
+        weight_horns: 1,
+      },
+    });
+    expect(screen.getByText('One horn of Leg press')).toBeTruthy();
+    // 80 kg of plates on the one horn: 25 + 25 + 15 + 15.
+    expect(screen.getByText(/per horn/)).toBeTruthy();
+    expect(
+      screen.getByText('20 kg starting weight + 80 kg of plates on 1 horn.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/One side of the bar/)).toBeNull();
+  });
+
+  it('finds a plate-loaded machine the equipment names', () => {
+    mockPlateMachines = [{ name: 'Hack squat', plate_loaded: true }];
+    renderSheet({ targetWeight: 100, equipment: ['Hack squat'] });
+    expect(screen.getByText('One horn of Hack squat')).toBeTruthy();
+    mockPlateMachines = [];
   });
 
   it('offers Use only when the caller can write the weight', () => {

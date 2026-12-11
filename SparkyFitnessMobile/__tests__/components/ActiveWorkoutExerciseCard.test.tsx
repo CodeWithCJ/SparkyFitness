@@ -124,6 +124,8 @@ jest.mock('../../src/components/ActiveWorkoutSetDetail', () => {
 jest.mock('../../src/hooks/usePlateInventory', () => ({
   ...jest.requireActual('../../src/hooks/usePlateInventory'),
   useSavedBars: () => undefined,
+  useUsesPlates: (equipment: readonly string[] | null | undefined) =>
+    jest.requireActual('@workspace/shared').usesBarbell(equipment),
 }));
 
 // Body weight only matters to bodyweight exercises; the card must not need a

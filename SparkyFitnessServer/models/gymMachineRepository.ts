@@ -1,10 +1,14 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import type {
-  CreateGymMachineBody,
-  GymMachineResponse,
-  UpdateGymMachineBody,
+import {
+  machineRename,
+  plateLoadedMachineNameProblem,
+  type CreateGymMachineBody,
+  type GymMachineResponse,
+  type UpdateGymMachineBody,
 } from '@workspace/shared';
+import { renameEquipmentTagsOnExercises } from './exerciseEquipmentTags.js';
+import { ValidationError } from '../utils/errors.js';
 
 // The presets the reader can see that link a machine, for the machine row
 // named `alias`. The alias is always a constant of this file, never input.
@@ -18,6 +22,7 @@ const presetCountSql = (alias: string) => `(
 const MACHINE_SELECT = `
   SELECT
     gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
+    gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
     gm.created_at, gm.updated_at,
     ${presetCountSql('gm')} AS preset_count
   FROM gym_machines gm`;
@@ -39,6 +44,12 @@ function mapRow(row: Record<string, unknown>): GymMachineResponse {
     brand: textOrNull(row.brand),
     notes: textOrNull(row.notes),
     image_url: textOrNull(row.image_url),
+    plate_loaded: Boolean(row.plate_loaded),
+    base_weight_kg:
+      row.base_weight_kg === null || row.base_weight_kg === undefined
+        ? null
+        : Number(row.base_weight_kg),
+    weight_horns: Number(row.weight_horns ?? 2),
     preset_count: Number(row.preset_count ?? 0),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -102,9 +113,11 @@ export async function createGymMachine(
     const inserted = await client.query(
       `INSERT INTO gym_machines (
          user_id, name, label, brand, notes,
+         plate_loaded, base_weight_kg, weight_horns,
          created_by_user_id, updated_by_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $6)
-       RETURNING id, user_id, name, label, brand, notes, image_url, created_at,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+       RETURNING id, user_id, name, label, brand, notes, image_url,
+         plate_loaded, base_weight_kg, weight_horns, created_at,
          updated_at, 0 AS preset_count`,
       [
         userId,
@@ -112,6 +125,9 @@ export async function createGymMachine(
         data.label ?? null,
         data.brand ?? null,
         data.notes ?? null,
+        data.plate_loaded ?? false,
+        data.base_weight_kg ?? null,
+        data.weight_horns ?? 2,
         actor,
       ]
     );
@@ -121,7 +137,11 @@ export async function createGymMachine(
   }
 }
 
-/** Changes only the fields given; null clears an optional one. */
+/**
+ * Changes only the fields given; null clears an optional one. Renaming a
+ * plate-loaded machine also renames it in the equipment tags of the person's
+ * own exercises, in the same transaction (`exercises_renamed`).
+ */
 export async function updateGymMachine(
   userId: string,
   machineId: string,
@@ -130,16 +150,28 @@ export async function updateGymMachine(
 ): Promise<GymMachineResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
-    const result = await client.query(
+    await client.query('BEGIN');
+    const before = await client.query(
+      'SELECT name FROM gym_machines WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [machineId, userId]
+    );
+    if (before.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const oldName = String(before.rows[0].name);
+    await client.query(
       `UPDATE gym_machines SET
          name = CASE WHEN $3::boolean THEN $4 ELSE name END,
          label = CASE WHEN $5::boolean THEN $6 ELSE label END,
          brand = CASE WHEN $7::boolean THEN $8 ELSE brand END,
          notes = CASE WHEN $9::boolean THEN $10 ELSE notes END,
+         plate_loaded = CASE WHEN $12::boolean THEN $13 ELSE plate_loaded END,
+         base_weight_kg = CASE WHEN $14::boolean THEN $15::numeric ELSE base_weight_kg END,
+         weight_horns = CASE WHEN $16::boolean THEN $17::smallint ELSE weight_horns END,
          updated_by_user_id = $11,
          updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
-       RETURNING id`,
+       WHERE id = $1 AND user_id = $2`,
       [
         machineId,
         userId,
@@ -152,10 +184,51 @@ export async function updateGymMachine(
         data.notes !== undefined,
         data.notes ?? null,
         authenticatedUserId ?? userId,
+        data.plate_loaded !== undefined,
+        data.plate_loaded ?? false,
+        data.base_weight_kg !== undefined,
+        data.base_weight_kg ?? null,
+        data.weight_horns !== undefined,
+        data.weight_horns ?? 2,
       ]
     );
-    if (result.rowCount === 0) return null;
-    return await fetchMachineWithClient(client, userId, machineId);
+    const machine = await fetchMachineWithClient(client, userId, machineId);
+    // Checked on the saved machine: the update may change the name or the
+    // switch alone. The catch below rolls the update back.
+    if (machine && plateLoadedMachineNameProblem(machine)) {
+      throw new ValidationError(
+        'A plate-loaded machine cannot be named after built-in equipment'
+      );
+    }
+    let exercisesRenamed = 0;
+    if (machine && data.name !== undefined) {
+      const others = await client.query(
+        `SELECT name, plate_loaded FROM gym_machines
+          WHERE user_id = $1 AND id <> $2`,
+        [userId, machineId]
+      );
+      const renames = machineRename(
+        oldName,
+        machine.name,
+        machine,
+        others.rows.map((row: { name: string; plate_loaded: boolean }) => ({
+          name: String(row.name),
+          plate_loaded: Boolean(row.plate_loaded),
+        }))
+      );
+      if (renames) {
+        exercisesRenamed = await renameEquipmentTagsOnExercises(
+          client,
+          userId,
+          renames
+        );
+      }
+    }
+    await client.query('COMMIT');
+    return machine ? { ...machine, exercises_renamed: exercisesRenamed } : null;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -214,7 +287,8 @@ export async function setGymMachineImage(
          FROM previous
          WHERE gm.id = $1 AND gm.user_id = $2
          RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
-           gm.image_url, gm.created_at, gm.updated_at,
+           gm.image_url, gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
+           gm.created_at, gm.updated_at,
            previous.image_url AS previous_image_url
        )
        SELECT updated.*,

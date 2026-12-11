@@ -206,6 +206,9 @@ describe('Shoes page', () => {
       brand: 'gym80',
       notes: 'Seat 4, low grip',
       image_url: null,
+      plate_loaded: false,
+      base_weight_kg: null,
+      weight_horns: 2,
       preset_count: 2,
       created_at: '2026-12-01T00:00:00.000Z',
       updated_at: '2026-12-01T00:00:00.000Z',
@@ -331,6 +334,49 @@ describe('Shoes page', () => {
         await waitFor(() => expect(mockCreateMachine).toHaveBeenCalled());
         expect(mockSetMachineImage).not.toHaveBeenCalled();
         expect(mockDeleteMachineImage).not.toHaveBeenCalled();
+      });
+
+      it('saves a plate-loaded machine with its starting weight in kg and horns', async () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Leg press' },
+        });
+        fireEvent.click(screen.getByRole('switch', { name: 'Plate loaded' }));
+        fireEvent.change(screen.getByLabelText(/Starting weight/), {
+          target: { value: '150' },
+        });
+        fireEvent.change(screen.getByLabelText('Weight horns you load'), {
+          target: { value: '1' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(mockCreateMachine).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: 'Leg press',
+              plate_loaded: true,
+              weight_horns: 1,
+            })
+          )
+        );
+        const sent = mockCreateMachine.mock.calls[0][0];
+        expect(sent.base_weight_kg).toBe(150);
+      });
+
+      it('refuses a plate-loaded machine named after built-in equipment', () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Smith machine' },
+        });
+        fireEvent.click(screen.getByRole('switch', { name: 'Plate loaded' }));
+        expect(screen.getByRole('alert').textContent).toContain(
+          'another built-in equipment name'
+        );
+        expect(
+          (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
+            .disabled
+        ).toBe(true);
       });
 
       it('shows no reorder controls for the single machine photo', () => {

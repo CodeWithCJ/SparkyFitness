@@ -14,6 +14,9 @@ import {
 import { gymMachinesQueryKey } from './queryKeys';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
+import Toast from 'react-native-toast-message';
+import i18n from '../localization/i18n';
 
 /** The person's gym machines (#3990). */
 export function useGymMachines(options?: { enabled?: boolean }) {
@@ -58,7 +61,24 @@ export function useGymMachineMutations() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: (saved) => {
+      refreshMachinesAndPresets();
+      // A renamed plate-loaded machine was renamed in exercise equipment too.
+      const renamed = saved.exercises_renamed ?? 0;
+      if (renamed > 0) {
+        invalidateExerciseLibraryCaches(queryClient);
+        Toast.show({
+          type: 'success',
+          text1: i18n.t('machines.exercisesRenamed', {
+            count: renamed,
+            defaultValue: 'Updated the machine name in {{count}} exercises.',
+            defaultValue_one: 'Updated the machine name in {{count}} exercise.',
+            defaultValue_other:
+              'Updated the machine name in {{count}} exercises.',
+          }),
+        });
+      }
+    },
   });
 
   const deleteMutation = useMutation({

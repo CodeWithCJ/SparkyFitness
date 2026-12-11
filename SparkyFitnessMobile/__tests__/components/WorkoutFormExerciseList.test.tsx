@@ -25,6 +25,10 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 
 // The list reads the bar weight for warm-ups; the standard set stands in for
 // the server's plate inventory.
+// The saved machines, read for plate-loaded machines an exercise names.
+jest.mock('../../src/hooks/useGymMachines', () => ({
+  useGymMachines: () => ({ machines: [] }),
+}));
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const { presetInventory } = jest.requireActual('@workspace/shared');
   return {

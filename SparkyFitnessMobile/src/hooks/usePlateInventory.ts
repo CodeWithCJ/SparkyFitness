@@ -4,11 +4,15 @@ import Toast from 'react-native-toast-message';
 import {
   CANONICAL_EQUIPMENT,
   inventoryConfigFrom,
+  plateMachineFor,
   resolveBarEquipment,
   resolveCanonicalOrCustomEquipment,
+  usesPlates,
   withBarEquipmentSuggestions,
   withBarKindForNewBarTags,
+  withMachineForNewMachineTags,
   type PlateBar,
+  type PlateLoadedMachineFields,
   type PlateInventoryConfig,
   type PlateUnit,
   type SavePlateInventoryBody,
@@ -22,6 +26,7 @@ import {
 import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
+import { useGymMachines } from './useGymMachines';
 
 /**
  * The person's plates and bars. Until something is saved this is the standard
@@ -101,21 +106,56 @@ export function useSavedBars(): readonly PlateBar[] | undefined {
 
 /**
  * What an exercise form's equipment field needs to offer the person's named
- * bars: the suggestions (bars first), the resolver that stores a typed bar
- * name in the bar's spelling, and `withBarKind`, which adds the built-in tag
- * for a bar (Barbell, or E-Z curl bar for an EZ bar) when a bar is picked, so
- * exercise alternatives still treat the exercise as a bar lift.
+ * bars and plate-loaded machines: the suggestions (bars, then machines, then
+ * the built-in list), the resolver that stores a typed name in its own
+ * spelling, and `withBarKind`, which adds the built-in tag for what was
+ * picked (Barbell or E-Z curl bar for a bar, machine for a machine), so
+ * exercise alternatives still classify the exercise.
  */
 export function useBarEquipmentTags() {
   const bars = useSavedBars();
-  return useMemo(
-    () => ({
-      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, bars),
+  const { machines } = useGymMachines();
+  return useMemo(() => {
+    const loaded = machines.filter((machine) => machine.plate_loaded);
+    const named = [...(bars ?? []), ...loaded];
+    return {
+      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, named),
       resolveValue: (input: string) =>
-        resolveBarEquipment(input, bars, resolveCanonicalOrCustomEquipment),
+        resolveBarEquipment(input, named, resolveCanonicalOrCustomEquipment),
       withBarKind: (previous: readonly string[], next: readonly string[]) =>
-        withBarKindForNewBarTags(previous, next, bars),
-    }),
-    [bars]
-  );
+        withMachineForNewMachineTags(
+          previous,
+          withBarKindForNewBarTags(previous, next, bars),
+          loaded
+        ),
+    };
+  }, [bars, machines]);
+}
+
+/**
+ * Whether an exercise gets the plate calculator: a plate-loaded machine
+ * (linked through its workout preset, or named in its equipment) or a bar.
+ */
+export function useUsesPlates(
+  equipment: readonly string[] | null | undefined,
+  linkedMachine: PlateLoadedMachineFields | null | undefined
+): boolean {
+  const bars = useSavedBars();
+  const { machines } = useGymMachines();
+  return usesPlates(equipment, linkedMachine, machines, bars);
+}
+
+/**
+ * The plate inventory plus the plate-loaded machine an exercise uses, if
+ * any; with no machine the calculator loads a bar.
+ */
+export function usePlateSetup(
+  weightUnit: PlateUnit,
+  equipment: readonly string[] | null | undefined,
+  linkedMachine: PlateLoadedMachineFields | null | undefined
+) {
+  const plateInventory = usePlateInventory(weightUnit);
+  const { machines } = useGymMachines();
+  const machine = plateMachineFor(equipment, linkedMachine, machines);
+  return { ...plateInventory, machine };
 }

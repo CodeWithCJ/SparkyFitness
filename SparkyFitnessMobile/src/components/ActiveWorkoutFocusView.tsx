@@ -29,7 +29,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
-import { usesBarbell, type PresetSessionResponse } from '@workspace/shared';
+import type { PresetSessionResponse } from '@workspace/shared';
 import ActiveWorkoutFocusChips from './ActiveWorkoutFocusChips';
 import ActiveWorkoutFocusMedia from './ActiveWorkoutFocusMedia';
 import ActiveWorkoutFocusSets from './ActiveWorkoutFocusSets';
@@ -94,7 +94,7 @@ import {
 import { getSupersetRuns } from '../utils/workoutSupersets';
 import { storedWeightInUnit } from '../utils/unitConversions';
 import { shouldFollowActive, swipePageDelta } from '../utils/focusView';
-import { useSavedBars } from '../hooks/usePlateInventory';
+import { useUsesPlates } from '../hooks/usePlateInventory';
 
 type FocusExercise = PresetSessionResponse['exercises'][number];
 
@@ -349,8 +349,8 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   const liveBpm = useLiveHeartRate(String(exercise.id));
   const zoneColor = useHeartRateZoneColor(liveBpm);
   const plateEquipment = snapshot?.equipment ?? null;
-  const savedBars = useSavedBars();
-  const showPlates = usesBarbell(plateEquipment, savedBars) && !cardioForm;
+  const platesUsed = useUsesPlates(plateEquipment, liveConfig?.machine);
+  const showPlates = platesUsed && !cardioForm;
   // Once a set is logged (or a hold started) the lifter knows the movement, so
   // the demo shrinks and the current set takes the screen. The stored
   // minimize / enlarge preference only governs exercises not yet started; a
@@ -693,6 +693,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             targetWeight={storedWeightInUnit(plateTarget, weightUnit)}
             weightUnit={weightUnit}
             equipment={plateEquipment}
+            machine={liveConfig?.machine}
             onOpenCalculator={() =>
               onOpenPlateCalculator(plateSetId, plateTarget)
             }

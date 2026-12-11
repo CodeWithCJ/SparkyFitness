@@ -185,6 +185,9 @@ router.get('/:id', async (req, res, next) => {
  *               label: {type: string, nullable: true, maxLength: 30, description: 'Number or code on the machine, e.g. R04'}
  *               brand: {type: string, nullable: true, maxLength: 120}
  *               notes: {type: string, nullable: true, maxLength: 1000, description: 'Settings such as seat height'}
+ *               plate_loaded: {type: boolean, description: 'Loaded with plates; the plate calculator then uses this machine'}
+ *               base_weight_kg: {type: number, nullable: true, minimum: 0, maximum: 1000, description: 'Starting resistance (sled or carriage) in kg'}
+ *               weight_horns: {type: integer, minimum: 1, maximum: 8, description: 'Weight horns the plates are loaded on'}
  *     responses:
  *       201:
  *         description: The created machine
@@ -244,6 +247,9 @@ router.post('/', async (req, res, next) => {
  *               label: {type: string, nullable: true, maxLength: 30}
  *               brand: {type: string, nullable: true, maxLength: 120}
  *               notes: {type: string, nullable: true, maxLength: 1000}
+ *               plate_loaded: {type: boolean, description: 'Loaded with plates; the plate calculator then uses this machine'}
+ *               base_weight_kg: {type: number, nullable: true, minimum: 0, maximum: 1000, description: 'Starting resistance (sled or carriage) in kg'}
+ *               weight_horns: {type: integer, minimum: 1, maximum: 8, description: 'Weight horns the plates are loaded on'}
  *     responses:
  *       200:
  *         description: The updated machine

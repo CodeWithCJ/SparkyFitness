@@ -4,7 +4,9 @@ import {
   BAR_KINDS,
   BAR_WEIGHT_MAX,
   barNameKey,
+  isBuiltInEquipmentName,
   isValidPlateWeight,
+  misusesPresetBarId,
   PLATE_DENOMINATIONS_MAX,
   PLATE_PAIRS_MAX,
   PLATE_WEIGHT_DECIMALS,
@@ -77,12 +79,27 @@ export const savePlateInventoryBodySchema = z
         });
       }
       ids.add(bar.id);
+      if (misusesPresetBarId(bar)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bars', index, 'id'],
+          message: 'preset- ids belong to the standard bars',
+        });
+      }
     });
     // Exercises name a bar in their equipment tags, so a name must point at
     // one bar.
     const names = new Set<string>();
     value.bars.forEach((bar, index) => {
       if (bar.name == null) return;
+      // Exercises use built-in equipment names as generic tags.
+      if (isBuiltInEquipmentName(bar.name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bars', index, 'name'],
+          message: 'A bar cannot be named after built-in equipment',
+        });
+      }
       const key = barNameKey(bar.name);
       if (names.has(key)) {
         ctx.addIssue({
@@ -99,8 +116,9 @@ export type SavePlateInventoryBody = z.infer<
 >;
 
 /**
- * Whether a failed save body has a problem with a bar's name (a duplicate or
- * one too long), so the editors can say so instead of the general message.
+ * Whether a failed save body has a problem with a bar's name (a duplicate,
+ * a built-in equipment name or one too long), so the editors can say so
+ * instead of the general message.
  */
 export function hasBarNameIssue(error: {
   issues: readonly { path: readonly PropertyKey[] }[];

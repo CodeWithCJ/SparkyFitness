@@ -55,6 +55,7 @@ let mockActiveUserId = 'user-1';
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   useLoadPlateInventory: () => async () => null,
   usePlateInventory: () => ({ data: null }),
+  usePlateMachines: () => undefined,
 }));
 
 jest.mock('@/contexts/ActiveUserContext', () => ({

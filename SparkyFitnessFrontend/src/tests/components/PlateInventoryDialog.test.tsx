@@ -99,7 +99,19 @@ describe('PlateInventoryDialog', () => {
     fireEvent.change(names[1]!, { target: { value: 'gym  BAR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'Two bars cannot share a name.'
+      'Two bars cannot share a name'
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('blocks a bar named after built-in equipment', async () => {
+    const { onSubmit } = renderDialog();
+    fireEvent.change(screen.getAllByLabelText('Name')[0]!, {
+      target: { value: 'EZ bar' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'another built-in equipment name'
     );
     expect(onSubmit).not.toHaveBeenCalled();
   });

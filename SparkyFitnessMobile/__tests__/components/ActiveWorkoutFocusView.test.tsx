@@ -68,6 +68,8 @@ import {
 jest.mock('../../src/hooks/usePlateInventory', () => ({
   ...jest.requireActual('../../src/hooks/usePlateInventory'),
   useSavedBars: () => undefined,
+  useUsesPlates: (equipment: readonly string[] | null | undefined) =>
+    jest.requireActual('@workspace/shared').usesBarbell(equipment),
 }));
 
 jest.mock('../../src/hooks/useExerciseStats', () => ({
