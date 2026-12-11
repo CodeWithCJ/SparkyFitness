@@ -14,6 +14,7 @@ import { addDays } from '@workspace/shared';
 import Button from './ui/Button';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetHardwareBack,
   useSheetEdgeInsets,
@@ -192,125 +193,127 @@ const CopyFromYesterdaySheet = forwardRef<
     >
       <BottomSheetScrollView contentContainerClassName="pb-safe-or-8">
         {targetDate && (
-          <View className="px-5">
-            <View className="items-center mb-4">
-              <Text className="text-text-primary text-lg font-semibold text-center">
-                {t('copyFromYesterday.title', {
-                  defaultValue: 'Copy from yesterday',
-                })}
-              </Text>
-              <Text className="text-text-secondary text-sm mt-1 text-center">
-                {t('copyFromYesterday.subtitle', {
-                  defaultValue: 'Bring yesterday’s meals into this day',
-                })}
-              </Text>
-            </View>
-
-            {summaryError && !summary ? (
-              <View className="mb-4 items-center">
-                <Text className="text-text-secondary text-sm mb-3 text-center">
-                  {t('copyFromYesterday.loadError', {
-                    defaultValue: 'Could not load yesterday’s meals.',
+          <SheetTapGuard>
+            <View className="px-5">
+              <View className="items-center mb-4">
+                <Text className="text-text-primary text-lg font-semibold text-center">
+                  {t('copyFromYesterday.title', {
+                    defaultValue: 'Copy from yesterday',
                   })}
                 </Text>
-                <Button
-                  variant="secondary"
-                  accessibilityLabel={t('common.retry', {
-                    defaultValue: 'Retry',
+                <Text className="text-text-secondary text-sm mt-1 text-center">
+                  {t('copyFromYesterday.subtitle', {
+                    defaultValue: 'Bring yesterday’s meals into this day',
                   })}
-                  onPress={() => refetchSummary()}
-                >
-                  {t('common.retry', { defaultValue: 'Retry' })}
-                </Button>
+                </Text>
               </View>
-            ) : !summaryLoading && !hasAnySourceEntries ? (
-              <Text className="text-text-secondary text-sm mb-4 text-center">
-                {t('copyFromYesterday.emptySource', {
-                  defaultValue: 'There is nothing to copy from yesterday.',
-                })}
-              </Text>
-            ) : (
-              <View className="mb-4">
-                {mealTypes.map((mealType) => {
-                  const enabled = isMealEnabled(mealType.name);
-                  const isChecked = checkedMealIds.has(mealType.id);
-                  return (
-                    <TouchableOpacity
-                      key={mealType.id}
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={displayMealType(mealType)}
-                      accessibilityState={{
-                        checked: isChecked,
-                        disabled: !enabled,
-                      }}
-                      onPress={() => toggleMeal(mealType.id, mealType.name)}
-                      activeOpacity={0.7}
-                      testID={`copy-yesterday-meal-${mealType.id}`}
-                      className="flex-row items-center px-4 py-3"
-                    >
-                      <View
-                        className="w-6 h-6 items-center justify-center rounded-md border"
-                        style={{
-                          borderWidth: 2,
-                          borderColor: isChecked ? accentPrimary : textMuted,
-                          backgroundColor: isChecked
-                            ? accentPrimary
-                            : 'transparent',
-                        }}
-                      >
-                        {isChecked ? (
-                          <Icon name="checkmark" size={14} color="#FFFFFF" />
-                        ) : null}
-                      </View>
-                      <Text
-                        className="flex-1 text-base font-medium ml-3"
-                        style={{ color: enabled ? textPrimary : textMuted }}
-                      >
-                        {displayMealType(mealType)}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
 
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Button
-                  variant="secondary"
-                  onPress={handleCopySelected}
-                  accessibilityLabel={t('copyFromYesterday.copySelected', {
-                    defaultValue: 'Copy Selected',
+              {summaryError && !summary ? (
+                <View className="mb-4 items-center">
+                  <Text className="text-text-secondary text-sm mb-3 text-center">
+                    {t('copyFromYesterday.loadError', {
+                      defaultValue: 'Could not load yesterday’s meals.',
+                    })}
+                  </Text>
+                  <Button
+                    variant="secondary"
+                    accessibilityLabel={t('common.retry', {
+                      defaultValue: 'Retry',
+                    })}
+                    onPress={() => refetchSummary()}
+                  >
+                    {t('common.retry', { defaultValue: 'Retry' })}
+                  </Button>
+                </View>
+              ) : !summaryLoading && !hasAnySourceEntries ? (
+                <Text className="text-text-secondary text-sm mb-4 text-center">
+                  {t('copyFromYesterday.emptySource', {
+                    defaultValue: 'There is nothing to copy from yesterday.',
                   })}
-                  disabled={
-                    isPending || summaryLoading || checkedIds.length === 0
-                  }
-                >
-                  {t('copyFromYesterday.copySelected', {
-                    defaultValue: 'Copy Selected',
+                </Text>
+              ) : (
+                <View className="mb-4">
+                  {mealTypes.map((mealType) => {
+                    const enabled = isMealEnabled(mealType.name);
+                    const isChecked = checkedMealIds.has(mealType.id);
+                    return (
+                      <TouchableOpacity
+                        key={mealType.id}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={displayMealType(mealType)}
+                        accessibilityState={{
+                          checked: isChecked,
+                          disabled: !enabled,
+                        }}
+                        onPress={() => toggleMeal(mealType.id, mealType.name)}
+                        activeOpacity={0.7}
+                        testID={`copy-yesterday-meal-${mealType.id}`}
+                        className="flex-row items-center px-4 py-3"
+                      >
+                        <View
+                          className="w-6 h-6 items-center justify-center rounded-md border"
+                          style={{
+                            borderWidth: 2,
+                            borderColor: isChecked ? accentPrimary : textMuted,
+                            backgroundColor: isChecked
+                              ? accentPrimary
+                              : 'transparent',
+                          }}
+                        >
+                          {isChecked ? (
+                            <Icon name="checkmark" size={14} color="#FFFFFF" />
+                          ) : null}
+                        </View>
+                        <Text
+                          className="flex-1 text-base font-medium ml-3"
+                          style={{ color: enabled ? textPrimary : textMuted }}
+                        >
+                          {displayMealType(mealType)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
                   })}
-                </Button>
-              </View>
-              <View className="flex-1">
-                <Button
-                  variant="primary"
-                  onPress={handleCopyAll}
-                  accessibilityLabel={t('copyFromYesterday.copyAll', {
-                    defaultValue: 'Copy All',
-                  })}
-                  disabled={isPending || !hasAnySourceEntries}
-                >
-                  {isPending
-                    ? t('copyFromYesterday.copying', {
-                        defaultValue: 'Copying...',
-                      })
-                    : t('copyFromYesterday.copyAll', {
-                        defaultValue: 'Copy All',
-                      })}
-                </Button>
+                </View>
+              )}
+
+              <View className="flex-row gap-3">
+                <View className="flex-1">
+                  <Button
+                    variant="secondary"
+                    onPress={handleCopySelected}
+                    accessibilityLabel={t('copyFromYesterday.copySelected', {
+                      defaultValue: 'Copy Selected',
+                    })}
+                    disabled={
+                      isPending || summaryLoading || checkedIds.length === 0
+                    }
+                  >
+                    {t('copyFromYesterday.copySelected', {
+                      defaultValue: 'Copy Selected',
+                    })}
+                  </Button>
+                </View>
+                <View className="flex-1">
+                  <Button
+                    variant="primary"
+                    onPress={handleCopyAll}
+                    accessibilityLabel={t('copyFromYesterday.copyAll', {
+                      defaultValue: 'Copy All',
+                    })}
+                    disabled={isPending || !hasAnySourceEntries}
+                  >
+                    {isPending
+                      ? t('copyFromYesterday.copying', {
+                          defaultValue: 'Copying...',
+                        })
+                      : t('copyFromYesterday.copyAll', {
+                          defaultValue: 'Copy All',
+                        })}
+                  </Button>
+                </View>
               </View>
             </View>
-          </View>
+          </SheetTapGuard>
         )}
       </BottomSheetScrollView>
     </BottomSheetModal>

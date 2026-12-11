@@ -1055,8 +1055,8 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const showAdditionalRows = showMoreNutrients && hasAdditional;
   const renderNutrientValue = (value: number, unit: string) =>
     isEditing
-      ? `${Math.round(scaled(value))}${unit}`
-      : `${Math.round(scaledValue(value, entry))}${unit}`;
+      ? `${formatMacroForDisplay(scaled(value))}${unit}`
+      : `${formatMacroForDisplay(scaledValue(value, entry))}${unit}`;
   const getLocalizedNutrientLabel = (label: string): string => {
     switch (label) {
       case 'Fiber':

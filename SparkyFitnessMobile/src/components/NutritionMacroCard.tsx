@@ -5,6 +5,7 @@ import Icon from './Icon';
 import MacroCompositionRing from './MacroCompositionRing';
 import ProgressRing from './ProgressRing';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { formatMacroForDisplay } from '../utils/foodDetails';
 import { localizeNutrientKey } from '../utils/nutrientLocalization';
 import { formatLocalizedNumber } from '../localization';
 import { energyFromKcal } from '@workspace/shared';
@@ -237,7 +238,7 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                     </Text>
                     <View className="flex-row items-center gap-1">
                       <Text className="text-text-primary text-sm font-medium">
-                        {formatLocalizedNumber(Math.round(macro.value))}g
+                        {formatMacroForDisplay(macro.value)}g
                         {macro.goal && macro.goal > 0
                           ? ` / ${formatLocalizedNumber(Math.round(macro.goal))}g`
                           : ''}
@@ -353,7 +354,7 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                   {macro.label}
                 </Text>
                 <Text className="text-text-primary text-sm font-medium">
-                  {formatLocalizedNumber(Math.round(macro.value))}g
+                  {formatMacroForDisplay(macro.value)}g
                 </Text>
               </View>
             ))}

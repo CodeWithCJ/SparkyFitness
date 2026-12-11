@@ -31,6 +31,15 @@ describe('NutritionMacroCard', () => {
     fat: 20,
   };
 
+  it('shows the macros with one decimal (#2728)', () => {
+    const { getByText } = render(
+      <NutritionMacroCard calories={7} protein={0.66} carbs={1.32} fat={0} />
+    );
+    expect(getByText('0.7g')).toBeTruthy();
+    expect(getByText('1.3g')).toBeTruthy();
+    expect(getByText('0g')).toBeTruthy();
+  });
+
   describe('default behavior (showNetCarbs not set or false)', () => {
     it('renders the Carbs label with total carbs value', () => {
       const { getByText } = render(<NutritionMacroCard {...baseProps} />);

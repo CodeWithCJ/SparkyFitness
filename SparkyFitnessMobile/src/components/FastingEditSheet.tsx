@@ -24,6 +24,7 @@ import Toast from 'react-native-toast-message';
 import Icon from './Icon';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
@@ -415,90 +416,99 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
         <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
-          <Text className="text-lg font-semibold text-text-primary text-center mb-1">
-            {isCreate
-              ? t('fastingEdit.addPastTitle', {
-                  defaultValue: 'Add a past fast',
-                })
-              : t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
-          </Text>
-          <Text className="text-center text-text-secondary mb-4">
-            {t('fastingEdit.fasted', {
-              defaultValue: '{{duration}} fasted',
-              duration: durationLabel,
-            })}
-          </Text>
-
-          {renderRow(
-            t('fastingEdit.started', { defaultValue: 'Started' }),
-            formatDateTime(startDate, preferences?.time_format),
-            'start'
-          )}
-          {openPicker === 'start' &&
-            renderInlinePicker(startDate, handleStartChange)}
-
-          {renderRow(
-            t('fastingEdit.ended', { defaultValue: 'Ended' }),
-            formatDateTime(endDate, preferences?.time_format),
-            'end'
-          )}
-          {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
-
-          {showOutcome && (
-            <FastOutcomeSection
-              key={outcomeKey}
-              value={outcomeForm}
-              onChange={setOutcomeForm}
-              defaultOpen={!isCreate && !isFastOutcomeFormEmpty(outcomeForm)}
-            />
-          )}
-
-          {!isValid && (
-            <Text className="text-text-danger-subtle text-sm mt-3 text-center">
-              {t('fastingEdit.beforeEnd', {
-                defaultValue: 'Start time must be before the end time.',
-              })}
-            </Text>
-          )}
-
-          <Pressable
-            onPress={handleSave}
-            disabled={isPending || !isValid}
-            className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-primary ${
-              isPending || !isValid ? 'opacity-50' : ''
-            }`}
-          >
-            <Text className="text-white text-base font-semibold">
-              {isSavePending || isAddPending
-                ? t('fastingEdit.saving', { defaultValue: 'Saving...' })
-                : isCreate
-                  ? t('fastingEdit.addPastAction', {
-                      defaultValue: 'Add fast',
+          <SheetTapGuard>
+            <View>
+              <Text className="text-lg font-semibold text-text-primary text-center mb-1">
+                {isCreate
+                  ? t('fastingEdit.addPastTitle', {
+                      defaultValue: 'Add a past fast',
                     })
-                  : t('fastingEdit.saveChanges', {
-                      defaultValue: 'Save changes',
-                    })}
-            </Text>
-          </Pressable>
-
-          {!isCreate && (
-            <Pressable
-              onPress={handleDelete}
-              disabled={isPending}
-              className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
-                isPending ? 'opacity-50' : ''
-              }`}
-            >
-              <Icon name="trash" size={15} color={danger} />
-              <Text className="text-icon-danger text-base font-semibold ml-2">
-                {isDeletePending
-                  ? t('fastingEdit.deleting', { defaultValue: 'Deleting...' })
-                  : t('fastingEdit.deleteAction', {
-                      defaultValue: 'Delete fast',
-                    })}
+                  : t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
               </Text>
-            </Pressable>
-          )}
+              <Text className="text-center text-text-secondary mb-4">
+                {t('fastingEdit.fasted', {
+                  defaultValue: '{{duration}} fasted',
+                  duration: durationLabel,
+                })}
+              </Text>
+
+              {renderRow(
+                t('fastingEdit.started', { defaultValue: 'Started' }),
+                formatDateTime(startDate, preferences?.time_format),
+                'start'
+              )}
+              {openPicker === 'start' &&
+                renderInlinePicker(startDate, handleStartChange)}
+
+              {renderRow(
+                t('fastingEdit.ended', { defaultValue: 'Ended' }),
+                formatDateTime(endDate, preferences?.time_format),
+                'end'
+              )}
+              {openPicker === 'end' &&
+                renderInlinePicker(endDate, handleEndChange)}
+
+              {showOutcome && (
+                <FastOutcomeSection
+                  key={outcomeKey}
+                  value={outcomeForm}
+                  onChange={setOutcomeForm}
+                  defaultOpen={
+                    !isCreate && !isFastOutcomeFormEmpty(outcomeForm)
+                  }
+                />
+              )}
+
+              {!isValid && (
+                <Text className="text-text-danger-subtle text-sm mt-3 text-center">
+                  {t('fastingEdit.beforeEnd', {
+                    defaultValue: 'Start time must be before the end time.',
+                  })}
+                </Text>
+              )}
+
+              <Pressable
+                onPress={handleSave}
+                disabled={isPending || !isValid}
+                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-primary ${
+                  isPending || !isValid ? 'opacity-50' : ''
+                }`}
+              >
+                <Text className="text-white text-base font-semibold">
+                  {isSavePending || isAddPending
+                    ? t('fastingEdit.saving', { defaultValue: 'Saving...' })
+                    : isCreate
+                      ? t('fastingEdit.addPastAction', {
+                          defaultValue: 'Add fast',
+                        })
+                      : t('fastingEdit.saveChanges', {
+                          defaultValue: 'Save changes',
+                        })}
+                </Text>
+              </Pressable>
+
+              {!isCreate && (
+                <Pressable
+                  onPress={handleDelete}
+                  disabled={isPending}
+                  className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
+                    isPending ? 'opacity-50' : ''
+                  }`}
+                >
+                  <Icon name="trash" size={15} color={danger} />
+                  <Text className="text-icon-danger text-base font-semibold ml-2">
+                    {isDeletePending
+                      ? t('fastingEdit.deleting', {
+                          defaultValue: 'Deleting...',
+                        })
+                      : t('fastingEdit.deleteAction', {
+                          defaultValue: 'Delete fast',
+                        })}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

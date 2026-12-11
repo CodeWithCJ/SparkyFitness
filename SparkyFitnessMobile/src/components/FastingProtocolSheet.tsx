@@ -22,6 +22,7 @@ import { useAppLocale } from '../localization';
 import Button from './ui/Button';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
@@ -255,165 +256,191 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
           through to the backdrop's tap-to-close. A background makes this
           container absorb them. */}
         <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
-          <Text className="text-lg font-semibold text-text-primary text-center mb-4">
-            {t('fastingProtocol.startTitle', { defaultValue: 'Start a fast' })}
-          </Text>
-
-          {/* Protocol list */}
-          {FASTING_PRESETS.map((preset) => {
-            const selected = preset.id === selectedPresetId;
-            return (
-              <TouchableOpacity
-                key={preset.id}
-                onPress={() => setSelectedPresetId(preset.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={getPresetCopy(
-                  t,
-                  preset.id,
-                  'name',
-                  preset.name
-                )}
-                activeOpacity={0.7}
-                className={`rounded-xl p-3 mb-2 border ${
-                  selected
-                    ? 'bg-accent-primary/10 border-accent-primary'
-                    : 'bg-raised border-border-subtle'
-                }`}
-              >
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-base font-semibold text-text-primary">
-                    {getPresetCopy(t, preset.id, 'name', preset.name)}
-                  </Text>
-                  {preset.id !== CUSTOM_PRESET_ID && (
-                    <Text
-                      className="text-sm font-medium"
-                      style={{ color: accentPrimary }}
-                    >
-                      {preset.fastingHours}:{preset.eatingHours}
-                    </Text>
-                  )}
-                </View>
-                <Text className="text-sm text-text-secondary mt-0.5">
-                  {getPresetCopy(
-                    t,
-                    preset.id,
-                    'description',
-                    preset.description
-                  )}
-                </Text>
-
-                {/* Custom duration input */}
-                {selected && preset.id === CUSTOM_PRESET_ID && (
-                  <View className="flex-row items-center mt-3">
-                    <StepperInput
-                      value={customHours}
-                      onChangeText={handleCustomChange}
-                      onDecrement={() => adjustCustom(-1)}
-                      onIncrement={() => adjustCustom(1)}
-                      keyboardType="number-pad"
-                      InputComponent={BottomSheetTextInput}
-                      accessibilityLabels={{
-                        decrement: t(
-                          'fastingProtocol.accessibility.decreaseHours',
-                          { defaultValue: 'Decrease fasting duration' }
-                        ),
-                        input: t(
-                          'fastingProtocol.accessibility.durationHours',
-                          { defaultValue: 'Fasting duration in hours' }
-                        ),
-                        increment: t(
-                          'fastingProtocol.accessibility.increaseHours',
-                          { defaultValue: 'Increase fasting duration' }
-                        ),
-                      }}
-                    />
-                    <Text className="text-text-secondary text-base ml-3">
-                      {t('fastingProtocol.hourFast', {
-                        defaultValue: 'hour fast',
-                      })}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-
-          {/* Start-time adjust */}
-          <TouchableOpacity
-            onPress={() => setShowStartPicker((v) => !v)}
-            activeOpacity={0.7}
-            className="flex-row items-center justify-between py-3 mt-1"
-            accessibilityRole="button"
-            accessibilityLabel={t('fastingProtocol.accessibility.startTime', {
-              defaultValue: 'Start time: {{time}}',
-              time: startLabel,
-            })}
-          >
-            <Text className="text-base text-text-primary">
-              {t('fastingProtocol.startTime', { defaultValue: 'Start time' })}
-            </Text>
-            <View className="flex-row items-center">
-              <Text className="text-sm" style={{ color: accentPrimary }}>
-                {startLabel}
-              </Text>
-              <Icon
-                name={showStartPicker ? 'chevron-up' : 'chevron-down'}
-                size={16}
-                color={accentPrimary}
-                style={{ marginLeft: 4 }}
-              />
-            </View>
-          </TouchableOpacity>
-
-          {showStartPicker && (
-            <DateTimePicker
-              mode="single"
-              date={startDate}
-              timePicker
-              use12Hours={use12Hours}
-              onChange={handleStartChange}
-              components={{
-                IconPrev: (
-                  <Icon name="chevron-back" size={18} color={textPrimary} />
-                ),
-                IconNext: (
-                  <Icon name="chevron-forward" size={18} color={textPrimary} />
-                ),
-              }}
-              styles={{
-                selected: { backgroundColor: accentPrimary },
-                selected_label: { color: '#FFFFFF' },
-                today: { borderColor: accentPrimary, borderWidth: 1 },
-                day_label: { color: textPrimary },
-                weekday_label: { color: textSecondary },
-                month_selector_label: { color: textPrimary, fontWeight: '600' },
-                year_selector_label: { color: textPrimary, fontWeight: '600' },
-                time_selector_label: { color: textPrimary, fontWeight: '600' },
-                disabled_label: { color: textMuted },
-                month_label: { color: textPrimary },
-                year_label: { color: textPrimary },
-                time_label: { color: textPrimary },
-                selected_month: { backgroundColor: accentPrimary },
-                selected_month_label: { color: '#FFFFFF' },
-                selected_year: { backgroundColor: accentPrimary },
-                selected_year_label: { color: '#FFFFFF' },
-              }}
-            />
-          )}
-
-          <Button
-            variant="primary"
-            onPress={handleStart}
-            disabled={isPending || !customValid}
-            className="mt-4"
-          >
-            {isPending
-              ? t('fastingProtocol.starting', { defaultValue: 'Starting...' })
-              : t('fastingProtocol.startAction', {
-                  defaultValue: 'Start Fasting',
+          <SheetTapGuard>
+            <View>
+              <Text className="text-lg font-semibold text-text-primary text-center mb-4">
+                {t('fastingProtocol.startTitle', {
+                  defaultValue: 'Start a fast',
                 })}
-          </Button>
+              </Text>
+
+              {/* Protocol list */}
+              {FASTING_PRESETS.map((preset) => {
+                const selected = preset.id === selectedPresetId;
+                return (
+                  <TouchableOpacity
+                    key={preset.id}
+                    onPress={() => setSelectedPresetId(preset.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={getPresetCopy(
+                      t,
+                      preset.id,
+                      'name',
+                      preset.name
+                    )}
+                    activeOpacity={0.7}
+                    className={`rounded-xl p-3 mb-2 border ${
+                      selected
+                        ? 'bg-accent-primary/10 border-accent-primary'
+                        : 'bg-raised border-border-subtle'
+                    }`}
+                  >
+                    <View className="flex-row items-center justify-between">
+                      <Text className="text-base font-semibold text-text-primary">
+                        {getPresetCopy(t, preset.id, 'name', preset.name)}
+                      </Text>
+                      {preset.id !== CUSTOM_PRESET_ID && (
+                        <Text
+                          className="text-sm font-medium"
+                          style={{ color: accentPrimary }}
+                        >
+                          {preset.fastingHours}:{preset.eatingHours}
+                        </Text>
+                      )}
+                    </View>
+                    <Text className="text-sm text-text-secondary mt-0.5">
+                      {getPresetCopy(
+                        t,
+                        preset.id,
+                        'description',
+                        preset.description
+                      )}
+                    </Text>
+
+                    {/* Custom duration input */}
+                    {selected && preset.id === CUSTOM_PRESET_ID && (
+                      <View className="flex-row items-center mt-3">
+                        <StepperInput
+                          value={customHours}
+                          onChangeText={handleCustomChange}
+                          onDecrement={() => adjustCustom(-1)}
+                          onIncrement={() => adjustCustom(1)}
+                          keyboardType="number-pad"
+                          InputComponent={BottomSheetTextInput}
+                          accessibilityLabels={{
+                            decrement: t(
+                              'fastingProtocol.accessibility.decreaseHours',
+                              { defaultValue: 'Decrease fasting duration' }
+                            ),
+                            input: t(
+                              'fastingProtocol.accessibility.durationHours',
+                              { defaultValue: 'Fasting duration in hours' }
+                            ),
+                            increment: t(
+                              'fastingProtocol.accessibility.increaseHours',
+                              { defaultValue: 'Increase fasting duration' }
+                            ),
+                          }}
+                        />
+                        <Text className="text-text-secondary text-base ml-3">
+                          {t('fastingProtocol.hourFast', {
+                            defaultValue: 'hour fast',
+                          })}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+
+              {/* Start-time adjust */}
+              <TouchableOpacity
+                onPress={() => setShowStartPicker((v) => !v)}
+                activeOpacity={0.7}
+                className="flex-row items-center justify-between py-3 mt-1"
+                accessibilityRole="button"
+                accessibilityLabel={t(
+                  'fastingProtocol.accessibility.startTime',
+                  {
+                    defaultValue: 'Start time: {{time}}',
+                    time: startLabel,
+                  }
+                )}
+              >
+                <Text className="text-base text-text-primary">
+                  {t('fastingProtocol.startTime', {
+                    defaultValue: 'Start time',
+                  })}
+                </Text>
+                <View className="flex-row items-center">
+                  <Text className="text-sm" style={{ color: accentPrimary }}>
+                    {startLabel}
+                  </Text>
+                  <Icon
+                    name={showStartPicker ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color={accentPrimary}
+                    style={{ marginLeft: 4 }}
+                  />
+                </View>
+              </TouchableOpacity>
+
+              {showStartPicker && (
+                <DateTimePicker
+                  mode="single"
+                  date={startDate}
+                  timePicker
+                  use12Hours={use12Hours}
+                  onChange={handleStartChange}
+                  components={{
+                    IconPrev: (
+                      <Icon name="chevron-back" size={18} color={textPrimary} />
+                    ),
+                    IconNext: (
+                      <Icon
+                        name="chevron-forward"
+                        size={18}
+                        color={textPrimary}
+                      />
+                    ),
+                  }}
+                  styles={{
+                    selected: { backgroundColor: accentPrimary },
+                    selected_label: { color: '#FFFFFF' },
+                    today: { borderColor: accentPrimary, borderWidth: 1 },
+                    day_label: { color: textPrimary },
+                    weekday_label: { color: textSecondary },
+                    month_selector_label: {
+                      color: textPrimary,
+                      fontWeight: '600',
+                    },
+                    year_selector_label: {
+                      color: textPrimary,
+                      fontWeight: '600',
+                    },
+                    time_selector_label: {
+                      color: textPrimary,
+                      fontWeight: '600',
+                    },
+                    disabled_label: { color: textMuted },
+                    month_label: { color: textPrimary },
+                    year_label: { color: textPrimary },
+                    time_label: { color: textPrimary },
+                    selected_month: { backgroundColor: accentPrimary },
+                    selected_month_label: { color: '#FFFFFF' },
+                    selected_year: { backgroundColor: accentPrimary },
+                    selected_year_label: { color: '#FFFFFF' },
+                  }}
+                />
+              )}
+
+              <Button
+                variant="primary"
+                onPress={handleStart}
+                disabled={isPending || !customValid}
+                className="mt-4"
+              >
+                {isPending
+                  ? t('fastingProtocol.starting', {
+                      defaultValue: 'Starting...',
+                    })
+                  : t('fastingProtocol.startAction', {
+                      defaultValue: 'Start Fasting',
+                    })}
+              </Button>
+            </View>
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

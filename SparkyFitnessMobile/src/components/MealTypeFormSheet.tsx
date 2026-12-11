@@ -13,6 +13,7 @@ import { toHourMinute } from '@workspace/shared';
 import MealTypeTimeWheel from './MealTypeTimeWheel';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
@@ -174,176 +175,197 @@ const MealTypeFormSheet = forwardRef<
         }}
       >
         <BottomSheetScrollView contentContainerClassName="px-5 pb-safe-or-8">
-          <Text className="text-text-primary text-lg font-semibold text-center mb-4">
-            {mode === 'create'
-              ? t('mealTypeForm.createTitle', { defaultValue: 'Add Meal Type' })
-              : t('mealTypeForm.editTitle', { defaultValue: 'Edit Meal Type' })}
-          </Text>
-
-          {/* Name — editable for custom, display-only for system */}
-          <Text className="text-xs font-semibold uppercase text-text-muted mb-1">
-            {t('mealTypeForm.name', { defaultValue: 'Name' })}
-          </Text>
-          {isEditingSystem ? (
-            <View className="bg-background border border-border rounded-lg px-3 py-2.5 mb-4">
-              <Text className="text-base text-text-primary">
-                {displayName || values.name}
+          <SheetTapGuard>
+            <View>
+              <Text className="text-text-primary text-lg font-semibold text-center mb-4">
+                {mode === 'create'
+                  ? t('mealTypeForm.createTitle', {
+                      defaultValue: 'Add Meal Type',
+                    })
+                  : t('mealTypeForm.editTitle', {
+                      defaultValue: 'Edit Meal Type',
+                    })}
               </Text>
-            </View>
-          ) : (
-            <TextInput
-              value={values.name}
-              onChangeText={(name) => setValues((prev) => ({ ...prev, name }))}
-              placeholder={t('mealTypeForm.namePlaceholder', {
-                defaultValue: 'e.g. Lunch 2.0',
-              })}
-              placeholderTextColor={textMuted}
-              className="bg-background border border-border text-text-primary rounded-lg px-3 py-2.5 text-base mb-4"
-              autoFocus={mode === 'create'}
-              returnKeyType="done"
-              accessibilityLabel={t('mealTypeForm.accessibility.name', {
-                defaultValue: 'Meal type name',
-              })}
-            />
-          )}
 
-          {/* Quick log */}
-          <View className="flex-row justify-between items-center py-3 border-t border-border-subtle">
-            <Text className="text-base font-medium text-text-primary flex-shrink">
-              {t('mealTypeForm.quickLog', { defaultValue: 'Quick log' })}
-            </Text>
-            <Switch
-              value={values.showInQuickLog}
-              onValueChange={(val) =>
-                setValues((prev) => ({ ...prev, showInQuickLog: val }))
-              }
-              accessibilityLabel={t('mealTypeForm.accessibility.quickLog', {
-                defaultValue: 'Quick log {{name}}',
-                name:
-                  displayName ||
-                  values.name ||
-                  t('mealTypeForm.name', { defaultValue: 'Name' }),
-              })}
-            />
-          </View>
+              {/* Name — editable for custom, display-only for system */}
+              <Text className="text-xs font-semibold uppercase text-text-muted mb-1">
+                {t('mealTypeForm.name', { defaultValue: 'Name' })}
+              </Text>
+              {isEditingSystem ? (
+                <View className="bg-background border border-border rounded-lg px-3 py-2.5 mb-4">
+                  <Text className="text-base text-text-primary">
+                    {displayName || values.name}
+                  </Text>
+                </View>
+              ) : (
+                <TextInput
+                  value={values.name}
+                  onChangeText={(name) =>
+                    setValues((prev) => ({ ...prev, name }))
+                  }
+                  placeholder={t('mealTypeForm.namePlaceholder', {
+                    defaultValue: 'e.g. Lunch 2.0',
+                  })}
+                  placeholderTextColor={textMuted}
+                  className="bg-background border border-border text-text-primary rounded-lg px-3 py-2.5 text-base mb-4"
+                  autoFocus={mode === 'create'}
+                  returnKeyType="done"
+                  accessibilityLabel={t('mealTypeForm.accessibility.name', {
+                    defaultValue: 'Meal type name',
+                  })}
+                />
+              )}
 
-          {/* Default time: create = inline wheel; edit = row opening the picker sheet */}
-          <Text className="text-xs font-semibold uppercase text-text-muted mt-2 mb-1">
-            {t('mealTypeForm.defaultTime', { defaultValue: 'Default time' })}
-          </Text>
-          {mode === 'create' ? (
-            <>
-              {/* Shared large inline wheel — the SAME component and sizing as
+              {/* Quick log */}
+              <View className="flex-row justify-between items-center py-3 border-t border-border-subtle">
+                <Text className="text-base font-medium text-text-primary flex-shrink">
+                  {t('mealTypeForm.quickLog', { defaultValue: 'Quick log' })}
+                </Text>
+                <Switch
+                  value={values.showInQuickLog}
+                  onValueChange={(val) =>
+                    setValues((prev) => ({ ...prev, showInQuickLog: val }))
+                  }
+                  accessibilityLabel={t('mealTypeForm.accessibility.quickLog', {
+                    defaultValue: 'Quick log {{name}}',
+                    name:
+                      displayName ||
+                      values.name ||
+                      t('mealTypeForm.name', { defaultValue: 'Name' }),
+                  })}
+                />
+              </View>
+
+              {/* Default time: create = inline wheel; edit = row opening the picker sheet */}
+              <Text className="text-xs font-semibold uppercase text-text-muted mt-2 mb-1">
+                {t('mealTypeForm.defaultTime', {
+                  defaultValue: 'Default time',
+                })}
+              </Text>
+              {mode === 'create' ? (
+                <>
+                  {/* Shared large inline wheel — the SAME component and sizing as
                   the dedicated time sheet (apedley: stack the two components).
                   The dominant element of the create flow. */}
-              <MealTypeTimeWheel
-                value={values.defaultTime}
-                onChange={(hhmm) =>
-                  setValues((prev) => ({ ...prev, defaultTime: hhmm }))
-                }
-                testID="create-time-wheel"
-              />
-            </>
-          ) : (
-            <TouchableOpacity
-              onPress={() => {
-                if (timePickerRef?.current) {
-                  // Seed from the CURRENT form value so an unsaved selection
-                  // survives reopen.
-                  timePickerRef.current.present(
-                    values.defaultTime || null,
-                    (time) =>
-                      setValues((prev) => ({
-                        ...prev,
-                        defaultTime: time ?? '',
-                      }))
-                  );
-                }
-              }}
-              className="flex-row items-center justify-between rounded-lg border border-border-subtle bg-background px-3 py-3 mb-4"
-              accessibilityRole="button"
-              accessibilityLabel={t('mealTypeForm.accessibility.defaultTime', {
-                defaultValue: 'Default time for {{name}}{{time}}',
-                name: displayName || values.name,
-                time: hasDefaultTime
-                  ? `, ${values.defaultTime}`
-                  : `, ${t('mealTypeForm.notSet', { defaultValue: 'Not set' })}`,
-              })}
-              testID="edit-default-time-row"
-            >
-              <Text className="text-base text-text-primary">
-                {hasDefaultTime
-                  ? values.defaultTime
-                  : t('mealTypeForm.notSet', { defaultValue: 'Not set' })}
-              </Text>
-              <Icon name="chevron-forward" size={18} color={textSecondary} />
-            </TouchableOpacity>
-          )}
+                  <MealTypeTimeWheel
+                    value={values.defaultTime}
+                    onChange={(hhmm) =>
+                      setValues((prev) => ({ ...prev, defaultTime: hhmm }))
+                    }
+                    testID="create-time-wheel"
+                  />
+                </>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => {
+                    if (timePickerRef?.current) {
+                      // Seed from the CURRENT form value so an unsaved selection
+                      // survives reopen.
+                      timePickerRef.current.present(
+                        values.defaultTime || null,
+                        (time) =>
+                          setValues((prev) => ({
+                            ...prev,
+                            defaultTime: time ?? '',
+                          }))
+                      );
+                    }
+                  }}
+                  className="flex-row items-center justify-between rounded-lg border border-border-subtle bg-background px-3 py-3 mb-4"
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    'mealTypeForm.accessibility.defaultTime',
+                    {
+                      defaultValue: 'Default time for {{name}}{{time}}',
+                      name: displayName || values.name,
+                      time: hasDefaultTime
+                        ? `, ${values.defaultTime}`
+                        : `, ${t('mealTypeForm.notSet', { defaultValue: 'Not set' })}`,
+                    }
+                  )}
+                  testID="edit-default-time-row"
+                >
+                  <Text className="text-base text-text-primary">
+                    {hasDefaultTime
+                      ? values.defaultTime
+                      : t('mealTypeForm.notSet', { defaultValue: 'Not set' })}
+                  </Text>
+                  <Icon
+                    name="chevron-forward"
+                    size={18}
+                    color={textSecondary}
+                  />
+                </TouchableOpacity>
+              )}
 
-          {mode === 'create' ? (
-            <View className="flex-row gap-3 mt-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onPress={() => bottomSheetRef.current?.dismiss()}
-                accessibilityLabel={t(
-                  'mealTypeForm.accessibility.cancelCreate',
-                  { defaultValue: 'Cancel create meal type' }
-                )}
-              >
-                {t('common.cancel', { defaultValue: 'Cancel' })}
-              </Button>
-              <Button
-                variant="primary"
-                className="flex-1"
-                disabled={!canSave}
-                onPress={handleSave}
-                accessibilityLabel={t('mealTypeForm.accessibility.create', {
-                  defaultValue: 'Create meal type',
-                })}
-              >
-                {isSaving
-                  ? t('common.saving', { defaultValue: 'Saving…' })
-                  : t('mealTypeForm.create', { defaultValue: 'Create' })}
-              </Button>
+              {mode === 'create' ? (
+                <View className="flex-row gap-3 mt-2">
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    onPress={() => bottomSheetRef.current?.dismiss()}
+                    accessibilityLabel={t(
+                      'mealTypeForm.accessibility.cancelCreate',
+                      { defaultValue: 'Cancel create meal type' }
+                    )}
+                  >
+                    {t('common.cancel', { defaultValue: 'Cancel' })}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    className="flex-1"
+                    disabled={!canSave}
+                    onPress={handleSave}
+                    accessibilityLabel={t('mealTypeForm.accessibility.create', {
+                      defaultValue: 'Create meal type',
+                    })}
+                  >
+                    {isSaving
+                      ? t('common.saving', { defaultValue: 'Saving…' })
+                      : t('mealTypeForm.create', { defaultValue: 'Create' })}
+                  </Button>
+                </View>
+              ) : (
+                <Button
+                  variant="primary"
+                  className="mt-2"
+                  disabled={!canSave}
+                  onPress={handleSave}
+                  accessibilityLabel={t('mealTypeForm.accessibility.save', {
+                    defaultValue: 'Save meal type',
+                  })}
+                >
+                  {isSaving
+                    ? t('common.saving', { defaultValue: 'Saving…' })
+                    : t('common.save', { defaultValue: 'Save' })}
+                </Button>
+              )}
+
+              {mode === 'edit' && !isEditingSystem && onDelete && (
+                <TouchableOpacity
+                  onPress={() => {
+                    bottomSheetRef.current?.dismiss();
+                    onDelete();
+                  }}
+                  className="mt-6 py-3 border-t border-border-subtle items-center"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('mealTypeForm.accessibility.delete', {
+                    defaultValue: 'Delete Meal Type',
+                  })}
+                  testID="delete-meal-type-sheet"
+                >
+                  <Text
+                    className="text-base font-medium"
+                    style={{ color: iconDanger }}
+                  >
+                    {t('mealTypeForm.delete', {
+                      defaultValue: 'Delete Meal Type',
+                    })}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
-          ) : (
-            <Button
-              variant="primary"
-              className="mt-2"
-              disabled={!canSave}
-              onPress={handleSave}
-              accessibilityLabel={t('mealTypeForm.accessibility.save', {
-                defaultValue: 'Save meal type',
-              })}
-            >
-              {isSaving
-                ? t('common.saving', { defaultValue: 'Saving…' })
-                : t('common.save', { defaultValue: 'Save' })}
-            </Button>
-          )}
-
-          {mode === 'edit' && !isEditingSystem && onDelete && (
-            <TouchableOpacity
-              onPress={() => {
-                bottomSheetRef.current?.dismiss();
-                onDelete();
-              }}
-              className="mt-6 py-3 border-t border-border-subtle items-center"
-              accessibilityRole="button"
-              accessibilityLabel={t('mealTypeForm.accessibility.delete', {
-                defaultValue: 'Delete Meal Type',
-              })}
-              testID="delete-meal-type-sheet"
-            >
-              <Text
-                className="text-base font-medium"
-                style={{ color: iconDanger }}
-              >
-                {t('mealTypeForm.delete', { defaultValue: 'Delete Meal Type' })}
-              </Text>
-            </TouchableOpacity>
-          )}
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

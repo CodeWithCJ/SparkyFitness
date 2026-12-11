@@ -36,6 +36,8 @@ SparkyFitness es una plataforma autoalojada de seguimiento fitness compuesta por
 
 Almacena y gestiona los datos de salud en una infraestructura que tú controlas, sin depender de servicios de terceros.
 
+**Demo en vivo:** prueba SparkyFitness en [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) sin instalar nada.
+
 ## Home Assistant
 
 Muestra las calorías, macros, entrenamientos y más de hoy en [Home Assistant](https://www.home-assistant.io/), y registra agua, medicación, cepillado y peso desde tus automatizaciones. Necesita un servidor SparkyFitness en funcionamiento y una clave de API. Consulta la [guía de configuración](https://codewithcj.github.io/SparkyFitness/features/home-assistant).

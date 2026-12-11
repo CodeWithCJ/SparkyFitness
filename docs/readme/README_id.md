@@ -36,6 +36,8 @@ SparkyFitness adalah platform pelacakan kebugaran self-hosted yang terdiri dari:
 
 Platform ini menyimpan dan mengelola data kesehatan di infrastruktur yang Anda kendalikan, tanpa bergantung pada layanan pihak ketiga.
 
+**Demo langsung:** coba SparkyFitness di [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) tanpa memasang apa pun.
+
 ## Home Assistant
 
 Tampilkan kalori, makro, latihan, dan lainnya hari ini di [Home Assistant](https://www.home-assistant.io/), serta catat air, obat, menyikat gigi, dan berat badan dari otomatisasi Anda. Diperlukan server SparkyFitness yang berjalan dan kunci API. Lihat [panduan penyiapan](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
