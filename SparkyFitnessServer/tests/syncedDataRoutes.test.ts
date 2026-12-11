@@ -45,8 +45,14 @@ describe('Synced Data Routes', () => {
           source: 'healthkit',
           totalCount: 214,
           byTable: { food_entries: 100, exercise_entries: 114 },
+          lastWrittenAt: null,
         },
-        { source: 'garmin', totalCount: 30, byTable: { exercise_entries: 30 } },
+        {
+          source: 'garmin',
+          totalCount: 30,
+          byTable: { exercise_entries: 30 },
+          lastWrittenAt: null,
+        },
       ];
       vi.mocked(syncedDataService.getSyncedSources).mockResolvedValue(summary);
 

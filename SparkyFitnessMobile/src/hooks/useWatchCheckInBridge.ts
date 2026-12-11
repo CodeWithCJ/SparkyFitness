@@ -69,8 +69,10 @@ import {
   fastingRootQueryKey,
 } from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
+import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { getTodayDate, addDays, getDeviceTimezone } from '../utils/dateUtils';
+import { useDeviceTimezone } from './useDeviceClock';
 import {
   medicationsForWatch,
   watchMedicationWrite,
@@ -733,6 +735,17 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // today's numbers, by its own reckoning, and every staleness guard it owns
   // passed on data from the day before.
   const [summaryDate, setSummaryDate] = useState(getTodayDate);
+  // What day it is depends on the timezone, so a change of it can move the day too.
+  // Roll onto the new day in the same render: left to the next watch event, the push
+  // this change triggers would send the old day's empty workout list and no day figures.
+  const deviceTimezone = useDeviceTimezone();
+  const [seenTimezone, setSeenTimezone] = useState(deviceTimezone);
+  if (seenTimezone !== deviceTimezone) {
+    setSeenTimezone(deviceTimezone);
+    // Read when React applies the update: a plain call here has no inputs, so the
+    // compiler may keep the date from an earlier render.
+    setSummaryDate(() => getTodayDate());
+  }
   const summaryDateRef = useRef(summaryDate);
   useEffect(() => {
     summaryDateRef.current = summaryDate;
@@ -910,6 +923,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // Null until both queries have answered: an empty list is a real "nothing
   // scheduled today" and must not be mistaken for "not loaded yet". Null
   // while Medications is off too, whatever is still cached.
+  // The timezone decides which slot a dose logged without one fills, so a change of it
+  // must recompute the statuses the watch shows.
   const watchMedications = useMemo(
     () =>
       !medicationsOff && activeMedications && medicationEntries
@@ -917,7 +932,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             activeMedications,
             medicationEntries,
             summaryDate,
-            getDeviceTimezone(),
+            deviceTimezone,
             timeFormat
           )
         : null,
@@ -926,6 +941,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       activeMedications,
       medicationEntries,
       summaryDate,
+      deviceTimezone,
       timeFormat,
     ]
   );
@@ -3292,6 +3308,29 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           }
           break;
         }
+        case 'workout': {
+          const workoutDate = payload.entryDate;
+          if (workoutDate) {
+            invalidateExerciseCache(queryClient, workoutDate);
+            if (workoutDate !== today) {
+              invalidateExerciseCache(queryClient, today);
+            }
+            await queryClient.invalidateQueries({
+              queryKey: dailySummaryQueryKey(workoutDate),
+            });
+          } else {
+            invalidateExerciseCache(queryClient, today);
+            await queryClient.invalidateQueries({
+              queryKey: dailySummaryRootQueryKey,
+            });
+          }
+          if (payload.noticeKey) {
+            void WatchConnectivity?.ackDirectSyncNotice?.(
+              payload.noticeKey
+            ).catch(() => undefined);
+          }
+          break;
+        }
         default:
           await queryClient.invalidateQueries({
             queryKey: dailySummaryQueryKey(today),
@@ -3398,6 +3437,21 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       }
     );
 
+    const claimPendingDirectSyncNotices = (): void => {
+      if (typeof WatchConnectivity?.pendingDirectSyncNotices !== 'function') {
+        return;
+      }
+      void WatchConnectivity.pendingDirectSyncNotices()
+        .then((notices) => {
+          for (const notice of notices) {
+            void handlersRef.current.handleWatchServerSynced(notice);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    claimPendingDirectSyncNotices();
+
     // Coming back to the foreground is the other way a new day first shows up
     // — the app can sit resident for days without re-rendering this hook.
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -3406,6 +3460,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       setDirectAckFlushVersion((v) =>
         Math.max(v, nextDirectAckFlushVersionRef.current)
       );
+      claimPendingDirectSyncNotices();
       void handlersRef.current.reconcilePendingCancelledQueuedTaps();
       void handlersRef.current.pushContext();
     });

@@ -3115,6 +3115,27 @@ fun WorkoutFinishSummaryView(
   var effortSaved by remember(summary.sessionId) { mutableStateOf(false) }
   var effortSkipped by remember(summary.sessionId) { mutableStateOf(false) }
   val effortScores = remember { (1..10).map { it.toDouble() } }
+  val allConflicts by workoutStore.directWorkoutConflicts.collectAsState()
+  val sessionConflicts = remember(allConflicts, summary.sessionId) {
+    if (summary.sessionId.isBlank()) allConflicts
+    else allConflicts.filter { it.sessionId == summary.sessionId }
+  }
+  var showConflictReview by remember(summary.sessionId) { mutableStateOf(false) }
+
+  LaunchedEffect(sessionConflicts.isEmpty()) {
+    if (sessionConflicts.isEmpty()) {
+      showConflictReview = false
+    }
+  }
+
+  if (showConflictReview && sessionConflicts.isNotEmpty()) {
+    WorkoutConflictReviewView(
+      conflicts = sessionConflicts,
+      workoutStore = workoutStore,
+      onClose = { showConflictReview = false }
+    )
+    return
+  }
 
   val volumeText = remember(summary.volumeKg, unit) {
     val value = unit.fromKg(summary.volumeKg).roundToInt()
@@ -3290,6 +3311,48 @@ fun WorkoutFinishSummaryView(
               presetAnswered = true
               workoutStore.sendPresetUpdateAnswer(summary.sessionId, update = false)
             }
+          }
+        }
+      }
+    }
+
+    // Sync conflict review card when any mutation for this session conflicted
+    if (sessionConflicts.isNotEmpty()) {
+      item(key = "finish_sync_conflicts") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(SetTint.Surface)
+            .border(1.dp, SetTint.Orange.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.workout_conflict_title),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SetTint.Orange
+          )
+          Text(
+            text = pluralStringResource(
+              R.plurals.workout_conflict_count,
+              sessionConflicts.size,
+              sessionConflicts.size
+            ),
+            fontSize = 11.sp,
+            color = SetTint.LightGrey
+          )
+          RestPillButton(
+            label = stringResource(R.string.workout_conflict_review_btn),
+            bg = SetTint.Orange,
+            fg = Color.Black,
+            enabled = true,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Haptics.click()
+            showConflictReview = true
           }
         }
       }

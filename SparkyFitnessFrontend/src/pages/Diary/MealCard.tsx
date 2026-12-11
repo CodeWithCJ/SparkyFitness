@@ -21,8 +21,12 @@ import {
   PlusCircle,
   Users,
   UtensilsCrossed,
+  Clock,
 } from 'lucide-react';
-import { useState } from 'react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { TimeInput } from '@/components/ui/TimeInput';
+import { useRef, useState } from 'react';
 import EnhancedFoodSearch from '../../components/FoodSearch/FoodSearch';
 import { FOOD_SEARCH_DIALOG_CONTENT_CLASS } from '../../components/FoodSearch/foodSearchDialogLayout';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -32,7 +36,11 @@ import {
   getNutrientMetadata,
   formatNutrientValue,
 } from '@/utils/nutrientUtils';
-import { useCopyFoodEntriesFromYesterdayMutation } from '@/hooks/Diary/useFoodEntries';
+import {
+  useCopyFoodEntriesFromYesterdayMutation,
+  useUpdateFoodEntryMutation,
+  useUpdateFoodEntryMealMutation,
+} from '@/hooks/Diary/useFoodEntries';
 import type { Food, FoodEntry, GlycemicIndex } from '@/types/food';
 import type { Meal, FoodEntryMeal } from '@/types/meal';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
@@ -284,6 +292,14 @@ const MealCard = ({
   const selectedDateRelation = getDateRelationToToday(selectedDate);
 
   const [internalFoodSearchOpen, setInternalFoodSearchOpen] = useState(false);
+  const [setTimeOpen, setSetTimeOpen] = useState(false);
+  const [selectedTimeEntryIds, setSelectedTimeEntryIds] = useState<string[]>(
+    []
+  );
+  const [bulkEntryTime, setBulkEntryTime] = useState('');
+  const [bulkEntryTimeTouched, setBulkEntryTimeTouched] = useState(false);
+  const [isUpdatingTimes, setIsUpdatingTimes] = useState(false);
+  const setTimeSessionRef = useRef(0);
   // One viewer for the whole card; the clicked row supplies its own images.
   const { lightboxProps, openLightbox } = useImageLightbox();
 
@@ -300,6 +316,56 @@ const MealCard = ({
   const highlightFoodId = searchParams.get('highlight') ?? null;
   const { mutate: copyFoodEntriesFromYesterday } =
     useCopyFoodEntriesFromYesterdayMutation();
+  const { mutateAsync: updateFoodEntry } = useUpdateFoodEntryMutation();
+  const { mutateAsync: updateFoodEntryMeal } = useUpdateFoodEntryMealMutation();
+
+  const handleSetTimeOpenChange = (open: boolean) => {
+    if (!open) {
+      setTimeSessionRef.current += 1;
+    }
+    setSetTimeOpen(open);
+  };
+
+  const openSetTimeDialog = () => {
+    setTimeSessionRef.current += 1;
+    setSelectedTimeEntryIds(meal.entries.map((item) => item.id));
+    setBulkEntryTime('');
+    setBulkEntryTimeTouched(false);
+    setSetTimeOpen(true);
+  };
+
+  const handleApplyBulkTime = async () => {
+    if (selectedTimeEntryIds.length === 0) return;
+    const sessionId = setTimeSessionRef.current;
+    setIsUpdatingTimes(true);
+    try {
+      const selectedItems = meal.entries.filter((item) =>
+        selectedTimeEntryIds.includes(item.id)
+      );
+      const timeVal = bulkEntryTime.trim() || null;
+      const results = await Promise.allSettled(
+        selectedItems.map((item) =>
+          'foods' in item && 'entry_date' in item
+            ? updateFoodEntryMeal({
+                id: item.id,
+                data: { entry_time: timeVal },
+              })
+            : updateFoodEntry({ id: item.id, data: { entry_time: timeVal } })
+        )
+      );
+      if (setTimeSessionRef.current !== sessionId) return;
+      const failedIds = selectedItems
+        .filter((_, idx) => results[idx]?.status === 'rejected')
+        .map((item) => item.id);
+      if (failedIds.length > 0) {
+        setSelectedTimeEntryIds(failedIds);
+      } else {
+        setSetTimeOpen(false);
+      }
+    } finally {
+      setIsUpdatingTimes(false);
+    }
+  };
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
     return unit === 'kcal'
       ? t('common.kcalUnit', 'kcal')
@@ -522,7 +588,19 @@ const MealCard = ({
                   />
                 </DialogContent>
               </Dialog>
-              {/* Existing clock icon would go here if it were part of this component */}
+              {meal.entries.length > 0 && (
+                <Button
+                  size="default"
+                  onClick={openSetTimeDialog}
+                  title={t('diary.setTimeForEntries', 'Set time for entries')}
+                  aria-label={t(
+                    'diary.setTimeForEntries',
+                    'Set time for entries'
+                  )}
+                >
+                  <Clock className="w-4 h-4" />
+                </Button>
+              )}
               <Button
                 size="default"
                 onClick={() => onCopyClick(meal.type)}
@@ -1073,6 +1151,123 @@ const MealCard = ({
           </DialogContent>
         </Dialog>
       )}
+      <Dialog open={setTimeOpen} onOpenChange={handleSetTimeOpenChange}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {t('diary.setTimeForEntries', 'Set time for entries')}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                'diary.setTimeForEntriesDescription',
+                'Choose which entries in this meal to update and set their time.'
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor={`bulk-time-${meal.type}`}>
+                {t('editFoodEntry.timeOptional', 'Time (optional)')}
+              </Label>
+              <div className="flex items-center gap-2">
+                <TimeInput
+                  id={`bulk-time-${meal.type}`}
+                  value={bulkEntryTime}
+                  onChange={(value) => {
+                    setBulkEntryTime(value);
+                    setBulkEntryTimeTouched(true);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setBulkEntryTime('');
+                    setBulkEntryTimeTouched(true);
+                  }}
+                  disabled={!bulkEntryTime && bulkEntryTimeTouched}
+                >
+                  {t('editFoodEntry.clear', 'Clear')}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2 max-h-56 overflow-y-auto rounded-md border p-2">
+              <div className="flex items-center gap-2 pb-1 border-b">
+                <Checkbox
+                  id={`bulk-time-all-${meal.type}`}
+                  checked={
+                    meal.entries.length > 0 &&
+                    selectedTimeEntryIds.length === meal.entries.length
+                  }
+                  onCheckedChange={(checked) =>
+                    setSelectedTimeEntryIds(
+                      checked === true ? meal.entries.map((e) => e.id) : []
+                    )
+                  }
+                />
+                <Label
+                  htmlFor={`bulk-time-all-${meal.type}`}
+                  className="text-sm font-medium cursor-pointer"
+                >
+                  {t('common.selectAll', 'Select all')}
+                </Label>
+              </div>
+              {meal.entries.map((item) => {
+                const label = String(
+                  ('food_name' in item
+                    ? item.food_name
+                    : 'meal_name' in item
+                      ? item.meal_name
+                      : '') ?? ''
+                );
+                const checked = selectedTimeEntryIds.includes(item.id);
+                return (
+                  <div key={item.id} className="flex items-center gap-2 py-0.5">
+                    <Checkbox
+                      id={`bulk-time-item-${item.id}`}
+                      checked={checked}
+                      onCheckedChange={(isChecked) =>
+                        setSelectedTimeEntryIds((prev) =>
+                          isChecked === true
+                            ? [...prev, item.id]
+                            : prev.filter((id) => id !== item.id)
+                        )
+                      }
+                    />
+                    <Label
+                      htmlFor={`bulk-time-item-${item.id}`}
+                      className="text-sm cursor-pointer truncate flex-1"
+                    >
+                      {label}
+                    </Label>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleSetTimeOpenChange(false)}
+              >
+                {t('common.cancel', 'Cancel')}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  selectedTimeEntryIds.length === 0 ||
+                  isUpdatingTimes ||
+                  !bulkEntryTimeTouched
+                }
+                onClick={() => void handleApplyBulkTime()}
+              >
+                {t('common.apply', 'Apply')}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <ImageLightbox {...lightboxProps} />
     </>
   );

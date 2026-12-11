@@ -197,7 +197,14 @@ export function resolveExerciseCalories(
   activeCaloriesFromExercise: number,
   backgroundStepCalories: number
 ): ResolvedExerciseCalories {
-  const workoutPlusSteps = loggedExerciseCalories + backgroundStepCalories;
+  const effectiveBackgroundSteps =
+    activeCaloriesFromExercise > 0
+      ? Math.min(
+          backgroundStepCalories,
+          Math.max(0, activeCaloriesFromExercise - loggedExerciseCalories)
+        )
+      : backgroundStepCalories;
+  const workoutPlusSteps = loggedExerciseCalories + effectiveBackgroundSteps;
 
   if (
     activeCaloriesFromExercise > 0 &&

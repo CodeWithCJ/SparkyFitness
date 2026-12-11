@@ -60,10 +60,10 @@ describe('getResolvedExerciseCaloriesRange', () => {
     expect(day?.source).toBe('active');
   });
 
-  test('prefers logged + background steps when that arm is larger', async () => {
+  test('prefers logged + background steps when no active calories cap them', async () => {
     vi.mocked(
       exerciseEntryRepository.getDailyExerciseCalorieSplitRange
-    ).mockResolvedValue([split('2026-08-20', 18, 150)]);
+    ).mockResolvedValue([split('2026-08-20', 0, 150)]);
     vi.mocked(
       measurementRepository.getCheckInMeasurementsByDateRange
     ).mockResolvedValue([{ entry_date: '2026-08-20', steps: 5786 }]);
@@ -72,7 +72,7 @@ describe('getResolvedExerciseCaloriesRange', () => {
       await getResolvedExerciseCaloriesRange(USER, '2026-08-20', '2026-08-20')
     ).get('2026-08-20');
 
-    // 5,786 background steps at 80kg/180cm is 183 kcal, so 150 + 183 beats 18.
+    // 5,786 background steps at 80kg/180cm is 183 kcal, so 150 + 183 = 333.
     expect(day?.stepCalories).toBe(183);
     expect(day?.calories).toBe(333);
     expect(day?.source).toBe('logged');

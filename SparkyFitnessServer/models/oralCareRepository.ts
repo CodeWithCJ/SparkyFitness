@@ -128,6 +128,62 @@ export async function upsertOralCareSession(
   }
 }
 
+/**
+ * Inserts a session or replays an existing row on (user, provider, external_id)
+ * without overwriting edits made after initial creation.
+ */
+export async function createOralCareSession(
+  userId: string,
+  data: OralCareSessionInsert,
+  authenticatedUserId: string = userId
+): Promise<{ row: OralCareSessionRow; created: boolean }> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = (await client.query(
+      `INSERT INTO oral_care_sessions (
+         user_id, entry_date, start_time, end_time, duration_seconds,
+         care_type, custom_label, provider, external_id, notes,
+         created_by_user_id, updated_by_user_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+       ON CONFLICT (user_id, provider, external_id)
+         WHERE external_id IS NOT NULL
+       DO NOTHING
+       RETURNING *`,
+      [
+        userId,
+        data.entry_date,
+        data.start_time,
+        data.end_time,
+        data.duration_seconds,
+        data.care_type,
+        data.custom_label,
+        data.provider,
+        data.external_id,
+        data.notes,
+        authenticatedUserId,
+      ]
+    )) as { rows: RawRow[] };
+    if (result.rows[0]) {
+      return { row: mapRow(result.rows[0]), created: true };
+    }
+    const existing = (await client.query(
+      `SELECT * FROM oral_care_sessions
+       WHERE user_id = $1 AND provider = $2 AND external_id = $3`,
+      [userId, data.provider, data.external_id]
+    )) as { rows: RawRow[] };
+    if (!existing.rows[0]) {
+      const err = new Error(
+        'Oral care session conflict: existing row was removed concurrently'
+      ) as Error & { statusCode: number };
+      err.statusCode = 409;
+      throw err;
+    }
+    return { row: mapRow(existing.rows[0]), created: false };
+  } finally {
+    client.release();
+  }
+}
+
 export async function getOralCareSessionsRange(
   userId: string,
   startDate: string,

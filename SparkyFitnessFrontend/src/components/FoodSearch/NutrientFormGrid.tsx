@@ -14,6 +14,7 @@ import type { GlycemicIndex, NumericFoodVariantKeys } from '@/types/food';
 import type { FormFoodVariant } from '@/utils/foodForm';
 import {
   caloriesFromMacros,
+  macroCalorieMismatch,
   saltGramsToSodiumMg,
   sodiumMgToSaltGrams,
 } from '@workspace/shared';
@@ -203,6 +204,13 @@ export function NutrientGrid({
         fat: variant.fat,
         alcohol: variant.alcohol_g,
       });
+      const mismatch = macroCalorieMismatch({
+        calories: variant.calories,
+        protein: variant.protein,
+        carbs: variant.carbs,
+        fat: variant.fat,
+        alcohol: variant.alcohol_g,
+      });
       return (
         <div className="flex flex-col">
           <NutrientInput
@@ -242,6 +250,23 @@ export function NutrientGrid({
                 'Calculate from macros'
               )}
             </Button>
+          )}
+          {mismatch && (
+            <p
+              role="status"
+              className="mt-1 text-xs text-amber-600 dark:text-amber-400"
+            >
+              {t(
+                'foodSearch.nutrientFormGrid.macroCalorieMismatch',
+                'Entered energy does not match macros (~{{expected}} {{energyUnit}}).',
+                {
+                  expected: Math.round(
+                    convertEnergy(mismatch.expectedKcal, 'kcal', energyUnit)
+                  ),
+                  energyUnit,
+                }
+              )}
+            </p>
           )}
         </div>
       );

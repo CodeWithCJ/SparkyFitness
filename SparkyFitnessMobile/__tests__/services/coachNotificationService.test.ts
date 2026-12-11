@@ -25,6 +25,9 @@ jest.mock('../../src/services/notificationServerScope', () => ({
 }));
 jest.mock('../../src/services/notifications', () => ({
   COACHES_CHANNEL_ID: 'coaches',
+  COACH_MESSAGE_KIND: 'coach-message',
+  COACH_NUDGE_CATEGORY: 'coach-nudge',
+  cancelScheduledNotificationsMatching: jest.fn(),
   ensureCoachesChannel: jest.fn(),
   hasNotificationPermission: () => mockHasPermission(),
 }));

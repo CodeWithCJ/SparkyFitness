@@ -34,7 +34,11 @@ import {
 } from '../../services/mealPlanSelection';
 import { useMealTypes, usePreferences } from '../../hooks';
 import { useSaveFood } from '../../hooks/useSaveFood';
-import { isPendingFoodId } from '../../offline/foodCreateHandOver';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
+import {
+  isPendingFoodId,
+  sharingNeedsServer,
+} from '../../offline/foodCreateHandOver';
 import {
   resolveSelectedVariant,
   useAddFoodEntry,
@@ -49,6 +53,7 @@ import {
 import { formatTimeLabel } from '../../utils/entryTimeDisplay';
 import { parseOptional } from '../../types/foodInfo';
 import {
+  applyExplicitSharing,
   createFoodVariant,
   deleteFoodVariant,
   fetchFoodVariants,
@@ -107,6 +112,7 @@ interface FoodSaveSnapshot {
   images: string;
   barcode: string | null;
   isQuickFood: boolean;
+  sharedWithPublic: boolean;
 }
 
 export function CreateFoodMode({
@@ -286,6 +292,15 @@ export function CreateFoodMode({
       : mealType.name;
 
   const [saveToDatabase, setSaveToDatabase] = useState(true);
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch. A food that is only logged (not saved) stays private.
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const savesFood = !isLogEntryMode || saveToDatabase;
+  const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
+  // Only a choice the person made counts when the server matches an existing food of theirs
+  // (same barcode) instead of creating one: that food keeps its sharing unless they asked.
+  const explicitShare = savesFood ? shareChoice : undefined;
   const initialServingSize =
     parseDecimalInput(initialFood?.servingSize ?? '') || 100;
   const [formServingSize, setFormServingSize] = useState(initialServingSize);
@@ -404,6 +419,24 @@ export function CreateFoodMode({
   });
 
   const isSubmitting = isAddPending || isSavePending || isPortionSaving;
+  // Locked while saving: the request carries the value it was sent with.
+  const shareRow = (
+    <View className="flex-row items-center justify-between">
+      <Text className="text-text-secondary text-base flex-shrink">
+        {t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+      </Text>
+      <Switch
+        accessibilityLabel={t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+        value={sharePublic}
+        onValueChange={setShareChoice}
+        disabled={isSubmitting}
+      />
+    </View>
+  );
 
   const handleSubmit = async (data: FoodFormData) => {
     if (!data.name.trim()) {
@@ -489,6 +522,7 @@ export function CreateFoodMode({
       alcohol_g: parseOptional(data.alcoholG),
       is_custom: true,
       is_quick_food: isLogEntryMode ? !saveToDatabase : false,
+      shared_with_public: sharePublic,
       is_default: true,
       barcode: resolvedBarcode,
       provider_type: providerType ?? null,
@@ -507,28 +541,72 @@ export function CreateFoodMode({
       images: JSON.stringify(imageArgs ?? null),
       barcode: resolvedBarcode,
       isQuickFood: saveFoodPayload.is_quick_food,
+      sharedWithPublic: saveFoodPayload.shared_with_public,
+    };
+
+    // The food is saved, but a share choice that could not be applied is told to the person,
+    // and the form stays open for a retry: this request is outside the save hook's error toast.
+    const shareAfterSave = async (saved: FoodItem) => {
+      try {
+        const aligned = await applyExplicitSharing(saved, explicitShare);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (aligned !== saved) invalidateFoodCaches(queryClient, aligned.id);
+        return aligned;
+      } catch (error) {
+        Toast.show({
+          type: 'error',
+          text1: t('createFood.errors.sharingFailed', {
+            defaultValue: 'Could not update sharing',
+          }),
+          text2: t('createFood.errors.sharingFailedMessage', {
+            defaultValue:
+              'The food was saved. Try again to change who can see it.',
+          }),
+        });
+        throw error;
+      }
     };
 
     const saveFoodForForm = async () => {
       if (portionDraft.length === 0 && !savedFoodRef.current) {
-        // A food made only for the library can wait on the phone, unless it
-        // carries equivalent servings: those are saved after the food and
-        // would be lost, so that food needs the server.
-        return saveFoodAsync(
-          saveFoodPayload,
-          imageArgs,
-          undefined,
-          isLibraryMode && cleanEquivalents.length === 0
-        );
+        // Held locked until the sharing request settles too, not only the save.
+        setIsPortionSaving(true);
+        try {
+          // A food made only for the library can wait on the phone, unless it
+          // carries equivalent servings (saved after the food, so they would be
+          // lost) or a share choice only the server can apply to a food it matches
+          // by barcode: those need the server.
+          return await shareAfterSave(
+            await saveFoodAsync(
+              saveFoodPayload,
+              imageArgs,
+              undefined,
+              isLibraryMode &&
+                cleanEquivalents.length === 0 &&
+                !sharingNeedsServer(saveFoodPayload, explicitShare)
+            )
+          );
+        } finally {
+          setIsPortionSaving(false);
+        }
       }
       setIsPortionSaving(true);
       try {
         let saved = savedFoodRef.current;
         let source: FoodItem['default_variant'];
         if (!saved) {
-          saved = await saveFoodAsync(saveFoodPayload, imageArgs);
+          saved = await shareAfterSave(
+            await saveFoodAsync(saveFoodPayload, imageArgs)
+          );
           savedFoodRef.current = saved;
-          savedRequestRef.current = requestSnapshot;
+          // What the server holds, not what was asked: a matched food may keep its own.
+          savedRequestRef.current = {
+            ...requestSnapshot,
+            sharedWithPublic:
+              typeof saved.shared_with_public === 'boolean'
+                ? saved.shared_with_public
+                : requestSnapshot.sharedWithPublic,
+          };
           source = saved.default_variant;
           savedReferenceVariantIdRef.current = source.id ?? null;
         } else {
@@ -575,6 +653,14 @@ export function CreateFoodMode({
             )
           )
             metadata.is_quick_food = requestSnapshot.isQuickFood;
+          if (
+            explicitShare !== undefined &&
+            metadataChanged(
+              'shared_with_public',
+              requestSnapshot.sharedWithPublic !== previous?.sharedWithPublic
+            )
+          )
+            metadata.shared_with_public = requestSnapshot.sharedWithPublic;
           const imagesChanged =
             pendingMetadataImagesRef.current ||
             previous?.images !== requestSnapshot.images;
@@ -959,6 +1045,7 @@ export function CreateFoodMode({
     // isSavingRef is set in onSuccess so it stays false if addEntry fails.
     addEntry({
       saveFoodPayload,
+      explicitSharing: explicitShare,
       saveFoodImages: imageArgs,
       hasEquivalentServings: cleanEquivalents.length > 0,
       createEntryPayload: {
@@ -1200,8 +1287,13 @@ export function CreateFoodMode({
                 onValueChange={setSaveToDatabase}
               />
             </View>
+            {saveToDatabase ? shareRow : null}
           </View>
-        ) : null}
+        ) : (
+          <View className="bg-surface rounded-xl p-4 shadow-sm">
+            {shareRow}
+          </View>
+        )}
         {showBarcodeField ? (
           <BarcodeField
             value={barcodeInput}

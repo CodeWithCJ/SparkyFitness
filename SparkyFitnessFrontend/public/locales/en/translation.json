@@ -4188,7 +4188,8 @@
       "protein2": "Protein:",
       "carbs": "Carbs:",
       "fat2": "Fat:",
-      "startDateToEndDate": "{{start_date}} to {{end_date}}"
+      "startDateToEndDate": "{{start_date}} to {{end_date}}",
+      "macroCalorieMismatch": "Calories do not match macros (~{{expected}} {{energyUnit}})."
     },
     "mealDistribution": {
       "selectTemplate": "Select a Distribution Template",
@@ -4329,7 +4330,8 @@
     "notice": "Notice",
     "type": "Type",
     "unit": "Unit",
-    "value": "Value"
+    "value": "Value",
+    "apply": "Apply"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
@@ -4774,7 +4776,13 @@
       "loggedEarlier": "Logged more than {{days}} days ago",
       "trend": "Trend",
       "unavailable": "Weight could not be loaded."
-    }
+    },
+    "details": "Details",
+    "noContributingFoods": "No logged foods contributed to this nutrient today.",
+    "nutrientBreakdown": "Daily Nutrient Breakdown",
+    "nutrientBreakdownDescription": "Progress across all macros and micronutrients for {{date}}. Click any nutrient to see contributing foods.",
+    "setTimeForEntries": "Set time for entries",
+    "setTimeForEntriesDescription": "Choose which entries in this meal to update and set their time."
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -4881,7 +4889,11 @@
       "noWaterCredit": "no water",
       "noWaterCreditHint": "This drink is set to count as no water",
       "zeroPercentWater": "0% water",
-      "todaySDrinks": "Today's drinks ({{logEntriesCount}})"
+      "todaySDrinks": "Today's drinks ({{logEntriesCount}})",
+      "customAmount": "Custom amount",
+      "customAmountTitle": "Log Custom Water Amount",
+      "customAmountDescription": "Enter a one-off amount in {{unit}} without changing your containers.",
+      "logAmount": "Log"
     },
     "copyFoodEntryDialog": {
       "title": "Copy Food Entries",
@@ -7880,7 +7892,9 @@
     "title": "Import Diary Log (CSV)",
     "unit": "Unit",
     "uploadCsv": "Upload CSV",
-    "validationErrorTitle": "Validation Error"
+    "validationErrorTitle": "Validation Error",
+    "perServingDescription": "Enable this if your CSV reports nutrients for 1 unit instead of the total logged quantity.",
+    "perServingLabel": "CSV nutrition values are per 1 unit (per serving)"
   },
   "csvImport": {
     "changeFormat": "Change",
@@ -8904,7 +8918,8 @@
       "low": "Rough"
     },
     "aboutThisFood": "About this food",
-    "entryNotes": "Note for this entry (optional)"
+    "entryNotes": "Note for this entry (optional)",
+    "date": "Date"
   },
   "release": {
     "whatsNew": "What's New"
@@ -10424,7 +10439,8 @@
       "saltShort": "salt",
       "sodiumOption": "Sodium (mg)",
       "saltOption": "Salt (g)",
-      "calculateFromMacros": "Calculate from macros"
+      "calculateFromMacros": "Calculate from macros",
+      "macroCalorieMismatch": "Entered energy does not match macros (~{{expected}} {{energyUnit}})."
     },
     "nutrientGrid": {
       "protein": "protein",

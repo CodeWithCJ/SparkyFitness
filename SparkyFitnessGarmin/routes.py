@@ -1661,6 +1661,10 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 activity_details = sub_results[0] if not isinstance(sub_results[0], Exception) else None
                 activity_splits = sub_results[1] if not isinstance(sub_results[1], Exception) else None
                 activity_weather = sub_results[2] if not isinstance(sub_results[2], Exception) else None
+                if isinstance(activity_weather, dict) and "measurementSystem" not in activity_weather:
+                    unit_system = getattr(garmin, "unit_system", None)
+                    if unit_system:
+                        activity_weather = {**activity_weather, "measurementSystem": unit_system}
                 activity_hr_in_timezones = sub_results[3] if not isinstance(sub_results[3], Exception) else None
                 activity_exercise_sets = sub_results[4] if not isinstance(sub_results[4], Exception) else None
                 activity_gear = sub_results[5] if not isinstance(sub_results[5], Exception) else None

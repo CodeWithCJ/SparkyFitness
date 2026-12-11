@@ -1,6 +1,9 @@
 import * as Notifications from 'expo-notifications';
 
-import { addNotificationResponseListener } from './notifications';
+import {
+  COACH_OPEN_ACTION,
+  addNotificationResponseListener,
+} from './notifications';
 import { navigationRef } from '../components/ActiveWorkoutBar';
 import { COACH_MESSAGE_KIND } from './coachNotificationService';
 import {
@@ -18,7 +21,8 @@ async function openCoachThreadIfTapped(
 ): Promise<boolean> {
   const data = response.notification.request.content.data;
   if (
-    response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ||
+    (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER &&
+      response.actionIdentifier !== COACH_OPEN_ACTION) ||
     data?.kind !== COACH_MESSAGE_KIND ||
     typeof data.coachId !== 'string'
   ) {

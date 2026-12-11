@@ -15,6 +15,7 @@ import externalProviderRepository from '../models/externalProviderRepository.js'
 import {
   claimProviderSync,
   releaseProviderSync,
+  startProviderSyncAfterCooldown,
   SYNC_CLAIM_EXPIRY_MINUTES,
 } from '../services/providerSyncClaim.js';
 
@@ -177,6 +178,57 @@ describe('provider sync claims in the database', () => {
 
     await releaseProviderSync({ ids: [garminId], claimedAt: renewedAt });
     expect(await syncStartedAt(garminId)).toBeNull();
+  });
+
+  it('keeps an on-demand cooldown in the row, apart from scheduled claims', async () => {
+    if (!dbAvailable) return;
+    const target = { userId, providerId: garminId };
+    const attempted = async () =>
+      (
+        await db.query(
+          'SELECT sync_attempted_at FROM external_data_providers WHERE id = $1',
+          [garminId]
+        )
+      ).rows[0].sync_attempted_at as Date | null;
+    const onDemand = () =>
+      startProviderSyncAfterCooldown(target, 5, async () => 'done');
+
+    const first = await onDemand();
+    expect(typeof first).toBe('object');
+    const firstAttempt = await attempted();
+    expect(firstAttempt).not.toBeNull();
+    if (typeof first === 'object') await first.running;
+
+    // Refused for the cooldown, not because a sync is running.
+    expect(await onDemand()).toBe('recently_tried');
+    expect(await syncStartedAt(garminId)).toBeNull();
+
+    // A scheduled claim ignores the cooldown and leaves the column alone.
+    const scheduled = await claimProviderSync(target);
+    expect(scheduled).not.toBeNull();
+    expect(await onDemand()).toBe('already_running');
+    await releaseProviderSync(scheduled!);
+    expect(await attempted()).toEqual(firstAttempt);
+
+    // A recent successful sync counts too, and an old attempt does not.
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    await db.query(
+      'UPDATE external_data_providers SET sync_attempted_at = $1, last_sync_at = NOW() WHERE id = $2',
+      [old, garminId]
+    );
+    expect(await onDemand()).toBe('recently_tried');
+    await db.query(
+      'UPDATE external_data_providers SET last_sync_at = $1 WHERE id = $2',
+      [old, garminId]
+    );
+    const again = await onDemand();
+    expect(typeof again).toBe('object');
+    if (typeof again === 'object') await again.running;
+
+    await db.query(
+      'UPDATE external_data_providers SET sync_attempted_at = NULL, last_sync_at = NULL WHERE id = $1',
+      [garminId]
+    );
   });
 
   it('does not claim another user’s row by id', async () => {

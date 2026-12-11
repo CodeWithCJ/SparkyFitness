@@ -38,8 +38,11 @@ jest.mock('../../src/services/api/fastingApi', () => ({
 
 // Used by useEndFast's eager cancel; scheduling is irrelevant to these tests.
 jest.mock('../../src/services/notifications', () => ({
+  FASTING_GOAL_ALERT_KIND: 'fasting-goal',
+  FASTING_GOAL_CATEGORY: 'fasting-goal',
   scheduleFastGoalNotification: jest.fn().mockResolvedValue('notif-x'),
   cancelScheduledNotification: jest.fn().mockResolvedValue(undefined),
+  cancelScheduledNotificationsMatching: jest.fn().mockResolvedValue(undefined),
 }));
 
 // useRefetchOnFocus relies on a navigation context we don't mount here.

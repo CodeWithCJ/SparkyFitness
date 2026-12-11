@@ -66,6 +66,9 @@ Monitor your weight, sleep, mood, and daily habits.
 | **Oral Care**      | `get_oral_care_summary`       | "Did I brush twice a day this week?"            |
 | **Blood Pressure** | `log_blood_pressure`, `get_blood_pressure_summary` | "Log 122 over 79 with a pulse of 64." |
 | **Immunizations**  | `list_immunizations`          | "Which vaccines am I due for?"                  |
+| **Provider Sync**  | `sparky_sync_providers`       | "Sync my providers, then show today's steps."   |
+
+`sparky_sync_providers` pulls from every connected provider the server syncs itself, or one of them, over the same recent days as the automatic sync. It returns a status and last sync time per provider, never credentials. Read-only API keys do not get it. Data that a phone or Home Assistant sends to SparkyFitness cannot be pulled.
 
 ### 📋 Goals, Habits & Reports
 

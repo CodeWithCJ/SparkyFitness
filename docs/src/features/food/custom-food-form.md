@@ -8,6 +8,14 @@ Choosing Custom Food will open a window where you can input a name, brand and bo
 <img width="1079" height="827" alt="grafik" src="https://github.com/user-attachments/assets/2683d48a-c9eb-4bea-bc1f-e97a4c51a42c" />
 
 
+## Calories from macros
+
+Next to **Calories**, **Calculate from macros** fills the field from the macros you have entered: 4 calories per gram of protein and carbs, 9 per gram of fat and 7 per gram of alcohol, shown in your energy unit. It appears once a macro has a value and changes nothing until you tap it, so a label's own calorie figure is never overwritten unasked.
+
+## Share publicly
+
+A new food has a **Share this food publicly** switch. It starts from your **Share new foods publicly** [default](/features/settings/preferences#food-logging-defaults) and can be changed for each food. It applies to foods saved to your database; a food you only log stays private.
+
 ## Named portions
 
 On web and mobile, keep the label's reference serving (for example, **100 g**)

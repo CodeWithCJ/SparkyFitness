@@ -5,6 +5,7 @@ import withingsDataProcessor from '../integrations/withings/withingsDataProcesso
 import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle } from '../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { isPermissionRejection } from './providerFetchResult.js';
 import { todayInZone, addDays, dayRangeToUtcRange } from '@workspace/shared';
 
 /**
@@ -133,6 +134,7 @@ async function syncWithingsData(
         success: true,
         source: 'local_raw_replay',
         bundle_updated: bundle.last_updated,
+        failedRequiredFetches: [],
       };
     } catch (error) {
       log(
@@ -149,12 +151,19 @@ async function syncWithingsData(
       'info',
       `[withingsService] Fetching live Withings data for user ${userId}`
     );
+    const failedRequiredFetches: string[] = [];
     // Helper to safely fetch raw data (logging is handled inside the integration methods)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async function safeFetch(dataType: any, fetchFn: any) {
+    async function safeFetch<T>(
+      dataType: string,
+      fetchFn: () => Promise<T>,
+      required = false
+    ): Promise<T | null> {
       try {
         return await fetchFn();
       } catch (error) {
+        if (required && !isPermissionRejection(error)) {
+          failedRequiredFetches.push(dataType);
+        }
         log(
           'warn',
           // @ts-expect-error TS(2571): Object is of type 'unknown'.
@@ -166,12 +175,15 @@ async function syncWithingsData(
     // 1. Fetch EVERYTHING first (The Safe Phase)
     log('debug', '[withingsService] Phase 1: Capturing raw API responses...');
     const bundle = {
-      measures: await safeFetch('raw_measures', () =>
-        withingsIntegrationService.fetchMeasuresData(
-          userId,
-          startDateUnix,
-          endDateUnix
-        )
+      measures: await safeFetch(
+        'raw_measures',
+        () =>
+          withingsIntegrationService.fetchMeasuresData(
+            userId,
+            startDateUnix,
+            endDateUnix
+          ),
+        true
       ),
       heart: await safeFetch('raw_heart', () =>
         withingsIntegrationService.fetchHeartData(
@@ -250,22 +262,28 @@ async function syncWithingsData(
         bundle.activity
       );
     }
-    // Update last_sync_at (redundant if already updated, but safe)
-    // Update last_sync_at (redundant if already updated, but safe)
-    const client = await getSystemClient();
-    try {
-      await client.query(
-        "UPDATE external_data_providers SET last_sync_at = NOW() WHERE user_id = $1 AND provider_type = 'withings'",
-        [userId]
+    // Update last_sync_at, unless a required fetch failed
+    if (failedRequiredFetches.length === 0) {
+      const client = await getSystemClient();
+      try {
+        await client.query(
+          "UPDATE external_data_providers SET last_sync_at = NOW() WHERE user_id = $1 AND provider_type = 'withings'",
+          [userId]
+        );
+      } finally {
+        client.release();
+      }
+    } else {
+      log(
+        'warn',
+        `[withingsService] Withings sync for user ${userId} is incomplete (failed required fetches: ${failedRequiredFetches.join(', ')}); last_sync_at not updated.`
       );
-    } finally {
-      client.release();
     }
     log(
       'info',
       `[withingsService] Full Withings live sync completed for user ${userId}.`
     );
-    return { success: true, source: 'live_api' };
+    return { success: true, source: 'live_api', failedRequiredFetches };
   } catch (error) {
     log(
       'error',

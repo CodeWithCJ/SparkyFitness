@@ -843,6 +843,9 @@ async function getDailyNutritionTotalsRange(
     ).join(',\n              ');
     const legacyAmbiguousEntryCount = String.raw`COUNT(fe.id) FILTER (WHERE fe.unit ~ '^\s*[0-9]+(?:\.[0-9]+)?\s+\S') AS legacy_ambiguous_entry_count`;
     rangeSelects += `,\n              ${legacyAmbiguousEntryCount}`;
+    // Days with only supplements come back too (see the UNION below); this
+    // lets a caller tell them from days with food logged.
+    rangeSelects += ',\n              COUNT(fe.id)::int AS food_entry_count';
     const result = await client.query(
       `SELECT d.entry_date,
               ${rangeSelects}

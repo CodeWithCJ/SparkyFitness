@@ -458,6 +458,7 @@ const Diary = () => {
             selectedDate={selectedDate}
             dayTotals={dayTotals as unknown as DayTotals}
             goals={effectiveGoals}
+            foodEntries={foodEntries}
             calorieBudget={
               summaryData?.calorieBalance
                 ? getCalorieBudget(

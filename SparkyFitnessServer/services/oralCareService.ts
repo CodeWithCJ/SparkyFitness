@@ -186,7 +186,16 @@ export async function createSession(
   actingUserId: string,
   body: CreateOralCareSessionBody
 ): Promise<OralCareSessionResponse> {
-  const row = await oralCareRepository.upsertOralCareSession(
+  const { session } = await createSessionWithStatus(userId, actingUserId, body);
+  return session;
+}
+
+export async function createSessionWithStatus(
+  userId: string,
+  actingUserId: string,
+  body: CreateOralCareSessionBody
+): Promise<{ session: OralCareSessionResponse; created: boolean }> {
+  const { row, created } = await oralCareRepository.createOralCareSession(
     userId,
     {
       entry_date: body.entry_date,
@@ -197,12 +206,15 @@ export async function createSession(
       custom_label:
         body.care_type === 'other' ? (body.custom_label ?? null) : null,
       provider: body.provider,
-      external_id: null,
+      external_id: body.external_id ?? null,
       notes: body.notes ?? null,
     },
     actingUserId
   );
-  return respondWithDayCoverage(userId, actingUserId, row);
+  return {
+    session: await respondWithDayCoverage(userId, actingUserId, row),
+    created,
+  };
 }
 
 export async function updateSession(

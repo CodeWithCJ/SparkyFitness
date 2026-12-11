@@ -692,21 +692,24 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
   Toothbrushing: (rec, _record, _metricConfig, output) => {
     if (isOwnRecord(rec)) return;
 
-    const uuid = rec.uuid as string | undefined;
-    if (!uuid || !rec.startTime || !rec.endTime) return;
-
+    if (!rec.startTime) return;
     const start = new Date(rec.startTime as string).getTime();
-    const end = new Date(rec.endTime as string).getTime();
+    const end = rec.endTime ? new Date(rec.endTime as string).getTime() : start;
     if (isNaN(start) || isNaN(end) || end < start) return;
     const durationSeconds = Math.round((end - start) / 1000);
+    const uuid =
+      (rec.uuid as string | undefined) ||
+      `hk-toothbrushing-${new Date(start).toISOString()}`;
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(end).toISOString();
 
     const brush: TransformedToothbrushingSession = {
       type: 'Toothbrushing',
       source: HEALTHKIT_SOURCE,
       source_id: uuid,
-      timestamp: rec.startTime as string,
-      startTime: rec.startTime as string,
-      endTime: rec.endTime as string,
+      timestamp: startIso,
+      startTime: startIso,
+      endTime: endIso,
       duration_seconds: durationSeconds,
       value: durationSeconds / 60,
       ...extractTimezoneMetadata(rec),

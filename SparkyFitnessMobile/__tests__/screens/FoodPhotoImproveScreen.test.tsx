@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -325,6 +326,20 @@ describe('FoodPhotoImproveScreen', () => {
   });
 
   describe('add another image', () => {
+    const originalPlatformOS = Platform.OS;
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+    });
+    afterEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: originalPlatformOS,
+        configurable: true,
+      });
+    });
+
     const mockLibrary = ImagePicker.launchImageLibraryAsync as jest.Mock;
     const mockCamera = ImagePicker.launchCameraAsync as jest.Mock;
     const mockCameraPermission =

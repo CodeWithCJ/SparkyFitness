@@ -176,6 +176,9 @@ describe('providerSyncScheduler', () => {
         sync_frequency: 'manual',
       } as never,
     ]);
+    vi.mocked(withingsServiceCentral.syncWithingsData).mockResolvedValueOnce({
+      failedRequiredFetches: [],
+    } as never);
 
     const withingsConfig = PROVIDER_SYNC_CONFIGS.find(
       (c) => c.name === 'Withings'
@@ -191,6 +194,31 @@ describe('providerSyncScheduler', () => {
     expect(
       externalProviderRepository.updateProviderLastSync
     ).toHaveBeenCalledWith('p-1', expect.any(Date));
+  });
+
+  it('leaves last_sync_at alone when a required Withings fetch failed', async () => {
+    vi.mocked(externalProviderRepository.getProvidersByType).mockResolvedValue([
+      {
+        id: 'p-1',
+        user_id: 'u-1',
+        is_active: true,
+        sync_frequency: 'hourly',
+      } as never,
+    ]);
+    vi.mocked(withingsServiceCentral.syncWithingsData).mockResolvedValueOnce({
+      failedRequiredFetches: ['raw_measures'],
+    } as never);
+
+    await runProviderSync(
+      PROVIDER_SYNC_CONFIGS.find(
+        (c) => c.name === 'Withings'
+      ) as ProviderSyncConfig
+    );
+
+    expect(withingsServiceCentral.syncWithingsData).toHaveBeenCalledTimes(1);
+    expect(
+      externalProviderRepository.updateProviderLastSync
+    ).not.toHaveBeenCalled();
   });
 
   it('handles provider syncing for COROS', async () => {
@@ -778,6 +806,22 @@ describe('providerSyncScheduler', () => {
       expect(loadUserTimezone).not.toHaveBeenCalled();
     }
   );
+
+  it('syncs Hevy on demand whatever its automatic setting', async () => {
+    await PROVIDER_SYNC_CONFIGS.find((c) => c.name === 'Hevy')!.syncNow!({
+      id: 'p-hevy',
+      user_id: 'u-hevy',
+      is_active: true,
+      sync_frequency: 'manual',
+    });
+
+    expect(hevyService.syncHevyData).toHaveBeenCalledWith(
+      'u-hevy',
+      'u-hevy',
+      false,
+      'p-hevy'
+    );
+  });
 
   it('uses the generic daily gate for providers without a custom gate', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
