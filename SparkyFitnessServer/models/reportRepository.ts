@@ -934,8 +934,8 @@ interface TrainingLoadSessionRow {
   durationMinutes: number;
   avgHeartRate: number | null;
   zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
-  /** Minutes the zones leave uncovered and the average heart rate recorded for them. */
-  uncoveredHeartRate?: { minutes: number; bpm: number } | null;
+  /** Entries the zones leave uncovered, each with its minutes and average heart rate. */
+  uncoveredHeartRate?: { minutes: number; bpm: number }[] | null;
   /** Load of the logged sets (session RPE x minutes x 0.5); null without working sets. */
   muscularLoad?: number | null;
   /** True when that load assumed an effort for sets with no RPE or RIR. */
@@ -1054,20 +1054,12 @@ function combineLinkedSession(
   const zonesCoverSession =
     zoneMinutes >= durationMinutes * ZONES_COVER_SESSION_SHARE;
   const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
-  const uncoveredMinutes = uncoveredEntries.reduce(
-    (sum, s) => sum + s.durationMinutes,
-    0
-  );
   const uncoveredHeartRate =
-    zoneSeconds !== null && !zonesCoverSession && uncoveredMinutes > 0
-      ? {
-          minutes: uncoveredMinutes,
-          bpm:
-            uncoveredEntries.reduce(
-              (sum, s) => sum + (s.avgHeartRate ?? 0) * s.durationMinutes,
-              0
-            ) / uncoveredMinutes,
-        }
+    zoneSeconds !== null && !zonesCoverSession && uncoveredEntries.length > 0
+      ? uncoveredEntries.map((s) => ({
+          minutes: s.durationMinutes,
+          bpm: s.avgHeartRate ?? 0,
+        }))
       : null;
   const withHr = synced.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
