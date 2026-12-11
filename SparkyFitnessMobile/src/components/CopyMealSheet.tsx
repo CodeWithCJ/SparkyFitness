@@ -368,10 +368,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetScrollView contentContainerClassName="pb-safe-or-8">
+        <BottomSheetScrollView>
           {source && (
             <SheetTapGuard>
-              <View className="px-5">
+              <View className="px-5 pb-safe-or-8">
                 <View className="items-center mb-4">
                   <Text className="text-text-primary text-lg font-semibold text-center">
                     {move

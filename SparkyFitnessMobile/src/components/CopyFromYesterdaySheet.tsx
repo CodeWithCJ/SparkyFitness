@@ -191,10 +191,10 @@ const CopyFromYesterdaySheet = forwardRef<
       onChange={handleChange}
       onDismiss={handleDismiss}
     >
-      <BottomSheetScrollView contentContainerClassName="pb-safe-or-8">
+      <BottomSheetScrollView>
         {targetDate && (
           <SheetTapGuard>
-            <View className="px-5">
+            <View className="px-5 pb-safe-or-8">
               <View className="items-center mb-4">
                 <Text className="text-text-primary text-lg font-semibold text-center">
                   {t('copyFromYesterday.title', {

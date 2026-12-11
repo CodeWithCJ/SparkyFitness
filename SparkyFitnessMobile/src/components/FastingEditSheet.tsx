@@ -415,9 +415,9 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
+        <BottomSheetScrollView contentContainerClassName="bg-surface">
           <SheetTapGuard>
-            <View>
+            <View className="px-5 pb-safe-or-8">
               <Text className="text-lg font-semibold text-text-primary text-center mb-1">
                 {isCreate
                   ? t('fastingEdit.addPastTitle', {

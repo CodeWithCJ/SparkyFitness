@@ -134,6 +134,26 @@ describe('NutritionMacroCard', () => {
     });
   });
 
+  it('shows the grams left and over with one decimal (#2728)', () => {
+    const { getByText } = render(
+      <NutritionMacroCard
+        calories={1500}
+        protein={99.6}
+        carbs={200.04}
+        fat={30}
+        calorieGoal={2000}
+        proteinGoal={100}
+        carbsGoal={200}
+        fatGoal={62.5}
+        goalPercentages={{ calories: 75, protein: 100, carbs: 100, fat: 48 }}
+      />
+    );
+    expect(getByText(/0\.4g left/)).toBeTruthy();
+    // A difference that rounds to zero at one decimal is met, not "0g over".
+    expect(getByText(/met/)).toBeTruthy();
+    expect(getByText(/32\.5g left/)).toBeTruthy();
+  });
+
   describe('onMacroPress', () => {
     const goalProps = {
       ...baseProps,

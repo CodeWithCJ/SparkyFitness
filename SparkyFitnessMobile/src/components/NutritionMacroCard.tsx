@@ -265,19 +265,20 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                   </View>
                   {goalPct != null
                     ? (() => {
-                        const diff = macro.goal ? macro.goal - macro.value : 0;
+                        // One decimal, like the amounts above it (#2728).
+                        const diff = macro.goal
+                          ? Math.round((macro.goal - macro.value) * 10) / 10
+                          : 0;
                         const remainingText =
                           diff > 0
                             ? t('nutrition.remaining', {
                                 defaultValue: '{{value}}g left',
-                                value: formatLocalizedNumber(Math.round(diff)),
+                                value: formatMacroForDisplay(diff),
                               })
                             : diff < 0
                               ? t('nutrition.over', {
                                   defaultValue: '{{value}}g over',
-                                  value: formatLocalizedNumber(
-                                    Math.round(Math.abs(diff))
-                                  ),
+                                  value: formatMacroForDisplay(Math.abs(diff)),
                                 })
                               : t('nutrition.met', { defaultValue: 'met' });
                         return (
