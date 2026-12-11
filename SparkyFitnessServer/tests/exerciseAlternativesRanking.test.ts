@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  equipmentAliasesFor,
   normalizeEquipment,
   normalizeEquipmentList,
   normalizeMuscle,
@@ -100,6 +101,59 @@ describe('rankAlternatives', () => {
       expect.arrayContaining(['same_primary_muscles', 'same_equipment'])
     );
     expect(ranked[2].reasons).toContain('shares_primary_muscle');
+  });
+
+  it("counts the person's own bar and machine names as their equipment", () => {
+    const equipmentAliases = equipmentAliasesFor(
+      [{ name: 'Safety squat bar', kind: 'other' }],
+      [{ name: 'Leg press', plate_loaded: true }]
+    );
+    const squat: AlternativeSource = {
+      ...benchPress,
+      primaryMuscles: ['quadriceps'],
+      equipment: ['Safety squat bar'],
+    };
+    const ranked = rankAlternatives(
+      squat,
+      [
+        candidate({
+          key: 'air-squat',
+          primaryMuscles: ['quadriceps'],
+          equipment: ['body only'],
+        }),
+        candidate({
+          key: 'back-squat',
+          primaryMuscles: ['quadriceps'],
+          equipment: ['barbell'],
+        }),
+        candidate({
+          key: 'press',
+          primaryMuscles: ['quadriceps'],
+          equipment: ['Leg press'],
+        }),
+      ],
+      { mode: 'similar', equipmentAliases }
+    );
+    expect(ranked[0]!.candidate.key).toBe('back-squat');
+    expect(ranked[0]!.reasons).toContain('same_equipment');
+    // Without the names, the bar-only squat counts as bodyweight.
+    const plain = rankAlternatives(
+      squat,
+      [
+        candidate({
+          key: 'air-squat',
+          primaryMuscles: ['quadriceps'],
+          equipment: ['body only'],
+        }),
+        candidate({
+          key: 'back-squat',
+          primaryMuscles: ['quadriceps'],
+          equipment: ['barbell'],
+        }),
+      ],
+      { mode: 'similar' }
+    );
+    expect(plain[0]!.candidate.key).toBe('air-squat');
   });
 
   it('matches muscles by meaning, not spelling', () => {

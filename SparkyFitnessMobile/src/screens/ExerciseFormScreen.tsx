@@ -555,13 +555,7 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
             <TagInput
               value={state.equipment}
               onChange={(equipment) =>
-                setState((prev) => ({
-                  ...prev,
-                  equipment: barEquipment.withBarKind(
-                    prev.equipment,
-                    equipment
-                  ),
-                }))
+                setState((prev) => ({ ...prev, equipment }))
               }
               suggestions={barEquipment.suggestions}
               resolveValue={barEquipment.resolveValue}

@@ -32,7 +32,7 @@ The calculator finds every weight your plates can make, so it still gets it righ
 
 ## Plate-loaded machines
 
-A [gym machine](./gym-machines.md) marked **Plate loaded** is loaded instead of a bar when the exercise is linked to it in a workout preset, or lists its name in its equipment (it is suggested in the **Equipment** field, and picking it also adds **Machine**). The calculator takes the weight you log as the total, subtracts the machine's starting weight and splits the plates evenly over its weight horns: 330 lb on a 150 lb leg press with 2 horns is 90 lb on each horn. With one horn every plate you own can go on it; with more, each horn gets an even share of your plates. Collars are not counted on machines.
+A [gym machine](./gym-machines.md) marked **Plate loaded** is loaded instead of a bar when the exercise is linked to it in a workout preset, or lists its name in its equipment (it is suggested in the **Equipment** field, and counts as a machine in exercise alternatives and the equipment filter). The calculator takes the weight you log as the total, subtracts the machine's starting weight and splits the plates evenly over its weight horns: 330 lb on a 150 lb leg press with 2 horns is 90 lb on each horn. With one horn every plate you own can go on it; with more, each horn gets an even share of your plates. Collars are not counted on machines.
 
 The watch does not show plates for a machine exercise yet. Warm-up sets still follow the bar rules below.
 
@@ -46,7 +46,7 @@ The calculator, the plate strip in the one-exercise view, warm-up sets and the w
 
 ### Use your own bars as equipment
 
-When you create or edit an exercise, the **Equipment** field suggests the bars you have named first. Picking one also adds **Barbell** (or **E-Z curl bar** for an EZ bar), so exercise alternatives still treat it as a barbell lift. You can remove that tag; it is not added back.
+When you create or edit an exercise, the **Equipment** field suggests the bars you have named first. Picking one adds only that name. Exercise alternatives and the equipment filter count your named bars as a barbell (an EZ bar as an E-Z curl bar), so filtering your exercises by Barbell also lists the ones tagged with your bar.
 
 An exercise that names one of your bars gets the plate calculator even without a Barbell tag.
 

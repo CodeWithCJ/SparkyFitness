@@ -319,11 +319,7 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
                 <TagInput
                   id="edit-equipment"
                   value={form.editExerciseEquipment}
-                  onChange={(next) =>
-                    form.setEditExerciseEquipment(
-                      barEquipment.withBarKind(form.editExerciseEquipment, next)
-                    )
-                  }
+                  onChange={form.setEditExerciseEquipment}
                   suggestions={barEquipment.suggestions}
                   resolveValue={barEquipment.resolveValue}
                   getLabel={(eq) => localizeEquipment(t, eq)}
