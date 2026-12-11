@@ -48,6 +48,8 @@ import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorie
 import {
   normalizePagination,
   buildPaginatedResult,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   type PaginatedResult,
 } from './pagination.js';
 import {
@@ -65,7 +67,7 @@ import {
   dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
-import { optionalDateSchema } from './schemas/common.js';
+import { flagSchema, optionalDateSchema } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { ValidationError } from '../../utils/errors.js';
@@ -997,8 +999,30 @@ interface WorkoutPresetListItem {
   exercises: unknown[];
 }
 
+// Synced rows carry long fractions (25.001942133903505 min). Four
+// significant digits keep 2.82 km and 0.004 km as they are; from 1000 up,
+// one decimal, so 12345.6 stays 12345.6.
+function roundFraction(value: unknown): unknown {
+  if (typeof value !== 'number' || Number.isInteger(value)) return value;
+  return Math.abs(value) >= 1000
+    ? Math.round(value * 10) / 10
+    : Number(value.toPrecision(4));
+}
+
 function projectExerciseEntry(row: Record<string, unknown>) {
-  return compactRecord(projectEntryDate(row), EXERCISE_ENTRY_DROP);
+  const entry = compactRecord(projectEntryDate(row), EXERCISE_ENTRY_DROP);
+  // The catalog fields only add something when they differ from the entry's
+  // own name and category.
+  if (entry.exercise_name_from_catalog === entry.exercise_name) {
+    delete entry.exercise_name_from_catalog;
+  }
+  if (entry.exercise_category_from_catalog === entry.category) {
+    delete entry.exercise_category_from_catalog;
+  }
+  for (const [key, value] of Object.entries(entry)) {
+    entry[key] = roundFraction(value);
+  }
+  return entry;
 }
 
 // The column set MCP's exercise search exposed; richer server rows are
@@ -1389,6 +1413,30 @@ const exerciseDateRangeSchema = z.object({
 const exercisePaginationSchema = z.object({
   limit: z.number().int().min(1).max(500).optional(),
   offset: z.number().int().min(0).optional(),
+});
+
+// Models often send whole numbers as strings ("20"), or null for "not set".
+// Other strings are left for z.number() to reject.
+const pageNumber = (schema: z.ZodNumber) =>
+  z.preprocess((value) => {
+    if (value === null) return undefined;
+    if (typeof value !== 'string') return value;
+    const text = value.trim();
+    if (text === '') return undefined;
+    return /^\d+$/.test(text) ? Number(text) : value;
+  }, schema.optional());
+
+const exerciseDiarySchema = exerciseDateRangeSchema.extend({
+  // Above MAX_PAGE_SIZE is clamped by normalizePagination, as elsewhere.
+  limit: pageNumber(z.number().int().min(1)).describe(
+    `Entries per page, a whole number. Default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}.`
+  ),
+  offset: pageNumber(z.number().int().min(0)).describe(
+    'Entries to skip, a whole number: next_offset from the previous page.'
+  ),
+  include_daily_energy: flagSchema.describe(
+    'Also list the daily "Active Calories" summary a watch or health app syncs. Default false.'
+  ),
 });
 
 const listExercisesSchema = exercisePaginationSchema.extend({
@@ -2734,11 +2782,10 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
     }),
 
     sparky_get_exercise_diary: tool({
-      description:
-        'Returns entry-level exercise diary data for a specific date or date range.',
-      inputSchema: exerciseDateRangeSchema,
+      description: `Returns exercise diary entries for a date or date range, oldest first, with their sets (each set names its exercise_entry_id). Paged: limit (default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE} are returned) and offset; total_count and next_offset say whether more entries exist. For the latest entries use a short range or sparky_get_recent_exercise_entries. A device's daily "Active Calories" summary is left out unless include_daily_energy is true; its calories still count in sparky_get_daily_exercise_totals.`,
+      inputSchema: exerciseDiarySchema,
       execute: async (rawArgs) => {
-        const parsed = exerciseDateRangeSchema.safeParse(
+        const parsed = exerciseDiarySchema.safeParse(
           normalizeDayKeywords(rawArgs, tz)
         );
         if (!parsed.success) {
@@ -2746,14 +2793,32 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
         }
         try {
           const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
-          const { entries, sets } = await exerciseEntryDb.getExerciseDiaryRange(
-            userId,
-            startDate,
-            endDate
+          const { limit, offset } = normalizePagination(
+            parsed.data.limit,
+            parsed.data.offset
+          );
+          const { entries, sets, totalCount } =
+            await exerciseEntryDb.getExerciseDiaryPage(
+              userId,
+              startDate,
+              endDate,
+              {
+                limit,
+                offset,
+                includeDailyEnergy: parsed.data.include_daily_energy ?? false,
+              }
+            );
+          const { has_more, next_offset, total_count } = buildPaginatedResult(
+            entries,
+            totalCount,
+            offset
           );
           const data = {
             start_date: startDate,
             end_date: endDate,
+            total_count,
+            has_more,
+            next_offset,
             entries: entries.map(projectExerciseEntry),
             sets: sets.map((s: Record<string, unknown>) =>
               compactRecord(s, EXERCISE_SET_DROP)
