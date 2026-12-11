@@ -134,7 +134,7 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
         hasBarNameIssue(parsed.error)
           ? t(
               'plates.barNameInvalid',
-              'Give each bar its own name, up to 60 characters. Two bars cannot share a name.'
+              'Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.'
             )
           : t(
               'plates.invalid',

@@ -159,6 +159,14 @@ describe('PlateInventoryScreen', () => {
     expect(screen.getByText(/Two bars cannot share a name/)).toBeTruthy();
   });
 
+  it('does not save a bar named after built-in equipment', () => {
+    renderScreen();
+    fireEvent.changeText(screen.getAllByLabelText('Name')[0]!, 'Barbell');
+    fireEvent.press(screen.getByText('Save'));
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText(/another built-in equipment name/)).toBeTruthy();
+  });
+
   it('numbers each bar so several of the same type stay distinguishable', () => {
     renderScreen();
     fireEvent.press(screen.getByText('Add bar'));

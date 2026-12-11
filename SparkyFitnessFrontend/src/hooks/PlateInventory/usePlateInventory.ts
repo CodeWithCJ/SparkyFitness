@@ -7,6 +7,8 @@ import {
   resolveCanonicalOrCustomEquipment,
   withBarEquipmentSuggestions,
   withBarKindForNewBarTags,
+  withMachineForNewMachineTags,
+  type GymMachineResponse,
   type SavePlateInventoryBody,
 } from '@workspace/shared';
 import {
@@ -18,6 +20,7 @@ import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { toast } from '@/hooks/use-toast';
 import { useExerciseInvalidation } from '@/hooks/useInvalidateKeys';
+import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 
 // The inventory is the signed-in person's own; the server refuses anyone acting
 // on their behalf, so skip the request (and its error toast) and let callers
@@ -39,25 +42,39 @@ export const usePlateInventory = () => {
 };
 
 /**
+ * The person's gym machines, for finding the plate-loaded machine an
+ * exercise names in its equipment. Undefined until loaded.
+ */
+export const usePlateMachines = (): readonly GymMachineResponse[] | undefined =>
+  useGymMachines().data;
+
+/**
  * What an exercise form's equipment field needs to offer the person's named
- * bars: the suggestions (bars first), the resolver that stores a typed bar
- * name in the bar's spelling, and `withBarKind`, which adds the built-in tag
- * for a bar (Barbell, or E-Z curl bar for an EZ bar) when a bar is picked, so
- * exercise alternatives still treat the exercise as a bar lift.
+ * bars and plate-loaded machines: the suggestions (bars, then machines, then
+ * the built-in list), the resolver that stores a typed name in its own
+ * spelling, and `withBarKind`, which adds the built-in tag for what was
+ * picked (Barbell or E-Z curl bar for a bar, machine for a machine), so
+ * exercise alternatives still classify the exercise.
  */
 export const useBarEquipmentTags = () => {
   const { data: inventory } = usePlateInventory();
+  const machines = usePlateMachines();
   const bars = inventory?.bars;
-  return useMemo(
-    () => ({
-      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, bars),
+  return useMemo(() => {
+    const loaded = (machines ?? []).filter((machine) => machine.plate_loaded);
+    const named = [...(bars ?? []), ...loaded];
+    return {
+      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, named),
       resolveValue: (input: string) =>
-        resolveBarEquipment(input, bars, resolveCanonicalOrCustomEquipment),
+        resolveBarEquipment(input, named, resolveCanonicalOrCustomEquipment),
       withBarKind: (previous: readonly string[], next: readonly string[]) =>
-        withBarKindForNewBarTags(previous, next, bars),
-    }),
-    [bars]
-  );
+        withMachineForNewMachineTags(
+          previous,
+          withBarKindForNewBarTags(previous, next, bars),
+          loaded
+        ),
+    };
+  }, [bars, machines]);
 };
 
 /**

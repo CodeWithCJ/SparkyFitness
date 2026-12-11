@@ -14,6 +14,15 @@ Keep a list of the machines at your gym, with the number printed on each machine
    - **Settings & notes** is free text for your settings, for example _Seat 4, back pad 2, low grip_.
    - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout. Machine photos are stored like food photos: anyone who has the exact link can open the picture without logging in, so photograph the machine and keep other people out of the shot.
 
+## Plate-loaded machines
+
+For a machine you load with plates (a leg press, a hack squat, a T-bar row), switch on **Plate loaded** and fill in:
+
+- **Starting weight**: what the sled or arms weigh with no plates on, in your weight unit, for example _150 lb_ for a leg press sled. Leave it blank to log the plates only.
+- **Weight horns you load**: the horns (pegs) you put plates on, from 1 to 8. Count only the ones you load; many machines also have storage horns.
+
+The [plate calculator](./plate-calculator.md) then uses the machine for exercises linked to it, or that list its name in their equipment: you log the total (starting weight plus every plate), and it splits the plates evenly over the horns. Renaming a plate-loaded machine also renames it in your exercises' equipment. A plate-loaded machine cannot be called Smith machine or another built-in equipment name; add its number or brand instead, for example _Smith machine R12_.
+
 ## Linking a machine to an exercise
 
 Open a workout preset for editing and pick the machine for an exercise:

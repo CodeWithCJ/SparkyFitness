@@ -1,7 +1,11 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text } from 'react-native';
-import type { PlateLoad, PlateUnit } from '@workspace/shared';
+import type {
+  PlateLoad,
+  PlateLoadedMachineFields,
+  PlateUnit,
+} from '@workspace/shared';
 import PlateBarDrawing from './PlateBarDrawing';
 import { usePlateLoad } from './PlateBarGraphic';
 import { formatPlateWeight } from '../utils/plateFormat';
@@ -16,6 +20,8 @@ interface Props {
   targetWeight: number | null;
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
+  /** The exercise's linked machine; a plate-loaded one replaces the bar. */
+  machine?: PlateLoadedMachineFields | null;
   /** Opens the plate calculator sheet for the set. */
   onOpenCalculator: () => void;
 }
@@ -29,12 +35,13 @@ function FocusPlateStrip({
   targetWeight,
   weightUnit,
   equipment,
+  machine,
   onOpenCalculator,
 }: Props) {
   const { t } = useTranslation();
-  const load = usePlateLoad(targetWeight, weightUnit, equipment);
+  const load = usePlateLoad(targetWeight, weightUnit, equipment, machine);
   if (!load) return null;
-  const { result, unit: plateUnit } = load;
+  const { result, unit: plateUnit, isMachine } = load;
   const unit = plateUnitLabel(t, plateUnit);
 
   const platesText = (plateLoad: PlateLoad) => {
@@ -66,9 +73,13 @@ function FocusPlateStrip({
           <Text className="font-bold text-text-primary">
             {platesText(result.load)}
           </Text>{' '}
-          {t('activeWorkout.focus.plates.perSideLower', {
-            defaultValue: 'per side',
-          })}
+          {isMachine
+            ? t('activeWorkout.focus.plates.perHornLower', {
+                defaultValue: 'per horn',
+              })
+            : t('activeWorkout.focus.plates.perSideLower', {
+                defaultValue: 'per side',
+              })}
         </Text>
       </>
     );
@@ -94,9 +105,13 @@ function FocusPlateStrip({
             unit,
           })}
           {' · '}
-          {t('activeWorkout.focus.plates.perSideLower', {
-            defaultValue: 'per side',
-          })}{' '}
+          {isMachine
+            ? t('activeWorkout.focus.plates.perHornLower', {
+                defaultValue: 'per horn',
+              })
+            : t('activeWorkout.focus.plates.perSideLower', {
+                defaultValue: 'per side',
+              })}{' '}
           <Text className="font-bold">{platesText(result.below)}</Text>
         </Text>
       </>
@@ -104,9 +119,13 @@ function FocusPlateStrip({
   } else if (result.status === 'inexact') {
     body = (
       <Text className="min-w-0 flex-1 text-xs text-text-secondary">
-        {t('plates.graphicBelowBar', {
-          defaultValue: 'Plates: lighter than the bar',
-        })}
+        {isMachine
+          ? t('plates.graphicBelowBase', {
+              defaultValue: 'Plates: lighter than the starting weight',
+            })
+          : t('plates.graphicBelowBar', {
+              defaultValue: 'Plates: lighter than the bar',
+            })}
       </Text>
     );
   } else {

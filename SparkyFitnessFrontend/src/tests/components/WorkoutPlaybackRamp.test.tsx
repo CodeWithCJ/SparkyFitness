@@ -35,6 +35,7 @@ jest.mock('react-router-dom', () => ({
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   useLoadPlateInventory: () => async () => null,
   usePlateInventory: () => ({ data: null }),
+  usePlateMachines: () => undefined,
 }));
 
 jest.mock('@/contexts/ActiveUserContext', () => ({

@@ -19,6 +19,9 @@ const row = {
   brand: null,
   notes: 'Seat 4',
   image_url: null as string | null,
+  plate_loaded: false,
+  base_weight_kg: null as string | null,
+  weight_horns: 2,
   preset_count: '2',
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-02T00:00:00Z',
@@ -56,6 +59,9 @@ describe('gymMachineRepository', () => {
         brand: null,
         notes: 'Seat 4',
         image_url: null,
+        plate_loaded: false,
+        base_weight_kg: null,
+        weight_horns: 2,
         preset_count: 2,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
@@ -78,6 +84,9 @@ describe('gymMachineRepository', () => {
       'R04',
       null,
       null,
+      false,
+      null,
+      2,
       'delegate-1',
     ]);
     // One statement: the INSERT returns the machine, no second lookup.
@@ -87,7 +96,10 @@ describe('gymMachineRepository', () => {
 
   it('changes only the fields given and lets null clear one', async () => {
     await updateGymMachine('user-1', 'machine-1', { label: null });
-    const params = query.mock.calls[0][1];
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE gym_machines SET')
+    )!;
+    const params = update[1];
     expect(params).toEqual([
       'machine-1',
       'user-1',
@@ -100,15 +112,107 @@ describe('gymMachineRepository', () => {
       false,
       null,
       'user-1',
+      false,
+      false,
+      false,
+      null,
+      false,
+      2,
     ]);
+    expect(query.mock.calls.at(-1)?.[0]).toBe('COMMIT');
+  });
+
+  it('saves the plate-loading fields', async () => {
+    await updateGymMachine('user-1', 'machine-1', {
+      plate_loaded: true,
+      base_weight_kg: 68.039,
+      weight_horns: 1,
+    });
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE gym_machines SET')
+    )!;
+    expect(update[1]?.slice(11)).toEqual([true, true, true, 68.039, true, 1]);
   });
 
   it('returns null when the machine to update is not found', async () => {
-    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FOR UPDATE')
+        ? { rows: [], rowCount: 0 }
+        : { rows: [row], rowCount: 1 }
+    );
     await expect(
       updateGymMachine('user-1', 'machine-1', { name: 'X' })
     ).resolves.toBeNull();
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.map(([sql]) => sql.trim().split(/\s+/)[0])).toEqual(
+      ['BEGIN', 'SELECT', 'ROLLBACK']
+    );
+  });
+
+  it('renames a plate-loaded machine in the exercise tags', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE')) {
+        return { rows: [{ name: 'Leg press' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM gym_machines gm')) {
+        return {
+          rows: [{ ...row, name: 'Linear leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('id <> $2')) return { rows: [], rowCount: 0 };
+      if (sql.includes('SELECT id, equipment FROM exercises')) {
+        return {
+          rows: [{ id: 'e1', equipment: '["leg press","machine"]' }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    const saved = await updateGymMachine('user-1', 'machine-1', {
+      name: 'Linear leg press',
+    });
+    expect(saved?.exercises_renamed).toBe(1);
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE exercises')
+    );
+    expect(update?.[1]).toEqual([
+      ['e1'],
+      [JSON.stringify(['Linear leg press', 'machine'])],
+      'user-1',
+    ]);
+  });
+
+  it('refuses a plate-loaded machine named after built-in equipment and rolls back', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FOR UPDATE')
+        ? { rows: [{ name: 'Smith R12' }], rowCount: 1 }
+        : {
+            rows: [{ ...row, name: 'Smith machine', plate_loaded: true }],
+            rowCount: 1,
+          }
+    );
+    await expect(
+      updateGymMachine('user-1', 'machine-1', { name: 'Smith machine' })
+    ).rejects.toThrow('built-in equipment');
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+  });
+
+  it('leaves exercise tags alone when a machine that is not plate loaded is renamed', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FOR UPDATE')
+        ? { rows: [{ name: 'Chest press' }], rowCount: 1 }
+        : { rows: [{ ...row, name: 'Incline press' }], rowCount: 1 }
+    );
+    const saved = await updateGymMachine('user-1', 'machine-1', {
+      name: 'Incline press',
+    });
+    expect(saved?.exercises_renamed).toBe(0);
+    expect(
+      query.mock.calls.some(
+        ([sql]) =>
+          sql.includes('FROM exercises') || sql.includes('UPDATE exercises')
+      )
+    ).toBe(false);
   });
 
   it('reports whether a machine was deleted', async () => {
