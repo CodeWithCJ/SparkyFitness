@@ -108,6 +108,11 @@ export function reconcileWaterReminders(
     // first pass of a process schedules the chain again.
     if (stored?.signature === signature && !needsAlarmRearm('water')) return;
     if (stored) await clearStoredSchedule(stored);
+    await cancelScheduledNotificationsMatching(
+      (n) =>
+        n.content.data?.kind === HYDRATION_REMINDER_KIND ||
+        n.content.categoryIdentifier === HYDRATION_REMINDER_CATEGORY
+    );
 
     const times = computeReminderSchedule({
       lastLoggedAt: input.lastLoggedAt,

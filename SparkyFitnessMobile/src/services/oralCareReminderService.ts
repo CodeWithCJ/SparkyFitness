@@ -12,6 +12,7 @@ import {
   ORAL_CARE_REMINDER_KIND,
 } from '../utils/checkinReminderTimes';
 import { addLog } from './LogService';
+import { currentServerId } from './notificationServerScope';
 import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import i18n from '../localization/i18n';
 
@@ -184,6 +185,7 @@ async function scheduleOralCareReminders(
   const ids: string[] = [];
   try {
     await ensureOralCareChannel();
+    const serverId = await currentServerId();
     for (const [index, time] of normalizeOralCareReminderTimes(
       times
     ).entries()) {
@@ -205,6 +207,7 @@ async function scheduleOralCareReminders(
             kind: ORAL_CARE_REMINDER_KIND,
             time,
             language: reminderLanguage(),
+            ...(serverId ? { serverId } : {}),
           },
         },
         trigger: {

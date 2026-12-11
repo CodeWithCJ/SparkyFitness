@@ -3,6 +3,10 @@ import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { localDateToDay } from '@workspace/shared';
 import { addLog } from './LogService';
+import {
+  belongsToOtherServer,
+  currentServerId,
+} from './notificationServerScope';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   COACH_NUDGE_CATEGORY,
@@ -65,19 +69,6 @@ const HANDLED_ACTIONS = new Set([
 
 export const QUICK_ACTION_NOTIFICATION_TASK_NAME =
   'sparkyfitness-quick-action-notifications';
-
-function notificationActionTimestamp(
-  response: Notifications.NotificationResponse
-): Date {
-  const raw = response.notification.date;
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-    // expo-notifications uses seconds on iOS and milliseconds on Android.
-    const ms = raw < 1e11 ? raw * 1000 : raw;
-    const parsed = new Date(ms);
-    if (!Number.isNaN(parsed.getTime())) return parsed;
-  }
-  return new Date();
-}
 
 async function handleHydrationLog(entryDate: string): Promise<void> {
   try {
@@ -180,7 +171,18 @@ async function processQuickActionResponse(
     void Notifications.clearLastNotificationResponse();
   }
 
-  const actionAt = notificationActionTimestamp(response);
+  const notifServerId =
+    typeof response.notification.request.content.data?.serverId === 'string'
+      ? response.notification.request.content.data.serverId
+      : null;
+  if (belongsToOtherServer(notifServerId, await currentServerId())) {
+    await dismissDeliveredNotification(
+      response.notification.request.identifier
+    );
+    return true;
+  }
+
+  const actionAt = new Date();
   try {
     if (actionId === HYDRATION_LOG_ACTION) {
       await handleHydrationLog(localDateToDay(actionAt));

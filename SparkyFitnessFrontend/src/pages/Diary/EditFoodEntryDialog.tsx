@@ -102,9 +102,10 @@ const EditFoodEntryDialog = ({
     entry?.variant_id || null
   );
   const [mealId, setMealId] = useState<string>(entry?.meal_type_id ?? '');
-  const [entryDate, setEntryDate] = useState<string>(
-    entry?.entry_date ? String(entry.entry_date).slice(0, 10) : ''
-  );
+  const initialEntryDate = entry?.entry_date
+    ? String(entry.entry_date).slice(0, 10)
+    : '';
+  const [entryDate, setEntryDate] = useState<string>(initialEntryDate);
   const [entryTime, setEntryTime] = useState<string>(
     toHourMinute(entry?.entry_time) || ''
   );
@@ -354,7 +355,11 @@ const EditFoodEntryDialog = ({
               : variantWithId.id || null,
           meal_type_id: mealId,
           entry_date:
-            !entry.food_entry_meal_id && entryDate ? entryDate : undefined,
+            !entry.food_entry_meal_id &&
+            entryDate &&
+            entryDate !== initialEntryDate
+              ? entryDate
+              : undefined,
           entry_time: entryTime || null,
           notes: entryNotes.trim() || null,
           // A new unit is saved as a new variant first; no cooked weight.
@@ -399,7 +404,11 @@ const EditFoodEntryDialog = ({
             ? entry.variant_id || null
             : selectedVariant.id,
         entry_date:
-          !entry.food_entry_meal_id && entryDate ? entryDate : undefined,
+          !entry.food_entry_meal_id &&
+          entryDate &&
+          entryDate !== initialEntryDate
+            ? entryDate
+            : undefined,
         entry_time: entryTime || null,
         notes: entryNotes.trim() || null,
         cooked_quantity: cookedActive ? cookedResult.cookedQuantity : null,
@@ -624,6 +633,7 @@ const EditFoodEntryDialog = ({
                     <Input
                       id="entryDate"
                       type="date"
+                      required={!entry.food_entry_meal_id}
                       value={entryDate}
                       onChange={(e) => setEntryDate(e.target.value)}
                     />
@@ -866,6 +876,7 @@ const EditFoodEntryDialog = ({
                   type="submit"
                   disabled={
                     createFoodVariantMutation.isPending ||
+                    (!entry.food_entry_meal_id && !entryDate) ||
                     (cookedSectionShown && cookedEnabled && !cookedResult) ||
                     (isConverting &&
                       (!pendingUnit.trim() ||

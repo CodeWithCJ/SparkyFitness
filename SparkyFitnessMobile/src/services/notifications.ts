@@ -20,6 +20,7 @@ import {
   willPlayRestCompleteSound,
 } from './sounds';
 import { ExactAlarmBridge } from './ExactAlarmBridge';
+import { currentServerId } from './notificationServerScope';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -898,6 +899,7 @@ export async function scheduleFastGoalNotification(
   if (!granted) return null;
 
   try {
+    const serverId = await currentServerId();
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: notificationCopy(
@@ -913,6 +915,7 @@ export async function scheduleFastGoalNotification(
         data: {
           kind: FASTING_GOAL_ALERT_KIND,
           ...(fastId ? { fastId } : {}),
+          ...(serverId ? { serverId } : {}),
         },
       },
       trigger: {
@@ -985,6 +988,7 @@ export async function scheduleFastPreEndNotification(
   if (!granted) return null;
 
   try {
+    const serverId = await currentServerId();
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: notificationCopy(
@@ -1001,6 +1005,7 @@ export async function scheduleFastPreEndNotification(
         data: {
           kind: FASTING_GOAL_ALERT_KIND,
           ...(fastId ? { fastId } : {}),
+          ...(serverId ? { serverId } : {}),
         },
       },
       trigger: {
@@ -1032,6 +1037,7 @@ export async function scheduleWaterReminderNotifications(
   if (!(await hasNotificationPermission())) return [];
 
   const nowMs = Date.now();
+  const serverId = await currentServerId();
   const ids: string[] = [];
   for (const time of times) {
     const timeMs = time.getTime();
@@ -1049,7 +1055,10 @@ export async function scheduleWaterReminderNotifications(
           ),
           sound: true,
           categoryIdentifier: HYDRATION_REMINDER_CATEGORY,
-          data: { kind: HYDRATION_REMINDER_KIND },
+          data: {
+            kind: HYDRATION_REMINDER_KIND,
+            ...(serverId ? { serverId } : {}),
+          },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

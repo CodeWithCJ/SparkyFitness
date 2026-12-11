@@ -414,14 +414,27 @@ async function reconcileNow(
           stored.preEndNotificationId
         );
       }
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+          n.content.categoryIdentifier === FASTING_GOAL_CATEGORY
+      );
       return;
     }
 
     // A stored notification belonging to a different fast is stale — drop it.
     if (stored && stored.fastId !== currentFast.id) {
+      const staleFastId = stored.fastId;
       await clearStoredGoalNotification(
         stored.notificationId,
         stored.preEndNotificationId
+      );
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          (n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+            n.content.categoryIdentifier === FASTING_GOAL_CATEGORY) &&
+          (n.content.data?.fastId === undefined ||
+            n.content.data?.fastId === staleFastId)
       );
       stored = null;
       // Its fast is over; a fast started since gets none until fasting is

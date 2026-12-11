@@ -90,12 +90,17 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
  * iOS decides when background tasks run, so a message can notify later than
  * its check-in time; opening the app always shows it.
  */
-export async function cancelCoachNotifications(): Promise<void> {
-  await cancelScheduledNotificationsMatching(
-    (n) =>
+export async function cancelCoachNotifications(
+  serverId?: string
+): Promise<void> {
+  await cancelScheduledNotificationsMatching((n) => {
+    const isCoach =
       n.content.data?.kind === COACH_MESSAGE_KIND ||
-      n.content.categoryIdentifier === COACH_NUDGE_CATEGORY
-  );
+      n.content.categoryIdentifier === COACH_NUDGE_CATEGORY;
+    if (!isCoach) return false;
+    if (!serverId) return true;
+    return n.content.data?.serverId === serverId;
+  });
 }
 
 export async function notifyNewCoachMessages(): Promise<number> {
@@ -117,7 +122,7 @@ export async function notifyNewCoachMessages(): Promise<number> {
         cycleEnabled: null,
       })
     ) {
-      await cancelCoachNotifications();
+      await cancelCoachNotifications(serverId);
       return 0;
     }
 
