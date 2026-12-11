@@ -6335,6 +6335,8 @@ class WorkoutSessionStore(private val context: Context) {
         startedAtMs = monoStartMs,
         isPaused = normalizedIncoming.pausedAtMs != null
       )
+      val boundSessionId = normalizedIncoming.sessionId
+      val boundCaptureToken = telemetryAccumulator.currentCaptureToken()
       seedDraftsForCurrentStep()
       startTicker()
       sensors?.startWorkoutSensors(
@@ -6345,19 +6347,29 @@ class WorkoutSessionStore(private val context: Context) {
         suppressPhoneBridgeBatches = normalizedIncoming.startedDirectOnWatch,
         initialPaused = normalizedIncoming.pausedAtMs != null,
         onTelemetryBatch = { exerciseEntryId, samples, kcal ->
-          if (!isLocalFinishPending) {
+          if (
+            !isLocalFinishPending &&
+            telemetryAccumulator.currentCaptureToken() == boundCaptureToken
+          ) {
             telemetryAccumulator.recordBatch(exerciseEntryId, samples, kcal)
           }
         },
         onCaloriesTrimmed = { exerciseEntryId, trimKcal ->
-          if (!isLocalFinishPending) {
+          if (
+            !isLocalFinishPending &&
+            telemetryAccumulator.currentCaptureToken() == boundCaptureToken
+          ) {
             telemetryAccumulator.trimActiveEnergy(exerciseEntryId, trimKcal)
           }
         },
         ongoingConfig = buildOngoingConfig(normalizedIncoming),
         onHeartRate = { bpm ->
           scope.launch {
-            if (!isLocalFinishPending) {
+            if (
+              !isLocalFinishPending &&
+              telemetryAccumulator.currentCaptureToken() == boundCaptureToken &&
+              _plan.value?.sessionId == boundSessionId
+            ) {
               _currentHeartRate.value = bpm
               hrReadings.add(bpm)
               _averageHeartRate.value = hrReadings.average()
@@ -6366,7 +6378,11 @@ class WorkoutSessionStore(private val context: Context) {
         },
         onCalories = { kcal ->
           scope.launch {
-            if (!isLocalFinishPending) {
+            if (
+              !isLocalFinishPending &&
+              telemetryAccumulator.currentCaptureToken() == boundCaptureToken &&
+              _plan.value?.sessionId == boundSessionId
+            ) {
               _activeCalories.value = kcal
             }
           }
@@ -7472,7 +7488,11 @@ class WorkoutSessionStore(private val context: Context) {
     if (deltaSeconds < 0) {
       restSkippedAtMs = now
     }
-    startRestUntil(nextEnds, nextDuration)
+    startRestUntil(
+      endsAtMs = nextEnds,
+      totalDurationSec = nextDuration,
+      restStartedAtMs = activeRestStartedAtMs ?: (nextEnds - max(1, nextDuration).toLong() * 1000L)
+    )
     if (plan != null && prevEnds > 0L) {
       session?.sendMessageOrQueue(
         OutboundPayloads.restChanged(plan.sessionId, prevEnds, nextEnds),

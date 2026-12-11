@@ -207,6 +207,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private var spillRetryNextAttemptAtMs: Long = 0L
     private val acceptedReceipts = LinkedHashMap<String, AcceptedTelemetryReceipt>()
     private val durableAcceptedReceipts = LinkedHashMap<String, AcceptedTelemetryReceipt>()
+    private val settledAwaitingReceiptIds = LinkedHashSet<String>()
     private var acceptedReceiptsDirty: Boolean = false
     private var acceptedReceiptsRetryNextAttemptAtMs: Long = 0L
 
@@ -335,7 +336,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
 
     fun hasPendingSettledRemovals(): Boolean =
-      settledOpIds.isNotEmpty() || spillDirty || acceptedReceiptsDirty
+      settledOpIds.isNotEmpty() ||
+        spillDirty ||
+        acceptedReceiptsDirty ||
+        settledAwaitingReceiptIds.isNotEmpty()
 
     fun isClaimed(opId: String): Boolean = opId in claimedOpIds
 
@@ -362,10 +366,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val existingUnpersisted = unpersistedOps[opId]
       val removedOp = removedPrimary ?: existingDeferred ?: existingUnpersisted
       if (removedOp != null && !ensureDurableReceiptLocked(removedOp, nowMs)) {
-        // Never remove a queue row while its durable acceptance receipt is uncommitted on disk:
-        // leave the row intact so retry commits the receipt first before deletion.
+        // Immediately exclude the delivered op from any further delivery attempts while
+        // preserving its durable queue row on disk until its acceptance receipt commits.
+        settledAwaitingReceiptIds.add(opId)
+        overflowClaimedOps.remove(opId)
         return false
       }
+      settledAwaitingReceiptIds.remove(opId)
       unpersistedOps.remove(opId)
       overflowClaimedOps.remove(opId)
       val removedDeferred = deferredExcessOps.remove(opId)
@@ -555,14 +562,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
 
     fun retrySettledRemovalsIfDue(nowMs: Long): Boolean {
-      var spillOk = true
-      if (spillDirty) {
-        spillOk = if (nowMs >= spillRetryNextAttemptAtMs) {
-          persistSpillLocked(nowMs).fullyClean
-        } else {
-          false
-        }
-      }
       var receiptsOk = true
       if (acceptedReceiptsDirty) {
         receiptsOk = if (nowMs >= acceptedReceiptsRetryNextAttemptAtMs) {
@@ -571,8 +570,27 @@ class WearSessionManager private constructor(private val appContext: Context) :
           false
         }
       }
+      var awaitingClean = true
+      if (receiptsOk && settledAwaitingReceiptIds.isNotEmpty()) {
+        val toFinish = settledAwaitingReceiptIds.toList()
+        for (id in toFinish) {
+          if (!removeOp(id, nowMs)) {
+            awaitingClean = false
+          }
+        }
+      } else if (settledAwaitingReceiptIds.isNotEmpty()) {
+        awaitingClean = false
+      }
+      var spillOk = true
+      if (spillDirty) {
+        spillOk = if (nowMs >= spillRetryNextAttemptAtMs) {
+          persistSpillLocked(nowMs).fullyClean
+        } else {
+          false
+        }
+      }
       if (settledOpIds.isEmpty()) {
-        return spillOk && receiptsOk
+        return spillOk && receiptsOk && awaitingClean
       }
       if (nowMs < settledRemovalNextAttemptAtMs) {
         return false
@@ -581,14 +599,14 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (persisted.none { it.opId in settledOpIds }) {
         settledOpIds.clear()
         settledRemovalNextAttemptAtMs = 0L
-        return spillOk && receiptsOk
+        return spillOk && receiptsOk && awaitingClean
       }
       val desired = mergePersistedWithOverlay(persisted)
       return if (savePersisted(desired)) {
         settledOpIds.clear()
         settledRemovalNextAttemptAtMs = 0L
         unpersistedOps.clear()
-        spillOk && receiptsOk
+        spillOk && receiptsOk && awaitingClean
       } else {
         settledRemovalNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
         false
@@ -615,6 +633,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (removedReceipts || acceptedReceiptsDirty) {
         persistAcceptedReceiptsLocked(nowMs)
       }
+      for (op in removedOps) {
+        settledAwaitingReceiptIds.remove(op.opId)
+      }
+      for (id in removedDeferredIds) {
+        settledAwaitingReceiptIds.remove(id)
+      }
       val removedAny = removedOps.isNotEmpty() || removedDeferredIds.isNotEmpty() || removedReceipts
       if (removedOps.isNotEmpty()) {
         for (op in removedOps) {
@@ -636,7 +660,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
           settledOpIds.isEmpty() &&
           deferredExcessOps.isEmpty() &&
           !spillDirty &&
-          !acceptedReceiptsDirty
+          !acceptedReceiptsDirty &&
+          settledAwaitingReceiptIds.isEmpty()
         )
     }
 
@@ -764,7 +789,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (!activeOwner.isNullOrEmpty()) {
         for (op in kept) {
           if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
-          if (op.opId in claimedOpIds) continue
+          if (op.opId in claimedOpIds || op.opId in settledAwaitingReceiptIds) continue
           if (op.nextAttemptAtMs <= nowMs) {
             if (!ensureDurableReceiptLocked(op, nowMs)) {
               considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
@@ -779,7 +804,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         if (nextReady == null) {
           for (op in deferredExcessOps.values) {
             if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
-            if (op.opId in claimedOpIds) continue
+            if (op.opId in claimedOpIds || op.opId in settledAwaitingReceiptIds) continue
             if (op.nextAttemptAtMs <= nowMs) {
               if (!ensureDurableReceiptLocked(op, nowMs)) {
                 considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
@@ -844,7 +869,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       for (op in additions) {
         if (op.opId in acceptedOpIds || op.opId in pendingWork) continue
         // Already uploaded/handed off and only awaiting disk removal cleanup -> idempotent success.
-        if (op.opId in settledOpIds || op.opId in settledSpillOpIds) {
+        if (op.opId in settledOpIds || op.opId in settledSpillOpIds || op.opId in settledAwaitingReceiptIds) {
           if (recordAcceptedReceiptLocked(op)) receiptsChanged = true
           acceptedOpIds.add(op.opId)
           continue
@@ -1042,7 +1067,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
           op.accountGen == currentGen &&
             op.ownerId == activeOwner &&
             op.opId !in excludeIds &&
-            op.opId !in claimedOpIds
+            op.opId !in claimedOpIds &&
+            op.opId !in settledAwaitingReceiptIds &&
+            op.nextAttemptAtMs <= nowMs
         }
         .take(needed)
       val claimed = ArrayList<PendingDirectTelemetryOp>(candidates.size)
@@ -1062,7 +1089,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     ): List<PendingDirectTelemetryOp> {
       if (count <= 0) return emptyList()
       val candidates = effectiveOps()
-        .filterNot { it.opId in excludeIds || it.opId in claimedOpIds }
+        .filterNot { it.opId in excludeIds || it.opId in claimedOpIds || it.opId in settledAwaitingReceiptIds }
         .take(count)
       val claimed = ArrayList<PendingDirectTelemetryOp>(candidates.size)
       for (op in candidates) {
@@ -3365,7 +3392,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
             directTelemetryStore.claimCurrentOverflowForSpill(
               currentGen = currentGen,
               activeOwner = targetOwnerId,
-              excludeIds = excludeIds
+              excludeIds = excludeIds,
+              nowMs = System.currentTimeMillis()
             )
           }
           if (claimedOverflow.isNotEmpty()) {

@@ -11516,8 +11516,9 @@ class WearOsParityTest {
         assertFalse(deferredAfterRestart.hasPersistedPlannedBatches())
         assertNull(deferredRaw)
 
-        // 5. DirectTelemetryQueueStore refuses dispatch and queue deletion until an op's durable
-        //    acceptance receipt commits on disk, guaranteeing restart idempotency.
+        // 5. DirectTelemetryQueueStore refuses dispatch until an op's durable acceptance receipt
+        //    commits on disk, and if removeOp hits a receipt write failure it excludes the op
+        //    from further delivery while keeping the row on disk until the receipt commits.
         var rPrimary = mutableListOf(makeOp("r-op-1"))
         var rReceipts = LinkedHashMap<String, WearSessionManager.AcceptedTelemetryReceipt>()
         var allowReceiptSave = false
@@ -11547,9 +11548,6 @@ class WearOsParityTest {
         val blockedSel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 1_000L)
         assertNull(blockedSel.nextReady)
         assertNotNull(blockedSel.nextRetryAtMs)
-        // removeOp MUST NOT delete r-op-1 while its receipt is uncommitted!
-        assertFalse(rq.removeOp("r-op-1", nowMs = 1_500L))
-        assertEquals(listOf("r-op-1"), rPrimary.map { it.opId })
         // Once receipt storage recovers, selectNextReadyAndClaim commits the receipt and dispatches.
         allowReceiptSave = true
         val readySel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 12_000L)
@@ -11561,6 +11559,44 @@ class WearOsParityTest {
         val reintake = restartedRq.intakeAdditions(listOf(makeOp("r-op-1")), nowMs = 13_000L)
         assertEquals(setOf("r-op-1"), reintake.acceptedOpIds)
         assertTrue(rPrimary.isEmpty())
+
+        // If removeOp is called for a delivered op while receipt persistence fails, it immediately
+        // excludes the op from further delivery while keeping its disk row until receipt commits.
+        rPrimary = mutableListOf(makeOp("r-op-2"))
+        allowReceiptSave = false
+        val rq2 = buildReceiptStore()
+        assertFalse(rq2.removeOp("r-op-2", nowMs = 20_000L))
+        assertEquals(listOf("r-op-2"), rPrimary.map { it.opId })
+        val afterSettledFailSel = rq2.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 21_000L)
+        assertNull(afterSettledFailSel.nextReady)
+        assertNotNull(afterSettledFailSel.nextRetryAtMs)
+        allowReceiptSave = true
+        assertTrue(rq2.retrySettledRemovalsIfDue(nowMs = 35_000L))
+        assertTrue(rPrimary.isEmpty())
+        assertTrue(rReceipts.containsKey("r-op-2"))
+
+        // 7. claimCurrentOverflowForSpill excludes primary ops with future nextAttemptAtMs.
+        val oPrimary = listOf(
+            makeOp("backed-off", nextAttemptAtMs = 50_000L),
+            makeOp("due-now", nextAttemptAtMs = 5_000L)
+        )
+        val oSpill = listOf(makeOp("spilled-1"))
+        val oQueue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { oPrimary },
+            savePersisted = { true },
+            loadSpill = { oSpill },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 2
+        )
+        val overflowClaimed = oQueue.claimCurrentOverflowForSpill(
+            currentGen = 10L,
+            activeOwner = "srv-a",
+            excludeIds = emptySet(),
+            nowMs = 10_000L
+        )
+        assertEquals(listOf("due-now"), overflowClaimed.map { it.opId })
 
         // 6. DeferredWatchTelemetryStore.listPersistedPlannedResolutions exposes frozen planned
         //    batches after restart even when no fresh plan update is cached in memory.

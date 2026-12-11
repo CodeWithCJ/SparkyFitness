@@ -1451,6 +1451,10 @@ export function useWatchWorkoutBridge(
   const flushEntryBackoffRef = useRef<
     Map<string, { attempts: number; retryAtMs: number }>
   >(new Map());
+  // Epoch-scoped in-flight exercise attach keys (`${epoch}:${sessionId}:${entryId}`)
+  // so an expired chunk deadline for Exercise B can proceed while Exercise A's POST
+  // is still in flight without issuing a duplicate POST for Exercise A.
+  const inFlightFlushEntriesRef = useRef<Set<string>>(new Set());
   const replayRequestedDuringResolveRef = useRef<Set<string>>(new Set());
   // Ref-counted sessions currently awaiting `attachExerciseEntryWatchTelemetry`
   // inside `flushHeartRate`. Protected from eviction while their POST is in flight.
@@ -1873,7 +1877,10 @@ export function useWatchWorkoutBridge(
           return;
         }
         const current = sessionsRef.current.get(sessionId);
-        if (!current || !current.unposted) return;
+        const hasPendingChunks =
+          current?.pendingChunkGroups != null &&
+          Object.keys(current.pendingChunkGroups).length > 0;
+        if (!current || (!current.unposted && !hasPendingChunks)) return;
         void flushHeartRateRef.current({ respectEntryBackoff: true });
       }, delay);
       flushRetryTimersRef.current.set(sessionId, { timer, fireAt });
@@ -8058,6 +8065,12 @@ export function useWatchWorkoutBridge(
           : undefined
       );
       if (owned.size === 0) {
+        const dropChunkMeta = validChunkMeta(payload);
+        if (dropChunkMeta != null) {
+          detachedChunkArrivalAtRef.current.delete(
+            `${payload.sessionId}:${payload.exerciseEntryId}:${dropChunkMeta.groupId}`
+          );
+        }
         addLog(
           `Watch heart-rate batch dropped: session ${payload.sessionId} has no phone-owned exercise`,
           'WARNING',
@@ -8153,47 +8166,49 @@ export function useWatchWorkoutBridge(
           session.unposted = true;
         }
       }
-      if (chunkMeta != null && owned.has(payload.exerciseEntryId)) {
+      if (chunkMeta != null) {
         const groupKey = `${payload.exerciseEntryId}:${chunkMeta.groupId}`;
         const arrivalKey = `${payload.sessionId}:${groupKey}`;
         const rememberedArrival =
           detachedChunkArrivalAtRef.current.get(arrivalKey);
-        const effectiveArrival =
-          rememberedArrival != null
-            ? Math.min(rememberedArrival, arrivalAt)
-            : arrivalAt;
         detachedChunkArrivalAtRef.current.delete(arrivalKey);
-        const groups = { ...(session.pendingChunkGroups ?? {}) };
-        const existingGroup = groups[groupKey];
-        const receivedSet = new Set<number>(existingGroup?.received ?? []);
-        receivedSet.add(chunkMeta.index);
-        if (receivedSet.size >= chunkMeta.count) {
-          delete groups[groupKey];
-        } else {
-          let exerciseEarliestFirstSeenAt =
-            existingGroup?.firstSeenAt != null
-              ? Math.min(existingGroup.firstSeenAt, effectiveArrival)
-              : effectiveArrival;
-          for (const existing of Object.values(groups)) {
-            if (
-              existing.exerciseEntryId === payload.exerciseEntryId &&
-              existing.received.length < existing.count &&
-              existing.firstSeenAt != null &&
-              existing.firstSeenAt < exerciseEarliestFirstSeenAt
-            ) {
-              exerciseEarliestFirstSeenAt = existing.firstSeenAt;
+        if (owned.has(payload.exerciseEntryId)) {
+          const effectiveArrival =
+            rememberedArrival != null
+              ? Math.min(rememberedArrival, arrivalAt)
+              : arrivalAt;
+          const groups = { ...(session.pendingChunkGroups ?? {}) };
+          const existingGroup = groups[groupKey];
+          const receivedSet = new Set<number>(existingGroup?.received ?? []);
+          receivedSet.add(chunkMeta.index);
+          if (receivedSet.size >= chunkMeta.count) {
+            delete groups[groupKey];
+          } else {
+            let exerciseEarliestFirstSeenAt =
+              existingGroup?.firstSeenAt != null
+                ? Math.min(existingGroup.firstSeenAt, effectiveArrival)
+                : effectiveArrival;
+            for (const existing of Object.values(groups)) {
+              if (
+                existing.exerciseEntryId === payload.exerciseEntryId &&
+                existing.received.length < existing.count &&
+                existing.firstSeenAt != null &&
+                existing.firstSeenAt < exerciseEarliestFirstSeenAt
+              ) {
+                exerciseEarliestFirstSeenAt = existing.firstSeenAt;
+              }
             }
+            groups[groupKey] = {
+              exerciseEntryId: payload.exerciseEntryId,
+              count: chunkMeta.count,
+              received: [...receivedSet].sort((a, b) => a - b),
+              firstSeenAt: exerciseEarliestFirstSeenAt,
+            };
           }
-          groups[groupKey] = {
-            exerciseEntryId: payload.exerciseEntryId,
-            count: chunkMeta.count,
-            received: [...receivedSet].sort((a, b) => a - b),
-            firstSeenAt: exerciseEarliestFirstSeenAt,
-          };
+          session.pendingChunkGroups =
+            Object.keys(groups).length > 0 ? groups : undefined;
+          session.unposted = true;
         }
-        session.pendingChunkGroups =
-          Object.keys(groups).length > 0 ? groups : undefined;
-        session.unposted = true;
       }
       // Energy is a delta. A redelivered batch without a clientId cannot be
       // distinguished from a new one, so skip calories rather than double
@@ -8397,7 +8412,7 @@ export function useWatchWorkoutBridge(
   // overwriting them with its last minute.
   const flushHeartRate = useCallback(
     async (options?: { respectEntryBackoff?: boolean }): Promise<void> => {
-      const respectEntryBackoff = options?.respectEntryBackoff === true;
+      const respectEntryBackoff = options?.respectEntryBackoff ?? true;
       const flushEpoch = accountEpochRef.current;
       let clearedAnyUnposted = false;
       for (const [sessionId, session] of [...sessionsRef.current.entries()]) {
@@ -8407,7 +8422,24 @@ export function useWatchWorkoutBridge(
           clearFlushRetryTimer(sessionId, true);
           continue;
         }
-        if (!session.unposted) continue;
+        const hasPendingChunks =
+          session.pendingChunkGroups != null &&
+          Object.keys(session.pendingChunkGroups).length > 0;
+        if (!session.unposted && !hasPendingChunks) continue;
+        const wasUnposted = session.unposted;
+        const { released: releasedExpiredChunks, earliestReleaseAtMs } =
+          pruneExpiredIncompleteChunkGroups(session, sessionId);
+        if (!wasUnposted && !releasedExpiredChunks) {
+          if (earliestReleaseAtMs != null) {
+            scheduleFlushRetry(
+              sessionId,
+              ownerRef.current,
+              flushEpoch,
+              Math.max(0, earliestReleaseAtMs - Date.now())
+            );
+          }
+          continue;
+        }
         const inFlightCount =
           (inFlightFlushSessionsRef.current.get(sessionId) ?? 0) + 1;
         inFlightFlushSessionsRef.current.set(sessionId, inFlightCount);
@@ -8419,10 +8451,6 @@ export function useWatchWorkoutBridge(
           let hadSessionRetryableFailure = false;
           let earliestEntryBackoffAtMs: number | null = null;
           let heldForIncompleteChunks = false;
-          const { earliestReleaseAtMs } = pruneExpiredIncompleteChunkGroups(
-            session,
-            sessionId
-          );
 
           // One post per exercise entry carrying whichever of the two the watch
           // actually produced, so an entry with energy but no usable series still
@@ -8454,6 +8482,12 @@ export function useWatchWorkoutBridge(
               continue;
             }
             const entryBackoffKey = `${sessionId}:${exerciseEntryId}`;
+            const inFlightEntryKey = `${flushEpoch}:${entryBackoffKey}`;
+            if (inFlightFlushEntriesRef.current.has(inFlightEntryKey)) {
+              // Another flush pass already has this entry's POST in flight;
+              // continue to remaining entries (e.g. an expired chunk deadline).
+              continue;
+            }
             if (respectEntryBackoff) {
               const entryBackoff =
                 flushEntryBackoffRef.current.get(entryBackoffKey);
@@ -8512,6 +8546,9 @@ export function useWatchWorkoutBridge(
             ) {
               break;
             }
+            if (inFlightFlushEntriesRef.current.has(inFlightEntryKey)) {
+              continue;
+            }
             const expectedOwnerId = session.ownerId ?? ownerRef.current;
             if (expectedOwnerId == null) {
               session.unposted = true;
@@ -8527,6 +8564,7 @@ export function useWatchWorkoutBridge(
               break;
             }
             const pinnedConfig: ServerConfig = activeConfig;
+            inFlightFlushEntriesRef.current.add(inFlightEntryKey);
             try {
               const telemetryBody = {
                 ...(hrSamples ? { hrSamples } : {}),
@@ -8539,9 +8577,23 @@ export function useWatchWorkoutBridge(
                 telemetryBody,
                 pinnedConfig
               );
+              if (
+                accountEpochRef.current !== flushEpoch ||
+                discardedSessionsRef.current.has(sessionId) ||
+                sessionsRef.current.get(sessionId) !== session
+              ) {
+                break;
+              }
               flushEntryBackoffRef.current.delete(entryBackoffKey);
               attachedAnyEntry = true;
             } catch (error) {
+              if (
+                accountEpochRef.current !== flushEpoch ||
+                discardedSessionsRef.current.has(sessionId) ||
+                sessionsRef.current.get(sessionId) !== session
+              ) {
+                break;
+              }
               const status =
                 error instanceof ApiError ? error.statusCode : undefined;
               if (
@@ -8592,6 +8644,8 @@ export function useWatchWorkoutBridge(
                 `Failed to attach watch telemetry to exercise entry ${exerciseEntryId}: ${String(error)}`,
                 'ERROR'
               );
+            } finally {
+              inFlightFlushEntriesRef.current.delete(inFlightEntryKey);
             }
           }
           if (attachedAnyEntry && session.entryDate) {
@@ -8850,7 +8904,7 @@ export function useWatchWorkoutBridge(
         }
         return 'settled';
       };
-      await flushHeartRate();
+      await flushHeartRate({ respectEntryBackoff: false });
       const state = useActiveWorkoutStore.getState();
       if (!isSameLiveRun(state)) {
         // Already ended on the phone (the usual race), or a stop queued for a

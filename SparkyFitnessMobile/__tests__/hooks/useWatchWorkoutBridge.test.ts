@@ -23640,4 +23640,91 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       jest.useRealTimers();
     }
   });
+
+  it('releases an expired incomplete chunk exercise while another exercise POST is still in flight without duplicating the in-flight POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T17:15:00.000Z');
+      jest.setSystemTime(t0);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+      let resolveEntry1Post!: () => void;
+      let entry1PostCount = 0;
+      let entry2PostCount = 0;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1) {
+          entry1PostCount += 1;
+          await new Promise<void>((resolve) => {
+            resolveEntry1Post = resolve;
+          });
+        } else if (entryId === ownedEntry2) {
+          entry2PostCount += 1;
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Deliver Exercise 2 incomplete chunk first (with receivedAtMs = t0 - 115s -> due at t0 + 5s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'inflight-ex2-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [
+            { t: '2026-12-10T17:12:00.000Z', bpm: 124 },
+            { t: '2026-12-10T17:12:10.000Z', bpm: 129 },
+          ],
+          activeEnergyKcal: 9,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-while-inflight',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: t0 - 115_000,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'inflight-ex2-c0',
+        ]);
+      });
+
+      // Now deliver Exercise 1 -> starts an in-flight POST (clears session.unposted = false while pending).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'inflight-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 13,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1PostCount).toBe(1);
+      });
+      expect(entry2PostCount).toBe(0);
+
+      // Advance 5s while Exercise 1's POST is STILL in flight: Exercise 2 must release & POST
+      // immediately WITHOUT starting a second concurrent POST for Exercise 1!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(entry2PostCount).toBe(1);
+      });
+      expect(entry1PostCount).toBe(1);
+
+      // Complete Exercise 1's in-flight POST cleanly.
+      await act(async () => {
+        resolveEntry1Post();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+      expect(entry1PostCount).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

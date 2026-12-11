@@ -242,7 +242,8 @@ internal object WatchConnectivityHub {
   data class QueuedHrBatch(
     val event: Map<String, Any?>,
     val fileName: String,
-    var stored: Boolean
+    var stored: Boolean,
+    val legacyTransferKey: String = ""
   )
 
   fun initialize(context: Context) {
@@ -10761,7 +10762,16 @@ internal object WatchConnectivityHub {
             droppedHrBatches += 1
             continue
           }
-          hrQueue.add(QueuedHrBatch(event = event, fileName = file.name, stored = true))
+          val loadedClientId = event["clientId"] as? String ?: ""
+          val legacyKey = if (loadedClientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+          hrQueue.add(
+            QueuedHrBatch(
+              event = event,
+              fileName = file.name,
+              stored = true,
+              legacyTransferKey = legacyKey
+            )
+          )
         } catch (_: Throwable) {
           file.delete()
           droppedHrBatches += 1
@@ -10846,20 +10856,50 @@ internal object WatchConnectivityHub {
     RETRY_LATER
   }
 
+  private fun legacyHeartRateDedupeKey(event: Map<String, Any?>): String {
+    val canonical = JSONObject().apply {
+      put("ownerId", event["ownerId"] as? String ?: "")
+      put("sessionId", event["sessionId"] as? String ?: "")
+      put("exerciseEntryId", event["exerciseEntryId"] as? String ?: "")
+      put("samples", toJsonValue(asMapList(event["samples"])) ?: JSONArray())
+      asDouble(event["activeEnergyKcal"])?.let { put("activeEnergyKcal", it) }
+      asDouble(event["durationMinutes"])?.let { put("durationMinutes", it) }
+      (event["chunkGroupId"] as? String)?.takeIf { it.isNotEmpty() }?.let {
+        put("chunkGroupId", it)
+        put("chunkIndex", asExactInt(event["chunkIndex"]) ?: -1)
+        put("chunkCount", asExactInt(event["chunkCount"]) ?: -1)
+      }
+    }.toString()
+    return try {
+      val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(canonical.toByteArray(Charsets.UTF_8))
+      digest.joinToString("") { "%02x".format(it) }
+    } catch (_: Throwable) {
+      canonical
+    }
+  }
+
   private fun rememberHeartRateBatch(
     context: Context,
     event: Map<String, Any?>
   ): Pair<Map<String, Any?>, HeartRateRememberResult> {
     prepareHrQueue(context)
     val clientId = event["clientId"] as? String ?: ""
-    if (clientId.isNotEmpty()) {
-      val existing = hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
-      if (existing != null) {
-        return existing.event to if (existing.stored) {
-          HeartRateRememberResult.STORED
-        } else {
-          HeartRateRememberResult.RETRY_LATER
-        }
+    val legacyTransferKey = if (clientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+    val existing = if (clientId.isNotEmpty()) {
+      hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
+    } else {
+      hrQueue.firstOrNull {
+        (it.event["clientId"] as? String).isNullOrEmpty() &&
+          it.legacyTransferKey.isNotEmpty() &&
+          it.legacyTransferKey == legacyTransferKey
+      }
+    }
+    if (existing != null) {
+      return existing.event to if (existing.stored) {
+        HeartRateRememberResult.STORED
+      } else {
+        HeartRateRememberResult.RETRY_LATER
       }
     }
     val ownerId = event["ownerId"] as? String ?: ""
@@ -10882,7 +10922,12 @@ internal object WatchConnectivityHub {
     }
     val fileName = "$nowMs-${UUID.randomUUID()}.json"
     val dir = hrQueueDir(context)
-    val batch = QueuedHrBatch(event = stampedEvent, fileName = fileName, stored = false)
+    val batch = QueuedHrBatch(
+      event = stampedEvent,
+      fileName = fileName,
+      stored = false,
+      legacyTransferKey = legacyTransferKey
+    )
     batch.stored = writeHrBatch(dir, batch)
     hrQueue.add(batch)
     trimHrQueue(context)
