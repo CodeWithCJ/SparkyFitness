@@ -502,6 +502,18 @@ describe('truncation hints', () => {
     }
   });
 
+  it('does not point past the end when the last record is cut as text', () => {
+    const big = (i: number) => ({ ...makeRow(i), notes: 'x'.repeat(10_000) });
+    const out = formatJsonResult({
+      data: [big(299)],
+      has_more: false,
+      next_offset: null,
+      total_count: 300,
+    });
+    expect(out.length).toBeLessThanOrEqual(getCharacterLimit('full'));
+    expect(out).not.toContain('offset=');
+  });
+
   it('does not skip a first record hidden behind a long field', () => {
     const out = formatJsonResult({
       note: 'n'.repeat(10_000),

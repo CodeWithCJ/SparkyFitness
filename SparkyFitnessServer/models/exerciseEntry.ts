@@ -2757,8 +2757,7 @@ async function getExerciseDiaryPage(
        LIMIT $4 OFFSET $5`,
       [userId, startDate, endDate, limit, offset]
     );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entryIds = entriesResult.rows.map((row: any) => row.id);
+    const entryIds = entriesResult.rows.map((row: { id: string }) => row.id);
     let sets: Record<string, unknown>[] = [];
     if (entryIds.length > 0) {
       const setsResult = await client.query(

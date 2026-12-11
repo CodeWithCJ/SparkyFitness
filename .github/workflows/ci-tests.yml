@@ -117,6 +117,8 @@ jobs:
               - 'SparkyFitnessServer/models/foodMerge.ts'
               - 'SparkyFitnessServer/models/food.ts'
               - 'SparkyFitnessServer/ai/tools/exerciseTools.ts'
+              - 'SparkyFitnessServer/ai/tools/pagination.ts'
+              - 'SparkyFitnessServer/utils/exerciseLoadSql.ts'
               - 'SparkyFitnessServer/ai/tools/schemas/exercise.ts'
               - 'SparkyFitnessServer/services/exerciseService.ts'
               - 'SparkyFitnessServer/tests/customMeasurementConcurrentWrites.integration.test.ts'

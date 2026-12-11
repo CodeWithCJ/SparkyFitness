@@ -288,8 +288,8 @@ export function truncateJsonRecords(
     return cutWithNote(
       firstOnly,
       limit,
-      (canResume && firstVisible
-        ? `The first record is cut off. ${offsetHint(originalOffset + 1)}`
+      (firstVisible && resumeAt(1)
+        ? `The first record is cut off. ${resumeAt(1)}`
         : undefined) ?? target.hint
     );
   };
