@@ -59,6 +59,7 @@ import {
   useExerciseStatsSummary,
   useExercisePRs,
   useMatchedCourses,
+  useBestEfforts,
   queryExerciseActivities,
 } from '@/hooks/Reports/useExerciseStats';
 import {
@@ -73,6 +74,7 @@ import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
 import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
+import { BestEffortsCard } from '@/components/ExerciseCharts/BestEffortsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
 import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
 
@@ -221,6 +223,10 @@ const ExerciseReportsDashboard = ({
     () =>
       prMatrix ? predictRaceTimes(runningEfforts(prMatrix.cardioPRs)) : [],
     [prMatrix]
+  );
+  const { data: bestEfforts } = useBestEfforts(
+    activeUserId ?? undefined,
+    viewMode === 'cardio'
   );
   const { data: matchedCourses } = useMatchedCourses(
     activeUserId ?? undefined,
@@ -969,6 +975,15 @@ const ExerciseReportsDashboard = ({
               formatWeekLabel={(weekStart) =>
                 formatDateInUserTimezone(weekStart, 'MMM d')
               }
+            />
+          )}
+          {bestEfforts && bestEfforts.efforts.length > 0 && (
+            <BestEffortsCard
+              efforts={bestEfforts.efforts}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+              runsAnalyzed={bestEfforts.runsAnalyzed}
+              truncated={bestEfforts.truncated}
+              formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
             />
           )}
           <CardioSessionList

@@ -3,6 +3,7 @@ import {
   adaptiveTdeeRangeQueryKeyRoot,
   bloodAlcoholRootQueryKey,
   exerciseHistoryResetQueryKey,
+  exerciseStatsQueryKeyRoot,
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   customMeasurementsRootQueryKey,
@@ -65,6 +66,7 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // previous-period query is not refetched on focus, so refresh both families.
   void queryClient.invalidateQueries({ queryKey: heartRateRangeQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: heartRateReportQueryKeyRoot });
+  void queryClient.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
   // Raw readings behind the report's range and day timelines and the cardio
   // session heart rate chart
   void queryClient.invalidateQueries({
