@@ -150,6 +150,19 @@ async function handleQuickSnooze(
   const content = response.notification.request.content;
   await whenPreferencesHydrated();
   if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
+  if (content.categoryIdentifier === FASTING_GOAL_CATEGORY) {
+    const expectedFastId = content.data?.fastId;
+    const active = await fetchCurrentFast();
+    if (
+      !active ||
+      active.end_time ||
+      active.status !== 'ACTIVE' ||
+      active.is_eating_window ||
+      (typeof expectedFastId === 'string' && active.id !== expectedFastId)
+    ) {
+      return;
+    }
+  }
   const snoozeMinutes =
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
   const snoozeDate = new Date(Date.now() + snoozeMinutes * 60 * 1000);
