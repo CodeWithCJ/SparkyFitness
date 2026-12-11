@@ -1428,7 +1428,7 @@
       "eaten2": "{{energyUnitString}} eaten",
       "burned2": "{{energyUnitString}} burned",
       "goal2": "{{energyUnitString}} goal",
-      "goalWithExercise": "{{base}} + {{exercise}} exercise",
+      "goalWithBurned": "{{base}} + {{burned}} burned",
       "days2": "{{daysOfData}} days",
       "remaining2": "remaining {{energyUnitString}}",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (Measured)",

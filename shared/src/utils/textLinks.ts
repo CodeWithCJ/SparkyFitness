@@ -11,20 +11,43 @@ export interface TextLinkPart {
 }
 
 const URL_PATTERN = /https?:\/\/[^\s<>"]+/gi;
-const TRAILING_PUNCTUATION = /[.,;:!?'"]+$/;
+const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', "'", '"']);
+const CLOSING_TO_OPENING: Record<string, string> = {
+  ')': '(',
+  ']': '[',
+  '}': '{',
+};
 
-/** A link found in prose, without the punctuation that ends the sentence. */
+/**
+ * A link found in prose, without what ends the sentence: trailing
+ * punctuation, and a closing bracket the address did not open itself, as in
+ * "(see https://example.com)" or "[https://example.com]". One pass from the
+ * end with running bracket counts, so a long run of punctuation or brackets
+ * costs linear time.
+ */
 function trimLink(raw: string): string {
-  let link = raw.replace(TRAILING_PUNCTUATION, '');
-  // "(see https://example.com)": the closing bracket belongs to the sentence
-  // unless the address opened one itself.
-  while (
-    link.endsWith(')') &&
-    (link.match(/\)/g) ?? []).length > (link.match(/\(/g) ?? []).length
-  ) {
-    link = link.slice(0, -1).replace(TRAILING_PUNCTUATION, '');
+  const open: Record<string, number> = { '(': 0, '[': 0, '{': 0 };
+  const close: Record<string, number> = { ')': 0, ']': 0, '}': 0 };
+  for (const char of raw) {
+    if (char in open) open[char]! += 1;
+    else if (char in close) close[char]! += 1;
   }
-  return link;
+  let end = raw.length;
+  while (end > 0) {
+    const char = raw[end - 1]!;
+    if (TRAILING_PUNCTUATION.has(char)) {
+      end -= 1;
+      continue;
+    }
+    const opening = CLOSING_TO_OPENING[char];
+    if (opening != null && close[char]! > open[opening]!) {
+      close[char]! -= 1;
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+  return raw.slice(0, end);
 }
 
 export function splitTextLinks(text: string): TextLinkPart[] {

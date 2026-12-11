@@ -395,9 +395,10 @@ function normalizeWeightUnitPreference(
   const unit: unknown = preferenceData.default_weight_unit;
   if (unit === undefined) return;
   if (typeof unit !== 'string') {
+    // A fixed message: converting an arbitrary value to text can itself throw.
     throw Object.assign(
       new Error(
-        `Invalid default_weight_unit: '${String(unit)}'. Must be one of: ${WEIGHT_PREFERENCE_UNITS.join(', ')}.`
+        `default_weight_unit must be one of: ${WEIGHT_PREFERENCE_UNITS.join(', ')}.`
       ),
       { status: 400 }
     );

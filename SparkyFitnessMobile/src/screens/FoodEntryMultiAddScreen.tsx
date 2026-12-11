@@ -257,25 +257,28 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   // (the meal's default time, or now for today) and following the bulk meal
   // until the person picks a time.
   const timeSheetRef = useRef<TimeSheetRef>(null);
-  const [entryTime, setEntryTime] = useState('');
-  const entryTimeTouched = useRef(false);
+  const chosenEntryTime = useFoodSearchSelectionStore(
+    (state) => state.batchEntryTime
+  );
+  const setChosenEntryTime = useFoodSearchSelectionStore(
+    (state) => state.setBatchEntryTime
+  );
   const bulkMealDefaultTime = mealTypeById.get(
     effectiveBulkMealTypeId
   )?.default_time;
-  useEffect(() => {
-    if (entryTimeTouched.current) return;
-    setEntryTime(
+  const prefilledEntryTime = useMemo(
+    () =>
       prefillEntryTime({
         defaultTime: bulkMealDefaultTime,
         isToday: date === getTodayDate(),
         tz: getDeviceTimezone(),
-      })
-    );
-  }, [date, bulkMealDefaultTime]);
+      }),
+    [date, bulkMealDefaultTime]
+  );
+  const entryTime = chosenEntryTime ?? prefilledEntryTime;
   const handleSelectEntryTime = (time: string) => {
     if (isSubmitting) return;
-    entryTimeTouched.current = true;
-    setEntryTime(time);
+    setChosenEntryTime(time);
   };
   const handleSetEntryTimeNow = () => {
     const { hour, minute } = userHourMinute(getDeviceTimezone());

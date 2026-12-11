@@ -92,4 +92,36 @@ describe('formatWorkoutAsText (#3693)', () => {
     expect(text).toContain('Set 1: 11 lbs × 5');
     expect(text).toContain('1200s · 2 mi');
   });
+
+  it('reads an older timed hold’s reps as seconds, and keeps a short carry', () => {
+    const text = formatWorkoutAsText(
+      {
+        name: null,
+        notes: null,
+        exercises: [
+          {
+            exercise_snapshot: { name: 'Wall sit', modality: 'duration' },
+            notes: null,
+            duration_minutes: 1,
+            distance: null,
+            sets: [set({ reps: 45 })],
+          },
+          {
+            exercise_snapshot: {
+              name: 'Farmer carry',
+              modality: 'weight_distance',
+            },
+            notes: null,
+            duration_minutes: 1,
+            distance: null,
+            sets: [set({ weight: 24, distance: 0.02 })],
+          },
+        ],
+      },
+      options()
+    );
+    expect(text).toContain('Wall sit\nSet 1: 45s');
+    expect(text).not.toContain('45 reps');
+    expect(text).toContain('Set 1: 24 kg · 0.02 km');
+  });
 });

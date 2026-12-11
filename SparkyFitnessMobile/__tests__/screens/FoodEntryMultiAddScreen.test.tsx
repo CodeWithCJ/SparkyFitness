@@ -486,6 +486,33 @@ describe('FoodEntryMultiAddScreen', () => {
     ).toBe(false);
   });
 
+  test('a picked batch time stays with the basket and resets when it empties (#2731)', async () => {
+    seedBasket([makeFood('f0')]);
+    act(() => {
+      useFoodSearchSelectionStore.getState().setBatchEntryTime('13:45');
+    });
+    submitBatch.mockResolvedValue({
+      succeededKeys: [],
+      outcomes: [],
+      invalidKeys: [],
+      authHalted: false,
+    });
+
+    // Leaving Review for search and coming back mounts the screen again.
+    const first = renderScreen({ date: '2026-09-16', mealTypeId: 'meal-1' });
+    first.unmount();
+    const screen = renderScreen({ date: '2026-09-16', mealTypeId: 'meal-1' });
+    expect(screen.getByLabelText(/^Time for all items: .*1:45/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Add all (1)'));
+    await waitFor(() => expect(submitBatch).toHaveBeenCalled());
+    expect(submitBatch.mock.calls[0][0][0].entryTime).toBe('13:45');
+
+    act(() => {
+      useFoodSearchSelectionStore.getState().removeKeys([keyFor('f0')]);
+    });
+    expect(useFoodSearchSelectionStore.getState().batchEntryTime).toBeNull();
+  });
+
   test('every row is logged at one time, prefilled from the meal (#2731)', async () => {
     mockMealTypes.mockReturnValue({
       mealTypes: [

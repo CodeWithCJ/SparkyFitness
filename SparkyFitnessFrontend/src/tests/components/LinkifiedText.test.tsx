@@ -27,6 +27,29 @@ describe('splitTextLinks (#3511)', () => {
     ]);
   });
 
+  it('leaves an unmatched closing ] or } out of the link', () => {
+    expect(
+      splitTextLinks('[https://example.com/form] {https://x.org/a}')
+    ).toEqual([
+      { text: '[' },
+      { text: 'https://example.com/form', href: 'https://example.com/form' },
+      { text: '] {' },
+      { text: 'https://x.org/a', href: 'https://x.org/a' },
+      { text: '}' },
+    ]);
+  });
+
+  it('stays fast on a long run of brackets or punctuation', () => {
+    const text = `https://example.com/form${')'.repeat(200000)}${'!'.repeat(200000)}`;
+    const started = Date.now();
+    const parts = splitTextLinks(text);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(parts[0]).toEqual({
+      text: 'https://example.com/form',
+      href: 'https://example.com/form',
+    });
+  });
+
   it('never links other schemes', () => {
     expect(splitTextLinks('javascript:alert(1) ftp://x.org')).toEqual([
       { text: 'javascript:alert(1) ftp://x.org' },

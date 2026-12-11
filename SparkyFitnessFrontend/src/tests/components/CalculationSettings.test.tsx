@@ -712,7 +712,7 @@ it.each([
 });
 
 describe('DailyProgress effective goal (#2752)', () => {
-  it('shows the goal plus exercise earned back, with the parts beneath', () => {
+  it('shows the goal plus calories earned back, with the parts beneath', () => {
     // Goal 2300, eaten 1000: 1462 remaining means 162 was earned back.
     mockRemaining = 1462;
     render(
@@ -723,7 +723,7 @@ describe('DailyProgress effective goal (#2752)', () => {
     expect(screen.getByTestId('daily-progress-goal')).toHaveTextContent('2462');
     expect(
       screen.getByTestId('daily-progress-goal-breakdown')
-    ).toHaveTextContent('2300 + 162 exercise');
+    ).toHaveTextContent('2300 + 162 burned');
   });
 
   it('shows the plain goal when no exercise is earned back', () => {

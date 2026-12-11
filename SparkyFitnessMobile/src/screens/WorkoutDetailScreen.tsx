@@ -84,6 +84,7 @@ import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
+import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
   seedCompletionFromSession,
@@ -1039,10 +1040,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // messages, notes), in the person's units.
   const handleShareAsText = () => {
     const message = formatWorkoutAsText(session, {
-      subtitle: entryDate ? formatDate(entryDate, dateLocale) : undefined,
+      subtitle: entryDate ? formatDate(entryDate, getAppLocale()) : undefined,
       weightUnit,
       distanceUnit,
-      locale: translationI18n.language,
+      locale: getAppLocale(),
       labels: {
         set: (number) =>
           t('workoutDetail.share.set', {

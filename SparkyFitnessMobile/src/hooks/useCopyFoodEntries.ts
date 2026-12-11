@@ -7,6 +7,7 @@ import {
   type CopyFoodEntriesPayload,
 } from '../services/api/foodEntriesApi';
 import { invalidateFoodCache } from './invalidateFoodCache';
+import { getActiveServerConfig } from '../services/storage';
 
 interface UseCopyFoodEntriesOptions {
   onSuccess?: (payload: CopyFoodEntriesPayload) => void;
@@ -54,9 +55,12 @@ export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
       const copied: string[] = [];
       const failed: string[] = [];
       try {
+        // Every day goes to the account the copy started for, even if the
+        // active account changes part-way through.
+        const serverConfig = (await getActiveServerConfig()) ?? undefined;
         for (const payload of payloads.slice(0, COPY_MEAL_MAX_DAYS)) {
           try {
-            await copyFoodEntries(payload);
+            await copyFoodEntries(payload, serverConfig);
             copied.push(payload.targetDate);
             invalidateFoodCache(queryClient, payload.targetDate);
           } catch {

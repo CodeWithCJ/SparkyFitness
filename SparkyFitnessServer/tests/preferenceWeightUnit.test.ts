@@ -40,14 +40,17 @@ describe('weight unit preference (#4069)', () => {
     expect(boundWeightUnit()).toBe(saved);
   });
 
-  it.each([1, null, true])('rejects %s with a 400', async (unit) => {
-    await expect(
-      preferenceService.updateUserPreferences('user-1', 'user-1', {
-        default_weight_unit: unit,
-      } as never)
-    ).rejects.toMatchObject({ status: 400 });
-    expect(query).not.toHaveBeenCalled();
-  });
+  it.each([1, null, true, { toString: null }])(
+    'rejects %s with a 400',
+    async (unit) => {
+      await expect(
+        preferenceService.updateUserPreferences('user-1', 'user-1', {
+          default_weight_unit: unit,
+        } as never)
+      ).rejects.toMatchObject({ status: 400 });
+      expect(query).not.toHaveBeenCalled();
+    }
+  );
 
   it('leaves an omitted unit alone', async () => {
     await expect(

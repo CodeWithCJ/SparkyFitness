@@ -12,6 +12,10 @@ jest.mock('../../src/services/api/foodEntriesApi', () => ({
   copyFoodEntries: jest.fn(),
 }));
 
+jest.mock('../../src/services/storage', () => ({
+  getActiveServerConfig: jest.fn(async () => ({ id: 'server-a' })),
+}));
+
 jest.mock('react-native-toast-message', () => ({
   show: jest.fn(),
 }));
@@ -126,6 +130,10 @@ describe('useCopyFoodEntries', () => {
       expect(
         mockCopyFoodEntries.mock.calls.map(([sent]) => sent.targetDate)
       ).toEqual(['2026-05-16', '2026-05-17', '2026-05-18']);
+      // Every day goes to the account the copy started for.
+      expect(
+        mockCopyFoodEntries.mock.calls.map(([, config]) => config)
+      ).toEqual([{ id: 'server-a' }, { id: 'server-a' }, { id: 'server-a' }]);
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: ['dailySummary', '2026-05-18'],
         refetchType: 'all',

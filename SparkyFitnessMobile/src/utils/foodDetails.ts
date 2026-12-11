@@ -101,6 +101,12 @@ export function formatCaloriesForDisplay(value: number): string {
   return formatPreciseNumberForDisplay(value, 4);
 }
 
+/** Grams of a macro for a label: one decimal, in the app locale (#2728). */
+export function formatMacroForDisplay(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return formatPreciseNumberForDisplay(value, Math.abs(value) >= 1 ? 1 : 4);
+}
+
 export function convertEquivalentVariantQuantity(
   quantity: number,
   fromServingSize: number | undefined,

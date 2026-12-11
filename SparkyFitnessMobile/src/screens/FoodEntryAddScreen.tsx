@@ -173,7 +173,7 @@ import {
   unitVariantToDisplayValues,
   type FoodDisplayValues,
   nextQuantity,
-  formatMacroDisplay,
+  formatMacroForDisplay,
 } from '../utils/foodDetails';
 import { buildMealIngredientDraft } from '../utils/mealBuilderDraft';
 import { persistExternalVariants } from '../utils/persistExternalVariants';
@@ -2974,9 +2974,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 food.calories * itemScale,
                 energyUnit
               );
-              const protein = formatMacroDisplay(food.protein * itemScale);
-              const carbs = formatMacroDisplay(food.carbs * itemScale);
-              const fat = formatMacroDisplay(food.fat * itemScale);
+              const protein = formatMacroForDisplay(food.protein * itemScale);
+              const carbs = formatMacroForDisplay(food.carbs * itemScale);
+              const fat = formatMacroForDisplay(food.fat * itemScale);
               const isLinkedMeal = food.item_type === 'meal';
 
               return (

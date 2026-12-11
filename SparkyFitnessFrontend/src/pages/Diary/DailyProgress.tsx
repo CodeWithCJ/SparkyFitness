@@ -208,9 +208,10 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
     ),
   };
 
-  // #2752: when exercise earns calories back (Dynamic Goal, Percentage
-  // earn-back), the goal shown is the day's effective one, so "remaining" and
-  // "eaten" add up to it; the base goal and the exercise part sit beneath.
+  // #2752: when burned calories are earned back (Dynamic Goal, Percentage
+  // earn-back; BMR too when it counts in net), the goal shown is the day's
+  // effective one, so "remaining" and "eaten" add up to it; the base goal and
+  // the burned part sit beneath.
   // Mobile shows the same since #3137.
   const showEffectiveGoal = display.exerciseCredited > 0;
 
@@ -532,11 +533,11 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   data-testid="daily-progress-goal-breakdown"
                 >
                   {t(
-                    'exercise.dailyProgress.goalWithExercise',
-                    '{{base}} + {{exercise}} exercise',
+                    'exercise.dailyProgress.goalWithBurned',
+                    '{{base}} + {{burned}} burned',
                     {
                       base: display.goal,
-                      exercise: display.exerciseCredited,
+                      burned: display.exerciseCredited,
                     }
                   )}
                 </div>
