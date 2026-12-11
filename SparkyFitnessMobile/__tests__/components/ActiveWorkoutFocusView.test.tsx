@@ -776,6 +776,43 @@ describe('ActiveWorkoutFocusView', () => {
       expect(within(row).getByText('30 kg × 10 · RPE 8')).toBeTruthy();
     });
 
+    it('shows the column metric and only the saved values on a finished round', () => {
+      const logged = {
+        exercises: [
+          makeExercise('a', 'Triceps Pushdown', {
+            superset_group: 1,
+            sets: [
+              {
+                id: 'a-0',
+                set_number: 1,
+                set_type: 'normal',
+                weight: null,
+                reps: 10,
+                rpe: 8,
+                rir: 2,
+              },
+              { id: 'a-1', set_number: 2, set_type: 'normal' },
+            ],
+          }),
+          makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+        ],
+      } as any;
+      render(
+        viewElement(
+          'a',
+          {
+            supersetBorders: borders,
+            activeSetId: 'b-0',
+            completedSetIds: { 'a-0': {} },
+            metricColumn: 'rir',
+          },
+          logged
+        )
+      );
+      const row = screen.getByTestId('focus-superset-step-a-0');
+      expect(within(row).getByText('– kg × 10 · RIR 2')).toBeTruthy();
+    });
+
     it('reports focus by render key and keeps a draft across an id swap', () => {
       const props = {
         supersetBorders: borders,

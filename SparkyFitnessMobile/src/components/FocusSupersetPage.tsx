@@ -315,14 +315,20 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   const name =
     step.exercise.exercise_snapshot?.name ??
     t('workout.exercise', { defaultValue: 'Exercise' });
-  // The effort logged with the set, which the round card's cell or the effort
-  // sheet wrote.
-  const effortText =
+  // The effort logged with the set: the metric the column shows when the set
+  // has it (a set can hold an older RPE next to a newer RIR), else the other.
+  const rpeText =
     step.set.rpe != null
       ? `${t('activeWorkout.setRow.rpe', { defaultValue: 'RPE' })} ${formatRpe(step.set.rpe)}`
-      : step.set.rir != null
-        ? `${t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })} ${formatRpe(step.set.rir)}`
-        : null;
+      : null;
+  const rirText =
+    step.set.rir != null
+      ? `${t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })} ${formatRpe(step.set.rir)}`
+      : null;
+  const effortText =
+    effortFieldOf(step.exercise, metricColumn) === 'rir'
+      ? (rirText ?? rpeText)
+      : (rpeText ?? rirText);
   const content = (
     <View
       className="flex-row items-center gap-3 py-1.5"
@@ -355,8 +361,12 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
             ? formatDurationSeconds(seconds)
             : '–'
           : formatLoad(
-              step.set.weight ?? assumed?.[index]?.weight ?? null,
-              step.set.reps ?? assumed?.[index]?.reps ?? null,
+              // A logged set shows what was saved; only a set still to do
+              // shows the planned or last-time values.
+              step.set.weight ??
+                (done ? null : assumed?.[index]?.weight) ??
+                null,
+              step.set.reps ?? (done ? null : assumed?.[index]?.reps) ?? null,
               weightUnit,
               showWeight
             )}
