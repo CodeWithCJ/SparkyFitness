@@ -13,11 +13,12 @@
 
 export const HR_ZONE_COUNT = 5;
 
-/** Standard 4-tier zone color palette: Light (cyan), Moderate (green), Vigorous (amber), Peak (red). */
+/** One color per zone, easy to hard: zone 1 (slate) to zone 5 (red). */
 export const HEART_RATE_ZONE_COLORS = [
-  '#06b6d4',
+  '#94a3b8',
+  '#3b82f6',
   '#22c55e',
-  '#eab308',
+  '#f59e0b',
   '#ef4444',
 ] as const;
 
@@ -30,6 +31,16 @@ export const HR_ZONE_METHODS = [
 export type HrZoneMethod = (typeof HR_ZONE_METHODS)[number];
 
 export const DEFAULT_HR_ZONE_METHOD: HrZoneMethod = 'percent_max';
+
+/**
+ * How many bands the person sees: all five zones, or four tiers (Light is
+ * zones 1 and 2, then Moderate, Vigorous and Peak are zones 3, 4 and 5).
+ * Only the display changes. Zones are always worked out, stored and weighted
+ * as five.
+ */
+export const HR_ZONE_DISPLAY_COUNTS = [4, 5] as const;
+export type HrZoneDisplayCount = (typeof HR_ZONE_DISPLAY_COUNTS)[number];
+export const DEFAULT_HR_ZONE_DISPLAY_COUNT: HrZoneDisplayCount = 5;
 
 /** Zone floors as a fraction of max HR (percent of max) or of reserve (Karvonen). */
 export const HR_ZONE_FRACTIONS = [0.5, 0.6, 0.7, 0.8, 0.9] as const;
@@ -52,6 +63,8 @@ export interface HeartRateZoneSettings {
   method: HrZoneMethod;
   /** Five ascending bpm floors for the `custom` method; null otherwise. */
   customFloors: number[] | null;
+  /** Show five zones or four tiers. */
+  displayZones: HrZoneDisplayCount;
 }
 
 export const DEFAULT_HEART_RATE_ZONE_SETTINGS: HeartRateZoneSettings = {
@@ -59,6 +72,7 @@ export const DEFAULT_HEART_RATE_ZONE_SETTINGS: HeartRateZoneSettings = {
   restingHeartRate: null,
   method: DEFAULT_HR_ZONE_METHOD,
   customFloors: null,
+  displayZones: DEFAULT_HR_ZONE_DISPLAY_COUNT,
 };
 
 /** Where the maximum heart rate in use came from. */
@@ -292,6 +306,202 @@ export function heartRateZoneRange(
   };
 }
 
+/**
+ * The zones a person gets before anything is set or loaded: percent of the
+ * fallback max heart rate. The server returns the same when there is no date
+ * of birth, so a screen that has not loaded yet shows what it would show for
+ * someone with nothing set.
+ */
+export function defaultHeartRateZones(): ResolvedHeartRateZones {
+  const floors = percentMaxFloors(FALLBACK_MAX_HR);
+  return {
+    maxHr: FALLBACK_MAX_HR,
+    maxHrSource: 'fallback',
+    restingHr: null,
+    method: DEFAULT_HR_ZONE_METHOD,
+    effectiveMethod: 'percent_max',
+    floors,
+    zones: zonesFromFloors(floors),
+  };
+}
+
+/** One color per tier when four tiers are shown: Light, Moderate, Vigorous, Peak. */
+export const HEART_RATE_TIER_COLORS = [
+  '#06b6d4',
+  '#22c55e',
+  '#eab308',
+  '#ef4444',
+] as const;
+
+export type HeartRateTier = 'light' | 'moderate' | 'vigorous' | 'peak';
+const HEART_RATE_TIERS: readonly HeartRateTier[] = [
+  'light',
+  'moderate',
+  'vigorous',
+  'peak',
+];
+/** The zones in each tier, in order. */
+const TIER_ZONES: readonly (readonly number[])[] = [[1, 2], [3], [4], [5]];
+
+/** A zone with the color every chart and legend draws it in. */
+export interface HeartRateZoneBand extends HeartRateZone {
+  color: string;
+}
+
+/**
+ * The five zones with their colors, for legends, range lists and line
+ * gradients ({@link zoneGradientStops}). Reports show this instead of working out their own bands.
+ */
+export function heartRateZoneBands(
+  zones: readonly HeartRateZone[]
+): HeartRateZoneBand[] {
+  return zones.map((zone) => ({
+    ...zone,
+    color:
+      HEART_RATE_ZONE_COLORS[
+        Math.min(Math.max(zone.zone, 1), HR_ZONE_COUNT) - 1
+      ] ?? HEART_RATE_ZONE_COLORS[0],
+  }));
+}
+
+/**
+ * What a legend, range list or chart shows: five bands (one per zone) or four
+ * (one per tier). `zones` are the zone numbers the band covers, so time or
+ * readings in them can be summed. `tier` is null when showing five zones.
+ */
+export interface HeartRateDisplayBand {
+  /** Zone number (five zones) or tier number 1-4 (four tiers). */
+  index: number;
+  tier: HeartRateTier | null;
+  zones: number[];
+  lowerBpm: number;
+  /** null for the open-ended top band. */
+  upperBpm: number | null;
+  color: string;
+}
+
+export function heartRateDisplayBands(
+  zones: readonly HeartRateZone[],
+  displayZones: HrZoneDisplayCount
+): HeartRateDisplayBand[] {
+  const bands = heartRateZoneBands(zones);
+  if (displayZones === 5) {
+    return bands.map((band) => ({
+      index: band.zone,
+      tier: null,
+      zones: [band.zone],
+      lowerBpm: band.lowerBpm,
+      upperBpm: band.upperBpm,
+      color: band.color,
+    }));
+  }
+  const result: HeartRateDisplayBand[] = [];
+  TIER_ZONES.forEach((zoneNumbers, i) => {
+    const first = bands.find((b) => b.zone === zoneNumbers[0]);
+    const last = bands.find(
+      (b) => b.zone === zoneNumbers[zoneNumbers.length - 1]
+    );
+    const tier = HEART_RATE_TIERS[i];
+    const color = HEART_RATE_TIER_COLORS[i];
+    if (!first || !last || !tier || !color) return;
+    result.push({
+      index: i + 1,
+      tier,
+      zones: [...zoneNumbers],
+      lowerBpm: first.lowerBpm,
+      upperBpm: last.upperBpm,
+      color,
+    });
+  });
+  return result;
+}
+
+/** Anything with a floor and a color: a zone band or a four-tier band. */
+type ColorBand = Pick<HeartRateDisplayBand, 'lowerBpm' | 'color'>;
+
+/**
+ * Where the second band onward begin: the bpm values where a heart rate line
+ * changes color, and where charts draw their dotted zone lines.
+ */
+export function zoneEdges(bands: readonly ColorBand[]): number[] {
+  return bands.slice(1).map((band) => band.lowerBpm);
+}
+
+/**
+ * The dotted zone lines a heart rate chart draws: one at each band's floor
+ * from the second band up, in the color of the band that starts there.
+ */
+export function zoneEdgeLines(
+  bands: readonly ColorBand[]
+): { bpm: number; color: string }[] {
+  return bands.slice(1).map((band) => ({
+    bpm: band.lowerBpm,
+    color: band.color,
+  }));
+}
+
+/**
+ * Which band a reading falls in: the last band whose floor it has reached, or
+ * 0 below the first. The line gradient and lone-reading dots both use this, so
+ * they always agree.
+ */
+export function zoneBandIndex(
+  bpm: number,
+  bands: readonly ColorBand[]
+): number {
+  return zoneEdges(bands).reduce(
+    (index, edge, i) => (bpm >= edge ? i + 1 : index),
+    0
+  );
+}
+
+/** One stop of a vertical line gradient; offset 0 is the top of the line. */
+export interface GradientStop {
+  offset: number;
+  color: string;
+}
+
+/**
+ * Stops for a vertical gradient that colors each height of a heart rate line
+ * by the person's band at that bpm, with hard edges at the zone floors (the
+ * line turns red as it crosses into the top zone, and so on). The gradient
+ * spans the line's own highest and lowest reading, so offsets are measured
+ * from that range. A flat line gets one solid color (a single stop pair).
+ * Readings below the first band draw in the first band's color. Web (SVG)
+ * and mobile (Skia) charts both draw from these stops.
+ */
+export function zoneGradientStops(
+  minBpm: number,
+  maxBpm: number,
+  bands: readonly ColorBand[]
+): GradientStop[] {
+  const edges = zoneEdges(bands);
+  const color = (index: number) =>
+    bands[index]?.color ?? HEART_RATE_ZONE_COLORS[0];
+  const indexOf = (bpm: number) => zoneBandIndex(bpm, bands);
+  if (!(maxBpm > minBpm)) {
+    const solid = color(indexOf(maxBpm));
+    return [
+      { offset: 0, color: solid },
+      { offset: 1, color: solid },
+    ];
+  }
+  const span = maxBpm - minBpm;
+  const stops: GradientStop[] = [{ offset: 0, color: color(indexOf(maxBpm)) }];
+  // Walk down from the top: each edge inside the range is a hard edge
+  edges
+    .map((edge, i) => ({ edge, index: i + 1 }))
+    .reverse()
+    .forEach(({ edge, index }) => {
+      if (edge <= minBpm || edge > maxBpm) return;
+      const offset = (maxBpm - edge) / span;
+      stops.push({ offset, color: color(index) });
+      stops.push({ offset, color: color(index - 1) });
+    });
+  stops.push({ offset: 1, color: color(indexOf(minBpm)) });
+  return stops;
+}
+
 /** Zone 1-5 for a reading, or 0 when it is below zone 1. */
 export function heartRateZoneFor(
   bpm: number,
@@ -344,7 +554,8 @@ const MAX_GAP_SECONDS = 60;
  */
 export function computeTimeInZones(
   samples: readonly HrSample[],
-  floors: readonly number[]
+  floors: readonly number[],
+  maxGapSeconds: number = MAX_GAP_SECONDS
 ): HrZoneBucket[] {
   if (!Array.isArray(samples) || samples.length < 2) return [];
   if (
@@ -375,7 +586,7 @@ export function computeTimeInZones(
     const gapSeconds = (next.ms - current.ms) / 1000;
     if (gapSeconds <= 0) continue;
 
-    const credited = Math.min(gapSeconds, MAX_GAP_SECONDS);
+    const credited = Math.min(gapSeconds, maxGapSeconds);
     secondsByZone.set(zone, (secondsByZone.get(zone) ?? 0) + credited);
   }
 

@@ -3,6 +3,15 @@ import { log } from '../config/logging.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import measurementRepository from '../models/measurementRepository.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { BLOOD_PRESSURE_CATEGORIES } from '@workspace/shared';
+
+const BLOOD_PRESSURE_CATEGORY_NAMES: readonly string[] = Object.values(
+  BLOOD_PRESSURE_CATEGORIES
+);
+// 'Blood Pressure' is the single category older syncs wrote (#3844).
+const isBloodPressureCategory = (name: string) =>
+  BLOOD_PRESSURE_CATEGORY_NAMES.includes(name) ||
+  name.includes('Blood Pressure');
 const router = express.Router();
 /**
  * @swagger
@@ -31,9 +40,14 @@ const router = express.Router();
  */
 router.get('/withings/data', authenticate, async (req, res) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const { startDate, endDate } = req.query; // Expecting YYYY-MM-DD format
-    if (!startDate || !endDate) {
+    if (
+      typeof startDate !== 'string' ||
+      typeof endDate !== 'string' ||
+      !startDate ||
+      !endDate
+    ) {
       return res.status(400).json({
         message: 'startDate and endDate are required query parameters.',
       });
@@ -60,20 +74,19 @@ router.get('/withings/data', authenticate, async (req, res) => {
       // Filter for categories that might come from Withings
       // This is a simplified check; a more robust solution might involve tagging categories by source
       if (
-        category.name.includes('Blood Pressure') ||
+        isBloodPressureCategory(category.name) ||
         category.name.includes('Heart Rate') ||
         category.name.includes('Sleep')
       ) {
         const entries =
           await measurementRepository.getCustomMeasurementsByDateRange(
             userId,
-            category.id,
+            String(category.id),
             startDate,
             endDate,
-            // @ts-expect-error TS(2345): Argument of type '"withings"' is not assignable to... Remove this comment to see the full error message
             'withings'
           );
-        if (category.name.includes('Blood Pressure')) {
+        if (isBloodPressureCategory(category.name)) {
           // @ts-expect-error TS(2345): Argument of type 'any' is not assignable to parame... Remove this comment to see the full error message
           withingsData.bloodPressure.push(...entries);
         } else if (category.name.includes('Heart Rate')) {

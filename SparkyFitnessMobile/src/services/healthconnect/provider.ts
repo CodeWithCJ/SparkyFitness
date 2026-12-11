@@ -22,7 +22,11 @@ import {
   readEarliestRecordDetailed,
   enrichExerciseSessions,
   enrichSleepSessions,
+  keepMostDetailedSleepSessions,
   resetClientUnavailableState,
+  beginWaterDeletionRun,
+  cancelWaterDeletionRun,
+  commitWaterDeletionRun,
 } from './index';
 import { transformHealthRecords } from './dataTransformation';
 
@@ -89,7 +93,8 @@ export const readMinMaxAvgByDay = async (
  * over the session window. Reads start at the session's data origin; incomplete
  * or implausible calorie pairs retry across origins so Health Connect can apply
  * source priority. Distance always stays scoped to the session origin. Sleep
- * sessions gain overnight HRV and resting heart rate when those reads succeed.
+ * sessions keep one per night when two apps recorded it, then gain overnight HRV
+ * and resting heart rate when those reads succeed.
  */
 export const postProcessRaw = async (
   metric: Pick<HealthMetric, 'recordType'>,
@@ -100,7 +105,10 @@ export const postProcessRaw = async (
     return enrichExerciseSessions(records, telemetry);
   }
   if (metric.recordType === 'SleepSession') {
-    return enrichSleepSessions(records, telemetry);
+    return enrichSleepSessions(
+      keepMostDetailedSleepSessions(records),
+      telemetry
+    );
   }
   return records;
 };
@@ -144,12 +152,15 @@ export const readEarliestRecord = async (
  * Clears the per-run Health Connect reconnect state, so a client that dies is
  * retried once in each sync rather than only once per app process.
  */
-export const beginRun = (): void => {
+export const beginRun = (configId?: string | null): number => {
   resetClientUnavailableState();
+  return beginWaterDeletionRun(configId);
 };
 
 export const healthReadProvider: HealthReadProvider = {
   beginRun,
+  cancelWaterDeletionRun,
+  commitRun: commitWaterDeletionRun,
   readCumulativeByDay,
   readMinMaxAvgByDay,
   readRaw: readHealthRecordsDetailed,

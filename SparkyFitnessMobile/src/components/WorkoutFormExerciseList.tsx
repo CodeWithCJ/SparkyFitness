@@ -23,6 +23,7 @@ import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import ActiveWorkoutExerciseCard from './ActiveWorkoutExerciseCard';
 import { MetricColumnMenu, SetTypeMenu } from './WorkoutMenus';
+import PlateCalculatorSheet from './PlateCalculatorSheet';
 import ActionSheet, {
   type ActionSheetItem,
   type ActionSheetRef,
@@ -32,7 +33,8 @@ import ExerciseSetRestSheet, {
   type ExerciseSetRestSheetRef,
   type ExerciseSetRestUpdate,
 } from './ExerciseSetRestSheet';
-import WorkoutReorderList from './WorkoutReorderList';
+import { navigationRef } from './ActiveWorkoutBar';
+import { setWorkoutReorderSource } from '../services/workoutReorderSource';
 import { weightFromKg } from '../utils/unitConversions';
 import {
   draftExerciseToCardExercise,
@@ -43,7 +45,11 @@ import {
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { buildWarmupDrafts, hasLoggedWarmup } from '../utils/warmupDrafts';
-import { WARMUP_REST_SEC } from '@workspace/shared';
+import {
+  WARMUP_REST_SEC,
+  usesBarbell,
+  type GymMachineResponse,
+} from '@workspace/shared';
 import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
 import type {
   ActiveSetPatch,
@@ -56,6 +62,7 @@ import type {
 } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -108,6 +115,10 @@ interface WorkoutFormExerciseListProps {
     exerciseClientId: string,
     patch: ExerciseProgressionPatch
   ) => void;
+  /** Preset form only: the person's gym machines for the machine picker (#3990). */
+  machines?: readonly GymMachineResponse[];
+  /** `machines` was read after the form opened (see the card). */
+  machinesConfirmed?: boolean;
   /**
    * Enables the per-exercise inline calories field (workout edit). Absent for
    * the create and preset forms, which have no stored calories to override.
@@ -213,6 +224,8 @@ const WorkoutFormExerciseList = forwardRef<
     onRemoveExercise,
     setExerciseRest,
     setExerciseProgression,
+    machines,
+    machinesConfirmed,
     setExerciseCalories,
     setExerciseNotes,
     onReplaceExercise,
@@ -242,21 +255,26 @@ const WorkoutFormExerciseList = forwardRef<
     [exercises, weightUnit, distanceUnit]
   );
 
-  // Reorder overlay. The open trigger lives in the owning screen's header
+  // Reorder screen. The open trigger lives in the owning screen's header
   // (gated there on ≥2 draggable items via canReorderDraftExercises); this
-  // component only owns the overlay, exposed through the imperative handle.
-  const [reorderVisible, setReorderVisible] = useState(false);
+  // component hands its exercises to the native modal through the imperative
+  // handle.
   useImperativeHandle(
     ref,
     () => ({
       openReorder: () => {
-        // Commit a focused set input's edit before the overlay covers it.
+        // Commit a focused set input's edit before the modal covers it.
         onDeactivateSet();
         Keyboard.dismiss();
-        setReorderVisible(true);
+        if (!navigationRef.isReady()) return;
+        setWorkoutReorderSource({
+          exercises: cardExercises,
+          onMove: onReorderExercises,
+        });
+        navigationRef.navigate('WorkoutReorder');
       },
     }),
-    [onDeactivateSet]
+    [onDeactivateSet, cardExercises, onReorderExercises]
   );
 
   // Form cards default expanded; the map tracks explicit collapses.
@@ -499,8 +517,16 @@ const WorkoutFormExerciseList = forwardRef<
       ownerClientId: owner.clientId,
       setId: setTypeMenu.setId,
       currentType: set.setType ?? 'normal',
+      equipment: owner.exerciseEquipment ?? null,
+      // The draft holds the weight as typed, in the display unit.
+      weightText: set.weight,
     };
   }, [setTypeMenu, exercises]);
+  // The set the plate calculator is open for.
+  const [plateCalc, setPlateCalc] = useState<{
+    targetWeight: number | null;
+    equipment: readonly string[] | null;
+  } | null>(null);
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
   // Existing-session drafts carry a full snapshot; freshly-added ones are
@@ -630,6 +656,8 @@ const WorkoutFormExerciseList = forwardRef<
       warmupDumbbellRounding,
     ]
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
 
   const overflowMenuItems = useMemo<ActionSheetItem[]>(() => {
     if (overflowMenu == null) return [];
@@ -698,7 +726,12 @@ const WorkoutFormExerciseList = forwardRef<
       const card = cardExercises.find((c) => c.id === clientId);
       const warmups =
         card != null && target != null && !hasLoggedWarmup(target.sets)
-          ? buildWarmupDrafts(card, weightUnit, warmupPreferences)
+          ? buildWarmupDrafts(
+              card,
+              weightUnit,
+              warmupPreferences,
+              plateInventory
+            )
           : [];
       if (warmups.length > 0) {
         items.push({
@@ -764,6 +797,7 @@ const WorkoutFormExerciseList = forwardRef<
     addWarmupSets,
     weightUnit,
     warmupPreferences,
+    plateInventory,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,
@@ -824,6 +858,8 @@ const WorkoutFormExerciseList = forwardRef<
             onEditFieldChange={handleEditFieldChange}
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
             onUpdateProgression={setExerciseProgression}
+            machines={machines}
+            machinesConfirmed={machinesConfirmed}
           />
         );
 
@@ -918,19 +954,40 @@ const WorkoutFormExerciseList = forwardRef<
             });
           }
         }}
+        onOpenPlateCalculator={
+          setTypeTarget != null && usesBarbell(setTypeTarget.equipment)
+            ? () => {
+                const typed = Number(
+                  setTypeTarget.weightText.replace(',', '.').trim()
+                );
+                setPlateCalc({
+                  targetWeight:
+                    setTypeTarget.weightText.trim() !== '' &&
+                    Number.isFinite(typed) &&
+                    typed > 0
+                      ? typed
+                      : null,
+                  equipment: setTypeTarget.equipment,
+                });
+                setSetTypeMenu(null);
+              }
+            : undefined
+        }
         // Through handleDeleteSet so the last-set → remove-exercise guard applies.
         onDelete={() => {
           if (setTypeTarget != null) handleDeleteSet(setTypeTarget.setId);
         }}
       />
 
-      <WorkoutReorderList
-        visible={reorderVisible}
-        exercises={cardExercises}
-        getImageSource={getImageSource}
-        onMoveItem={onReorderExercises}
-        onDone={() => setReorderVisible(false)}
-      />
+      {plateCalc != null && (
+        <PlateCalculatorSheet
+          visible
+          onClose={() => setPlateCalc(null)}
+          targetWeight={plateCalc?.targetWeight ?? null}
+          weightUnit={weightUnit}
+          equipment={plateCalc?.equipment}
+        />
+      )}
     </Animated.View>
   );
 });

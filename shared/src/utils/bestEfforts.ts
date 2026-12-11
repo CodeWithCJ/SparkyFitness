@@ -57,11 +57,17 @@ export const UNGUARDED_EFFORT_OPTIONS: BestEffortOptions = {
   maxSpeedMps: Number.POSITIVE_INFINITY,
 };
 
-/** Defaults for a distance series on active time, which is sampled more coarsely. */
-export const DISTANCE_SERIES_EFFORT_OPTIONS: BestEffortOptions = {
-  maxGapSeconds: 60,
-  maxSpeedMps: 12,
-};
+/**
+ * Whether covering `meters` in `seconds` is faster than `maxSpeedMps`. A speed
+ * exactly at the ceiling is allowed; one that is not a number counts as faster.
+ */
+export function aboveSpeedCeiling(
+  meters: number,
+  seconds: number,
+  maxSpeedMps: number
+): boolean {
+  return !(meters / seconds <= maxSpeedMps);
+}
 
 export interface BestEffort {
   id: BestEffortId;

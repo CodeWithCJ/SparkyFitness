@@ -33,6 +33,7 @@ import {
   useDeleteFastMutation,
 } from '@/hooks/Fasting/useFasting';
 import { CheckInPlaceholders, CombinedMeasurement } from '@/types/checkin';
+import type { FastingLog } from '@/types/fasting';
 import type { MoodEntry } from '@/types/mood';
 import {
   buildCheckinCreateBody,
@@ -47,10 +48,15 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   calculateAge,
+  isRawSeriesCategory,
+  withoutHiddenCategories,
 } from '@workspace/shared';
 import { useAuth } from '../useAuth';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
+import { isManualSeriesRow } from '@/utils/rawStressSeries';
 import { addDays, todayInZone } from '@workspace/shared';
+import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
  * Builds the check-in upsert payload with per-field edit semantics:
@@ -120,6 +126,8 @@ export function buildCheckInMeasurementsPayload(
   return payload;
 }
 
+const NO_FASTS: FastingLog[] = [];
+
 function useDerivedState<T>(derivedValue: T, selectedDate: string) {
   const [stateMap, setStateMap] = useState<Record<string, T>>({});
 
@@ -188,8 +196,23 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     isUpdatingField ||
     isSavingMoodCheckin;
 
-  const { data: customCategories = [] } = useCustomCategories(
+  const { data: allCustomCategories = [] } = useCustomCategories(
     user?.activeUserId
+  );
+  // The reproductive Health categories leave the check-in while cycle is
+  // turned off (Settings > Features). Saving only touches listed categories,
+  // so their data is kept; Settings > Custom Categories still lists them.
+  // Raw data series (Garmin's "Raw Stress Data") are never check-in fields:
+  // a sync writes a whole day of readings there for the stress chart, and a
+  // value saved here would be a second, manual series for the same day.
+  const { hiddenCustomCategories, isShown } = useWebFeatures();
+  const customCategories = useMemo(
+    () =>
+      withoutHiddenCategories(
+        allCustomCategories,
+        hiddenCustomCategories
+      ).filter((category) => !isRawSeriesCategory(category)),
+    [allCustomCategories, hiddenCustomCategories]
   );
   // Form values come from what was actually recorded on the selected date;
   // the latest carried-forward values are only shown as input placeholders.
@@ -210,7 +233,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     startDate,
     endDate
   );
-  const { data: recentFasting = [] } = useFastingHistory(10, 0);
+  // Recent Fasts leaves the check-in while fasting is turned off (Settings >
+  // Features): the history is not fetched, and fasts already cached take no
+  // rows from the list below.
+  const showFasting = isShown('fasting');
+  const { data: fastingHistory = NO_FASTS } = useFastingHistory(10, 0, {
+    enabled: showFasting,
+  });
+  const recentFasting = showFasting ? fastingHistory : NO_FASTS;
 
   /**
    * Per-category previous values, keyed by category id.
@@ -398,7 +428,23 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     const allMeasurements: CombinedMeasurement[] = [];
 
     recentCustom.forEach((m) => {
-      const category = customCategories.find((c) => c.id === m.category_id);
+      if (hiddenCustomCategories.has(m.custom_categories?.name ?? '')) return;
+      // A synced raw data series (Garmin's "Raw Stress Data") is chart data
+      // and stays out. A row saved by hand (source 'manual': a copy the
+      // check-in field saved before #3848, or a value from the app or the chat
+      // tools) is listed, summarised by RecentActivity, so it can be deleted.
+      // Its category comes with the row, so it is summarised, never printed,
+      // even before the category list has loaded, when that list failed or
+      // when it lacks the category.
+      const rawSeries = isRawSeriesCategory(m.custom_categories);
+      if (rawSeries && !isManualSeriesRow(m)) return;
+      const category = rawSeries
+        ? (allCustomCategories.find((c) => c.id === m.category_id) ??
+          (m.custom_categories && {
+            ...m.custom_categories,
+            id: m.category_id,
+          }))
+        : customCategories.find((c) => c.id === m.category_id);
       allMeasurements.push({
         id: m.id,
         entry_date: m.entry_date.toString(),
@@ -519,14 +565,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    allMeasurements.sort((a, b) => {
-      return (
-        new Date(b.entry_timestamp).getTime() -
-        new Date(a.entry_timestamp).getTime()
-      );
-    });
-
-    return allMeasurements.slice(0, 20);
+    return sortRecentMeasurements(allMeasurements, (timestamp) =>
+      formatDateInUserTimezone(timestamp, 'HH:mm:ss')
+    ).slice(0, 20);
   }, [
     recentCustom,
     recentStandard,
@@ -534,7 +575,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     defaultWeightUnit,
     defaultMeasurementUnit,
     formatDateInUserTimezone,
+    allCustomCategories,
     customCategories,
+    hiddenCustomCategories,
   ]);
 
   const handleDeleteMeasurementClick = async (

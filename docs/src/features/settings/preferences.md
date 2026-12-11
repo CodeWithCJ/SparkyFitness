@@ -4,6 +4,39 @@ This page explains how to manage preference settings in **SparkyFitness**.
 
 ---
 
+## Energy unit (kcal or kJ)
+
+Choose whether energy is shown in **kilocalories (kcal)** or **kilojoules (kJ)**. Change it on the web under **Settings > Profile & Account**, or in the mobile app under **Settings > Calorie Settings > Energy Unit**. It is one setting for your account, so a change on one device shows on the other.
+
+The unit applies everywhere energy appears: the diary and dashboard, foods and meals, workouts, goals, reports, the AI assistant, and on mobile the home screen widgets, Apple Watch and Wear OS apps. Fields where you type energy, such as a custom food's calories, a workout's calories burned, the fasting calorie threshold and BMR, take the value in your unit.
+
+SparkyFitness always stores energy in kcal and converts it for display (1 kcal = 4.184 kJ), so switching back and forth never changes your logged data.
+
+---
+
+## Food logging defaults
+
+Three settings shape how you log foods and exercises. Change them on the web under **Settings > Profile & Account > Preferences**, in the **Food logging** section, or in the mobile app under **Settings > Food** (the screen is titled Food Settings). They are saved to your account, so web and mobile follow the same choice, and each change saves as soon as you make it.
+
+**Starting quantity** is where the amount begins when you open a food to log it:
+
+* **The serving's size** (default): the food's own serving, usually 100 g.
+* **The food's labelled serving**: the serving a label names, such as "1 slice (30 g)", when the food has one. Otherwise as above.
+* **The amount I logged last time**: the amount and unit you last logged for that food. A food you have never logged, one whose unit is gone, and a food from an online provider that is not saved yet start as usual.
+* **Empty, I type the amount**: no amount at all. Add stays disabled until you type one above 0.
+
+A food you are editing from the diary, a meal and a recipe import keep their own amount whatever you pick, and an amount you have already typed is never replaced.
+
+**Share new foods publicly** and **Share new exercises publicly** decide where the share switch starts when you create a custom food or exercise. You can still change the switch for each one. A food you only log, without saving it to your database, always stays private. Existing foods and exercises are not changed.
+
+---
+
+## Estimated blood alcohol
+
+Three settings control the [estimated blood alcohol](/features/diary/blood-alcohol) card: the **distribution formula** (Watson, Widmark, Seidl or Forrest; default Watson), the **elimination rate** (0.10 to 0.25 ‰/h; default 0.15 ‰/h) and the **display unit** (per mille or percent; default per mille). Change them on the web under **Settings > Profile & Account**. They are saved to your account, so web and mobile show the same estimate. The value is always a rough estimate and must never be used to judge whether you are fit to drive.
+
+---
+
 ## Autoscaling OpenFoodFacts
 
 The **Auto-scale OpenFoodFacts imports** option scales measurements and nutrition values from OpenFoodFacts to their **serving size**.

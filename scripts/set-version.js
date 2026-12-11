@@ -49,6 +49,7 @@ const targetFiles = [
   "SparkyFitnessFrontend/package.json",
   "SparkyFitnessMobile/package.json",
   "shared/package.json",
+  "custom_components/sparkyfitness/manifest.json",
 ];
 
 let updatedCount = 0;

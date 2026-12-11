@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aboveSpeedCeiling,
   bestEffortsFromSamples,
-  DISTANCE_SERIES_EFFORT_OPTIONS,
   effortSamplesFromDistanceSeries,
   effortSamplesFromGpsTrack,
   fastestEffort,
@@ -216,7 +216,8 @@ describe('effortSamplesFromDistanceSeries', () => {
     const samples = effortSamplesFromDistanceSeries(rows);
     expect(fastestEffort(samples, 1000)).toBeNull(); // 45 s legs exceed the GPS gap
     expect(
-      fastestEffort(samples, 1000, DISTANCE_SERIES_EFFORT_OPTIONS)?.seconds
+      fastestEffort(samples, 1000, { maxGapSeconds: 60, maxSpeedMps: 12 })
+        ?.seconds
     ).toBeCloseTo(250, 6);
   });
 });
@@ -345,5 +346,43 @@ describe('fastestEffort across a long stop with fixes still arriving', () => {
   it('keeps the recorded clock when unguarded', () => {
     const effort = fastestEffort(samples, 1000, UNGUARDED_EFFORT_OPTIONS);
     expect(effort?.seconds).toBeGreaterThan(250);
+  });
+});
+describe('aboveSpeedCeiling', () => {
+  it('allows a speed up to the ceiling and refuses one above it', () => {
+    expect(aboveSpeedCeiling(3000, 250, 12)).toBe(false);
+    expect(aboveSpeedCeiling(5000, 2, 12)).toBe(true);
+    expect(aboveSpeedCeiling(5000, 2, Infinity)).toBe(false);
+  });
+
+  it('counts a speed that cannot be worked out as too fast', () => {
+    expect(aboveSpeedCeiling(1000, 0, 12)).toBe(true);
+    expect(aboveSpeedCeiling(0, 0, 12)).toBe(true);
+  });
+
+  it('refuses a record window made by a jump in the recorded distance', () => {
+    // The distance jumps 1 km in one second: a recording glitch, not a run.
+    const samples: EffortSample[] = [
+      { seconds: 0, meters: 0 },
+      { seconds: 300, meters: 1000 },
+      { seconds: 600, meters: 2000 },
+      { seconds: 601, meters: 3000 },
+      { seconds: 900, meters: 4000 },
+    ];
+    const seconds = fastestEffort(samples, 1000, UNGUARDED_EFFORT_OPTIONS)
+      ?.seconds as number;
+    expect(seconds).toBe(1);
+    expect(aboveSpeedCeiling(1000, seconds, 12)).toBe(true);
+  });
+
+  it('keeps a window exactly at the ceiling', () => {
+    const samples: EffortSample[] = [
+      { seconds: 0, meters: 0 },
+      { seconds: 250, meters: 3000 },
+    ];
+    const seconds = fastestEffort(samples, 1500, UNGUARDED_EFFORT_OPTIONS)
+      ?.seconds as number;
+    expect(seconds).toBe(125);
+    expect(aboveSpeedCeiling(1500, seconds, 12)).toBe(false);
   });
 });

@@ -44,6 +44,10 @@ const rules: CalorieRules = {
   activity_level: 'not_much',
   use_external_bmr: false,
   include_bmr_in_net_calories: false,
+  adjust_macros_with_exercise: false,
+  auto_update_macros_with_weigh_in: false,
+  calorie_cycling_mode: 'off',
+  calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
 };
 
 const row = (
@@ -65,6 +69,17 @@ describe('calorie rules on a day', () => {
     expect(calorieRulesOnDay(history, '2026-10-10')?.goal_mode).toBe('cut');
     expect(calorieRulesOnDay(history, '2026-10-19')?.goal_mode).toBe('cut');
     expect(calorieRulesOnDay(history, '2026-10-22')?.goal_mode).toBe('bulk');
+  });
+
+  // A database whose default collation ignores punctuation sorts the text
+  // '-infinity' after real dates.
+  it('takes the same rows in any order', () => {
+    const unordered = [history[2], history[1], history[0]];
+    expect(calorieRulesOnDay(unordered, '2026-01-01')?.goal_mode).toBe(
+      'maintain'
+    );
+    expect(calorieRulesOnDay(unordered, '2026-10-19')?.goal_mode).toBe('cut');
+    expect(calorieRulesOnDay(unordered, '2026-10-22')?.goal_mode).toBe('bulk');
   });
 
   it('keeps the current preferences when no change was recorded', () => {
@@ -180,8 +195,8 @@ describe('goal for a day before a settings change', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(
-      weeklyGoalPlanRepository.getActiveWeeklyGoalPlan
-    ).mockResolvedValue(null);
+      weeklyGoalPlanRepository.getActiveWeeklyGoalPlansInRange
+    ).mockResolvedValue([]);
     vi.mocked(goalRepository.getGoalsInRange).mockResolvedValue([]);
     vi.mocked(goalRepository.getMostRecentGoalBeforeDate).mockResolvedValue({
       calories: 2200,

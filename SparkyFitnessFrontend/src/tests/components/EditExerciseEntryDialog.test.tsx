@@ -4,6 +4,7 @@ import EditExerciseEntryDialog from '@/pages/Diary/EditExerciseEntryDialog';
 import type { ExerciseEntry } from '@/types/exercises';
 
 const mockUpdateExerciseEntry = jest.fn();
+const mockSetVo2Estimate = jest.fn();
 
 // The published uuid build is ESM-only and ts-jest doesn't transform
 // node_modules; the dialogs only need unique dnd keys.
@@ -35,6 +36,8 @@ jest.mock('@/contexts/PreferencesContext', () => ({
           ? value / KM_PER_MILE
           : value * KM_PER_MILE,
     timezone: 'UTC',
+    energyUnit: 'kcal',
+    getEnergyUnitString: (unit: string) => unit,
   }),
 }));
 
@@ -48,6 +51,10 @@ jest.mock('@/utils/logging', () => ({
 jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useUpdateExerciseEntryMutation: () => ({
     mutateAsync: mockUpdateExerciseEntry,
+    isPending: false,
+  }),
+  useSetVo2EstimateMutation: () => ({
+    mutate: mockSetVo2Estimate,
     isPending: false,
   }),
   exerciseDetailsOptions: (exerciseId: string) => ({
@@ -406,6 +413,33 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBeUndefined();
   });
 
+  it('clears deleted-set metadata when a new set is added after removing every set', async () => {
+    const entry = strengthEntry();
+    const { container } = renderDialog({
+      ...entry,
+      sets: entry.sets!.map((set) => ({
+        ...set,
+        notes: 'Deleted personal record',
+        is_pr: true,
+        completed_at: '2026-11-01T17:00:00Z',
+      })),
+    });
+    fireEvent.click(
+      container.ownerDocument
+        .querySelector('svg.lucide-trash-2')!
+        .closest('button')!
+    );
+    fireEvent.click(screen.getByText('Add Set'));
+
+    const { data } = await saveEntry();
+    expect(data.sets).toHaveLength(1);
+    expect(data.sets[0]).toMatchObject({
+      notes: null,
+      is_pr: false,
+      completed_at: null,
+    });
+  });
+
   it('recalculates the total when a two-set cardio entry drops to one set', async () => {
     const { container } = renderDialog(
       makeEntry({
@@ -460,6 +494,35 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBe(0);
   });
 
+  it('sends an explicitly cleared rep field as null over JSON', async () => {
+    renderDialog(
+      makeEntry({
+        sets: [
+          {
+            ...cardioSet,
+            weight: 40,
+            reps: 8,
+            duration: null,
+            distance: null,
+            rest_time: 120,
+          },
+        ],
+        exercise_snapshot: {
+          id: 'ex-1',
+          name: 'Bench Press',
+          category: 'Strength',
+          modality: 'weight_reps',
+        },
+      } as unknown as Partial<ExerciseEntry>)
+    );
+    fireEvent.change(screen.getByDisplayValue('8'), { target: { value: '' } });
+    const { data } = await saveEntry();
+    expect(JSON.parse(JSON.stringify(data)).sets[0]).toHaveProperty(
+      'reps',
+      null
+    );
+  });
+
   it('keeps the stored duration when added strength sets carry no timing', async () => {
     renderDialog(
       makeEntry({
@@ -479,5 +542,71 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     const { data } = await saveEntry();
     expect(data.duration_minutes).toBe(45);
     expect(data.calories_burned).toBeUndefined();
+  });
+});
+
+describe('EditExerciseEntryDialog VO2 max estimate switch', () => {
+  const renderEntry = (overrides?: Partial<ExerciseEntry>) =>
+    render(
+      <EditExerciseEntryDialog
+        entry={makeEntry(overrides)}
+        open
+        onOpenChange={() => {}}
+        onSave={() => {}}
+      />
+    );
+
+  beforeEach(() => {
+    mockSetVo2Estimate.mockClear();
+  });
+
+  it('is on for a run and leaves it out when switched off', () => {
+    renderEntry();
+    const toggle = screen.getByRole('switch', {
+      name: 'Use in VO₂ max estimate',
+    });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetVo2Estimate).toHaveBeenCalledWith(
+      { entryId: 'entry-1', excluded: true },
+      expect.any(Object)
+    );
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('shows a run that was left out as off', () => {
+    renderEntry({ exclude_from_vo2_estimate: true });
+    expect(
+      screen.getByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).not.toBeChecked();
+  });
+
+  it('is not shown for a ride', () => {
+    renderEntry({
+      exercise_snapshot: {
+        id: 'ex-2',
+        name: 'Road Cycling',
+        category: 'Cardio',
+        modality: 'duration_distance',
+      },
+    } as Partial<ExerciseEntry>);
+    expect(
+      screen.queryByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).not.toBeInTheDocument();
+  });
+
+  it("follows the server's sport when the name does not say run", () => {
+    renderEntry({
+      exercise_snapshot: {
+        id: 'ex-3',
+        name: 'Morning activity',
+        category: 'Cardio',
+        modality: 'duration_distance',
+      },
+      activity_sport: 'running',
+    } as Partial<ExerciseEntry>);
+    expect(
+      screen.getByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).toBeInTheDocument();
   });
 });

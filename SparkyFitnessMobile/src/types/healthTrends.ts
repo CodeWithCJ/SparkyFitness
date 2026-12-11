@@ -15,6 +15,8 @@ export type HealthTrendSeries<TPoint> = {
   data: TPoint[];
   isLoading: boolean;
   isError: boolean;
+  /** The points are estimated from logged runs, not measured. */
+  isEstimate?: boolean;
 };
 
 /** The VO2 max reading for a day, in ml/kg/min. */
@@ -50,4 +52,15 @@ export type HeartRateDataPoint = {
   minHr?: number | null;
   maxHr?: number | null;
   avgHr?: number | null;
+};
+
+/**
+ * A day's blood pressure, the average of that day's readings in mmHg. `readings` is how
+ * many went into it, so the tooltip can say when a point stands for more than one.
+ */
+export type BloodPressureTrendPoint = {
+  day: string;
+  systolic: number;
+  diastolic: number;
+  readings: number;
 };

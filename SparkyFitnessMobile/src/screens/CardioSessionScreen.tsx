@@ -2,13 +2,14 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
+import type { ExerciseEntryResponse } from '@workspace/shared';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
 import { useBestEfforts } from '../hooks/useBestEfforts';
 import { getAppLocale } from '../localization';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   METERS_PER_KM,
@@ -21,6 +22,7 @@ import {
   splitsFromTrack,
 } from '../utils/cardioSession';
 import { isRunSession, runBestEfforts } from '../utils/bestEfforts';
+import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
 import { bpmText, sessionStats } from '../utils/cardioSessionStats';
 import Button from '../components/ui/Button';
 import { shareRouteAsGpx } from '../services/gpxExport';
@@ -32,8 +34,13 @@ import SplitsTable from '../components/recording/SplitsTable';
 import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
+import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ShoePickerCard from '../components/ShoePickerCard';
+import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
+import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
 import type { RootStackScreenProps } from '../types/navigation';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 
 type CardioSessionScreenProps = RootStackScreenProps<'CardioSession'>;
 
@@ -54,8 +61,9 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const { session, distanceUnit, diaryEntry } = route.params;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const [savingNote, setSavingNote] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
 
   const header = useScreenHeader({
     title: session.exerciseName,
@@ -64,24 +72,42 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to.
-    right: diaryEntry
-      ? {
-          kind: 'text',
-          label: t('common.edit', { defaultValue: 'Edit' }),
-          role: 'secondary',
-          onPress: () =>
-            navigation.replace('ActivityDetail', { session: diaryEntry }),
-          accessibilityLabel: t('activityDetail.accessibility.edit', {
-            defaultValue: 'Edit activity',
-          }),
-          identifier: 'cardio-session-edit',
-        }
-      : null,
+    // the activity screen, which this hands over to. Hide while a note save
+    // is pending so the editor cannot open with a stale pre-save note.
+    right:
+      diaryEntry && !savingNote
+        ? {
+            kind: 'text',
+            label: t('common.edit', { defaultValue: 'Edit' }),
+            role: 'secondary',
+            onPress: () => {
+              const cached = queryClient.getQueryData<ExerciseEntryResponse>(
+                cardioSessionDetailQueryKey('entry', session.id)
+              );
+              navigation.replace('ActivityDetail', {
+                session: cached
+                  ? { ...diaryEntry, notes: cached.notes }
+                  : diaryEntry,
+              });
+            },
+            accessibilityLabel: t('activityDetail.accessibility.edit', {
+              defaultValue: 'Edit activity',
+            }),
+            identifier: 'cardio-session-edit',
+          }
+        : null,
   });
 
   const detail = useCardioSessionDetail(session.id, session.entryDate);
-  const stats = sessionStats(t, session, distanceUnit);
+  const temperatureUnit = useTemperatureUnit();
+  const energyUnit = useEnergyUnit();
+  const stats = sessionStats(
+    t,
+    session,
+    distanceUnit,
+    temperatureUnit,
+    energyUnit
+  );
   const exportGpx = async () => {
     try {
       await shareRouteAsGpx({
@@ -168,10 +194,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
       : 0;
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"
@@ -184,6 +207,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         <Text className="text-text-secondary text-sm mb-3">{dateText}</Text>
 
         <ProgramWorkoutBadge entryId={session.id} />
+        <FitnessTestBadge entryId={session.id} unit={distanceUnit} />
 
         {stats.length > 0 ? (
           <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm flex-row flex-wrap">
@@ -213,50 +237,58 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           })}
         </Button>
         <ShoePickerCard exerciseEntryId={session.id} />
+        <Vo2EstimateForEntry exerciseEntryId={session.id} />
+        <WorkoutNotesForEntry
+          exerciseEntryId={session.id}
+          onSavingChange={setSavingNote}
+        />
 
-        <Card
-          title={t('exerciseStatistics.cardio.route', {
-            defaultValue: 'Route',
-          })}
-        >
-          {detail.isRouteLoading ? (
-            <ActivityIndicator />
-          ) : detail.route.length > 1 ? (
-            <>
-              <RouteMap
-                points={detail.route}
-                accessibilityLabel={t('exerciseStatistics.cardio.routeA11y', {
+        {/* A duration-only workout (a jump rope) has no distance, so no route. */}
+        {(session.modality ?? 'duration_distance') !== 'duration' ? (
+          <Card
+            title={t('exerciseStatistics.cardio.route', {
+              defaultValue: 'Route',
+            })}
+          >
+            {detail.isRouteLoading ? (
+              <ActivityIndicator />
+            ) : detail.route.length > 1 ? (
+              <>
+                <RouteMap
+                  points={detail.route}
+                  accessibilityLabel={t('exerciseStatistics.cardio.routeA11y', {
+                    defaultValue:
+                      'Route of this workout, from the green dot to the red ring',
+                  })}
+                />
+                <Button
+                  variant="link"
+                  testID="export-gpx"
+                  onPress={() => void exportGpx()}
+                >
+                  {t('exerciseStatistics.cardio.exportGpx', {
+                    defaultValue: 'Export GPX',
+                  })}
+                </Button>
+                <Button
+                  variant="link"
+                  testID="save-as-route"
+                  loading={savingRoute}
+                  onPress={saveAsRoute}
+                >
+                  {t('routes.saveAsRoute', { defaultValue: 'Save as route' })}
+                </Button>
+              </>
+            ) : (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.noRoute', {
                   defaultValue:
-                    'Route of this workout, from the green dot to the red ring',
+                    'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.',
                 })}
-              />
-              <Button
-                variant="link"
-                testID="export-gpx"
-                onPress={() => void exportGpx()}
-              >
-                {t('exerciseStatistics.cardio.exportGpx', {
-                  defaultValue: 'Export GPX',
-                })}
-              </Button>
-              <Button
-                variant="link"
-                testID="save-as-route"
-                loading={savingRoute}
-                onPress={saveAsRoute}
-              >
-                {t('routes.saveAsRoute', { defaultValue: 'Save as route' })}
-              </Button>
-            </>
-          ) : (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.noRoute', {
-                defaultValue:
-                  'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.',
-              })}
-            </Text>
-          )}
-        </Card>
+              </Text>
+            )}
+          </Card>
+        ) : null}
 
         {runEfforts.length > 0 ? (
           <RunBestEfforts

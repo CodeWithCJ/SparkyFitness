@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dateSchema, setTypeEnum, uuidSchema } from './common.js';
+import { dateSchema, setTypeEnum, uuidSchema, withDayNote } from './common.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
 // a positive integer, not a UUID. z.coerce accepts the numeric string the model
@@ -106,6 +106,8 @@ export const WORKOUT_PLAN_ACTIONS = [
   'create_workout_plan',
   'update_workout_plan',
   'delete_workout_plan',
+  'propose_plan_changes',
+  'apply_plan_changes',
 ] as const;
 
 const listWorkoutPlansSchema = z
@@ -129,7 +131,9 @@ const getActiveWorkoutPlanSchema = z
     date: dateSchema
       .optional()
       .describe(
-        'Date in YYYY-MM-DD format to check active plan progression for (defaults to today in user timezone)'
+        withDayNote(
+          'Date in YYYY-MM-DD format to check active plan progression for (defaults to today)'
+        )
       ),
   })
   .strict();
@@ -166,10 +170,10 @@ const createWorkoutPlanSchema = z
       .describe('Whether this plan is active'),
     start_date: dateSchema
       .optional()
-      .describe('Start date for the plan (YYYY-MM-DD)'),
+      .describe(withDayNote('Start date for the plan (YYYY-MM-DD)')),
     end_date: dateSchema
       .optional()
-      .describe('End date for the plan (YYYY-MM-DD)'),
+      .describe(withDayNote('End date for the plan (YYYY-MM-DD)')),
     sessions: workoutPlanSessionsInputSchema.optional(),
     assignments: workoutPlanSessionsInputSchema.optional(),
   })
@@ -200,6 +204,29 @@ const deleteWorkoutPlanSchema = z
   })
   .strict();
 
+const proposePlanChangesSchema = z
+  .object({
+    action: z.literal('propose_plan_changes'),
+    plan_id: planIdSchema
+      .optional()
+      .describe('Plan to review; defaults to the active plan'),
+  })
+  .strict();
+
+const applyPlanChangesSchema = z
+  .object({
+    action: z.literal('apply_plan_changes'),
+    plan_id: planIdSchema.describe('Plan the proposals came from'),
+    assignment_ids: z
+      .array(z.coerce.number().int().positive())
+      .min(1)
+      .describe(
+        'assignment_id values from propose_plan_changes that the user agreed to'
+      ),
+    confirmed: confirmedSchema,
+  })
+  .strict();
+
 export const manageWorkoutPlansSchema = z.discriminatedUnion('action', [
   listWorkoutPlansSchema,
   getWorkoutPlanSchema,
@@ -207,6 +234,8 @@ export const manageWorkoutPlansSchema = z.discriminatedUnion('action', [
   createWorkoutPlanSchema,
   updateWorkoutPlanSchema,
   deleteWorkoutPlanSchema,
+  proposePlanChangesSchema,
+  applyPlanChangesSchema,
 ]);
 
 export type ManageWorkoutPlansInput = z.infer<typeof manageWorkoutPlansSchema>;
@@ -225,6 +254,7 @@ export const manageWorkoutPlansInput = z.object({
   start_date: dateSchema.optional(),
   end_date: dateSchema.optional(),
   date: dateSchema.optional(),
+  assignment_ids: z.array(z.coerce.number()).optional(),
   sessions: workoutPlanSessionsInputSchema.optional(),
   assignments: workoutPlanSessionsInputSchema.optional(),
 });

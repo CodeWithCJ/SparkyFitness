@@ -250,6 +250,11 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
           id: isDefault ? undefined : variant.id,
           serving_size: variant.serving_size,
           serving_unit: variant.serving_unit,
+          calories: variant.calories,
+          protein: variant.protein,
+          carbs: variant.carbs,
+          fat: variant.fat,
+          dietary_fiber: variant.dietary_fiber,
         },
         quantityText:
           variant.serving_size != null && Number.isFinite(variant.serving_size)

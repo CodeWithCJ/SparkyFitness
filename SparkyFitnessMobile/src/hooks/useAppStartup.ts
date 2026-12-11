@@ -21,8 +21,10 @@ import {
   registerLocalizedNotificationPresentation,
 } from '../services/notifications';
 import { initMoodCheckinNotificationResponses } from '../services/moodCheckinNotificationHandler';
+import { initChallengeNotificationResponses } from '../services/challengeNotificationHandler';
+import { initCoachNotificationResponses } from '../services/coachNotificationHandler';
 import { initMedicationNotificationActions } from '../services/medicationNotificationHandler';
-import { ensureSymptomNotificationCategory } from '../services/symptomReminderService';
+import { initSymptomNotificationActions } from '../services/symptomNotificationHandler';
 import { initWorkoutLiveActivity } from '../services/workoutLiveActivity';
 import { initRunLiveActivity } from '../services/runLiveActivity';
 import { ensureTimezoneBootstrapped } from '../services/api/preferencesApi';
@@ -80,7 +82,9 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
     initWorkoutNotificationActions();
     initMedicationNotificationActions();
     const stopMoodCheckinResponses = initMoodCheckinNotificationResponses();
-    void ensureSymptomNotificationCategory();
+    const stopSymptomActions = initSymptomNotificationActions();
+    const stopChallengeResponses = initChallengeNotificationResponses();
+    const stopCoachResponses = initCoachNotificationResponses();
 
     // Keeps the iOS Live Activity or Android ongoing notification in sync
     // with the active-workout store.
@@ -181,6 +185,9 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
       cancelled = true;
       i18n.off('languageChanged', onLanguageChanged);
       stopMoodCheckinResponses();
+      stopSymptomActions();
+      stopChallengeResponses();
+      stopCoachResponses();
       if (Platform.OS === 'ios') {
         stopObservers();
       }

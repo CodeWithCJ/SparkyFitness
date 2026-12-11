@@ -1,6 +1,6 @@
 import './global.css'
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StatusBar, Platform } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StatusBar, Platform, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -20,7 +20,8 @@ import { FoodImageSourceProvider } from './src/components/FoodImageSourceProvide
 import { LightboxProvider } from './src/components/LightboxProvider';
 import { Uniwind, useUniwind, useCSSVariable } from 'uniwind';
 
-import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useCycleMode, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
+import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
+import { useCycleSheetLabel } from './src/hooks/useAddMenuItemLabel';
 import { configureRunLiveActivity } from './src/services/runLiveActivity';
 import { useWatchWorkoutStart } from './src/hooks/useWatchWorkoutStart';
 import { useLiveWorkoutInputsCapture } from './src/hooks/useLiveWorkoutInputsCapture';
@@ -30,10 +31,18 @@ import {
 } from './src/hooks/useStartLiveWorkout';
 import WatchConnectivity from './modules/watch-connectivity';
 import { useAppStartup } from './src/hooks/useAppStartup';
+import { useScreenOrientationPreference } from './src/hooks/useScreenOrientationPreference';
+import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
+import { useDiaryDateRolloverSync } from './src/hooks/useDiaryDateRolloverSync';
+import { useCycleSettingsForegroundRefresh } from './src/hooks/useCycleSettings';
 import { useAutoSyncOnOpen } from './src/hooks/useAutoSyncOnOpen';
 import { useAddSheetActions } from './src/hooks/useAddSheetActions';
+import { useCopyFromYesterday } from './src/hooks/useCopyFromYesterday';
+import CopyFromYesterdaySheet, {
+  type CopyFromYesterdaySheetRef,
+} from './src/components/CopyFromYesterdaySheet';
 
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import FoodPhotoFlow from './src/components/FoodPhotoFlow';
@@ -41,23 +50,43 @@ import {
   SafeOnboarding,
   SafeFoodsLibrary,
   SafeMealsLibrary,
+  SafeRecipeImport,
   SafeMealPlans,
+  SafeImmunizationForm,
+  SafeImmunizationImport,
+  SafeImmunizations,
+  SafeLabReportImport,
+  SafeBloodPressure,
+  SafeBloodPressureAdd,
+  SafeLabResultAdd,
+  SafeLabResultDetail,
+  SafeLabResults,
+  SafeChallenges,
+  SafeChallengeDetail,
+  SafeChallengeJoin,
   SafePersonalRecords,
+  SafeTrainingCalendar,
   SafeWatchRunLive,
   SafeRunPrograms,
-  SafeRunProgramCalendar,
   SafeRunProgramEdit,
   SafeRoutes,
   SafeRouteDetail,
   SafeRouteDraw,
   SafeRouteGenerate,
   SafeRunProgramRace,
+  SafeFitnessTest,
+  SafeFitnessTestResult,
   SafeRunProgramWorkout,
   SafeMealPlanForm,
   SafeWorkoutPlans,
   SafeWorkoutPlanForm,
+  SafeWorkoutPlanDetail,
   SafeWaterContainers,
+  SafeWaterLog,
   SafeWaterContainerEdit,
+  SafeActionTags,
+  SafeActionTagForm,
+  SafeActionTagScan,
   SafeExercisesLibrary,
   SafeWorkoutPresetsLibrary,
   SafeFoodDetail,
@@ -83,6 +112,7 @@ import {
   SafeActivityAdd,
   SafeWorkoutDetail,
   SafeActiveWorkout,
+  SafeWorkoutReorder,
   SafeWorkoutComplete,
   SafeActivityDetail,
   SafeFastingDetail,
@@ -94,6 +124,8 @@ import {
   SafeImportHistory,
   SafeMeasurementsAdd,
   SafeMindfulnessLog,
+  SafeOralCare,
+  SafeOralCareLog,
   SafeProgressPhotos,
   SafeProgressPhotoCompare,
   SafeProgressPhotoTimelapse,
@@ -106,6 +138,9 @@ import {
   SafeEquipment,
   SafeShoes,
   SafeShoeForm,
+  SafePlateInventory,
+  SafeMachines,
+  SafeMachineForm,
   SafeAiSettings,
   SafeFoodSettings,
   SafeCustomNutrients,
@@ -114,10 +149,18 @@ import {
   SafeAllergenSettings,
   SafeDashboardSettings,
   SafeHealthTrendsSettings,
+  SafeCoachSettings,
   SafeWatchSettings,
+  SafeWatchComplications,
+  SafeWatchComplicationEdit,
+  SafeAddMenuSettings,
   SafeDiarySettings,
+  SafeOfflineSettings,
+  SafeCustomCategories,
+  SafeCustomCategoryEdit,
   SafeWorkoutSettings,
   SafeWarmupSettings,
+  SafeTreadmillSettings,
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
@@ -128,6 +171,7 @@ import {
   SafeDailyNutritionDetails,
   SafeNutrientTrends,
   SafeExerciseStatistics,
+  SafeDailyScoresDetail,
   SafeReports,
   SafeNutritionReport,
   SafeSleepAnalytics,
@@ -135,6 +179,7 @@ import {
   SafeHeartRateReport,
   SafeCompareReport,
   SafeHydrationReport,
+  SafeOralCareReport,
   SafeSubstancesReport,
   SafeMeasurementsReport,
   SafeReportsSettings,
@@ -147,6 +192,7 @@ import {
   SafeFamilyMealDetail,
   SafeFamilyCopyReview,
   SafeCycleSettings,
+  SafeFeatureSettings,
   SafeCycleOnboarding,
   SafeCycleHub,
   SafeCycleLogModal,
@@ -172,7 +218,7 @@ import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
 import { addLog } from './src/services/LogService';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { FullWindowOverlay } from 'react-native-screens';
 import type { RootStackParamList } from './src/types/navigation';
@@ -188,11 +234,16 @@ import ActiveWorkoutBar, {
   notifyActiveWorkoutBarSwipeProgress,
 } from './src/components/ActiveWorkoutBar';
 import { ActiveWorkoutTransitionScreenLayout } from './src/components/ActiveWorkoutTransitionProbe';
+import { ReadableWidthLayout } from './src/components/ReadableWidthLayout';
 import PendingPresetUpdatePrompt from './src/components/PendingPresetUpdatePrompt';
 import { usePendingPresetUpdateStore } from './src/stores/pendingPresetUpdateStore';
 import ActiveWorkoutKeepAwake from './src/components/ActiveWorkoutKeepAwake';
 import MedicationReminderReconciler from './src/components/MedicationReminderReconciler';
 import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderReconciler';
+import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
+import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
+import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
 import { useWidgetLanguageRefresh } from './src/hooks/useWidgetLanguageRefresh';
 import { useIOSWidgetLanguageRefresh } from './src/hooks/useIOSWidgetLanguageRefresh';
@@ -222,6 +273,18 @@ function WatchCheckInGate() {
   const { isConnected: isServerConnected } = useServerConnection();
   useWatchCheckInBridge(isServerConnected);
   useWatchFastingBridge(isServerConnected);
+  // Custom complications live on the phone and need no server, so they are
+  // sent whether or not it is reachable.
+  useWatchComplicationSync(true);
+  return null;
+}
+
+/**
+ * Keeps the phone ready for offline use (#1983). It reads the connection
+ * through useServerConnection, so it must render inside the navigator.
+ */
+function OfflineUploadsGate() {
+  useOfflineUploads();
   return null;
 }
 
@@ -283,9 +346,10 @@ function WatchWorkoutGate() {
   }, [t, distanceUnit]);
   const watchSupported = WatchConnectivity?.isSupported() === true;
   const [telemetryPending, setTelemetryPending] = useState(false);
-  const { isConnected: isServerConnected } = useServerConnection({
-    enablePolling: watchSupported && telemetryPending,
-  });
+  const { isConnected: isServerConnected, status: serverConnectionStatus } =
+    useServerConnection({
+      enablePolling: watchSupported && telemetryPending,
+    });
   const watchStartNavigation = useMemo(
     () =>
       ({
@@ -308,19 +372,29 @@ function WatchWorkoutGate() {
     handleWatchFinishedWorkout
   );
   // A watch-started workout never opens the active-workout screen, which is
-  // what normally loads the history its targets are resolved from.
-  useLiveWorkoutInputsCapture(isServerConnected);
+  // what normally loads the history its targets are resolved from. With the
+  // server away the history comes from what this phone saved (#1983).
+  useLiveWorkoutInputsCapture(
+    isServerConnected || serverConnectionStatus === 'unreachable'
+  );
   useWatchSetTargetsSync(watchSupported);
   useWatchRecordingBridge(watchSupported);
   useWatchRunBridge(watchSupported, isServerConnected);
   useWatchRouteBridge(watchSupported);
-  useWatchWorkoutStart(watchSupported, isServerConnected, startLiveWorkout);
+  // A start from the wrist goes ahead with the server away too: the workout
+  // then begins on this phone and uploads later (#1983).
+  useWatchWorkoutStart(
+    watchSupported,
+    isServerConnected || serverConnectionStatus === 'unreachable',
+    startLiveWorkout
+  );
   useWatchPlanSync(watchSupported);
   useWatchWorkoutEdit(watchSupported);
   return null;
 }
 
 function AppContent() {
+  useScreenOrientationPreference();
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const {
@@ -339,6 +413,14 @@ function AppContent() {
   // the app returns to the foreground.
   useAppLanguageForegroundSync();
 
+  // Re-anchor the diary date to the real today on foreground return, so a
+  // tab that stayed focused across an overnight background session shows
+  // today (not yesterday) when the app is reopened in the morning.
+  useDiaryDateRolloverSync();
+  // Cycle is one switch for the whole account; pick up a change made on the
+  // website or another phone when the app comes back (#3864).
+  useCycleSettingsForegroundRefresh();
+
   // Keep the native surfaces (Android Glance widgets, iOS WidgetKit, Workout
   // Live Activity) in sync with the effective app locale. These hooks listen
   // to i18n 'languageChanged' and reload/update the native surfaces without
@@ -353,6 +435,10 @@ function AppContent() {
   const { shouldYieldObserverSync } = useAutoSyncOnOpen({ initialRoute, syncMutation });
   useAppStartup({ shouldYieldObserverSync });
 
+  const copyFromYesterdaySheetRef = useRef<CopyFromYesterdaySheetRef>(null);
+  const { copyFromYesterday, isPending: copyFromYesterdayPending } =
+    useCopyFromYesterday();
+
   const {
     rememberActiveTab,
     getLastActiveTab,
@@ -365,20 +451,22 @@ function AppContent() {
     handleAddProgressPhotos,
     handleAddSymptoms,
     handleAddMood,
+    handleStartCheckIn,
     handleAddMindfulness,
+    handleAddOralCare,
+    handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
-  } = useAddSheetActions({ syncMutation });
+  } = useAddSheetActions({
+    syncMutation,
+    presentCopyFromYesterday: (date) =>
+      copyFromYesterdaySheetRef.current?.present(date),
+  });
 
-  const { enabled: cycleEnabled, mode: cycleMode, discreetMode: cycleDiscreet } = useCycleMode();
-  const cycleSheetLabel = cycleDiscreet
-    ? t('addSheet.wellness', { defaultValue: 'Wellness' })
-    : cycleMode === 'pregnant' || cycleMode === 'postpartum'
-      ? t('addSheet.logPregnancyEntry', { defaultValue: 'Log Pregnancy Entry' })
-      : t('addSheet.logCycle', { defaultValue: 'Log Cycle' });
+  const cycleSheetLabel = useCycleSheetLabel();
 
   const [primary, chromeBorder, bgPrimary, textPrimary] = useCSSVariable([
     '--color-accent-primary',
@@ -454,27 +542,37 @@ function AppContent() {
   }, [isDarkMode, primary, bgPrimary, textPrimary, chromeBorder]);
 
   const linking = useMemo<LinkingOptions<RootStackParamList>>(() => ({
-    prefixes: ['sparkyfitnessmobile://'],
+    prefixes: ['sparkyfitnessmobile://', 'https://tag.sparkyfitness.com'],
     config: {
       initialRouteName: 'Tabs',
       screens: {
         Tabs: {
           screens: {
             Dashboard: '',
-            // The Android Calories left Quick Settings tile opens the diary.
+            // The Android Calories left Quick Settings tile and the wider
+            // widgets' Diary shortcut open the diary.
             Diary: 'diary',
           },
         },
         FoodScan: 'scan',
         FoodSearch: 'search',
+        RecipeImport: 'meals/import-mealie',
+        // The Android calorie and macro widgets' fasting shortcut.
+        FastingDetail: 'fasting',
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.
         RecordActivity: 'record-activity',
+        // The brushing timer's Live Activity opens the oral care screen.
+        OralCare: 'oral-care',
         // Route generation; without a routing provider the screen explains that.
         RouteGenerate: 'routes/generate',
+        // Planned against completed training: sparkyfitnessmobile://training-calendar
+        TrainingCalendar: 'training-calendar',
+        // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
+        ActionTagScan: 't/:code',
       },
     },
   }), []);
@@ -500,6 +598,7 @@ function AppContent() {
     >
       <WatchCheckInGate />
       <QuickActionsGate />
+      <OfflineUploadsGate />
       <WatchWorkoutGate />
       <PendingPresetUpdatePrompt />
       <SafeAreaProvider>
@@ -508,15 +607,31 @@ function AppContent() {
             with "No safe area value available". */}
         <LightboxProvider>
         <UniwindInsetsBridge />
-        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+        <HorizontalInsetsFrame>
         <Stack.Navigator
-          screenLayout={usesLiquidGlassNavigation
-            ? ({ children, route }) => (
+          screenLayout={({ children, route }) => {
+            // Centres the screen in a readable column on wide windows (iPad).
+            const content = (
+              <ReadableWidthLayout routeName={route.name}>{children}</ReadableWidthLayout>
+            );
+            return usesLiquidGlassNavigation ? (
               <ActiveWorkoutTransitionScreenLayout routeName={route.name} routeKey={route.key}>
-                {children}
+                {/* View-level safe area: keeps pushed screens clear of the
+                    vertical bar iPhone Duo presents on one side. Not for
+                    Tabs: wrapping the tab controller narrows it and the
+                    system stops presenting its bar vertically; each tab's
+                    own stack insets its screens instead. */}
+                {route.name === 'Tabs' ? (
+                  content
+                ) : (
+                  <SafeAreaView edges={['left', 'right']} style={{ flex: 1 }}>
+                    {content}
+                  </SafeAreaView>
+                )}
               </ActiveWorkoutTransitionScreenLayout>
-            )
-            : undefined}
+            ) : content;
+          }}
           screenListeners={usesLiquidGlassNavigation
             ? {
               transitionStart: (event) => {
@@ -595,6 +710,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.meals', { defaultValue: 'Meals' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="RecipeImport"
+            component={SafeRecipeImport}
+            options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="MealPlans"
             component={SafeMealPlans}
             options={createStackScreenOptions(t('mealPlans.title', { defaultValue: 'Meal plans' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
@@ -605,14 +725,19 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.runPrograms', { defaultValue: 'Training programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
-            name="RunProgramCalendar"
-            component={SafeRunProgramCalendar}
-            options={createStackScreenOptions(t('screens.runProgramCalendar', { defaultValue: 'Program calendar' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
-          />
-          <Stack.Screen
             name="RunProgramRace"
             component={SafeRunProgramRace}
             options={createStackScreenOptions(t('screens.runProgramRace', { defaultValue: 'Plan a race' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="FitnessTest"
+            component={SafeFitnessTest}
+            options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="FitnessTestResult"
+            component={SafeFitnessTestResult}
+            options={createStackScreenOptions(t('screens.fitnessTestResult', { defaultValue: 'Fitness test' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="RunProgramEdit"
@@ -622,7 +747,7 @@ function AppContent() {
           <Stack.Screen
             name="RunProgramWorkout"
             component={SafeRunProgramWorkout}
-            options={createStackScreenOptions(t('screens.runProgramWorkout', { defaultValue: 'Workout' }), { headerBackTitle: t('screens.runProgramCalendar', { defaultValue: 'Program calendar' }) })}
+            options={createStackScreenOptions(t('screens.runProgramWorkout', { defaultValue: 'Workout' }), { headerBackTitle: t('screens.trainingCalendar', { defaultValue: 'Training calendar' }) })}
           />
           <Stack.Screen
             name="Routes"
@@ -650,6 +775,95 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.personalRecords', { defaultValue: 'Personal records' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="TrainingCalendar"
+            component={SafeTrainingCalendar}
+            options={createStackScreenOptions(t('screens.trainingCalendar', { defaultValue: 'Training calendar' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="BloodPressure"
+            component={SafeBloodPressure}
+            options={createStackScreenOptions(t('screens.bloodPressure', { defaultValue: 'Blood pressure' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="BloodPressureAdd"
+            component={SafeBloodPressureAdd}
+            options={createStackScreenOptions(t('screens.bloodPressureAdd', { defaultValue: 'Add reading' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabResults"
+            component={SafeLabResults}
+            options={createStackScreenOptions(t('screens.labResults', { defaultValue: 'Lab results' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="Immunizations"
+            component={SafeImmunizations}
+            options={createStackScreenOptions(t('screens.immunizations', { defaultValue: 'Immunizations' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="ImmunizationForm"
+            component={SafeImmunizationForm}
+            options={createStackScreenOptions(t('screens.immunizationAdd', { defaultValue: 'Add immunization' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="ImmunizationImport"
+            component={SafeImmunizationImport}
+            options={createStackScreenOptions(t('screens.immunizationImport', { defaultValue: 'Import record' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="Challenges"
+            component={SafeChallenges}
+            options={createStackScreenOptions(t('challenges.title', { defaultValue: 'Challenges' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="ChallengeDetail"
+            component={SafeChallengeDetail}
+            options={({ route }) => createStackScreenOptions(route.params.name ?? t('challenges.title', { defaultValue: 'Challenges' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="ChallengeJoin"
+            component={SafeChallengeJoin}
+            options={createStackScreenOptions(t('challenges.join.title', { defaultValue: 'Join a challenge' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabResultDetail"
+            component={SafeLabResultDetail}
+            options={createStackScreenOptions(t('screens.labResultDetail', { defaultValue: 'Lab result' }), { headerBackTitle: t('screens.labResults', { defaultValue: 'Lab results' }) })}
+          />
+          <Stack.Screen
+            name="LabResultAdd"
+            component={SafeLabResultAdd}
+            options={createStackScreenOptions(t('screens.labResultAdd', { defaultValue: 'Add lab result' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabReportImport"
+            component={SafeLabReportImport}
+            options={createStackScreenOptions(t('screens.labReportImport', { defaultValue: 'Import report' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
             name="WatchRunLive"
             component={SafeWatchRunLive}
             options={createStackScreenOptions(t('screens.watchRunLive', { defaultValue: 'On your watch' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -670,14 +884,39 @@ function AppContent() {
             options={createStackScreenOptions(t('workoutPlans.title', { defaultValue: 'Workout plans' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
           />
           <Stack.Screen
+            name="WorkoutPlanDetail"
+            component={SafeWorkoutPlanDetail}
+            options={createStackScreenOptions(t('workoutPlans.title', { defaultValue: 'Workout plans' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
+          />
+          <Stack.Screen
             name="WaterContainers"
             component={SafeWaterContainers}
             options={createStackScreenOptions(t('waterContainers.title', { defaultValue: 'Water containers' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="WaterLog"
+            component={SafeWaterLog}
+            options={createStackScreenOptions(t('waterLog.title', { defaultValue: 'Drinks' }), { headerBackTitle: t('navigation.dashboard', { defaultValue: 'Dashboard' }) })}
+          />
+          <Stack.Screen
             name="WaterContainerEdit"
             component={SafeWaterContainerEdit}
             options={createStackScreenOptions(t('waterContainerEdit.editTitle', { defaultValue: 'Edit container' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
+          />
+          <Stack.Screen
+            name="ActionTags"
+            component={SafeActionTags}
+            options={createStackScreenOptions(t('actionTags.title', { defaultValue: 'NFC tags' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="ActionTagForm"
+            component={SafeActionTagForm}
+            options={createStackScreenOptions(t('actionTags.form.createTitle', { defaultValue: 'Set up NFC tag' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
+          />
+          <Stack.Screen
+            name="ActionTagScan"
+            component={SafeActionTagScan}
+            options={createStackScreenOptions(t('actionTags.scan.title', { defaultValue: 'NFC tag' }))}
           />
           <Stack.Screen
             name="ExercisesLibrary"
@@ -861,6 +1100,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.exerciseStatistics', { defaultValue: 'Exercise Statistics' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="DailyScoresDetail"
+            component={SafeDailyScoresDetail}
+            options={createStackScreenOptions(t('screens.dailyScores', { defaultValue: 'Daily Scores' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="Reports"
             component={SafeReports}
             options={createStackScreenOptions(t('screens.reports', { defaultValue: 'Reports' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -894,6 +1138,11 @@ function AppContent() {
             name="HydrationReport"
             component={SafeHydrationReport}
             options={createStackScreenOptions(t('screens.hydrationReport', { defaultValue: 'Hydration' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="OralCareReport"
+            component={SafeOralCareReport}
+            options={createStackScreenOptions(t('oralCareReport.title', { defaultValue: 'Oral care' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="SubstancesReport"
@@ -970,11 +1219,20 @@ function AppContent() {
             }}
           />
           <Stack.Screen
+            name="WorkoutReorder"
+            component={SafeWorkoutReorder}
+            options={createStackScreenOptions(t('workoutReorder.title', { defaultValue: 'Reorder exercises' }), {
+              presentation: 'modal',
+            })}
+          />
+          <Stack.Screen
             name="WorkoutComplete"
             component={SafeWorkoutComplete}
             options={{
               headerShown: false,
-              gestureEnabled: true,
+              // Swiping back would skip the post-workout actions, and it
+              // fights the effort slider's drag; Done leaves the screen.
+              gestureEnabled: false,
             }}
           />
           <Stack.Screen
@@ -1002,6 +1260,11 @@ function AppContent() {
               headerShown: false,
               gestureEnabled: true,
             }}
+          />
+          <Stack.Screen
+            name="OralCare"
+            component={SafeOralCare}
+            options={createStackScreenOptions(t('oralCare.title', { defaultValue: 'Oral care' }), { headerBackTitle: t('navigation.dashboard', { defaultValue: 'Dashboard' }) })}
           />
           <Stack.Screen
             name="SleepDetail"
@@ -1041,9 +1304,29 @@ function AppContent() {
             })}
           />
           <Stack.Screen
+            name="OralCareLog"
+            component={SafeOralCareLog}
+            options={createStackScreenOptions(t('oralCare.log.addTitle', { defaultValue: 'Log oral care' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
             name="ProgressPhotos"
             component={SafeProgressPhotos}
-            options={createStackScreenOptions(t('screens.progressPhotos', { defaultValue: 'Progress Photos' }), { headerBackButtonDisplayMode: 'minimal' })}
+            options={({ route }) =>
+              createStackScreenOptions(t('screens.progressPhotos', { defaultValue: 'Progress Photos' }), {
+                headerBackButtonDisplayMode: 'minimal',
+                // The guided check-in's last step is a sheet, like the two
+                // steps before it; on its own the screen is pushed.
+                ...(route.params?.guidedCheckIn
+                  ? {
+                      presentation: 'modal' as const,
+                      ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+                    }
+                  : {}),
+              })}
           />
           <Stack.Screen
             name="ProgressPhotoCompare"
@@ -1121,9 +1404,29 @@ function AppContent() {
             options={createStackScreenOptions(t('shoes.title', { defaultValue: 'Shoes' }), { headerBackTitle: t('shoes.title', { defaultValue: 'Shoes' }) })}
           />
           <Stack.Screen
+            name="PlateInventory"
+            component={SafePlateInventory}
+            options={createStackScreenOptions(t('plates.title', { defaultValue: 'Plates & bars' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="Machines"
+            component={SafeMachines}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="MachineForm"
+            component={SafeMachineForm}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('machines.title', { defaultValue: 'Machines' }) })}
+          />
+          <Stack.Screen
             name="DashboardSettings"
             component={SafeDashboardSettings}
             options={createStackScreenOptions(t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="CoachSettings"
+            component={SafeCoachSettings}
+            options={createStackScreenOptions(t('coaches.settings.title', { defaultValue: 'Coaches' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
             name="HealthTrendsSettings"
@@ -1136,9 +1439,34 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.diarySettings', { defaultValue: 'Diary Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
+            name="CustomCategories"
+            component={SafeCustomCategories}
+            options={createStackScreenOptions(t('customCategories.title', { defaultValue: 'Custom measurements' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="CustomCategoryEdit"
+            component={SafeCustomCategoryEdit}
+            options={createStackScreenOptions(t('customCategoryEdit.editTitle', { defaultValue: 'Edit category' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
+          />
+          <Stack.Screen
             name="WatchSettings"
             component={SafeWatchSettings}
             options={createStackScreenOptions(t('screens.watchSettings', { defaultValue: 'Apple Watch' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="WatchComplications"
+            component={SafeWatchComplications}
+            options={createStackScreenOptions(t('watchComplications.title', { defaultValue: 'Complications' }), { headerBackTitle: t('screens.watchSettings', { defaultValue: 'Apple Watch' }) })}
+          />
+          <Stack.Screen
+            name="WatchComplicationEdit"
+            component={SafeWatchComplicationEdit}
+            options={createStackScreenOptions(t('watchComplications.editTitle', { defaultValue: 'Edit complication' }), { headerBackTitle: t('common.back', { defaultValue: 'Back' }) })}
+          />
+          <Stack.Screen
+            name="AddMenuSettings"
+            component={SafeAddMenuSettings}
+            options={createStackScreenOptions(t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
             name="WorkoutSettings"
@@ -1146,9 +1474,19 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.workoutSettings', { defaultValue: 'Workout Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
+            name="OfflineSettings"
+            component={SafeOfflineSettings}
+            options={createStackScreenOptions(t('screens.offlineSettings', { defaultValue: 'Offline' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
             name="WarmupSettings"
             component={SafeWarmupSettings}
             options={createStackScreenOptions(t('screens.warmupSettings', { defaultValue: 'Warm-up Calculator' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
+          />
+          <Stack.Screen
+            name="TreadmillSettings"
+            component={SafeTreadmillSettings}
+            options={createStackScreenOptions(t('treadmillSettings.title', { defaultValue: 'Treadmill & Stride' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
           />
           <Stack.Screen
             name="HeartRateZonesSettings"
@@ -1184,6 +1522,11 @@ function AppContent() {
             name="WhatsNew"
             component={SafeWhatsNew}
             options={createStackScreenOptions(t('screens.whatsNew', { defaultValue: "What's New" }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="FeatureSettings"
+            component={SafeFeatureSettings}
+            options={createStackScreenOptions(t('screens.features', { defaultValue: 'Features' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
             name="CycleSettings"
@@ -1363,12 +1706,19 @@ function AppContent() {
           onAddSymptoms={handleAddSymptoms}
           onAddMood={handleAddMood}
           onAddMindfulness={handleAddMindfulness}
+          onAddOralCare={handleAddOralCare}
+          onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
+          onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
-          showCycleCard={cycleEnabled}
           cycleLabel={cycleSheetLabel}
           onDismissWithoutAction={handleAddSheetDismissWithoutAction}
+        />
+        <CopyFromYesterdaySheet
+          ref={copyFromYesterdaySheetRef}
+          isPending={copyFromYesterdayPending}
+          onCopy={copyFromYesterday}
         />
         <ReauthModal
           visible={showReauthModal}
@@ -1401,10 +1751,15 @@ function AppContent() {
             }
           }}
         />
+        </HorizontalInsetsFrame>
         <ActiveWorkoutBar />
         <ActiveWorkoutKeepAwake />
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />
+        <OralCareReminderReconciler />
+        <ImmunizationReminderReconciler />
+        <FastingGoalReconciler />
+        <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />
         </LightboxProvider>
       </SafeAreaProvider>
@@ -1421,6 +1776,32 @@ function SafeAreaToast() {
   // bottom sheets escape modal contexts. Android modal layering doesn't have
   // this problem, and FullWindowOverlay is a no-op there.
   return Platform.OS === 'ios' ? <FullWindowOverlay>{toast}</FullWindowOverlay> : toast;
+}
+
+// iPhone Duo's vertical bar strip takes the leading or trailing edge and swaps
+// sides between poses, so keep every screen inside the live left/right insets.
+// Read per render, never cached. Zero on a normal iPhone in portrait.
+//
+// Skipped under native Liquid Glass navigation: there the system presents the
+// tab bar and headers vertically itself, and each tab's screens inset for that
+// bar through ScreenSideInsets (TabsLayout) instead.
+function HorizontalInsetsFrame({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const nativeNav = useNativeIOSTabsActive();
+  // One View in both modes: returning a Fragment for native tabs would change
+  // the element type when the Liquid Glass setting flips and remount the whole
+  // navigator, discarding screen state. Native tabs get zero padding.
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingLeft: nativeNav ? 0 : insets.left,
+        paddingRight: nativeNav ? 0 : insets.right,
+      }}
+    >
+      {children}
+    </View>
+  );
 }
 
 function UniwindInsetsBridge() {

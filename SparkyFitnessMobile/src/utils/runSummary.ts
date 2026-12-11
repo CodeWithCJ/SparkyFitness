@@ -10,7 +10,7 @@ import {
   toWorkoutGpsPoints,
   type RecordedPoint,
   type RecordedSplit,
-  type RecordingActivity,
+  type DiaryActivity,
 } from './gpsRecording';
 
 /** Route points kept for the summary's map: enough for the shape, small for navigation params. */
@@ -22,7 +22,7 @@ const SUMMARY_ROUTE_POINTS = 250;
  * the screen cannot read it back.
  */
 export interface RunSummaryParams {
-  activity: RecordingActivity;
+  activity: DiaryActivity;
   /** The diary day the activity was filed on, YYYY-MM-DD. */
   entryDate: string;
   distanceUnit: 'km' | 'miles';
@@ -30,6 +30,8 @@ export interface RunSummaryParams {
   activeSeconds: number;
   elevationGainMeters: number;
   avgHeartRate: number | null;
+  /** Calories the watch measured, when it sent any. */
+  activeEnergyKcal?: number | null;
   /** A thinned route, empty for a recording with no usable track. */
   route: GpsTrackPoint[];
   /** Per km or mile splits. */
@@ -52,7 +54,18 @@ export interface RunSummaryParams {
    * distance it showed before any correction, so a treadmill distance entered
    * here teaches the factor (`learnWatchIndoorScale`).
    */
-  watchIndoor?: { scale: number; estimatedMeters: number };
+  watchIndoor?: {
+    scale: number;
+    estimatedMeters: number;
+    /** When the run happened, so the phone's steps over it can teach the stride. */
+    startedAt?: number;
+    endedAt?: number;
+  };
+  /**
+   * What the treadmill showed when a correction was taken off it to give
+   * `distanceMeters`, so the screen can show both.
+   */
+  treadmillDisplayMeters?: number;
   /** For a program workout: where the person is now and what comes next. */
   program: {
     nextLine: string;
@@ -75,8 +88,9 @@ export function buildRunSummary({
   program,
   entryId,
   form,
+  clockSeconds,
 }: {
-  activity: RecordingActivity;
+  activity: DiaryActivity;
   entryDate: string;
   distanceUnit: 'km' | 'miles';
   points: readonly RecordedPoint[];
@@ -87,6 +101,12 @@ export function buildRunSummary({
   program: RunSummaryParams['program'];
   entryId?: string | null;
   form?: RunSummaryParams['form'];
+  /**
+   * The recording's clock, pauses removed. Shown when there is no route to
+   * time (a run saved before the first GPS fix, or an indoor one), which
+   * would otherwise read 0:00.
+   */
+  clockSeconds?: number;
 }): RunSummaryParams {
   const unitMeters = distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
   const summary = summarizeRecording(points);
@@ -95,7 +115,10 @@ export function buildRunSummary({
     entryDate,
     distanceUnit,
     distanceMeters: summary.distanceMeters,
-    activeSeconds: summary.activeSeconds,
+    activeSeconds:
+      points.length < 2 && clockSeconds != null
+        ? Math.round(clockSeconds)
+        : summary.activeSeconds,
     elevationGainMeters: summary.elevationGainMeters,
     avgHeartRate,
     route:

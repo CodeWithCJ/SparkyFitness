@@ -46,6 +46,10 @@ interface RestPeriodChipProps {
   values?: (number | null | undefined)[];
   onPress?: () => void;
   readOnly?: boolean;
+  /** Grows the tap target to 44pt, for layouts without surrounding padding. */
+  largeTarget?: boolean;
+  /** The focus view's 44 pt tile: a raised chip with the timer glyph, no chevron. */
+  tile?: boolean;
 }
 
 function RestPeriodChip({
@@ -53,6 +57,8 @@ function RestPeriodChip({
   values,
   onPress,
   readOnly = false,
+  largeTarget = false,
+  tile = false,
 }: RestPeriodChipProps) {
   const [textMuted, accentPrimary] = useCSSVariable([
     '--color-text-muted',
@@ -92,10 +98,38 @@ function RestPeriodChip({
     );
   }
 
+  if (tile) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={t('restPeriod.buttonLabel', {
+          defaultValue: 'Rest {{duration}}',
+          duration: label,
+        })}
+        accessibilityHint={t('restPeriod.buttonHint', {
+          defaultValue: 'Opens rest period selection',
+        })}
+        className="h-11 flex-row items-center gap-2 rounded-[14px] bg-raised px-3.5 active:opacity-70"
+      >
+        <Icon name="timer" size={16} color={textMuted} />
+        <Text
+          className="text-[15px] font-semibold text-text-primary"
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
+          {t('restPeriod.rest', {
+            defaultValue: 'Rest {{duration}}',
+            duration: label,
+          })}
+        </Text>
+      </Pressable>
+    );
+  }
+
   return (
     <Pressable
       onPress={onPress}
-      className="flex-row items-center gap-1"
+      className={`flex-row items-center gap-1 ${largeTarget ? 'min-h-11' : ''}`}
       hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
       accessibilityRole="button"
       accessibilityLabel={t('restPeriod.buttonLabel', {

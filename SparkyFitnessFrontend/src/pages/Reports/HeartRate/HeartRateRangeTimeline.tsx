@@ -1,5 +1,6 @@
 import React from 'react';
-import { zoneStroke } from '@/utils/heartRateZoneTiers';
+import { HeartRateZoneLegend } from '@/components/HeartRateZoneLegend';
+import { zoneStroke } from '@/utils/heartRateZoneBands';
 import { getWorkoutEmoji } from '@workspace/shared';
 import { Activity, Dumbbell, Flame, Heart, Moon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,8 @@ import {
 import type { HeartRateChartTheme } from './useHeartRateChartTheme';
 import type { HeartRateData } from './useHeartRateData';
 import type { HeartRateWindow } from './useHeartRateWindow';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { usePreferences } from '@/contexts/PreferencesContext';
 
 interface HeartRateRangeTimelineProps {
   heartRateWindow: HeartRateWindow;
@@ -29,6 +32,7 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
   chartTheme,
 }) => {
   const { t } = useTranslation();
+  const { timezone, formatDateInUserTimezone, formatTime } = usePreferences();
   const { totalDays, zoomDays, isDetailed } = heartRateWindow;
   const {
     detailedPoints,
@@ -145,6 +149,11 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                   vertical={false}
                   stroke={chartTheme.gridColor}
                 />
+                <YearBoundaryLines
+                  points={rangeChartPoints}
+                  mode="time"
+                  timezone={isDetailed ? timezone : undefined}
+                />
                 <XAxis
                   dataKey="timestamp"
                   type="number"
@@ -178,6 +187,8 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                           restingHr?: number | null;
                           workoutName?: string | null;
                           timeLabel?: string;
+                          date: string;
+                          timestamp: number;
                         }
                       | undefined;
                     if (!dataPoint || dataPoint.bpm == null) return null;
@@ -191,7 +202,12 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                         className="px-3 py-2 rounded-xl border shadow-md text-xs space-y-1"
                       >
                         <div className="font-semibold">
-                          {dataPoint.timeLabel}
+                          {isDetailed
+                            ? `${formatDateInUserTimezone(new Date(dataPoint.timestamp), 'MMM dd, yyyy', { asInstant: true })} ${formatTime(new Date(dataPoint.timestamp), { asInstant: true })}`
+                            : formatDateInUserTimezone(
+                                dataPoint.date,
+                                'MMM dd, yyyy'
+                              )}
                         </div>
                         <div className="flex items-center gap-1.5 font-bold text-rose-500">
                           <Heart className="w-3.5 h-3.5 fill-rose-500" />
@@ -321,24 +337,13 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
             </div>
           )}
           {/* Zone Color Code Legend */}
-          <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-muted-foreground pt-1">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#06b6d4]" />
-              {t('heartRate.zoneLight', 'Light')}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#22c55e]" />
-              {t('heartRate.zoneModerate', 'Moderate')}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#eab308]" />
-              {t('heartRate.zoneVigorous', 'Vigorous')}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#ef4444]" />
-              {t('heartRate.zonePeak', 'Peak')}
-            </span>
-          </div>
+          <HeartRateZoneLegend
+            resolved={data.zones.resolved}
+            displayZones={data.zones.displayZones}
+            isDefault={data.zones.isDefault}
+            showSource
+            className="pt-1"
+          />
         </>
       ) : (
         <div className="p-8 text-center bg-muted/20 border border-border rounded-xl space-y-3">

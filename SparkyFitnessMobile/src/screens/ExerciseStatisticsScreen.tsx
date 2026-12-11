@@ -13,15 +13,16 @@ import {
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useExerciseDashboard } from '../hooks/useExerciseDashboard';
 import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
+import { useStrengthVolume } from '../hooks/useStrengthVolume';
 import { useCardioSessions } from '../hooks/useCardioSessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
 import { useBestEfforts } from '../hooks/useBestEfforts';
+import { usePaceByZone } from '../hooks/usePaceByZone';
 import { usePaceZones } from '../hooks/usePaceZones';
 import { usePreferences } from '../hooks/usePreferences';
 import { useProfile } from '../hooks/useProfile';
 import { formatLocalizedNumber } from '../localization';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
 import ReportRangeControl from '../components/reports/ReportRangeControl';
@@ -33,10 +34,19 @@ import RunningFormCard from '../components/exerciseStats/RunningFormCard';
 import CardioSessionList from '../components/exerciseStats/CardioSessionList';
 import RunningTrendsCard from '../components/exerciseStats/RunningTrendsCard';
 import BestEffortsCard from '../components/exerciseStats/BestEffortsCard';
+import PaceByZoneCard from '../components/exerciseStats/PaceByZoneCard';
 import TrainingConsistencyCard from '../components/exerciseStats/TrainingConsistencyCard';
+import StrengthVolumeCard from '../components/exerciseStats/StrengthVolumeCard';
 import PaceZonesCard from '../components/exerciseStats/PaceZonesCard';
 import TrainingLoadCard from '../components/exerciseStats/TrainingLoadCard';
+import RunEstimatesCard from '../components/exerciseStats/RunEstimatesCard';
+import FitnessFatigueCard from '../components/exerciseStats/FitnessFatigueCard';
+import SportLoadCard from '../components/exerciseStats/SportLoadCard';
+import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
+import { sportLoadRange } from '../utils/trainingCalendar';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
+import { useRunEstimates } from '../hooks/useRunEstimates';
+import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import MuscleFigure, {
   MUSCLE_HEAT_COLORS,
 } from '../components/exerciseStats/MuscleFigure';
@@ -114,7 +124,6 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const defaultRange = useAppPreferencesStore((s) => s.reportDefaultRange);
   const hiddenSections = useAppPreferencesStore((s) => s.hiddenReportSections);
   const isSectionShown = (key: ReportSectionKey) =>
@@ -140,11 +149,18 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   });
 
   const { data, isLoading } = useExerciseDashboard(range, customRange);
-  const consistency = useTrainingConsistency();
+  // Under Strength only lifting days count; a walk or stretching does not (#3516).
+  const consistency = useTrainingConsistency('strength');
+  const strengthVolume = useStrengthVolume();
   const trainingLoad = useTrainingLoad();
+  const runEstimates = useRunEstimates();
+  const fitnessFatigue = useFitnessFatigue();
+  const sportRange = sportLoadRange(getTodayDate());
+  const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
   const running = useRunningTrends(view === 'cardio');
   const bestEfforts = useBestEfforts(view === 'cardio');
+  const paceByZone = usePaceByZone(view === 'cardio');
   const paceZones = usePaceZones(view === 'cardio');
   const formTrend = useMemo(
     () => runFormTrend(cardio.sessions),
@@ -195,13 +211,68 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const hasActivity =
     (data?.keyStats.totalWorkouts ?? 0) > 0 || setRows.length > 0;
 
-  // A fixed 28-day window, so it still has something to say when the selected
+  // Fixed windows of their own (28 days, 90 days, eight weeks), so they still
+  // have something to say, and the calendar stays reachable, when the selected
   // range holds no workouts.
-  const loadCard = isSectionShown('exercise.load') ? (
-    <TrainingLoadCard
-      data={trainingLoad.load}
-      isLoading={trainingLoad.isLoading}
-      isError={trainingLoad.isError}
+  const loadSection = isSectionShown('exercise.load') ? (
+    <>
+      <TrainingLoadCard
+        data={trainingLoad.load}
+        isLoading={trainingLoad.isLoading}
+        isError={trainingLoad.isError}
+      />
+      <FitnessFatigueCard
+        data={fitnessFatigue.data}
+        isLoading={fitnessFatigue.isLoading}
+        isError={fitnessFatigue.isError}
+      />
+      <SportLoadCard
+        data={sportLoad.data}
+        isLoading={sportLoad.isLoading}
+        isError={sportLoad.isError}
+        onOpenCalendar={() => navigation.navigate('TrainingCalendar')}
+      />
+      <RunEstimatesCard
+        data={runEstimates.data}
+        isLoading={runEstimates.isLoading}
+        isError={runEstimates.isError}
+      />
+    </>
+  ) : null;
+
+  // Also a fixed window, so it shows when the selected range holds no workouts.
+  const volumeCard = isSectionShown('exercise.volume') ? (
+    <StrengthVolumeCard
+      data={strengthVolume.data}
+      isLoading={strengthVolume.isLoading}
+      isError={strengthVolume.isError}
+    />
+  ) : null;
+
+  // Fixed four-month window: independent of the selected range, so it is
+  // rendered even when the range holds no sessions.
+  const paceBlock = paceByZone.isError ? (
+    <StatusView
+      inline
+      icon="alert-circle"
+      iconTone="danger"
+      title={t('exerciseStatistics.cardio.paceByZoneFailed', {
+        defaultValue: 'Failed to load pace by heart rate zone',
+      })}
+      subtitle={t('common.connectionRetry', {
+        defaultValue: 'Please check your connection and try again.',
+      })}
+      action={{
+        label: t('common.retry', { defaultValue: 'Retry' }),
+        onPress: paceByZone.refetch,
+      }}
+    />
+  ) : paceByZone.isLoading ? (
+    <StatusView inline loading />
+  ) : paceByZone.zones?.some((z) => z.months.some((m) => m.runs > 0)) ? (
+    <PaceByZoneCard
+      zones={paceByZone.zones}
+      distanceUnit={cardio.distanceUnit}
     />
   ) : null;
 
@@ -210,7 +281,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
       return <StatusView inline loading />;
     }
     if (cardio.sessions.length === 0) {
-      return cardio.isError ? (
+      const sessionListState = cardio.isError ? (
         <StatusView
           inline
           icon="alert-circle"
@@ -231,6 +302,12 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             defaultValue: 'No cardio workouts in this range',
           })}
         />
+      );
+      return (
+        <>
+          {paceBlock}
+          {sessionListState}
+        </>
       );
     }
     return (
@@ -264,6 +341,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             })}
           />
         ) : null}
+        {paceBlock}
         {paceZones.result ? (
           <PaceZonesCard
             result={paceZones.result}
@@ -301,18 +379,23 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     // A failed focus refetch keeps the cached range, so only an empty cache
     // is an error worth replacing the screen for.
     if (!data) {
+      // The weekly volume card reads its own fixed window, so it stays
+      // available when the range request fails.
       return (
-        <StatusView
-          inline
-          icon="alert-circle"
-          iconTone="danger"
-          title={t('exerciseStatistics.states.loadFailed', {
-            defaultValue: 'Failed to load exercise statistics',
-          })}
-          subtitle={t('common.connectionRetry', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-        />
+        <>
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.states.loadFailed', {
+              defaultValue: 'Failed to load exercise statistics',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          />
+          {volumeCard}
+        </>
       );
     }
     if (!hasActivity) {
@@ -330,7 +413,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
                 'Log a workout and its sets will show up here by muscle.',
             })}
           />
-          {loadCard}
+          {loadSection}
+          {volumeCard}
         </>
       );
     }
@@ -532,7 +616,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
           </View>
         ) : null}
 
-        {loadCard}
+        {loadSection}
 
         {isSectionShown('exercise.consistency') ? (
           <TrainingConsistencyCard
@@ -541,6 +625,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             isError={consistency.isError}
           />
         ) : null}
+
+        {volumeCard}
 
         {isSectionShown('exercise.analysis') ? (
           <>
@@ -614,10 +700,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"

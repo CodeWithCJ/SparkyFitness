@@ -1,13 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Alert, AppState, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { catalogText } from '../helpers/catalogText';
 import {
   __resetNotificationStateForTests,
   cancelAllScheduledNotifications,
   cancelScheduledNotification,
+  dismissDeliveredFastGoalAlerts,
   dismissDeliveredNotification,
   ensureNotificationPermission,
   fireRestCompleteCue,
@@ -15,6 +18,7 @@ import {
   registerLocalizedNotificationPresentation,
   maybePromptForExactAlarmPermission,
   scheduleFastGoalNotification,
+  scheduleFastPreEndNotification,
   scheduleRestNotification,
   scheduleWaterReminderNotifications,
   setNotificationsEnabled,
@@ -135,14 +139,16 @@ describe('notifications service', () => {
       await registerLocalizedNotificationPresentation();
       expect(mockSetChannel).toHaveBeenLastCalledWith(
         'medication-reminders',
-        expect.objectContaining({ name: 'Przypomnienia o lekach' })
+        expect.objectContaining({
+          name: catalogText('pl', 'notifications.channels.medicationReminders'),
+        })
       );
-      expect(mockSetCategory).toHaveBeenLastCalledWith(
+      expect(mockSetCategory).toHaveBeenCalledWith(
         'medication-reminder',
         expect.arrayContaining([
           expect.objectContaining({
             identifier: 'medication-taken',
-            buttonTitle: 'Oznacz jako przyjęty',
+            buttonTitle: catalogText('pl', 'notifications.actions.logAsTaken'),
           }),
         ])
       );
@@ -163,7 +169,7 @@ describe('notifications service', () => {
       expect(mockSetChannel).toHaveBeenCalledWith(
         'workout-timer',
         expect.objectContaining({
-          importance: Notifications.AndroidImportance.HIGH,
+          importance: AndroidImportance.HIGH,
         })
       );
     });
@@ -177,7 +183,7 @@ describe('notifications service', () => {
       expect(mockSetChannel).toHaveBeenCalledWith(
         'fasting',
         expect.objectContaining({
-          importance: Notifications.AndroidImportance.HIGH,
+          importance: AndroidImportance.HIGH,
         })
       );
     });
@@ -205,7 +211,7 @@ describe('notifications service', () => {
         'mood-checkin',
         expect.objectContaining({
           name: 'Mood check-ins',
-          importance: Notifications.AndroidImportance.HIGH,
+          importance: AndroidImportance.HIGH,
         })
       );
       expect(ids.indexOf('mood-checkin')).toBeLessThan(
@@ -222,6 +228,64 @@ describe('notifications service', () => {
           options: expect.objectContaining({ opensAppToForeground: false }),
         }),
       ]);
+    });
+
+    it('registers the symptom nudge category with titled buttons in the current language', async () => {
+      await initNotifications();
+      expect(mockSetCategory).toHaveBeenCalledWith('symptom-episode-nudge', [
+        expect.objectContaining({
+          identifier: 'symptom-end-episode',
+          buttonTitle: 'End now',
+          options: expect.objectContaining({ opensAppToForeground: true }),
+        }),
+        expect.objectContaining({
+          identifier: 'symptom-still-ongoing',
+          buttonTitle: 'Still ongoing',
+          options: expect.objectContaining({ opensAppToForeground: true }),
+        }),
+      ]);
+      mockSetCategory.mockClear();
+      await i18n.changeLanguage('pl');
+      await registerLocalizedNotificationPresentation();
+      const plCall = mockSetCategory.mock.calls.find(
+        (call) => call[0] === 'symptom-episode-nudge'
+      );
+      expect(plCall?.[1][0].buttonTitle).toBe(
+        i18n.t('symptoms.actions.endNow')
+      );
+      await i18n.changeLanguage('en');
+    });
+
+    it('keeps the symptom nudge button titles when i18n returns nothing', async () => {
+      // Before i18n has initialised, t() can return undefined, and Android
+      // rejects an action without a buttonTitle (#3471).
+      const tSpy = jest
+        .spyOn(i18n, 't')
+        .mockReturnValue(undefined as unknown as string);
+      try {
+        await registerLocalizedNotificationPresentation();
+      } finally {
+        tSpy.mockRestore();
+      }
+      const call = mockSetCategory.mock.calls.find(
+        (c) => c[0] === 'symptom-episode-nudge'
+      );
+      expect(call?.[1].map((action) => action.buttonTitle)).toEqual([
+        'End now',
+        'Still ongoing',
+      ]);
+    });
+
+    it('creates the symptom reminder Android channel at startup', async () => {
+      Object.defineProperty(Platform, 'OS', {
+        get: () => 'android',
+        configurable: true,
+      });
+      await initNotifications();
+      expect(mockSetChannel).toHaveBeenCalledWith(
+        'symptom-reminders',
+        expect.objectContaining({ name: 'Symptom reminders' })
+      );
     });
 
     it('does not create an Android channel on iOS', async () => {
@@ -245,6 +309,20 @@ describe('notifications service', () => {
       const result = await handler({
         request: {
           content: { categoryIdentifier: null, data: { kind: 'mood-checkin' } },
+        },
+      } as unknown as Notifications.Notification);
+      expect(result.shouldShowBanner).toBe(true);
+      expect(result.shouldShowList).toBe(true);
+    });
+
+    it('shows a banner for vaccine reminders', async () => {
+      const handler = await getHandler();
+      const result = await handler({
+        request: {
+          content: {
+            categoryIdentifier: null,
+            data: { kind: 'immunization-due' },
+          },
         },
       } as unknown as Notifications.Notification);
       expect(result.shouldShowBanner).toBe(true);
@@ -446,11 +524,28 @@ describe('notifications service', () => {
 
       expect(id).toBe('fast-goal-id');
       expect(mockSchedule).toHaveBeenCalledWith({
-        content: expect.objectContaining({ title: 'Fasting goal reached' }),
+        content: expect.objectContaining({
+          title: 'Fasting goal reached',
+          data: { kind: 'fasting-goal' },
+        }),
         trigger: expect.objectContaining({
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           channelId: 'fasting',
         }),
+      });
+    });
+
+    it('marks the pre-goal alert as a fasting goal alert too', async () => {
+      mockGetPerms.mockResolvedValue({ status: 'granted' } as any);
+      mockSchedule.mockResolvedValue('fast-pre-id' as any);
+      const target = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
+      expect(await scheduleFastPreEndNotification(target, 30)).toBe(
+        'fast-pre-id'
+      );
+      expect(mockSchedule).toHaveBeenCalledWith({
+        content: expect.objectContaining({ data: { kind: 'fasting-goal' } }),
+        trigger: expect.objectContaining({ channelId: 'fasting' }),
       });
     });
 
@@ -552,6 +647,37 @@ describe('notifications service', () => {
       );
       expect(mockRequestPerms).not.toHaveBeenCalled();
       expect(mockSchedule).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dismissDeliveredFastGoalAlerts', () => {
+    const shown = (identifier: string, kind?: string) => ({
+      request: { identifier, content: { data: kind ? { kind } : {} } },
+    });
+
+    it('clears every fasting goal alert shown, and nothing else', async () => {
+      jest
+        .mocked(Notifications.getPresentedNotificationsAsync)
+        .mockResolvedValueOnce([
+          shown('goal-old', 'fasting-goal'),
+          shown('pre-old', 'fasting-goal'),
+          shown('brush', 'oral-care-reminder'),
+          shown('plain'),
+        ] as any);
+
+      await dismissDeliveredFastGoalAlerts();
+
+      expect(mockDismiss).toHaveBeenCalledTimes(2);
+      expect(mockDismiss).toHaveBeenCalledWith('goal-old');
+      expect(mockDismiss).toHaveBeenCalledWith('pre-old');
+    });
+
+    it('swallows errors', async () => {
+      jest
+        .mocked(Notifications.getPresentedNotificationsAsync)
+        .mockRejectedValueOnce(new Error('boom'));
+      await expect(dismissDeliveredFastGoalAlerts()).resolves.toBeUndefined();
+      expect(mockDismiss).not.toHaveBeenCalled();
     });
   });
 

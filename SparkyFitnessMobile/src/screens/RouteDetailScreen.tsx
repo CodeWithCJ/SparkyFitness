@@ -222,7 +222,7 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
     );
 
   return (
-    <>
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -385,7 +385,7 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
           </>
         )}
       </ScrollView>
-    </>
+    </View>
   );
 };
 

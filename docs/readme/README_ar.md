@@ -32,13 +32,19 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 - خادم خلفي (واجهة برمجة تطبيقات API + تخزين البيانات)
 - واجهة أمامية تعمل عبر الويب
 - تطبيقات جوّال أصلية لنظامَي iOS وAndroid
+- تطبيقات مرافقة لـ Apple Watch وWear OS
 
 تخزّن البيانات الصحية وتديرها على بنية تحتية تتحكّم بها أنت، دون الاعتماد على خدمات أطراف ثالثة.
+
+## Home Assistant
+
+اعرض سعرات اليوم والعناصر الغذائية الكبرى والتمارين وغيرها في [Home Assistant](https://www.home-assistant.io/)، وسجّل الماء والدواء وتنظيف الأسنان والوزن من أتمتتك. يتطلب خادم SparkyFitness قيد التشغيل ومفتاح API. راجع [دليل الإعداد](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## الميزات الأساسية
 
 - تتبّع التغذية والتمارين وشرب الماء والنوم والصيام والمزاج وقياسات الجسم
 - تحديد الأهداف وتسجيل المتابعة اليومية
+- [تطبيقات Apple Watch وWear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): الأهداف والماء والوزن والصيام والأدوية والتمارين وعناصر واجهة الساعة
 - رسوم بيانية تفاعلية وتقارير طويلة المدى
 - ملفات تعريف متعددة للمستخدمين ووصول للعائلة
 - سمات فاتحة وداكنة
@@ -71,34 +77,65 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 
 **[اطّلع على المقارنة الكاملة ←](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 تطبيقًا ضمن فئات الاستضافة الذاتية والتغذية والتطبيقات المتخصّصة ومنظومات الأجهزة، مع بيان المجالات التي يتفوّق فيها كل منها علينا.
 
-## التكامل مع منصات الصحة والأجهزة
+## التكامل مع منصات الصحة والأجهزة ومصادر البيانات
 
-يمكن لـ SparkyFitness مزامنة البيانات من منصات متعددة للصحة واللياقة البدنية:
+يتكامل SparkyFitness مع منصات خارجية وأجهزة قابلة للارتداء وقواعد بيانات مرجعية في مجالات الصحة والتغذية واللياقة البدنية:
+
+### الأجهزة القابلة للارتداء ومنصات الصحة
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (مُختبَر جزئيًا)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (يستخدم API غير رسمية)
+- **Amazfit / Zepp** (تجريبي، عبر ZeppBridge)
+
+### التمارين وتتبع النشاط
+
+- **Strava** (مُختبَر جزئيًا)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### قواعد بيانات الأطعمة والتغذية
+
+يتوفر 13 مزوّدًا في التطبيق: قواعد البيانات أدناه (باستثناء Nutritionix)، إضافةً إلى Mealie وTandoor ضمن مديري الوصفات.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (مكونات مرجعية من USDA)
+- **NutrientGraph** (قاعدة بيانات رسومية متعددة اللغات تضم مجموعات بيانات USDA وCIQUAL الفرنسية)
+- **food-info.org** (لوحة تركيب الأطعمة)
+- **FatSecret**
+- **Nutritionix** (قديم؛ ما زال البحث متاحًا حيث يوجد مزوّد Nutritionix نشط مُعدّ مسبقًا، ولا يُحتسب ضمن الثلاثة عشر)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (يستخدم API غير رسمية)
+
+### مديرو الوصفات
+
+- **Mealie**
+- **Tandoor**
+
+### مكتبات التمارين
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### المكملات والمغذيات الدقيقة
+
+- **NIH Dietary Supplement Label Database**
+
+### المسارات والطقس
+
+- **Valhalla** (تحليل الارتفاع والمسارات)
+- **Open-Meteo** (الطقس التاريخي والتوقعات)
 
 تعمل التكاملات تلقائيًا على مزامنة بيانات النشاط مثل الخطوات والتمارين والنوم، إلى جانب المؤشرات الصحية مثل الوزن وقياسات الجسم، مع خادم SparkyFitness الخاص بك.
 
@@ -110,7 +147,12 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 - ارفع صور الطعام لتسجيل الوجبات تلقائيًا
 - يحتفظ بسجل المحادثة لمتابعة الأسئلة اللاحقة
 
-ملاحظة: ميزات الذكاء الاصطناعي في مرحلة تجريبية حاليًا.
+### مزوّدو الذكاء الاصطناعي المدعومون (BYOK ومحليًا)
+
+- **محليًا واستضافة ذاتية**: Ollama, متوافقة مع OpenAI (LocalAI, vLLM, LM Studio)
+- **مزوّدون سحابيون**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+ملاحظة: ميزات الذكاء الاصطناعي اختيارية تمامًا.
 
 ## التثبيت
 

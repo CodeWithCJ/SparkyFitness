@@ -9,14 +9,17 @@ import {
   effortSamplesFromGpsTrack,
   fasterEffort,
   fastestEffort,
+  aboveSpeedCeiling,
   UNGUARDED_EFFORT_OPTIONS,
   BEST_EFFORT_METERS,
   GPS_EFFORT_OPTIONS,
   activitySportLabel,
+  isExerciseModality,
   PR_SPORT_GROUPS,
 } from '@workspace/shared';
 import type {
   ActivitySport,
+  BestEffort,
   EffortSample,
   GpsTrackPoint,
   PrSportGroup,
@@ -55,14 +58,15 @@ interface SqlRow {
 const UNTRACKED_MIN_RATIO = 0.98;
 const UNTRACKED_MAX_RATIO = 1.05;
 
-/**
- * Fastest plausible speed per sport group, in metres per second (the same
- * ceilings the mobile recorder rejects glitches with). A straight-line segment
- * faster than this in a stored track is a GPS jump, not movement.
- */
 /** A sport group that has distance standards (every group but 'other'). */
 type StandardSportGroup = Exclude<PrSportGroup, 'other'>;
 
+/**
+ * Fastest plausible speed per sport group, in metres per second (the same
+ * ceilings the mobile recorder rejects glitches with). A straight-line segment
+ * faster than this in a stored track is a GPS jump, not movement, and a record
+ * time faster than this comes from a wrong duration or distance, not an effort.
+ */
 const MAX_SPEED_MPS: Record<StandardSportGroup, number> = {
   run: 12,
   walk: 7,
@@ -74,8 +78,9 @@ const MAX_SPEED_MPS: Record<StandardSportGroup, number> = {
  * Best split per standard, remembered per activity. Measuring a split reads and
  * walks a whole track, so it is done once and reused until the track changes:
  * the key carries the track's last update and size, and the sport group the
- * speed ceiling came from. A value is seconds, or null when the activity does
- * not cover the distance. In memory and bounded, oldest evicted first; a
+ * speed ceiling came from. A value is seconds, or null when no track or series
+ * gives a split for that distance (it does not cover it, or its best stretch is
+ * faster than the sport allows). In memory and bounded, oldest evicted first; a
  * restart just recomputes.
  */
 const SPLIT_CACHE_MAX_ENTRIES = 20000;
@@ -112,12 +117,19 @@ const hasDistance = (samples: readonly EffortSample[]): boolean =>
 /**
  * The fastest stretch of `meters` on the recorded clock (no pause or jump
  * exclusion), in seconds, or null when the activity never covers that far.
+ * Also null when that time is faster than the sport's speed ceiling: it comes
+ * from a jump in the recorded distance, not from the effort (#3468).
  */
 const recordSeconds = (
   samples: readonly EffortSample[],
-  meters: number
-): number | null =>
-  fastestEffort(samples, meters, UNGUARDED_EFFORT_OPTIONS)?.seconds ?? null;
+  meters: number,
+  maxSpeedMps = Number.POSITIVE_INFINITY
+): number | null => {
+  const seconds =
+    fastestEffort(samples, meters, UNGUARDED_EFFORT_OPTIONS)?.seconds ?? null;
+  if (seconds === null) return null;
+  return aboveSpeedCeiling(meters, seconds, maxSpeedMps) ? null : seconds;
+};
 
 /** Distance spread within which activities of one course are comparable. */
 const COURSE_DISTANCE_TOLERANCE = 0.05;
@@ -127,6 +139,12 @@ const COURSE_MAX_ACTIVITIES = 500;
 
 /** Most activities one PR request will look at. */
 const PR_MAX_ACTIVITIES = 5000;
+
+/**
+ * Longest activities the best-effort card looks through, so one faster than
+ * its sport allows is passed over for the next instead of shown.
+ */
+const BEST_EFFORT_MAX_ACTIVITIES = 10;
 
 /** A PR-query row, with the columns needed to recover its sport. */
 interface PrCandidateRow {
@@ -673,7 +691,8 @@ async function queryExerciseActivities(
         id, user_id, exercise_name, category, entry_date, entry_time,
         duration_minutes, distance, avg_heart_rate, calories_burned, source, notes,
         floors_climbed, elevation_gain_meters, workout_effort,
-        avg_cadence, stride_length_cm,
+        avg_cadence, stride_length_cm, modality,
+        weather_temp_celsius, weather_condition,
         EXISTS (
           SELECT 1 FROM public.exercise_entry_gps_points g
           WHERE g.exercise_entry_id = exercise_entries.id
@@ -735,9 +754,21 @@ async function queryExerciseActivities(
             row.workout_effort !== null && row.workout_effort !== undefined
               ? Number(row.workout_effort)
               : null,
+          // Unlike elevation, 0 °C is a real reading, so only null is "none".
+          weatherTempCelsius:
+            row.weather_temp_celsius !== null &&
+            row.weather_temp_celsius !== undefined
+              ? Math.round(parseFloat(String(row.weather_temp_celsius)) * 10) /
+                10
+              : null,
+          weatherCondition: row.weather_condition
+            ? String(row.weather_condition)
+            : null,
           source: row.source ? String(row.source) : null,
           notes: row.notes ? String(row.notes) : null,
           hasGpsTrack: row.has_gps_track === true,
+          // The column is plain text, so only a known modality is passed on.
+          modality: isExerciseModality(row.modality) ? row.modality : null,
         };
       }
     );
@@ -913,16 +944,18 @@ async function getPersonalRecordMatrix(
         const gps = gpsById.get(id);
         const series = seriesById.get(id);
         if (!gps && !series) continue;
+        const ceiling = speedCeilingById.get(id);
         // The track decides a standard when it yields a split; the series only
-        // answers the standards the track does not cover.
+        // answers the standards the track does not cover, or covers faster
+        // than the sport allows.
         const splits: Record<string, number | null> = {};
         for (const [stdKey, standardKm] of Object.entries(
           STANDARD_DISTANCE_KM
         )) {
           const meters = standardKm * 1000;
           splits[stdKey] =
-            (gps ? recordSeconds(gps, meters) : null) ??
-            (series ? recordSeconds(series, meters) : null);
+            (gps ? recordSeconds(gps, meters, ceiling) : null) ??
+            (series ? recordSeconds(series, meters, ceiling) : null);
         }
         splitsById.set(id, splits);
         const cacheKey = cacheKeys.get(id);
@@ -954,10 +987,14 @@ async function getPersonalRecordMatrix(
         if (
           seconds === null &&
           distKm >= standardKm * UNTRACKED_MIN_RATIO &&
-          distKm <= standardKm * UNTRACKED_MAX_RATIO
+          distKm <= standardKm * UNTRACKED_MAX_RATIO &&
+          !aboveSpeedCeiling(distKm * 1000, durSecs, MAX_SPEED_MPS[sportGroup])
         ) {
-          // No measured split (no track, or too short a one): the activity's
-          // own pace over this distance, for an activity that nearly matches it.
+          // No measured split (no track, or too short or too fast a one): the
+          // activity's own pace over this distance, for an activity that nearly
+          // matches it. An average faster than the sport allows is a wrong
+          // duration or distance, such as a test stopped after a few seconds
+          // but saved at its full distance, so it holds no record.
           seconds = (durSecs / distKm) * standardKm;
           basis = 'activity_pace';
         }
@@ -1035,7 +1072,8 @@ async function getPersonalRecordMatrix(
 
     // Stays a single global card rather than one per sport: a user whose
     // activities all fall outside every band wants one "longest effort", not
-    // five empty-ish sections.
+    // five empty-ish sections. It is the longest activity whose average its
+    // sport allows; a sport with no ceiling ('other') is shown as recorded.
     if (cardioPRs.length === 0) {
       const fallbackSql = `
         SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
@@ -1054,11 +1092,10 @@ async function getPersonalRecordMatrix(
         WHERE ee.user_id = $1 AND ee.distance > 0.5 AND ee.duration_minutes > 0
           AND ee.exercise_name != 'Active Calories'
         ORDER BY ee.distance DESC, ee.duration_minutes ASC
-        LIMIT 1
+        LIMIT ${BEST_EFFORT_MAX_ACTIVITIES}
       `;
       const fallbackRes = await client.query(fallbackSql, [targetUserId]);
-      if (fallbackRes.rows.length > 0) {
-        const bestRow: PrCandidateRow = fallbackRes.rows[0];
+      for (const bestRow of fallbackRes.rows as PrCandidateRow[]) {
         const { sport, confidence } = classifyActivitySport({
           exerciseName: bestRow.exercise_name,
           category: bestRow.category,
@@ -1070,6 +1107,16 @@ async function getPersonalRecordMatrix(
         const sportGroup = toPrSportGroup(sport);
         const distKm = parseFloat(String(bestRow.distance));
         const durMins = parseFloat(String(bestRow.duration_minutes));
+        if (
+          sportGroup !== 'other' &&
+          aboveSpeedCeiling(
+            distKm * 1000,
+            durMins * 60,
+            MAX_SPEED_MPS[sportGroup]
+          )
+        ) {
+          continue;
+        }
         const totalSecs = Math.round(durMins * 60);
         const paceSecs = Math.round(totalSecs / distKm);
         const entryDateStr =
@@ -1098,6 +1145,7 @@ async function getPersonalRecordMatrix(
           ),
           achievedAt: entryDateStr,
         });
+        break;
       }
     }
 
@@ -1306,6 +1354,25 @@ const BEST_EFFORT_MAX_RUNS = 1000;
 const BEST_EFFORT_MIN_ENTRY_KM = 0.9;
 
 /**
+ * Each run's efforts, remembered per run. Walking a track costs a read of the
+ * whole stored route, and the clients ask on every visit to the Cardio view, so
+ * a run is measured once and reused until its track changes: the key carries
+ * the run id and the track's last update and size. A value is the run's
+ * efforts, or null when it has none. In memory and bounded, oldest evicted
+ * first; a restart just recomputes.
+ */
+const BEST_EFFORT_CACHE_MAX_ENTRIES = 5000;
+const bestEffortCache = new Map<string, BestEffort[] | null>();
+
+function rememberBestEfforts(key: string, efforts: BestEffort[] | null): void {
+  if (bestEffortCache.size >= BEST_EFFORT_CACHE_MAX_ENTRIES) {
+    const oldest = bestEffortCache.keys().next().value;
+    if (oldest !== undefined) bestEffortCache.delete(oldest);
+  }
+  bestEffortCache.set(key, efforts);
+}
+
+/**
  * The fastest stretch of 1 km, 1 mile, 5 km, 10 km and a half marathon found
  * inside any of the person's runs, newest runs first. Computed on request from
  * the stored GPS tracks (or the distance series of a run with no route), so it
@@ -1324,7 +1391,10 @@ async function getBestEfforts(
       const entries = await client.query(
         `SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
                 d.provider_name, d.detail_data,
-                x.source_id AS exercise_source_id
+                x.source_id AS exercise_source_id,
+                (SELECT g.updated_at::text || ':' || pg_column_size(g.points)
+                   FROM public.exercise_entry_gps_points g
+                  WHERE g.exercise_entry_id = ee.id) AS track_version
          FROM public.exercise_entries ee
          LEFT JOIN public.exercises x ON x.id = ee.exercise_id
          LEFT JOIN LATERAL (
@@ -1345,6 +1415,7 @@ async function getBestEfforts(
       );
       const rows = entries.rows as (PrCandidateRow & {
         entry_date: Date | string;
+        track_version: string | null;
       })[];
       if (rows.length === 0) break;
 
@@ -1363,13 +1434,23 @@ async function getBestEfforts(
       );
 
       if (runs.length > 0) {
-        const ids = runs.map((row) => row.id);
-        const gps = await client.query(
-          `SELECT exercise_entry_id, points
-           FROM public.exercise_entry_gps_points
-           WHERE exercise_entry_id = ANY($1::uuid[])`,
-          [ids]
-        );
+        const cacheKeyOf = (row: (typeof runs)[number]): string | null =>
+          row.track_version ? `${row.id}:${row.track_version}` : null;
+        // Only runs not measured since their track last changed are read.
+        const missing = runs.filter((row) => {
+          const key = cacheKeyOf(row);
+          return key === null || !bestEffortCache.has(key);
+        });
+        const ids = missing.map((row) => row.id);
+        const gps =
+          ids.length > 0
+            ? await client.query(
+                `SELECT exercise_entry_id, points
+                 FROM public.exercise_entry_gps_points
+                 WHERE exercise_entry_id = ANY($1::uuid[])`,
+                [ids]
+              )
+            : { rows: [] };
         const gpsById = new Map<string, ExerciseEntryGpsPoints['points']>();
         for (const row of gps.rows as SqlRow[]) {
           gpsById.set(
@@ -1383,15 +1464,32 @@ async function getBestEfforts(
             truncated = true;
             break batches;
           }
-          const track = gpsById.get(String(run.id));
-          // Only a GPS track: an indoor run's distance series is a pedometer
-          // estimate stamped on arrival, which reads faster than the run was.
-          const efforts = track?.length
-            ? bestEffortsFromSamples(
-                effortSamplesFromGpsTrack(track),
-                GPS_EFFORT_OPTIONS
-              )
-            : null;
+          const cacheKey = cacheKeyOf(run);
+          let efforts: BestEffort[] | null;
+          if (cacheKey !== null && bestEffortCache.has(cacheKey)) {
+            efforts = bestEffortCache.get(cacheKey) ?? null;
+          } else {
+            const track = gpsById.get(String(run.id));
+            // Only a GPS track: an indoor run's distance series is a pedometer
+            // estimate stamped on arrival, which reads faster than the run was.
+            // A stretch faster than a runner can go is a jump in the recorded
+            // distance (a watch's own figure is trusted as recorded), so it
+            // sets no effort (#3468).
+            efforts = track?.length
+              ? (bestEffortsFromSamples(
+                  effortSamplesFromGpsTrack(track),
+                  GPS_EFFORT_OPTIONS
+                )?.filter(
+                  (effort) =>
+                    !aboveSpeedCeiling(
+                      effort.distanceMeters,
+                      effort.seconds,
+                      MAX_SPEED_MPS.run
+                    )
+                ) ?? null)
+              : null;
+            if (cacheKey !== null) rememberBestEfforts(cacheKey, efforts);
+          }
           if (!efforts) continue;
           runsAnalyzed++;
           const achievedAt =

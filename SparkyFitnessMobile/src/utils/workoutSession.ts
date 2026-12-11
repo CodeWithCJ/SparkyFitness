@@ -6,17 +6,24 @@ import type {
   ExerciseEntrySetResponse,
   ExerciseModality,
   ExerciseRecentSessionSet,
+  ExerciseStatsResponse,
   EntryExerciseSnapshotResponse,
   ExerciseSessionResponse,
+  PresetExerciseMachine,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
   ProgressionEvaluationResult,
+  WarmupOptions,
   WorkoutFormat,
+  EnergyUnit,
 } from '@workspace/shared';
 import {
   NO_ADAPTIVE_ADJUSTMENT,
   adaptiveWeightStepKg,
+  adaptiveAdjustmentForProgression,
   applyAdaptiveLoadFactorKg,
+  isWarmupOrDropSetType,
+  applyDeloadFactorKg,
   carryDistanceFromKm,
   carryDistanceToKm,
   carryDistanceUnitLabel,
@@ -35,11 +42,18 @@ import {
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
   setsDurationMinutes,
+  scaleSavedWarmupKg,
+  sourceDisplayName,
   weightRampStepIndexes,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 // Type-only, so the store's runtime import of this module stays acyclic.
-import type { CompletedSetMap, PrSetMap } from '../stores/activeWorkoutStore';
+import type {
+  ActiveSetPatch,
+  CompletedSetMap,
+  PrSetMap,
+  SetStartedMap,
+} from '../stores/activeWorkoutStore';
 import type { WorkoutDraftExercise, WorkoutDraftSet } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
 import type { ExternalExerciseItem } from '../types/externalExercises';
@@ -61,6 +75,8 @@ import { parseDecimalInput, parseSignedDecimalInput } from './numericInput';
 import { getDefaultRestSec } from './workoutSupersets';
 import { formatLocalizedNumber } from '../localization';
 import { wodScoreFormat } from './wodScore';
+import { energyUnitLabel, roundedEnergy } from './energyUnit';
+import type { TranslateFn } from '../localization/translateFn';
 
 // The superset/reorder algebra lives in its own module; re-exported here so
 // the many existing import sites keep working.
@@ -82,10 +98,22 @@ export function historyForExercise<T>(
   return exerciseId == null ? undefined : record[exerciseId];
 }
 
+/**
+ * The sets of each recent session before the last one, newest first, which
+ * progression reads to count consecutive failed sessions (#3834).
+ */
+export function earlierSessionSetsOf(
+  stats: Pick<ExerciseStatsResponse, 'recentSessions'> | null | undefined
+): ExerciseRecentSessionSet[][] {
+  return (stats?.recentSessions ?? []).slice(1).map((s) => s.sets);
+}
+
 export const CATEGORY_ICON_MAP: Record<string, IconName> = {
   Strength: 'exercise-weights',
   Cardio: 'exercise-running',
   Running: 'exercise-running',
+  'Jump Rope': 'exercise-jumprope',
+  'Skipping Rope': 'exercise-jumprope',
   Cycling: 'exercise-cycling',
   Swimming: 'exercise-swimming',
   Walking: 'exercise-walking',
@@ -122,6 +150,10 @@ const NAME_KEYWORDS: [string, IconName][] = [
   ['stair', 'exercise-stair'],
   ['strength', 'exercise-weights'],
   ['weight', 'exercise-weights'],
+  // Whole names, not bare words: "Jump Squat", "Jumping Jacks" and
+  // "Battle Ropes" are not rope skipping.
+  ['jump rope', 'exercise-jumprope'],
+  ['skipping rope', 'exercise-jumprope'],
   ['run', 'exercise-running'],
 ];
 
@@ -153,34 +185,13 @@ export function getWorkoutIcon(session: ExerciseSessionResponse): IconName {
   return 'exercise-default';
 }
 
-const SOURCE_DISPLAY_NAMES: Record<string, string> = {
-  manual: 'Sparky',
-  sparky: 'Sparky',
-  'workout plan': 'Sparky',
-  healthkit: 'Apple Health',
-  'health connect': 'Health Connect',
-  garmin: 'Garmin',
-  garmin_fit: 'Garmin',
-  strava: 'Strava',
-  fitbit: 'Fitbit',
-  withings: 'Withings',
-  coros_mcp: 'COROS',
-};
-
 /**
  * Present a human-readable label for a workout session source. This function
  * is purely presentational — editability is decided by
- * `canEditGroupedWorkout` from `@workspace/shared`, never by this label map.
+ * `canEditGroupedWorkout` from `@workspace/shared`, never by this label.
  */
 export function getSourceLabel(source: string | null | undefined): string {
-  if (source == null) {
-    return 'Sparky';
-  }
-
-  const trimmed = source.trim();
-  const normalized = trimmed.toLowerCase();
-
-  return SOURCE_DISPLAY_NAMES[normalized] ?? trimmed;
+  return source == null ? 'Sparky' : sourceDisplayName(source);
 }
 
 export function formatDuration(minutes: number): string {
@@ -306,7 +317,8 @@ export function buildSessionSubtitle(
   calories: number,
   t: TFunction,
   weightUnit: 'kg' | 'lbs' = 'kg',
-  distanceUnit: 'km' | 'miles' = 'km'
+  distanceUnit: 'km' | 'miles' = 'km',
+  energyUnit: EnergyUnit = 'kcal'
 ): string {
   if (session.type === 'preset') {
     const exerciseCount = session.exercises.length;
@@ -423,7 +435,7 @@ export function buildSessionSubtitle(
     }
     if (calories > 0)
       parts.push(
-        `${Math.round(calories)} ${t('workout.caloriesUnit', { defaultValue: 'Cal' })}`
+        `${roundedEnergy(calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`
       );
     return parts.join(' · ');
   }
@@ -457,7 +469,7 @@ export function buildSessionSubtitle(
     if (duration > 0) parts.push(formatDuration(duration));
     if (calories > 0)
       parts.push(
-        `${Math.round(calories)} ${t('workout.caloriesUnit', { defaultValue: 'Cal' })}`
+        `${roundedEnergy(calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`
       );
     return parts.join(' · ');
   }
@@ -474,7 +486,7 @@ export function buildSessionSubtitle(
   }
   if (calories > 0)
     parts.push(
-      `${Math.round(calories)} ${t('workout.caloriesUnit', { defaultValue: 'Cal' })}`
+      `${roundedEnergy(calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`
     );
   return parts.join(' · ');
 }
@@ -765,6 +777,29 @@ export function rendersCardioEffortForm(
 }
 
 /**
+ * The set's current id for an id captured earlier. Autosave swaps a client-added
+ * set's temporary id (-1) for the server's, and the store keeps the old id as
+ * the row's stable render key (`setRenderKeys`: current id -> key). State a view
+ * holds across that swap (a pending Get ready, the effort prompt, the plate
+ * calculator) stores the id it saw and resolves it here before it reads or
+ * writes the set. Null when the set no longer exists.
+ */
+export function resolveCurrentSetId(
+  session: PresetSessionResponse | null,
+  setRenderKeys: Record<string, string>,
+  setId: string
+): string | null {
+  if (session == null) return null;
+  const exists = (id: string) =>
+    session.exercises.some((e) => e.sets.some((s) => String(s.id) === id));
+  if (exists(setId)) return setId;
+  for (const [currentId, key] of Object.entries(setRenderKeys)) {
+    if (key === setId && exists(currentId)) return currentId;
+  }
+  return null;
+}
+
+/**
  * Duration in seconds a set displays/fills/adopts. Legacy isometric rows hold
  * their seconds in `reps` (they predate the duration column), so `duration`
  * modality — and ONLY that modality — falls back to reps-as-seconds. The
@@ -856,6 +891,14 @@ export interface WorkoutCardExercise {
   equipment_brand?: string | null;
   /** Within-session per-set ramp, kg. Null = off. */
   ramp_increment?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
+  /** Gym machine linked in a preset (#3990), shown under the name. */
+  machine_id?: string | null;
+  machine?: PresetExerciseMachine | null;
 }
 
 /**
@@ -888,6 +931,12 @@ export function draftExerciseToCardExercise(
     increment_value: exercise.incrementValue ?? 5,
     equipment_brand: exercise.equipmentBrand ?? null,
     ramp_increment: exercise.rampIncrement ?? null,
+    failures_allowed: exercise.failuresAllowed ?? null,
+    deload_percent: exercise.deloadPercent ?? null,
+    amrap_bonus_reps: exercise.amrapBonusReps ?? null,
+    amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+    machine_id: exercise.machineId ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: snapshot,
     sets: exercise.sets.map((set, index) => {
       const weight = parseSetWeight(set.weight, modality);
@@ -929,6 +978,12 @@ export function presetExerciseToCardExercise(
     increment_value: exercise.increment_value ?? 5,
     equipment_brand: exercise.equipment_brand ?? null,
     ramp_increment: exercise.ramp_increment ?? null,
+    failures_allowed: exercise.failures_allowed ?? null,
+    deload_percent: exercise.deload_percent ?? null,
+    amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
+    amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    machine_id: exercise.machine_id ?? null,
+    machine: exercise.machine ?? null,
     exercise_snapshot: {
       name: exercise.exercise_name,
       category: exercise.category ?? null,
@@ -1054,6 +1109,33 @@ export function describeActiveSet(
 }
 
 /**
+ * The exercises after the one holding `activeSetId` that still have a set to
+ * do, outside its superset, in workout order: what "Do now" offers and what the Now card names as
+ * up next. Empty when there is no active set.
+ */
+export function upcomingExercises(
+  session: PresetSessionResponse | null,
+  activeSetId: string | null,
+  completedSetIds: Record<string, number>
+): PresetSessionResponse['exercises'] {
+  if (session == null || activeSetId == null) return [];
+  const current = session.exercises.findIndex((e) =>
+    e.sets.some((s) => String(s.id) === activeSetId)
+  );
+  if (current < 0) return [];
+  // The current exercise's superset partners are not offered: they move with
+  // it as one block, so "do now" on one of them would do nothing.
+  const group = session.exercises[current].superset_group;
+  return session.exercises
+    .slice(current + 1)
+    .filter(
+      (e) =>
+        (group == null || e.superset_group !== group) &&
+        e.sets.some((s) => completedSetIds[String(s.id)] == null)
+    );
+}
+
+/**
  * Assumed weight/reps for a set whose fields are still empty — the gray
  * Hevy-style placeholder the live row renders, and the values a completion
  * adopts when the user logs the set without typing. Weight is kg. A `null`
@@ -1065,6 +1147,18 @@ export interface AssumedSetValues {
   reps: number | null;
   duration?: number | null;
   distance?: number | null;
+}
+
+/**
+ * A set's planned values, captured at live start from the plan or preset.
+ * `preferOverHistory` is set when Workout Settings → "Use planned values as
+ * placeholders" was on at that start: the planned fields then come before the
+ * last session and progression (see {@link resolveAssumedSetValues}). It
+ * rides on each planned set so every placeholder consumer (row, HUD, watch,
+ * completion adoption) resolves the same way and it survives a cold start.
+ */
+export interface PlannedSetValues extends AssumedSetValues {
+  preferOverHistory?: boolean;
 }
 
 type AssumableSet = Pick<
@@ -1096,6 +1190,53 @@ export interface AssumedSetOverrides {
    * (issue #1560). Rounded down to a loadable step in `weightUnit`.
    */
   adaptiveLoadFactor?: number | null;
+  /**
+   * Deload multiplier (#3834) for each working set's prior weight when
+   * progression says the lift failed too often; rounded down to a loadable
+   * step in `weightUnit`. Replaces the progression increment.
+   */
+  progressionLoadFactor?: number | null;
+  /**
+   * How a planned warm-up follows the working weight (#3835): the step it
+   * rounds to (display unit) and, for a barbell exercise, the empty bar (kg).
+   * Defaults to the plate step and no bar.
+   */
+  warmupOptions?: Pick<WarmupOptions, 'increment' | 'barWeightKg'>;
+}
+
+/**
+ * A planned warm-up's weight, scaled from the preset to today's first working
+ * set (`workingKg`, typed or assumed). The preset's warm-up is read as a share
+ * of its own first working set, as {@link scaleSavedWarmupKg} describes. Null
+ * when no loadable warm-up fits under the working weight (the step is
+ * dropped: no weight to suggest); undefined when the set is not a planned
+ * warm-up.
+ */
+function scaledPlannedWarmupKg(
+  sets: readonly AssumableSet[],
+  setIndex: number,
+  plannedBySetId: Record<string, PlannedSetValues> | undefined,
+  workingKg: number | null | undefined,
+  overrides: AssumedSetOverrides | undefined
+): number | null | undefined {
+  const set = sets[setIndex];
+  if (set == null || !isWarmupSetType(set.set_type)) return undefined;
+  const plannedKg = plannedBySetId?.[String(set.id)]?.weight;
+  if (plannedKg == null) return undefined;
+  const workingIndex = sets.findIndex(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  );
+  const plannedWorkingKg =
+    workingIndex >= 0
+      ? plannedBySetId?.[String(sets[workingIndex]!.id)]?.weight
+      : null;
+  return scaleSavedWarmupKg(
+    plannedKg,
+    plannedWorkingKg,
+    workingKg,
+    overrides?.weightUnit ?? 'kg',
+    overrides?.warmupOptions
+  );
 }
 
 /**
@@ -1111,42 +1252,92 @@ export interface AssumedSetOverrides {
  *   3. The preceding row's effective value — its entered value, else its
  *      resolved placeholder.
  *
+ * A planned set marked `preferOverHistory` swaps 1 and 2 for every field the
+ * plan sets: the planned value wins over history and over the progression
+ * bump and rep targets, which build on history. A field the plan leaves empty
+ * resolves as above. Unmarked plans (the default) keep history first.
+ *
  * With a ramp, the first ramp-eligible set (working or failure — warm-ups and
  * drop sets are skipped) resolves as above and becomes the base; each later
  * eligible set's weight is base + step × increment, rounded to a loadable
  * weight. The base is the first set's *placeholder*, never what was typed or
  * logged into it, so lifting heavier on set 1 does not move later sets.
+ *
+ * A warm-up the plan gives a weight is the exception to all of the above: it
+ * is the plan's warm-up scaled to the first working set's weight (typed, else
+ * its placeholder), so saved warm-ups move with progression instead of
+ * repeating last session's numbers (#3835).
  */
 /**
  * Pairs each current set with its counterpart in the last session, warm-ups
- * with warm-ups and working sets with working sets, each in order. Pairing by
- * plain position let warm-ups added ahead of the working sets take their
- * history, leaving the working sets with a dash. A set with no counterpart
- * (more sets than last time, or warm-ups where there were none) is undefined.
+ * with warm-ups, drop sets with drop sets and working sets with working sets,
+ * each in order. Pairing by plain position let warm-ups added ahead of the
+ * working sets take their history, leaving the working sets with a dash, and
+ * let a drop set stand in for a working set's baseline (#3834). A set with no
+ * counterpart (more sets than last time, or warm-ups where there were none)
+ * is undefined.
  */
 export function alignPreviousSets<T extends { setType?: string | null }>(
   sets: readonly { set_type?: string | null }[],
   previousSets: readonly T[] | undefined
 ): (T | undefined)[] {
-  const warmups = (previousSets ?? []).filter((s) =>
-    isWarmupSetType(s.setType)
-  );
-  const working = (previousSets ?? []).filter(
-    (s) => !isWarmupSetType(s.setType)
-  );
-  let warmupIndex = 0;
-  let workingIndex = 0;
-  return sets.map((set) =>
-    isWarmupSetType(set.set_type)
-      ? warmups[warmupIndex++]
-      : working[workingIndex++]
-  );
+  const kindOf = (setType: string | null | undefined) =>
+    isWarmupSetType(setType)
+      ? 'warmup'
+      : isWarmupOrDropSetType(setType)
+        ? 'drop'
+        : 'working';
+  const previousOfKind = {
+    warmup: [] as T[],
+    drop: [] as T[],
+    working: [] as T[],
+  };
+  for (const s of previousSets ?? []) previousOfKind[kindOf(s.setType)].push(s);
+  const taken = { warmup: 0, drop: 0, working: 0 };
+  return sets.map((set) => {
+    const kind = kindOf(set.set_type);
+    return previousOfKind[kind][taken[kind]++];
+  });
+}
+
+/**
+ * What tapping a set's PREVIOUS cell writes: last session's values for the
+ * fields this modality shows. A field the previous set lacks (a weight-only
+ * set, say) is left out so the fill never clears what the row holds. Shared by
+ * the list's set row and the focus view's rows. Empty when there is nothing to
+ * fill.
+ */
+export function previousSetFillPatch(
+  previousSet: ExerciseRecentSessionSet,
+  modality: ExerciseModality
+): ActiveSetPatch {
+  const patch: ActiveSetPatch = {};
+  if (isDurationModality(modality)) {
+    const seconds = effectiveSetDurationSec(
+      { duration: previousSet.duration ?? null, reps: previousSet.reps },
+      modality
+    );
+    if (seconds != null) patch.duration = seconds;
+    if (modality === 'duration_distance' && previousSet.distance != null) {
+      patch.distance = previousSet.distance;
+    }
+    return patch;
+  }
+  if (previousSet.weight != null) patch.weight = previousSet.weight;
+  if (isWeightDurationModality(modality)) {
+    if (previousSet.duration != null) patch.duration = previousSet.duration;
+  } else if (isWeightDistanceModality(modality)) {
+    if (previousSet.distance != null) patch.distance = previousSet.distance;
+  } else if (previousSet.reps != null) {
+    patch.reps = previousSet.reps;
+  }
+  return patch;
 }
 
 export function resolveAssumedSetValues(
   sets: readonly AssumableSet[],
   previousSets: readonly ExerciseRecentSessionSet[] | undefined,
-  plannedBySetId?: Record<string, AssumedSetValues>,
+  plannedBySetId?: Record<string, PlannedSetValues>,
   overrides?: AssumedSetOverrides
 ): AssumedSetValues[] {
   const progressionIncrementKg = overrides?.progressionIncrementKg;
@@ -1156,6 +1347,10 @@ export function resolveAssumedSetValues(
     : null;
   let rampBaseKg: number | null = null;
   let workingIndex = 0;
+  // On a deload day, the last working set's deloaded weight: a working set
+  // with no working counterpart last time takes it rather than its planned
+  // weight, so it is not heavier than the deloaded sets before it (#3834).
+  let lastDeloadedWorkingKg: number | null = null;
   const lastEffective = {
     warmup: {
       weight: null,
@@ -1171,25 +1366,51 @@ export function resolveAssumedSetValues(
     } as AssumedSetValues,
   };
   const alignedPrevious = alignPreviousSets(sets, previousSets);
-  return sets.map((set, index) => {
+  const resolved = sets.map((set, index) => {
     const tier = set.set_type === 'warmup' ? 'warmup' : 'working';
     const previous = alignedPrevious[index];
     const planned = plannedBySetId?.[String(set.id)];
+    const planFirst = planned?.preferOverHistory === true;
 
+    const progressionLoadFactor = overrides?.progressionLoadFactor;
+    const hasPreviousWorkingWeight =
+      tier === 'working' && previous?.weight != null && previous.weight > 0;
+    const isWorkingSet =
+      tier === 'working' && !isWarmupOrDropSetType(set.set_type);
+    // Only a set with no previous weight takes the carry; a recorded weight
+    // (0, or an assisted negative) stays as it was.
+    const deloadCarryKg =
+      progressionLoadFactor != null && isWorkingSet && previous?.weight == null
+        ? lastDeloadedWorkingKg
+        : null;
     const progressedPreviousWeight =
-      tier === 'working' &&
-      progressionIncrementKg != null &&
-      progressionIncrementKg > 0 &&
-      previous?.weight != null &&
-      previous.weight > 0
-        ? previous.weight + progressionIncrementKg
-        : previous?.weight;
+      hasPreviousWorkingWeight && progressionLoadFactor != null
+        ? applyDeloadFactorKg(
+            previous.weight as number,
+            progressionLoadFactor,
+            overrides?.weightUnit ?? 'kg'
+          )
+        : hasPreviousWorkingWeight &&
+            progressionIncrementKg != null &&
+            progressionIncrementKg > 0
+          ? (previous.weight as number) + progressionIncrementKg
+          : (deloadCarryKg ?? previous?.weight);
+    if (
+      progressionLoadFactor != null &&
+      isWorkingSet &&
+      progressedPreviousWeight != null &&
+      progressedPreviousWeight > 0
+    ) {
+      lastDeloadedWorkingKg = progressedPreviousWeight;
+    }
     // A lighter adaptive day applies to whatever the working set would
     // otherwise start from — history, or the plan when this preset has no
     // history yet — but never to the carried-forward value, which already
     // holds an adapted weight.
     const adaptiveLoadFactor = overrides?.adaptiveLoadFactor;
-    const sourceWeight = progressedPreviousWeight ?? planned?.weight;
+    const sourceWeight = planFirst
+      ? (planned?.weight ?? progressedPreviousWeight)
+      : (progressedPreviousWeight ?? planned?.weight);
     const adaptedSourceWeight =
       tier === 'working' && adaptiveLoadFactor != null && sourceWeight != null
         ? applyAdaptiveLoadFactorKg(
@@ -1216,25 +1437,28 @@ export function resolveAssumedSetValues(
       );
     }
 
+    // Rep targets are for working sets only; drop sets keep their own reps.
     const progressionReps =
-      tier === 'working'
+      tier === 'working' && !isWarmupOrDropSetType(set.set_type)
         ? overrides?.progressionRepTargets?.[workingIndex++]
         : undefined;
+    const historyReps = progressionReps ?? previous?.reps;
     const assumed: AssumedSetValues = {
       weight,
       reps:
-        progressionReps ??
-        previous?.reps ??
-        planned?.reps ??
-        lastEffective[tier].reps,
+        (planFirst
+          ? (planned?.reps ?? historyReps)
+          : (historyReps ?? planned?.reps)) ?? lastEffective[tier].reps,
       duration:
-        previous?.duration ??
-        planned?.duration ??
+        (planFirst
+          ? (planned?.duration ?? previous?.duration)
+          : (previous?.duration ?? planned?.duration)) ??
         lastEffective[tier].duration ??
         null,
       distance:
-        previous?.distance ??
-        planned?.distance ??
+        (planFirst
+          ? (planned?.distance ?? previous?.distance)
+          : (previous?.distance ?? planned?.distance)) ??
         lastEffective[tier].distance ??
         null,
     };
@@ -1243,6 +1467,26 @@ export function resolveAssumedSetValues(
     lastEffective[tier].duration = set.duration ?? assumed.duration;
     lastEffective[tier].distance = set.distance ?? assumed.distance;
     return assumed;
+  });
+
+  // Planned warm-ups follow the first working set as it now stands (typed, or
+  // its placeholder after progression), which comes after them in the list.
+  const firstWorkingIndex = sets.findIndex(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  );
+  const workingKg =
+    firstWorkingIndex >= 0
+      ? (sets[firstWorkingIndex]!.weight ?? resolved[firstWorkingIndex]!.weight)
+      : null;
+  return resolved.map((assumed, index) => {
+    const scaled = scaledPlannedWarmupKg(
+      sets,
+      index,
+      plannedBySetId,
+      workingKg,
+      overrides
+    );
+    return scaled === undefined ? assumed : { ...assumed, weight: scaled };
   });
 }
 
@@ -1253,19 +1497,38 @@ export function resolveAssumedSetValues(
  * Increments that are weights are kg.
  */
 export interface LiveExerciseConfig {
+  /** The gym machine linked in the preset and its settings (#3990). */
+  machine?: PresetExerciseMachine | null;
   progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | null;
   equipment_brand?: string | null;
   ramp_increment?: number | null;
+  /**
+   * How planned warm-ups follow the working weight (#3835): the lifter's
+   * warm-up rounding step in the display unit, and the empty bar in kg for a
+   * barbell exercise. Filled in at live start from the app preferences and
+   * the plate inventory; absent means the plate step and no bar.
+   */
+  warmup_increment?: number | null;
+  warmup_bar_kg?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
 }
+
+const optionalNumber = (value: number | null | undefined) =>
+  value != null ? Number(value) : null;
 
 /** Pick the live-relevant settings off a preset exercise. */
 export function liveExerciseConfigFromPreset(
   exercise: Partial<LiveExerciseConfig>
 ): LiveExerciseConfig {
   return {
+    machine: exercise.machine ?? null,
     progression_mode: exercise.progression_mode ?? null,
     rep_goal: exercise.rep_goal ?? null,
     increment_type: exercise.increment_type ?? null,
@@ -1276,6 +1539,10 @@ export function liveExerciseConfigFromPreset(
     equipment_brand: exercise.equipment_brand ?? null,
     ramp_increment:
       exercise.ramp_increment != null ? Number(exercise.ramp_increment) : null,
+    failures_allowed: optionalNumber(exercise.failures_allowed),
+    deload_percent: optionalNumber(exercise.deload_percent),
+    amrap_bonus_reps: optionalNumber(exercise.amrap_bonus_reps),
+    amrap_bonus_multiplier: optionalNumber(exercise.amrap_bonus_multiplier),
   };
 }
 
@@ -1297,16 +1564,20 @@ type ProgressionPreviousSet = ExerciseRecentSessionSet & {
  * Evaluate between-session progression for one exercise against its most
  * recent prior session. Null when the exercise has no rep goal and isn't in
  * fixed mode (nothing configured). The engine works in the display unit, so
- * weights and a weight increment (stored kg) are converted in.
+ * weights and a weight increment (stored kg) are converted in. The sessions
+ * before that one (newest first) only count consecutive failures (#3834).
  */
 export function evaluateExerciseProgression(
   config: LiveExerciseConfig,
   sets: readonly Pick<WorkoutCardSet, 'set_type'>[],
   previousSets: readonly ExerciseRecentSessionSet[] | undefined,
-  weightUnit: 'kg' | 'lbs'
+  weightUnit: 'kg' | 'lbs',
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ): ProgressionEvaluationResult | null {
   if (!config.rep_goal && config.progression_mode !== 'fixed') return null;
-  const workingSets = sets.filter((s) => !isWarmupSetType(s.set_type));
+  // Target sets are working sets: warm-ups and drop sets are left out, as
+  // the engine leaves them out of the goal.
+  const workingSets = sets.filter((s) => !isWarmupOrDropSetType(s.set_type));
   const progressionMode = config.progression_mode ?? 'rep_goal';
   const incrementType = config.increment_type ?? 'weight';
   const incrementValue = config.increment_value ?? 2.5;
@@ -1314,11 +1585,30 @@ export function evaluateExerciseProgression(
   // stored increment_type says weight (the repository's default).
   const incrementIsWeight =
     incrementType === 'weight' && progressionMode !== 'step_load';
-  const workingPreviousSets = (previousSets ?? []).filter((s) => {
-    const setType = (s as ProgressionPreviousSet).set_type ?? s.setType;
-    return !isWarmupSetType(setType);
-  });
-  const firstWorking = workingPreviousSets[0];
+  const setTypeOf = (s: ExerciseRecentSessionSet) =>
+    (s as ProgressionPreviousSet).set_type ?? s.setType;
+  const workingSetsOf = (
+    session: readonly ExerciseRecentSessionSet[] | undefined
+  ) => (session ?? []).filter((s) => !isWarmupSetType(setTypeOf(s)));
+  // Rounded as they were typed, so the suggestion reads 95 lb rather than
+  // the 94.997… that float kg↔lb round trips add up to.
+  const toHistory = (session: readonly ExerciseRecentSessionSet[]) =>
+    session.map((s, idx) => ({
+      setNumber: idx + 1,
+      reps: s.reps ?? 0,
+      weight: s.weight ? storedWeightInUnit(s.weight, weightUnit) : 0,
+      setType: setTypeOf(s) ?? null,
+    }));
+  const baseWeightOf = (session: readonly ExerciseRecentSessionSet[]) =>
+    session[0]?.weight ? storedWeightInUnit(session[0].weight, weightUnit) : 0;
+  const workingPreviousSets = workingSetsOf(previousSets);
+  const earlier = (earlierSessions ?? [])
+    .map(workingSetsOf)
+    .filter((session) => session.length > 0)
+    .map((session) => ({
+      baseWeight: baseWeightOf(session),
+      sets: toHistory(session),
+    }));
   return evaluateProgression(
     {
       progressionMode,
@@ -1329,37 +1619,48 @@ export function evaluateExerciseProgression(
         ? storedWeightInUnit(incrementValue, weightUnit)
         : incrementValue,
       equipmentBrand: config.equipment_brand ?? null,
+      failuresAllowed: config.failures_allowed ?? null,
+      deloadPercent: config.deload_percent ?? null,
+      amrapBonusReps: config.amrap_bonus_reps ?? null,
+      amrapBonusMultiplier: config.amrap_bonus_multiplier ?? null,
+      weightUnit,
     },
     workingPreviousSets.length > 0
       ? {
-          // Rounded as they were typed, so the suggestion reads 95 lb rather
-          // than the 94.997… that float kg↔lb round trips add up to.
-          baseWeight: firstWorking?.weight
-            ? storedWeightInUnit(firstWorking.weight, weightUnit)
-            : 0,
-          sets: workingPreviousSets.map((s, idx) => ({
-            setNumber: idx + 1,
-            reps: s.reps ?? 0,
-            weight: s.weight ? storedWeightInUnit(s.weight, weightUnit) : 0,
-          })),
+          baseWeight: baseWeightOf(workingPreviousSets),
+          sets: toHistory(workingPreviousSets),
+          earlierSessions: earlier,
         }
       : null
   );
 }
 
-/** The kg bump placeholders take when progression says to add weight. */
+/**
+ * The kg bump placeholders take when progression says to add weight; an
+ * AMRAP bonus (#3834) multiplies the increment.
+ */
 export function progressionIncrementKgFor(
   config: LiveExerciseConfig,
   result: ProgressionEvaluationResult | null
 ): number | null {
-  return result?.goalAchieved && result.status === 'PROGRESSION_WEIGHT_INCREASE'
-    ? Number(config.increment_value) || 2.5
+  return result?.goalAchieved &&
+    (result.status === 'PROGRESSION_WEIGHT_INCREASE' ||
+      result.status === 'PROGRESSION_BONUS_INCREASE')
+    ? (Number(config.increment_value) || 2.5) *
+        (result.incrementMultiplier ?? 1)
     : null;
+}
+
+/** The deload multiplier (#3834) when progression says to deload. */
+export function progressionLoadFactorFor(
+  result: ProgressionEvaluationResult | null
+): number | null {
+  return result?.status === 'DELOAD' ? (result.loadFactor ?? null) : null;
 }
 
 /** The live-start settings a placeholder resolves against. */
 export interface LiveAssumeSources {
-  plannedSetValues: Record<string, AssumedSetValues>;
+  plannedSetValues: Record<string, PlannedSetValues>;
   exerciseConfigs?: Record<string, LiveExerciseConfig>;
   weightUnit?: 'kg' | 'lbs';
   workoutFormat?: WorkoutFormat;
@@ -1367,6 +1668,11 @@ export interface LiveAssumeSources {
   coachingSignals?: Record<string, ExerciseCoachingSignal | null>;
   /** Session exercise ids whose adaptive adjustment the user declined. */
   declinedAdaptive?: Record<string, true>;
+  /**
+   * The sessions before the last one per library `exercise_id`, newest
+   * first, for counting consecutive failed sessions (#3834).
+   */
+  earlierSessionSets?: Record<string, ExerciseRecentSessionSet[][]>;
 }
 
 /**
@@ -1408,7 +1714,11 @@ export interface AssumedValueSources extends LiveAssumeSources {
 export function resolveLiveAssumedSetValues(
   exercise: Pick<WorkoutCardExercise, 'id' | 'exercise_id' | 'sets'>,
   previousSets: readonly ExerciseRecentSessionSet[] | undefined,
-  sources: LiveAssumeSources
+  sources: LiveAssumeSources,
+  earlierSessions: readonly (readonly ExerciseRecentSessionSet[])[] = historyForExercise(
+    sources.earlierSessionSets ?? {},
+    exercise.exercise_id
+  ) ?? []
 ): AssumedSetValues[] {
   const weightUnit = sources.weightUnit ?? 'kg';
   const config = sources.exerciseConfigs?.[String(exercise.id)];
@@ -1419,11 +1729,18 @@ export function resolveLiveAssumedSetValues(
           config,
           exercise.sets,
           previousSets,
-          weightUnit
+          weightUnit,
+          earlierSessions
         );
+  const progressionLoadFactor = progressionLoadFactorFor(progression);
   // Adaptive coaching (#1560) nudges the engine's output: it can cancel an
-  // increase, add one step, or lighten the day. Pain never adds load.
-  const adaptive = liveAdaptiveAdjustment(exercise, sources);
+  // increase, add one step, or lighten the day. Pain never adds load. A
+  // deload (#3834) already lightens the day, so coaching leaves it alone
+  // rather than undoing it or lightening it twice.
+  const adaptive = adaptiveAdjustmentForProgression(
+    liveAdaptiveAdjustment(exercise, sources),
+    progression
+  );
   const engineIncrementKg =
     config == null ? null : progressionIncrementKgFor(config, progression);
   const progressionIncrementKg = adaptive.blockIncrease
@@ -1436,7 +1753,7 @@ export function resolveLiveAssumedSetValues(
     : distributeProgressionReps(
         progression,
         config?.progression_mode ?? 'rep_goal',
-        exercise.sets.filter((s) => !isWarmupSetType(s.set_type)).length
+        exercise.sets.filter((s) => !isWarmupOrDropSetType(s.set_type)).length
       );
   const rampIncrementKg =
     (sources.workoutFormat ?? 'standard') === 'standard'
@@ -1452,6 +1769,11 @@ export function resolveLiveAssumedSetValues(
       rampIncrementKg,
       weightUnit,
       adaptiveLoadFactor: adaptive.loadFactor,
+      warmupOptions: {
+        increment: config?.warmup_increment ?? undefined,
+        barWeightKg: config?.warmup_bar_kg ?? undefined,
+      },
+      progressionLoadFactor,
     }
   );
 }
@@ -1587,6 +1909,38 @@ export function isTempSetId(id: number): boolean {
 }
 
 /**
+ * Whether the server that returned `session` stores a set's start (#2840).
+ * Feature detection, not a version check: a server that stores it returns
+ * `started_at` on every set, `null` included, and an older one leaves the key
+ * out and rejects it in a request (its set schema is strict). Sets added
+ * locally carry no key, so one set the server returned is enough.
+ */
+export function sessionStoresSetStart(
+  session: PresetSessionResponse | null
+): boolean {
+  if (session == null) return false;
+  return session.exercises.some((exercise) =>
+    exercise.sets.some((set) => Object.hasOwn(set, 'started_at'))
+  );
+}
+
+/**
+ * Whether saves of the live workout may carry set starts: a server reply for
+ * this workout showed support (`setStartSupported`), or the session at hand
+ * does. Kept apart from the sets because a local edit can replace every set
+ * the server returned (an exercise swap to another modality makes a new
+ * default set) while the server stays the same.
+ */
+export function storesSetStart(state: {
+  setStartSupported?: boolean;
+  session: PresetSessionResponse | null;
+}): boolean {
+  return (
+    state.setStartSupported === true || sessionStoresSetStart(state.session)
+  );
+}
+
+/**
  * Build the `exercises` payload for a preset-session PUT from a live session
  * snapshot (the active-workout autosave path). Session values are already
  * metric (kg), so unlike the draft builder there is no unit conversion or
@@ -1597,7 +1951,8 @@ export function buildSessionExercisesPayload(
   completedSetIds: CompletedSetMap,
   prSetIds: PrSetMap,
   startedAtMs?: number | null,
-  resumedDurationMinutes?: Record<string, number>
+  resumedDurationMinutes?: Record<string, number>,
+  setStartedAt?: SetStartedMap
 ): PresetSessionExerciseRequest[] {
   const timing = buildSessionExerciseTiming(
     session,
@@ -1605,6 +1960,10 @@ export function buildSessionExercisesPayload(
     startedAtMs,
     resumedDurationMinutes
   );
+  // The caller passes starts only for a server that stores them (see
+  // `storesSetStart`); a set without one is omitted, so the server keeps its
+  // value.
+  const starts = setStartedAt ?? {};
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
@@ -1623,6 +1982,7 @@ export function buildSessionExercisesPayload(
     superset_group: exercise.superset_group ?? null,
     sets: exercise.sets.map((set, setIndex) => {
       const completedMs = completedSetIds[String(set.id)];
+      const startedMs = starts[String(set.id)];
       return {
         ...(!isTempSetId(set.id) ? { id: set.id } : {}),
         set_number: setIndex + 1,
@@ -1637,6 +1997,12 @@ export function buildSessionExercisesPayload(
         rir: set.rir ?? null,
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
+        ...(startedMs !== undefined
+          ? {
+              started_at:
+                startedMs != null ? new Date(startedMs).toISOString() : null,
+            }
+          : {}),
         is_pr: prSetIds[String(set.id)] === true,
       };
     }),
@@ -1657,7 +2023,10 @@ export function buildSessionDurationMinutes(
 export interface SessionExerciseTiming {
   /** Minutes per non-cardio entry; entries absent here keep their stored value. */
   durations: Map<string, number>;
-  /** Local wall-clock 'HH:MM' at which each entry's first timed span began. */
+  /**
+   * Local wall-clock 'HH:MM' at which each entry began: a strength entry's
+   * first timed span, a cardio entry's first completed set less its duration.
+   */
   startTimes: Map<string, string>;
 }
 
@@ -1705,7 +2074,10 @@ export function captureResumedDurations(
  * add up to start→last completion.
  *
  * An entry's start time is the beginning of its first gap. Cardio entries
- * are left out: their duration is the sum of their set durations.
+ * are left out of the gaps: their duration is the sum of their set durations,
+ * and their start time is their first completed set's completion less that
+ * set's own duration, so a tracker's heart rate can attach to them (#3285).
+ * A cardio entry whose first set has no duration gets no start time.
  *
  * An entry that still has completions from before the start and a captured
  * value in `resumedDurationMinutes` (see `captureResumedDurations`) gets that
@@ -1723,16 +2095,28 @@ export function buildSessionExerciseTiming(
   const completedCountByEntryId = new Map<string, number>();
   const resumedMinutesByEntryId = new Map<string, number>();
   const timeline: { ms: number; entryId: string }[] = [];
+  const cardioStartMsByEntryId = new Map<string, number>();
   for (const exercise of session.exercises) {
     const cardio = isCardioModality(
       resolveSnapshotModality(exercise.exercise_snapshot)
     );
     let count = 0;
+    // The first completed cardio set, by completion time.
+    let firstCardio: { ms: number; durationSec: number } | null = null;
+    let cardioCompletedBeforeStart = false;
     for (const s of exercise.sets) {
       const ms = completedSetIds[String(s.id)];
       if (ms == null) continue;
       if (ms > startedAtMs) anyCompletedAfterStart = true;
-      if (cardio) continue;
+      if (cardio) {
+        // Like a resumed strength entry, one begun before this run keeps
+        // its stored start time.
+        if (ms <= startedAtMs) cardioCompletedBeforeStart = true;
+        else if (firstCardio == null || ms < firstCardio.ms) {
+          firstCardio = { ms, durationSec: Number(s.duration) || 0 };
+        }
+        continue;
+      }
       count++;
       // Completions before the start (a resumed session) can't be placed on
       // this clock; their time is the captured resumed duration, or the
@@ -1746,6 +2130,16 @@ export function buildSessionExerciseTiming(
       }
     }
     if (!cardio) completedCountByEntryId.set(exercise.id, count);
+    else if (
+      firstCardio != null &&
+      firstCardio.durationSec > 0 &&
+      !cardioCompletedBeforeStart
+    ) {
+      cardioStartMsByEntryId.set(
+        exercise.id,
+        firstCardio.ms - firstCardio.durationSec * 1000
+      );
+    }
   }
   if (!anyCompletedAfterStart) return null;
 
@@ -1764,6 +2158,9 @@ export function buildSessionExerciseTiming(
       startTimes.set(entryId, toEntryTimeString(previousMs));
     }
     previousMs = ms;
+  }
+  for (const [entryId, ms] of cardioStartMsByEntryId) {
+    startTimes.set(entryId, toEntryTimeString(ms));
   }
   for (const [entryId, ms] of spanMs) {
     const minutes = (resumedMinutesByEntryId.get(entryId) ?? 0) + ms / 60_000;
@@ -1845,6 +2242,17 @@ export function setTypeLetter(
     default:
       return null;
   }
+}
+
+/** Working-set numbers per set index; warmup/drop/failure rows repeat the previous number (they render a letter instead). */
+export function buildWorkingSetNumbers(
+  sets: Pick<WorkoutCardSet, 'set_type'>[]
+): number[] {
+  let workingNumber = 0;
+  return sets.map((set) => {
+    if (setTypeLetter(set.set_type) == null) workingNumber += 1;
+    return workingNumber;
+  });
 }
 
 export function isWarmupSetType(setType: string | null | undefined): boolean {
@@ -2132,6 +2540,9 @@ export function makeDefaultStartSet(
 export function buildPresetStartExercisesPayload(
   preset: WorkoutPreset
 ): PresetSessionExerciseRequest[] {
+  // Interval presets schedule rest after each cardio work phase, so a cardio
+  // set's configured rest must survive; elsewhere cardio takes no set rest.
+  const keepCardioRest = preset.workout_format === 'interval';
   return preset.exercises.map((exercise, index) => {
     const modality = resolveSnapshotModality(exercise);
     return {
@@ -2155,10 +2566,12 @@ export function buildPresetStartExercisesPayload(
               distance: isCardioModality(modality)
                 ? (set.distance ?? null)
                 : null,
-              // Cardio takes no between-set rest.
-              rest_time: isCardioModality(modality)
-                ? 0
-                : (set.rest_time ?? null),
+              // Cardio takes no between-set rest, except in interval presets
+              // where an explicit rest is the interval's rest phase.
+              rest_time:
+                isCardioModality(modality) && !keepCardioRest
+                  ? 0
+                  : (set.rest_time ?? (isCardioModality(modality) ? 0 : null)),
               notes: set.notes ?? null,
               rpe: null,
               completed_at: null,
@@ -2167,15 +2580,25 @@ export function buildPresetStartExercisesPayload(
   });
 }
 
+/**
+ * The plan's values per set, positional with `exercises`, before
+ * {@link stripPlannedSetValues} empties them for the create payload.
+ * `preferOverHistory` marks every captured set so its placeholders show the
+ * plan before the last session (Workout Settings → "Use planned values as
+ * placeholders", read once at live start).
+ */
 export function extractPlannedSetValues(
-  exercises: PresetSessionExerciseRequest[]
-): AssumedSetValues[][] {
+  exercises: PresetSessionExerciseRequest[],
+  opts?: { preferOverHistory?: boolean }
+): PlannedSetValues[][] {
+  const preferOverHistory = opts?.preferOverHistory === true;
   return exercises.map((exercise) =>
-    (exercise.sets || []).map((set: any, i: number) => ({
+    (exercise.sets || []).map((set) => ({
       weight: set.weight ?? null,
       reps: set.reps ?? null,
       duration: set.duration ?? null,
       distance: set.distance ?? null,
+      ...(preferOverHistory ? { preferOverHistory: true } : {}),
     }))
   );
 }
@@ -2428,6 +2851,13 @@ export function buildPresetExercisesPayload(
         increment_value: exercise.incrementValue ?? 5,
         equipment_brand: exercise.equipmentBrand ?? null,
         ramp_increment: exercise.rampIncrement ?? null,
+        failures_allowed: exercise.failuresAllowed ?? null,
+        deload_percent: exercise.deloadPercent ?? null,
+        amrap_bonus_reps: exercise.amrapBonusReps ?? null,
+        amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+        // Always sent: an exercise added in the form starts without a machine
+        // instead of the server carrying one over (#3990).
+        machine_id: exercise.machineId ?? null,
         sets: exercise.sets.map((set, setIndex) => {
           const weight = parseSetWeight(set.weight, modality);
           const reps = parseInt(set.reps, 10);
@@ -2477,6 +2907,10 @@ interface CanonicalPresetExercise {
   increment_value?: number | null;
   equipment_brand?: string | null;
   ramp_increment?: number | null;
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
   sets: CanonicalPresetSet[];
 }
 
@@ -2621,9 +3055,94 @@ function canonicalExercisesEqual(
     a.increment_value === b.increment_value &&
     a.equipment_brand === b.equipment_brand &&
     a.ramp_increment === b.ramp_increment &&
+    a.failures_allowed === b.failures_allowed &&
+    a.deload_percent === b.deload_percent &&
+    a.amrap_bonus_reps === b.amrap_bonus_reps &&
+    a.amrap_bonus_multiplier === b.amrap_bonus_multiplier &&
     a.sets.length === b.sets.length &&
     a.sets.every((set, i) => canonicalSetsEqual(set, b.sets[i]))
   );
+}
+
+/**
+ * The warm-up weights a preset update saves, so each keeps its share of the
+ * first working set the preset will store (#3835). A preset's warm-up is read
+ * as a share of its first working set, and the working weight it keeps is
+ * not always the one lifted (a progression bump keeps the preset's own).
+ *
+ * A warm-up left as the workout scaled it (empty, or logged at its
+ * placeholder) keeps the preset's share. One the lifter set, or added during
+ * the workout, keeps its share of the working weight lifted today. Either is
+ * then put against the saved working weight, rounded as the live workout
+ * rounds it, and a barbell warm-up at or under the empty bar stays the bar.
+ */
+function withSavedWarmupShares(
+  exercise: Pick<WorkoutCardExercise, 'id' | 'sets'> & {
+    exercise_id: string | null;
+  },
+  sets: CanonicalPresetSet[],
+  opts: {
+    plannedSetValues: Record<string, PlannedSetValues>;
+    assumeSources?: Omit<AssumedValueSources, 'plannedSetValues'>;
+  }
+): CanonicalPresetSet[] {
+  if (!sets.some((set) => isWarmupSetType(set.set_type))) return sets;
+  const workingIndex = exercise.sets.findIndex(
+    (set) => !isWarmupOrDropSetType(set.set_type)
+  );
+  if (workingIndex < 0) return sets;
+  const workingSet = exercise.sets[workingIndex]!;
+  const planned = opts.plannedSetValues;
+  const sources = opts.assumeSources;
+  const assumed =
+    sources == null
+      ? null
+      : resolveLiveAssumedSetValues(
+          exercise,
+          historyForExercise(sources.previousSessionSets, exercise.exercise_id),
+          { ...sources, plannedSetValues: planned }
+        );
+  const savedWorkingKg = sets[workingIndex]?.weight ?? null;
+  const plannedWorkingKg = planned[String(workingSet.id)]?.weight ?? null;
+  const liftedWorkingKg =
+    workingSet.weight ??
+    assumed?.[workingIndex]?.weight ??
+    plannedWorkingKg ??
+    null;
+  const config = sources?.exerciseConfigs?.[String(exercise.id)];
+  const unit = sources?.weightUnit ?? 'kg';
+  const options = {
+    increment: config?.warmup_increment ?? undefined,
+    barWeightKg: config?.warmup_bar_kg ?? undefined,
+  };
+
+  return sets.map((canonical, index) => {
+    const set = exercise.sets[index];
+    if (set == null || !isWarmupSetType(set.set_type)) return canonical;
+    const plannedKg = planned[String(set.id)]?.weight ?? null;
+    const placeholderKg = assumed?.[index]?.weight ?? null;
+    const asScaled =
+      set.weight == null || sameLoggedValue(set.weight, placeholderKg);
+    const weight =
+      asScaled && plannedKg != null
+        ? scaleSavedWarmupKg(
+            plannedKg,
+            plannedWorkingKg,
+            savedWorkingKg,
+            unit,
+            options
+          )
+        : scaleSavedWarmupKg(
+            set.weight ?? canonical.weight,
+            liftedWorkingKg,
+            savedWorkingKg,
+            unit,
+            options
+          );
+    // A step dropped against the saved working weight keeps what is saved.
+    if (weight == null) return canonical;
+    return { ...canonical, weight: canonicalDecimal(weight) };
+  });
 }
 
 /** Same exercises in the same order, with the same number and kind of sets:
@@ -2641,12 +3160,36 @@ function canonicalExerciseStructureEqual(
   );
 }
 
+/**
+ * A preset exercise saved without sets shows one fabricated set in the
+ * session. Left as it was (not logged, no values, still a normal set) it is
+ * that placeholder, not a set the lifter added.
+ */
+export function isUntouchedFabricatedSet(
+  presetSetCount: number,
+  sessionSets: PresetSessionResponse['exercises'][number]['sets'],
+  completedSetIds: CompletedSetMap
+): boolean {
+  if (presetSetCount !== 0 || sessionSets.length !== 1) return false;
+  const [only] = sessionSets;
+  return (
+    completedSetIds[String(only.id)] == null &&
+    // The fabricated set is a normal one; a changed type is the lifter's.
+    (only.set_type ?? 'normal') === 'normal' &&
+    only.weight == null &&
+    only.reps == null &&
+    only.duration == null &&
+    only.distance == null &&
+    only.notes == null
+  );
+}
+
 export function buildPresetUpdateExercises(
   session: PresetSessionResponse,
   preset: WorkoutPreset,
   opts: {
     completedSetIds: CompletedSetMap;
-    plannedSetValues: Record<string, AssumedSetValues>;
+    plannedSetValues: Record<string, PlannedSetValues>;
     /**
      * The live placeholder inputs, so values the ramp or progression filled
      * in can be told apart from the lifter's own changes. Omitted: every
@@ -2703,17 +3246,13 @@ export function buildPresetUpdateExercises(
               ...opts.assumeSources,
               plannedSetValues: opts.plannedSetValues,
             });
-      const [only] = exercise.sets;
       const untouchedFabricatedSet =
         matched != null &&
-        matched.sets.length === 0 &&
-        exercise.sets.length === 1 &&
-        opts.completedSetIds[String(only.id)] == null &&
-        only.weight == null &&
-        only.reps == null &&
-        only.duration == null &&
-        only.distance == null &&
-        only.notes == null;
+        isUntouchedFabricatedSet(
+          matched.sets.length,
+          exercise.sets,
+          opts.completedSetIds
+        );
       return {
         exercise_id: exercise.exercise_id,
         image_url:
@@ -2741,17 +3280,35 @@ export function buildPresetUpdateExercises(
         ...(rawMatched?.ramp_increment != null
           ? { ramp_increment: Number(rawMatched.ramp_increment) }
           : {}),
+        ...(rawMatched?.failures_allowed != null
+          ? { failures_allowed: Number(rawMatched.failures_allowed) }
+          : {}),
+        ...(rawMatched?.deload_percent != null
+          ? { deload_percent: Number(rawMatched.deload_percent) }
+          : {}),
+        ...(rawMatched?.amrap_bonus_reps != null
+          ? { amrap_bonus_reps: Number(rawMatched.amrap_bonus_reps) }
+          : {}),
+        ...(rawMatched?.amrap_bonus_multiplier != null
+          ? {
+              amrap_bonus_multiplier: Number(rawMatched.amrap_bonus_multiplier),
+            }
+          : {}),
         sets: untouchedFabricatedSet
           ? []
-          : exercise.sets.map((set, setIndex) =>
-              canonicalizeSessionSet(
-                set,
-                setIndex + 1,
-                modality,
-                opts.completedSetIds[String(set.id)] != null,
-                opts.plannedSetValues[String(set.id)],
-                autoApplied?.[setIndex]
-              )
+          : withSavedWarmupShares(
+              exercise,
+              exercise.sets.map((set, setIndex) =>
+                canonicalizeSessionSet(
+                  set,
+                  setIndex + 1,
+                  modality,
+                  opts.completedSetIds[String(set.id)] != null,
+                  opts.plannedSetValues[String(set.id)],
+                  autoApplied?.[setIndex]
+                )
+              ),
+              opts
             ),
       };
     }
@@ -2796,6 +3353,22 @@ export function buildPresetUpdateExercises(
           : {}),
         ...(rawExercise.ramp_increment != null
           ? { ramp_increment: Number(rawExercise.ramp_increment) }
+          : {}),
+        ...(rawExercise.failures_allowed != null
+          ? { failures_allowed: Number(rawExercise.failures_allowed) }
+          : {}),
+        ...(rawExercise.deload_percent != null
+          ? { deload_percent: Number(rawExercise.deload_percent) }
+          : {}),
+        ...(rawExercise.amrap_bonus_reps != null
+          ? { amrap_bonus_reps: Number(rawExercise.amrap_bonus_reps) }
+          : {}),
+        ...(rawExercise.amrap_bonus_multiplier != null
+          ? {
+              amrap_bonus_multiplier: Number(
+                rawExercise.amrap_bonus_multiplier
+              ),
+            }
           : {}),
         sets: exercise.sets.map((set, setIndex) =>
           canonicalizePresetSet(set, setIndex + 1, modality)
@@ -2887,3 +3460,61 @@ export function summarizeWorkoutEffort(
     );
   return ratings.length > 0 ? Math.max(...ratings) : null;
 }
+
+/**
+ * Whether the weight-derived metric columns (Vol / 1RM / 10RM) mean nothing
+ * for this modality, so the effort column is clamped to RPE (or RIR).
+ */
+export function isMetricClampedToRpe(modality: ExerciseModality): boolean {
+  return (
+    isDurationModality(modality) ||
+    modality === 'reps_only' ||
+    isWeightDurationModality(modality) ||
+    isWeightDistanceModality(modality)
+  );
+}
+
+/**
+ * The weight (kg) the plate graphic shows: the active set's, else the first
+ * working set's, using what it would log (typed or assumed). Null if none.
+ */
+export function plateTargetKg(
+  sets: readonly Pick<WorkoutCardSet, 'id' | 'weight' | 'set_type'>[],
+  activeSetId: string | null,
+  assumed: readonly ({ weight?: number | null } | null)[] | null | undefined
+): number | null {
+  const activeIndex = sets.findIndex((set) => String(set.id) === activeSetId);
+  const index =
+    activeIndex >= 0
+      ? activeIndex
+      : sets.findIndex((set) => !isWarmupSetType(set.set_type));
+  if (index < 0) return null;
+  const kg = sets[index]?.weight ?? assumed?.[index]?.weight;
+  return kg != null && Number.isFinite(kg) && kg > 0 ? kg : null;
+}
+
+/**
+ * Localized label for a derived workout session status (#1995 phase 1).
+ * The keys are static per branch so the i18n audit can verify them.
+ */
+export const getWorkoutSessionStatusLabel = (
+  t: TranslateFn,
+  status: string
+): string => {
+  switch (status) {
+    case 'planned':
+      return t('workout.sessionStatus.planned', { defaultValue: 'Planned' });
+    case 'in_progress':
+      return t('workout.sessionStatus.in_progress', {
+        defaultValue: 'In Progress',
+      });
+    case 'partial':
+      return t('workout.sessionStatus.partial', { defaultValue: 'Partial' });
+    case 'completed':
+      return t('workout.sessionStatus.completed', {
+        defaultValue: 'Completed',
+      });
+    default:
+      return status;
+  }
+};

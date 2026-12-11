@@ -32,14 +32,22 @@ const FullScreenModalBody: React.FC<FullScreenModalBodyProps> = ({
   const insets = useSafeAreaInsets();
 
   return (
+    // The side insets sit on an outer view so the caller's own horizontal
+    // padding (`px-4`) is not overridden. A phone in landscape has its cutout
+    // there, and beside the Duo's vertical bar the inset is the status strip.
     <View
-      className={`flex-1 bg-background ${className}`}
-      style={{
-        paddingTop: insets.top + EDGE_PADDING,
-        paddingBottom: Math.max(insets.bottom, EDGE_PADDING),
-      }}
+      className="flex-1 bg-background"
+      style={{ paddingLeft: insets.left, paddingRight: insets.right }}
     >
-      {children}
+      <View
+        className={`flex-1 ${className}`}
+        style={{
+          paddingTop: insets.top + EDGE_PADDING,
+          paddingBottom: Math.max(insets.bottom, EDGE_PADDING),
+        }}
+      >
+        {children}
+      </View>
     </View>
   );
 };

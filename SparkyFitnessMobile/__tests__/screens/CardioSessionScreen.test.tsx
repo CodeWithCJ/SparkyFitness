@@ -10,6 +10,19 @@ import { saveActivityAsRoute } from '../../src/services/routeService';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
+const mockGetQueryData = jest.fn();
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ getQueryData: mockGetQueryData }),
+}));
+jest.mock('../../src/services/fitnessTestService', () => ({
+  useFitnessTests: jest.fn(() => ({
+    tests: [],
+    latest: null,
+    loaded: true,
+    isLoading: false,
+    refetch: jest.fn(),
+  })),
+}));
 jest.mock('../../src/services/gpxExport', () => ({
   shareRouteAsGpx: jest.fn(() => Promise.resolve(true)),
 }));
@@ -46,6 +59,10 @@ jest.mock('../../src/hooks/useBestEfforts', () => ({
     isError: false,
   }),
 }));
+const mockTemperatureUnit = jest.fn(() => 'celsius');
+jest.mock('../../src/hooks/useTemperatureUnit', () => ({
+  useTemperatureUnit: () => mockTemperatureUnit(),
+}));
 jest.mock('../../src/hooks/useCardioSessionDetail', () => ({
   useCardioSessionDetail: jest.fn(),
 }));
@@ -72,6 +89,31 @@ jest.mock('../../src/components/ShoePickerCard', () => ({
   __esModule: true,
   default: () => null,
 }));
+// The VO2 estimate switch reads the entry and saves through its own mutation;
+// it has its own tests, including which entries count as runs. This stub shows
+// which entry the screen hands it.
+jest.mock('../../src/components/Vo2EstimateForEntry', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ exerciseEntryId }: { exerciseEntryId: string }) => (
+      <Text testID="vo2-estimate-for-entry">{exerciseEntryId}</Text>
+    ),
+  };
+});
+// The notes card reads the entry and saves through its own mutation; it has
+// its own tests. This stub shows which entry the screen hands it.
+jest.mock('../../src/components/WorkoutNotesCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    WorkoutNotesForEntry: ({
+      exerciseEntryId,
+    }: {
+      exerciseEntryId: string;
+    }) => <Text testID="workout-notes-for-entry">{exerciseEntryId}</Text>,
+  };
+});
 // The chart draws with Skia; its data handling is covered by the hook tests.
 jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
   const { View } = require('react-native');
@@ -204,6 +246,29 @@ describe('CardioSessionScreen', () => {
     expect(screen.queryByTestId('run-best-efforts')).toBeNull();
   });
 
+  it('shows the notes card for the entry, synced workouts included (#3467)', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(<CardioSessionScreen {...props(SESSION)} />);
+    expect(screen.getByTestId('workout-notes-for-entry').props.children).toBe(
+      SESSION.id
+    );
+  });
+
+  it('hands the VO2 max estimate switch the entry, whatever its name says', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(
+      <CardioSessionScreen
+        {...props({
+          ...SESSION,
+          exerciseName: 'Morning activity',
+        } as typeof SESSION)}
+      />
+    );
+    expect(screen.getByTestId('vo2-estimate-for-entry').props.children).toBe(
+      SESSION.id
+    );
+  });
+
   it('leaves out the pace card when the route is too short to read a pace from', () => {
     mockDetail.mockReturnValue(detail());
     const screen = render(<CardioSessionScreen {...props()} />);
@@ -243,7 +308,7 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByText('Elevation gain')).toBeTruthy();
     expect(screen.getByText('182 m')).toBeTruthy();
     expect(screen.getByText('157 bpm')).toBeTruthy();
-    expect(screen.getByText('219 Cal')).toBeTruthy();
+    expect(screen.getByText('219 kcal')).toBeTruthy();
   });
 
   it('shows elevation in feet when the distance unit is miles', () => {
@@ -300,6 +365,84 @@ describe('CardioSessionScreen', () => {
     );
 
     expect(screen.getByText('1 floor')).toBeTruthy();
+  });
+
+  describe('weather', () => {
+    const withWeather = (extra: Partial<ExerciseActivityQueryItem>) =>
+      ({ ...STAIRS, ...extra }) as ExerciseActivityQueryItem;
+    const imperial = (session: ExerciseActivityQueryItem) =>
+      ({
+        ...props(session),
+        route: {
+          key: 'CardioSession',
+          name: 'CardioSession',
+          params: { session, distanceUnit: 'miles' },
+        },
+      }) as unknown as RootStackScreenProps<'CardioSession'>;
+
+    it('shows Celsius with the Celsius setting even with miles', () => {
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const screen = render(
+        <CardioSessionScreen
+          {...imperial(
+            withWeather({ weatherTempCelsius: 10, weatherCondition: 'Clear' })
+          )}
+        />
+      );
+
+      expect(screen.getByText('10°C · Clear')).toBeTruthy();
+    });
+
+    it('shows the temperature and conditions at the start', () => {
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const screen = render(
+        <CardioSessionScreen
+          {...props(
+            withWeather({
+              weatherTempCelsius: 9.4,
+              weatherCondition: 'Light rain',
+            })
+          )}
+        />
+      );
+
+      expect(screen.getByText('Weather')).toBeTruthy();
+      expect(screen.getByText('9°C · Light rain')).toBeTruthy();
+    });
+
+    it('shows Fahrenheit with the Fahrenheit setting', () => {
+      mockTemperatureUnit.mockReturnValueOnce('fahrenheit');
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const screen = render(
+        <CardioSessionScreen
+          {...imperial(
+            withWeather({ weatherTempCelsius: 10, weatherCondition: 'Clear' })
+          )}
+        />
+      );
+
+      expect(screen.getByText('50°F · Clear')).toBeTruthy();
+    });
+
+    it('treats 0° as a reading, not as missing', () => {
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const screen = render(
+        <CardioSessionScreen
+          {...props(
+            withWeather({ weatherTempCelsius: 0, weatherCondition: null })
+          )}
+        />
+      );
+
+      expect(screen.getByText('0°C')).toBeTruthy();
+    });
+
+    it('leaves the tile out when there is no weather', () => {
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const screen = render(<CardioSessionScreen {...props(STAIRS)} />);
+
+      expect(screen.queryByText('Weather')).toBeNull();
+    });
   });
 
   it('leaves out floors and elevation when the workout has none', () => {
@@ -393,6 +536,22 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByText(/No GPS route stored/)).toBeTruthy();
     expect(screen.getByTestId('heart-rate-chart')).toBeTruthy();
     expect(screen.queryByText('Heart Rate Zones')).toBeNull();
+  });
+
+  it('leaves out the route card for a duration-only workout', () => {
+    // A jump rope covers no distance, so it can never have a route.
+    const jumpRope = {
+      ...SESSION,
+      id: 'jump-rope-1',
+      exerciseName: 'Jump Rope',
+      distanceFormatted: null,
+      formattedPace: null,
+      modality: 'duration',
+    } as ExerciseActivityQueryItem;
+    mockDetail.mockReturnValue(detail({ route: [] }));
+    const screen = render(<CardioSessionScreen {...props(jumpRope)} />);
+    expect(screen.queryByText(/No GPS route stored/)).toBeNull();
+    expect(screen.getByTestId('heart-rate-chart')).toBeTruthy();
   });
 
   it('falls back to the stored average without samples', () => {
@@ -491,5 +650,42 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail({ route: [] }));
     const screen = render(<CardioSessionScreen {...props()} />);
     expect(screen.queryByTestId('export-gpx')).toBeNull();
+  });
+
+  it('passes the latest cached note when Edit is pressed', () => {
+    mockDetail.mockReturnValue(detail());
+    mockGetQueryData.mockReturnValue({
+      id: 'run-1',
+      notes: 'Updated after saving',
+    });
+    const replace = jest.fn();
+    const diaryEntry = {
+      id: 'run-1',
+      notes: 'Old note',
+    };
+    render(
+      <CardioSessionScreen
+        {...({
+          ...props(),
+          navigation: { replace },
+          route: {
+            key: 'CardioSession-1',
+            name: 'CardioSession',
+            params: {
+              session: SESSION,
+              distanceUnit: 'km',
+              diaryEntry,
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+    const headerConfig = mockUseScreenHeader.mock.calls.at(-1)?.[0] as {
+      right?: { onPress: () => void };
+    };
+    headerConfig.right?.onPress();
+    expect(replace).toHaveBeenCalledWith('ActivityDetail', {
+      session: { id: 'run-1', notes: 'Updated after saving' },
+    });
   });
 });

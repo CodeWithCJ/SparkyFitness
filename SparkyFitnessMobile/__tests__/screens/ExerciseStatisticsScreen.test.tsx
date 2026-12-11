@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import {
+  buildPaceByZone,
   buildRunningTrends,
   predictRaceTimes,
   type ExerciseDashboardSummary,
@@ -53,13 +54,42 @@ jest.mock('../../src/hooks/useTrainingConsistency', () => ({
   }),
 }));
 
+jest.mock('../../src/hooks/useStrengthVolume', () => ({
+  useStrengthVolume: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 const mockTrainingLoad = jest.fn();
 jest.mock('../../src/hooks/useTrainingLoad', () => ({
   useTrainingLoad: () => mockTrainingLoad(),
 }));
+jest.mock('../../src/hooks/useRunEstimates', () => ({
+  useRunEstimates: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+jest.mock('../../src/hooks/useFitnessFatigue', () => ({
+  useFitnessFatigue: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
+}));
 const mockUsePaceZones = jest.fn();
 jest.mock('../../src/hooks/usePaceZones', () => ({
   usePaceZones: (...args: unknown[]) => mockUsePaceZones(...args),
+}));
+jest.mock('../../src/hooks/useTrainingCalendar', () => ({
+  useTrainingCalendar: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
 }));
 jest.mock('../../src/hooks/useCardioSessions', () => ({
   useCardioSessions: jest.fn(),
@@ -70,6 +100,10 @@ jest.mock('../../src/hooks/useRunningTrends', () => ({
 }));
 jest.mock('../../src/hooks/useBestEfforts', () => ({
   useBestEfforts: jest.fn(),
+}));
+const mockUsePaceByZone = jest.fn();
+jest.mock('../../src/hooks/usePaceByZone', () => ({
+  usePaceByZone: (...args: unknown[]) => mockUsePaceByZone(...args),
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({
@@ -214,6 +248,11 @@ describe('ExerciseStatisticsScreen', () => {
       efforts: [],
       runsAnalyzed: 0,
       truncated: false,
+      isLoading: false,
+      isError: false,
+    });
+    mockUsePaceByZone.mockReturnValue({
+      zones: null,
       isLoading: false,
       isError: false,
     });
@@ -417,6 +456,37 @@ describe('ExerciseStatisticsScreen', () => {
     expect(screen.queryByText('Best efforts')).toBeNull();
   });
 
+  it('shows pace by heart rate zone when a zone has runs, and leaves it out otherwise', () => {
+    mockUsePaceByZone.mockReturnValue({
+      zones: buildPaceByZone(
+        [
+          {
+            exerciseName: 'Morning Run',
+            category: 'running',
+            entryDate: '2026-09-10',
+            durationMinutes: 27,
+            distanceMeters: 5000,
+            avgHeartRate: 120,
+          },
+        ],
+        [95, 114, 133, 152, 171],
+        { today: '2026-09-27', months: 4 }
+      ),
+      isLoading: false,
+      isError: false,
+    });
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByText('Cardio'));
+    expect(screen.getByText('Pace by Heart Rate Zone')).toBeTruthy();
+    expect(screen.getByText('Zone 2 Easy Aerobic')).toBeTruthy();
+  });
+
+  it('leaves pace by zone out with no zone runs', () => {
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByText('Cardio'));
+    expect(screen.queryByText('Pace by Heart Rate Zone')).toBeNull();
+  });
+
   it('leaves the trends out when there are no runs', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     fireEvent.press(screen.getByText('Cardio'));
@@ -543,6 +613,8 @@ describe('ExerciseStatisticsScreen', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     expect(screen.getByText('No workouts in this range')).toBeTruthy();
     expect(screen.getAllByTestId('training-load-bar')).toHaveLength(4);
+    // The load by sport card has its own window too, so an empty range keeps it.
+    expect(screen.getByText('Load by Sport')).toBeTruthy();
   });
 
   it('keeps showing cached stats when a refetch fails', () => {

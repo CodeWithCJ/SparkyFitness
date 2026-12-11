@@ -17,7 +17,11 @@ import Toast from 'react-native-toast-message';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable, useUniwind } from 'uniwind';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import type {
   FoodUnitSelectionResult,
   FoodUnitVariant,
@@ -67,6 +71,16 @@ function normalizeUnitKey(unit?: string | null): string {
   return unit?.trim().toLowerCase() ?? '';
 }
 
+function TriggerHost({
+  renderTrigger,
+  onPress,
+}: {
+  renderTrigger: FoodUnitSelectorSheetProps['renderTrigger'];
+  onPress: () => void;
+}) {
+  return <>{renderTrigger({ onPress })}</>;
+}
+
 const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   variants,
   selectedVariantId,
@@ -77,6 +91,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 }) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const resolvedTitle =
     title ?? t('foodForm.selectUnit', { defaultValue: 'Select Unit' });
   const isDismissingRef = useRef(false);
@@ -476,10 +491,11 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 
   return (
     <>
-      {renderTrigger({ onPress: handleOpen })}
+      <TriggerHost renderTrigger={renderTrigger} onPress={handleOpen} />
 
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         snapPoints={[500]}
         enableDynamicSizing={false}
         backdropComponent={renderBackdrop}

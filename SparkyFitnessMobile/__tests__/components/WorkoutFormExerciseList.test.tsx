@@ -5,21 +5,36 @@ import WorkoutFormExerciseList, {
   type WorkoutFormExerciseListHandle,
 } from '../../src/components/WorkoutFormExerciseList';
 import { __resetAppPreferencesStoreForTests } from '../../src/stores/appPreferencesStore';
+import {
+  getWorkoutReorderSource,
+  setWorkoutReorderSource,
+} from '../../src/services/workoutReorderSource';
 import type { WorkoutDraftExercise } from '../../src/types/drafts';
 
-// Drive the reorder overlay through pressable stubs (established pattern).
-jest.mock('../../src/components/WorkoutReorderList', () => {
-  const React = require('react');
-  const { View, Pressable } = require('react-native');
+// The reorder modal is a root-stack route; the list hands it its exercises
+// through the source bridge and navigates by the shared navigation ref.
+const mockNavigate = jest.fn();
+let mockNavReady = true;
+jest.mock('../../src/components/ActiveWorkoutBar', () => ({
+  __esModule: true,
+  navigationRef: {
+    isReady: () => mockNavReady,
+    navigate: (...args: unknown[]) => mockNavigate(...args),
+  },
+}));
+
+// The list reads the bar weight for warm-ups; the standard set stands in for
+// the server's plate inventory.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
   return {
-    __esModule: true,
-    default: ({ visible, onMoveItem, onDone }: any) =>
-      visible ? (
-        <View testID="reorder-list">
-          <Pressable testID="reorder-move" onPress={() => onMoveItem(0, 1)} />
-          <Pressable testID="reorder-done" onPress={onDone} />
-        </View>
-      ) : null,
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
   };
 });
 
@@ -480,6 +495,30 @@ describe('WorkoutFormExerciseList', () => {
       expect(without.queryByTestId('menu-item-warmups')).toBeNull();
     });
 
+    it('starts a light barbell ramp at the empty bar', () => {
+      const addWarmupSets = jest.fn();
+      const utils = renderList(
+        [
+          makeExercise('a', {
+            exerciseEquipment: ['Barbell'],
+            sets: [{ clientId: 'a-s1', weight: '35', reps: '5', restTime: 90 }],
+          }),
+        ],
+        { addWarmupSets }
+      );
+      fireEvent.press(utils.getByTestId('card-a-overflow'));
+      fireEvent.press(utils.getByTestId('menu-item-warmups'));
+      // 35 kg would ramp 15, 20, 27.5; the 20 kg bar replaces the 15 and the 20.
+      expect(addWarmupSets).toHaveBeenCalledWith(
+        'a',
+        [
+          { weight: '20.0', reps: '5' },
+          { weight: '27.5', reps: '3' },
+        ],
+        60
+      );
+    });
+
     it('hides Add warm-ups with no weight on the first working set, or once one is logged', () => {
       const addWarmupSets = jest.fn();
       const noWeight = renderList(
@@ -769,8 +808,8 @@ describe('WorkoutFormExerciseList', () => {
     });
   });
 
-  describe('reorder overlay', () => {
-    it('opens via the imperative handle (dismissing the active set + keyboard) and commits a move', () => {
+  describe('reorder screen', () => {
+    it('opens via the imperative handle (dismissing the active set + keyboard) and hands over its exercises', () => {
       const dismissSpy = jest
         .spyOn(Keyboard, 'dismiss')
         .mockImplementation(() => {});
@@ -780,20 +819,30 @@ describe('WorkoutFormExerciseList', () => {
         undefined,
         ref
       );
-      expect(utils.queryByTestId('reorder-list')).toBeNull();
 
       act(() => ref.current?.openReorder());
 
       expect(utils.callbacks.onDeactivateSet).toHaveBeenCalled();
       expect(dismissSpy).toHaveBeenCalled();
-      expect(utils.getByTestId('reorder-list')).toBeTruthy();
+      expect(mockNavigate).toHaveBeenCalledWith('WorkoutReorder');
 
-      fireEvent.press(utils.getByTestId('reorder-move'));
+      const source = getWorkoutReorderSource();
+      expect(source?.exercises.map((e) => e.id)).toEqual(['a', 'b']);
+      source?.onMove(0, 1);
       expect(utils.callbacks.onReorderExercises).toHaveBeenCalledWith(0, 1);
-
-      fireEvent.press(utils.getByTestId('reorder-done'));
-      expect(utils.queryByTestId('reorder-list')).toBeNull();
       dismissSpy.mockRestore();
+    });
+
+    it('does nothing when the navigator is not ready', () => {
+      mockNavReady = false;
+      setWorkoutReorderSource(null);
+      mockNavigate.mockClear();
+      const ref = React.createRef<WorkoutFormExerciseListHandle>();
+      renderList([makeExercise('a'), makeExercise('b')], undefined, ref);
+      act(() => ref.current?.openReorder());
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(getWorkoutReorderSource()).toBeNull();
+      mockNavReady = true;
     });
   });
 

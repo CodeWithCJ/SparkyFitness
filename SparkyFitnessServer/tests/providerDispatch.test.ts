@@ -44,7 +44,20 @@ vi.mock('undici', () => {
     return { destroy: vi.fn() };
   });
   const buildConnector = vi.fn(() => vi.fn());
-  return { default: { Agent, buildConnector }, Agent, buildConnector };
+  // Pass-through, so assertions on the dispatcher still see the Agent.
+  const Dispatcher1Wrapper = vi.fn(function (inner: unknown) {
+    return inner;
+  });
+  const EnvHttpProxyAgent = vi.fn(function () {
+    return { destroy: vi.fn(), proxied: true };
+  });
+  return {
+    default: { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent },
+    EnvHttpProxyAgent,
+    Agent,
+    buildConnector,
+    Dispatcher1Wrapper,
+  };
 });
 
 // Mock heic-convert so tests don't need real HEIC bytes. Default: succeed,
@@ -171,7 +184,7 @@ describe('dispatchAiRequest — preconditions', () => {
     expect(m).not.toHaveBeenCalled();
   });
 
-  it.each(['openai', 'google', 'anthropic', 'groq'])(
+  it.each(['openai', 'google', 'anthropic', 'groq', 'opencode_go'])(
     'returns api_key_missing for %s without an api_key',
     async (serviceType) => {
       const m = vi.fn();
@@ -204,6 +217,12 @@ describe('dispatchAiRequest — preconditions', () => {
     );
     expect(result.ok).toBe(true);
     expect(m).toHaveBeenCalled();
+    // The Agent reaches Node's fetch through the handler-API bridge, not raw.
+    const init = m.mock.calls[0][1] as { dispatcher?: unknown };
+    const { default: undici } = await import('undici');
+    expect(vi.mocked(undici.Dispatcher1Wrapper)).toHaveBeenCalledWith(
+      init.dispatcher
+    );
   });
 
   it('blocks localhost custom URLs by default', async () => {
@@ -519,6 +538,45 @@ describe('dispatchAiRequest — preconditions', () => {
     };
     expect(imagePart.inline_data.mime_type).toBe('image/jpeg');
     expect(imagePart.inline_data.data).toBe(TRANSCODED_JPEG_B64);
+  });
+});
+
+describe('OpenCode Go dispatch', () => {
+  it('uses the OpenCode Go chat endpoint and required session header', async () => {
+    const m = mockFetch(openAiBody('ready'));
+    const result = await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'opencode_go',
+          model_name: 'glm-5.3-flash',
+        }),
+        sessionId: 'stable-conversation-session',
+        jsonSchema: undefined,
+      })
+    );
+
+    expect(result).toMatchObject({ ok: true, text: 'ready' });
+    expect(captured(m)).toMatchObject({
+      url: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+      headers: {
+        Authorization: 'Bearer sk-test',
+        'x-opencode-session': 'stable-conversation-session',
+      },
+      body: { model: 'glm-5.3-flash' },
+    });
+  });
+
+  it('generates a session header for one-shot requests without a session id', async () => {
+    const m = mockFetch(openAiBody('ready'));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({ service_type: 'opencode_go' }),
+      })
+    );
+
+    expect(captured(m).headers['x-opencode-session']).toMatch(
+      /^[0-9a-f-]{36}$/
+    );
   });
 });
 
@@ -2169,6 +2227,106 @@ describe('dispatchAiRequest — default request timeout', () => {
       })
     );
     expect(timeoutSpy).toHaveBeenCalledWith(1_000);
+  });
+
+  it("the service's own request timeout replaces the default", async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(600_000);
+  });
+
+  it('gives a cloud request past 300 s its own dispatcher, and only then', async () => {
+    const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('dispatcher');
+
+    fetchMock.mockClear();
+    await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('dispatcher');
+  });
+
+  it('uses a proxy-aware dispatcher when the server routes through a proxy', async () => {
+    vi.stubEnv('HTTPS_PROXY', 'http://proxy.example.test:3128');
+    try {
+      const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+      await dispatchAiRequest(
+        baseRequest({
+          provider: makeProvider({
+            service_type: 'openai',
+            request_timeout_seconds: 600,
+          }),
+        })
+      );
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({
+        dispatcher: { proxied: true },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports a deadline reached while reading the answer as a timeout', async () => {
+    const aborted = Object.assign(new Error('aborted'), {
+      name: 'TimeoutError',
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw aborted;
+      },
+    }) as typeof global.fetch;
+
+    const result = await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(result).toMatchObject({ ok: false, category: 'timeout' });
+  });
+
+  it('bounds the whole Ollama request, not only its waits', async () => {
+    const fetchMock = mockFetch({ message: { content: '{}' } });
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'ollama',
+          custom_url: 'http://localhost:11434',
+          request_timeout_seconds: 45,
+        }),
+        networkPolicy: PRIVATE_NETWORK_POLICY,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(45_000);
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('signal');
+  });
+
+  it('a call-level timeoutMs still wins over the service timeout', async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+        timeoutMs: 2_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(2_000);
   });
 });
 

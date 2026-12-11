@@ -17,6 +17,7 @@ import RunProgramCard, {
 } from '../components/recording/RunProgramCard';
 import RunGoalsCard from '../components/recording/RunGoalsCard';
 import PaceReferenceCard from '../components/recording/PaceReferenceCard';
+import FitnessTestPanel from '../components/recording/FitnessTestPanel';
 import RunProgramCalendar from '../components/recording/RunProgramCalendar';
 import RunProgramRealignCard, {
   realignIsOffered,
@@ -35,6 +36,7 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import { useRunGoals } from '../hooks/useRunGoals';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import {
   applyProgramRealign,
   restartProgram,
@@ -46,6 +48,7 @@ import {
   useCustomRunPrograms,
   useRunProgram,
 } from '../services/runProgramService';
+import { useFitnessTests } from '../services/fitnessTestService';
 import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatLocalizedNumber } from '../localization';
@@ -89,6 +92,11 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   // Which version (3 or 4 runs a week) is picked on a card that has both.
   const [versionOf, setVersionOf] = useState<Record<string, string>>({});
   const { programs: customPrograms } = useCustomRunPrograms();
+  const distanceUnit =
+    (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
+  const { latest: latestTest, refetch: refetchTests } = useFitnessTests();
+  // A test may have been added since this screen was last open.
+  useRefetchOnFocus(refetchTests, true);
   const paceReferenceRace = useAppPreferencesStore((s) => s.paceReferenceRace);
   const setPaceReferenceRace = useAppPreferencesStore(
     (s) => s.setPaceReferenceRace
@@ -304,6 +312,16 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     </View>
   );
 
+  const fitnessPanel = (
+    <FitnessTestPanel
+      compact={Boolean(status)}
+      today={today}
+      unit={distanceUnit}
+      onOpenTests={() => navigation.navigate('FitnessTest')}
+      onPlanRace={() => navigation.navigate('RunProgramRace')}
+      onStartProgram={(id) => (status ? chooseProgram(id) : askStart(id))}
+    />
+  );
   // The realign card sits under the program card; while it is offering a fix
   // the Schedule's own "skip workouts" shortcut would be a second, competing one.
   const realignOffered =
@@ -316,6 +334,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   if (loaded && status) {
     body = (
       <>
+        {fitnessPanel}
         <RunProgramCard
           programId={storedId ?? chosenId}
           onChooseProgram={chooseProgram}
@@ -363,12 +382,12 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           <ProgramActionList>
             <ProgramActionRow
               label={t('runPrograms.openCalendar', {
-                defaultValue: 'Open the program calendar',
+                defaultValue: 'Open the training calendar',
               })}
               hint={t('runPrograms.openCalendarHint', {
-                defaultValue: 'Every workout on a month view',
+                defaultValue: 'Program and plan workouts, done and to come',
               })}
-              onPress={() => navigation.navigate('RunProgramCalendar')}
+              onPress={() => navigation.navigate('TrainingCalendar')}
             />
             {status.program.custom ? null : (
               <ProgramActionRow
@@ -403,7 +422,9 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           programId={status.program.custom ? undefined : storedId}
         />
         <PaceReferenceCard
+          collapsible
           race={paceReferenceRace}
+          overriddenByTest={latestTest !== null}
           onSave={setPaceReferenceRace}
           watch={
             Platform.OS === 'ios' || Platform.OS === 'android'
@@ -420,6 +441,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   } else if (loaded) {
     body = (
       <>
+        {fitnessPanel}
         <Text className="text-text-secondary text-sm">
           {t('runPrograms.intro', {
             defaultValue:
@@ -518,6 +540,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
         })}
         <PaceReferenceCard
           race={paceReferenceRace}
+          overriddenByTest={latestTest !== null}
           onSave={setPaceReferenceRace}
           watch={
             Platform.OS === 'ios' || Platform.OS === 'android'
@@ -544,7 +567,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   ) : null;
 
   return (
-    <>
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -564,7 +587,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           if (id) change(() => startProgram(id, day <= today ? null : day));
         }}
       />
-    </>
+    </View>
   );
 };
 

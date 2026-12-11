@@ -13,14 +13,14 @@ import { log } from '../config/logging.js';
 import wgerService from '../integrations/wger/wgerService.js';
 import nutritionixService from '../integrations/nutritionix/nutritionixService.js';
 import { downloadImage } from '../utils/imageDownloader.js';
-import calorieCalculationService from './CalorieCalculationService.js';
+import calorieCalculationService, {
+  type PreparedCalorieEstimator,
+} from './CalorieCalculationService.js';
 import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
-import { editedSyncFields } from '../utils/manualFields.js';
+import { editedSyncFields, resolveEditedSets } from '../utils/manualFields.js';
 import {
   deriveExerciseModality,
   canEditGroupedWorkout,
@@ -29,10 +29,17 @@ import {
   toNumber,
   parseCsv,
   DEFAULT_CSV_FORMAT,
+  PROGRESSION_HISTORY_SESSIONS,
+  type ActivitySport,
+  type CreatePresetSessionRequest,
+  type PresetSessionExerciseRequest,
+  type PresetSessionResponse,
+  type UpdateExerciseEntryRequest,
 } from '@workspace/shared';
 import {
   getGroupedExerciseSessionById,
   getGroupedExerciseSessionByIdWithClient,
+  getActivitySportsByEntryId,
 } from './exerciseEntryHistoryService.js';
 import {
   forceMap,
@@ -42,9 +49,8 @@ import {
   equipmentNameMap,
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
+import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 async function getExercisesWithPagination(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
@@ -276,11 +282,13 @@ async function getExerciseStats(
     // Recent sessions feed the live "Previous" placeholders; scoping to the
     // preset that started the workout (when supplied) means those placeholders
     // reflect this preset's own history instead of a different preset's.
+    // Enough of them are returned for progression to count consecutive
+    // failed sessions (#3834).
     exerciseEntryDb.getRecentSessionsForExercise(
       userId,
       exerciseId,
       excludePresetEntryId,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       presetId
     ),
   ]);
@@ -289,6 +297,53 @@ async function getExerciseStats(
     lastSet: lastRow ? mapSetStatsRow(lastRow) : null,
     recentSessions: recentRows.map(mapRecentSessionRow),
   };
+}
+
+/** How many exercises of one batch are read from the database at a time. */
+const EXERCISE_STATS_BATCH_CONCURRENCY = 5;
+
+/**
+ * Stats for many exercise and preset pairs in one call (offline preparation
+ * on mobile). Each pair gets exactly what `getExerciseStats` returns for it;
+ * a pair asked for twice is answered once. Results keep the request order.
+ */
+async function getExerciseStatsBatch(
+  userId: string,
+  items: ReadonlyArray<{ exerciseId: string; presetId?: number }>
+) {
+  const seen = new Set<string>();
+  const unique = items.filter((item) => {
+    const key = `${item.exerciseId}|${item.presetId ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const results: Array<{
+    exerciseId: string;
+    presetId: number | null;
+    stats: Awaited<ReturnType<typeof getExerciseStats>>;
+  }> = [];
+  for (
+    let start = 0;
+    start < unique.length;
+    start += EXERCISE_STATS_BATCH_CONCURRENCY
+  ) {
+    const chunk = unique.slice(start, start + EXERCISE_STATS_BATCH_CONCURRENCY);
+    const chunkResults = await Promise.all(
+      chunk.map(async (item) => ({
+        exerciseId: item.exerciseId,
+        presetId: item.presetId ?? null,
+        stats: await getExerciseStats(
+          userId,
+          item.exerciseId,
+          null,
+          item.presetId ?? null
+        ),
+      }))
+    );
+    results.push(...chunkResults);
+  }
+  return results;
 }
 async function getAvailableEquipment() {
   try {
@@ -349,7 +404,7 @@ async function prepareExerciseEntryForCreate(
     ? await exerciseDb.getExerciseById(resolvedExerciseId, authenticatedUserId)
     : null;
   if (hasLibraryExercise && !exercise) {
-    throw new Error('Exercise not found for snapshot.');
+    throw createServiceError(404, 'Exercise not found.');
   }
   const durationMinutes =
     typeof entryData.duration_minutes === 'number'
@@ -477,7 +532,23 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
         authenticatedUserId,
         id
       );
-    return { ...entry, activity_details: activityDetails };
+    // The same reading of the sport as the VO2 max report, so the app shows
+    // the "use in VO2 max estimate" switch for exactly the runs it counts.
+    const client = await getClient(authenticatedUserId);
+    let activitySport: ActivitySport | undefined;
+    try {
+      activitySport = (await getActivitySportsByEntryId(client, [id])).get(id);
+    } finally {
+      client.release();
+    }
+    return {
+      ...entry,
+      // Only true is stored (NULL counts), so answer the boolean the response
+      // schema declares, as the diary and history lists do.
+      exclude_from_vo2_estimate: entry?.exclude_from_vo2_estimate === true,
+      activity_details: activityDetails,
+      ...(activitySport ? { activity_sport: activitySport } : {}),
+    };
   } catch (error) {
     log(
       'error',
@@ -488,14 +559,11 @@ async function getExerciseEntryById(authenticatedUserId: any, id: any) {
   }
 }
 async function updateExerciseEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  authenticatedUserId: string,
+  actingUserId: string,
+  id: string,
+  updateData: UpdateExerciseEntryRequest &
+    Partial<Pick<PresetSessionExerciseRequest, 'sort_order' | 'superset_group'>>
 ) {
   try {
     const existingEntry = await exerciseEntryDb.getExerciseEntryById(
@@ -505,27 +573,6 @@ async function updateExerciseEntry(
     if (!existingEntry) {
       throw new Error('Exercise entry not found.');
     }
-    // A synced entry remembers which fields this edit changed, so the same
-    // workout sent again by the provider does not overwrite them. Taken from
-    // the request as sent, before the defaults and the calorie estimate below
-    // fill in the rest.
-    const manualFields = existingEntry.source_id
-      ? editedSyncFields(updateData, existingEntry)
-      : [];
-    // If a new image is being uploaded or the image is being cleared, delete the old one
-    if (
-      (updateData.image_url || updateData.image_url === null) &&
-      existingEntry.image_url
-    ) {
-      const relativePath = existingEntry.image_url.startsWith('/')
-        ? existingEntry.image_url.substring(1)
-        : existingEntry.image_url;
-      const oldImagePath = path.join(__dirname, '..', relativePath);
-      if (fs.existsSync(oldImagePath)) {
-        fs.unlinkSync(oldImagePath);
-        log('info', `Deleted old exercise entry image: ${oldImagePath}`);
-      }
-    }
     // If calories_burned is not provided, calculate it using the calorieCalculationService
     // An edit that changes the sets usually omits exercise_id (the entry keeps
     // its library link), so fall back to the stored one or adding a set never
@@ -533,96 +580,142 @@ async function updateExerciseEntry(
     const estimateExerciseId =
       updateData.exercise_id ??
       (updateData.sets ? existingEntry.exercise_id : undefined);
-    if (
+    const estimateCalories =
       estimateExerciseId &&
       updateData.duration_minutes !== null &&
       updateData.duration_minutes !== undefined &&
-      updateData.calories_burned === undefined
-    ) {
+      updateData.calories_burned === undefined;
+    let estimateCaloriesFromSets: PreparedCalorieEstimator | undefined;
+    if (estimateCalories) {
       const exercise = await exerciseDb.getExerciseById(
         estimateExerciseId,
         authenticatedUserId
       );
-      let estimated = existingEntry.calories_burned ?? 0;
       if (exercise) {
-        const caloriesPerHour =
-          await calorieCalculationService.estimateCaloriesBurnedPerHour(
+        estimateCaloriesFromSets =
+          await calorieCalculationService.prepareCalorieEstimator(
             exercise,
-            authenticatedUserId,
-            updateData.sets
+            authenticatedUserId
           );
-        estimated = (caloriesPerHour / 60) * updateData.duration_minutes;
       } else {
         log(
           'warn',
           `Exercise ${estimateExerciseId} not found. Cannot auto-calculate calories_burned.`
         );
       }
-      // A watch-measured figure (active_calories) beats the formula, same
-      // rule as the grouped-session edit path.
-      updateData.calories_burned = resolveEditedCaloriesBurned(
-        undefined,
-        existingEntry,
-        estimated
-      );
-    } else if (updateData.calories_burned === undefined) {
-      // If calories_burned is not in updateData, use existing value or 0
-      updateData.calories_burned = existingEntry.calories_burned || 0;
     }
+    // The fields the request left out are filled in from the entry as the
+    // model reads it under the entry's lock, not from the read above: a watch
+    // upload or another edit committed in between would be overwritten with
+    // the values read here.
+    // The image the entry held under the lock, which a new or cleared image
+    // replaces once the update has committed.
+    let replacedImageUrl: unknown;
+    const resolveUpdate = (existingEntry: Record<string, unknown>) => {
+      const resolvedRequest = {
+        ...updateData,
+        sets: resolveEditedSets(updateData.sets, existingEntry.sets),
+      };
+      replacedImageUrl = existingEntry.image_url;
+      let caloriesBurned = resolvedRequest.calories_burned;
+      // The estimate is for the exercise read above; if another edit has
+      // since moved the entry to a different one, keep the stored calories.
+      if (
+        estimateCalories &&
+        (resolvedRequest.exercise_id !== undefined ||
+          existingEntry.exercise_id === estimateExerciseId)
+      ) {
+        const caloriesPerHour = estimateCaloriesFromSets?.(
+          resolvedRequest.sets
+        );
+        // A watch-measured figure (active_calories) beats the formula, same
+        // rule as the grouped-session edit path.
+        caloriesBurned = resolveEditedCaloriesBurned(
+          undefined,
+          existingEntry,
+          caloriesPerHour === undefined
+            ? Number(existingEntry.calories_burned ?? 0)
+            : (caloriesPerHour / 60) * Number(resolvedRequest.duration_minutes)
+        );
+      }
+      return {
+        updateData: {
+          ...resolvedRequest,
+          exercise_id: resolvedRequest.exercise_id ?? existingEntry.exercise_id,
+          duration_minutes:
+            resolvedRequest.duration_minutes ??
+            existingEntry.duration_minutes ??
+            0,
+          calories_burned: caloriesBurned ?? existingEntry.calories_burned ?? 0,
+          entry_date: resolvedRequest.entry_date ?? existingEntry.entry_date,
+          notes: resolvedRequest.notes ?? existingEntry.notes,
+          workout_plan_assignment_id:
+            resolvedRequest.workout_plan_assignment_id ??
+            existingEntry.workout_plan_assignment_id,
+          image_url:
+            resolvedRequest.image_url === undefined
+              ? existingEntry.image_url
+              : resolvedRequest.image_url,
+          // Explicit value (including null-to-clear) wins; omitted derives the
+          // total from per-set distances, else preserves the existing value.
+          distance:
+            resolvedRequest.distance !== undefined
+              ? resolvedRequest.distance
+              : (setsDistanceKm(resolvedRequest.sets) ??
+                existingEntry.distance),
+          avg_heart_rate:
+            resolvedRequest.avg_heart_rate ?? existingEntry.avg_heart_rate,
+          steps: resolvedRequest.steps ?? existingEntry.steps,
+          sort_order: resolvedRequest.sort_order ?? existingEntry.sort_order,
+          exercise_name:
+            resolvedRequest.exercise_name ?? existingEntry.exercise_name,
+          // Preserve when omitted; explicit null clears (leaving a superset).
+          superset_group:
+            resolvedRequest.superset_group === undefined
+              ? (existingEntry.superset_group ?? null)
+              : resolvedRequest.superset_group,
+          // Preserve when omitted; explicit null clears the time of day.
+          entry_time:
+            resolvedRequest.entry_time === undefined
+              ? (existingEntry.entry_time ?? null)
+              : resolvedRequest.entry_time,
+        },
+        // A synced entry remembers which fields this edit changed, so the same
+        // workout sent again by the provider does not overwrite them. Taken
+        // from the request as sent, before the defaults and the calorie
+        // estimate above fill in the rest.
+        markManualFields: existingEntry.source_id
+          ? editedSyncFields(resolvedRequest, existingEntry)
+          : [],
+      };
+    };
     const updatedEntry = await exerciseEntryDb.updateExerciseEntry(
       id,
       authenticatedUserId,
       actingUserId,
-      {
-        ...updateData,
-        exercise_id: updateData.exercise_id ?? existingEntry.exercise_id,
-        duration_minutes:
-          updateData.duration_minutes ?? existingEntry.duration_minutes ?? 0,
-        calories_burned:
-          updateData.calories_burned ?? existingEntry.calories_burned ?? 0,
-        entry_date: updateData.entry_date ?? existingEntry.entry_date,
-        notes: updateData.notes ?? existingEntry.notes,
-        workout_plan_assignment_id:
-          updateData.workout_plan_assignment_id ??
-          existingEntry.workout_plan_assignment_id,
-        image_url:
-          updateData.image_url === undefined
-            ? existingEntry.image_url
-            : updateData.image_url,
-        // Explicit value (including null-to-clear) wins; omitted derives the
-        // total from per-set distances, else preserves the existing value.
-        distance:
-          updateData.distance !== undefined
-            ? updateData.distance
-            : (setsDistanceKm(updateData.sets) ?? existingEntry.distance),
-        avg_heart_rate:
-          updateData.avg_heart_rate ?? existingEntry.avg_heart_rate,
-        steps: updateData.steps ?? existingEntry.steps,
-        sort_order: updateData.sort_order ?? existingEntry.sort_order,
-        exercise_name: updateData.exercise_name ?? existingEntry.exercise_name,
-        // Preserve when omitted; explicit null clears (leaving a superset).
-        superset_group:
-          updateData.superset_group === undefined
-            ? (existingEntry.superset_group ?? null)
-            : updateData.superset_group,
-        // Preserve when omitted; explicit null clears the time of day.
-        entry_time:
-          updateData.entry_time === undefined
-            ? (existingEntry.entry_time ?? null)
-            : updateData.entry_time,
-      },
-      manualFields
+      updateData,
+      [],
+      resolveUpdate
     );
     if (!updatedEntry) {
       throw new Error('Exercise entry not found or not authorized to update.');
     }
+    if (
+      (updateData.image_url || updateData.image_url === null) &&
+      replacedImageUrl !== updateData.image_url
+    ) {
+      await removeUnusedEntryImage(replacedImageUrl);
+    }
     // Handle activity details updates
     if (updateData.activity_details !== undefined) {
-      const existingActivityDetails =
-        await activityDetailsRepository.getActivityDetailsByEntryOrPresetId(
-          authenticatedUserId,
-          id
-        );
+      const existingActivityDetails: {
+        id: string;
+        detail_type: string;
+        detail_data: unknown;
+      }[] = await activityDetailsRepository.getActivityDetailsByEntryOrPresetId(
+        authenticatedUserId,
+        id
+      );
       const incomingActivityDetails = updateData.activity_details || [];
       const RAW_PROVIDER_TYPES = [
         'full_activity_data',
@@ -633,8 +726,7 @@ async function updateExerciseEntry(
       // Identify details to delete
       for (const existingDetail of existingActivityDetails) {
         const found = incomingActivityDetails.find(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (incomingDetail: any) => incomingDetail.id === existingDetail.id
+          (incomingDetail) => incomingDetail.id === existingDetail.id
         );
         if (!found) {
           // Do not delete raw provider dump rows during standard entry edit
@@ -655,12 +747,11 @@ async function updateExerciseEntry(
             incomingDetail.detail_data === null ||
             incomingDetail.detail_data === undefined ||
             incomingDetail.detail_data === 'null' ||
-            RAW_PROVIDER_TYPES.includes(incomingDetail.detail_type);
+            RAW_PROVIDER_TYPES.includes(incomingDetail.detail_type ?? '');
 
           if (isMaskedOrNull) {
             const existing = existingActivityDetails.find(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (e: any) => e.id === incomingDetail.id
+              (e) => e.id === incomingDetail.id
             );
             if (
               existing &&
@@ -724,18 +815,11 @@ async function deleteExerciseEntry(authenticatedUserId: any, id: any) {
     if (!entry) {
       throw new Error('Exercise entry not found.'); // Should not happen if entryOwnerId was found
     }
-    // If an image is associated with the entry, delete it from the filesystem
-    if (entry.image_url) {
-      const imagePath = path.join(__dirname, '..', entry.image_url);
-      if (fs.existsSync(imagePath)) {
-        fs.unlinkSync(imagePath);
-        log('info', `Deleted exercise entry image: ${imagePath}`);
-      }
-    }
     const success = await exerciseEntryDb.deleteExerciseEntry(id, entryOwnerId);
     if (!success) {
       throw new Error('Exercise entry not found or not authorized to delete.');
     }
+    await removeUnusedEntryImage(entry.image_url);
     return { message: 'Exercise entry deleted successfully.' };
   } catch (error) {
     log(
@@ -990,35 +1074,6 @@ async function getOrCreateActiveCaloriesExercise(userId: any) {
     throw error;
   }
 }
-async function upsertExerciseEntryData(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  exerciseId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  caloriesBurned: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  date: any
-) {
-  try {
-    // @ts-expect-error TS(2554): Expected 5 arguments, but got 4.
-    const entry = await exerciseEntryDb.upsertExerciseEntryData(
-      userId,
-      exerciseId,
-      caloriesBurned,
-      date
-    );
-    return entry;
-  } catch (error) {
-    log(
-      'error',
-      `Error upserting exercise entry data for user ${userId}, exercise ${exerciseId}:`,
-      error
-    );
-    throw error;
-  }
-}
-
 interface FreeExerciseDBResult {
   totalCount: number;
   exercises: {
@@ -1051,7 +1106,7 @@ function wgerDescriptionToInstructions(rawDescription: string): string[] {
 }
 
 async function searchExternalExercises(
-  _authenticatedUserId: string,
+  authenticatedUserId: string,
   query: string,
   providerId: string,
   providerType: ExternalProviderType,
@@ -1157,7 +1212,11 @@ async function searchExternalExercises(
       });
     } else if (providerType === 'nutritionix') {
       const nutritionixSearchResults =
-        await nutritionixService.searchNutritionixExercises(query, providerId);
+        await nutritionixService.searchNutritionixExercises(
+          authenticatedUserId,
+          query,
+          providerId
+        );
       totalCount = nutritionixSearchResults.length;
       items = nutritionixSearchResults.slice(offset, offset + pageSize);
     } else if (providerType === 'free-exercise-db') {
@@ -1475,7 +1534,6 @@ async function addFreeExerciseDBExerciseToUserExercises(
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       images: localImagePaths.filter((p): p is string => p !== null), // Local upload paths — createExercise handles JSON.stringify
       calories_per_hour:
-        // @ts-expect-error TS(2554): Expected 3 arguments, but got 2.
         await calorieCalculationService.estimateCaloriesBurnedPerHour(
           exerciseDetails,
           authenticatedUserId
@@ -1953,6 +2011,121 @@ async function getGroupedWorkoutSessionById(userId: any, presetEntryId: any) {
   return getGroupedExerciseSessionById(userId, presetEntryId);
 }
 
+/**
+ * Postgres unique-violation on the session's primary key: the client-minted
+ * id is already taken, by this user (a repeated create) or by someone else.
+ */
+function isPresetEntryIdTaken(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const pgError = error as { code?: unknown; constraint?: unknown };
+  return (
+    pgError.code === '23505' &&
+    pgError.constraint === 'exercise_preset_entries_pkey'
+  );
+}
+
+/**
+ * Creates a grouped workout session, or, when the request carries a
+ * client-minted `id` that this user has already created, returns that stored
+ * session untouched (`replayed: true`). A client that never heard the answer
+ * to its first create can therefore send it again without making a second
+ * workout. The stored copy may be older than the repeated request, so the
+ * caller follows a replay with an ordinary update.
+ */
+async function createOrReplayGroupedWorkoutSession(
+  userId: string,
+  actingUserId: string,
+  sessionData: CreatePresetSessionRequest
+): Promise<{ session: PresetSessionResponse; replayed: boolean }> {
+  const clientSessionId = sessionData.id ?? null;
+  if (clientSessionId !== null) {
+    const existing = await getGroupedExerciseSessionById(
+      userId,
+      clientSessionId
+    );
+    if (existing) return { session: existing, replayed: true };
+  }
+  try {
+    const session: PresetSessionResponse | null =
+      await createGroupedWorkoutSession(userId, actingUserId, sessionData);
+    if (!session) {
+      throw createServiceError(500, 'Created workout session was not found.');
+    }
+    return { session, replayed: false };
+  } catch (error) {
+    if (clientSessionId === null || !isPresetEntryIdTaken(error)) throw error;
+    // The id was taken between the lookup and the insert. If it is this
+    // user's (two copies of the same create racing), hand back the stored
+    // session. Otherwise it belongs to someone else, which row-level
+    // security hides from the lookup: refuse without saying whose it is.
+    const existing = await getGroupedExerciseSessionById(
+      userId,
+      clientSessionId
+    );
+    if (existing) return { session: existing, replayed: true };
+    throw createServiceError(
+      409,
+      'A workout session with this id cannot be created.'
+    );
+  }
+}
+
+const AUTOSAVE_MUTATION_RECEIPT_PROVIDER = 'SparkyFitnessMobile';
+const AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE =
+  'autosave_mutation_receipt_raw_data';
+
+function stampAutosaveMutationReceiptDetailData(
+  providerName: string,
+  detailType: string,
+  detailData: unknown,
+  committedRevisionRaw: unknown
+): unknown {
+  if (
+    providerName !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
+    detailType !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE
+  ) {
+    return detailData;
+  }
+  let normalizedDetailData = detailData;
+  if (typeof normalizedDetailData === 'string') {
+    try {
+      normalizedDetailData = JSON.parse(normalizedDetailData);
+    } catch {
+      throw createServiceError(
+        400,
+        'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+      );
+    }
+  }
+  if (
+    normalizedDetailData === null ||
+    normalizedDetailData === undefined ||
+    typeof normalizedDetailData !== 'object' ||
+    Array.isArray(normalizedDetailData)
+  ) {
+    throw createServiceError(
+      400,
+      'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+    );
+  }
+  const sanitized: Record<string, unknown> = {
+    ...(normalizedDetailData as Record<string, unknown>),
+  };
+  delete sanitized.committed_revision;
+  const parsedRevision =
+    committedRevisionRaw !== null && committedRevisionRaw !== undefined
+      ? Number(committedRevisionRaw)
+      : null;
+  if (
+    parsedRevision !== null &&
+    Number.isInteger(parsedRevision) &&
+    parsedRevision > 0
+  ) {
+    sanitized.committed_revision = parsedRevision;
+  }
+  return sanitized;
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1993,6 +2166,7 @@ async function createGroupedWorkoutSession(
           client,
           userId,
           {
+            id: sessionData.id ?? null,
             workout_preset_id,
             name: name || workoutPreset.name,
             description:
@@ -2003,6 +2177,7 @@ async function createGroupedWorkoutSession(
             notes,
             location: location ?? null,
             source,
+            finished_at: sessionData.finished_at ?? null,
           },
           actingUserId
         );
@@ -2026,6 +2201,7 @@ async function createGroupedWorkoutSession(
           client,
           userId,
           {
+            id: sessionData.id ?? null,
             workout_preset_id: null,
             name,
             description: description ?? null,
@@ -2033,6 +2209,7 @@ async function createGroupedWorkoutSession(
             notes: notes ?? null,
             location: location ?? null,
             source,
+            finished_at: sessionData.finished_at ?? null,
           },
           actingUserId
         );
@@ -2057,14 +2234,21 @@ async function createGroupedWorkoutSession(
       sessionData.activity_details.length > 0
     ) {
       for (const detail of sessionData.activity_details) {
+        const providerName = detail.provider_name || 'SparkyFitness';
+        const detailType = detail.detail_type || 'wod_score';
         await activityDetailsRepository._createActivityDetailWithClient(
           client,
           {
             exercise_entry_id: null,
             exercise_preset_entry_id: presetEntry.id,
-            provider_name: detail.provider_name || 'SparkyFitness',
-            detail_type: detail.detail_type || 'wod_score',
-            detail_data: detail.detail_data,
+            provider_name: providerName,
+            detail_type: detailType,
+            detail_data: stampAutosaveMutationReceiptDetailData(
+              providerName,
+              detailType,
+              detail.detail_data,
+              presetEntry?.revision
+            ),
             created_by_user_id: actingUserId || userId,
             updated_by_user_id: actingUserId || userId,
           }
@@ -2147,18 +2331,45 @@ async function updateGroupedWorkoutSession(
     if (!existingSession) {
       throw createServiceError(404, 'Exercise preset entry not found.');
     }
-    await exercisePresetEntryRepository.updateExercisePresetEntryWithClient(
-      client,
-      presetEntryId,
-      userId,
-      {
-        name: updateData.name,
-        description: updateData.description,
-        notes: updateData.notes,
-        location: updateData.location,
-        entry_date: updateData.entry_date,
-      }
-    );
+    // #1995 phase 1 lifecycle: when the client presents the revision it last
+    // saw, a mismatch means another device flushed edits in between. Refuse
+    // with 409 instead of letting this snapshot silently overwrite them.
+    if (
+      updateData.revision !== undefined &&
+      Number(existingSession.revision) !== Number(updateData.revision)
+    ) {
+      throw createServiceError(
+        409,
+        'This workout session was modified by another device or tab. Reload it before saving.'
+      );
+    }
+    const updatedPresetEntry =
+      await exercisePresetEntryRepository.updateExercisePresetEntryWithClient(
+        client,
+        presetEntryId,
+        userId,
+        {
+          name: updateData.name,
+          description: updateData.description,
+          notes: updateData.notes,
+          location: updateData.location,
+          entry_date: updateData.entry_date,
+          // Lifecycle transition (see migration 20261110120000): a timestamp
+          // ends the session, null reopens a partial one, absent leaves it.
+          finished_at: updateData.finished_at,
+          // Pins the revision read above so the bump is atomic: if another
+          // writer committed in between, the repository UPDATE misses and
+          // returns null, which we refuse with 409 below instead of
+          // silently overwriting the other device's edits.
+          expected_revision: updateData.revision,
+        }
+      );
+    if (updateData.revision !== undefined && !updatedPresetEntry) {
+      throw createServiceError(
+        409,
+        'This workout session was modified by another device or tab. Reload it before saving.'
+      );
+    }
     const targetEntryDate = updateData.entry_date || existingSession.entry_date;
     if (updateData.exercises !== undefined) {
       if (!canEditGroupedWorkout(existingSession.source)) {
@@ -2371,14 +2582,21 @@ async function updateGroupedWorkoutSession(
       }
       if (updateData.activity_details.length > 0) {
         for (const detail of updateData.activity_details) {
+          const providerName = detail.provider_name || 'SparkyFitness';
+          const detailType = detail.detail_type || 'wod_score';
           await activityDetailsRepository._createActivityDetailWithClient(
             client,
             {
               exercise_entry_id: null,
               exercise_preset_entry_id: presetEntryId,
-              provider_name: detail.provider_name || 'SparkyFitness',
-              detail_type: detail.detail_type || 'wod_score',
-              detail_data: detail.detail_data,
+              provider_name: providerName,
+              detail_type: detailType,
+              detail_data: stampAutosaveMutationReceiptDetailData(
+                providerName,
+                detailType,
+                detail.detail_data,
+                updatedPresetEntry?.revision
+              ),
               created_by_user_id: actingUserId || userId,
               updated_by_user_id: actingUserId || userId,
             }
@@ -2419,15 +2637,16 @@ async function logWorkoutPresetGrouped(
   });
 }
 async function getActivityDetailsByExerciseEntryIdAndProvider(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerName: any
+  authenticatedUserId: string,
+  entryId: string,
+  providerName: unknown
 ) {
   try {
-    let activityDetails = [];
+    let activityDetails: Awaited<
+      ReturnType<
+        typeof activityDetailsRepository.getActivityDetailsByEntryOrPresetId
+      >
+    > = [];
     // First, try to find an exercise entry with the given ID
     const exerciseEntry = await exerciseEntryDb.getExerciseEntryById(
       entryId,
@@ -2487,14 +2706,12 @@ async function getActivityDetailsByExerciseEntryIdAndProvider(
 
     // Find the full_activity_data and full_workout_data for the given provider
     const activityData = activityDetails.find(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (detail: any) =>
+      (detail) =>
         matchesProvider(detail.provider_name) &&
         detail.detail_type === 'full_activity_data'
     );
     const workoutData = activityDetails.find(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (detail: any) =>
+      (detail) =>
         matchesProvider(detail.provider_name) &&
         detail.detail_type === 'full_workout_data'
     );
@@ -2532,10 +2749,8 @@ async function getExercisesNeedingReview(authenticatedUserId: any) {
 }
 
 async function updateExerciseEntriesSnapshot(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  exerciseId: any
+  authenticatedUserId: string,
+  exerciseId: string
 ) {
   try {
     // Fetch the latest exercise details
@@ -2551,6 +2766,7 @@ async function updateExerciseEntriesSnapshot(
       exercise_name: exercise.name,
       calories_per_hour: exercise.calories_per_hour,
       modality: exercise.modality,
+      health_activity_type: exercise.health_activity_type ?? null,
     };
     // Update all relevant exercise entries for the authenticated user
     await exerciseRepository.updateExerciseEntriesSnapshot(
@@ -2735,11 +2951,11 @@ async function importExercisesFromJson(
 }
 export { getExerciseById };
 export { getOrCreateActiveCaloriesExercise };
-export { upsertExerciseEntryData };
 export { getExercisesWithPagination };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { getExerciseStats };
+export { getExerciseStatsBatch };
 export { getAvailableEquipment };
 export { getAvailableMuscleGroups };
 export { createExercise };
@@ -2769,16 +2985,17 @@ export { updateExerciseEntriesSnapshot };
 export { getActivityDetailsByExerciseEntryIdAndProvider };
 export { logWorkoutPresetGrouped };
 export { createGroupedWorkoutSession };
+export { createOrReplayGroupedWorkoutSession };
 export { updateGroupedWorkoutSession };
 export { getGroupedWorkoutSessionById };
 export default {
   getExerciseById,
   getOrCreateActiveCaloriesExercise,
-  upsertExerciseEntryData,
   getExercisesWithPagination,
   searchExercises,
   searchExercisesPaginated,
   getExerciseStats,
+  getExerciseStatsBatch,
   getAvailableEquipment,
   getAvailableMuscleGroups,
   createExercise,
@@ -2807,6 +3024,7 @@ export default {
   getActivityDetailsByExerciseEntryIdAndProvider,
   logWorkoutPresetGrouped,
   createGroupedWorkoutSession,
+  createOrReplayGroupedWorkoutSession,
   updateGroupedWorkoutSession,
   getGroupedWorkoutSessionById,
 };

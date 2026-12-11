@@ -13,6 +13,7 @@ import {
   resolveLiveAssumedSetValues,
   resolveSnapshotModality,
 } from '../utils/workoutSession';
+import { timedTargetForSet } from './useFocusHold';
 
 type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 
@@ -20,6 +21,7 @@ type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 type TargetSources = Pick<
   ActiveWorkoutState,
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'plannedSetValues'
   | 'exerciseConfigs'
   | 'coachingSignals'
@@ -81,11 +83,17 @@ export function resolveWatchSetTargets(
             modality
           )
         : null;
-      // Only a length typed on the phone makes the watch count down. The gray
-      // value from last time is a hint, not a target: the phone runs a
+      // Only a length typed on the phone or planned makes the watch count
+      // down, the same target the phone's focus view counts down
+      // (`timedTargetForSet`: holds only, planned length until edited). The
+      // gray value from last time is a hint, not a target: the phone runs a
       // stopwatch from zero for it, so the watch must too.
-      const durationSec =
-        ownDuration != null && ownDuration > 0 ? ownDuration : null;
+      const target =
+        ownDuration ??
+        timedTargetForSet(exercise, String(set.id), sources.plannedSetValues)
+          ?.targetSec ??
+        null;
+      const durationSec = target != null && target > 0 ? target : null;
       // Last time's length, shown in gray on the idle stopwatch like the
       // phone's gray value. Only when no length was typed for this set.
       const previousDurationSec =

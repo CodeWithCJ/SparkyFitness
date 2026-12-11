@@ -5,6 +5,7 @@ import {
   workoutSessionFeedbackResponseSchema,
   type UpdateWorkoutSessionFeedbackRequest,
   type WorkoutCoachingSettings,
+  type WorkoutCoachingSettingsUpdate,
   type WorkoutCoachingSignalsResponse,
   type WorkoutSessionFeedbackResponse,
 } from '@workspace/shared';
@@ -39,7 +40,7 @@ export const getWorkoutCoachingSettings =
     );
 
 export const saveWorkoutCoachingSettings = async (
-  settings: WorkoutCoachingSettings
+  settings: WorkoutCoachingSettingsUpdate
 ): Promise<WorkoutCoachingSettings> =>
   workoutCoachingSettingsSchema.parse(
     await apiCall('/v2/workout-coaching/settings', {

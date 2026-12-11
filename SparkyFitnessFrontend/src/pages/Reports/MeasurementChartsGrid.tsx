@@ -12,12 +12,22 @@ import {
   Bar,
 } from 'recharts';
 import { Scale, Ruler, Percent, Activity, Flame, Droplet } from 'lucide-react';
+import GlucoseCard from '@/pages/Reports/GlucoseCard';
+import ExpenditureCard from '@/pages/Reports/ExpenditureCard';
+import CustomMeasurementChart from '@/pages/Reports/CustomCategoryReport';
+import { HIDDEN_CUSTOM_METRICS } from '@/constants/reports';
+import {
+  healthMetricLabel,
+  healthMetricUnitLabel,
+} from '@/utils/healthMetricLabels';
 import { useTranslation } from 'react-i18next';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
+  computeDailyWeightTrend,
   computeWeightTrend,
   forecastGoalDate,
   getPrecision,
@@ -34,7 +44,11 @@ import {
   prepareTimeChartData,
   REPORTS_CHART_SYNC_ID,
 } from '@/utils/chartUtils';
-import { CheckInMeasurementsResponse } from '@workspace/shared';
+import {
+  CheckInMeasurementsResponse,
+  CustomCategoriesResponse,
+  CustomMeasurementsResponse,
+} from '@workspace/shared';
 import type { Widget } from '@/components/widgets/WidgetGrid';
 import type {
   DashboardLayouts,
@@ -42,9 +56,17 @@ import type {
   Breakpoint,
 } from '@/utils/dashboardLayout';
 import { GRID_COLS } from '@/utils/dashboardLayout';
+import { useIsMounted } from '@/hooks/useIsMounted';
 
 /** Stable widget keys for the reports-measurements dashboard layout. */
+export const GLUCOSE_WIDGET_KEY = 'glucose';
 export const STEPS_WIDGET_KEY = 'steps';
+export const EXPENDITURE_WIDGET_KEY = 'expenditure';
+export const CUSTOM_CATEGORY_WIDGET_PREFIX = 'custom:';
+export const customCategoryWidgetKey = (id: string | number): string =>
+  `${CUSTOM_CATEGORY_WIDGET_PREFIX}${id}`;
+export const isCustomCategoryWidgetKey = (key: string): boolean =>
+  key.startsWith(CUSTOM_CATEGORY_WIDGET_PREFIX);
 const METRIC_WIDGET_KEYS = [
   'weight',
   'neck',
@@ -62,15 +84,30 @@ const METRIC_WIDGET_KEYS = [
  * Uniform default layout for the reports-measurements widget grid: the six
  * measurement metrics laid out 4-up on large screens (mirroring the previous
  * fixed grid's `lg:grid-cols-4`), 2-up on medium, and stacked below that, with
- * the steps chart spanning the full width beneath.
+ * the blood glucose, steps, and custom measurement charts spanning the full width beneath.
  */
 export function generateReportsMeasurementsDefaultLayouts(
   widgetKeys: string[]
 ): DashboardLayouts {
-  const metricKeys = widgetKeys.filter((key) => key !== STEPS_WIDGET_KEY);
+  const isCustomReportKey = (key: string) => key.startsWith('custom-report:');
+  const isSpecialKey = (key: string) =>
+    key === STEPS_WIDGET_KEY ||
+    key === GLUCOSE_WIDGET_KEY ||
+    key === EXPENDITURE_WIDGET_KEY ||
+    isCustomCategoryWidgetKey(key) ||
+    isCustomReportKey(key);
+
+  const metricKeys = widgetKeys.filter((key) => !isSpecialKey(key));
+  const hasExpenditure = widgetKeys.includes(EXPENDITURE_WIDGET_KEY);
+  const hasGlucose = widgetKeys.includes(GLUCOSE_WIDGET_KEY);
   const hasSteps = widgetKeys.includes(STEPS_WIDGET_KEY);
+  const customCategoryKeys = widgetKeys.filter(isCustomCategoryWidgetKey);
+  const customReportKeys = widgetKeys.filter(isCustomReportKey);
   const CARD_H = 10;
+  const EXPENDITURE_H = 14;
+  const GLUCOSE_H = 12;
   const STEPS_H = 12;
+  const CUSTOM_H = 12;
 
   const buildBreakpoint = (cols: number, perRow: number): WidgetLayout[] => {
     const w = Math.max(1, Math.floor(cols / perRow));
@@ -84,16 +121,56 @@ export function generateReportsMeasurementsDefaultLayouts(
       minH: 6,
     }));
     const maxY = items.reduce((m, it) => Math.max(m, it.y + it.h), 0);
+    let curY = maxY;
+    // Right under the weight card it reads against: expenditure is the same
+    // arithmetic as the weight trend, seen from the other side.
+    if (hasExpenditure) {
+      items.push({
+        i: EXPENDITURE_WIDGET_KEY,
+        x: 0,
+        y: curY,
+        w: cols,
+        h: EXPENDITURE_H,
+        minW: 2,
+        minH: 6,
+      });
+      curY += EXPENDITURE_H;
+    }
+    if (hasGlucose) {
+      items.push({
+        i: GLUCOSE_WIDGET_KEY,
+        x: 0,
+        y: curY,
+        w: cols,
+        h: GLUCOSE_H,
+        minW: 2,
+        minH: 6,
+      });
+      curY += GLUCOSE_H;
+    }
     if (hasSteps) {
       items.push({
         i: STEPS_WIDGET_KEY,
         x: 0,
-        y: maxY,
+        y: curY,
         w: cols,
         h: STEPS_H,
         minW: 2,
         minH: 6,
       });
+      curY += STEPS_H;
+    }
+    for (const key of [...customCategoryKeys, ...customReportKeys]) {
+      items.push({
+        i: key,
+        x: 0,
+        y: curY,
+        w: cols,
+        h: CUSTOM_H,
+        minW: 2,
+        minH: 6,
+      });
+      curY += CUSTOM_H;
     }
     return items;
   };
@@ -109,11 +186,17 @@ export function generateReportsMeasurementsDefaultLayouts(
 // Stable fallback so a loading `measurementData` doesn't hand a fresh `[]` to
 // the chart memos each render and cascade re-renders through the widget grid.
 const EMPTY_MEASUREMENTS: CheckInMeasurementsResponse[] = [];
+const EMPTY_CUSTOM_CATEGORIES: CustomCategoriesResponse[] = [];
+const EMPTY_CUSTOM_MEASUREMENTS: CustomMeasurementsResponse[] = [];
 
 interface UseMeasurementChartWidgetsArgs {
   measurementData?: CheckInMeasurementsResponse[];
   /** Profile target weight in kg; enables the projected goal date. */
   targetWeightKg?: number | null;
+  startDate?: string;
+  endDate?: string;
+  customCategories?: CustomCategoriesResponse[];
+  customMeasurementsData?: CustomMeasurementsResponse[];
 }
 
 /**
@@ -125,6 +208,10 @@ interface UseMeasurementChartWidgetsArgs {
 export function useMeasurementChartWidgets({
   measurementData = EMPTY_MEASUREMENTS,
   targetWeightKg = null,
+  startDate = '',
+  endDate = '',
+  customCategories = EMPTY_CUSTOM_CATEGORIES,
+  customMeasurementsData = EMPTY_CUSTOM_MEASUREMENTS,
 }: UseMeasurementChartWidgetsArgs): Widget[] {
   const { t } = useTranslation();
   const {
@@ -138,21 +225,40 @@ export function useMeasurementChartWidgets({
     convertEnergy,
     getEnergyUnitString,
     chartScaleMode,
+    weightTrendSmoothing,
+    weightTrendEmaAlpha,
   } = usePreferences();
 
-  // Trend is computed in kg (the stored unit) and converted for display.
+  // Trend is computed in kg (the stored unit) and converted for display, smoothed the
+  // way the person chose in Preferences (a 7-day average unless they picked another).
   const trendPoints = React.useMemo(
     () =>
       computeWeightTrend(
         measurementData.flatMap((d) =>
           d.weight ? [{ date: d.entry_date, weight: Number(d.weight) }] : []
-        )
+        ),
+        { method: weightTrendSmoothing, alpha: weightTrendEmaAlpha }
       ),
-    [measurementData]
+    [measurementData, weightTrendSmoothing, weightTrendEmaAlpha]
   );
   const trendByDate = React.useMemo(
     () => new Map(trendPoints.map((p) => [p.date, p.trend])),
     [trendPoints]
+  );
+  // The expenditure chart has a point for days without a weigh-in, so its weight line
+  // needs the trend on every day between the first and last weigh-in, not only the
+  // logged ones.
+  const dailyTrendByDate = React.useMemo(
+    () =>
+      new Map(
+        computeDailyWeightTrend(
+          measurementData.flatMap((d) =>
+            d.weight ? [{ date: d.entry_date, weight: Number(d.weight) }] : []
+          ),
+          { method: weightTrendSmoothing, alpha: weightTrendEmaAlpha }
+        ).map((p) => [p.date, p.trend])
+      ),
+    [measurementData, weightTrendSmoothing, weightTrendEmaAlpha]
   );
 
   const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
@@ -300,11 +406,7 @@ export function useMeasurementChartWidgets({
     []
   );
 
-  const [isMounted, setIsMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useIsMounted();
 
   const metrics = React.useMemo(
     () => [
@@ -587,6 +689,12 @@ export function useMeasurementChartWidgets({
                       )}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={chartData.filter(
+                          (d) => d[metric.dataKey as keyof typeof d]
+                        )}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,
@@ -666,6 +774,26 @@ export function useMeasurementChartWidgets({
       ),
     }));
 
+    const glucoseWidget: Widget = {
+      key: GLUCOSE_WIDGET_KEY,
+      title: t('reports.glucose.title', 'Blood glucose'),
+      icon: Activity,
+      render: () => <GlucoseCard startDate={startDate} endDate={endDate} />,
+    };
+
+    const expenditureWidget: Widget = {
+      key: EXPENDITURE_WIDGET_KEY,
+      title: t('reports.expenditure.title', 'Expenditure'),
+      icon: Flame,
+      render: () => (
+        <ExpenditureCard
+          startDate={startDate}
+          endDate={endDate}
+          weightTrendKgByDate={dailyTrendByDate}
+        />
+      ),
+    };
+
     const stepsWidget: Widget = {
       key: STEPS_WIDGET_KEY,
       title: t('reports.dailySteps', 'Daily Steps'),
@@ -704,6 +832,12 @@ export function useMeasurementChartWidgets({
                       maxBarSize={getTimeAwareMaxBarSize(chartScaleMode)}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={chartData.filter(
+                          (d) => d.steps !== undefined && d.steps !== null
+                        )}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,
@@ -747,9 +881,51 @@ export function useMeasurementChartWidgets({
       ),
     };
 
-    return [...metricWidgets, stepsWidget];
+    const customWidgets: Widget[] = customCategories
+      .filter(
+        (c) =>
+          c.data_type === 'numeric' && !HIDDEN_CUSTOM_METRICS.includes(c.name)
+      )
+      .map((category) => {
+        const categoryLabel = healthMetricLabel(
+          category.name,
+          category.display_name,
+          t
+        );
+        const categoryUnit = healthMetricUnitLabel(
+          category.measurement_type,
+          t
+        );
+        const title =
+          category.measurement_type.toLowerCase() === 'length' ||
+          category.measurement_type.toLowerCase() === 'distance'
+            ? `${categoryLabel} (${measurementUnit})`
+            : `${categoryLabel} (${categoryUnit})`;
+
+        const categoryData = customMeasurementsData.filter(
+          (m) => m.category_id === category.id
+        );
+
+        return {
+          key: customCategoryWidgetKey(category.id),
+          title,
+          icon: Activity,
+          render: () => (
+            <CustomMeasurementChart category={category} data={categoryData} />
+          ),
+        };
+      });
+
+    return [
+      ...metricWidgets,
+      expenditureWidget,
+      glucoseWidget,
+      stepsWidget,
+      ...customWidgets,
+    ];
   }, [
     isMounted,
+    dailyTrendByDate,
     metrics,
     chartData,
     weightTrendSummary,
@@ -760,5 +936,10 @@ export function useMeasurementChartWidgets({
     getYAxisDomain,
     chartScaleMode,
     syncMethod,
+    startDate,
+    endDate,
+    customCategories,
+    customMeasurementsData,
+    measurementUnit,
   ]);
 }

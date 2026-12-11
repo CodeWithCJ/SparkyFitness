@@ -1,0 +1,67 @@
+log_water:
+  fields:
+    amount_ml:
+      required: true
+      example: 250
+      selector:
+        number:
+          min: 1
+          max: 5000
+          unit_of_measurement: mL
+log_medication:
+  fields:
+    medication:
+      required: true
+      example: "Vitamin D"
+      selector:
+        text:
+    once_per_day:
+      default: false
+      selector:
+        boolean:
+log_oral_care:
+  fields:
+    care_type:
+      example: brushing
+      selector:
+        text:
+start_fast:
+  fields:
+    fasting_type:
+      example: "16:8"
+      selector:
+        text:
+    hours:
+      example: 16
+      selector:
+        number:
+          min: 1
+          max: 72
+          step: 0.5
+          unit_of_measurement: h
+          mode: box
+end_fast:
+log_weight:
+  fields:
+    weight_kg:
+      required: true
+      example: 72.4
+      selector:
+        number:
+          min: 1
+          max: 700
+          step: 0.1
+          unit_of_measurement: kg
+log_mood:
+  fields:
+    mood_value:
+      required: true
+      example: 70
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 1
+    notes:
+      selector:
+        text:

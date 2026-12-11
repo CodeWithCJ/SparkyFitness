@@ -7,6 +7,8 @@ import {
   MIN_MAX_HR,
   MIN_RESTING_HR,
   customFloorsProblem,
+  defaultHeartRateZones,
+  type ResolvedHeartRateZones,
 } from '../../utils/heartRateZones.ts';
 
 export const hrZoneMethodSchema = z.enum(HR_ZONE_METHODS);
@@ -25,6 +27,8 @@ export const heartRateZoneSettingsResponseSchema = z.object({
   resting_heart_rate: z.number().int().nullable(),
   method: hrZoneMethodSchema,
   custom_floors: z.array(z.number().int()).length(HR_ZONE_COUNT).nullable(),
+  /** Five zones or four tiers in the app's displays. */
+  display_zones: z.union([z.literal(4), z.literal(5)]),
 });
 export type HeartRateZoneSettingsResponse = z.infer<
   typeof heartRateZoneSettingsResponseSchema
@@ -60,6 +64,31 @@ export type HeartRateZonesResponse = z.infer<
 >;
 
 /**
+ * The resolved zones from a zones response, in the shape charts and legends
+ * take. Before the response loads (or when it fails) this is the shared
+ * default, so a chart still draws zones.
+ */
+export function resolvedHeartRateZonesFromResponse(
+  response: HeartRateZonesResponse | null | undefined
+): ResolvedHeartRateZones {
+  if (!response) return defaultHeartRateZones();
+  const r = response.resolved;
+  return {
+    maxHr: r.max_hr,
+    maxHrSource: r.max_hr_source,
+    restingHr: r.resting_hr,
+    method: r.method,
+    effectiveMethod: r.effective_method,
+    floors: r.zones.map((z) => z.lower_bpm),
+    zones: r.zones.map((z) => ({
+      zone: z.zone,
+      lowerBpm: z.lower_bpm,
+      upperBpm: z.upper_bpm,
+    })),
+  };
+}
+
+/**
  * PUT body. Every field is optional; a field that is present replaces the
  * stored one and `null` clears it (back to "work it out"). `reset: true`
  * returns everything to the defaults and ignores the other fields.
@@ -82,6 +111,7 @@ export const updateHeartRateZonesBodySchema = z
       .optional(),
     method: hrZoneMethodSchema.optional(),
     custom_floors: z.array(z.number().int()).nullable().optional(),
+    display_zones: z.union([z.literal(4), z.literal(5)]).optional(),
     reset: z.boolean().optional(),
   })
   .superRefine((body, ctx) => {

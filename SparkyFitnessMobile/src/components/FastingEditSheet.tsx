@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -21,8 +22,24 @@ import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
-import { useUpdateFast, useDeleteFast } from '../hooks/useFasting';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
+import {
+  useUpdateFast,
+  useDeleteFast,
+  useAddManualFast,
+} from '../hooks/useFasting';
+import {
+  emptyFastOutcomeForm,
+  fastOutcomeFormFrom,
+  fastOutcomePayload,
+  isFastOutcomeFormEmpty,
+  type FastOutcomeForm,
+} from '@workspace/shared';
+import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
@@ -32,6 +49,8 @@ import type { FastingLog } from '../types/fasting';
 
 export interface FastingEditSheetRef {
   present: (fast: FastingLog) => void;
+  /** Opens the sheet empty, to add a fast that already happened (#2502). */
+  presentCreate: () => void;
   dismiss: () => void;
 }
 
@@ -45,6 +64,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -68,19 +88,45 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     const [startDate, setStartDate] = useState<Date>(() => new Date());
     const [endDate, setEndDate] = useState<Date>(() => new Date());
     const [openPicker, setOpenPicker] = useState<'start' | 'end' | null>(null);
+    const [isCreate, setIsCreate] = useState(false);
+    const [outcomeForm, setOutcomeForm] =
+      useState<FastOutcomeForm>(emptyFastOutcomeForm);
+    const [outcomeKey, setOutcomeKey] = useState(0);
+    // Only a fast that has ended can say how it ended.
+    const [showOutcome, setShowOutcome] = useState(false);
 
+    const { mutate: addManualFast, isPending: isAddPending } =
+      useAddManualFast();
     const { mutate: updateFast, isPending: isSavePending } = useUpdateFast();
     const { mutate: deleteFast, isPending: isDeletePending } = useDeleteFast();
-    const isPending = isSavePending || isDeletePending;
+    const isPending = isSavePending || isDeletePending || isAddPending;
 
     useImperativeHandle(ref, () => ({
       present: (fast) => {
+        setIsCreate(false);
         setFastId(fast.id);
         const start = new Date(fast.start_time);
         setStartDate(Number.isNaN(start.getTime()) ? new Date() : start);
         const end = fast.end_time ? new Date(fast.end_time) : new Date();
         setEndDate(Number.isNaN(end.getTime()) ? new Date() : end);
         setOpenPicker(null);
+        setShowOutcome(fast.status === 'COMPLETED');
+        setOutcomeForm(fastOutcomeFormFrom(fast));
+        setOutcomeKey((k) => k + 1);
+        bottomSheetRef.current?.present();
+      },
+      presentCreate: () => {
+        // A past fast starts from "ended just now, 16 hours long".
+        const end = new Date();
+        end.setSeconds(0, 0);
+        setIsCreate(true);
+        setFastId(null);
+        setEndDate(end);
+        setStartDate(new Date(end.getTime() - 16 * 60 * 60 * 1000));
+        setOpenPicker(null);
+        setShowOutcome(true);
+        setOutcomeForm(emptyFastOutcomeForm);
+        setOutcomeKey((k) => k + 1);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -98,7 +144,19 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
       if (js && !Number.isNaN(js.getTime())) setEndDate(js);
     }, []);
 
-    const isValid = startDate.getTime() < endDate.getTime();
+    // The clock as state, so the future-end check follows time while the sheet
+    // stays open (and the compiler cannot freeze a render-time Date.now()).
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    useEffect(() => {
+      const id = setInterval(() => setNowMs(Date.now()), 30_000);
+      return () => clearInterval(id);
+    }, []);
+    // A past fast cannot end in the future (a few minutes of clock slack).
+    const endsInTime = (now: number) =>
+      endDate.getTime() <= now + 5 * 60 * 1000;
+    const isValid =
+      startDate.getTime() < endDate.getTime() &&
+      (!isCreate || endsInTime(nowMs));
     const durationLabel = useMemo(
       () =>
         formatHoursMinutes(
@@ -145,7 +203,57 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
       [textPrimary]
     );
 
+    const handleAdd = () => {
+      if (!isValid || !endsInTime(Date.now())) return;
+      addManualFast(
+        {
+          startTime: startDate.toISOString(),
+          endTime: endDate.toISOString(),
+          outcome: isFastOutcomeFormEmpty(outcomeForm)
+            ? undefined
+            : fastOutcomePayload(outcomeForm),
+        },
+        {
+          onSuccess: () => {
+            bottomSheetRef.current?.dismiss();
+            Toast.show({
+              type: 'success',
+              text1: t('fastingEdit.pastFastAdded', {
+                defaultValue: 'Past fast added',
+              }),
+            });
+            onSaved?.();
+          },
+          onError: (error) => {
+            addLog(`Failed to add past fast: ${error}`, 'ERROR');
+            // The server answers 409 when the fast overlaps another one.
+            const overlaps = /overlap|409/i.test(String(error));
+            Toast.show({
+              type: 'error',
+              text1: overlaps
+                ? t('fastingEdit.pastFastOverlaps', {
+                    defaultValue: 'This overlaps another fast',
+                  })
+                : t('fastingEdit.failedAdd', {
+                    defaultValue: 'Failed to add fast',
+                  }),
+              text2: overlaps
+                ? t('fastingEdit.pastFastOverlapsHint', {
+                    defaultValue:
+                      'Change the times so the fasts do not overlap.',
+                  })
+                : t('common.tryAgain', { defaultValue: 'Please try again.' }),
+            });
+          },
+        }
+      );
+    };
+
     const handleSave = () => {
+      if (isCreate) {
+        handleAdd();
+        return;
+      }
       if (!fastId || !isValid) return;
       updateFast(
         {
@@ -153,6 +261,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
           updates: {
             start_time: startDate.toISOString(),
             end_time: endDate.toISOString(),
+            ...(showOutcome ? fastOutcomePayload(outcomeForm) : {}),
           },
         },
         {
@@ -292,6 +401,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         // On Android the sheet's content pan gesture steals vertical drags from
         // the time picker's wheels (plain FlatLists), so content panning stays
@@ -306,7 +416,11 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
       >
         <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
           <Text className="text-lg font-semibold text-text-primary text-center mb-1">
-            {t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
+            {isCreate
+              ? t('fastingEdit.addPastTitle', {
+                  defaultValue: 'Add a past fast',
+                })
+              : t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
           </Text>
           <Text className="text-center text-text-secondary mb-4">
             {t('fastingEdit.fasted', {
@@ -330,6 +444,15 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
           )}
           {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
 
+          {showOutcome && (
+            <FastOutcomeSection
+              key={outcomeKey}
+              value={outcomeForm}
+              onChange={setOutcomeForm}
+              defaultOpen={!isCreate && !isFastOutcomeFormEmpty(outcomeForm)}
+            />
+          )}
+
           {!isValid && (
             <Text className="text-text-danger-subtle text-sm mt-3 text-center">
               {t('fastingEdit.beforeEnd', {
@@ -346,30 +469,36 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
             }`}
           >
             <Text className="text-white text-base font-semibold">
-              {isSavePending
+              {isSavePending || isAddPending
                 ? t('fastingEdit.saving', { defaultValue: 'Saving...' })
-                : t('fastingEdit.saveChanges', {
-                    defaultValue: 'Save changes',
-                  })}
+                : isCreate
+                  ? t('fastingEdit.addPastAction', {
+                      defaultValue: 'Add fast',
+                    })
+                  : t('fastingEdit.saveChanges', {
+                      defaultValue: 'Save changes',
+                    })}
             </Text>
           </Pressable>
 
-          <Pressable
-            onPress={handleDelete}
-            disabled={isPending}
-            className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
-              isPending ? 'opacity-50' : ''
-            }`}
-          >
-            <Icon name="trash" size={15} color={danger} />
-            <Text className="text-icon-danger text-base font-semibold ml-2">
-              {isDeletePending
-                ? t('fastingEdit.deleting', { defaultValue: 'Deleting...' })
-                : t('fastingEdit.deleteAction', {
-                    defaultValue: 'Delete fast',
-                  })}
-            </Text>
-          </Pressable>
+          {!isCreate && (
+            <Pressable
+              onPress={handleDelete}
+              disabled={isPending}
+              className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
+                isPending ? 'opacity-50' : ''
+              }`}
+            >
+              <Icon name="trash" size={15} color={danger} />
+              <Text className="text-icon-danger text-base font-semibold ml-2">
+                {isDeletePending
+                  ? t('fastingEdit.deleting', { defaultValue: 'Deleting...' })
+                  : t('fastingEdit.deleteAction', {
+                      defaultValue: 'Delete fast',
+                    })}
+              </Text>
+            </Pressable>
+          )}
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

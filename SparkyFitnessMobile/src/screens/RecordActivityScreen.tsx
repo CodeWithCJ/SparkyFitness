@@ -35,11 +35,16 @@ import SegmentedControl from '../components/SegmentedControl';
 import { SplitRow, Stat } from '../components/recording/SplitRow';
 import SplitsTable from '../components/recording/SplitsTable';
 import RunProgramSelect from '../components/recording/RunProgramSelect';
+import FitnessTestCard, {
+  FitnessTestFinishedCard,
+} from '../components/recording/FitnessTestCard';
+import FitnessTestSetup from '../components/recording/FitnessTestSetup';
 import {
   programTitle,
   programWorkoutLabel,
 } from '../components/recording/RunProgramCard';
 import GpsSignalBadge from '../components/recording/GpsSignalBadge';
+import IndoorTestFields from '../components/recording/IndoorTestFields';
 import IntervalCard from '../components/recording/IntervalCard';
 import IntervalSetup, {
   DEFAULT_CUSTOM_INTERVALS,
@@ -49,19 +54,31 @@ import IntervalSetup, {
 import RouteMap from '../components/exerciseStats/RouteMap';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useIndoorDistanceEstimate } from '../hooks/useIndoorDistanceEstimate';
+import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import { correctTreadmillDistance } from '../utils/treadmillCorrection';
+import { usePreferencesHydrated } from '../hooks/usePreferencesHydrated';
+import { formatTreadmillPercent } from '../utils/treadmillCorrectionFormat';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { usePreferences } from '../hooks/usePreferences';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { startRunOnWatch } from '../services/watchRunControl';
-import { buildWatchStartPlan } from '../utils/watchRunPlans';
+import {
+  buildWatchFitnessTestPlan,
+  buildWatchStartPlan,
+} from '../utils/watchRunPlans';
+import { useZone2HeartRateBand } from '../hooks/useZone2HeartRateBand';
 import { useRecordingHeartRate } from '../stores/liveHeartRateStore';
 import { notificationText } from '../utils/recordingNotification';
+import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import {
   RecordingPermissionError,
   discardRecording,
+  beginRecordingSave,
+  endRecordingSave,
+  markRecordingSaveComplete,
   elapsedSeconds,
   planCompleted,
   finishRecording,
@@ -89,6 +106,11 @@ import {
 import {
   applyHeartRateTargets,
   applyPaceTargets,
+  evaluateFitnessTest,
+  FIVE_K_METERS,
+  inclineSpeedFactor,
+  type FitnessTestMeasurement,
+  type FitnessTestResponse,
   type HeartRateBand,
   buildIntervalPlan,
   INTERVAL_PRESETS,
@@ -112,10 +134,22 @@ import {
   type RunSummaryParams,
 } from '../utils/runSummary';
 import { toLocalDateString } from '../utils/dateUtils';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHour';
+import { estimateRecordingKcal } from '../utils/recordingCalories';
 import { saveRecordedActivity } from '../services/gpsRecordingSave';
 import { useShoeMutations } from '../hooks/useShoes';
 import { promptToRetireShoe } from '../utils/retireShoePrompt';
-import { fireSelectionHaptic } from '../services/haptics';
+import { fireSelectionHaptic, fireSuccessHaptic } from '../services/haptics';
+import { saveFitnessTest } from '../services/fitnessTestService';
+import {
+  fitnessTestName,
+  fitnessTestProgress,
+  fitnessTestResultText,
+  measureFitnessTest,
+  measureIndoorTest,
+  parseClockText,
+} from '../utils/fitnessTest';
 import { addLog } from '../services/LogService';
 import {
   beginRecordingCues,
@@ -246,6 +280,7 @@ function recordingTitle(
 
 const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { updateMutation: updateShoe } = useShoeMutations();
@@ -259,6 +294,10 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       : t('recordActivity.unitKm', { defaultValue: 'km' });
 
   const { session, points } = useGpsRecording();
+  const caloriesPerHour = useRecordingCaloriesPerHour(
+    session?.activity ?? 'run',
+    !!session
+  );
   const heartRate = useRecordingHeartRate(session?.id ?? null);
   const [activity, setActivity] = useState<RecordingActivity>('run');
   const [busy, setBusy] = useState(false);
@@ -267,10 +306,30 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   // Outdoors or indoors (a treadmill: no GPS), chosen first; then, for a walk
   // or run with a paired watch, which device records it. A ride is
   // phone-only.
-  const [indoor, setIndoor] = useState(false);
+  // A fitness test opens with the surface the last one was run on.
+  const [indoor, setIndoor] = useState(route.params?.indoor === true);
   const [recordWith, setRecordWith] = useState<'phone' | 'watch'>('phone');
-  const watchAvailable = watchSupported && watchPaired && activity !== 'ride';
+  // A fitness test is a plain outdoor phone-GPS run: the measurement comes
+  // from the recording, so none of the other choices apply.
+  const fitnessTestParam = route.params?.fitnessTest ?? null;
+  const watchAvailable =
+    !fitnessTestParam && watchSupported && watchPaired && activity !== 'ride';
   const onWatch = watchAvailable && recordWith === 'watch';
+  // A treadmill test's incline: asked after Finish for a phone run, and before
+  // Start for a watch run, which has no step afterwards to ask in.
+  const [inclineText, setInclineText] = useState('1');
+  const inclineValue =
+    inclineText.trim() === '' ? null : parseDecimalInput(inclineText);
+  const inclineInvalid =
+    inclineValue !== null && inclineSpeedFactor(inclineValue) === null;
+  // A test can be recorded by the watch, outdoors or on a treadmill; the phone
+  // scores the run when it arrives.
+  // iOS only for now: Wear OS ends a step on time alone and always reports
+  // the plan as completed, so it cannot time a distance test.
+  const testWatchAvailable =
+    Platform.OS === 'ios' && watchSupported && watchPaired;
+  const testOnWatch =
+    !!fitnessTestParam && testWatchAvailable && recordWith === 'watch';
   // A saved route for the watch to follow, for an outdoor walk or run (optional).
   const [routeId, setRouteId] = useState('');
   const { routes: savedRoutes } = useRoutes();
@@ -325,29 +384,24 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   // (the Diary card's Start, or Start today's workout); otherwise it is just
   // offered on its own card, because most recordings are a plain walk or run.
   const wantsProgramWorkout = route.params?.programWorkout === true;
-  const programApplied = useRef(false);
-  useEffect(() => {
-    if (!wantsProgramWorkout || programApplied.current || !programLoaded)
-      return;
-    programApplied.current = true;
+  const [programApplied, setProgramApplied] = useState(false);
+  if (wantsProgramWorkout && !programApplied && programLoaded) {
+    setProgramApplied(true);
     if (programWorkout && programStatus) {
       setActivity(programStatus.program.activity);
       setIntervalChoice('program');
     }
-  }, [wantsProgramWorkout, programLoaded, programWorkout, programStatus]);
+  }
   // A program that ended or was left while it was chosen.
-  useEffect(() => {
-    if (intervalChoice === 'program' && programLoaded && !programWorkout) {
-      setIntervalChoice('off');
-    }
-  }, [intervalChoice, programLoaded, programWorkout]);
+  if (intervalChoice === 'program' && programLoaded && !programWorkout) {
+    setIntervalChoice('off');
+  }
   // The run/walk presets are not offered for a walk or ride, so switching to
   // one drops a run/walk preset rather than leaving a choice the picker lacks.
-  useEffect(() => {
-    if (activity === 'run') return;
+  if (activity !== 'run') {
     const preset = INTERVAL_PRESETS.find((p) => p.id === intervalChoice);
     if (preset?.options.style === 'runWalk') setIntervalChoice('off');
-  }, [activity, intervalChoice]);
+  }
   // Optional pace ranges for a plan's fast and easy stretches, this run only.
   // Paces for tempo, marathon-pace and stride stretches, set from a recent race.
   const [effortPace, setEffortPace] = useState<Partial<
@@ -369,8 +423,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const easyBand = easyPace.band ?? defaultEasyPaceBand(distanceUnit);
   // Distance steps follow GPS distance, so going indoors drops a distance
   // plan: Custom goes back to timed work, a distance preset to no plan.
-  useEffect(() => {
-    if (!indoor) return;
+  if (indoor) {
     if (intervalChoice === 'custom') {
       if (usesWorkDistance(customIntervals)) {
         setCustomIntervals({
@@ -379,11 +432,11 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           workUnit: undefined,
         });
       }
-      return;
+    } else {
+      const preset = INTERVAL_PRESETS.find((p) => p.id === intervalChoice);
+      if (preset && usesWorkDistance(preset.options)) setIntervalChoice('off');
     }
-    const preset = INTERVAL_PRESETS.find((p) => p.id === intervalChoice);
-    if (preset && usesWorkDistance(preset.options)) setIntervalChoice('off');
-  }, [indoor, intervalChoice, customIntervals]);
+  }
   const [warmOpen, setWarmOpen] = useState(false);
   const warmBand = warmPace.band ?? defaultWarmPaceBand(distanceUnit);
   const basePlan = useMemo<IntervalPlan | undefined>(() => {
@@ -423,6 +476,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       ? warmParts.join(' · ')
       : t('recordActivity.warmRanges.off', { defaultValue: 'Off' });
   const currentHeartRateBand = heartRateBand ?? DEFAULT_HEART_RATE_BAND;
+  // A Zone 2 step carries the person's Zone 2 range without a tap: the program
+  // defines it, so it is not one of the suggestions offered for fast and easy ones.
+  const zone2HeartRateBand = useZone2HeartRateBand();
   const intervalPlan = useMemo<IntervalPlan | undefined>(
     () =>
       basePlan
@@ -445,6 +501,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               work: workHeartRate.enabled ? workHeartRateBand : null,
               easy: easyHeartRate.enabled ? easyHeartRateBand : null,
               warm: warmHeartRate.enabled ? warmHeartRateBand : null,
+              zone2: zone2HeartRateBand,
             }
           )
         : undefined,
@@ -464,6 +521,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       workHeartRateBand,
       easyHeartRateBand,
       warmHeartRateBand,
+      zone2HeartRateBand,
     ]
   );
   // Starting ranges for the plan's fast and easy stretches, offered with a tap.
@@ -495,14 +553,18 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       warm: choice(suggested.pace.warm),
       sessions: suggested.pace.sessions,
       race: suggested.pace.race,
+      fitnessTest: suggested.pace.fitnessTest,
       efforts,
     };
   }, [suggested.pace, suggested.byEffort, distanceUnit]);
-  // Tempo, stride and marathon-pace ranges come from the saved race; once it is
+  // Tempo, stride and marathon-pace ranges come from the latest fitness test or
+  // the saved race; once it is
   // cleared or the activity changes, the ranges applied from it no longer apply.
-  useEffect(() => {
+  const [effortPaceSource, setEffortPaceSource] = useState(suggested.byEffort);
+  if (effortPaceSource !== suggested.byEffort) {
+    setEffortPaceSource(suggested.byEffort);
     setEffortPace(null);
-  }, [suggested.byEffort]);
+  }
   const suggestedHeartRate = watchAvailable ? suggested.heartRate : null;
   const useSuggestedRangesNow = () => {
     if (suggestedPaceChoice) {
@@ -549,9 +611,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   // While a recording is going, the header names it ("Outdoor run"), so the
   // screen always says what is being recorded.
   const liveTitle = session
-    ? recordingTitle(t, session.activity, session.indoor === true)
-    : t('screens.recordActivity', { defaultValue: 'Record Activity' });
-  useScreenHeader({
+    ? session.fitnessTest
+      ? fitnessTestName(t, session.fitnessTest)
+      : recordingTitle(t, session.activity, session.indoor === true)
+    : fitnessTestParam
+      ? fitnessTestName(t, fitnessTestParam)
+      : t('screens.recordActivity', { defaultValue: 'Record Activity' });
+  const header = useScreenHeader({
     title: liveTitle,
     nativeTitle: liveTitle,
     left: { kind: 'back' },
@@ -613,6 +679,28 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [isLive, hasIntervals, now]);
 
   const summary = useMemo(() => summarizeRecording(points), [points]);
+  // Tell the runner when a fitness test has reached its mark.
+  const testType = session?.fitnessTest ?? null;
+  const testComplete =
+    testType !== null &&
+    isLive &&
+    fitnessTestProgress(
+      testType,
+      elapsedSeconds(session!, now),
+      summary.distanceMeters
+    ).complete;
+  const cueTestComplete = Boolean(session?.audioCues);
+  useEffect(() => {
+    if (!testComplete) return;
+    fireSuccessHaptic();
+    if (cueTestComplete) {
+      speakRecordingCue(
+        t('fitnessTest.cue.complete', {
+          defaultValue: 'Test complete. Slow down and finish.',
+        })
+      );
+    }
+  }, [testComplete, cueTestComplete, t]);
   const mapPoints = useMemo(
     () =>
       points.map((p) => ({
@@ -628,12 +716,14 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     [points, session?.status, unitMeters]
   );
   const lapMarks = session?.laps;
+  const sessionStatus = session?.status;
+  const sessionFinishedAt = session?.finishedAt;
   const laps = useMemo(
     () =>
-      session?.status === 'finished' && lapMarks && lapMarks.length > 0
-        ? computeLaps(points, lapMarks, session.finishedAt ?? undefined)
+      sessionStatus === 'finished' && lapMarks && lapMarks.length > 0
+        ? computeLaps(points, lapMarks, sessionFinishedAt ?? undefined)
         : [],
-    [points, session?.status, session?.finishedAt, lapMarks]
+    [points, sessionStatus, sessionFinishedAt, lapMarks]
   );
   const lapBarsFor = useMemo(
     () => splitBars(laps, unitMeters),
@@ -668,6 +758,42 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       run(
         async () => {
           setPermissionProblem(null);
+          if (fitnessTestParam && testOnWatch) {
+            await startRunOnWatch({
+              kind: 'run',
+              place: indoor ? 'indoor' : 'outdoor',
+              // The test is timed on the run's active time; auto-pause would
+              // take time out of it.
+              autoPause: false,
+              voiceCues: audioCues,
+              plan: buildWatchFitnessTestPlan(
+                t,
+                fitnessTestParam,
+                indoor && !inclineInvalid ? inclineValue : null,
+                indoor
+              ),
+            });
+            navigation.navigate('WatchRunLive');
+            return;
+          }
+          if (fitnessTestParam) {
+            setStartedHere(true);
+            await startRecording({
+              activity: 'run',
+              // The test is timed on the recording's own clock; auto-pause
+              // would take time out of it.
+              autoPause: false,
+              audioCues: audioCues
+                ? distanceUnit === 'miles'
+                  ? 'miles'
+                  : 'km'
+                : undefined,
+              indoor,
+              fitnessTest: fitnessTestParam,
+              notification: notificationText(t, 'run'),
+            });
+            return;
+          }
           if (onWatch) {
             // A route that has not loaded must not quietly become a run with
             // no route.
@@ -749,6 +875,10 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       activity,
       audioCues,
       checkInMinutes,
+      fitnessTestParam,
+      testOnWatch,
+      inclineValue,
+      inclineInvalid,
       autoPause,
       paceAlert,
       currentPaceBand,
@@ -772,14 +902,16 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   // voice cues on, spoken.
   useEffect(() => {
     if (countdownLeft === null) return;
-    if (countdownLeft === 0) {
-      setCountdownLeft(null);
-      void handleStart();
-      return;
-    }
     fireSelectionHaptic();
     if (audioCues) speakRecordingCue(String(countdownLeft));
-    const id = setTimeout(() => setCountdownLeft(countdownLeft - 1), 1000);
+    const id = setTimeout(() => {
+      if (countdownLeft - 1 === 0) {
+        setCountdownLeft(null);
+        void handleStart();
+      } else {
+        setCountdownLeft(countdownLeft - 1);
+      }
+    }, 1000);
     return () => clearTimeout(id);
   }, [countdownLeft, audioCues, handleStart]);
 
@@ -821,6 +953,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     [run, t]
   );
 
+  const [testTimeText, setTestTimeText] = useState<string | null>(null);
+  const [testSplitText, setTestSplitText] = useState('');
+  const [adjustForIncline, setAdjustForIncline] = useState(true);
   const handleDiscard = useCallback(() => {
     Alert.alert(
       t('recordActivity.discard.title', {
@@ -842,10 +977,14 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           onPress: () =>
             void run(
               async () => {
-                await discardRecording();
+                await discardRecording({ discarded: true });
                 // The screen stays mounted. A distance typed for this session
                 // must not be offered as the next one's estimate.
                 setIndoorDistanceText(null);
+                setTestTimeText(null);
+                setTestSplitText('');
+                setInclineText('1');
+                setAdjustForIncline(true);
               },
               t('recordActivity.errors.discard', {
                 defaultValue: 'Could not discard recording',
@@ -857,9 +996,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [run, t]);
 
   const indoorEstimate = useIndoorDistanceEstimate(session);
-  const estimateText = indoorEstimate
-    ? ((indoorEstimate.distanceKm * METERS_PER_KM) / unitMeters).toFixed(2)
-    : '';
+  // The estimate counts steps through finishedAt, cooldown included, so a
+  // timed test (Cooper, 30-minute) would be prefilled with too long a distance.
+  const timedTest = testType === 'cooper' || testType === '30min';
+  const estimateText =
+    indoorEstimate && !timedTest
+      ? ((indoorEstimate.distanceKm * METERS_PER_KM) / unitMeters).toFixed(2)
+      : '';
   const shownDistanceText = indoorDistanceText ?? estimateText;
   const indoorDistance =
     shownDistanceText.trim() === ''
@@ -868,22 +1011,175 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const indoorDistanceInvalid =
     indoorDistance !== null &&
     (!Number.isFinite(indoorDistance) || indoorDistance < 0);
-  const indoorDistanceKm =
-    indoorDistance !== null && Number.isFinite(indoorDistance)
-      ? (indoorDistance * unitMeters) / METERS_PER_KM
+  const preferencesHydrated = usePreferencesHydrated();
+  const treadmillCorrectionEnabled = useAppPreferencesStore(
+    (s) => s.treadmillCorrectionEnabled
+  );
+  const treadmillCorrectionPercent = useAppPreferencesStore(
+    (s) => s.treadmillCorrectionPercent
+  );
+  // Only a figure the person typed is a treadmill reading; the prefilled
+  // step estimate is already the phone's own measurement, so it is never
+  // corrected. What is saved, and what the stride learns from, is the corrected
+  // figure.
+  const typedIndoorMeters =
+    indoorDistanceText !== null &&
+    indoorDistance !== null &&
+    Number.isFinite(indoorDistance)
+      ? indoorDistance * unitMeters
       : null;
+  // The correction describes a treadmill, so it is for walks and runs only;
+  // an indoor ride's figure comes from another machine and is kept as typed.
+  const onTreadmill =
+    session?.activity === 'walk' || session?.activity === 'run';
+  const treadmillCorrection = useMemo(
+    () => ({
+      enabled: treadmillCorrectionEnabled && onTreadmill,
+      percent: treadmillCorrectionPercent,
+    }),
+    [onTreadmill, treadmillCorrectionEnabled, treadmillCorrectionPercent]
+  );
+  const indoorCorrected =
+    typedIndoorMeters !== null
+      ? correctTreadmillDistance(typedIndoorMeters, treadmillCorrection)
+      : null;
+  const indoorDistanceKm =
+    indoorCorrected?.applied === true
+      ? indoorCorrected.correctedMeters / METERS_PER_KM
+      : indoorDistance !== null && Number.isFinite(indoorDistance)
+        ? (indoorDistance * unitMeters) / METERS_PER_KM
+        : null;
+
+  // A treadmill test's extra answers, asked after Finish.
+  const testIndoor = session?.indoor === true;
+  const testEnded = session?.status === 'finished';
+  const indoorTestResult = useMemo(() => {
+    if (!session || !testType || !testIndoor || !testEnded) return null;
+    const splitValue =
+      testSplitText.trim() === '' ? null : parseDecimalInput(testSplitText);
+    const typedTime =
+      testTimeText === null ? null : parseClockText(testTimeText);
+    if (testTimeText !== null && typedTime === null) {
+      return { ok: false as const, reason: 'badTime' as const };
+    }
+    return measureIndoorTest(testType, {
+      activeSeconds: elapsedSeconds(session),
+      distanceMeters:
+        indoorDistanceKm === null ? null : indoorDistanceKm * METERS_PER_KM,
+      timeSeconds: typedTime,
+      // The split is read off the same treadmill as the total, so it takes
+      // the same correction; otherwise the last 20 minutes would mix a
+      // corrected total with a raw split.
+      splitMeters:
+        splitValue === null || !Number.isFinite(splitValue)
+          ? null
+          : correctTreadmillDistance(
+              splitValue * unitMeters,
+              treadmillCorrection
+            ).correctedMeters,
+      inclinePercent: inclineInvalid ? null : inclineValue,
+      adjustForIncline,
+    });
+  }, [
+    adjustForIncline,
+    inclineInvalid,
+    inclineValue,
+    indoorDistanceKm,
+    session,
+    testEnded,
+    testIndoor,
+    testSplitText,
+    testTimeText,
+    testType,
+    treadmillCorrection,
+    unitMeters,
+  ]);
+  const testMeasurement: FitnessTestMeasurement | null = useMemo(() => {
+    if (!testType || !testEnded) return null;
+    if (testIndoor) {
+      return indoorTestResult?.ok && !inclineInvalid
+        ? indoorTestResult.measurement
+        : null;
+    }
+    return measureFitnessTest(testType, points);
+  }, [
+    inclineInvalid,
+    indoorTestResult,
+    points,
+    testEnded,
+    testIndoor,
+    testType,
+  ]);
+  const testOutcome = useMemo(
+    () => (testMeasurement ? evaluateFitnessTest(testMeasurement) : null),
+    [testMeasurement]
+  );
+  // The same test as measured, to show what the incline correction changed.
+  const testRawOutcome = useMemo(
+    () =>
+      testMeasurement && testMeasurement.inclinePercent != null
+        ? evaluateFitnessTest({ ...testMeasurement, adjustForIncline: false })
+        : null,
+    [testMeasurement]
+  );
+  const testProblem =
+    testIndoor && indoorTestResult && !indoorTestResult.ok
+      ? indoorTestResult.reason
+      : null;
+  // Only a test with a result is filed. One the result check refuses (a
+  // treadmill 5K stopped after a few seconds) is saved as an ordinary run,
+  // as the finished card says, rather than sent for the server to reject.
+  const testToSave = testOutcome ? testMeasurement : null;
 
   const handleSave = useCallback(async () => {
     if (!session) return;
     setBusy(true);
     try {
+      // Refused while the recording bar is discarding this recording.
+      beginRecordingSave(session.id);
       const saved = await saveRecordedActivity(
         session,
         points,
         distanceUnit,
-        session.indoor ? indoorDistanceKm : null,
+        session.indoor
+          ? testToSave?.type === '5k' && indoorDistanceKm === null
+            ? FIVE_K_METERS / METERS_PER_KM
+            : indoorDistanceKm
+          : null,
         session.indoor ? indoorEstimate : null,
         session.indoor === true && indoorDistanceText === null
+      );
+      // A completed fitness test is filed against the saved activity. A
+      // failure throws like any save failure: the recording is kept, and the
+      // retry reuses the saved activity and replaces the test, never doubling it.
+      let savedTest: FitnessTestResponse | null = null;
+      if (session.fitnessTest && testToSave) {
+        savedTest = await saveFitnessTest({
+          test_type: testToSave.type,
+          test_date: toLocalDateString(new Date(session.startedAt)),
+          distance_meters: testToSave.distanceMeters,
+          duration_seconds: testToSave.durationSeconds,
+          split_distance_meters: testToSave.splitDistanceMeters ?? null,
+          exercise_entry_id: saved.entryId,
+          surface: session.indoor ? 'indoor' : 'outdoor',
+          incline_percent: session.indoor
+            ? (testToSave.inclinePercent ?? null)
+            : null,
+          incline_adjusted:
+            session.indoor === true &&
+            testToSave.inclinePercent != null &&
+            testToSave.adjustForIncline !== false,
+        });
+      }
+      // Everything a Discard should undo is saved now. From here on a session
+      // that is still around (a failed clear, the app killed before it) holds
+      // a finished save, so a Discard must not delete its entry. Best effort:
+      // the save itself went through, so nothing here reports it as failed.
+      await markRecordingSaveComplete(session.id).catch((error: unknown) =>
+        addLog(
+          `[GPS Recording] Could not mark the save complete: ${error}`,
+          'WARNING'
+        )
       );
       // Ticks a program workout off only if the plan was followed to its end; a run cut short can be tried again. The day is the one the run
       // started on, so a run saved after midnight still counts for its own day.
@@ -948,6 +1244,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           program,
           entryId: saved.entryId,
           form: saved.form,
+          clockSeconds: elapsedSeconds(session),
         });
       } catch (error) {
         addLog(
@@ -961,8 +1258,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           'WARNING'
         )
       );
-      if (summaryParams) navigation.replace('RunSummary', summaryParams);
-      else navigation.goBack();
+      if (savedTest) {
+        navigation.replace('FitnessTestResult', { id: savedTest.id });
+      } else if (summaryParams) {
+        navigation.replace('RunSummary', summaryParams);
+      } else {
+        navigation.goBack();
+      }
     } catch (error) {
       addLog(`[GPS Recording] Save failed: ${error}`, 'ERROR');
       Toast.show({
@@ -975,6 +1277,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         }),
       });
     } finally {
+      endRecordingSave(session.id);
       setBusy(false);
     }
   }, [
@@ -987,6 +1290,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     queryClient,
     session,
     t,
+    testToSave,
     updateShoe,
   ]);
 
@@ -1025,6 +1329,33 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             {t('recordActivity.countdown.cancel', { defaultValue: 'Cancel' })}
           </Button>
         </View>
+      );
+    }
+    if (!session && fitnessTestParam) {
+      return (
+        <FitnessTestSetup
+          type={fitnessTestParam}
+          indoor={indoor}
+          onIndoorChange={setIndoor}
+          suggestedFromLast={
+            route.params?.indoor !== undefined && route.params.indoor === indoor
+          }
+          recordWith={testWatchAvailable ? recordWith : undefined}
+          onRecordWithChange={setRecordWith}
+          inclineText={inclineText}
+          onInclineTextChange={setInclineText}
+          inclineInvalid={testOnWatch && indoor && inclineInvalid}
+          audioCues={audioCues}
+          onAudioCuesChange={(value) => {
+            preferenceEdits.current.audioCues = true;
+            setAudioCues(value);
+            void setRecordingPreference('audioCues', value);
+          }}
+          busy={busy}
+          permissionProblem={permissionProblem}
+          onStart={handleStartPress}
+          onOpenSettings={() => void Linking.openSettings()}
+        />
       );
     }
     if (!session) {
@@ -1547,6 +1878,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         })
       : null;
     const indoorSession = session.indoor === true;
+    const kcal = estimateRecordingKcal(caloriesPerHour, active);
     // Still running from before this visit (or from earlier in it): say when it
     // began so a leftover recording is never mistaken for a new one.
     const carriedOver = !startedHere && !finished;
@@ -1613,7 +1945,60 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           </Text>
         </View>
         {session.intervals && intervalPos && !finished ? (
-          <IntervalCard plan={session.intervals.plan} position={intervalPos} />
+          <IntervalCard
+            plan={session.intervals.plan}
+            position={intervalPos}
+            heartRate={heartRate}
+            heartRateSource={watchAvailable}
+          />
+        ) : null}
+        {session.fitnessTest ? (
+          finished ? (
+            <FitnessTestFinishedCard
+              type={session.fitnessTest}
+              outcome={testOutcome}
+              unit={distanceUnit}
+              problem={testProblem}
+              adjustment={
+                testOutcome &&
+                testRawOutcome &&
+                testMeasurement?.inclinePercent != null &&
+                testMeasurement.adjustForIncline !== false &&
+                testRawOutcome.resultValue !== testOutcome.resultValue
+                  ? {
+                      incline: formatLocalizedNumber(
+                        testMeasurement.inclinePercent,
+                        { maximumFractionDigits: 1 }
+                      ),
+                      raw: fitnessTestResultText(
+                        t,
+                        {
+                          test_type: testOutcome.type,
+                          result_value: testRawOutcome.resultValue,
+                        },
+                        distanceUnit
+                      ),
+                      adjusted: fitnessTestResultText(
+                        t,
+                        {
+                          test_type: testOutcome.type,
+                          result_value: testOutcome.resultValue,
+                        },
+                        distanceUnit
+                      ),
+                    }
+                  : null
+              }
+            />
+          ) : (
+            <FitnessTestCard
+              type={session.fitnessTest}
+              activeSeconds={active}
+              distanceMeters={distance}
+              unit={distanceUnit}
+              indoor={indoorSession}
+            />
+          )
         ) : null}
         {indoorSession ? null : (
           <>
@@ -1666,15 +2051,26 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             </View>
           </>
         )}
-        {heartRate != null && !finished ? (
+        {kcal != null || (heartRate != null && !finished) ? (
           <View className="flex-row mb-4">
-            <Stat
-              label={t('recordActivity.heartRate', {
-                defaultValue: 'Heart rate',
-              })}
-              value={number(heartRate, 0)}
-              unit={t('recordActivity.unitBpm', { defaultValue: 'bpm' })}
-            />
+            {kcal != null ? (
+              <Stat
+                label={t('recordActivity.calories', {
+                  defaultValue: 'Calories (est.)',
+                })}
+                value={formatEnergyNumber(kcal, energyUnit)}
+                unit={energyUnitLabel(energyUnit, t)}
+              />
+            ) : null}
+            {heartRate != null && !finished ? (
+              <Stat
+                label={t('recordActivity.heartRate', {
+                  defaultValue: 'Heart rate',
+                })}
+                value={number(heartRate, 0)}
+                unit={t('recordActivity.unitBpm', { defaultValue: 'bpm' })}
+              />
+            ) : null}
           </View>
         ) : null}
         {finished && laps.length > 0 ? (
@@ -1781,6 +2177,24 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 {unitLabel}
               </Text>
             </View>
+            {indoorCorrected?.applied ? (
+              <Text className="text-text-secondary text-sm mt-2">
+                {t('recordActivity.indoorDistance.corrected', {
+                  defaultValue:
+                    'Treadmill showed {{shown}} {{unit}}. Saved as {{saved}} {{unit}} with your {{percent}} treadmill correction.',
+                  shown: formatLocalizedNumber(
+                    indoorCorrected.displayedMeters / unitMeters,
+                    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                  ),
+                  saved: formatLocalizedNumber(
+                    indoorCorrected.correctedMeters / unitMeters,
+                    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                  ),
+                  unit: unitLabel,
+                  percent: formatTreadmillPercent(indoorCorrected.percent),
+                })}
+              </Text>
+            ) : null}
             {indoorDistanceInvalid ? (
               <Text className="text-text-danger-subtle text-sm mt-2">
                 {t('recordActivity.indoorDistance.invalid', {
@@ -1790,11 +2204,33 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             ) : null}
           </View>
         ) : null}
+        {finished && indoorSession && session.fitnessTest ? (
+          <IndoorTestFields
+            type={session.fitnessTest}
+            unitLabel={unitLabel}
+            timeText={testTimeText ?? formatClock(active)}
+            onTimeChange={setTestTimeText}
+            splitText={testSplitText}
+            onSplitChange={setTestSplitText}
+            inclineText={inclineText}
+            onInclineChange={setInclineText}
+            adjustForIncline={adjustForIncline}
+            onAdjustChange={setAdjustForIncline}
+            inclineInvalid={inclineInvalid}
+          />
+        ) : null}
         {finished ? (
           <>
             <Button
               loading={busy}
-              disabled={indoorSession && indoorDistanceInvalid}
+              disabled={
+                indoorSession &&
+                (indoorDistanceInvalid ||
+                  inclineInvalid ||
+                  // A typed treadmill figure is corrected with the saved
+                  // setting; not before it is read, or the raw figure is stored.
+                  !preferencesHydrated)
+              }
               onPress={() => void handleSave()}
             >
               {t('recordActivity.save', { defaultValue: 'Save activity' })}
@@ -1947,12 +2383,18 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   })();
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24 }}
-    >
-      {body}
-    </ScrollView>
+    <View className="flex-1 bg-background">
+      {header}
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerStyle={{
+          padding: 16,
+          paddingBottom: insets.bottom + 24,
+        }}
+      >
+        {body}
+      </ScrollView>
+    </View>
   );
 };
 

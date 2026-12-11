@@ -1,5 +1,6 @@
 import type {
   BestEffortsResponse,
+  ExerciseActivityQueryItem,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
@@ -122,3 +123,29 @@ export const fetchBestEfforts = (): Promise<BestEffortsResponse> =>
     serviceName: SERVICE,
     operation: 'fetch best efforts',
   });
+const WINDOW_PAGE_SIZE = 100;
+/** A safety stop; a few months of workouts is a few pages at most. */
+const WINDOW_MAX_PAGES = 50;
+
+/** Every cardio session between two days (YYYY-MM-DD), newest first, in metric units. */
+export async function fetchCardioSessionsWindow(
+  startDate: string,
+  endDate: string
+): Promise<ExerciseActivityQueryItem[]> {
+  const items: ExerciseActivityQueryItem[] = [];
+  for (let page = 1; page <= WINDOW_MAX_PAGES; page++) {
+    const result = await fetchCardioSessionsPage({
+      startDate,
+      endDate,
+      page,
+      pageSize: WINDOW_PAGE_SIZE,
+      unitSystem: 'metric',
+    });
+    items.push(...result.items);
+    if (page >= result.totalPages) return items;
+  }
+  // A truncated window would feed averages and trend baselines as if complete.
+  throw new Error(
+    `Cardio session window exceeds ${WINDOW_MAX_PAGES * WINDOW_PAGE_SIZE} entries`
+  );
+}

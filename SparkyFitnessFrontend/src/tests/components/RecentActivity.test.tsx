@@ -1,11 +1,27 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { RecentActivity } from '@/pages/CheckIn/RecentActivity';
 import { CombinedMeasurement } from '@/types/checkin';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue,
+    t: (
+      _key: string,
+      defaultValue?:
+        | string
+        | {
+            count?: number;
+            defaultValue_one?: string;
+            defaultValue_other?: string;
+          }
+    ): string | undefined => {
+      if (typeof defaultValue !== 'object') return defaultValue;
+      const { count, defaultValue_one, defaultValue_other } = defaultValue;
+      return (count === 1 ? defaultValue_one : defaultValue_other)?.replace(
+        '{{count}}',
+        String(count)
+      );
+    },
   }),
 }));
 
@@ -13,8 +29,8 @@ const mockPreferences = {
   weightUnit: 'kg',
   measurementUnit: 'cm',
   measurementDecimalPlaces: 0,
-  formatTime: () => '12:00',
-  formatDateInUserTimezone: () => 'Jun 22',
+  formatTime: (date: string) => `time(${date})`,
+  formatDateInUserTimezone: (date: string) => `day(${date})`,
 };
 
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -219,5 +235,125 @@ describe('RecentActivity', () => {
     expect(screen.getByText('23.7')).toBeInTheDocument();
 
     mockPreferences.measurementDecimalPlaces = 0;
+  });
+
+  // #3848: only a row of a raw data series saved by hand (for example a copy
+  // the old check-in field saved) reaches the list, kept so it can be deleted;
+  // it is summarised instead of printing the series.
+  it('summarises a row of a raw data series saved by hand', () => {
+    const series =
+      '{"{\\"time\\":\\"2026-06-22T08:00:00+00:00\\",\\"stress_level\\":30}"}';
+    const measurements: CombinedMeasurement[] = [
+      {
+        ...baseMeasurement,
+        value: series,
+        display_name: 'Raw Stress Data',
+        custom_categories: {
+          id: 'cat-stress',
+          name: 'Raw Stress Data',
+          display_name: null,
+          measurement_type: 'JSON',
+          data_type: 'text',
+          frequency: 'Daily',
+        } as unknown as CombinedMeasurement['custom_categories'],
+      },
+    ];
+    render(
+      <RecentActivity {...defaultProps} recentMeasurements={measurements} />
+    );
+
+    expect(screen.getByText('Data series, 1 reading')).toBeInTheDocument();
+    expect(screen.queryByText(/stress_level/)).not.toBeInTheDocument();
+
+    // The row is listed to be deleted: its delete button reaches the handler.
+    fireEvent.click(screen.getByRole('button'));
+    expect(defaultProps.handleDeleteMeasurementClick).toHaveBeenCalledWith(
+      measurements[0]
+    );
+  });
+
+  describe('when each row says it happened (#3849)', () => {
+    const syncedAt = '2026-06-25T09:15:00Z';
+
+    it('shows a standard value with its own day, not the last sync time', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              type: 'standard',
+              display_name: 'Weight',
+              value: 80,
+              display_unit: 'kg',
+              entry_date: '2026-06-20',
+              entry_hour: null,
+              entry_timestamp: syncedAt,
+            },
+          ]}
+        />
+      );
+
+      expect(screen.getByText('day(2026-06-20)')).toBeInTheDocument();
+      expect(screen.queryByText(/time\(/)).not.toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(syncedAt))).not.toBeInTheDocument();
+    });
+
+    it('shows a Daily custom measurement with its own day only', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              entry_date: '2026-06-21',
+              entry_timestamp: syncedAt,
+              custom_categories: {
+                id: 'daily',
+                name: 'Body Battery Charged',
+                measurement_type: 'N/A',
+                frequency: 'Daily',
+                data_type: null,
+                display_name: 'Body Battery Charged',
+              },
+            },
+          ]}
+        />
+      );
+
+      expect(screen.getByText('day(2026-06-21)')).toBeInTheDocument();
+      expect(screen.queryByText(/time\(/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the time for an Hourly custom measurement, dated by its own day', () => {
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...baseMeasurement,
+              // Backdated from the form: saved on a later day.
+              entry_timestamp: '2026-06-24T14:00:00Z',
+              custom_categories: {
+                id: 'hourly',
+                name: 'Stress',
+                measurement_type: 'N/A',
+                frequency: 'Hourly',
+                data_type: null,
+                display_name: 'Stress',
+              },
+            },
+          ]}
+        />
+      );
+
+      expect(
+        screen.getByText(/time\(2026-06-24T14:00:00Z\)/)
+      ).toBeInTheDocument();
+      expect(screen.getByText(/day\(2026-06-22\)/)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/day\(2026-06-24T14:00:00Z\)/)
+      ).not.toBeInTheDocument();
+    });
   });
 });

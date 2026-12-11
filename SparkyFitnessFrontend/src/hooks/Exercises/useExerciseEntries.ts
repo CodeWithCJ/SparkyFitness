@@ -7,20 +7,27 @@ import {
   fetchExerciseProgressionStats,
   deleteExerciseEntry,
   createPresetSession,
+  updatePresetSession,
   logWorkoutPreset,
   deleteExercisePresetEntry,
   getExerciseHistory,
   fetchWorkoutLocations,
   fetchCalorieLinkSuggestions,
   setCalorieLink,
+  setExerciseEntryVo2Estimate,
   clearCalorieLink,
 } from '@/api/Exercises/exerciseEntryService';
 import { exerciseEntryKeys } from '@/api/keys/exercises';
+import { HttpApiError } from '@/api/api';
 import { dailyProgressKeys } from '@/api/keys/diary';
+import { goalKeys } from '@/api/keys/goals';
+import { challengeKeys } from '@/api/keys/challenges';
+import { reportKeys } from '@/api/keys/reports';
 import { shoeKeys } from '@/api/keys/shoes';
 import {
   SetCalorieLinkRequest,
   UpdateExerciseEntryRequest,
+  UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import { useDiaryInvalidation } from '../useInvalidateKeys';
 
@@ -149,6 +156,9 @@ export const useLogWorkoutPresetMutation = () => {
       queryClient.invalidateQueries({
         queryKey: dailyProgressKeys.all,
       });
+      queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({
         queryKey: ['workoutPlanTemplates'],
       });
@@ -175,6 +185,9 @@ export const useCreatePresetSessionMutation = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+      queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     },
     meta: {
@@ -190,6 +203,33 @@ export const useCreatePresetSessionMutation = () => {
   });
 };
 
+/**
+ * Updates a grouped workout session, including the #1995 phase 1 lifecycle
+ * writes (finish stamps finished_at, resume sends null). No toast meta: the
+ * resume call is followed by navigation and the finish call already shows
+ * its own summary dialog.
+ */
+export const useUpdatePresetSessionMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      presetEntryId,
+      payload,
+    }: {
+      presetEntryId: string;
+      payload: UpdatePresetSessionRequest;
+    }) => updatePresetSession(presetEntryId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
+      queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+      queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
+    },
+  });
+};
+
 export const useDeleteExercisePresetEntryMutation = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
@@ -201,6 +241,9 @@ export const useDeleteExercisePresetEntryMutation = () => {
       queryClient.invalidateQueries({
         queryKey: dailyProgressKeys.all,
       });
+      queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     },
     meta: {
@@ -264,6 +307,33 @@ export const useSetCalorieLinkMutation = () => {
   });
 };
 
+/** The estimate and the report that shows it are rebuilt after a run is left out or put back. */
+export const useSetVo2EstimateMutation = () => {
+  const invalidate = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: ({
+      entryId,
+      excluded,
+    }: {
+      entryId: string;
+      excluded: boolean;
+    }) => setExerciseEntryVo2Estimate(entryId, excluded),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ['reports', 'runEstimates'] });
+    },
+    meta: {
+      errorMessage: t(
+        'exercise.vo2Estimate.saveError',
+        'Failed to update the VO2 max estimate.'
+      ),
+    },
+  });
+};
+
 export const useClearCalorieLinkMutation = () => {
   const invalidate = useDiaryInvalidation();
   const queryClient = useQueryClient();
@@ -289,3 +359,10 @@ export const useClearCalorieLinkMutation = () => {
     },
   });
 };
+/**
+ * True when the server refused a preset-session write because the session
+ * changed on another device or tab (#1995 phase 1 revision check).
+ * Pages route on this instead of importing the API error class directly.
+ */
+export const isPresetSessionConflictError = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.status === 409;

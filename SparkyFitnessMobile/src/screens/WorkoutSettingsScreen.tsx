@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
 import { View, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +14,7 @@ import { formatRestLabel } from '../components/RestPeriodChip';
 import SettingsRow from '../components/SettingsRow';
 import GuidedWorkoutSettingsSection from '../components/GuidedWorkoutSettingsSection';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import SegmentedControl from '../components/SegmentedControl';
 import Switch from '../components/ui/Switch';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -43,6 +45,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
     queryFn: fetchWorkoutCoachingSettings,
   });
 
+  const variationSuggestions = useVariationSuggestions();
   const { mutate: updateCoachingSettings, isPending: isUpdatingCoaching } =
     useMutation({
       mutationFn: saveWorkoutCoachingSettings,
@@ -80,6 +83,20 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   const setWorkoutKeepAwakeEnabled = useAppPreferencesStore(
     (s) => s.setWorkoutKeepAwakeEnabled
   );
+  const focusNextSetOnRestEnd = useAppPreferencesStore(
+    (s) => s.focusNextSetOnRestEnd
+  );
+  const setFocusNextSetOnRestEnd = useAppPreferencesStore(
+    (s) => s.setFocusNextSetOnRestEnd
+  );
+  const plannedValuesAsPlaceholders = useAppPreferencesStore(
+    (s) => s.plannedValuesAsPlaceholders
+  );
+  const setPlannedValuesAsPlaceholders = useAppPreferencesStore(
+    (s) => s.setPlannedValuesAsPlaceholders
+  );
+  const focusMedia = useAppPreferencesStore((s) => s.focusMediaDefault);
+  const setFocusMedia = useAppPreferencesStore((s) => s.setFocusMediaDefault);
   const restSheetRef = useRef<RestPeriodSheetRef>(null);
   const header = useScreenHeader({
     title: t('workoutSettings.title', { defaultValue: 'Workout Settings' }),
@@ -87,10 +104,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -222,6 +236,84 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
         />
 
         <SettingsRow
+          title={t('workoutSettings.restEndFocus', {
+            defaultValue: 'Focus the next set when a rest ends',
+          })}
+          subtitle={t('workoutSettings.restEndFocusSubtitle', {
+            defaultValue:
+              "When a rest timer runs out on its own, put the cursor in the next set's first value and open the keyboard.",
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={focusNextSetOnRestEnd}
+              onValueChange={setFocusNextSetOnRestEnd}
+              accessibilityLabel={t(
+                'workoutSettings.restEndFocusAccessibility',
+                {
+                  defaultValue: 'Focus the next set when a rest ends',
+                }
+              )}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.plannedPlaceholders', {
+            defaultValue: 'Use planned values as placeholders',
+          })}
+          subtitle={t('workoutSettings.plannedPlaceholdersSubtitle', {
+            defaultValue:
+              "Workouts started from a plan or saved workout suggest its planned weight and reps instead of last session's. Applies from the next workout you start.",
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={plannedValuesAsPlaceholders}
+              onValueChange={setPlannedValuesAsPlaceholders}
+              accessibilityLabel={t(
+                'workoutSettings.plannedPlaceholdersAccessibility',
+                { defaultValue: 'Use planned values as placeholders' }
+              )}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.focusMedia', {
+            defaultValue: 'Exercise photo',
+          })}
+          subtitle={t('workoutSettings.focusMediaSubtitle', {
+            defaultValue:
+              'Show the exercise photo large or as a small thumbnail. You can change it during the workout.',
+          })}
+          subtitleNumberOfLines={0}
+          testID="focus-media-picker"
+          rightAccessory={
+            <View style={{ width: 150 }}>
+              <SegmentedControl
+                segments={[
+                  {
+                    key: 'expanded',
+                    label: t('workoutSettings.focusMediaLarge', {
+                      defaultValue: 'Large',
+                    }),
+                  },
+                  {
+                    key: 'minimized',
+                    label: t('workoutSettings.focusMediaSmall', {
+                      defaultValue: 'Small',
+                    }),
+                  },
+                ]}
+                activeKey={focusMedia}
+                onSelect={setFocusMedia}
+              />
+            </View>
+          }
+        />
+
+        <SettingsRow
           title={t('workoutSettings.warmupCalculator', {
             defaultValue: 'Warm-up calculator',
           })}
@@ -231,6 +323,18 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
           })}
           subtitleNumberOfLines={0}
           onPress={() => navigation.navigate('WarmupSettings')}
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.treadmillStride', {
+            defaultValue: 'Treadmill & stride',
+          })}
+          subtitle={t('workoutSettings.treadmillStrideSubtitle', {
+            defaultValue:
+              'See and set the stride used to estimate indoor distance, and correct a treadmill that reads long or short.',
+          })}
+          subtitleNumberOfLines={0}
+          onPress={() => navigation.navigate('TreadmillSettings')}
         />
 
         <SettingsRow
@@ -254,6 +358,31 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
                 {
                   defaultValue: 'Adaptive suggestions',
                 }
+              )}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.variationSuggestions', {
+            defaultValue: 'Variation suggestions',
+          })}
+          subtitle={t('workoutSettings.variationSuggestionsSubtitle', {
+            defaultValue:
+              'Suggests swapping an exercise you have done in most recent workouts.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={variationSuggestions.enabled}
+              disabled={
+                variationSuggestions.isLoading ||
+                variationSuggestions.isUpdating
+              }
+              onValueChange={variationSuggestions.setEnabled}
+              accessibilityLabel={t(
+                'workoutSettings.variationSuggestionsAccessibility',
+                { defaultValue: 'Variation suggestions' }
               )}
             />
           }

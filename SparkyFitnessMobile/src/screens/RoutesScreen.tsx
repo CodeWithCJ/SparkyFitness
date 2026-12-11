@@ -69,9 +69,8 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
       .finally(() => setImporting(false));
   };
 
-  // Drawing and generating both need a map to show the route on; an Android
-  // build without a Google Maps key renders a blank one, so neither is offered
-  // there (importing still is).
+  // Drawing and generating both need a map to show the route on (iOS, and
+  // Android using keyless OpenStreetMap tiles or a Google Maps key).
   const add = () =>
     Alert.alert(t('routes.addTitle', { defaultValue: 'Add a route' }), '', [
       ...(canShowRouteMap()
@@ -116,7 +115,7 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
   });
 
   return (
-    <>
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -171,7 +170,7 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         )}
       </ScrollView>
-    </>
+    </View>
   );
 };
 

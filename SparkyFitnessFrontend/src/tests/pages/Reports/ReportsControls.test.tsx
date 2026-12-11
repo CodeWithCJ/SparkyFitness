@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ReportsControls from '@/pages/Reports/ReportsControls';
+import { setWebFeatureChoices } from '@/tests/mocks/webFeatures';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -8,6 +9,23 @@ jest.mock('react-i18next', () =>
 jest.mock('@/components/ui/DateRangeWithPresets', () => ({
   DateRangePickerWithPresets: () => <div data-testid="date-range" />,
 }));
+jest.mock(
+  '@/hooks/Settings/useFeatureChoices',
+  () => jest.requireActual('@/tests/mocks/webFeatures').featureChoicesModule
+);
+jest.mock(
+  '@/hooks/useCycle',
+  () => jest.requireActual('@/tests/mocks/webFeatures').cycleModule
+);
+let mockActingOnBehalf = false;
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
+}));
+
+beforeEach(() => {
+  mockActingOnBehalf = false;
+  setWebFeatureChoices({});
+});
 
 const baseProps = {
   startDate: '2026-10-01',
@@ -35,5 +53,94 @@ describe('ReportsControls', () => {
       />
     );
     expect(screen.queryByTestId('date-range')).not.toBeInTheDocument();
+  });
+
+  const medicationsPill = () =>
+    screen.queryByRole('button', { name: 'Medications' });
+  const controls = () => (
+    <ReportsControls
+      {...baseProps}
+      activeTab="medications-reports"
+      showDateRange
+    />
+  );
+
+  it('shows the Medications pill only while medications is on (or its choice is loading)', () => {
+    const { rerender } = render(controls());
+    expect(medicationsPill()).toBeInTheDocument();
+
+    setWebFeatureChoices(undefined);
+    rerender(controls());
+    expect(medicationsPill()).toBeInTheDocument();
+
+    setWebFeatureChoices({ medications: false });
+    rerender(controls());
+    expect(medicationsPill()).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Symptoms' })
+    ).toBeInTheDocument();
+  });
+
+  it("shows the Medications pill to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ medications: false });
+    const { rerender } = render(controls());
+    expect(medicationsPill()).not.toBeInTheDocument();
+
+    mockActingOnBehalf = true;
+    rerender(controls());
+    expect(medicationsPill()).toBeInTheDocument();
+  });
+
+  const oralCarePill = () =>
+    screen.queryByRole('button', { name: 'Oral care' });
+
+  it('shows the Oral care pill only while oral care is on (or its choice is loading)', () => {
+    const { rerender } = render(controls());
+    expect(oralCarePill()).toBeInTheDocument();
+
+    setWebFeatureChoices(undefined);
+    rerender(controls());
+    expect(oralCarePill()).toBeInTheDocument();
+
+    setWebFeatureChoices({ oralCare: false });
+    rerender(controls());
+    expect(oralCarePill()).not.toBeInTheDocument();
+    expect(medicationsPill()).toBeInTheDocument();
+  });
+
+  it("shows the Oral care pill to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ oralCare: false });
+    const { rerender } = render(controls());
+    expect(oralCarePill()).not.toBeInTheDocument();
+
+    mockActingOnBehalf = true;
+    rerender(controls());
+    expect(oralCarePill()).toBeInTheDocument();
+  });
+
+  const fastingPill = () => screen.queryByRole('button', { name: 'Fasting' });
+
+  it('shows the Fasting pill only while fasting is on (or its choice is loading)', () => {
+    const { rerender } = render(controls());
+    expect(fastingPill()).toBeInTheDocument();
+
+    setWebFeatureChoices(undefined);
+    rerender(controls());
+    expect(fastingPill()).toBeInTheDocument();
+
+    setWebFeatureChoices({ fasting: false });
+    rerender(controls());
+    expect(fastingPill()).not.toBeInTheDocument();
+    expect(oralCarePill()).toBeInTheDocument();
+  });
+
+  it("shows the Fasting pill to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ fasting: false });
+    const { rerender } = render(controls());
+    expect(fastingPill()).not.toBeInTheDocument();
+
+    mockActingOnBehalf = true;
+    rerender(controls());
+    expect(fastingPill()).toBeInTheDocument();
   });
 });

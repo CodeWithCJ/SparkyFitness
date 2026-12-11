@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { Trans, useTranslation } from 'react-i18next';
 import {
   FLOW_LEVELS,
@@ -7,6 +8,7 @@ import {
   type SharedCycleDailyLog,
   type FlowLevel,
   type ProductDef,
+  keepMostDetailedSleepEntries,
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -82,7 +84,8 @@ export default function DailyLogPanel(props: DailyLogPanelProps) {
   const waterQuery = useWaterIntakeQuery(date);
 
   const waterMl = waterQuery.data ?? 0;
-  const sleepEntries = sleepQuery.data ?? [];
+  // A night two sources recorded counts once, from the more detailed record.
+  const sleepEntries = keepMostDetailedSleepEntries(sleepQuery.data ?? []);
   const totalSleepSeconds = sleepEntries.reduce((sum, entry) => {
     return (
       sum + (entry.time_asleep_in_seconds ?? entry.duration_in_seconds ?? 0)
@@ -91,9 +94,9 @@ export default function DailyLogPanel(props: DailyLogPanelProps) {
   const totalSleepHours = totalSleepSeconds / 3600;
 
   // Reseed when the day (or its server value) changes.
-  useEffect(() => {
+  useOnChange([date, log], () => {
     setDraft(toDraft(log));
-  }, [date, log]);
+  });
 
   const save = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };

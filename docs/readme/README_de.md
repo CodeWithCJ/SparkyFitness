@@ -32,13 +32,19 @@ SparkyFitness ist eine selbst gehostete Fitness-Tracking-Plattform, bestehend au
 - Einem Backend-Server (API + Datenspeicherung)
 - Einem webbasierten Frontend
 - Nativen Mobil-Apps für iOS und Android
+- Begleit-Apps für Apple Watch und Wear OS
 
 Sie speichert und verwaltet Gesundheitsdaten auf einer Infrastruktur, die du selbst kontrollierst, ohne auf Drittanbieterdienste angewiesen zu sein.
+
+## Home Assistant
+
+Zeige die heutigen Kalorien, Makros, Workouts und mehr in [Home Assistant](https://www.home-assistant.io/) an und protokolliere Wasser, Medikamente, Zähneputzen und Gewicht aus deinen Automatisierungen. Du brauchst einen laufenden SparkyFitness-Server und einen API-Schlüssel. Siehe die [Einrichtungsanleitung](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## Kernfunktionen
 
 - Erfassung von Ernährung, Training, Flüssigkeitszufuhr, Schlaf, Fasten, Stimmung und Körpermaßen
 - Zielsetzung und tägliche Check-ins
+- [Apps für Apple Watch und Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps): Ziele, Wasser, Gewicht, Fasten, Medikamente, Workouts und Zifferblatt-Komplikationen
 - Interaktive Diagramme und Langzeitberichte
 - Mehrere Benutzerprofile und Familienzugriff
 - Helles und dunkles Design
@@ -71,34 +77,65 @@ Die meisten Apps können nur eine Sache. Eine gute Ernährungs-App kostet 40–1
 
 **[Zum vollständigen Vergleich →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 Apps aus den Kategorien selbst gehostet, Ernährung, Spezial-Apps und Geräte-Ökosysteme, und wo jede von ihnen uns überlegen ist.
 
-## Gesundheits- und Geräteintegrationen
+## Gesundheits-, Geräte- und Datenintegrationen
 
-SparkyFitness kann Daten von zahlreichen Gesundheits- und Fitnessplattformen synchronisieren:
+SparkyFitness lässt sich mit externen Plattformen, Wearables und Referenzdatenbanken aus den Bereichen Gesundheit, Ernährung und Fitness verbinden:
+
+### Wearables und Gesundheitsplattformen
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (teilweise getestet)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (nutzt eine inoffizielle API)
+- **Amazfit / Zepp** (experimentell, über ZeppBridge)
+
+### Workouts und Aktivitätstracking
+
+- **Strava** (teilweise getestet)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Lebensmittel- und Nährwertdatenbanken
+
+Dreizehn Anbieter stehen in der App zur Verfügung: die Datenbanken unten (außer Nutritionix) sowie Mealie und Tandoor unter Rezeptverwaltung.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (USDA-Referenzzutaten)
+- **NutrientGraph** (mehrsprachige Graphdatenbank mit Datensätzen von USDA und dem französischen CIQUAL)
+- **food-info.org** (Panel zur Lebensmittelzusammensetzung)
+- **FatSecret**
+- **Nutritionix** (veraltet; durchsuchbar, wo bereits ein aktiver Nutritionix-Anbieter eingerichtet ist; nicht in den 13 enthalten)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (nutzt eine inoffizielle API)
+
+### Rezeptverwaltung
+
+- **Mealie**
+- **Tandoor**
+
+### Übungsbibliotheken
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Nahrungsergänzungsmittel und Mikronährstoffe
+
+- **NIH Dietary Supplement Label Database**
+
+### Routen und Wetter
+
+- **Valhalla** (Höhen- und Routenanalyse)
+- **Open-Meteo** (historisches Wetter und Vorhersagen)
 
 Integrationen synchronisieren Aktivitätsdaten wie Schritte, Workouts und Schlaf sowie Gesundheitswerte wie Gewicht und Körpermaße automatisch mit deinem SparkyFitness-Server.
 
@@ -110,7 +147,12 @@ SparkyAI bietet eine Chat-Oberfläche, um Daten zu erfassen und Fortschritte zu 
 - Fotos von Mahlzeiten hochladen, um sie automatisch zu protokollieren
 - Speichert den Gesprächsverlauf für Rückfragen
 
-Hinweis: Die KI-Funktionen befinden sich derzeit in der Beta-Phase.
+### Unterstützte KI-Anbieter (BYOK und lokal)
+
+- **Lokal und selbst gehostet**: Ollama, OpenAI-kompatibel (LocalAI, vLLM, LM Studio)
+- **Cloud-Anbieter**: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Hinweis: Die KI-Funktionen sind vollständig optional.
 
 ## Installation
 

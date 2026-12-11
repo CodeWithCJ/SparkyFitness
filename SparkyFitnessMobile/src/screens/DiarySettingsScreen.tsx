@@ -48,6 +48,12 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
   const setDiarySummaryVisible = useAppPreferencesStore(
     (s) => s.setDiarySummaryVisible
   );
+  const liveDailyTotalsEnabled = useAppPreferencesStore(
+    (s) => s.liveDailyTotalsEnabled
+  );
+  const setLiveDailyTotalsEnabled = useAppPreferencesStore(
+    (s) => s.setLiveDailyTotalsEnabled
+  );
 
   const queryClient = useQueryClient();
   const { isConnected } = useServerConnection();
@@ -194,10 +200,7 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -224,6 +227,24 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
                 })}
                 value={diarySummaryVisible}
                 onValueChange={setDiarySummaryVisible}
+              />
+            }
+          />
+          <SettingsRow
+            title={t('diarySettings.liveDailyTotals', {
+              defaultValue: 'Live Daily Totals',
+            })}
+            subtitle={t('diarySettings.liveDailyTotalsSubtitle', {
+              defaultValue:
+                'Show live daily calorie and macro totals when adding or editing food',
+            })}
+            rightAccessory={
+              <Switch
+                accessibilityLabel={t('diarySettings.liveDailyTotals', {
+                  defaultValue: 'Live Daily Totals',
+                })}
+                value={liveDailyTotalsEnabled}
+                onValueChange={setLiveDailyTotalsEnabled}
               />
             }
           />

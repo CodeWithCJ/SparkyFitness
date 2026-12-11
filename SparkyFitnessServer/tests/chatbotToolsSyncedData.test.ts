@@ -53,6 +53,28 @@ describe('sparky_get_synced_data', () => {
     expect(svc.getSyncedSources).toHaveBeenCalledWith('user-1');
   });
 
+  it('list_synced_sources shows when each source last wrote data, in local time', async () => {
+    tools = buildSyncedDataTools('user-1', 'Europe/Berlin');
+    svc.getSyncedSources.mockResolvedValue([
+      {
+        source: 'HealthKit',
+        totalCount: 3,
+        byTable: { sleep_entries: 3 },
+        lastWrittenAt: new Date('2026-11-24T17:25:00Z'),
+      },
+    ]);
+
+    const result = await tools.sparky_get_synced_data.execute!(
+      { action: 'list_synced_sources' },
+      opts
+    );
+
+    expect(result).toBe(
+      '# Synced Provider Sources\n\n' +
+        '**HealthKit** — 3 synced row(s), last written 2026-11-24T18:25\n  sleep_entries: 3'
+    );
+  });
+
   it('list_synced_sources reports when there are none', async () => {
     svc.getSyncedSources.mockResolvedValue([]);
 

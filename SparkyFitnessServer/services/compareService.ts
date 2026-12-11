@@ -1,5 +1,7 @@
 import compareRepository from '../models/compareRepository.js';
-import reportRepository from '../models/reportRepository.js';
+import reportRepository, {
+  NUTRITION_RANGE_COL_ALIASES,
+} from '../models/reportRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import heartRateZoneService from './heartRateZoneService.js';
@@ -352,6 +354,10 @@ async function loadSeries(
       const rows = await compareRepository.getCheckInDays(userId, from, to);
       return seriesOf(rows, (row) => row.steps);
     }
+    case 'vo2Max': {
+      const rows = await compareRepository.getVo2MaxDays(userId, from, to);
+      return seriesOf(rows, (row) => row.vo2Max);
+    }
     default: {
       const unhandled: never = key;
       throw new RangeError(`unknown compare metric ${String(unhandled)}`);
@@ -468,16 +474,31 @@ async function loadFood(
   from: string,
   to: string
 ): Promise<DaySeries> {
+  return loadFoodNutrientDays(userId, FOOD_COLUMNS[key], from, to);
+}
+
+/**
+ * One nutrient's total per day, on days with food logged (a day with only a supplement
+ * is not a food day, so it reads as missing, not as a near-zero intake).
+ */
+export async function loadFoodNutrientDays(
+  userId: string,
+  column: FoodVariantNutrientField,
+  from: string,
+  to: string
+): Promise<DaySeries> {
   const [rows, foodDays]: [NutritionTotalsRow[], string[]] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, from, to),
     compareRepository.getFoodLoggedDays(userId, from, to),
   ]);
   const logged = new Set(foodDays);
-  const column = FOOD_COLUMNS[key];
   const out: DaySeries = {};
   for (const row of rows) {
     if (!logged.has(row.entry_date)) continue;
-    const value = Number(row[column] ?? 0);
+    // The range row names a few nutrients differently from their column.
+    const rowKey = (NUTRITION_RANGE_COL_ALIASES[column] ??
+      column) as FoodVariantNutrientField;
+    const value = Number(row[rowKey] ?? 0);
     out[row.entry_date] = Number.isFinite(value) ? value : 0;
   }
   return out;

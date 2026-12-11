@@ -27,6 +27,7 @@ export const createAiServiceSettingsRequestSchema =
     .pick({
       chat_tool_profile: true,
       reasoning_effort: true,
+      request_timeout_seconds: true,
       custom_url: true,
       is_active: true,
       model_name: true,
@@ -44,6 +45,7 @@ export const updateAiServiceSettingsRequestSchema =
     .pick({
       chat_tool_profile: true,
       reasoning_effort: true,
+      request_timeout_seconds: true,
       custom_url: true,
       id: true,
       is_active: true,
@@ -76,6 +78,15 @@ export const testAiServiceConnectionResponseSchema = z.object({
   category: z.string().optional(),
   detail: z.string().optional(),
 });
+
+export const listOpenCodeGoModelsRequestSchema = z.object({
+  id: z.string().uuid().optional(),
+  api_key: z.string().optional(),
+});
+
+export const listOpenCodeGoModelsResponseSchema = z.object({
+  models: z.array(z.string()),
+});
 export type AiServiceSettingsResponse = z.infer<
   typeof aiServiceSettingsResponseSchema
 >;
@@ -95,4 +106,10 @@ export type TestAiServiceConnectionRequest = z.infer<
 >;
 export type TestAiServiceConnectionResponse = z.infer<
   typeof testAiServiceConnectionResponseSchema
+>;
+export type ListOpenCodeGoModelsRequest = z.infer<
+  typeof listOpenCodeGoModelsRequestSchema
+>;
+export type ListOpenCodeGoModelsResponse = z.infer<
+  typeof listOpenCodeGoModelsResponseSchema
 >;

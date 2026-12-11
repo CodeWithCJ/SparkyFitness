@@ -45,8 +45,12 @@ interface HydrationGaugeProps {
   linkedPressLabel?: string;
   /** Opens the container screen when there is no container to press. */
   onConfigure?: () => void;
+  /** Opens the day's drinks; adds a History link to the header when set. */
+  onPressHistory?: () => void;
   onIncrement?: () => void;
   onDecrement?: () => void;
+  /** Opens the custom-amount sheet; the per-press pill becomes its trigger. */
+  onCustomAmount?: () => void;
   disableDecrement?: boolean;
   containers?: ContainerOption[];
   // A preset is one drink logged once, not a vessel to select: these render as
@@ -74,6 +78,7 @@ const HydrationGauge: React.FC<HydrationGaugeProps> = ({
   containerVolume,
   linkedPressLabel,
   onConfigure,
+  onPressHistory,
   onIncrement,
   onDecrement,
   disableDecrement,
@@ -82,11 +87,13 @@ const HydrationGauge: React.FC<HydrationGaugeProps> = ({
   onSelectContainer,
   quickAddPresets,
   onQuickAdd,
+  onCustomAmount,
 }) => {
   const { t } = useTranslation();
   const hydrationColor = useCSSVariable('--color-hydration') as string;
   const trackColor = useCSSVariable('--color-progress-track') as string;
   const outlineColor = useCSSVariable('--color-border-strong') as string;
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
 
   const progress = goal > 0 ? Math.min(consumed / goal, 1) : 0;
 
@@ -175,9 +182,27 @@ const HydrationGauge: React.FC<HydrationGaugeProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
-      <Text className="text-md font-bold text-text-secondary mb-3">
-        {t('dashboard.hydration', { defaultValue: 'Hydration' })}
-      </Text>
+      <View className="flex-row items-center justify-between mb-3">
+        <Text className="text-md font-bold text-text-secondary">
+          {t('dashboard.hydration', { defaultValue: 'Hydration' })}
+        </Text>
+        {onPressHistory ? (
+          <Pressable
+            onPress={onPressHistory}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            className="flex-row items-center"
+            accessibilityRole="button"
+            accessibilityLabel={t('waterLog.open', {
+              defaultValue: 'Drink history',
+            })}
+          >
+            <Text className="text-xs font-semibold text-accent-primary mr-1">
+              {t('waterLog.history', { defaultValue: 'History' })}
+            </Text>
+            <Icon name="chevron-forward" size={14} color={accentPrimary} />
+          </Pressable>
+        ) : null}
+      </View>
       <View className="flex-row items-center">
         <View className="items-center mr-4">
           <View className="flex-row items-center">
@@ -235,13 +260,25 @@ const HydrationGauge: React.FC<HydrationGaugeProps> = ({
             )}
           </View>
           {/* Directly under the buttons it describes, rather than centred on
-              the whole card where it read as belonging to the totals. */}
+              the whole card where it read as belonging to the totals. Also
+              the entry point for logging a one-off custom amount (#3734):
+              the one place on the card that already states "what one press
+              logs" is the way in to "log something other than one press,"
+              so this reuses it rather than adding a new row. */}
           {showButtons && pressLabel ? (
-            <View className="rounded-full border border-border-subtle px-3 py-1 mt-2">
+            <Pressable
+              onPress={onCustomAmount}
+              disabled={!onCustomAmount}
+              accessibilityRole="button"
+              accessibilityLabel={t('dashboard.customAmount', {
+                defaultValue: 'Custom amount',
+              })}
+              className="rounded-full border border-border-subtle px-3 py-1 mt-2"
+            >
               <Text className="text-sm font-semibold text-accent-primary">
                 {pressLabel}
               </Text>
-            </View>
+            </Pressable>
           ) : null}
         </View>
         <View className="flex-1 items-center mr-2">
