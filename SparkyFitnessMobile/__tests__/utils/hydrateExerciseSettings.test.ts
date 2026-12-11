@@ -29,7 +29,7 @@ describe('hydrateExerciseSettings', () => {
     await hydrateExerciseSettings({ id: 'ex-1' });
 
     expect(fetchExerciseById).toHaveBeenCalledWith('ex-1');
-    expect(refresh).toHaveBeenCalledWith(full);
+    expect(refresh).toHaveBeenCalledWith(full, { onlyIfMissing: true });
   });
 
   it('does not ask when the exercise already carries the setting', async () => {

@@ -51,13 +51,17 @@ async function updateExerciseEntriesSnapshot(
   try {
     await client.query('BEGIN');
     // The caller read the exercise's volume counting a moment ago and another
-    // request may have changed it since. Lock the exercise first, as
+    // request may have changed it since. Take the exercise's lock first, as
     // updateExercise does, and take the value from the locked row, so the
     // refresh can never put an older one back on the entries.
     let loadConvention = newSnapshotData.load_convention ?? null;
     if (loadConvention !== null) {
+      await client.query(
+        'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
+        [`exercise-load-convention:${exerciseId}`]
+      );
       const current = await client.query(
-        'SELECT load_convention FROM exercises WHERE id = $1 FOR SHARE',
+        'SELECT load_convention FROM exercises WHERE id = $1',
         [exerciseId]
       );
       loadConvention = current.rows[0]?.load_convention ?? loadConvention;

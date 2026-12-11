@@ -1280,6 +1280,21 @@ function keepIfUnchanged<T extends Record<string, unknown>>(
  * `reconcileWithSession`), bump the revision, and mark unsaved changes.
  * Returns the partial state for the caller to `set()`.
  */
+/**
+ * Moves each set's planned values to the id the server gave the set, so a copy
+ * made with a temporary id (Add other side) keeps its plan after autosave.
+ */
+function remapPlannedSetValues(
+  planned: Record<string, PlannedSetValues>,
+  setIdMap: ReadonlyMap<string, string>
+): Record<string, PlannedSetValues> {
+  const next: Record<string, PlannedSetValues> = {};
+  for (const id of Object.keys(planned)) {
+    next[setIdMap.get(id) ?? id] = planned[id];
+  }
+  return next;
+}
+
 function buildSessionEditState(
   state: Pick<
     ActiveWorkoutState,
@@ -3181,6 +3196,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
             setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
             setTimerStartedAt: nextTimers,
+            plannedSetValues: remapPlannedSetValues(
+              state.plannedSetValues,
+              setIdMap
+            ),
             activeSetId: nextActiveSetId,
             // hasUnsavedChanges stays true — the newer edits still need a save.
           });
@@ -3255,6 +3274,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
           setTimerStartedAt: nextTimers,
+          plannedSetValues: remapPlannedSetValues(
+            state.plannedSetValues,
+            setIdMap
+          ),
           activeSetId: nextActiveSetId,
           rest: nextRest,
           hasUnsavedChanges: false,

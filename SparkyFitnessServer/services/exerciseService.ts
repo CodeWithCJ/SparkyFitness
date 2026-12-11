@@ -592,18 +592,9 @@ async function updateExerciseEntry(
         authenticatedUserId
       );
       if (exercise) {
-        // An edit of the same exercise rates the sets by the volume counting
-        // the entry was logged with, which another person's later change to a
-        // shared exercise has not reached. A new or replaced exercise uses the
-        // library's.
-        const keepsLoggedConvention =
-          estimateExerciseId === existingEntry.exercise_id &&
-          typeof existingEntry.load_convention === 'string';
         estimateCaloriesFromSets =
           await calorieCalculationService.prepareCalorieEstimator(
-            keepsLoggedConvention
-              ? { ...exercise, load_convention: existingEntry.load_convention }
-              : exercise,
+            exercise,
             authenticatedUserId
           );
       } else {
@@ -634,8 +625,18 @@ async function updateExerciseEntry(
         (resolvedRequest.exercise_id !== undefined ||
           existingEntry.exercise_id === estimateExerciseId)
       ) {
+        // An edit of the same exercise rates the sets by the volume counting
+        // the entry holds under the lock, which another person's later change
+        // to a shared exercise has not reached. A new or replaced exercise
+        // uses the library's.
+        const loggedConvention =
+          resolvedRequest.exercise_id === undefined &&
+          typeof existingEntry.load_convention === 'string'
+            ? existingEntry.load_convention
+            : undefined;
         const caloriesPerHour = estimateCaloriesFromSets?.(
-          resolvedRequest.sets
+          resolvedRequest.sets,
+          loggedConvention
         );
         // A watch-measured figure (active_calories) beats the formula, same
         // rule as the grouped-session edit path.

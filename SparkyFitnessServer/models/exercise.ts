@@ -768,7 +768,17 @@ async function updateExercise(
     : null;
   try {
     // The exercise and its entries' copy of the setting change together.
-    if (loadConvention) await client.query('BEGIN');
+    if (loadConvention) {
+      await client.query('BEGIN');
+      // Exclusive against the shared lock entry creation takes, so an entry
+      // being logged for this exercise either sees the new setting or is
+      // updated with the rest of them. A lock on a key, not on the row: a
+      // person logging a shared exercise can read it but not update it.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+        [`exercise-load-convention:${id}`]
+      );
+    }
     const result = await client.query(
       `UPDATE exercises SET
         name = COALESCE($1, name),

@@ -17,7 +17,14 @@ type CalorieExercise = Partial<
 type CalorieSet = Pick<ExerciseEntrySetRequest, 'reps' | 'weight'> & {
   side?: string | null;
 };
-export type PreparedCalorieEstimator = (sets?: readonly CalorieSet[]) => number;
+/**
+ * `loadConvention` overrides the exercise's own when given: an entry rates its
+ * sets by the convention it was logged with.
+ */
+export type PreparedCalorieEstimator = (
+  sets?: readonly CalorieSet[],
+  loadConvention?: string | null
+) => number;
 
 // Approximate MET values based on exercise category and level
 const MET_VALUES: Record<string, Record<string, number>> = {
@@ -108,7 +115,7 @@ async function prepareCalorieEstimator(
     );
   }
   const level = exercise.level ? exercise.level.toLowerCase() : 'intermediate';
-  return (sets) => {
+  return (sets, loadConvention) => {
     let met;
     if (category === 'strength' && sets && sets.length > 0) {
       // Enhanced MET calculation for strength training. The exercise's load
@@ -120,7 +127,7 @@ async function prepareCalorieEstimator(
       const repsPerformed = (set: CalorieSet): number =>
         (Number(set.reps) || 0) *
         volumeMultiplier(
-          exercise.load_convention,
+          loadConvention ?? exercise.load_convention,
           set.side === 'left' || set.side === 'right' ? set.side : null
         );
       const totalVolume = sets.reduce(
