@@ -14,6 +14,12 @@ export interface LoadSession {
   /** Seconds recorded per heart rate zone 1-5, used before the average heart rate. */
   zoneSeconds?: readonly { zoneIndex: number; seconds: number }[] | null;
   /**
+   * Minutes of the session that `zoneSeconds` does not cover, with the average
+   * heart rate recorded for them (a merged session whose entries carry
+   * independent observations). Counted on top of the recorded zones.
+   */
+  uncoveredHeartRate?: { minutes: number; bpm: number } | null;
+  /**
    * Load of the logged sets (session RPE x minutes x 0.5, `muscularLoad` in
    * `dailyStrain.ts`). Used when the session has no heart rate, in place of the
    * flat minutes x 2, so a lifting session counts by how hard it was.
@@ -44,7 +50,11 @@ export type RecoveryHint = 'ready' | 'ok' | 'takeRest';
 export function sessionLoadParts(
   session: Pick<
     LoadSession,
-    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
+    | 'durationMinutes'
+    | 'avgHeartRate'
+    | 'zoneSeconds'
+    | 'uncoveredHeartRate'
+    | 'muscularLoad'
   >,
   zoneFloors: readonly number[]
 ): { load: number; muscular: number } {
@@ -69,7 +79,7 @@ export function sessionLoadParts(
 function heartRateLoad(
   session: Pick<
     LoadSession,
-    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds'
+    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'uncoveredHeartRate'
   >,
   zoneFloors: readonly number[]
 ): number | null {
@@ -82,11 +92,26 @@ function heartRateLoad(
         sum + (zone.seconds / 60) * Math.min(5, Math.max(1, zone.zoneIndex)),
       0
     );
-    const total = recorded.reduce((sum, zone) => sum + zone.seconds / 60, 0);
+    const uncovered = session.uncoveredHeartRate;
+    const extra =
+      uncovered != null &&
+      Number.isFinite(uncovered.minutes) &&
+      uncovered.minutes > 0 &&
+      Number.isFinite(uncovered.bpm) &&
+      uncovered.bpm > 0
+        ? {
+            minutes: uncovered.minutes,
+            weight: Math.max(1, heartRateZoneFor(uncovered.bpm, zoneFloors)),
+          }
+        : null;
+    const total =
+      recorded.reduce((sum, zone) => sum + zone.seconds / 60, 0) +
+      (extra?.minutes ?? 0);
+    const weightedAll = weighted + (extra ? extra.minutes * extra.weight : 0);
     // Scale a forgotten stop down to the same cap as the other paths.
     return total > MAX_SESSION_MINUTES
-      ? weighted * (MAX_SESSION_MINUTES / total)
-      : weighted;
+      ? weightedAll * (MAX_SESSION_MINUTES / total)
+      : weightedAll;
   }
   const bpm = session.avgHeartRate;
   if (bpm == null || !Number.isFinite(bpm) || bpm <= 0) return null;
@@ -101,7 +126,11 @@ function heartRateLoad(
 export function sessionLoad(
   session: Pick<
     LoadSession,
-    'durationMinutes' | 'avgHeartRate' | 'zoneSeconds' | 'muscularLoad'
+    | 'durationMinutes'
+    | 'avgHeartRate'
+    | 'zoneSeconds'
+    | 'uncoveredHeartRate'
+    | 'muscularLoad'
   >,
   zoneFloors: readonly number[]
 ): number {

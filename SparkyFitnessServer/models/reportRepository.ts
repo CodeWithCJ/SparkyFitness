@@ -934,6 +934,8 @@ interface TrainingLoadSessionRow {
   durationMinutes: number;
   avgHeartRate: number | null;
   zoneSeconds?: { zoneIndex: number; seconds: number }[] | null;
+  /** Minutes the zones leave uncovered and the average heart rate recorded for them. */
+  uncoveredHeartRate?: { minutes: number; bpm: number } | null;
   /** Load of the logged sets (session RPE x minutes x 0.5); null without working sets. */
   muscularLoad?: number | null;
   /** True when that load assumed an effort for sets with no RPE or RIR. */
@@ -1033,26 +1035,39 @@ function combineLinkedSession(
   const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
   // Time in zone of every synced entry that has it, added up. Garmin puts a
   // whole strength workout's zones on its first entry only (`attachHrZones`),
-  // and entries that each carry their own interval add up the same way. The
-  // zones speak for the session when they cover its minutes, or when no entry
-  // is left with only an average heart rate; otherwise an entry's average
-  // would be dropped, so the minutes-weighted average heart rate of all the
-  // entries is used instead.
+  // and entries that each carry their own interval add up the same way. When
+  // the zones cover the session's minutes, or no entry is left with only an
+  // average heart rate, they speak for it. Otherwise the recorded zones are
+  // kept and the entries that have only an average heart rate are counted on
+  // top, for their own minutes, so neither observation is dropped.
   const recordedZones = synced.flatMap((s) =>
     (s.zoneSeconds ?? []).filter((z) => z.seconds > 0)
   );
   const zoneMinutes = recordedZones.reduce((sum, z) => sum + z.seconds / 60, 0);
-  const uncoveredHr = synced.some(
+  const uncoveredEntries = synced.filter(
     (s) =>
       !(s.zoneSeconds ?? []).some((z) => z.seconds > 0) &&
       s.avgHeartRate !== null &&
-      s.avgHeartRate > 0
+      s.avgHeartRate > 0 &&
+      s.durationMinutes > 0
   );
   const zonesCoverSession =
     zoneMinutes >= durationMinutes * ZONES_COVER_SESSION_SHARE;
-  const zoneSeconds =
-    recordedZones.length > 0 && (zonesCoverSession || !uncoveredHr)
-      ? recordedZones
+  const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
+  const uncoveredMinutes = uncoveredEntries.reduce(
+    (sum, s) => sum + s.durationMinutes,
+    0
+  );
+  const uncoveredHeartRate =
+    zoneSeconds !== null && !zonesCoverSession && uncoveredMinutes > 0
+      ? {
+          minutes: uncoveredMinutes,
+          bpm:
+            uncoveredEntries.reduce(
+              (sum, s) => sum + (s.avgHeartRate ?? 0) * s.durationMinutes,
+              0
+            ) / uncoveredMinutes,
+        }
       : null;
   const withHr = synced.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
@@ -1076,6 +1091,7 @@ function combineLinkedSession(
     durationMinutes,
     avgHeartRate,
     zoneSeconds,
+    ...(uncoveredHeartRate ? { uncoveredHeartRate } : {}),
     muscularLoad: loggedWins ? loggedSets : syncedSets > 0 ? syncedSets : null,
     effortAssumed: loggedWins
       ? lifts.some((s) => s.effortAssumed)
