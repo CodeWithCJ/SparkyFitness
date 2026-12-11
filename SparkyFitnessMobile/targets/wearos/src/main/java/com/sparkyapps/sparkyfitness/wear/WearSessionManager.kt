@@ -466,7 +466,6 @@ class WearSessionManager private constructor(private val appContext: Context) :
           settledRemovalNextAttemptAtMs = 0L
           true
         } else {
-          unpersistedOps[opId] = nextOp
           false
         }
       }
@@ -474,8 +473,17 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (deferred.pendingPhoneHandoff && !spillDirty && opId !in settledSpillOpIds) {
         return true
       }
+      val prevSpillDirty = spillDirty
+      val prevSpillRetryNextAttemptAtMs = spillRetryNextAttemptAtMs
       deferredExcessOps[opId] = deferred.copy(pendingPhoneHandoff = true)
-      return persistSpillLocked(nowMs).let { it.spillSaved && opId !in settledSpillOpIds }
+      val spillResult = persistSpillLocked(nowMs)
+      val committed = spillResult.spillSaved && opId !in settledSpillOpIds
+      if (!committed && !spillResult.spillSaved) {
+        deferredExcessOps[opId] = deferred
+        spillDirty = prevSpillDirty
+        spillRetryNextAttemptAtMs = prevSpillRetryNextAttemptAtMs
+      }
+      return committed
     }
 
     /**
@@ -3277,7 +3285,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                   synchronized(directTelemetryLock) {
                     directTelemetryStore.updateOp(op.opId) { existing ->
                       existing.copy(
-                        pendingPhoneHandoff = pinnedDurably || existing.pendingPhoneHandoff,
+                        pendingPhoneHandoff = pinnedDurably || op.pendingPhoneHandoff,
                         nextAttemptAtMs = retryAt
                       )
                     }
@@ -3325,7 +3333,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
                   synchronized(directTelemetryLock) {
                     directTelemetryStore.updateOp(op.opId) { existing ->
                       existing.copy(
-                        pendingPhoneHandoff = pinnedDurably || existing.pendingPhoneHandoff,
+                        pendingPhoneHandoff = pinnedDurably || op.pendingPhoneHandoff,
                         nextAttemptAtMs = retryAt
                       )
                     }
@@ -3482,7 +3490,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
                     val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
                     synchronized(directTelemetryLock) {
                       directTelemetryStore.updateOp(evictedOp.opId) { existing ->
-                        existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                        existing.copy(
+                          pendingPhoneHandoff = pinnedDurably || evictedOp.pendingPhoneHandoff,
+                          nextAttemptAtMs = retryAt
+                        )
                       }
                     }
                   }

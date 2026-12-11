@@ -12223,5 +12223,75 @@ class WearOsParityTest {
                 alreadyPinnedToPhone = true
             )
         )
+
+        // Failed ensureDurablePhoneHandoffPin on unpinned primary or spill ops must NOT leave
+        // pendingPhoneHandoff=true in the overlay across a subsequent updateOp (while preserving
+        // true once durably pinned).
+        var pinPrimaryDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "pin-prim",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                pendingPhoneHandoff = false,
+                batch = sampleBatch.copy(clientId = "pin-prim")
+            )
+        )
+        var pinSpillDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "pin-spill",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                pendingPhoneHandoff = false,
+                batch = sampleBatch.copy(clientId = "pin-spill")
+            )
+        )
+        var allowPinPrimarySave = false
+        var allowPinSpillSave = false
+        val pinStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { pinPrimaryDisk },
+            savePersisted = { next ->
+                if (allowPinPrimarySave) {
+                    pinPrimaryDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { pinSpillDisk },
+            saveSpill = { next ->
+                if (allowPinSpillSave) {
+                    pinSpillDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 1
+        )
+        assertFalse(pinStore.ensureDurablePhoneHandoffPin("pin-prim", nowMs = 1_000L))
+        allowPinPrimarySave = true
+        assertTrue(
+            pinStore.updateOp("pin-prim", nowMs = 1_100L) { existing ->
+                existing.copy(nextAttemptAtMs = 31_100L)
+            }
+        )
+        assertFalse(pinPrimaryDisk.single().pendingPhoneHandoff)
+        assertTrue(pinStore.ensureDurablePhoneHandoffPin("pin-prim", nowMs = 1_200L))
+        assertTrue(pinPrimaryDisk.single().pendingPhoneHandoff)
+
+        assertFalse(pinStore.ensureDurablePhoneHandoffPin("pin-spill", nowMs = 1_300L))
+        allowPinSpillSave = true
+        assertTrue(
+            pinStore.updateOp("pin-spill", nowMs = 1_400L) { existing ->
+                existing.copy(nextAttemptAtMs = 31_400L)
+            }
+        )
+        assertFalse(pinSpillDisk.single().pendingPhoneHandoff)
+        assertTrue(pinStore.ensureDurablePhoneHandoffPin("pin-spill", nowMs = 1_500L))
+        assertTrue(pinSpillDisk.single().pendingPhoneHandoff)
     }
 }
