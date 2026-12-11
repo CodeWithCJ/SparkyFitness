@@ -574,6 +574,16 @@ export interface ActiveWorkoutState {
    * `null`. Marks the session dirty so autosave persists the note.
    */
   setExerciseNotes: (entryId: string, notes: string | null) => void;
+  /**
+   * An exercise's library settings were edited while a workout is running: the
+   * workout copied them when the exercise was added, so refresh the copy.
+   * Today that is how weight and reps count (`load_convention`), which also
+   * decides whether the set menu offers left and right sides. A server that
+   * does not send the setting (undefined) leaves the workout as it is.
+   */
+  refreshExerciseSettings: (
+    exercise: Pick<Exercise, 'id' | 'load_convention'>
+  ) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
   addExercise: (exercise: Exercise) => void;
   /**
@@ -2701,6 +2711,34 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const trimmed = name.trim();
         if (trimmed.length === 0 || trimmed === session.name) return;
         set(buildSessionEditState(state, { ...session, name: trimmed }));
+      },
+
+      refreshExerciseSettings: (exercise) => {
+        const state = get();
+        const session = state.session;
+        if (!session || exercise.load_convention === undefined) return;
+        let changed = false;
+        const exercises = session.exercises.map((e) => {
+          const snapshot = e.exercise_snapshot;
+          if (
+            snapshot?.id !== exercise.id ||
+            snapshot.load_convention === exercise.load_convention
+          ) {
+            return e;
+          }
+          changed = true;
+          return {
+            ...e,
+            exercise_snapshot: {
+              ...snapshot,
+              load_convention: exercise.load_convention,
+            },
+          };
+        });
+        // No workout exercise uses it, or it already matches: skip the
+        // revision bump.
+        if (!changed) return;
+        set(buildSessionEditState(state, { ...session, exercises }));
       },
 
       setExerciseNotes: (entryId, notes) => {

@@ -2840,6 +2840,53 @@ describe('activeWorkoutStore', () => {
       });
     });
 
+    describe('refreshExerciseSettings', () => {
+      const snapshotId = () =>
+        useActiveWorkoutStore.getState().session!.exercises[0]
+          .exercise_snapshot!.id;
+
+      it('hands a running workout an exercise edited in the library', () => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: snapshotId() as string,
+          load_convention: 'per_side',
+        });
+        const state = useActiveWorkoutStore.getState();
+        expect(
+          state.session!.exercises[0].exercise_snapshot!.load_convention
+        ).toBe('per_side');
+        expect(state.sessionRevision).toBe(1);
+        expect(state.hasUnsavedChanges).toBe(true);
+      });
+
+      it('leaves other exercises alone', () => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: 'not-in-this-workout',
+          load_convention: 'per_side',
+        });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
+        expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+      });
+
+      it('is a no-op when the setting is unchanged', () => {
+        const id = snapshotId() as string;
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id, load_convention: 'per_side' });
+        const rev = useActiveWorkoutStore.getState().sessionRevision;
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id, load_convention: 'per_side' });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(rev);
+      });
+
+      it('ignores a server that does not send the setting', () => {
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id: snapshotId() as string });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
+      });
+    });
+
     describe('addExercise', () => {
       const newExercise = {
         id: 'ex-3',
