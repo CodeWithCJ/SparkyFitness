@@ -1979,6 +1979,59 @@ ALTER SEQUENCE public.backup_settings_id_seq OWNED BY public.backup_settings.id;
 
 
 --
+-- Name: bike_components; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bike_components (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    bike_id uuid NOT NULL,
+    component_type character varying(30) NOT NULL,
+    name character varying(120) NOT NULL,
+    installed_on date NOT NULL,
+    expected_life_km numeric(9,2),
+    expected_life_hours numeric(8,2),
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    retired_on date,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT bike_components_life_check CHECK ((((expected_life_km IS NOT NULL) OR (expected_life_hours IS NOT NULL)) AND ((expected_life_km IS NULL) OR (expected_life_km > (0)::numeric)) AND ((expected_life_hours IS NULL) OR (expected_life_hours > (0)::numeric)))),
+    CONSTRAINT bike_components_retired_check CHECK (((((status)::text = 'retired'::text) = (retired_on IS NOT NULL)) AND ((retired_on IS NULL) OR (retired_on >= installed_on)))),
+    CONSTRAINT bike_components_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[]))),
+    CONSTRAINT bike_components_type_check CHECK (((component_type)::text = ANY ((ARRAY['chain'::character varying, 'cassette'::character varying, 'tires'::character varying, 'brake_pads'::character varying, 'cables'::character varying, 'bar_tape'::character varying, 'custom'::character varying])::text[])))
+);
+
+
+--
+-- Name: bikes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bikes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(120) NOT NULL,
+    brand character varying(120),
+    model character varying(120),
+    purchase_date date,
+    purchase_price numeric(10,2),
+    starting_distance_km numeric(9,2) DEFAULT 0 NOT NULL,
+    starting_moving_time_seconds integer DEFAULT 0 NOT NULL,
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    retired_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT bikes_starting_check CHECK (((starting_distance_km >= (0)::numeric) AND (starting_moving_time_seconds >= 0))),
+    CONSTRAINT bikes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
+);
+
+
+--
 -- Name: challenge_activity_cards; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2641,6 +2694,7 @@ CREATE TABLE public.exercise_entries (
     calorie_link_resolution text,
     health_activity_type text,
     exclude_from_vo2_estimate boolean,
+    bike_id uuid,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
     CONSTRAINT chk_exercise_entries_calories_applied CHECK (((calories_applied IS NULL) OR (calories_applied >= (0)::numeric))),
     CONSTRAINT chk_exercise_entries_workout_effort CHECK (((workout_effort IS NULL) OR ((workout_effort >= 1) AND (workout_effort <= 10)))),
@@ -7176,6 +7230,22 @@ ALTER TABLE ONLY public.backup_settings
 
 
 --
+-- Name: bike_components bike_components_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bike_components
+    ADD CONSTRAINT bike_components_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bikes bikes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bikes
+    ADD CONSTRAINT bikes_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: challenge_activity_cards challenge_activity_cards_entry_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8936,6 +9006,34 @@ CREATE INDEX idx_assignment_sets_assignment_id ON public.workout_plan_assignment
 
 
 --
+-- Name: idx_bike_components_bike; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bike_components_bike ON public.bike_components USING btree (bike_id, status);
+
+
+--
+-- Name: idx_bike_components_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bike_components_user ON public.bike_components USING btree (user_id);
+
+
+--
+-- Name: idx_bikes_user_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bikes_user_default ON public.bikes USING btree (user_id) WHERE is_default;
+
+
+--
+-- Name: idx_bikes_user_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bikes_user_status ON public.bikes USING btree (user_id, status);
+
+
+--
 -- Name: idx_challenge_activity_cards_challenge_day; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9129,6 +9227,13 @@ CREATE INDEX idx_daily_sleep_need_lookup ON public.daily_sleep_need USING btree 
 --
 
 CREATE INDEX idx_day_classification_user ON public.day_classification_cache USING btree (user_id);
+
+
+--
+-- Name: idx_exercise_entries_bike_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_entries_bike_id ON public.exercise_entries USING btree (bike_id) WHERE (bike_id IS NOT NULL);
 
 
 --
@@ -10855,6 +10960,62 @@ ALTER TABLE ONLY public.api_key
 
 
 --
+-- Name: bike_components bike_components_bike_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bike_components
+    ADD CONSTRAINT bike_components_bike_id_fkey FOREIGN KEY (bike_id) REFERENCES public.bikes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bike_components bike_components_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bike_components
+    ADD CONSTRAINT bike_components_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bike_components bike_components_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bike_components
+    ADD CONSTRAINT bike_components_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bike_components bike_components_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bike_components
+    ADD CONSTRAINT bike_components_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bikes bikes_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bikes
+    ADD CONSTRAINT bikes_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bikes bikes_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bikes
+    ADD CONSTRAINT bikes_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bikes bikes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bikes
+    ADD CONSTRAINT bikes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: challenge_activity_cards challenge_activity_cards_challenge_id_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11108,6 +11269,14 @@ ALTER TABLE ONLY public.daily_sleep_need
 
 ALTER TABLE ONLY public.day_classification_cache
     ADD CONSTRAINT day_classification_cache_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_entries exercise_entries_bike_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entries
+    ADD CONSTRAINT exercise_entries_bike_id_fkey FOREIGN KEY (bike_id) REFERENCES public.bikes(id) ON DELETE SET NULL;
 
 
 --
@@ -13209,6 +13378,18 @@ CREATE POLICY ai_service_settings_update_policy ON public.ai_service_settings FO
 ALTER TABLE public.api_key ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: bike_components; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bike_components ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bikes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bikes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: challenge_activity_cards; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13739,6 +13920,20 @@ ALTER TABLE public.medications ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.mindfulness_sessions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bike_components modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: bikes modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
 
 --
 -- Name: check_in_measurements modify_policy; Type: POLICY; Schema: public; Owner: -
@@ -14794,6 +14989,20 @@ ALTER TABLE public.run_programs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT USING (((exercise_preset_entry_id IS NOT NULL) AND (EXISTS ( SELECT 1
    FROM public.exercise_preset_entries epe
   WHERE ((epe.id = exercise_entries.exercise_preset_entry_id) AND public.has_diary_read_access(epe.user_id))))));
+
+
+--
+-- Name: bike_components select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bike_components FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: bikes select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bikes FOR SELECT USING (public.has_diary_read_access(user_id));
 
 
 --
@@ -16212,6 +16421,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.backup_settings TO sparky_app;
 --
 
 GRANT SELECT,USAGE ON SEQUENCE public.backup_settings_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE bike_components; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bike_components TO sparky_app;
+
+
+--
+-- Name: TABLE bikes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bikes TO sparky_app;
 
 
 --
