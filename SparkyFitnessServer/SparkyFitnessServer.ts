@@ -18,7 +18,7 @@ import { installShutdownHandlers } from './utils/gracefulShutdown.js';
 import { watchAuthSchema } from './utils/authSchemaWatch.js';
 import { log } from './config/logging.js';
 import { authenticate, authenticateMcp } from './middleware/authMiddleware.js';
-import { isReadOnlyApiKeyAuthMutation } from './middleware/readOnlyApiKeyGuard.js';
+import { isApiKeyAuthRouteBlocked } from './middleware/readOnlyApiKeyGuard.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -466,15 +466,17 @@ app.use(async (req, res, next) => {
       );
     }
 
-    // A read-only API key must not reach Better Auth's own mutations either
-    // (creating a new full-access key, changing the password, ...). These
-    // routes never pass through `authenticate`, so check here (issue #2678).
-    if (await isReadOnlyApiKeyAuthMutation(req)) {
+    // API keys of any scope must not reach Better Auth's account-level
+    // mutations, passkey registration, or admin routes. These routes never
+    // pass through `authenticate`, so check here.
+    if (await isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
-        `[AUTH HANDLER] Read-only API key refused for ${req.method} ${req.path}`
+        `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`
       );
-      return res.status(403).json({ error: 'This API key is read-only.' });
+      return res
+        .status(403)
+        .json({ error: 'API keys cannot perform account-level actions.' });
     }
 
     const handledMcpOAuthRequest = await interceptMcpOAuthAuthRequest(

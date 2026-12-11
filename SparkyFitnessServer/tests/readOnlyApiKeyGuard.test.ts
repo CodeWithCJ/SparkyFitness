@@ -1,58 +1,98 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Better Auth's own routes (/api/auth/*) skip `authenticate`, so the early
-// interceptor asks this guard before handing a mutation to Better Auth (#2678).
-const { mockGetSession, mockGetApiKeyPermissions } = vi.hoisted(() => ({
+// interceptor asks this guard before handing a request to Better Auth.
+const { mockGetSession } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
-  mockGetApiKeyPermissions: vi.fn(),
 }));
 
 vi.mock('../auth.js', () => ({
   auth: { api: { getSession: mockGetSession } },
 }));
-vi.mock('../models/apiKeyRepository.js', () => ({
-  getApiKeyPermissions: mockGetApiKeyPermissions,
-  default: { getApiKeyPermissions: mockGetApiKeyPermissions },
-}));
 
-import { isReadOnlyApiKeyAuthMutation } from '../middleware/readOnlyApiKeyGuard.js';
+import { isApiKeyAuthRouteBlocked } from '../middleware/readOnlyApiKeyGuard.js';
 
 const KEY_HEADERS = { 'x-api-key': 'k'.repeat(64) };
 
-describe('isReadOnlyApiKeyAuthMutation (#2678)', () => {
+describe('isApiKeyAuthRouteBlocked', () => {
   beforeEach(() => {
     mockGetSession.mockReset();
-    mockGetApiKeyPermissions.mockReset();
     mockGetSession.mockResolvedValue({
       user: { id: 'u1' },
       session: { id: 'key-1' },
     });
-    mockGetApiKeyPermissions.mockResolvedValue('{"sparky":["read"]}');
   });
 
-  it('blocks a read-only key creating another key', async () => {
+  it('blocks a read-only or full-access API key on /api/auth/api-key/create', async () => {
     await expect(
-      isReadOnlyApiKeyAuthMutation({ method: 'POST', headers: KEY_HEADERS })
+      isApiKeyAuthRouteBlocked({
+        method: 'POST',
+        path: '/api/auth/api-key/create',
+        headers: KEY_HEADERS,
+      })
     ).resolves.toBe(true);
   });
 
-  it('lets a read-only key read', async () => {
+  it('blocks an API key on passkey registration routes regardless of method', async () => {
+    for (const method of ['GET', 'POST']) {
+      for (const path of [
+        '/api/auth/passkey/generate-register-options',
+        '/api/auth/passkey/verify-registration',
+      ]) {
+        await expect(
+          isApiKeyAuthRouteBlocked({ method, path, headers: KEY_HEADERS })
+        ).resolves.toBe(true);
+      }
+    }
+  });
+
+  it('blocks an API key on /api/auth/admin/* routes regardless of method', async () => {
+    for (const method of ['GET', 'POST']) {
+      await expect(
+        isApiKeyAuthRouteBlocked({
+          method,
+          path: '/api/auth/admin/list-users',
+          headers: KEY_HEADERS,
+        })
+      ).resolves.toBe(true);
+    }
+  });
+
+  it('blocks an API key on /api/auth/change-password', async () => {
     await expect(
-      isReadOnlyApiKeyAuthMutation({ method: 'GET', headers: KEY_HEADERS })
+      isApiKeyAuthRouteBlocked({
+        method: 'POST',
+        path: '/api/auth/change-password',
+        headers: KEY_HEADERS,
+      })
+    ).resolves.toBe(true);
+  });
+
+  it('lets an API key read GET /api/auth/get-session', async () => {
+    await expect(
+      isApiKeyAuthRouteBlocked({
+        method: 'GET',
+        path: '/api/auth/get-session',
+        headers: KEY_HEADERS,
+      })
     ).resolves.toBe(false);
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
-  it('lets a full-access key through', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue(null);
+  it('ignores requests without an API key (cookie sessions)', async () => {
     await expect(
-      isReadOnlyApiKeyAuthMutation({ method: 'POST', headers: KEY_HEADERS })
+      isApiKeyAuthRouteBlocked({
+        method: 'POST',
+        path: '/api/auth/api-key/create',
+        headers: {},
+      })
     ).resolves.toBe(false);
-  });
-
-  it('ignores requests without an API key', async () => {
     await expect(
-      isReadOnlyApiKeyAuthMutation({ method: 'POST', headers: {} })
+      isApiKeyAuthRouteBlocked({
+        method: 'GET',
+        path: '/api/auth/admin/list-users',
+        headers: {},
+      })
     ).resolves.toBe(false);
     expect(mockGetSession).not.toHaveBeenCalled();
   });
@@ -60,7 +100,11 @@ describe('isReadOnlyApiKeyAuthMutation (#2678)', () => {
   it('leaves an invalid key to Better Auth', async () => {
     mockGetSession.mockRejectedValue(new Error('INVALID_API_KEY'));
     await expect(
-      isReadOnlyApiKeyAuthMutation({ method: 'POST', headers: KEY_HEADERS })
+      isApiKeyAuthRouteBlocked({
+        method: 'POST',
+        path: '/api/auth/api-key/create',
+        headers: KEY_HEADERS,
+      })
     ).resolves.toBe(false);
   });
 });
