@@ -47,7 +47,8 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { buildWarmupDrafts, hasLoggedWarmup } from '../utils/warmupDrafts';
 import {
   WARMUP_REST_SEC,
-  usesBarbell,
+  usesPlates,
+  type PresetExerciseMachine,
   type GymMachineResponse,
 } from '@workspace/shared';
 import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
@@ -63,6 +64,7 @@ import type {
 import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { usePlateInventory } from '../hooks/usePlateInventory';
+import { useGymMachines } from '../hooks/useGymMachines';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -518,6 +520,7 @@ const WorkoutFormExerciseList = forwardRef<
       setId: setTypeMenu.setId,
       currentType: set.setType ?? 'normal',
       equipment: owner.exerciseEquipment ?? null,
+      machine: owner.machine ?? null,
       // The draft holds the weight as typed, in the display unit.
       weightText: set.weight,
     };
@@ -526,7 +529,10 @@ const WorkoutFormExerciseList = forwardRef<
   const [plateCalc, setPlateCalc] = useState<{
     targetWeight: number | null;
     equipment: readonly string[] | null;
+    machine: PresetExerciseMachine | null;
   } | null>(null);
+  // Plate-loaded machines an exercise can name in its equipment.
+  const { machines: savedMachines } = useGymMachines();
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
   // Existing-session drafts carry a full snapshot; freshly-added ones are
@@ -955,7 +961,13 @@ const WorkoutFormExerciseList = forwardRef<
           }
         }}
         onOpenPlateCalculator={
-          setTypeTarget != null && usesBarbell(setTypeTarget.equipment)
+          setTypeTarget != null &&
+          usesPlates(
+            setTypeTarget.equipment,
+            setTypeTarget.machine,
+            savedMachines,
+            plateInventory.bars
+          )
             ? () => {
                 const typed = Number(
                   setTypeTarget.weightText.replace(',', '.').trim()
@@ -968,6 +980,7 @@ const WorkoutFormExerciseList = forwardRef<
                       ? typed
                       : null,
                   equipment: setTypeTarget.equipment,
+                  machine: setTypeTarget.machine,
                 });
                 setSetTypeMenu(null);
               }
@@ -986,6 +999,7 @@ const WorkoutFormExerciseList = forwardRef<
           targetWeight={plateCalc?.targetWeight ?? null}
           weightUnit={weightUnit}
           equipment={plateCalc?.equipment}
+          machine={plateCalc?.machine}
         />
       )}
     </Animated.View>

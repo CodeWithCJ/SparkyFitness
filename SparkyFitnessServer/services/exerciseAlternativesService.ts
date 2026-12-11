@@ -29,6 +29,7 @@ import {
   type AlternativeCandidate,
 } from '../utils/exerciseAlternativesRanking.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { loadEquipmentAliases } from './equipmentAliasService.js';
 
 /** How far back "recently performed" looks. */
 export const ALTERNATIVES_RECENCY_DAYS = 90;
@@ -209,7 +210,7 @@ export async function getExerciseAlternatives(
   const wantCatalog =
     options.includeCatalog &&
     (await hasActiveFreeExerciseDbProvider(userId, authenticatedUserId));
-  const [libraryRows, usage, catalog] = await Promise.all([
+  const [libraryRows, usage, catalog, equipmentAliases] = await Promise.all([
     getAlternativeLibraryCandidates(userId, authenticatedUserId, spellings),
     getRecentExerciseUsage(
       userId,
@@ -218,6 +219,7 @@ export async function getExerciseAlternatives(
       today
     ),
     wantCatalog ? loadCatalog() : Promise.resolve(null),
+    loadEquipmentAliases(userId, authenticatedUserId),
   ]);
 
   const excluded = new Set(options.excludeIds);
@@ -266,6 +268,7 @@ export async function getExerciseAlternatives(
     mode: options.mode,
     availableEquipment: options.equipment,
     excludeMuscles: options.excludeMuscles,
+    equipmentAliases,
   }).slice(0, options.limit);
 
   return {

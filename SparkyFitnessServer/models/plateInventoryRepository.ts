@@ -1,8 +1,12 @@
 import { getClient } from '../db/poolManager.js';
-import type {
-  PlateInventoryResponse,
-  SavePlateInventoryBody,
+import {
+  barRenames,
+  type PlateBar,
+  type PlateInventoryResponse,
+  type SavePlateInventoryBody,
+  type SavePlateInventoryResponse,
 } from '@workspace/shared';
+import { renameEquipmentTagsOnExercises } from './exerciseEquipmentTags.js';
 
 const COLUMNS = `id, user_id, weight_unit, bars, plates, collars_enabled,
   collar_weight, created_at, updated_at`;
@@ -41,14 +45,23 @@ export async function getPlateInventory(
   }
 }
 
-/** Creates the person's inventory or replaces the one they have. */
+/**
+ * Creates the person's inventory or replaces the one they have. A bar renamed
+ * in the same save is renamed in the person's exercise equipment tags too.
+ */
 export async function savePlateInventory(
   userId: string,
   data: SavePlateInventoryBody,
   authenticatedUserId?: string
-): Promise<PlateInventoryResponse> {
+): Promise<SavePlateInventoryResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    const previous = await client.query(
+      'SELECT bars FROM plate_inventories WHERE user_id = $1 FOR UPDATE',
+      [userId]
+    );
+    const previousBars: PlateBar[] | undefined = previous.rows[0]?.bars;
     const actor = authenticatedUserId ?? userId;
     const result = await client.query(
       `INSERT INTO plate_inventories (
@@ -74,7 +87,18 @@ export async function savePlateInventory(
         actor,
       ]
     );
-    return mapRow(result.rows[0]);
+    const renames = previousBars
+      ? barRenames(previousBars, data.bars)
+      : new Map<string, string>();
+    const exercisesRenamed =
+      renames.size > 0
+        ? await renameEquipmentTagsOnExercises(client, userId, renames)
+        : 0;
+    await client.query('COMMIT');
+    return { ...mapRow(result.rows[0]), exercises_renamed: exercisesRenamed };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

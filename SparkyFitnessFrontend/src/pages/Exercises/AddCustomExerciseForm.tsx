@@ -1,5 +1,6 @@
 // pages/Exercises/AddCustomExerciseForm.tsx
 import { useTranslation } from 'react-i18next';
+import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,11 +21,9 @@ import {
 import {
   isExerciseModality,
   CANONICAL_MUSCLES,
-  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
-  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
 import { TagInput } from '@/components/ui/TagInput';
@@ -40,6 +39,7 @@ export default function AddCustomExerciseForm({
   form,
 }: AddCustomExerciseFormProps) {
   const { t } = useTranslation();
+  const barEquipment = useBarEquipmentTags();
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const {
     newExerciseName,
@@ -352,8 +352,8 @@ export default function AddCustomExerciseForm({
             id="equipment"
             value={newExerciseEquipment}
             onChange={setNewExerciseEquipment}
-            suggestions={CANONICAL_EQUIPMENT}
-            resolveValue={resolveCanonicalOrCustomEquipment}
+            suggestions={barEquipment.suggestions}
+            resolveValue={barEquipment.resolveValue}
             getLabel={(eq) => localizeEquipment(t, eq)}
             isCanonical={isCanonicalEquipment}
           />

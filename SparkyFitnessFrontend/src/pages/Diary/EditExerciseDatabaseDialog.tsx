@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   Dialog,
   DialogContent,
@@ -34,11 +35,9 @@ import {
   isExerciseModality,
   resolveExerciseModality,
   CANONICAL_MUSCLES,
-  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
-  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import { TagInput } from '@/components/ui/TagInput';
@@ -68,6 +67,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   getEnergyUnitString,
 }) => {
   const { t } = useTranslation();
+  const barEquipment = useBarEquipmentTags();
   const { loggingLevel } = usePreferences();
   const { mutateAsync: updateExercise } = useUpdateExerciseMutation();
 
@@ -400,8 +400,8 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
                 id="db-equipment"
                 value={formData.equipment || []}
                 onChange={(tags) => handleFieldChange('equipment', tags)}
-                suggestions={CANONICAL_EQUIPMENT}
-                resolveValue={resolveCanonicalOrCustomEquipment}
+                suggestions={barEquipment.suggestions}
+                resolveValue={barEquipment.resolveValue}
                 getLabel={(eq) => localizeEquipment(t, eq)}
                 isCanonical={isCanonicalEquipment}
               />

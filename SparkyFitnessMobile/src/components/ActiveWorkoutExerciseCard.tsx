@@ -72,7 +72,6 @@ import {
   FAILURES_ALLOWED_MAX,
   gymMachineTitle,
   isBodyweightModality,
-  usesBarbell,
   type GymMachineResponse,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
@@ -99,6 +98,7 @@ import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
+import { useUsesPlates } from '../hooks/usePlateInventory';
 
 interface ActiveWorkoutExerciseCardProps {
   exercise: WorkoutCardExercise;
@@ -651,8 +651,8 @@ function ActiveWorkoutExerciseCard({
   // The set the plates graphic shows: the active one, else the first working
   // set, using the weight it would log (typed or assumed).
   const plateEquipment = exercise.exercise_snapshot?.equipment ?? null;
-  const showPlates =
-    mode !== 'view' && !cardioForm && usesBarbell(plateEquipment);
+  const platesUsed = useUsesPlates(plateEquipment, machine);
+  const showPlates = mode !== 'view' && !cardioForm && platesUsed;
   const plateTargetKgValue = useMemo(
     () =>
       showPlates
@@ -1684,6 +1684,7 @@ function ActiveWorkoutExerciseCard({
                 )}
                 weightUnit={weightUnit}
                 equipment={plateEquipment}
+                machine={machine}
               />
             )}
             {bestDisplay != null && (

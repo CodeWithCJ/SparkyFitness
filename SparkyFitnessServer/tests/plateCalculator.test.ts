@@ -8,8 +8,25 @@ import {
   PLATE_PRESETS,
   plateCalcInputFor,
   presetInventory,
+  barNamedInEquipment,
+  barNameKey,
+  aliasNamesFor,
+  barRenames,
+  equipmentAliasesFor,
+  withEquipmentAliases,
+  isBuiltInEquipmentName,
+  misusesPresetBarId,
+  presetBarId,
+  machineBaseWeightIn,
+  machineRename,
+  plateCalcInputForMachine,
+  plateMachineFor,
+  renameBarTags,
+  resolveBarEquipment,
   suggestBar,
   usesBarbell,
+  withBarEquipmentSuggestions,
+  type PlateBar,
   type PlateDenomination,
 } from '@workspace/shared';
 
@@ -293,6 +310,119 @@ describe('plate helpers', () => {
   });
 });
 
+describe('bars named in equipment', () => {
+  const bars: PlateBar[] = [
+    { id: 'b1', name: null, kind: 'barbell', weight: 20 },
+    { id: 'b2', name: null, kind: 'trap', weight: 25 },
+    { id: 'b3', name: null, kind: 'ez', weight: 7.5 },
+    { id: 'ssb', name: 'Safety  squat bar ', kind: 'other', weight: 30 },
+    { id: 'ohio', name: 'Rogue Ohio', kind: 'barbell', weight: 20.4 },
+  ];
+
+  it('compares names ignoring case and spaces', () => {
+    expect(barNameKey('  Safety   Squat Bar ')).toBe('safety squat bar');
+    expect(barNamedInEquipment(['safety squat bar'], bars)?.id).toBe('ssb');
+    expect(barNamedInEquipment('ROGUE ohio', bars)?.id).toBe('ohio');
+    expect(barNamedInEquipment(['barbell'], bars)).toBeNull();
+    expect(barNamedInEquipment(['', '  '], bars)).toBeNull();
+    expect(barNamedInEquipment(['Rogue Ohio'], null)).toBeNull();
+  });
+
+  it('puts a named bar ahead of the trap, EZ and barbell rules', () => {
+    expect(suggestBar(['Trap bar', 'Safety squat bar'], bars)?.id).toBe('ssb');
+    expect(
+      suggestBar(['barbell', 'E-Z curl bar', 'Rogue Ohio'], bars)?.id
+    ).toBe('ohio');
+    // The first bar in the person's order wins when several are named.
+    expect(suggestBar(['Rogue Ohio', 'Safety squat bar'], bars)?.id).toBe(
+      'ssb'
+    );
+    expect(suggestBar(['trap bar'], bars)?.id).toBe('b2');
+  });
+
+  it('treats an exercise that names a bar as loaded on a bar', () => {
+    expect(usesBarbell(['Safety squat bar'])).toBe(false);
+    expect(usesBarbell(['Safety squat bar'], bars)).toBe(true);
+    expect(usesBarbell(['dumbbell'], bars)).toBe(false);
+  });
+
+  it('suggests named bars first, each name once', () => {
+    const withDuplicate: PlateBar[] = [
+      ...bars,
+      { id: 'x', name: 'safety squat bar', kind: 'other', weight: 1 },
+    ];
+    expect(
+      withBarEquipmentSuggestions(['barbell', 'rogue ohio'], withDuplicate)
+    ).toEqual(['Safety  squat bar', 'barbell', 'rogue ohio']);
+    expect(withBarEquipmentSuggestions(['barbell'], undefined)).toEqual([
+      'barbell',
+    ]);
+  });
+
+  it("stores a typed bar name in the bar's spelling", () => {
+    const resolve = (input: string) => `resolved:${input.trim()}`;
+    expect(resolveBarEquipment(' rogue ohio ', bars, resolve)).toBe(
+      'Rogue Ohio'
+    );
+    expect(resolveBarEquipment('Kettlebell', bars, resolve)).toBe(
+      'resolved:Kettlebell'
+    );
+  });
+
+  it('finds the bars a save renames, by id', () => {
+    const before = [
+      { id: 'a', name: 'SSB' },
+      { id: 'b', name: null },
+      { id: 'c', name: 'Old' },
+      { id: 'd', name: 'Gone' },
+    ];
+    const after = [
+      { id: 'a', name: 'Safety squat bar' },
+      { id: 'b', name: 'Now named' },
+      { id: 'c', name: 'Old' },
+    ];
+    expect([...barRenames(before, after)]).toEqual([
+      ['ssb', 'Safety squat bar'],
+    ]);
+    // A spelling change still renames the tags.
+    expect([
+      ...barRenames([{ id: 'a', name: 'ssb' }], [{ id: 'a', name: 'SSB' }]),
+    ]).toEqual([['ssb', 'SSB']]);
+    // Another bar now carries the old name, so its tags stay with that bar.
+    expect(
+      barRenames(
+        [
+          { id: 'a', name: 'Ohio' },
+          { id: 'b', name: 'Other' },
+        ],
+        [
+          { id: 'a', name: 'Power bar' },
+          { id: 'b', name: 'Ohio' },
+        ]
+      ).has('ohio')
+    ).toBe(false);
+  });
+
+  it('renames tags, swaps included, and keeps each tag once', () => {
+    const renames = new Map([
+      ['a', 'B'],
+      ['b', 'A'],
+    ]);
+    expect(renameBarTags(['a', 'barbell', 'b'], renames)).toEqual([
+      'B',
+      'barbell',
+      'A',
+    ]);
+    expect(
+      renameBarTags(
+        ['SSB', 'Safety squat bar'],
+        new Map([['ssb', 'Safety squat bar']])
+      )
+    ).toEqual(['Safety squat bar']);
+    expect(renameBarTags(['barbell', 'barbell'], renames)).toBeNull();
+  });
+});
+
 describe('inventory helpers', () => {
   it('builds a kg and a lb preset with ids and no collars counted', () => {
     const kg = presetInventory('kg');
@@ -382,5 +512,173 @@ describe('nextLoadableWeight', () => {
       'down'
     );
     expect(mixed).toBeCloseTo(44.092, 2);
+  });
+});
+
+describe('plate-loaded machines', () => {
+  const lbInventory = presetInventory('lbs');
+  const legPress = {
+    name: 'Leg press',
+    plate_loaded: true,
+    // 150 lb as stored (kg, three decimals).
+    base_weight_kg: 68.039,
+    weight_horns: 2,
+  };
+
+  it('splits the plates of a logged total over the horns, after the base', () => {
+    const result = calculatePlateLoad(
+      plateCalcInputForMachine(lbInventory, legPress, 330, 'lbs')
+    );
+    expect(result.status).toBe('exact');
+    expect(result.barWeight).toBe(150);
+    expect(result.loadingPoints).toBe(2);
+    expect(result.collarsWeight).toBe(0);
+    expect(result.load?.perSideWeight).toBe(90);
+    expect(result.load?.totalWeight).toBe(330);
+  });
+
+  it('puts every plate on a single horn', () => {
+    const result = calculatePlateLoad(
+      plateCalcInputForMachine(
+        lbInventory,
+        { ...legPress, base_weight_kg: 0, weight_horns: 1 },
+        180,
+        'lbs'
+      )
+    );
+    expect(result.status).toBe('exact');
+    // Two pairs of 45 are four plates, all on the one horn.
+    expect(result.load?.plates).toEqual([{ weight: 45, count: 4 }]);
+    expect(result.load?.totalWeight).toBe(180);
+  });
+
+  it('shares the plates over four horns, so fewer fit on each', () => {
+    const result = calculatePlateLoad({
+      targetWeight: 360,
+      targetUnit: 'lbs',
+      inventoryUnit: 'lbs',
+      barWeight: 0,
+      plates: [{ weight: 45, pairs: 2 }],
+      loadingPoints: 4,
+    });
+    // Four 45s spread over four horns: one each, so 180 is the most.
+    expect(result.status).toBe('inexact');
+    expect(result.below?.totalWeight).toBe(180);
+    expect(result.above).toBeNull();
+  });
+
+  it('keeps a bar on two sides when no count is given', () => {
+    const result = calculatePlateLoad(kgInput(100));
+    expect(result.loadingPoints).toBe(2);
+    expect(result.load?.perSideWeight).toBe(40);
+  });
+
+  it('refuses a horn count out of range', () => {
+    expect(
+      calculatePlateLoad({ ...kgInput(100), loadingPoints: 0 }).status
+    ).toBe('invalid');
+    expect(
+      calculatePlateLoad({ ...kgInput(100), loadingPoints: 9 }).status
+    ).toBe('invalid');
+  });
+
+  it('gives back the base weight typed in either unit', () => {
+    expect(machineBaseWeightIn(68.039, 'lbs')).toBe(150);
+    expect(machineBaseWeightIn(68.039, 'kg')).toBe(68.039);
+    expect(machineBaseWeightIn(null, 'kg')).toBe(0);
+  });
+
+  it('picks the linked machine, then one the equipment names', () => {
+    const smith = { name: 'Smith', plate_loaded: false };
+    const hack = { name: 'Hack squat', plate_loaded: true };
+    expect(plateMachineFor(['barbell'], legPress, [hack])).toBe(legPress);
+    expect(plateMachineFor(['hack squat'], null, [hack])).toBe(hack);
+    expect(plateMachineFor(['smith'], null, [smith])).toBeNull();
+    // A linked machine that is not plate loaded leaves the tags to decide.
+    expect(plateMachineFor(['Hack squat'], smith, [hack])).toBe(hack);
+    expect(plateMachineFor(['barbell'], null, [hack])).toBeNull();
+  });
+
+  it('renames tags only for a plate-loaded machine with its own name', () => {
+    expect([
+      ...machineRename('Leg press', 'Linear leg press', legPress, [])!,
+    ]).toEqual([['leg press', 'Linear leg press']]);
+    expect(
+      machineRename('Leg press', 'X', { ...legPress, plate_loaded: false }, [])
+    ).toBeNull();
+    // Another plate-loaded machine still has the old name.
+    expect(
+      machineRename('Leg press', 'X', legPress, [
+        { name: 'leg  press', plate_loaded: true },
+      ])
+    ).toBeNull();
+    // A built-in equipment name is every exercise's own tag.
+    expect(machineRename('Smith machine', 'X', legPress, [])).toBeNull();
+    expect(
+      barRenames([{ id: 'a', name: 'Barbell' }], [{ id: 'a', name: 'Gym bar' }])
+        .size
+    ).toBe(0);
+  });
+});
+
+describe('reserved bar names and ids', () => {
+  it('treats built-in equipment and its spellings as reserved names', () => {
+    expect(isBuiltInEquipmentName('Barbell')).toBe(true);
+    expect(isBuiltInEquipmentName(' ez bar ')).toBe(true);
+    expect(isBuiltInEquipmentName('Smith machine')).toBe(true);
+    expect(isBuiltInEquipmentName('Safety squat bar')).toBe(false);
+    expect(isBuiltInEquipmentName('Rogue Ohio')).toBe(false);
+  });
+
+  it('keeps each preset id for the standard bar of its kind', () => {
+    expect(presetBarId('ez')).toBe('preset-ez');
+    expect(misusesPresetBarId({ id: 'preset-ez', kind: 'ez' })).toBe(false);
+    expect(misusesPresetBarId({ id: 'bar-1', kind: 'other' })).toBe(false);
+    expect(misusesPresetBarId({ id: 'preset-ez', kind: 'barbell' })).toBe(true);
+    expect(misusesPresetBarId({ id: 'preset-other', kind: 'other' })).toBe(
+      true
+    );
+    expect(misusesPresetBarId({ id: 'preset-x', kind: 'barbell' })).toBe(true);
+  });
+});
+
+describe('own equipment names', () => {
+  const aliases = equipmentAliasesFor(
+    [
+      { name: null, kind: 'barbell' },
+      { name: 'Safety squat bar', kind: 'other' },
+      { name: 'My curl bar', kind: 'ez' },
+      // Built-in names are generic tags, never an alias.
+      { name: 'Barbell', kind: 'other' },
+    ],
+    [
+      { name: 'Leg press', plate_loaded: true },
+      { name: 'Chest press', plate_loaded: false },
+    ]
+  );
+
+  it('maps named bars and plate-loaded machines to what they count as', () => {
+    expect([...aliases.values()]).toEqual([
+      { name: 'Safety squat bar', equipment: 'barbell' },
+      { name: 'My curl bar', equipment: 'e-z curl bar' },
+      { name: 'Leg press', equipment: 'machine' },
+    ]);
+  });
+
+  it('replaces own names in tags, ignoring case and spaces', () => {
+    expect(
+      withEquipmentAliases(['safety  squat bar', 'bench', 'LEG PRESS'], aliases)
+    ).toEqual(['barbell', 'bench', 'machine']);
+    expect(withEquipmentAliases(['bench'], null)).toEqual(['bench']);
+    expect(withEquipmentAliases(null, aliases)).toEqual([]);
+  });
+
+  it('lists the own names an equipment filter should also match', () => {
+    expect(aliasNamesFor(['barbell'], aliases)).toEqual(['Safety squat bar']);
+    expect(aliasNamesFor(['EZ bar', 'Machines'], aliases)).toEqual([
+      'My curl bar',
+      'Leg press',
+    ]);
+    expect(aliasNamesFor(['dumbbell'], aliases)).toEqual([]);
   });
 });

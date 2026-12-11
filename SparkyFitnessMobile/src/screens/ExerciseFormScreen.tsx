@@ -25,9 +25,7 @@ import {
   isExerciseModality,
   isHealthActivityType,
   CANONICAL_MUSCLES,
-  CANONICAL_EQUIPMENT,
   resolveCanonicalOrCustomMuscle,
-  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
 import { localizeHealthActivityType } from '../localization/healthActivityTypes';
@@ -41,6 +39,7 @@ import type {
   UpdateExercisePayload,
 } from '../services/api/exerciseApi';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { useBarEquipmentTags } from '../hooks/usePlateInventory';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
@@ -188,6 +187,7 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const barEquipment = useBarEquipmentTags();
   // The form keeps kcal per hour; the field shows and takes the account's unit.
   const caloriesPerHourInput = useEnergyInputText(
     state.caloriesPerHourText,
@@ -557,8 +557,8 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
               onChange={(equipment) =>
                 setState((prev) => ({ ...prev, equipment }))
               }
-              suggestions={CANONICAL_EQUIPMENT}
-              resolveValue={resolveCanonicalOrCustomEquipment}
+              suggestions={barEquipment.suggestions}
+              resolveValue={barEquipment.resolveValue}
               getLabel={(eq) =>
                 localizeExerciseTaxonomyValue(t, 'equipment', eq)
               }

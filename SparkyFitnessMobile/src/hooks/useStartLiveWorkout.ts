@@ -6,12 +6,15 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type {
-  CreatePresetSessionRequest,
-  GetPlateInventoryResponse,
-  PresetSessionExerciseRequest,
-  PresetSessionResponse,
-  WorkoutFormat,
+import {
+  plateMachineFor,
+  type CreatePresetSessionRequest,
+  type GetPlateInventoryResponse,
+  type GymMachineResponse,
+  type PlateLoadedMachineFields,
+  type PresetSessionExerciseRequest,
+  type PresetSessionResponse,
+  type WorkoutFormat,
 } from '@workspace/shared';
 import { createWorkout } from '../services/api/exerciseApi';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
@@ -25,6 +28,7 @@ import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
 import {
+  gymMachinesQueryKey,
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
@@ -229,13 +233,26 @@ function withWarmupScaling(
  * standard set when none is saved or loaded yet); `useWatchPlanSync` resends
  * the plan when it arrives.
  */
-function watchPlateFields(equipment: readonly string[] | null | undefined) {
+function watchPlateFields(
+  equipment: readonly string[] | null | undefined,
+  machine: PlateLoadedMachineFields | null | undefined
+) {
   const label = watchEquipmentLabel(equipment);
-  const plates = buildWatchPlateConfig(
-    equipment,
-    cachedPlateInventory(),
-    cachedWeightUnit()
-  );
+  // The watch's plate maths knows bars only, so a plate-loaded machine's
+  // exercise gets no plates there rather than a wrong split.
+  const onMachine =
+    plateMachineFor(
+      equipment,
+      machine,
+      queryClient.getQueryData<GymMachineResponse[]>([...gymMachinesQueryKey])
+    ) != null;
+  const plates = onMachine
+    ? undefined
+    : buildWatchPlateConfig(
+        equipment,
+        cachedPlateInventory(),
+        cachedWeightUnit()
+      );
   return {
     ...(label ? { equipment: label } : {}),
     ...(plates ? { plates } : {}),
@@ -284,7 +301,10 @@ export function buildWatchWorkoutStartPayload(
       bodyweight: isBodyweightModality(
         resolveSnapshotModality(exercise.exercise_snapshot)
       ),
-      ...watchPlateFields(exercise.exercise_snapshot?.equipment),
+      ...watchPlateFields(
+        exercise.exercise_snapshot?.equipment,
+        state.exerciseConfigs[String(exercise.id)]?.machine
+      ),
       ...watchDemoFields(exercise.exercise_snapshot),
       sets: exercise.sets.map((set) => {
         const setId = String(set.id);

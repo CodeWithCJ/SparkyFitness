@@ -1,19 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import {
   calculatePlateLoad,
+  machineBaseWeightIn,
   nextLoadableWeight,
   plateCalcInputFor,
+  plateCalcInputForMachine,
   suggestBar,
   type PlateBar,
+  type PlateCalcInput,
+  type PlateLoadedMachineFields,
   type PlateUnit,
 } from '@workspace/shared';
 import { navigationRef } from './ActiveWorkoutBar';
 import FocusPage, { FocusPageButton } from './FocusPage';
 import Icon from './Icon';
 import PlateBarDrawing from './PlateBarDrawing';
-import { usePlateInventory } from '../hooks/usePlateInventory';
+import { usePlateSetup } from '../hooks/usePlateInventory';
 import { barLabel, formatPlateWeight } from '../utils/plateFormat';
 import { plateUnitLabel } from '../utils/plateUnitLabel';
 import { useCSSVariable } from 'uniwind';
@@ -25,6 +29,11 @@ interface PlateCalculatorSheetProps {
   targetWeight: number | null;
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
+  /**
+   * The machine the exercise is linked to (its workout preset's). A
+   * plate-loaded one, or one the equipment names, is loaded instead of a bar.
+   */
+  machine?: PlateLoadedMachineFields | null;
   /** Names the set under the target weight on the page. */
   exerciseName?: string;
   setNumber?: number;
@@ -48,13 +57,17 @@ export default function PlateCalculatorSheet({
   targetWeight,
   weightUnit,
   equipment,
+  machine: linkedMachine,
   exerciseName,
   setNumber,
   onUseWeight,
 }: PlateCalculatorSheetProps) {
   const { t } = useTranslation();
-  const { inventory, isLoading: inventoryLoading } =
-    usePlateInventory(weightUnit);
+  const {
+    inventory,
+    isLoading: inventoryLoading,
+    machine,
+  } = usePlateSetup(weightUnit, equipment, linkedMachine);
   // The page's − / + move the target to the next loadable weight. A step is
   // only valid for the target and the plates it was worked out from, so a new
   // target or a changed inventory (the saved one arriving) drops it.
@@ -69,25 +82,28 @@ export default function PlateCalculatorSheet({
   }
   const shownTarget = adjustedWeight ?? targetWeight;
   const [chosenBarId, setChosenBarId] = useState<string | null>(null);
-  const bar: PlateBar | null =
-    inventory.bars.find((b) => b.id === chosenBarId) ??
-    suggestBar(equipment, inventory.bars);
+  // A plate-loaded machine is loaded on its horns instead of a bar.
+  const bar: PlateBar | null = machine
+    ? null
+    : (inventory.bars.find((b) => b.id === chosenBarId) ??
+      suggestBar(equipment, inventory.bars));
+  const inputFor = (target: number): PlateCalcInput | null =>
+    machine
+      ? plateCalcInputForMachine(inventory, machine, target, weightUnit)
+      : bar
+        ? plateCalcInputFor(inventory, bar, target, weightUnit)
+        : null;
 
-  const result = useMemo(() => {
-    if (!bar || shownTarget == null) return null;
-    return calculatePlateLoad(
-      plateCalcInputFor(inventory, bar, shownTarget, weightUnit)
-    );
-  }, [inventory, bar, shownTarget, weightUnit]);
+  // Memoized by the React Compiler.
+  const resultInput = shownTarget == null ? null : inputFor(shownTarget);
+  const result = resultInput ? calculatePlateLoad(resultInput) : null;
 
   const stepTo = (direction: 'up' | 'down') => {
     // Until the saved inventory has loaded the plates are the standard preset,
     // not necessarily the ones owned, so no other weight is offered yet.
-    if (inventoryLoading || !bar || shownTarget == null) return null;
-    return nextLoadableWeight(
-      plateCalcInputFor(inventory, bar, shownTarget, weightUnit),
-      direction
-    );
+    if (inventoryLoading || shownTarget == null) return null;
+    const input = inputFor(shownTarget);
+    return input ? nextLoadableWeight(input, direction) : null;
   };
   const lighter = stepTo('down');
   const heavier = stepTo('up');
@@ -195,10 +211,15 @@ export default function PlateCalculatorSheet({
         )}
       </View>
 
-      {shown && bar && (
+      {shown && (bar || machine) && (
         <View className="rounded-3xl bg-surface px-2 pb-3 pt-3.5">
           <Text className={`mb-1 text-center ${eyebrow}`}>
-            {t('plates.oneSide', { defaultValue: 'One side of the bar' })}
+            {machine
+              ? t('plates.oneHorn', {
+                  defaultValue: 'One horn of {{machine}}',
+                  machine: machine.name,
+                })
+              : t('plates.oneSide', { defaultValue: 'One side of the bar' })}
           </Text>
           <PlateBarDrawing
             testID="plate-calculator-drawing"
@@ -207,12 +228,19 @@ export default function PlateCalculatorSheet({
           />
           {perSide != null && result?.status === 'exact' && result.load && (
             <Text className="mt-1 text-center text-[17px] font-bold text-text-primary">
-              {t('plates.perSideSummary', {
-                defaultValue: '{{plates}} · {{weight}} {{unit}} per side',
-                plates: perSide === '' ? '0' : perSide,
-                weight: formatPlateWeight(result.load.perSideWeight),
-                unit: unitLabel,
-              })}
+              {machine
+                ? t('plates.perHornSummary', {
+                    defaultValue: '{{plates}} · {{weight}} {{unit}} per horn',
+                    plates: perSide === '' ? '0' : perSide,
+                    weight: formatPlateWeight(result.load.perSideWeight),
+                    unit: unitLabel,
+                  })
+                : t('plates.perSideSummary', {
+                    defaultValue: '{{plates}} · {{weight}} {{unit}} per side',
+                    plates: perSide === '' ? '0' : perSide,
+                    weight: formatPlateWeight(result.load.perSideWeight),
+                    unit: unitLabel,
+                  })}
             </Text>
           )}
         </View>
@@ -242,6 +270,27 @@ export default function PlateCalculatorSheet({
             );
           })}
         </View>
+      )}
+
+      {result?.status === 'exact' && result.load && machine && (
+        <Text className="text-[13px] text-text-secondary">
+          {t('plates.machineBreakdown', {
+            count: result.loadingPoints,
+            defaultValue:
+              '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.',
+            defaultValue_one:
+              '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on 1 horn.',
+            defaultValue_other:
+              '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.',
+            base: formatPlateWeight(
+              machineBaseWeightIn(machine.base_weight_kg, unit)
+            ),
+            plates: formatPlateWeight(
+              result.load.perSideWeight * result.loadingPoints
+            ),
+            unit: unitLabel,
+          })}
+        </Text>
       )}
 
       {result?.status === 'exact' && result.load && bar && (

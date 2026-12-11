@@ -10912,6 +10912,14 @@
     "photo": "Photo",
     "photoOf": "Photo of {{name}}",
     "photoHint": "One photo per machine. Remove it to choose another.",
+    "plateLoaded": "Plate loaded",
+    "plateLoadedHint": "The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.",
+    "baseWeight": "Starting weight ({{unit}})",
+    "baseWeightHint": "What the sled or arms weigh with no plates on. Leave it blank to log plates only.",
+    "weightHorns": "Weight horns you load",
+    "nameBuiltIn": "A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.",
+    "exercisesRenamed_one": "Updated the machine name in {{count}} exercise.",
+    "exercisesRenamed_other": "Updated the machine name in {{count}} exercises.",
     "failedToSavePhoto": "Failed to save the photo."
   },
   "trainingPrograms": {
@@ -11524,7 +11532,16 @@
     "failedToSave": "Failed to save plates and bars.",
     "failedToReset": "Failed to reset plates and bars.",
     "saved": "Plates and bars saved.",
-    "reset": "Plates and bars reset."
+    "reset": "Plates and bars reset.",
+    "barNameInvalid": "Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.",
+    "barNameHint": "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
+    "exercisesRenamed_one": "Updated the bar name in {{count}} exercise.",
+    "exercisesRenamed_other": "Updated the bar name in {{count}} exercises.",
+    "noPlatesMachine": "No plates, the starting weight alone.",
+    "perHorn": "Plates on each horn",
+    "loadSummaryMachine": "{{perSide}} {{unit}} per horn · {{total}} {{unit}} total",
+    "machineSummary": "{{machine}} · starting weight {{weight}} {{unit}} · {{count}} horns",
+    "baseWeight": "Starting weight {{weight}} {{unit}}"
   },
   "heartRate": {
     "exerciseSession": "Exercise Session",

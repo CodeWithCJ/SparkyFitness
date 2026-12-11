@@ -706,6 +706,7 @@
         "onBar": "on a {{bar}} {{unit}} bar",
         "nearest": "Nearest {{weight}} {{unit}}",
         "perSideLower": "per side",
+        "perHornLower": "per horn",
         "calculator": "Plate calculator"
       },
       "planShort": "Plan {{sets}} × {{reps}}",
@@ -8685,7 +8686,18 @@
     "editSettingsFor": "Edit settings for {{name}}",
     "settingsTitle": "Machine settings",
     "settingsSaveFailed": "Could not save the settings",
-    "settingsHint": "Saved on the machine, so every workout that uses it shows the change."
+    "settingsHint": "Saved on the machine, so every workout that uses it shows the change.",
+    "plateLoaded": "Plate loaded",
+    "plateLoadedHint": "The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.",
+    "baseWeight": "Starting weight ({{unit}})",
+    "baseWeightHint": "What the sled or arms weigh with no plates on. Leave it blank to log plates only.",
+    "baseWeightInvalid": "Enter a weight of 0 or more.",
+    "weightHorns": "Weight horns you load",
+    "nameBuiltIn": "A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.",
+    "fewerHorns": "Fewer horns",
+    "moreHorns": "More horns",
+    "exercisesRenamed_one": "Updated the machine name in {{count}} exercise.",
+    "exercisesRenamed_other": "Updated the machine name in {{count}} exercises."
   },
   "workoutNotes": {
     "title": "Notes",
@@ -11238,7 +11250,17 @@
     "unitLb": "lb",
     "cantBeMade": "When the weight can't be made",
     "oneSide": "One side of the bar",
-    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates."
+    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates.",
+    "oneHorn": "One horn of {{machine}}",
+    "perHornSummary": "{{plates}} · {{weight}} {{unit}} per horn",
+    "machineBreakdown_one": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on 1 horn.",
+    "machineBreakdown_other": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.",
+    "graphicLabelMachine": "{{perSide}} {{unit}} per horn on {{base}} {{unit}} starting weight",
+    "graphicBelowBase": "Plates: lighter than the starting weight",
+    "barNameInvalid": "Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.",
+    "barNameHint": "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
+    "exercisesRenamed_one": "Updated the bar name in {{count}} exercise.",
+    "exercisesRenamed_other": "Updated the bar name in {{count}} exercises."
   },
   "trainingCalendar": {
     "load": {

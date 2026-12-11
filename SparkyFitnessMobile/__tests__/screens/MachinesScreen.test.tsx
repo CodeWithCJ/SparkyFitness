@@ -41,6 +41,9 @@ const machine = {
   brand: 'gym80',
   notes: 'Seat 4',
   image_url: null,
+  plate_loaded: false,
+  base_weight_kg: null,
+  weight_horns: 2,
   preset_count: 1,
 } as GymMachineResponse;
 

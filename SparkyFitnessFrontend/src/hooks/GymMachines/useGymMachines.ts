@@ -15,6 +15,8 @@ import {
 } from '@/api/GymMachines/gymMachineService';
 import { gymMachineKeys } from '@/api/keys/gymMachines';
 import { presetKeys } from '@/api/keys/exercises';
+import { toast } from '@/hooks/use-toast';
+import { useExerciseInvalidation } from '@/hooks/useInvalidateKeys';
 
 export const useGymMachines = (options?: { enabled?: boolean }) =>
   useQuery({
@@ -54,13 +56,28 @@ export const useCreateGymMachineMutation = () => {
 
 export const useUpdateGymMachineMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateExercises = useExerciseInvalidation();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
       // Presets carry the machine's name and settings.
       queryClient.invalidateQueries({ queryKey: presetKeys.all });
+      // A renamed plate-loaded machine was renamed in exercise equipment too.
+      const renamed = saved.exercises_renamed ?? 0;
+      if (renamed > 0) {
+        invalidateExercises();
+        toast({
+          description: i18n.t('machines.exercisesRenamed', {
+            count: renamed,
+            defaultValue: 'Updated the machine name in {{count}} exercises.',
+            defaultValue_one: 'Updated the machine name in {{count}} exercise.',
+            defaultValue_other:
+              'Updated the machine name in {{count}} exercises.',
+          }),
+        });
+      }
     },
     meta: {
       successMessage: i18n.t('machines.updated', 'Machine updated.'),

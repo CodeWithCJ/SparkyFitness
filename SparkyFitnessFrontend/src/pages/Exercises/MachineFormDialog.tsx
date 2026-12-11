@@ -4,7 +4,11 @@ import {
   GYM_MACHINE_BRAND_MAX,
   GYM_MACHINE_LABEL_MAX,
   GYM_MACHINE_NAME_MAX,
+  GYM_MACHINE_BASE_WEIGHT_MAX_KG,
   GYM_MACHINE_NOTES_MAX,
+  LOADING_POINTS_MAX,
+  machineBaseWeightIn,
+  plateLoadedMachineNameProblem,
   type CreateGymMachineBody,
   type GymMachineResponse,
 } from '@workspace/shared';
@@ -21,6 +25,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { lbsToKg } from '@/utils/unitConversions';
 import { FoodImagePicker } from '@/components/FoodSearch/FoodImagePicker';
 import { toSavedImages, type PickerImage } from '@/utils/imagePickerItems';
 
@@ -45,6 +52,21 @@ const optionalText = (value: string): string | null => {
   return trimmed === '' ? null : trimmed;
 };
 
+/**
+ * The typed starting weight in kg, rounded as stored; null when blank,
+ * undefined when it is not a valid weight.
+ */
+const baseWeightKgFrom = (
+  text: string,
+  unit: 'kg' | 'lbs'
+): number | null | undefined => {
+  if (text.trim() === '') return null;
+  const value = Number(text.replace(',', '.'));
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  const kg = Number((unit === 'kg' ? value : lbsToKg(value)).toFixed(3));
+  return kg <= GYM_MACHINE_BASE_WEIGHT_MAX_KG ? kg : undefined;
+};
+
 export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   open,
   onOpenChange,
@@ -57,6 +79,13 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [label, setLabel] = useState('');
   const [brand, setBrand] = useState('');
   const [notes, setNotes] = useState('');
+  // Plate loading: the calculator subtracts the starting weight and splits
+  // the plates evenly over the horns. Stones are entered as pounds, as plates.
+  const { weightUnit } = usePreferences();
+  const baseUnit: 'kg' | 'lbs' = weightUnit === 'kg' ? 'kg' : 'lbs';
+  const [plateLoaded, setPlateLoaded] = useState(false);
+  const [baseWeight, setBaseWeight] = useState('');
+  const [horns, setHorns] = useState('2');
   // One photo per machine; a picked file is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>([]);
 
@@ -71,10 +100,30 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     setLabel(machine?.label ?? '');
     setBrand(machine?.brand ?? '');
     setNotes(machine?.notes ?? '');
+    setPlateLoaded(machine?.plate_loaded ?? false);
+    setBaseWeight(
+      machine?.base_weight_kg != null
+        ? String(machineBaseWeightIn(machine.base_weight_kg, baseUnit))
+        : ''
+    );
+    setHorns(String(machine?.weight_horns ?? 2));
     setPhotos(toSavedImages(machine?.image_url ? [machine.image_url] : []));
   });
 
-  const isValid = name.trim() !== '';
+  const baseWeightKg = baseWeightKgFrom(baseWeight, baseUnit);
+  const hornCount = Number(horns);
+  const hornsValid =
+    Number.isInteger(hornCount) &&
+    hornCount >= 1 &&
+    hornCount <= LOADING_POINTS_MAX;
+  const plateFieldsValid =
+    !plateLoaded || (baseWeightKg !== undefined && hornsValid);
+  // A plate-loaded machine's name becomes an equipment tag.
+  const nameBuiltIn = plateLoadedMachineNameProblem({
+    name,
+    plate_loaded: plateLoaded,
+  });
+  const isValid = name.trim() !== '' && plateFieldsValid && !nameBuiltIn;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -94,6 +143,11 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
           label: optionalText(label),
           brand: optionalText(brand),
           notes: optionalText(notes),
+          plate_loaded: plateLoaded,
+          ...(hornsValid ? { weight_horns: hornCount } : {}),
+          ...(baseWeightKg !== undefined
+            ? { base_weight_kg: baseWeightKg }
+            : {}),
         },
         photoChange
       );
@@ -131,7 +185,23 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
                 placeholder={t('machines.namePlaceholder', 'e.g. Chest press')}
                 onChange={(e) => setName(e.target.value)}
                 required
+                aria-invalid={nameBuiltIn}
+                aria-describedby={
+                  nameBuiltIn ? 'machine-name-error' : undefined
+                }
               />
+              {nameBuiltIn && (
+                <p
+                  id="machine-name-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {t(
+                    'machines.nameBuiltIn',
+                    'A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.'
+                  )}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="machine-label">
@@ -171,6 +241,70 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
               )}
               onChange={(e) => setNotes(e.target.value)}
             />
+          </div>
+          <div className="space-y-3 rounded-md border p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="machine-plate-loaded">
+                  {t('machines.plateLoaded', 'Plate loaded')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'machines.plateLoadedHint',
+                    'The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="machine-plate-loaded"
+                checked={plateLoaded}
+                onCheckedChange={setPlateLoaded}
+              />
+            </div>
+            {plateLoaded && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="machine-base-weight">
+                    {t('machines.baseWeight', 'Starting weight ({{unit}})', {
+                      unit: baseUnit === 'lbs' ? 'lb' : 'kg',
+                    })}
+                  </Label>
+                  <Input
+                    id="machine-base-weight"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    placeholder="0"
+                    value={baseWeight}
+                    onChange={(e) => setBaseWeight(e.target.value)}
+                    aria-invalid={baseWeightKg === undefined}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="machine-weight-horns">
+                    {t('machines.weightHorns', 'Weight horns you load')}
+                  </Label>
+                  <Input
+                    id="machine-weight-horns"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={LOADING_POINTS_MAX}
+                    step={1}
+                    value={horns}
+                    onChange={(e) => setHorns(e.target.value)}
+                    aria-invalid={!hornsValid}
+                  />
+                </div>
+                <p className="col-span-2 text-xs text-muted-foreground">
+                  {t(
+                    'machines.baseWeightHint',
+                    'What the sled or arms weigh with no plates on. Leave it blank to log plates only.'
+                  )}
+                </p>
+              </div>
+            )}
           </div>
           <FoodImagePicker
             items={photos}

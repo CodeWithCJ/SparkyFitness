@@ -6,6 +6,7 @@ import Toast from 'react-native-toast-message';
 import {
   PLATE_PAIRS_MAX,
   presetInventory,
+  hasBarNameIssue,
   savePlateInventoryBodySchema,
   type BarKind,
   type PlateInventoryConfig,
@@ -134,10 +135,15 @@ const PlateInventoryForm: React.FC<{
     });
     if (!parsed.success) {
       setError(
-        t('plates.invalid', {
-          defaultValue:
-            'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.',
-        })
+        hasBarNameIssue(parsed.error)
+          ? t('plates.barNameInvalid', {
+              defaultValue:
+                'Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.',
+            })
+          : t('plates.invalid', {
+              defaultValue:
+                'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.',
+            })
       );
       return;
     }
@@ -340,6 +346,12 @@ const PlateInventoryForm: React.FC<{
             unit: draft.unit,
           })}
         />
+        <Text className="text-xs text-text-muted mb-3">
+          {t('plates.barNameHint', {
+            defaultValue:
+              "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
+          })}
+        </Text>
         {draft.bars.map((bar, index) => {
           const title =
             bar.name.trim() || barLabel(t, { name: null, kind: bar.kind });

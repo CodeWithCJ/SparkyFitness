@@ -7,8 +7,8 @@ import {
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import type {
   GetPlateInventoryResponse,
-  PlateInventoryResponse,
   SavePlateInventoryBody,
+  SavePlateInventoryResponse,
 } from '@workspace/shared';
 
 const SERVICE = 'Plate Inventory API';
@@ -38,8 +38,8 @@ export const fetchPlateInventory = (): Promise<GetPlateInventoryResponse> =>
 
 export const savePlateInventory = (
   data: SavePlateInventoryBody
-): Promise<PlateInventoryResponse> =>
-  apiFetch<PlateInventoryResponse>({
+): Promise<SavePlateInventoryResponse> =>
+  apiFetch<SavePlateInventoryResponse>({
     endpoint: '/api/v2/plate-inventory',
     method: 'PUT',
     body: data,
