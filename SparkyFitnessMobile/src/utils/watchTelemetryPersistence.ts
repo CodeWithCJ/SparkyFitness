@@ -17,6 +17,7 @@ export const WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX =
   'sparky.watchDetachedWorkoutOps.';
 export const WATCH_DETACHED_REV_CHAIN_KEY_PREFIX =
   'sparky.watchDetachedRevChain.';
+export const MAX_RELEASED_CHUNK_GROUPS_PER_SESSION = 64;
 const WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX =
   'sparky.watchDetachedStopConflicts.';
 
@@ -286,6 +287,13 @@ export interface WatchTelemetrySessionState {
    */
   pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
   /**
+   * Bounded list of `${exerciseEntryId}:${chunkGroupId}` chunk groups whose
+   * incomplete-chunk wait deadline already expired, persisted across phone
+   * restarts so late sibling chunks upload immediately instead of waiting
+   * another 120 seconds.
+   */
+  releasedChunkGroups?: string[];
+  /**
    * Timestamp (`activeWorkoutStore.watchArmedAt`) when this session was last
    * armed on the watch, so a stale queued `workoutDiscard` from an earlier arm
    * cannot wipe the newer arm's finished buffer.
@@ -312,8 +320,27 @@ interface PersistedSession {
   appleZoneEntryId?: string | null;
   verifiedEntryIds?: string[];
   pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
+  releasedChunkGroups?: string[];
   armedAt?: number | null;
   ownerId?: string | null;
+}
+
+function normalizeReleasedChunkGroups(
+  groups: readonly string[] | undefined
+): string[] | undefined {
+  if (!groups || groups.length === 0) return undefined;
+  const deduped = new Set<string>();
+  for (const key of groups) {
+    if (typeof key === 'string' && key.length > 0) {
+      deduped.delete(key);
+      deduped.add(key);
+    }
+  }
+  if (deduped.size === 0) return undefined;
+  const arr = [...deduped];
+  return arr.length > MAX_RELEASED_CHUNK_GROUPS_PER_SESSION
+    ? arr.slice(-MAX_RELEASED_CHUNK_GROUPS_PER_SESSION)
+    : arr;
 }
 
 function toPersisted(
@@ -323,6 +350,9 @@ function toPersisted(
   const hasPendingChunks =
     session.pendingChunkGroups != null &&
     Object.keys(session.pendingChunkGroups).length > 0;
+  const releasedChunkGroups = normalizeReleasedChunkGroups(
+    session.releasedChunkGroups
+  );
   return {
     samples: [...session.samples.entries()],
     energy: [...session.energy.entries()],
@@ -341,6 +371,7 @@ function toPersisted(
     ...(hasPendingChunks
       ? { pendingChunkGroups: session.pendingChunkGroups }
       : {}),
+    ...(releasedChunkGroups ? { releasedChunkGroups } : {}),
     ...(session.armedAt != null ? { armedAt: session.armedAt } : {}),
     ...(session.ownerId ? { ownerId: session.ownerId } : {}),
   };
@@ -434,6 +465,13 @@ function isPersistedSession(value: unknown): value is PersistedSession {
     }
   }
   if (
+    session.releasedChunkGroups != null &&
+    (!Array.isArray(session.releasedChunkGroups) ||
+      session.releasedChunkGroups.some((id) => typeof id !== 'string'))
+  ) {
+    return false;
+  }
+  if (
     session.armedAt != null &&
     (typeof session.armedAt !== 'number' || !Number.isFinite(session.armedAt))
   ) {
@@ -497,6 +535,12 @@ function fromPersisted(
       next.pendingChunkGroups = groups;
     }
   }
+  const releasedChunkGroups = normalizeReleasedChunkGroups(
+    session.releasedChunkGroups
+  );
+  if (releasedChunkGroups) {
+    next.releasedChunkGroups = releasedChunkGroups;
+  }
   if (typeof session.armedAt === 'number' && Number.isFinite(session.armedAt)) {
     next.armedAt = session.armedAt;
   }
@@ -532,7 +576,9 @@ export function serializeWatchTelemetry(
       session.energy.size === 0 &&
       session.durations.size === 0 &&
       (session.pendingChunkGroups == null ||
-        Object.keys(session.pendingChunkGroups).length === 0)
+        Object.keys(session.pendingChunkGroups).length === 0) &&
+      (session.releasedChunkGroups == null ||
+        session.releasedChunkGroups.length === 0)
     ) {
       continue;
     }
@@ -637,6 +683,37 @@ export function mergeWatchTelemetry(
     }
     let completedChunkGroup = false;
     if (
+      incoming.releasedChunkGroups &&
+      incoming.releasedChunkGroups.length > 0
+    ) {
+      const mergedReleased = normalizeReleasedChunkGroups([
+        ...(target.releasedChunkGroups ?? []),
+        ...incoming.releasedChunkGroups,
+      ]);
+      target.releasedChunkGroups = mergedReleased;
+      if (target.pendingChunkGroups && mergedReleased) {
+        const releasedSet = new Set(mergedReleased);
+        const remaining: Record<string, WatchTelemetryPendingChunkGroup> = {};
+        let droppedAny = false;
+        for (const [key, group] of Object.entries(target.pendingChunkGroups)) {
+          if (releasedSet.has(key)) {
+            droppedAny = true;
+          } else {
+            remaining[key] = group;
+          }
+        }
+        if (droppedAny) {
+          target.pendingChunkGroups =
+            Object.keys(remaining).length > 0 ? remaining : undefined;
+          completedChunkGroup = true;
+        }
+      }
+    }
+    const targetReleasedSet =
+      target.releasedChunkGroups && target.releasedChunkGroups.length > 0
+        ? new Set(target.releasedChunkGroups)
+        : null;
+    if (
       incoming.pendingChunkGroups &&
       Object.keys(incoming.pendingChunkGroups).length > 0
     ) {
@@ -644,6 +721,10 @@ export function mergeWatchTelemetry(
         ...(target.pendingChunkGroups ?? {}),
       };
       for (const [key, group] of Object.entries(incoming.pendingChunkGroups)) {
+        if (targetReleasedSet?.has(key)) {
+          delete mergedGroups[key];
+          continue;
+        }
         const existingGroup = mergedGroups[key];
         const received = new Set<number>([
           ...(existingGroup?.received ?? []),

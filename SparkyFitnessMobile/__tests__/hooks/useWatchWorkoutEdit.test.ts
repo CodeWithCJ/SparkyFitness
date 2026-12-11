@@ -140,6 +140,19 @@ describe('applyWatchWorkoutEdit', () => {
     expect(actions.addExercise).toHaveBeenCalledWith(exercise);
   });
 
+  it('forwards watch-minted exerciseEntryId when adding an exercise', async () => {
+    const exercise = { id: 'ex-row', name: 'Barbell Row' };
+    const watchEntryId = '55555555-5555-4555-8555-555555555555';
+    (fetchExerciseById as jest.Mock).mockResolvedValue(exercise);
+    await edit({
+      action: 'addExercise',
+      exerciseId: 'ex-row',
+      exerciseEntryId: watchEntryId,
+    });
+    expect(fetchExerciseById).toHaveBeenCalledWith('ex-row');
+    expect(actions.addExercise).toHaveBeenCalledWith(exercise, watchEntryId);
+  });
+
   it('ignores an edit for a workout that is not live', async () => {
     await applyWatchWorkoutEdit({
       sessionId: 'other',

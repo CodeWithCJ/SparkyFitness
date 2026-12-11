@@ -580,7 +580,8 @@ object ContextPayloadMapper {
       pausedAtMs = parseIsoMs(obj.optStringOrNull("pausedAt")),
       excludedPauseSeconds = obj.optIntOrNull("excludedPauseSeconds") ?: 0,
       prSetIds = obj.optStringList("prSetIds").toSet(),
-      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false)
+      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false),
+      supportsWatchAddEntryId = obj.optBoolean("watchAddEntryId", false)
     )
   }
 
@@ -904,6 +905,9 @@ object OutboundPayloads {
         is WorkoutEditAction.AddExercise -> {
           put("action", "addExercise")
           put("exerciseId", action.exerciseId)
+          action.exerciseEntryId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseEntryId", it)
+          }
         }
         is WorkoutEditAction.DeleteExercise -> {
           put("action", "deleteExercise")

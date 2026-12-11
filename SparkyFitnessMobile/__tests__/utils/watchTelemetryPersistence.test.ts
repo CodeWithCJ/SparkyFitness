@@ -688,6 +688,65 @@ describe('watchTelemetryPersistence', () => {
     const restoredLegacy = await readWatchTelemetry(create, OWNER);
     expect(restoredLegacy.get('session-legacy-detached')?.ownerId).toBe(OWNER);
   });
+
+  it('persists, caps, restores, and merges releasedChunkGroups across restarts', async () => {
+    const manyReleased = Array.from({ length: 70 }, (_, i) => `ex-1:grp-${i}`);
+    const sessions = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-rel',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-04-20T09:00:00Z', bpm: 130 }]],
+          ]),
+          releasedChunkGroups: manyReleased,
+          unposted: false,
+        }),
+      ],
+    ]);
+
+    await writeWatchTelemetry(sessions, OWNER);
+    const restored = await readWatchTelemetry(create, OWNER);
+    const restoredReleased = restored.get('session-rel')?.releasedChunkGroups;
+    expect(restoredReleased).toHaveLength(64);
+    expect(restoredReleased?.[0]).toBe('ex-1:grp-6');
+    expect(restoredReleased?.[63]).toBe('ex-1:grp-69');
+
+    // Merging restored release markers clears a matching pending group created
+    // by a late chunk that arrived before restore completed and triggers flush.
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-rel',
+        session({
+          pendingChunkGroups: {
+            'ex-1:grp-69': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [1],
+              firstSeenAt: 500_000,
+            },
+            'ex-1:grp-active': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [0],
+              firstSeenAt: 500_000,
+            },
+          },
+          unposted: false,
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(live, restored, create)).toBe(true);
+    expect(live.get('session-rel')?.releasedChunkGroups).toContain(
+      'ex-1:grp-69'
+    );
+    expect(
+      live.get('session-rel')?.pendingChunkGroups?.['ex-1:grp-69']
+    ).toBeUndefined();
+    expect(
+      live.get('session-rel')?.pendingChunkGroups?.['ex-1:grp-active']
+    ).toBeDefined();
+    expect(live.get('session-rel')?.unposted).toBe(true);
+  });
 });
 
 async function openStored(stored: string): Promise<string> {

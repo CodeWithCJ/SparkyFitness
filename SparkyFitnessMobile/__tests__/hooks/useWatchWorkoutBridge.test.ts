@@ -24239,4 +24239,271 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       ]);
     });
   });
+
+  it('sends a zones-only repair omitting unchanged HR samples when the zones entry also has HR samples', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const wireAppleZones = [
+      { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+      { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+      { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+      { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+      { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+    ];
+    const ex2Samples = [
+      { t: '2026-04-20T09:05:00Z', bpm: 138 },
+      { t: '2026-04-20T09:05:30Z', bpm: 142 },
+    ];
+
+    let entry1Attempts = 0;
+    const recordedCalls: {
+      entryId: string;
+      body: Record<string, unknown>;
+    }[] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        recordedCalls.push({ entryId, body: { ...body } });
+        if (entryId === ownedEntry1 && entry1Attempts === 0) {
+          entry1Attempts += 1;
+          throw new ApiError('temporary failure', 503);
+        }
+      }
+    );
+
+    jest.useFakeTimers();
+    let unmountHook: (() => void) | undefined;
+    try {
+      const rendered = renderHook(() => useWatchWorkoutBridge(true, true));
+      unmountHook = rendered.unmount;
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Entry 2 posts its own HR samples + calories + Apple zones first (succeeds).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-zones-with-hr-ex2',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: ex2Samples,
+          activeEnergyKcal: 25,
+          appleZones: wireAppleZones,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(recordedCalls).toHaveLength(1);
+      });
+      expect(recordedCalls[0].entryId).toBe(ownedEntry2);
+      expect(recordedCalls[0].body.hrSamples).toHaveLength(2);
+      expect(recordedCalls[0].body.activeEnergyKcal).toBe(25);
+      expect(recordedCalls[0].body.appleZones).toBeDefined();
+
+      // Entry 1 HR fails with 503 first, then succeeds on retry.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-zones-with-hr-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(recordedCalls).toHaveLength(2);
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => {
+        expect(recordedCalls.length).toBeGreaterThanOrEqual(4);
+      });
+    } finally {
+      unmountHook?.();
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+
+    const repairCall = recordedCalls[recordedCalls.length - 1];
+    expect(repairCall.entryId).toBe(ownedEntry2);
+    expect(repairCall.body.appleZones).toBeDefined();
+    expect(repairCall.body.hrSamples).toBeUndefined();
+    expect(repairCall.body.activeEnergyKcal).toBeUndefined();
+    expect(repairCall.body.durationMinutes).toBeUndefined();
+  });
+
+  it('persists releasedChunkGroups across phone restarts so late sibling chunks upload immediately', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    jest.useFakeTimers();
+    const baseNow = new Date('2026-04-20T12:00:00Z').getTime();
+    jest.setSystemTime(baseNow);
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Chunk 0 of 2 arrives and waits for the 120s incomplete-group deadline.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'chunk-restart-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          chunkGroupId: 'grp-restart',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: baseNow,
+          allowDetachedSync: true,
+        });
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advance past the 120s deadline -> chunk 0 releases, posts, and persists releasedChunkGroups.
+      await act(async () => {
+        jest.advanceTimersByTime(121_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+      firstMount.unmount();
+
+      // Simulate phone restart (fresh hook mount restores persisted releasedChunkGroups).
+      mockAttachTelemetry.mockClear();
+      const secondMount = renderHook(() => useWatchWorkoutBridge(true, true));
+      try {
+        await waitFor(() => {
+          expect(
+            mockPendingHeartRateBatches.mock.calls.length
+          ).toBeGreaterThanOrEqual(2);
+        });
+
+        // Late chunk 1 arrives after restart -> uploads immediately without waiting 120s!
+        await act(async () => {
+          fire('onHeartRateBatch', {
+            clientId: 'chunk-restart-1',
+            sessionId: detachedSessionId,
+            exerciseEntryId: ownedEntry1,
+            samples: [
+              { t: '2026-04-20T09:02:00Z', bpm: 146 },
+              { t: '2026-04-20T09:02:30Z', bpm: 148 },
+            ],
+            chunkGroupId: 'grp-restart',
+            chunkIndex: 1,
+            chunkCount: 2,
+            receivedAtMs: baseNow + 130_000,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+        });
+        expect(mockAttachTelemetry.mock.calls[0][1].hrSamples).toHaveLength(4);
+      } finally {
+        secondMount.unmount();
+      }
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('marks session unposted and flushes expired chunk entry during sweep even while an earlier entry POST is in flight', async () => {
+    const otherSessionId = '33333333-3333-4333-8333-333333333333';
+    const otherEntryId = '44444444-4444-4444-8444-444444444444';
+    mockGetWorkout.mockImplementation(async (sessionId: string) => {
+      if (sessionId === otherSessionId) {
+        return {
+          ...makeDetachedServerSession(),
+          id: otherSessionId,
+          exercises: [
+            {
+              id: otherEntryId,
+              exercise_id: 'ex-other',
+              sets: [{ id: 201 }],
+            },
+          ],
+        } as unknown as PresetSessionResponse;
+      }
+      return makeDetachedServerSession();
+    });
+
+    let resolveEntry1!: () => void;
+    const startedEntries: string[] = [];
+    mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+      startedEntries.push(entryId);
+      if (entryId === ownedEntry1) {
+        await new Promise<void>((resolve) => {
+          resolveEntry1 = resolve;
+        });
+      }
+    });
+
+    jest.useFakeTimers();
+    const baseNow = new Date('2026-04-20T13:00:00Z').getTime();
+    jest.setSystemTime(baseNow);
+    let unmountHook: (() => void) | undefined;
+    try {
+      const rendered = renderHook(() => useWatchWorkoutBridge(true, true));
+      unmountHook = rendered.unmount;
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Entry 2 has an incomplete chunk group; Entry 1 starts an in-flight POST (clearing session.unposted).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-ex2-chunk0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [
+            { t: '2026-04-20T09:05:00Z', bpm: 136 },
+            { t: '2026-04-20T09:05:30Z', bpm: 139 },
+          ],
+          chunkGroupId: 'grp-sweep',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: baseNow,
+          allowDetachedSync: true,
+        });
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-ex1-inflight',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(startedEntries).toEqual([ownedEntry1]);
+      });
+
+      // Jump clock past Entry 2's 120s deadline WITHOUT firing timers yet, then admit another session
+      // whose `pruneSessions()` sweep releases Entry 2's expired chunk group while Entry 1 is still in flight.
+      jest.setSystemTime(baseNow + 121_000);
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-other-session',
+          sessionId: otherSessionId,
+          exerciseEntryId: otherEntryId,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+
+      // Entry 2 MUST upload immediately while Entry 1 is still in flight, with ZERO duplicate POST for Entry 1!
+      await waitFor(() => {
+        expect(startedEntries).toContain(ownedEntry2);
+      });
+      expect(startedEntries.filter((id) => id === ownedEntry1)).toHaveLength(1);
+
+      await act(async () => {
+        resolveEntry1();
+      });
+    } finally {
+      unmountHook?.();
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
 });

@@ -1126,6 +1126,12 @@ internal fun matchReconciledWatchExercises(
     baselineServerIdsByLocal = emptyMap()
   )
 
+internal fun extractWatchAddedExpectedUuid(localEntryId: String): String? {
+  if (!localEntryId.startsWith("watch_ex_")) return null
+  val suffix = localEntryId.removePrefix("watch_ex_").trim()
+  return suffix.takeIf { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+}
+
 /**
  * Computes `(localWatchId -> serverUuid)` matches ONLY for temporary `watch_ex_*` exercises
  * that were present in [prevExercises] and are NO LONGER present in [nextExercises], matching
@@ -1135,7 +1141,8 @@ internal fun reconcileRemovedWatchExercises(
   prevExercises: List<PlannedExercise>,
   nextExercises: List<PlannedExercise>,
   baselineServerIdsByLocal: Map<String, Set<String>> = emptyMap(),
-  alreadyMatchedServerIds: Set<String> = emptySet()
+  alreadyMatchedServerIds: Set<String> = emptySet(),
+  strictWatchAddCorrelation: Boolean = false
 ): List<Pair<String, String>> {
   val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
   val prevLocal = prevExercises
@@ -1157,7 +1164,12 @@ internal fun reconcileRemovedWatchExercises(
     }
     .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
   if (candidateServer.isEmpty()) return emptyList()
-  return matchReconciledWatchExercisesByIdentity(prevLocal, candidateServer, baselines)
+  return matchReconciledWatchExercisesByIdentity(
+    prevLocal = prevLocal,
+    candidateServer = candidateServer,
+    baselineServerIdsByLocal = baselines,
+    strictWatchAddCorrelation = strictWatchAddCorrelation
+  )
 }
 
 /**
@@ -1176,22 +1188,49 @@ internal fun matchReconciledWatchExercisesWithBaselines(
 
 /**
  * Per-item baseline-aware identity matcher. Associates a removed local `watch_ex_*` exercise with
- * a newly introduced server UUID ONLY when confirmed by matching library `exerciseId` (when both
- * sides carry it) or exact case-insensitive non-blank exercise name (when `exerciseId`s do not
- * conflict). Never pairs unrelated concurrent adds (e.g. watch adds Row while phone adds Curl).
+ * a newly introduced server UUID:
+ * - Pass 0: exact shared entry-UUID correlation (`watch_ex_<uuid>` -> `<uuid>`). When
+ *   [strictWatchAddCorrelation] is true (the phone echoes the watch-minted UUID), a UUID-tagged
+ *   local entry NEVER falls back to library ID or name matching, preventing concurrent phone +
+ *   watch adds of the same library exercise from cross-attaching telemetry.
+ * - Pass 1 (legacy/uncorrelated): confirmed library `exerciseId` match.
+ * - Pass 2 (legacy/uncorrelated): exact case-insensitive non-blank name match without conflicting
+ *   `exerciseId`s.
  */
 internal fun matchReconciledWatchExercisesByIdentity(
   prevLocal: List<ReconciliationExerciseCandidate>,
   candidateServer: List<ReconciliationExerciseCandidate>,
-  baselineServerIdsByLocal: Map<String, Set<String>>
+  baselineServerIdsByLocal: Map<String, Set<String>>,
+  strictWatchAddCorrelation: Boolean = false
 ): List<Pair<String, String>> {
   if (prevLocal.isEmpty() || candidateServer.isEmpty()) return emptyList()
   val remainingServer = candidateServer.toMutableList()
-  val unmatchedLocal = mutableListOf<ReconciliationExerciseCandidate>()
+  val afterPass0 = mutableListOf<ReconciliationExerciseCandidate>()
   val matches = mutableListOf<Pair<String, String>>()
 
-  // Pass 1: confirmed library exerciseId match.
+  // Pass 0: exact shared entry-UUID correlation (`watch_ex_<uuid>` -> `<uuid>`).
   for (local in prevLocal) {
+    val baseline = baselineServerIdsByLocal[local.entryId].orEmpty()
+    val expectedUuid = extractWatchAddedExpectedUuid(local.entryId)
+    if (expectedUuid != null) {
+      val exactIdx = remainingServer.indexOfFirst { server ->
+        !baseline.contains(server.entryId) &&
+          server.entryId.equals(expectedUuid, ignoreCase = true)
+      }
+      if (exactIdx >= 0) {
+        val matched = remainingServer.removeAt(exactIdx)
+        matches.add(local.entryId to matched.entryId)
+      } else if (!strictWatchAddCorrelation) {
+        afterPass0.add(local)
+      }
+    } else {
+      afterPass0.add(local)
+    }
+  }
+
+  // Pass 1: confirmed library exerciseId match.
+  val unmatchedLocal = mutableListOf<ReconciliationExerciseCandidate>()
+  for (local in afterPass0) {
     val baseline = baselineServerIdsByLocal[local.entryId].orEmpty()
     val localExId = local.exerciseId?.trim()?.takeIf { it.isNotEmpty() }
     val byIdIdx = if (localExId != null) {
@@ -1428,7 +1467,8 @@ internal class DeferredWatchTelemetryStore(
     sessionId: String,
     nextExercises: List<PlannedExercise>,
     ownerId: String? = null,
-    accountGen: Long? = null
+    accountGen: Long? = null,
+    strictWatchAddCorrelation: Boolean = false
   ): PlannedResolution = synchronized(lock) {
     ensureHydratedLocked()
     val cleanOwner = ownerId?.trim()
@@ -1521,7 +1561,14 @@ internal class DeferredWatchTelemetryStore(
         }
         .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
       if (candidateServer.isNotEmpty()) {
-        matches.addAll(matchReconciledWatchExercisesByIdentity(unmappedLocal, candidateServer, baselines))
+        matches.addAll(
+          matchReconciledWatchExercisesByIdentity(
+            prevLocal = unmappedLocal,
+            candidateServer = candidateServer,
+            baselineServerIdsByLocal = baselines,
+            strictWatchAddCorrelation = strictWatchAddCorrelation
+          )
+        )
       }
     }
     if (matches.isEmpty()) {
@@ -1681,6 +1728,7 @@ internal class DeferredWatchTelemetryStore(
     nextExercises: List<PlannedExercise>,
     ownerId: String? = null,
     accountGen: Long? = null,
+    strictWatchAddCorrelation: Boolean = false,
     acceptResolved: (List<HeartRateBatch>) -> Set<String> = { batches ->
       batches.mapTo(HashSet()) { it.clientId }
     }
@@ -1689,7 +1737,8 @@ internal class DeferredWatchTelemetryStore(
       sessionId = sessionId,
       nextExercises = nextExercises,
       ownerId = ownerId,
-      accountGen = accountGen
+      accountGen = accountGen,
+      strictWatchAddCorrelation = strictWatchAddCorrelation
     )
     if (planned.entries.isEmpty()) return emptyList()
     val acceptedIds = acceptResolved(planned.batches)

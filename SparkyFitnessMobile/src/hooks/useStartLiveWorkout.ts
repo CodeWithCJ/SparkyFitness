@@ -317,6 +317,7 @@ export function buildWatchWorkoutStartPayload(
     armedAt: new Date(armedAtMs).toISOString(),
     capEndsAt: capEndsAtMs != null ? new Date(capEndsAtMs).toISOString() : null,
     ...(state.sourcePresetId != null ? { fromPreset: true } : {}),
+    watchAddEntryId: true,
   };
 }
 

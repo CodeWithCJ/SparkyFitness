@@ -169,6 +169,9 @@ export interface PendingSessionCreate {
   workoutPlanAssignmentId: number | null;
 }
 
+const CLIENT_ENTRY_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Monotonic counter used to reject stale async schedule resolutions. */
 let restInstanceCounter = 0;
 
@@ -916,7 +919,7 @@ export interface ActiveWorkoutState {
    */
   setExerciseNotes: (entryId: string, notes: string | null) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
-  addExercise: (exercise: Exercise) => void;
+  addExercise: (exercise: Exercise, preferredEntryId?: string) => void;
   /**
    * Delete an exercise entry entirely, reconciling steps, completion/PR maps,
    * cursor, rest, and superset grouping (a leftover 1-member group dissolves).
@@ -3260,7 +3263,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         );
       },
 
-      addExercise: (exercise) => {
+      addExercise: (exercise, preferredEntryId) => {
         const state = get();
         const session = state.session;
         if (!session) return;
@@ -3281,11 +3284,23 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           calories_per_hour: exercise.calories_per_hour ?? null,
         };
 
+        const normalizedPreferredId =
+          typeof preferredEntryId === 'string'
+            ? preferredEntryId.trim().toLowerCase()
+            : '';
+        const entryId =
+          CLIENT_ENTRY_UUID_RE.test(normalizedPreferredId) &&
+          !session.exercises.some(
+            (e) => e.id.toLowerCase() === normalizedPreferredId
+          )
+            ? normalizedPreferredId
+            : newUuid();
+
         const entry: ExerciseEntryResponse = {
           // A client-minted uuid gives the entry a stable identity from birth:
           // the server adopts it via reconcile-create instead of reassigning
           // ids, so the card never collapses on the first autosave after an add.
-          id: newUuid(),
+          id: entryId,
           exercise_id: exercise.id,
           duration_minutes: 0,
           calories_burned: 0,
@@ -4115,6 +4130,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         }
         const nextActiveSetId =
           state.activeSetId == null ? null : remapKey(state.activeSetId);
+        const nextRestStartedBySetId =
+          state.restStartedBySetId == null
+            ? null
+            : remapKey(state.restStartedBySetId);
 
         set({
           session: remappedSession,
@@ -4139,6 +4158,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextPlanned
           ),
           activeSetId: nextActiveSetId,
+          restStartedBySetId: nextRestStartedBySetId,
           ...auxUpdate,
         });
       },
@@ -4156,6 +4176,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         completedSetIds: state.completedSetIds,
         activeSetId: state.activeSetId,
         rest: state.rest,
+        restStartedBySetId: state.restStartedBySetId,
         // A running set stopwatch survives a cold start.
         setTimerStartedAt: state.setTimerStartedAt,
         setStartedAt: state.setStartedAt,
@@ -4238,6 +4259,16 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           r.endsAt < Date.now()
         ) {
           merged.rest = { ...READY_REST };
+        }
+        const restActiveOnRestore =
+          merged.rest?.state === 'resting' || merged.rest?.state === 'paused';
+        if (
+          !restActiveOnRestore ||
+          typeof merged.restStartedBySetId !== 'string' ||
+          merged.restStartedBySetId.length === 0 ||
+          !merged.steps.some((step) => step.setId === merged.restStartedBySetId)
+        ) {
+          merged.restStartedBySetId = null;
         }
         const preHydrateRunKey = activeWorkoutRunKey(merged);
         const markerMatched =

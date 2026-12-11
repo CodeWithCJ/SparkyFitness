@@ -651,6 +651,11 @@ export interface WatchWorkoutStartPayload {
    * it when Finish is tapped on a workout whose exercises or sets changed.
    */
   fromPreset?: boolean;
+  /**
+   * This phone honors a client-minted `exerciseEntryId` carried on watch
+   * `addExercise` edits, allowing strict entry-UUID correlation on the watch.
+   */
+  watchAddEntryId?: boolean;
 }
 
 /** A set the wearer un-logged on the watch during an active workout. */
@@ -918,7 +923,10 @@ export interface WatchWorkoutEditPayload {
     | 'deleteExercise'
     | 'doExerciseNow'
     | 'setValues';
-  /** For `addSet`, `deleteExercise` and `doExerciseNow`. */
+  /**
+   * For `addSet`, `deleteExercise`, `doExerciseNow`, and optionally as the
+   * watch-minted client entry UUID on `addExercise`.
+   */
   exerciseEntryId?: string;
   /**
    * For `doExerciseNow`: the exercise the watch is on, which the picked one

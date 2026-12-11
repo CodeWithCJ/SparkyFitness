@@ -9674,7 +9674,8 @@ class WearOsParityTest {
         assertEquals(listOf("cap-2", "cap-3"), fakeDisk.map { it.opId })
         restartedStore.releaseClaim("cap-3")
 
-        // Brand-new deferred op that NEVER started phone handoff (pendingPhoneHandoff=false) preserves false on promotion
+        // Brand-new deferred op that NEVER started phone handoff (pendingPhoneHandoff=false)
+        // preserves false AND its retry deadline on promotion into a freed primary slot.
         val freshExcess = op2.copy(opId = "cap-fresh", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = false)
         assertEquals(
             WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
@@ -9682,7 +9683,12 @@ class WearOsParityTest {
         )
         assertFalse(fakeSpill.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
         assertTrue(restartedStore.removeOp("cap-3", nowMs = 62_600L))
-        val selFreshPromoted = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 62_700L)
+        val selBeforeFreshDeadline = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 62_700L)
+        assertNull(selBeforeFreshDeadline.nextReady)
+        assertEquals(92_500L, selBeforeFreshDeadline.nextRetryAtMs)
+        assertTrue(fakeSpill.isEmpty())
+        assertFalse(fakeDisk.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
+        val selFreshPromoted = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 92_500L)
         assertEquals("cap-fresh", selFreshPromoted.nextReady?.opId)
         assertFalse(selFreshPromoted.nextReady?.pendingPhoneHandoff == true)
         restartedStore.releaseClaim("cap-fresh")
@@ -9690,9 +9696,9 @@ class WearOsParityTest {
         // Durable pin verification & PERSISTENCE_FAILED + independent spill retry backoff + crash-safe settled spill marker
         // 1) ensureDurablePhoneHandoffPin returns false when primary write fails and true once write succeeds
         allowPrimaryWrite = false
-        assertFalse(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 62_750L))
+        assertFalse(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 92_550L))
         allowPrimaryWrite = true
-        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 62_760L))
+        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 92_560L))
         assertTrue(fakeDisk.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
 
         // 2) deferExcessOp returns PERSISTENCE_FAILED when spill write fails (and advances independent spill retry deadline)
@@ -11925,5 +11931,297 @@ class WearOsParityTest {
             alreadyPinnedToPhone = true
         )
         assertEquals(WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone, alreadyPinnedNoPhone)
+    }
+
+    @Test
+    fun pr4086Round3HardeningParity() {
+        val sessionId = "66666666-6666-4666-8666-666666666666"
+        val exBase = "11111111-1111-4111-8111-111111111111"
+        val phoneRowUuid = "22222222-2222-4222-8222-222222222222"
+        val watchRowUuid = "33333333-3333-4333-8333-333333333333"
+        val otherRowUuid = "44444444-4444-4444-8444-444444444444"
+
+        // Thread #5: PhoneRest.hasSameTimerAs ignores setId/exerciseEntryId remaps so remapping
+        // a temp rest trigger set ID never restarts an active wrist countdown.
+        val restTempOrigin = PhoneRest.Resting(
+            endsAtMs = 500_000L,
+            durationSeconds = 60,
+            setId = "-1",
+            exerciseEntryId = exBase
+        )
+        val restRemappedOrigin = PhoneRest.Resting(
+            endsAtMs = 500_000L,
+            durationSeconds = 60,
+            setId = "301",
+            exerciseEntryId = exBase
+        )
+        val restExtendedDeadline = PhoneRest.Resting(
+            endsAtMs = 515_000L,
+            durationSeconds = 75,
+            setId = "301",
+            exerciseEntryId = exBase
+        )
+        assertTrue(restRemappedOrigin.hasSameTimerAs(restTempOrigin))
+        assertFalse(restExtendedDeadline.hasSameTimerAs(restRemappedOrigin))
+        assertFalse(PhoneRest.Paused.hasSameTimerAs(restTempOrigin))
+        assertTrue(PhoneRest.Ready.hasSameTimerAs(PhoneRest.Ready))
+
+        // Thread #6 & #11: Shared entry-UUID correlation prevents concurrent phone + watch adds
+        // of the SAME library exercise from stealing watch telemetry, while preserving library ID
+        // matching (including renames) and rejecting same-name conflicting library IDs for legacy phones.
+        val watchLocalId = "watch_ex_$watchRowUuid"
+        assertEquals(watchRowUuid, extractWatchAddedExpectedUuid(watchLocalId))
+        assertNull(extractWatchAddedExpectedUuid("watch_ex_legacy"))
+
+        val editJson = OutboundPayloads.workoutEdit(
+            sessionId = sessionId,
+            clientId = "edit-add-1",
+            action = WorkoutEditAction.AddExercise(
+                exerciseId = "lib-row",
+                exerciseEntryId = watchRowUuid
+            )
+        )
+        assertEquals("addExercise", editJson.getString("action"))
+        assertEquals("lib-row", editJson.getString("exerciseId"))
+        assertEquals(watchRowUuid, editJson.getString("exerciseEntryId"))
+
+        val parsedCorrelatedPlan = ContextPayloadMapper.parseWorkoutPlan(
+            JSONObject()
+                .put("sessionId", sessionId)
+                .put("workoutName", "Upper")
+                .put("watchAddEntryId", true)
+                .put(
+                    "exercises",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("exerciseEntryId", phoneRowUuid)
+                            .put("exerciseId", "lib-row")
+                            .put("name", "Row")
+                            .put("sets", JSONArray().put(JSONObject().put("setId", "s1")))
+                    )
+                )
+        )
+        assertNotNull(parsedCorrelatedPlan)
+        assertTrue(parsedCorrelatedPlan!!.supportsWatchAddEntryId)
+
+        val localRow = PlannedExercise(
+            exerciseEntryId = watchLocalId,
+            name = "Row",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+        val phoneRow = PlannedExercise(
+            exerciseEntryId = phoneRowUuid,
+            name = "Row",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+        val watchRowServer = PlannedExercise(
+            exerciseEntryId = watchRowUuid,
+            name = "Cable Row (Renamed)",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+
+        // With strict correlation (modern phone), phone's concurrent Row MUST NOT steal watch's capture.
+        val strictEarly = reconcileRemovedWatchExercises(
+            prevExercises = listOf(localRow),
+            nextExercises = listOf(phoneRow),
+            baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+            strictWatchAddCorrelation = true
+        )
+        assertTrue(strictEarly.isEmpty())
+
+        // Once the watch's own UUID arrives alongside the phone's Row, exact UUID matches cleanly.
+        val strictArrived = reconcileRemovedWatchExercises(
+            prevExercises = listOf(localRow),
+            nextExercises = listOf(phoneRow, watchRowServer),
+            baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+            strictWatchAddCorrelation = true
+        )
+        assertEquals(listOf(watchLocalId to watchRowUuid), strictArrived)
+
+        // Legacy phone (strictWatchAddCorrelation = false): library ID conflict still rejected even with same name,
+        // while matching library ID resolves even if renamed.
+        val conflictingSameName = matchReconciledWatchExercisesByIdentity(
+            prevLocal = listOf(ReconciliationExerciseCandidate("watch_ex_old", "Row", "lib-row-a")),
+            candidateServer = listOf(ReconciliationExerciseCandidate(otherRowUuid, "Row", "lib-row-b")),
+            baselineServerIdsByLocal = mapOf("watch_ex_old" to setOf(exBase)),
+            strictWatchAddCorrelation = false
+        )
+        assertTrue(conflictingSameName.isEmpty())
+
+        val renamedSameLibraryId = matchReconciledWatchExercisesByIdentity(
+            prevLocal = listOf(ReconciliationExerciseCandidate("watch_ex_old", "Row", "lib-row-a")),
+            candidateServer = listOf(ReconciliationExerciseCandidate(otherRowUuid, "Seated Row", "lib-row-a")),
+            baselineServerIdsByLocal = mapOf("watch_ex_old" to setOf(exBase)),
+            strictWatchAddCorrelation = false
+        )
+        assertEquals(listOf("watch_ex_old" to otherRowUuid), renamedSameLibraryId)
+
+        // Thread #7 & #11: PendingResolutionPlan persists supportsWatchAddEntryId across restarts,
+        // and DeferredWatchTelemetryStore enforces strictWatchAddCorrelation against concurrent phone adds.
+        val serializedPlan = WorkoutSessionStore.serializePendingResolutionPlans(
+            mapOf(
+                sessionId to WorkoutSessionStore.PendingResolutionPlan(
+                    sessionId = sessionId,
+                    ownerId = "srv-a",
+                    accountGen = 2L,
+                    exercises = listOf(phoneRow),
+                    seq = 4L,
+                    supportsWatchAddEntryId = true
+                )
+            )
+        )
+        val restoredPlan = WorkoutSessionStore.deserializePendingResolutionPlans(serializedPlan)[sessionId]
+        assertNotNull(restoredPlan)
+        assertTrue(restoredPlan!!.supportsWatchAddEntryId)
+
+        var deferredDisk: String? = null
+        val deferredStore = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredDisk },
+            savePersisted = { next -> deferredDisk = next; true }
+        )
+        assertTrue(
+            deferredStore.retain(
+                sessionId = sessionId,
+                planExercises = listOf(localRow),
+                unresolved = listOf(
+                    WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                        localExerciseEntryId = watchLocalId,
+                        samples = listOf(
+                            HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                            HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+                        ),
+                        activeEnergyKcal = 12.0,
+                        durationMinutes = 1.0,
+                        clientId = "deferred-row-1"
+                    )
+                ),
+                baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+                ownerId = "srv-a",
+                accountGen = 2L
+            )
+        )
+        val blockedByPhoneRow = deferredStore.planResolution(
+            sessionId = sessionId,
+            nextExercises = listOf(phoneRow),
+            ownerId = "srv-a",
+            accountGen = 2L,
+            strictWatchAddCorrelation = true
+        )
+        assertTrue(blockedByPhoneRow.entries.isEmpty())
+        val matchedWatchRow = deferredStore.planResolution(
+            sessionId = sessionId,
+            nextExercises = listOf(phoneRow, watchRowServer),
+            ownerId = "srv-a",
+            accountGen = 2L,
+            strictWatchAddCorrelation = true
+        )
+        assertEquals(1, matchedWatchRow.entries.size)
+        assertEquals(watchRowUuid, matchedWatchRow.entries[0].serverExerciseEntryId)
+
+        // Thread #8: Promoting a failed spill operation into a freed primary slot preserves nextAttemptAtMs
+        // instead of resetting it to 0, while newly created spill ops still start at 0.
+        val sampleBatch = HeartRateBatch(
+            clientId = "spill-batch-1",
+            sessionId = sessionId,
+            exerciseEntryId = exBase,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+            ),
+            activeEnergyKcal = 10.0,
+            allowDetachedSync = true,
+            ownerId = "srv-a"
+        )
+        var primaryDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "prim-1",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                batch = sampleBatch.copy(clientId = "prim-1")
+            )
+        )
+        var spillDisk = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        val spillStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryDisk },
+            savePersisted = { next -> primaryDisk = next; true },
+            loadSpill = { spillDisk },
+            saveSpill = { next -> spillDisk = next; true },
+            maxOps = 1
+        )
+        val spillIntake = spillStore.intakeAdditions(
+            additions = listOf(
+                WearSessionManager.PendingDirectTelemetryOp(
+                    opId = "spill-1",
+                    ownerId = "srv-a",
+                    accountGen = 1L,
+                    attempts = 0,
+                    nextAttemptAtMs = 0L,
+                    batch = sampleBatch.copy(clientId = "spill-1")
+                )
+            ),
+            nowMs = 1_000L
+        )
+        assertEquals(setOf("spill-1"), spillIntake.acceptedOpIds)
+        assertEquals(0L, spillDisk.single().nextAttemptAtMs)
+        // Simulate HTTP retry backoff recorded on the spill op while primary slot is still occupied.
+        assertTrue(
+            spillStore.updateOp("spill-1", nowMs = 1_000L) { op ->
+                op.copy(attempts = 1, nextAttemptAtMs = 6_000L)
+            }
+        )
+        // Free primary slot, then select at nowMs = 2_000L -> spill-1 promotes to primary
+        // keeping nextAttemptAtMs = 6_000L instead of becoming immediately ready.
+        assertTrue(spillStore.removeOp("prim-1", nowMs = 2_000L))
+        val selectionAfterPromote = spillStore.selectNextReadyAndClaim(
+            currentGen = 1L,
+            activeOwner = "srv-a",
+            nowMs = 2_000L
+        )
+        assertNull(selectionAfterPromote.nextReady)
+        assertEquals(6_000L, selectionAfterPromote.nextRetryAtMs)
+        assertEquals(6_000L, primaryDisk.single { it.opId == "spill-1" }.nextAttemptAtMs)
+
+        // Thread #10: FallbackToPhone checks hasConnectedPhoneNode before creating a new pin;
+        // standalone watch keeps capped direct HTTP retry, connected phone pins & hands off,
+        // and an already-pinned op stays pinned to finish partial transfer on the phone route.
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(5_000L),
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(
+                WearSessionManager.DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS
+            ),
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 5,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone,
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = true,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone,
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = true
+            )
+        )
     }
 }

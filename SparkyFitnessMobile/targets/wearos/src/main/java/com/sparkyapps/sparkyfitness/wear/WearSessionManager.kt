@@ -726,7 +726,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           if (deferredOp.accountGen != currentGen || deferredOp.ownerId != activeOwner) continue
           if (opId in claimedOpIds) continue
           if (kept.none { it.opId == opId }) {
-            kept.add(deferredOp.copy(nextAttemptAtMs = 0L))
+            kept.add(deferredOp)
             promotedIds.add(opId)
             freeSlots -= 1
           } else {
@@ -3241,27 +3241,47 @@ class WearSessionManager private constructor(private val appContext: Context) :
             }
           }
           DirectWatchTelemetryOutcome.FallbackToPhone -> {
-            // Confirm durable `pendingPhoneHandoff = true` BEFORE publishing chunk 0 so any
-            // partial chunk handoff or crash mid-publish finishes on the phone route rather
-            // than switching back to direct HTTP and stranding earlier chunks on the phone.
-            val pinnedOp = op.copy(pendingPhoneHandoff = true)
-            val pinnedDurably = synchronized(directTelemetryLock) {
-              directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
-            }
-            val handedOff = if (pinnedDurably) {
-              handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
-            } else {
-              false
-            }
-            if (handedOff) {
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+            val fallbackAction = resolveDirectTelemetryFallbackAction(
+              attempts = op.attempts,
+              hasConnectedPhoneNode = hasConnectedPhoneNode(),
+              alreadyPinnedToPhone = op.pendingPhoneHandoff
+            )
+            when (fallbackAction) {
+              is DirectTelemetryRetryAction.RetryDirectHttp -> {
+                val retryAt = System.currentTimeMillis() + fallbackAction.delayMs
+                synchronized(directTelemetryLock) {
+                  directTelemetryStore.updateOp(op.opId) { existing ->
+                    existing.copy(attempts = existing.attempts + 1, nextAttemptAtMs = retryAt)
+                  }
+                }
               }
-            } else {
-              val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.updateOp(op.opId) { existing ->
-                  existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+              DirectTelemetryRetryAction.HandoffToPhone -> {
+                // Confirm durable `pendingPhoneHandoff = true` BEFORE publishing chunk 0 so any
+                // partial chunk handoff or crash mid-publish finishes on the phone route rather
+                // than switching back to direct HTTP and stranding earlier chunks on the phone.
+                val pinnedOp = op.copy(pendingPhoneHandoff = true)
+                val pinnedDurably = synchronized(directTelemetryLock) {
+                  directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
+                }
+                val handedOff = if (pinnedDurably) {
+                  handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+                } else {
+                  false
+                }
+                if (handedOff) {
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+                  }
+                } else {
+                  val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.updateOp(op.opId) { existing ->
+                      existing.copy(
+                        pendingPhoneHandoff = pinnedDurably || existing.pendingPhoneHandoff,
+                        nextAttemptAtMs = retryAt
+                      )
+                    }
+                  }
                 }
               }
             }
@@ -3304,7 +3324,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
                   val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
                   synchronized(directTelemetryLock) {
                     directTelemetryStore.updateOp(op.opId) { existing ->
-                      existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                      existing.copy(
+                        pendingPhoneHandoff = pinnedDurably || existing.pendingPhoneHandoff,
+                        nextAttemptAtMs = retryAt
+                      )
                     }
                   }
                 }
@@ -3950,12 +3973,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         changed = true
       }
       if (recordAcceptedStop && opId.isNotBlank()) {
-        acceptedDirectStopIds.remove(opId)
-        acceptedDirectStopIds.add(opId)
-        while (acceptedDirectStopIds.size > MAX_ACCEPTED_DIRECT_STOP_IDS) {
-          val oldest = acceptedDirectStopIds.firstOrNull() ?: break
-          acceptedDirectStopIds.remove(oldest)
-        }
+        recordAcceptedDirectStopIdLocked(opId)
         changed = true
       }
       if (!changed) return@synchronized true
@@ -4073,9 +4091,23 @@ class WearSessionManager private constructor(private val appContext: Context) :
       )
       pendingDirectWorkoutConflicts.removeAt(idx)
       pendingDirectWorkoutOps.addLast(retryOp)
+      val prevAcceptedStopIds = if (
+        conflict.opType == "workoutStop" || conflict.queueType == "workoutStop"
+      ) {
+        ArrayList(acceptedDirectStopIds)
+      } else {
+        null
+      }
+      if (prevAcceptedStopIds != null) {
+        recordAcceptedDirectStopIdLocked(conflict.opId)
+      }
       if (!persistPendingDirectWorkoutStateLocked()) {
         pendingDirectWorkoutOps.removeLast()
         pendingDirectWorkoutConflicts.add(idx, conflict)
+        if (prevAcceptedStopIds != null) {
+          acceptedDirectStopIds.clear()
+          acceptedDirectStopIds.addAll(prevAcceptedStopIds)
+        }
         return@synchronized false
       }
       _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
@@ -4092,13 +4124,38 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val idx = pendingDirectWorkoutConflicts.indexOfFirst { it.opId == opId }
       if (idx < 0) return@synchronized false
       val removed = pendingDirectWorkoutConflicts.removeAt(idx)
+      val prevAcceptedStopIds = if (
+        removed.opType == "workoutStop" || removed.queueType == "workoutStop"
+      ) {
+        ArrayList(acceptedDirectStopIds)
+      } else {
+        null
+      }
+      if (prevAcceptedStopIds != null) {
+        recordAcceptedDirectStopIdLocked(removed.opId)
+      }
       if (!persistPendingDirectWorkoutStateLocked()) {
         pendingDirectWorkoutConflicts.add(idx, removed)
+        if (prevAcceptedStopIds != null) {
+          acceptedDirectStopIds.clear()
+          acceptedDirectStopIds.addAll(prevAcceptedStopIds)
+        }
         false
       } else {
         _directWorkoutConflicts.value = pendingDirectWorkoutConflicts.toList()
         true
       }
+    }
+  }
+
+  private fun recordAcceptedDirectStopIdLocked(stopOpId: String) {
+    val cleanId = stopOpId.trim()
+    if (cleanId.isEmpty()) return
+    acceptedDirectStopIds.remove(cleanId)
+    acceptedDirectStopIds.add(cleanId)
+    while (acceptedDirectStopIds.size > MAX_ACCEPTED_DIRECT_STOP_IDS) {
+      val oldest = acceptedDirectStopIds.firstOrNull() ?: break
+      acceptedDirectStopIds.remove(oldest)
     }
   }
 
@@ -5041,6 +5098,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
       } else {
         DirectTelemetryRetryAction.RetryDirectHttp(DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS)
       }
+    }
+
+    internal fun resolveDirectTelemetryFallbackAction(
+      attempts: Int,
+      hasConnectedPhoneNode: Boolean,
+      alreadyPinnedToPhone: Boolean = false
+    ): DirectTelemetryRetryAction {
+      if (alreadyPinnedToPhone || hasConnectedPhoneNode) {
+        return DirectTelemetryRetryAction.HandoffToPhone
+      }
+      val delayMs = directTelemetryBackoffDelayMs(attempts) ?: DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS
+      return DirectTelemetryRetryAction.RetryDirectHttp(delayMs)
     }
 
     internal fun serializeDirectTelemetryOps(ops: List<PendingDirectTelemetryOp>): String {

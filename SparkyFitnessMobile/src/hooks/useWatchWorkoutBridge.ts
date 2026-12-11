@@ -83,6 +83,7 @@ import {
   type WorkoutCelebration,
 } from '../utils/workoutCelebration';
 import {
+  MAX_RELEASED_CHUNK_GROUPS_PER_SESSION,
   getWatchDetachedStorageGeneration,
   mergeWatchTelemetry,
   readWatchTelemetry,
@@ -1038,13 +1039,24 @@ function hasUploadableTelemetry(
   return false;
 }
 
-const MAX_RELEASED_CHUNK_GROUPS_PER_SESSION = 64;
+function recordReleasedChunkGroup(
+  session: SessionTelemetry,
+  groupKey: string
+): void {
+  const existing = session.releasedChunkGroups ?? [];
+  const next = existing.filter((key) => key !== groupKey);
+  next.push(groupKey);
+  session.releasedChunkGroups =
+    next.length > MAX_RELEASED_CHUNK_GROUPS_PER_SESSION
+      ? next.slice(-MAX_RELEASED_CHUNK_GROUPS_PER_SESSION)
+      : next;
+}
 
 function pruneExpiredIncompleteChunkGroups(
   session: SessionTelemetry,
   sessionId: string,
   nowMs: number = Date.now(),
-  releasedChunkGroups?: Set<string>
+  markUnpostedOnRelease: boolean = false
 ): { released: boolean; earliestReleaseAtMs: number | null } {
   const groups = session.pendingChunkGroups;
   if (!groups) return { released: false, earliestReleaseAtMs: null };
@@ -1066,16 +1078,7 @@ function pruneExpiredIncompleteChunkGroups(
     if (elapsed >= INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) {
       released = true;
       changed = true;
-      if (releasedChunkGroups) {
-        if (
-          !releasedChunkGroups.has(groupKey) &&
-          releasedChunkGroups.size >= MAX_RELEASED_CHUNK_GROUPS_PER_SESSION
-        ) {
-          const oldest = releasedChunkGroups.values().next().value;
-          if (oldest !== undefined) releasedChunkGroups.delete(oldest);
-        }
-        releasedChunkGroups.add(groupKey);
-      }
+      recordReleasedChunkGroup(session, groupKey);
       addLog(
         `Released incomplete watch heart-rate chunk group ${groupKey} after ${Math.round(elapsed / 1000)}s wait (${group.received.length}/${group.count} chunks)`,
         'WARNING',
@@ -1094,6 +1097,9 @@ function pruneExpiredIncompleteChunkGroups(
   if (changed) {
     session.pendingChunkGroups =
       Object.keys(nextGroups).length > 0 ? nextGroups : undefined;
+  }
+  if (released && markUnpostedOnRelease) {
+    session.unposted = true;
   }
   return { released, earliestReleaseAtMs };
 }
@@ -1469,17 +1475,20 @@ export function useWatchWorkoutBridge(
   // arriving mid-POST triggers a follow-up flush with the updated snapshot.
   const inFlightFlushEntriesRef = useRef<Map<string, number>>(new Map());
   // Per-SessionTelemetry revision maps (WeakMap so pruned/discarded/replaced
-  // sessions never leak entries): `dirty` tracks mutations per exercise entry,
-  // `acked` tracks the latest `sentVersion` confirmed by the server, and
-  // `releasedChunkGroups` tracks expired chunk groups so late chunks upload
-  // immediately instead of starting another 120s wait.
+  // sessions never leak entries): `dirty`/`acked` track overall mutations per
+  // exercise entry, `hrDirty`/`hrAcked` track HR sample series mutations, and
+  // `dataDirty`/`dataAcked` track non-zone (HR/energy/duration) mutations so
+  // Apple zone repairs can omit unchanged HR samples and avoid server stale drops.
   const sessionEntryVersionsRef = useRef<
     WeakMap<
       SessionTelemetry,
       {
         dirty: Map<string, number>;
         acked: Map<string, number>;
-        releasedChunkGroups: Set<string>;
+        hrDirty: Map<string, number>;
+        hrAcked: Map<string, number>;
+        dataDirty: Map<string, number>;
+        dataAcked: Map<string, number>;
       }
     >
   >(new WeakMap());
@@ -1490,17 +1499,31 @@ export function useWatchWorkoutBridge(
       state = {
         dirty: new Map(),
         acked: new Map(),
-        releasedChunkGroups: new Set(),
+        hrDirty: new Map(),
+        hrAcked: new Map(),
+        dataDirty: new Map(),
+        dataAcked: new Map(),
       };
       sessionEntryVersionsRef.current.set(session, state);
     }
     return state;
   }, []);
   const bumpEntryDirtyVersion = useCallback(
-    (session: SessionTelemetry, exerciseEntryId: string): void => {
+    (
+      session: SessionTelemetry,
+      exerciseEntryId: string,
+      kind: 'hr' | 'data' | 'zones' = 'data'
+    ): void => {
       const state = getSessionVersionState(session);
       nextEntryDirtyVersionRef.current += 1;
-      state.dirty.set(exerciseEntryId, nextEntryDirtyVersionRef.current);
+      const version = nextEntryDirtyVersionRef.current;
+      state.dirty.set(exerciseEntryId, version);
+      if (kind === 'hr') {
+        state.hrDirty.set(exerciseEntryId, version);
+        state.dataDirty.set(exerciseEntryId, version);
+      } else if (kind === 'data') {
+        state.dataDirty.set(exerciseEntryId, version);
+      }
     },
     [getSessionVersionState]
   );
@@ -1511,9 +1534,37 @@ export function useWatchWorkoutBridge(
         ?.dirty.get(exerciseEntryId) ?? 0,
     []
   );
+  const getEntryHrDirtyVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number =>
+      sessionEntryVersionsRef.current
+        .get(session)
+        ?.hrDirty.get(exerciseEntryId) ?? 0,
+    []
+  );
+  const getEntryDataDirtyVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number =>
+      sessionEntryVersionsRef.current
+        .get(session)
+        ?.dataDirty.get(exerciseEntryId) ?? 0,
+    []
+  );
   const getEntryAckedVersion = useCallback(
     (session: SessionTelemetry, exerciseEntryId: string): number | undefined =>
       sessionEntryVersionsRef.current.get(session)?.acked.get(exerciseEntryId),
+    []
+  );
+  const getEntryHrAckedVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number | undefined =>
+      sessionEntryVersionsRef.current
+        .get(session)
+        ?.hrAcked.get(exerciseEntryId),
+    []
+  );
+  const getEntryDataAckedVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number | undefined =>
+      sessionEntryVersionsRef.current
+        .get(session)
+        ?.dataAcked.get(exerciseEntryId),
     []
   );
   const markEntryAckedVersion = useCallback(
@@ -1526,6 +1577,34 @@ export function useWatchWorkoutBridge(
       const prev = state.acked.get(exerciseEntryId);
       if (prev === undefined || version > prev) {
         state.acked.set(exerciseEntryId, version);
+      }
+    },
+    [getSessionVersionState]
+  );
+  const markEntryHrAckedVersion = useCallback(
+    (
+      session: SessionTelemetry,
+      exerciseEntryId: string,
+      version: number
+    ): void => {
+      const state = getSessionVersionState(session);
+      const prev = state.hrAcked.get(exerciseEntryId);
+      if (prev === undefined || version > prev) {
+        state.hrAcked.set(exerciseEntryId, version);
+      }
+    },
+    [getSessionVersionState]
+  );
+  const markEntryDataAckedVersion = useCallback(
+    (
+      session: SessionTelemetry,
+      exerciseEntryId: string,
+      version: number
+    ): void => {
+      const state = getSessionVersionState(session);
+      const prev = state.dataAcked.get(exerciseEntryId);
+      if (prev === undefined || version > prev) {
+        state.dataAcked.set(exerciseEntryId, version);
       }
     },
     [getSessionVersionState]
@@ -6496,17 +6575,13 @@ export function useWatchWorkoutBridge(
     const sessions = sessionsRef.current;
     const inFlight = inFlightFlushSessionsRef.current;
     const now = Date.now();
-    let releasedExpiredGroup = false;
+    const releasedSessionIds: string[] = [];
     for (const [sessionId, session] of sessions) {
       if (
-        pruneExpiredIncompleteChunkGroups(
-          session,
-          sessionId,
-          now,
-          getSessionVersionState(session).releasedChunkGroups
-        ).released
+        pruneExpiredIncompleteChunkGroups(session, sessionId, now, true)
+          .released
       ) {
-        releasedExpiredGroup = true;
+        releasedSessionIds.push(sessionId);
       }
       if (
         session.endedAt != null &&
@@ -6532,10 +6607,16 @@ export function useWatchWorkoutBridge(
       }
       syncPendingRef.current();
     }
-    if (releasedExpiredGroup && mountedRef.current && restoredRef.current) {
-      void flushHeartRateRef.current();
+    if (
+      releasedSessionIds.length > 0 &&
+      mountedRef.current &&
+      restoredRef.current
+    ) {
+      for (const sessionId of releasedSessionIds) {
+        void flushHeartRateRef.current({ sessionId });
+      }
     }
-  }, [getSessionVersionState]);
+  }, []);
 
   // Checks durable settlement for owned detached-capable set events before
   // choosing the live or detached path so a previously settled redelivery
@@ -8279,7 +8360,7 @@ export function useWatchWorkoutBridge(
             merged.sort(compareSampleTime);
           }
           session.samples.set(exerciseEntryId, merged);
-          bumpEntryDirtyVersion(session, exerciseEntryId);
+          bumpEntryDirtyVersion(session, exerciseEntryId, 'hr');
           session.unposted = true;
         }
       }
@@ -8290,10 +8371,8 @@ export function useWatchWorkoutBridge(
           detachedChunkArrivalAtRef.current.get(arrivalKey);
         detachedChunkArrivalAtRef.current.delete(arrivalKey);
         if (owned.has(payload.exerciseEntryId)) {
-          const releasedGroups =
-            sessionEntryVersionsRef.current.get(session)?.releasedChunkGroups;
           const groups = { ...(session.pendingChunkGroups ?? {}) };
-          if (releasedGroups?.has(groupKey)) {
+          if (session.releasedChunkGroups?.includes(groupKey)) {
             delete groups[groupKey];
           } else {
             const effectiveArrival =
@@ -8420,7 +8499,7 @@ export function useWatchWorkoutBridge(
       if (appleZones && owned.has(payload.exerciseEntryId)) {
         session.appleZones = appleZones;
         session.appleZoneEntryId = payload.exerciseEntryId;
-        bumpEntryDirtyVersion(session, payload.exerciseEntryId);
+        bumpEntryDirtyVersion(session, payload.exerciseEntryId, 'zones');
         session.unposted = true;
       }
       syncPendingRef.current();
@@ -8600,12 +8679,7 @@ export function useWatchWorkoutBridge(
         if (!session.unposted && !hasPendingChunks) continue;
         const wasUnposted = session.unposted;
         const { released: releasedExpiredChunks, earliestReleaseAtMs } =
-          pruneExpiredIncompleteChunkGroups(
-            session,
-            sessionId,
-            Date.now(),
-            getSessionVersionState(session).releasedChunkGroups
-          );
+          pruneExpiredIncompleteChunkGroups(session, sessionId, Date.now());
         if (!wasUnposted && !releasedExpiredChunks) {
           if (earliestReleaseAtMs != null) {
             scheduleFlushRetry(
@@ -8763,28 +8837,65 @@ export function useWatchWorkoutBridge(
               // The zone calculator needs at least two samples to derive a duration
               // between them; a lone reading has nothing to attach, and the server
               // rejects a one-sample series outright.
-              const hrSamples = samples.length >= 2 ? samples : undefined;
-              const durationMinutes =
+              const rawHrSamples = samples.length >= 2 ? samples : undefined;
+              const rawDurationMinutes =
                 minutes != null && minutes > 0 ? minutes : undefined;
               const appleZones =
                 session.appleZones &&
                 exerciseEntryId === session.appleZoneEntryId
                   ? session.appleZones
                   : undefined;
+              const sentVersion = getEntryDirtyVersion(
+                session,
+                exerciseEntryId
+              );
+              const sentHrVersion = getEntryHrDirtyVersion(
+                session,
+                exerciseEntryId
+              );
+              const sentDataVersion = getEntryDataDirtyVersion(
+                session,
+                exerciseEntryId
+              );
+              const hrAckedVersion = getEntryHrAckedVersion(
+                session,
+                exerciseEntryId
+              );
+              const dataAckedVersion = getEntryDataAckedVersion(
+                session,
+                exerciseEntryId
+              );
+              const hrSamplesAlreadyAcked =
+                rawHrSamples == null ||
+                (hrAckedVersion !== undefined &&
+                  hrAckedVersion >= sentHrVersion);
+              const dataAlreadyAcked =
+                dataAckedVersion !== undefined &&
+                dataAckedVersion >= sentDataVersion;
+              // When posting/reposting device zones for an entry whose HR series
+              // was already acknowledged, omit the unchanged `hrSamples` (and send
+              // a zones-only repair when no other telemetry changed) so the server's
+              // stale-snapshot check does not suppress clearing sibling zones.
+              const zonesOnlyRepair =
+                appleZones != null && hrSamplesAlreadyAcked && dataAlreadyAcked;
+              const hrSamples =
+                appleZones != null && hrSamplesAlreadyAcked
+                  ? undefined
+                  : rawHrSamples;
+              const activeEnergyKcal = zonesOnlyRepair ? undefined : kcal;
+              const durationMinutes = zonesOnlyRepair
+                ? undefined
+                : rawDurationMinutes;
               // All absent means there is nothing to say; the server rejects that
               // body, so don't spend a request discovering it.
               if (
                 !hrSamples &&
-                kcal == null &&
+                activeEnergyKcal == null &&
                 durationMinutes == null &&
                 !appleZones
               ) {
                 continue;
               }
-              const sentVersion = getEntryDirtyVersion(
-                session,
-                exerciseEntryId
-              );
               inFlightFlushEntriesRef.current.set(
                 inFlightEntryKey,
                 sentVersion
@@ -8793,7 +8904,7 @@ export function useWatchWorkoutBridge(
               try {
                 const telemetryBody = {
                   ...(hrSamples ? { hrSamples } : {}),
-                  ...(kcal != null ? { activeEnergyKcal: kcal } : {}),
+                  ...(activeEnergyKcal != null ? { activeEnergyKcal } : {}),
                   ...(durationMinutes != null ? { durationMinutes } : {}),
                   ...(appleZones ? { appleZones } : {}),
                 };
@@ -8810,6 +8921,20 @@ export function useWatchWorkoutBridge(
                   break;
                 }
                 markEntryAckedVersion(session, exerciseEntryId, sentVersion);
+                if (hrSamples) {
+                  markEntryHrAckedVersion(
+                    session,
+                    exerciseEntryId,
+                    sentHrVersion
+                  );
+                }
+                if (!zonesOnlyRepair) {
+                  markEntryDataAckedVersion(
+                    session,
+                    exerciseEntryId,
+                    sentDataVersion
+                  );
+                }
                 if (
                   hrSamples &&
                   session.appleZones &&
@@ -8821,7 +8946,11 @@ export function useWatchWorkoutBridge(
                   // reposts last even if absent from this pass's `ordered` list
                   // or concurrently acknowledged earlier (no-op if this pass
                   // already posts and clears `session.unposted`).
-                  bumpEntryDirtyVersion(session, session.appleZoneEntryId);
+                  bumpEntryDirtyVersion(
+                    session,
+                    session.appleZoneEntryId,
+                    'zones'
+                  );
                   session.unposted = true;
                   triggerFollowUpFlush = true;
                 }
@@ -8859,9 +8988,11 @@ export function useWatchWorkoutBridge(
                     session.appleZones = undefined;
                     session.appleZoneEntryId = undefined;
                   }
-                  sessionEntryVersionsRef.current
-                    .get(session)
-                    ?.acked.delete(exerciseEntryId);
+                  const versionState =
+                    sessionEntryVersionsRef.current.get(session);
+                  versionState?.acked.delete(exerciseEntryId);
+                  versionState?.hrAcked.delete(exerciseEntryId);
+                  versionState?.dataAcked.delete(exerciseEntryId);
                   flushEntryBackoffRef.current.delete(entryBackoffKey);
                   addLog(
                     `Dropped watch telemetry for exercise entry ${exerciseEntryId}: server rejected it (${status})`,
@@ -9008,10 +9139,15 @@ export function useWatchWorkoutBridge(
       bumpEntryDirtyVersion,
       clearFlushRetryTimer,
       getEntryAckedVersion,
+      getEntryDataAckedVersion,
+      getEntryDataDirtyVersion,
       getEntryDirtyVersion,
-      getSessionVersionState,
+      getEntryHrAckedVersion,
+      getEntryHrDirtyVersion,
       hasPendingTelemetryForSession,
       markEntryAckedVersion,
+      markEntryDataAckedVersion,
+      markEntryHrAckedVersion,
       pruneSessions,
       scheduleFlushRetry,
       settleEfforts,

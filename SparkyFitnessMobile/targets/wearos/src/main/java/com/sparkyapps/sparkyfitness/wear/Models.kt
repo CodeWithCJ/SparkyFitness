@@ -530,7 +530,8 @@ data class ActiveWorkoutPlan(
   val pausedAtMs: Long? = null,
   val excludedPauseSeconds: Int = 0,
   val prSetIds: Set<String> = emptySet(),
-  val startedDirectOnWatch: Boolean = false
+  val startedDirectOnWatch: Boolean = false,
+  val supportsWatchAddEntryId: Boolean = false
 ) {
   /** Maps each superset member's `exerciseEntryId` to its partner names. */
   fun supersetPartners(): Map<String, String> {
@@ -747,6 +748,19 @@ sealed class PhoneRest {
   ) : PhoneRest()
   data object Paused : PhoneRest()
   data object Ready : PhoneRest()
+
+  /**
+   * Compares only the countdown timer state (deadline & duration) without
+   * rest-attribution origin metadata (`setId`/`exerciseEntryId`) so remapping
+   * a temporary rest-trigger set ID never restarts an active wrist countdown.
+   */
+  fun hasSameTimerAs(other: PhoneRest?): Boolean = when {
+    this is Resting && other is Resting ->
+      endsAtMs == other.endsAtMs && durationSeconds == other.durationSeconds
+    this is Paused && other is Paused -> true
+    this is Ready && other is Ready -> true
+    else -> false
+  }
 }
 
 data class CompletedSet(
@@ -797,7 +811,10 @@ sealed class WorkoutEditAction {
   data class AddSet(val exerciseEntryId: String) : WorkoutEditAction()
   data class DeleteSet(val setId: String) : WorkoutEditAction()
   data class SetSetType(val setId: String, val type: String) : WorkoutEditAction()
-  data class AddExercise(val exerciseId: String) : WorkoutEditAction()
+  data class AddExercise(
+    val exerciseId: String,
+    val exerciseEntryId: String? = null
+  ) : WorkoutEditAction()
   data class DeleteExercise(val exerciseEntryId: String) : WorkoutEditAction()
   data class DoExerciseNow(val exerciseEntryId: String, val anchorEntryId: String) : WorkoutEditAction()
   data class SetValuesEdit(
