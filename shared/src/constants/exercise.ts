@@ -88,14 +88,33 @@ export function isBodyweightModality(modality: ExerciseModality): boolean {
  * anything. An unrecognised name is not blank, so it keeps the exercise on
  * ordinary weight. A bench is an ignored accessory and does not.
  */
+const DURATION_HOLD_NAME_RE =
+  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|isometric)\b/i;
+const DYNAMIC_PLANK_RE =
+  /\b(plank\s+(?:jack|jacks|row|rows|tap|taps|shoulder|push|to|walk|hop|hops|twist|up|ups|reach))\b/i;
+
+export function isDurationHoldExerciseName(
+  name: string | null | undefined
+): boolean {
+  if (!name) return false;
+  if (DYNAMIC_PLANK_RE.test(name)) return false;
+  return DURATION_HOLD_NAME_RE.test(name);
+}
+
 export function deriveExerciseModality(
   category: string | null | undefined,
-  equipment?: readonly (string | null | undefined)[] | string | null
+  equipment?: readonly (string | null | undefined)[] | string | null,
+  name?: string | null
 ): ExerciseModality {
   const normalized = category?.trim().toLowerCase();
   if (normalized === 'cardio') return 'duration_distance';
-  if (normalized === 'isometric' || normalized === 'isometrics')
+  if (
+    normalized === 'isometric' ||
+    normalized === 'isometrics' ||
+    isDurationHoldExerciseName(name)
+  ) {
     return 'duration';
+  }
   if (isBodyweightOnlyEquipment(equipment)) return 'bodyweight_reps';
   return 'weight_reps';
 }
@@ -126,11 +145,12 @@ function isBodyweightOnlyEquipment(
 export function resolveExerciseModality(
   modality: string | null | undefined,
   category: string | null | undefined,
-  equipment?: readonly (string | null | undefined)[] | string | null
+  equipment?: readonly (string | null | undefined)[] | string | null,
+  name?: string | null
 ): ExerciseModality {
   return isExerciseModality(modality)
     ? modality
-    : deriveExerciseModality(category, equipment);
+    : deriveExerciseModality(category, equipment, name);
 }
 
 // Workout sources that support nested exercise editing after creation.

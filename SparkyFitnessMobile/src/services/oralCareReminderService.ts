@@ -4,6 +4,7 @@ import {
   hasNotificationPermission,
   notificationCopy,
   ORAL_CARE_CHANNEL_ID,
+  ORAL_CARE_REMINDER_CATEGORY,
 } from './notifications';
 import {
   MAX_ORAL_CARE_REMINDERS,
@@ -11,6 +12,7 @@ import {
   ORAL_CARE_REMINDER_KIND,
 } from '../utils/checkinReminderTimes';
 import { addLog } from './LogService';
+import { currentServerId } from './notificationServerScope';
 import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import i18n from '../localization/i18n';
 
@@ -26,16 +28,20 @@ async function cancelById(id: string): Promise<void> {
   }
 }
 
-/** Cancels every scheduled brushing reminder, however it was identified. */
-async function cancelOralCareReminders(): Promise<void> {
+/** Cancels scheduled brushing reminders, optionally preserving snoozes. */
+async function cancelOralCareReminders(options?: {
+  preserveSnoozes?: boolean;
+}): Promise<void> {
+  const preserveSnoozes = options?.preserveSnoozes === true;
   const ids = new Set<string>();
   for (let i = 0; i < MAX_ORAL_CARE_REMINDERS; i++)
     ids.add(reminderIdentifier(i));
   try {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     for (const n of scheduled) {
-      if (n.content.data?.kind === ORAL_CARE_REMINDER_KIND)
-        ids.add(n.identifier);
+      if (n.content.data?.kind !== ORAL_CARE_REMINDER_KIND) continue;
+      if (preserveSnoozes && n.content.data?.snoozed === true) continue;
+      ids.add(n.identifier);
     }
   } catch (err) {
     addLog(
@@ -58,7 +64,11 @@ async function scheduledOralCareReminders(): Promise<
 > {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   return scheduled
-    .filter((n) => n.content.data?.kind === ORAL_CARE_REMINDER_KIND)
+    .filter(
+      (n) =>
+        n.content.data?.kind === ORAL_CARE_REMINDER_KIND &&
+        n.content.data?.snoozed !== true
+    )
     .map((n) => ({
       time: n.content.data?.time,
       language: n.content.data?.language,
@@ -157,7 +167,7 @@ export function reconcileOralCareReminders(
         )
           return;
       }
-      await cancelOralCareReminders();
+      await cancelOralCareReminders({ preserveSnoozes: plan.mode !== 'off' });
       if (plan.dismissDelivered) await dismissDeliveredOralCareReminders();
       if (plan.mode === 'off') {
         markAlarmsRearmed('oralCare');
@@ -183,6 +193,7 @@ async function scheduleOralCareReminders(
   const ids: string[] = [];
   try {
     await ensureOralCareChannel();
+    const serverId = await currentServerId();
     for (const [index, time] of normalizeOralCareReminderTimes(
       times
     ).entries()) {
@@ -199,10 +210,12 @@ async function scheduleOralCareReminders(
             'Two minutes for your teeth, then log it.'
           ),
           sound: true,
+          categoryIdentifier: ORAL_CARE_REMINDER_CATEGORY,
           data: {
             kind: ORAL_CARE_REMINDER_KIND,
             time,
             language: reminderLanguage(),
+            ...(serverId ? { serverId } : {}),
           },
         },
         trigger: {

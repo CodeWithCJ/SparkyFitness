@@ -178,6 +178,13 @@
       "strengthValue": "{{percent}}% jedes neuen Tages",
       "saveFailed": "Gewichtstrend-Glättung konnte nicht gespeichert werden.",
       "loadFailed": "Einstellung konnte nicht geladen werden. Zum Wiederholen tippen."
+    },
+    "screenOrientation": {
+      "title": "Bildschirmausrichtung",
+      "subtitle": "„Automatisch“ richtet sich danach, wie du dein Handy hältst.",
+      "auto": "Automatisch",
+      "portrait": "Hochformat",
+      "landscape": "Querformat"
     }
   },
   "languageSettings": {
@@ -1294,7 +1301,11 @@
         "fillLabel": "Satz {{setNumber}} mit {{value}} füllen",
         "logSet": "Satz erfassen",
         "planReps_one": "{{count}} Wdh. planen",
-        "planReps_other": "{{count}} Wdh. planen"
+        "planReps_other": "{{count}} Wdh. planen",
+        "start": "Start",
+        "started": "Gestartet",
+        "startSet": "Satz {{setNumber}} starten",
+        "setStarted": "Satz {{setNumber}} gestartet"
       },
       "plates": {
         "perSide": "Pro Seite:",
@@ -1634,7 +1645,8 @@
     "immunizations": "Impfungen",
     "immunizationAdd": "Impfung hinzufügen",
     "immunizationEdit": "Impfung bearbeiten",
-    "immunizationImport": "Nachweis importieren"
+    "immunizationImport": "Nachweis importieren",
+    "dailyScores": "Tageswerte"
   },
   "healthCategories": {
     "Common": "Allgemein",
@@ -2100,7 +2112,9 @@
     },
     "adaptiveEstimateRangeWithUnit": "Das Aktivitätslevel bestimmt den Startschätzwert und den Plausibilitätsbereich von ±{{amount}} {{unit}} um BMR × diesem Faktor. Es kann mehrere Wochen dauern, bis sich die Schätzung einpendelt; Gewichtsschwankungen und unvollständige Ernährungsprotokolle erhöhen die Unsicherheit.",
     "adaptiveFallbackActivityLevel": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird und Trainings nicht extra addiert werden. Wähle ein Level, das deine Trainings mit abdeckt.",
-    "adaptiveFallbackActivitySeparated": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird. Beschreibe deine Aktivität abseits der Schritte und Trainings, die separat gezählt werden."
+    "adaptiveFallbackActivitySeparated": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird. Beschreibe deine Aktivität abseits der Schritte und Trainings, die separat gezählt werden.",
+    "autoUpdateMacrosWithWeighIn": "g/kg-Makroziele nach dem Wiegen automatisch anpassen",
+    "autoUpdateMacrosWithWeighInHint": "Berechnet körpergewichtsbezogene (g/kg) Makroziele automatisch neu, sobald ein neuer Wiegewert eingetragen oder synchronisiert wird. Ziele in Gramm und Prozent bleiben unverändert. Änderungen gelten ab heute; frühere Tage behalten ihre Einstellung."
   },
   "dashboardSettings": {
     "updateFailed": "Einstellung konnte nicht aktualisiert werden.",
@@ -2154,7 +2168,9 @@
     "bloodAlcoholSubtitle": "Auf dem Dashboard eine grobe Schätzung des Blutalkoholspiegels anhand der erfassten Getränke anzeigen",
     "wellness": "Wohlbefinden",
     "challenges": "Challenges",
-    "challengesSubtitle": "Zeigt deinen Platz in aktiven Challenges"
+    "challengesSubtitle": "Zeigt deinen Platz in aktiven Challenges",
+    "dailyScores": "Tageswerte",
+    "dailyScoresSubtitle": "Zeigt Erholungs-, Belastungs- und Schlafwerte im Vergleich zu deinem eigenen Verlauf"
   },
   "diarySettings": {
     "updateFailed": "Einstellung konnte nicht aktualisiert werden.",
@@ -2277,7 +2293,10 @@
     "restEndFocusSubtitle": "Wenn ein Pausentimer von selbst abgelaufen ist, setze den Cursor auf den ersten Wert des nächsten Satzes und öffne die Tastatur.",
     "restEndFocusAccessibility": "Konzentriere dich auf den nächsten Satz, sobald die Pause vorbei ist",
     "treadmillStrideSubtitle": "Zeigt die Schrittlänge für die Indoor-Distanzschätzung und gleicht Laufbänder ab, die zu lang oder zu kurz messen.",
-    "treadmillStride": "Laufband & Schrittlänge"
+    "treadmillStride": "Laufband & Schrittlänge",
+    "variationSuggestions": "Variationsvorschläge",
+    "variationSuggestionsSubtitle": "Schlägt vor, eine Übung zu tauschen, die du in den meisten deiner letzten Trainings gemacht hast.",
+    "variationSuggestionsAccessibility": "Variationsvorschläge"
   },
   "restPeriod": {
     "title": "Pausenzeit",
@@ -2892,7 +2911,8 @@
     "failedDelete": "Fehler beim Löschen des Fastens",
     "title": "Fastenverlauf",
     "hint": "Zum Bearbeiten tippen · zum Löschen nach links wischen",
-    "empty": "Noch keine vergangenen Fastenphasen."
+    "empty": "Noch keine vergangenen Fastenphasen.",
+    "addPast": "Vergangenes Fasten hinzufügen"
   },
   "fastingEdit": {
     "fastEnded": "Fasten beendet",
@@ -2915,7 +2935,13 @@
     "saving": "Wird gespeichert…",
     "saveChanges": "Änderungen speichern",
     "deleting": "Wird gelöscht…",
-    "deleteAction": "Fasten löschen"
+    "deleteAction": "Fasten löschen",
+    "addPastTitle": "Ein vergangenes Fasten hinzufügen",
+    "addPastAction": "Fasten hinzufügen",
+    "pastFastAdded": "Vergangenes Fasten hinzugefügt",
+    "pastFastOverlaps": "Das überschneidet sich mit einem anderen Fasten",
+    "pastFastOverlapsHint": "Ändere die Zeiten so, dass sich die Fasten nicht überschneiden.",
+    "failedAdd": "Fasten konnte nicht hinzugefügt werden"
   },
   "privacyPolicy": {
     "title": "Datenschutzerklärung",
@@ -4411,7 +4437,10 @@
       "tagNeedsSavedServing": "Wähle eine Portionsgröße dieses Lebensmittels aus",
       "tagNeedsSavedServingDetails": "Ein Tag erfasst jedes Mal eine gespeicherte Portion. Eine hier manuell geänderte Portion kann daher nicht verwendet werden.",
       "unitNotSaved": "Neue Einheit konnte nicht gespeichert werden",
-      "unitNotSavedDetails": "Prüfe deine Verbindung und versuche es erneut."
+      "unitNotSavedDetails": "Prüfe deine Verbindung und versuche es erneut.",
+      "entryPhotoNotSaved": "Eintrag gespeichert, aber das Foto konnte nicht gespeichert werden",
+      "foodPhotoNotSaved": "Foto beim Eintrag gespeichert, aber nicht beim Lebensmittel",
+      "foodPhotosFull": "Foto beim Eintrag gespeichert. Beim Lebensmittel ist kein Platz für weitere Fotos."
     },
     "actions": {
       "adjustNutrition": "Nährwerte anpassen",
@@ -4436,7 +4465,9 @@
       "mealMakes_other": "Mahlzeit ergibt {{formattedCount}} Portionen",
       "aboutThisFood": "Über dieses Lebensmittel",
       "entryNotes": "Notiz zu diesem Eintrag",
-      "entryNotesPlaceholder": "Etwas Besonderes zu diesem Mal, als du es gegessen hast"
+      "entryNotesPlaceholder": "Etwas Besonderes zu diesem Mal, als du es gegessen hast",
+      "photo": "Foto",
+      "alsoFoodPhoto": "Auch als Foto für dieses Lebensmittel verwenden"
     },
     "pickers": {
       "selectServing": "Portion auswählen",
@@ -4467,7 +4498,8 @@
         "parenOpen": "Klammer auf",
         "parenClose": "Klammer zu"
       }
-    }
+    },
+    "queuedPhotoNotSaved": "Das Foto wurde nicht gespeichert. Füge es über den Eintrag hinzu, sobald er hochgeladen ist."
   },
   "exerciseSearch": {
     "title": "Übungen",
@@ -6437,7 +6469,15 @@
     "showA11y": "{{name}} einblenden",
     "hiddenSection": "Ausgeblendet",
     "pickedUnavailable": "Dieses Symptom ist nicht mehr verfügbar. Wähle ein anderes.",
-    "definitionsNotLoaded": "Deine Symptome werden noch geladen. Versuche es gleich noch einmal."
+    "definitionsNotLoaded": "Deine Symptome werden noch geladen. Versuche es gleich noch einmal.",
+    "bristol": {
+      "label": "Bristol T{{n}}",
+      "title": "Bristol-Stuhltyp",
+      "type": "T{{n}}",
+      "typeA11y": "Bristol-Typ {{n}}",
+      "help": "T1 sind harte Klümpchen, T4 ist glatt und weich, T7 ist flüssig. Zum Löschen erneut tippen."
+    },
+    "loggedWhen": "Wann:"
   },
   "waterIntake": {
     "updateFailed": "Fehler",
@@ -7030,7 +7070,9 @@
     "fahrenheitUnit": "°F",
     "showTrendHint": "Zeigt diesen Wert über die letzten 30 Nächte an",
     "trendLoadFailed": "Trend konnte nicht geladen werden",
-    "trendNotEnoughData": "Noch nicht genügend Nächte für einen Trend vorhanden"
+    "trendNotEnoughData": "Noch nicht genügend Nächte für einen Trend vorhanden",
+    "scoreFrom": "Wert · {{source}}",
+    "scoreSparky": "Wert · Sparky"
   },
   "foodProvenance": {
     "aiEstimate": "KI-Schätzung",
@@ -7456,7 +7498,9 @@
     "variation": "Du hast das in den meisten deiner letzten Trainings gemacht. Eine Variante ausprobieren?",
     "useUsual": "Meinen üblichen Vorschlag verwenden",
     "useAdjusted": "Angepassten Vorschlag verwenden",
-    "seeAlternatives": "Alternativen ansehen"
+    "seeAlternatives": "Alternativen ansehen",
+    "dontShowAgain": "Nicht mehr anzeigen",
+    "dontShowFailed": "Das konnte nicht gespeichert werden. Versuch es noch einmal."
   },
   "quickActions": {
     "scanFood": "Lebensmittel scannen",
@@ -7705,7 +7749,7 @@
         "low": "Leichter als üblich. Ein guter Zeitpunkt, etwas draufzulegen – oder die Ruhe zu genießen.",
         "steady": "Im Rahmen deines üblichen Trainings. Ein gleichmäßiger Aufbau.",
         "high": "Höher als üblich. Für eine Woche in Ordnung, aber halte die nächsten Einheiten locker.",
-        "spike": "Ein großer Sprung gegenüber deinem üblichen Training. So schnell zu steigern erhöht das Verletzungsrisiko, also nimm etwas raus."
+        "spike": "Diese Woche deutlich über deinem Normalwert (mehr als das 1,5-Fache deines 4-Wochen-Schnitts). Verlass dich auf dein Gefühl."
       }
     },
     "paceZones": {
@@ -7747,7 +7791,9 @@
       "level": {
         "high": "Bereit für eine harte Einheit.",
         "moderate": "Gut für eine normale Einheit, aber nicht für deine härteste.",
-        "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl."
+        "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl.",
+        "noVitals": "Für die Erholung braucht es die nächtliche HRV oder die Ruheherzfrequenz von einer Uhr oder einem Ring. Synchronisiere eines davon, um deinen Wert zu sehen.",
+        "learningUsual": "Deine Normalwerte werden noch ermittelt. Trag deine Uhr oder deinen Ring weiter nachts: Ein Wert erscheint nach 14 Nächten, davon mindestens 3 der letzten 7."
       },
       "form": {
         "fresh": "Frisch: Dein jüngstes Training ist leicht im Vergleich zu dem, was du aufgebaut hast.",
@@ -7766,7 +7812,20 @@
       "fitness": "Fitness",
       "fatigue": "Ermüdung",
       "formLabel": "Form",
-      "title": "Bereitschaft und Form"
+      "title": "Bereitschaft und Form",
+      "warning": {
+        "respiration": "Deine Atemfrequenz lag letzte Nacht deutlich über deinem Normalwert. Das begrenzt den heutigen Wert; es ist keine Diagnose.",
+        "skinTemperature": "Deine Hauttemperatur lag zwei Nächte in Folge deutlich über deinem Normalwert. Das begrenzt den heutigen Wert; es ist keine Diagnose."
+      },
+      "overreaching": "Die HRV liegt über und die Ruheherzfrequenz unter deinem Normalwert, während das Training hart ist. Das kann auch ein Zeichen von Überlastung sein – ein hoher Wert ist also keine Entwarnung.",
+      "learningShort": "Lernphase",
+      "disclaimer": "Eine Orientierung aus deinen eigenen Daten, keine medizinische Messung. Wenn sich das anders anfühlt, verlass dich auf dein Gefühl.",
+      "vital": {
+        "weekRange": "{{current}} {{unit}} in den letzten {{recent}} Nächten; dein Normalwert liegt bei {{low}} bis {{high}} {{unit}} (aus {{count}} Nächten)",
+        "weekLearning": "{{current}} {{unit}} in den letzten {{recent}} Nächten; dein bisheriger Normalwert liegt bei {{baseline}} {{unit}} (aus {{count}} Nächten)",
+        "lastNight": "letzte Nacht {{value}} {{unit}}"
+      },
+      "subtitleRecovery": "Wie erholt du heute wirkst: nächtliche HRV und Ruheherzfrequenz der letzten 7 Nächte im Vergleich zu deinen üblichen Werten sowie dein Schlaf der letzten Zeit. Die Trainingsform wird unten angezeigt, fließt aber nicht in die Bewertung ein."
     },
     "volume": {
       "title": "Wöchentliches Muskelvolumen",
@@ -8150,7 +8209,8 @@
   "equipmentHub": {
     "title": "Ausrüstung",
     "shoesSubtitle": "Laufschuhe und ihre Laufleistung",
-    "platesSubtitle": "Deine Stangen und Hantelscheiben für den Scheibenrechner"
+    "platesSubtitle": "Deine Stangen und Hantelscheiben für den Scheibenrechner",
+    "machinesSubtitle": "Trainingsgeräte und deine Einstellungen"
   },
   "fastingSettings": {
     "title": "Fasten-Einstellungen",
@@ -8801,6 +8861,18 @@
       "clear": "Löschen",
       "saved": "Zielgewicht gespeichert.",
       "saveFailed": "Zielgewicht konnte nicht gespeichert werden."
+    },
+    "goalsSettings": {
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeightRequired": "Gib ein Bezugsgewicht ein, um g/kg-Ziele zu berechnen.",
+      "calculatedMacroGrams": "= {{grams}} g",
+      "referenceWeightWithUnit": "Bezugsgewicht ({{unit}})",
+      "useLatestWeighIn": "Letzten verwenden ({{weight}} {{unit}})"
+    },
+    "mealDistribution": {
+      "mustBe100": "Muss zum Speichern 100 % ergeben"
     }
   },
   "reports": {
@@ -9308,7 +9380,7 @@
     },
     "banner": {
       "easeBack": "Dein letztes Training ist {{days}} Tage her. Läufe in den nächsten {{workouts}} Trainings um {{percent}} % verkürzen, um sicher wieder einzusteigen?",
-      "easeLoad": "Dein Training lag diese Woche deutlich über dem Üblichen. Läufe in den nächsten {{workouts}} Trainings um {{percent}} % verkürzen, um das Verletzungsrisiko zu senken?",
+      "easeLoad": "Dein Training lag diese Woche deutlich über deinem Normalwert. Das Laufen in den nächsten {{workouts}} Trainings um {{percent}} % reduzieren, um wieder näher an deinen Normalwert zu kommen?",
       "easeBackAction": "Sanft einsteigen",
       "easeBackDismiss": "Nicht jetzt",
       "scheduledToday": "Heute geplant",
@@ -9624,7 +9696,7 @@
     "low": "Leichter als üblich",
     "steady": "Im Rahmen des Üblichen",
     "high": "Höher als üblich: Halte die nächsten Einheiten locker",
-    "spike": "Ein großer Sprung: Nimm Tempo raus",
+    "spike": "Deutlich über deinem Normalwert",
     "takeRest": "Mach einen Ruhetag oder eine lockere Einheit.",
     "ready": "Du bist erholt und bereit.",
     "explain": "Addiert, wie lange und wie hart deine Trainings waren. „Üblich“ ist dein 4-Wochen-Durchschnitt. Die Balken zeigen die letzten 4 Wochen; grün ist diese Woche.",
@@ -12394,5 +12466,151 @@
     "macroOver": "-{{value}} g",
     "accessibilityLabel": "Aktuelle Tagesgesamtwerte",
     "toggleHint": "Tippen, um zwischen aufgenommenen und verbleibenden Mengen zu wechseln"
+  },
+  "machines": {
+    "title": "Geräte",
+    "machine": "Gerät",
+    "noMachine": "Kein Gerät",
+    "addMachine": "Gerät hinzufügen",
+    "editMachine": "Gerät bearbeiten",
+    "name": "Name",
+    "namePlaceholder": "z. B. Brustpresse",
+    "label": "Nummer",
+    "labelPlaceholder": "z. B. R04",
+    "brand": "Marke",
+    "notes": "Einstellungen & Notizen",
+    "notesPlaceholder": "z. B. Sitz 4, Rückenpolster 2, unterer Griff",
+    "deleteTitle": "Dieses Gerät löschen?",
+    "deleteDescription": "Trainingsvorlagen, die dieses Gerät verwenden, bleiben unverändert; ihre Übungen sind nur nicht mehr mit einem Gerät verknüpft.",
+    "search": "Geräte durchsuchen...",
+    "add": "Hinzufügen",
+    "nameRequired": "Gib einen Namen ein.",
+    "empty": "Noch keine Geräte",
+    "emptyHint": "Füge die Geräte aus deinem Studio mit ihrer Nummer und deinen Einstellungen hinzu und wähle dann eines in einer Trainingsvorlage für eine Übung aus.",
+    "loadFailed": "Deine Geräte konnten nicht geladen werden.",
+    "notFound": "Gerät nicht gefunden.",
+    "saveFailed": "Gerät konnte nicht gespeichert werden",
+    "noMatches": "Keine Geräte passen zu deiner Suche"
+  },
+  "dailyScores": {
+    "recovery": "Erholung",
+    "strain": "Belastung",
+    "sleep": "Schlaf",
+    "dialogHint": "Ein genauerer Blick auf das, was heute einfließt. Jeder Wert bezieht sich auf deinen eigenen bisherigen Verlauf.",
+    "illness": "Ein normaler Wert schließt keine Krankheit aus, und ein niedriger Wert ist keine Diagnose. Wenn sich das anders anfühlt, verlass dich auf dein Gefühl.",
+    "learning": "Lernphase",
+    "learningRange": "Deine Normalwerte werden noch ermittelt. Ein Wert erscheint nach 14 Nächten mit Daten von Uhr oder Ring.",
+    "needsWatch": "Uhr oder Ring nötig",
+    "noData": "Keine Daten",
+    "notRecorded": "nicht erfasst",
+    "device": "Dein Gerät",
+    "sparkyScore": "Sparky-Wert",
+    "strainCardio": "Cardio-Trainings",
+    "strainLifting": "Krafttraining",
+    "strainLearning": "Deine härtesten Tage werden noch ermittelt, daher wird 100 vorerst anhand eines typischen Standardwerts festgelegt.",
+    "strainAnchor": "100 entspricht etwa {{anchor}} Belastungspunkten, festgelegt anhand deiner eigenen härtesten Tage.",
+    "effortAssumed": "Einige Kraftsätze hatten kein RPE oder RIR und wurden daher als hart gewertet (RPE 8).",
+    "sleepNoData": "Für diese Nacht wurde kein Schlaf erfasst.",
+    "sleepNeed": "Bewertet anhand eines Bedarfs von {{hours}} Std.",
+    "sleepPart": {
+      "duration": "Schlafdauer",
+      "regularity": "Regelmäßiger Rhythmus",
+      "interruptions": "Unterbrechungen",
+      "stages": "Tief- und REM-Schlaf"
+    },
+    "eyebrow": "Was hinter deinen Zahlen steckt",
+    "dialogTitle": "Was deine Werte beeinflusst hat",
+    "heroSub": "Dein persönlicher Tageswert · von 100",
+    "hrv": "Herzfrequenzvariabilität",
+    "restingHeartRate": "Ruheherzfrequenz",
+    "sleepContribution": "Schlafanteil",
+    "strainOutside": "Alltag",
+    "strainBarsHint": "Die Balken zeigen jeden Anteil im Vergleich zu diesem härtesten Tag.",
+    "recoveryExplain": "Deine Erholung setzt sich aus HRV, Ruheherzfrequenz und Schlaf zusammen. Jeder Anteil wird an deinem eigenen bisherigen Verlauf gemessen.",
+    "sleepReportedBy": "Tageswert von {{source}}",
+    "sleepSparkyOwn": "Sparkys eigener Wert, da deine Quelle keinen geliefert hat",
+    "sparkyScoredIt": "So hat Sparky die Nacht bewertet: {{score}}",
+    "weight": "{{percent}} % Gewichtung",
+    "recoveryWords": {
+      "high": "Startklar",
+      "moderate": "Stabil",
+      "low": "Lass es ruhig angehen",
+      "learning": "Normalwerte werden ermittelt"
+    },
+    "sleepDifferent": "Dein Gerät berechnet seinen eigenen Wert auf seine eigene Weise, daher können die beiden abweichen. Die Teile unten erklären den Sparky-Wert.",
+    "howWorkedOut": "Wie diese Werte berechnet werden, mit allen Formeln",
+    "explain": {
+      "hrv": "Deine HRV der letzten 7 Nächte im Vergleich zu deinem Normalbereich aus den 60 Nächten davor. Auf oder über deinem Normalwert ergibt das 100; deutlich darunter sinkt es auf 0.",
+      "restingHeartRate": "Deine Ruheherzfrequenz der letzten 7 Nächte im Vergleich zu deinem Normalwert. Auf oder unter deinem Normalwert ergibt das 100; deutlich darüber sinkt es auf 0.",
+      "sleepContribution": "Wie viel du in den letzten 7 Tagen im Vergleich zu deinem Schlafbedarf geschlafen hast. Voll, wenn du deinen Bedarf erreichst, und umso niedriger, je weiter du darunter liegst.",
+      "cardio": "Minuten in jeder Herzfrequenzzone aus deinen Trainings, gewichtet nach Zone: Zone 1 zählt 1, Zone 5 zählt 5.",
+      "lifting": "Die durchschnittliche Anstrengung deiner Arbeitssätze (RPE oder 10 minus Wiederholungen in Reserve) mal Minuten mal 0,5. Sätze ohne eingetragene Anstrengung zählen als RPE 8.",
+      "outside": "Herzfrequenz ab Zone 2 außerhalb deiner Trainings. Sie macht höchstens 15 % deines härtesten Tages aus.",
+      "duration": "Schlafdauer im Vergleich zu deinem Schlafbedarf. Voll bei deinem Bedarf, null bei der Hälfte davon. Längerer Schlaf kostet nie Punkte.",
+      "regularity": "Wie gleichmäßig die Mitte deines Schlafs in der letzten Woche liegt. Voll bei höchstens 30 Minuten Abweichung, null ab 90 Minuten.",
+      "interruptions": "Wachzeit nach dem Einschlafen und wie oft du aufgewacht bist. Liefert deine Quelle diese Werte nicht, wird stattdessen die Schlafeffizienz verwendet.",
+      "stages": "Der Anteil an Tief- und REM-Schlaf. Er zählt nur wenig, da Wearables Schlafphasen nur grob messen."
+    },
+    "title": "Tageswerte",
+    "openA11y": "Tageswerte öffnen",
+    "loadFailed": "Deine Tageswerte konnten nicht geladen werden.",
+    "sleepWords": {
+      "great": "Erholsam",
+      "good": "Solide Nacht",
+      "short": "Kürzere Nacht"
+    },
+    "disclaimer": "Jeder Wert wird an deinem eigenen Verlauf gemessen. Eine Orientierung, keine medizinische Messung.",
+    "recoveryLevel": {
+      "high": "Bereit",
+      "moderate": "Stabil",
+      "low": "Lass es ruhig angehen"
+    },
+    "strainLevel": {
+      "rest": "Ruhetag",
+      "light": "Leicht",
+      "moderate": "Moderat",
+      "hard": "Hart",
+      "veryHard": "Sehr hart"
+    },
+    "strainNoData": "Für heute wurden keine Trainings oder Herzfrequenzdaten erfasst.",
+    "strainAllDay": "Herzfrequenz außerhalb von Trainings (ab Zone 2)",
+    "sleepFromDevice": "Diesen Wert hat {{source}} geliefert. Sparkys eigener Wert für die Nacht ist {{sparky}}; die Teile oben erklären Sparkys Wert.",
+    "sleepFromSparky": "Deine Quelle hat keinen Schlafwert geliefert, daher ist das Sparkys eigener."
+  },
+  "fastingOutcome": {
+    "title": "Wie ist es gelaufen?",
+    "optional": "(optional)",
+    "outcome": "Wie es geendet hat",
+    "reason": "Hauptgrund für das Beenden",
+    "secondary": "Weitere Gründe",
+    "difficulty": "Wie schwer war es?",
+    "notRated": "Nicht bewertet",
+    "rated": "{{n}} / {{max}}",
+    "difficultyA11y": "Schwierigkeit {{n}}",
+    "difficultyHelp": "0 ist leicht, 10 ist sehr schwer. Zum Löschen erneut tippen.",
+    "notes": "Notiz",
+    "outcomes": {
+      "completed": "Wie geplant abgeschlossen",
+      "endedEarly": "Vorzeitig beendet",
+      "extended": "Über das Ziel hinaus verlängert",
+      "interrupted": "Versehentlich unterbrochen",
+      "manual": "Manuell beendet, ohne Ziel"
+    },
+    "reasons": {
+      "targetReached": "Geplante Mahlzeit / Ziel erreicht",
+      "hunger": "Hunger",
+      "cravings": "Heißhunger",
+      "social": "Feier / Familienanlass",
+      "work": "Arbeit / Termine",
+      "travel": "Reise",
+      "exercise": "Training / Erholung",
+      "feltUnwell": "Unwohlsein",
+      "medication": "Medikament / medizinischer Grund",
+      "consumedCalories": "Versehentlich Kalorien aufgenommen",
+      "forgot": "Vergessen, dass ich faste",
+      "choseToEnd": "Bewusst früher beendet",
+      "sleepSchedule": "Schlaf / Schichtplan",
+      "other": "Sonstiges"
+    }
   }
 }

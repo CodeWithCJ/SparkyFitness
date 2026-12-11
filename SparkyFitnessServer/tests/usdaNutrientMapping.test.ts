@@ -312,4 +312,34 @@ describe('USDA mapping & Vitamin A verification (#2936)', () => {
       ).toBe(testCase.expectedVitaminA);
     }
   });
+
+  it('falls back to nutrientNumber and nutrientName when nutrientId is omitted (#2514)', () => {
+    const usdaFood: UsdaFood = {
+      fdcId: 2603282,
+      description: "RAO'S CHICKEN ALFREDO",
+      servingSize: 238,
+      servingSizeUnit: 'g',
+      foodNutrients: [
+        { nutrientNumber: '208', nutrientName: 'Energy', value: 118 },
+        { nutrientNumber: '203', nutrientName: 'Protein', value: 6.72 },
+        {
+          nutrient: { number: '204', name: 'Total lipid (fat)', unitName: 'G' },
+          amount: 7.56,
+        },
+        {
+          nutrient: { name: 'Carbohydrate, by difference', unitName: 'G' },
+          amount: 5.88,
+        },
+        { nutrientNumber: '307', nutrientName: 'Sodium, Na', value: 340 },
+      ],
+    };
+
+    const food = mapUsdaBarcodeProduct(usdaFood);
+    const v100 = food.variants.find((v) => v.serving_size === 100);
+    expect(v100?.calories).toBe(118);
+    expect(v100?.protein).toBe(6.7);
+    expect(v100?.fat).toBe(7.6);
+    expect(v100?.carbs).toBe(5.9);
+    expect(v100?.sodium).toBe(340);
+  });
 });

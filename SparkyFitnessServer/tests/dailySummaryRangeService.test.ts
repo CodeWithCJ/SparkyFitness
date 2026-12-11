@@ -300,15 +300,15 @@ describe('parity with the per-date Diary path', () => {
     }
   );
 
-  test('the Aug 11 row credits 824, not 1415', async () => {
+  test('the Aug 11 row credits 774, not 1415', async () => {
     const { days } = await runRange();
     const row = days.find((entry) => entry.date === '2026-08-11');
 
-    // max(774, 641 + steps), never 641 + 774.
-    expect(row?.burned).toBe(824);
+    // Background step fallback cannot push past device active 774 (#3612).
+    expect(row?.burned).toBe(774);
     expect(row?.burned).not.toBe(1415);
     // The identity the Reports chart uses to turn `remaining` back into a goal.
-    expect(row!.eaten + row!.remaining).toBe(GOAL + 824);
+    expect(row!.eaten + row!.remaining).toBe(GOAL + 774);
   });
 
   test('the steps-only day is credited rather than zeroed', async () => {

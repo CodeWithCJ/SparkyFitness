@@ -3007,7 +3007,8 @@ CREATE TABLE public.external_data_providers (
     sync_started_at timestamp with time zone,
     fit_downloads_day date,
     fit_downloads_used integer DEFAULT 0 NOT NULL,
-    provider_options jsonb
+    provider_options jsonb,
+    sync_attempted_at timestamp with time zone
 );
 
 

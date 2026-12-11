@@ -1302,10 +1302,18 @@ const handleCategorySession: RecordHandler = async (
   );
 
   return samples
-    .filter((s) => isInDateRange(new Date(s.startDate), startDate, endDate))
+    .filter((s) =>
+      overlapsDateRange(
+        new Date(s.startDate),
+        new Date(s.endDate ?? s.startDate),
+        startDate,
+        endDate
+      )
+    )
     .map((s) => {
       const sample = s as unknown as {
         uuid?: string;
+        id?: string;
         metadata?: Record<string, unknown>;
         metadataTimeZone?: string;
         sourceRevision?: { source?: { bundleIdentifier?: string } };
@@ -1321,9 +1329,9 @@ const handleCategorySession: RecordHandler = async (
             }
           : undefined;
       return {
-        uuid: sample.uuid,
+        uuid: sample.uuid || sample.id,
         startTime: s.startDate,
-        endTime: s.endDate,
+        endTime: s.endDate ?? s.startDate,
         metadata,
         sourceBundleId: sample.sourceRevision?.source?.bundleIdentifier,
       };

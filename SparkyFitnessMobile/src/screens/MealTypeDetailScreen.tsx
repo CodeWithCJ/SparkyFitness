@@ -16,6 +16,7 @@ import ServingAdjustSheet, {
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import SwipeableFoodRow from '../components/SwipeableFoodRow';
 import { createDiaryEntrySelectionHeader } from '../components/DiaryEntrySelectionBar';
 import { useDiaryEntrySelection } from '../hooks/useDiaryEntrySelection';
@@ -55,6 +56,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const servingSheetRef = useRef<ServingAdjustSheetRef>(null);
   const copySheetRef = useRef<CopyMealSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
   const { isConnected } = useServerConnection();
@@ -108,6 +110,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     entries,
     enabled: isConnected,
     moveSheetRef,
+    timeSheetRef,
   });
   const { cancelSelection } = diarySelection;
   useEffect(
@@ -366,6 +369,12 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         ref={moveSheetRef}
         isPending={diarySelection.isPending}
         move={diarySelection.move}
+      />
+      <TimeSheet
+        ref={timeSheetRef}
+        value=""
+        commitOn="done"
+        onSelectTime={(time) => diarySelection.applyTime(time || null)}
       />
     </View>
   );

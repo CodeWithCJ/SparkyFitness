@@ -16,7 +16,15 @@ import EditGoalsForToday from '@/pages/Goals/EditGoalsForToday';
 import { useMemo, useState } from 'react';
 import { DEFAULT_GOALS } from '@/constants/goals';
 import { Button } from '@/components/ui/button';
-import { ClipboardCopy, History, CheckCircle2 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ClipboardCopy, History, CheckCircle2, ListFilter } from 'lucide-react';
+import type { FoodEntry } from '@/types/food';
 import {
   useCopyAllFoodEntriesMutation,
   useCopyAllFoodEntriesFromYesterdayMutation,
@@ -59,7 +67,30 @@ interface NutritionSummaryCardProps {
     toUnit: 'kcal' | 'kJ'
   ) => number;
   customNutrients?: UserCustomNutrient[];
+  foodEntries?: FoodEntry[];
 }
+
+const BREAKDOWN_NUTRIENTS = [
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'dietary_fiber',
+  'sugars',
+  'saturated_fat',
+  'monounsaturated_fat',
+  'polyunsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'calcium',
+  'iron',
+  'vitamin_a',
+  'vitamin_c',
+  'caffeine_mg',
+  'alcohol_g',
+] as const;
 
 const NutritionSummaryCard = ({
   selectedDate,
@@ -69,6 +100,7 @@ const NutritionSummaryCard = ({
   energyUnit,
   convertEnergy,
   customNutrients = [],
+  foodEntries = [],
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
   const { nutrientDisplayMode, setNutrientDisplayMode } =
@@ -88,6 +120,10 @@ const NutritionSummaryCard = ({
   const { t } = useTranslation();
 
   const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
+  const [isBreakdownOpen, setIsBreakdownOpen] = useState(false);
+  const [selectedBreakdownNutrient, setSelectedBreakdownNutrient] = useState<
+    string | null
+  >(null);
 
   const { mutate: copyAllFromYesterday } =
     useCopyAllFoodEntriesFromYesterdayMutation();
@@ -128,6 +164,17 @@ const NutritionSummaryCard = ({
             {t('diary.nutritionSummary', 'Nutrition Summary')}
           </CardTitle>
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsBreakdownOpen(true)}
+              title={t('diary.nutrientBreakdown', 'Nutrient Breakdown')}
+            >
+              <ListFilter className="h-4 w-4 mr-1" />
+              <span className="hidden sm:inline">
+                {t('diary.details', 'Details')}
+              </span>
+            </Button>
             <Button
               onClick={() => setIsCopyDialogOpen(true)}
               title={t('diary.copyAllToDate', 'Copy entire day to date')}
@@ -357,6 +404,171 @@ const NutritionSummaryCard = ({
         onCopy={handleCopyAllToDate}
         sourceMealType="all"
       />
+
+      <Dialog open={isBreakdownOpen} onOpenChange={setIsBreakdownOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {t('diary.nutrientBreakdown', 'Daily Nutrient Breakdown')}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                'diary.nutrientBreakdownDescription',
+                'Progress across all macros and micronutrients for {{date}}. Click any nutrient to see contributing foods.',
+                { date: selectedDate }
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {[
+              ...BREAKDOWN_NUTRIENTS,
+              ...customNutrients.map((cn) => cn.name),
+            ].map((nutrient) => {
+              const metadata = getNutrientMetadata(
+                nutrient,
+                customNutrients,
+                goalTypePreferences
+              );
+              const rawTotal =
+                (dayTotals[nutrient as keyof DayTotals] as number) ??
+                dayTotals.custom_nutrients?.[nutrient] ??
+                0;
+              const comparisonTotal =
+                nutrient === 'carbs' && showNetCarbs
+                  ? getNetCarbsValue(dayTotals.carbs, dayTotals.dietary_fiber)
+                  : rawTotal;
+              const rawGoal =
+                nutrient === 'calories' && calorieBudget !== undefined
+                  ? calorieBudget
+                  : goals[nutrient as keyof ExpandedGoals];
+              const goal =
+                typeof rawGoal === 'number'
+                  ? rawGoal
+                  : (goals.custom_nutrients?.[nutrient] ?? 0);
+              const unit =
+                nutrient === 'calories'
+                  ? getEnergyUnitString(energyUnit)
+                  : metadata.unit;
+              const displayTotal =
+                nutrient === 'calories'
+                  ? Math.round(
+                      convertEnergy(comparisonTotal, 'kcal', energyUnit)
+                    ).toString()
+                  : formatNutrientValue(
+                      nutrient,
+                      comparisonTotal,
+                      customNutrients
+                    );
+              const displayGoal =
+                nutrient === 'calories'
+                  ? Math.round(
+                      convertEnergy(goal, 'kcal', energyUnit)
+                    ).toString()
+                  : formatNutrientValue(nutrient, goal, customNutrients);
+              const percentage =
+                goal > 0 ? Math.min((comparisonTotal / goal) * 100, 100) : 0;
+              const label =
+                nutrient === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(metadata.label, metadata.defaultLabel);
+              const isExpanded = selectedBreakdownNutrient === nutrient;
+
+              const contributors = isExpanded
+                ? foodEntries
+                    .map((entry) => {
+                      const scale =
+                        entry.serving_size && entry.serving_size > 0
+                          ? entry.quantity / entry.serving_size
+                          : 1;
+                      const perServing =
+                        (entry[nutrient as keyof FoodEntry] as
+                          number | undefined) ??
+                        (
+                          entry.custom_nutrients as
+                            Record<string, number> | undefined
+                        )?.[nutrient] ??
+                        0;
+                      const amount = perServing * scale;
+                      return {
+                        id: entry.id,
+                        name: entry.food_name || '',
+                        amount,
+                      };
+                    })
+                    .filter((item) => item.amount > 0)
+                    .sort((a, b) => b.amount - a.amount)
+                : [];
+
+              return (
+                <div key={nutrient} className="rounded-md border p-2.5">
+                  <button
+                    type="button"
+                    className="w-full text-left space-y-1.5"
+                    onClick={() =>
+                      setSelectedBreakdownNutrient(isExpanded ? null : nutrient)
+                    }
+                  >
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="font-medium">{label}</span>
+                      <span className="text-muted-foreground">
+                        {displayTotal}
+                        {unit}
+                        {goal > 0 ? ` / ${displayGoal}${unit}` : ''}
+                      </span>
+                    </div>
+                    <div className="w-full bg-gray-200 dark:bg-gray-800 rounded-full h-2">
+                      <div
+                        className="h-2 rounded-full transition-all"
+                        style={{
+                          width: `${percentage}%`,
+                          backgroundColor: metadata.chartColor,
+                        }}
+                      />
+                    </div>
+                  </button>
+                  {isExpanded && (
+                    <div className="mt-2 pt-2 border-t space-y-1 text-xs">
+                      {contributors.length === 0 ? (
+                        <p className="text-muted-foreground">
+                          {t(
+                            'diary.noContributingFoods',
+                            'No logged foods contributed to this nutrient today.'
+                          )}
+                        </p>
+                      ) : (
+                        contributors.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between"
+                          >
+                            <span className="truncate pr-2">{item.name}</span>
+                            <span className="font-medium shrink-0">
+                              {nutrient === 'calories'
+                                ? Math.round(
+                                    convertEnergy(
+                                      item.amount,
+                                      'kcal',
+                                      energyUnit
+                                    )
+                                  )
+                                : formatNutrientValue(
+                                    nutrient,
+                                    item.amount,
+                                    customNutrients
+                                  )}
+                              {unit}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 };
