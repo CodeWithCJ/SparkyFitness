@@ -89,55 +89,47 @@ describe('shouldRederiveDurationFromSets', () => {
     ).toBe(false);
   });
 
-  it('preserves recorded duration for live/preset or telemetry entries even when rest total equals duration', () => {
-    const fourRestSets = [
-      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:00:00Z' },
-      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:02:00Z' },
-      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:04:00Z' },
-      { duration: null, rest_time: 90, completed_at: '2026-12-10T14:06:00Z' },
-    ];
-    const fiveRestSets = [
-      ...fourRestSets,
-      { duration: null, rest_time: 90, completed_at: null },
-    ];
-
+  it('preserves diverged live-session duration when adding a set or editing rest timers', () => {
+    // Live session: 2.4 min elapsed vs 4.5 min rest-timer sum
     expect(
       shouldRederiveDurationFromSets({
-        initialDurationMinutes: 6,
-        initialSets: fourRestSets,
-        nextSets: fiveRestSets,
-        setsChanged: true,
-        durationEdited: false,
-      })
-    ).toBe(false);
-
-    expect(
-      shouldRederiveDurationFromSets({
-        initialDurationMinutes: 6,
-        initialSets: fourRestSets.map(({ duration, rest_time }) => ({
-          duration,
-          rest_time,
-        })),
-        nextSets: fiveRestSets,
-        setsChanged: true,
-        durationEdited: false,
-        provenance: { exercise_preset_entry_id: 'preset-session-1' },
-      })
-    ).toBe(false);
-
-    expect(
-      shouldRederiveDurationFromSets({
-        initialDurationMinutes: 2,
-        initialSets: [{ duration: null, rest_time: 120 }],
+        initialDurationMinutes: 2.4,
+        initialSets: [
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 90 },
+        ],
         nextSets: [
-          { duration: null, rest_time: 120 },
-          { duration: null, rest_time: 60 },
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 90 },
         ],
         setsChanged: true,
         durationEdited: false,
-        provenance: { avg_heart_rate: 0, source: 'manual' },
+        source: 'Workout Preset',
       })
-    ).toBe(true);
+    ).toBe(false);
+
+    // Live session: 5.4 min elapsed vs 3.75 min rest-timer sum, rest timer edited
+    expect(
+      shouldRederiveDurationFromSets({
+        initialDurationMinutes: 5.4,
+        initialSets: [
+          { duration: null, rest_time: 75 },
+          { duration: null, rest_time: 75 },
+          { duration: null, rest_time: 75 },
+        ],
+        nextSets: [
+          { duration: null, rest_time: 90 },
+          { duration: null, rest_time: 75 },
+          { duration: null, rest_time: 75 },
+        ],
+        setsChanged: true,
+        durationEdited: false,
+        source: 'Sparky',
+      })
+    ).toBe(false);
   });
 
   it('re-derives for all user-originated sources (case-insensitive) and absent/blank sources when duration came from sets', () => {
@@ -158,6 +150,7 @@ describe('shouldRederiveDurationFromSets', () => {
     ];
 
     for (const source of userSources) {
+      // Adding a set
       expect(
         shouldRederiveDurationFromSets({
           initialDurationMinutes: 2,
@@ -168,7 +161,27 @@ describe('shouldRederiveDurationFromSets', () => {
           ],
           setsChanged: true,
           durationEdited: false,
-          provenance: { source },
+          source,
+        })
+      ).toBe(true);
+
+      // Editing a rest timer
+      expect(
+        shouldRederiveDurationFromSets({
+          initialDurationMinutes: 5.4,
+          initialSets: [
+            { duration: null, rest_time: 108 },
+            { duration: null, rest_time: 108 },
+            { duration: null, rest_time: 108 },
+          ],
+          nextSets: [
+            { duration: null, rest_time: 120 },
+            { duration: null, rest_time: 108 },
+            { duration: null, rest_time: 108 },
+          ],
+          setsChanged: true,
+          durationEdited: false,
+          source,
         })
       ).toBe(true);
     }
@@ -194,7 +207,7 @@ describe('shouldRederiveDurationFromSets', () => {
           ],
           setsChanged: true,
           durationEdited: false,
-          provenance: { source },
+          source,
         })
       ).toBe(false);
     }
@@ -278,7 +291,7 @@ describe('shouldRederiveDurationFromSets', () => {
     ).toBe(true);
   });
 
-  it('preserves independent or provenance-backed duration when only rest_time changes or timed sets are reordered', () => {
+  it('preserves independent or external-source duration when only rest_time changes or timed sets are reordered', () => {
     // Independent manual duration (10 min vs 2.5 min derived): rest-only edit preserves 10
     expect(
       shouldRederiveDurationFromSets({
@@ -337,20 +350,15 @@ describe('shouldRederiveDurationFromSets', () => {
       })
     ).toBe(false);
 
-    // Live/preset provenance with matching initial duration (2.5 min): rest-only edit preserves 2.5
+    // External synced source with matching initial duration (2.5 min): rest-only edit preserves 2.5
     expect(
       shouldRederiveDurationFromSets({
         initialDurationMinutes: 2.5,
-        initialSets: [
-          {
-            duration: 60,
-            rest_time: 90,
-            completed_at: '2026-12-10T14:00:00Z',
-          },
-        ],
+        initialSets: [{ duration: 60, rest_time: 90 }],
         nextSets: [{ duration: 60, rest_time: 120 }],
         setsChanged: true,
         durationEdited: false,
+        source: 'Garmin',
       })
     ).toBe(false);
 

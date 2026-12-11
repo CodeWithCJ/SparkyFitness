@@ -8,16 +8,6 @@ const DERIVED_DURATION_TOLERANCE_MIN = 0.05;
 const DURATION_CHANGE_EPSILON_MIN = 1e-9;
 const DURATION_CHANGE_EPSILON_SEC = 1e-9;
 
-export interface DurationSetLike extends TimedSetLike {
-  completed_at?: string | null;
-}
-
-export interface EntryDurationProvenance {
-  exercise_preset_entry_id?: string | null;
-  source?: string | null;
-  avg_heart_rate?: number | null;
-}
-
 function positiveTimedDurations(
   sets: readonly TimedSetLike[] | null | undefined
 ): number[] {
@@ -50,34 +40,6 @@ function hasTimedDurationChanged(
   );
 }
 
-function hasLiveOrTelemetryProvenance(
-  provenance: EntryDurationProvenance | undefined,
-  initialSets: readonly DurationSetLike[] | null | undefined
-): boolean {
-  if (provenance?.exercise_preset_entry_id) {
-    return true;
-  }
-  if (
-    provenance?.avg_heart_rate != null &&
-    Number(provenance.avg_heart_rate) > 0
-  ) {
-    return true;
-  }
-  if (
-    provenance?.source?.trim() &&
-    !isUserOriginatedSource(provenance.source)
-  ) {
-    return true;
-  }
-  return (
-    Array.isArray(initialSets) &&
-    initialSets.some(
-      (set) =>
-        typeof set.completed_at === 'string' && set.completed_at.trim() !== ''
-    )
-  );
-}
-
 /**
  * Effective duration in minutes for a logged exercise entry:
  * uses the entry's recorded `duration_minutes` when positive (e.g. from live
@@ -101,18 +63,19 @@ export function entryDurationMinutes(entry: {
  * `duration_minutes` with `setsDurationMinutes(nextSets)`.
  *
  * Removing every set always resets duration to 0. Otherwise, rest-only edits
- * must not overwrite an independently recorded workout duration (live/preset
- * sessions, telemetry-backed entries, or non-matching manual durations) when
- * the user edits weights, reps, rest timers, or set counts. Only timed-set
- * duration changes or genuinely set-derived entries re-derive duration.
+ * must not overwrite an independently recorded workout duration (external
+ * synced entries, or live-session/manual durations that diverge from the
+ * initial set sum) when the user edits weights, reps, rest timers, or set
+ * counts. Timed-set duration changes and user-originated entries whose stored
+ * duration matches the initial set sum re-derive duration normally.
  */
 export function shouldRederiveDurationFromSets(params: {
   initialDurationMinutes: number | null | undefined;
-  initialSets: readonly DurationSetLike[] | null | undefined;
+  initialSets: readonly TimedSetLike[] | null | undefined;
   nextSets: readonly TimedSetLike[];
   setsChanged: boolean;
   durationEdited: boolean;
-  provenance?: EntryDurationProvenance;
+  source?: string | null;
 }): boolean {
   const {
     initialDurationMinutes,
@@ -120,7 +83,7 @@ export function shouldRederiveDurationFromSets(params: {
     nextSets,
     setsChanged,
     durationEdited,
-    provenance,
+    source,
   } = params;
 
   if (!setsChanged || durationEdited) {
@@ -155,7 +118,7 @@ export function shouldRederiveDurationFromSets(params: {
     return false;
   }
 
-  if (hasLiveOrTelemetryProvenance(provenance, initialSets)) {
+  if (source?.trim() && !isUserOriginatedSource(source)) {
     return false;
   }
 

@@ -613,7 +613,28 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBeUndefined();
   });
 
-  it('keeps a preset-session strength duration when adding a set even when rest timers equal recorded duration', async () => {
+  it('keeps a diverged live-session preset duration when adding a set', async () => {
+    const liveSets = strengthRestEntry().sets!.map((set, index) => ({
+      ...set,
+      completed_at: `2026-12-10T14:0${index}:00Z`,
+    }));
+    renderDialog(
+      strengthRestEntry({
+        exercise_preset_entry_id: 'preset-session-1',
+        source: 'Sparky',
+        avg_heart_rate: 138,
+        sets: liveSets, // 3 * 75s = 3.75 min vs 5.4 min recorded
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('re-derives duration when adding a set on a web-logged preset entry whose rest timers equal recorded duration', async () => {
     const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
       ...set,
       rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
@@ -621,13 +642,34 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     renderDialog(
       strengthRestEntry({
         exercise_preset_entry_id: 'preset-session-1',
+        source: 'Workout Preset',
         sets: matchingRestSets,
       } as unknown as Partial<ExerciseEntry>)
     );
 
     fireEvent.click(screen.getByText('Add Set'));
     const { data } = await saveEntry();
-    expect(data.duration_minutes).toBe(5.4);
+    expect(data.duration_minutes).toBe(7.2);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('re-derives duration when adding a set on a manual entry with typed avg heart rate whose rest timers equal recorded duration', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Manual',
+        avg_heart_rate: 138,
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(7.2);
     expect(data.sets).toHaveLength(4);
     expect(data.calories_burned).toBeUndefined();
   });

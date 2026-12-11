@@ -756,18 +756,15 @@ const EditExerciseEntryDialog = ({
         durationInput !== '' && durationInput !== seedDurationInput(entry);
 
       // Keep an independently recorded workout duration (e.g. elapsed session
-      // time) when editing rep-based sets that only carry rest timers.
+      // time or external synced workout) when editing rep-based sets that only
+      // carry rest timers.
       const usesDerivedDuration = shouldRederiveDurationFromSets({
         initialDurationMinutes: entry.duration_minutes,
         initialSets: entry.sets,
         nextSets: sets,
         setsChanged,
         durationEdited,
-        provenance: {
-          exercise_preset_entry_id: entry.exercise_preset_entry_id,
-          source: entry.source,
-          avg_heart_rate: entry.avg_heart_rate,
-        },
+        source: entry.source,
       });
 
       const totalDuration = usesDerivedDuration
