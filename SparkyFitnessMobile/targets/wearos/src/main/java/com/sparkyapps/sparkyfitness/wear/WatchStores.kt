@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -20,6 +22,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -32,6 +37,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -5260,6 +5266,9 @@ class WorkoutSessionStore(private val context: Context) {
   private val _phase = MutableStateFlow(Phase.IDLE)
   val phase: StateFlow<Phase> = _phase.asStateFlow()
 
+  private val _localFinishStatus = MutableStateFlow(LocalFinishStatus.NONE)
+  val localFinishStatus: StateFlow<LocalFinishStatus> = _localFinishStatus.asStateFlow()
+
   private val _plan = MutableStateFlow<ActiveWorkoutPlan?>(null)
   val plan: StateFlow<ActiveWorkoutPlan?> = _plan.asStateFlow()
 
@@ -5413,13 +5422,688 @@ class WorkoutSessionStore(private val context: Context) {
   private var targetOverrides: Map<String, SetValues> = emptyMap()
   private val celebratedPrSetIds = mutableSetOf<String>()
   private val hrReadings = mutableListOf<Double>()
+  private val telemetryAccumulator = WatchExerciseTelemetryAccumulator()
+  private val deferredTelemetryPrefs by lazy {
+    context.getSharedPreferences("sparky_wear_deferred_telemetry", Context.MODE_PRIVATE)
+  }
+  private val pendingFinishTelemetryPrefs by lazy {
+    context.getSharedPreferences("sparky_wear_pending_finish_telemetry", Context.MODE_PRIVATE)
+  }
+  private val deferredResolutionPlansPrefs by lazy {
+    context.getSharedPreferences("sparky_wear_deferred_plans", Context.MODE_PRIVATE)
+  }
+  private val deferredWatchTelemetry by lazy {
+    DeferredWatchTelemetryStore(
+      loadPersisted = { deferredTelemetryPrefs.getString("entries_v1", null) },
+      savePersisted = { raw ->
+        commitPrefsStringOrRollback(deferredTelemetryPrefs, "entries_v1", raw)
+      },
+      hydrateOnInit = false
+    )
+  }
+  internal data class PendingResolutionPlan(
+    val sessionId: String,
+    val ownerId: String,
+    val accountGen: Long,
+    val exercises: List<PlannedExercise>,
+    val seq: Long = 0L,
+    val supportsWatchAddEntryId: Boolean = false
+  )
+
+  private data class PendingLocalFinish(
+    val captureToken: Long,
+    val sessionId: String,
+    val workoutName: String,
+    val accountGen: Long,
+    val ownerId: String,
+    val snapshot: PendingFinishTelemetryStore.Snapshot,
+    val duration: Int,
+    val completedSetsCount: Int,
+    val volumeKg: Double,
+    val avgHr: Double?,
+    val maxHr: Double?,
+    val kcal: Double?,
+    val newView: Boolean,
+    val askPreset: Boolean,
+    val inFlight: Boolean
+  )
+
+  private val pendingFinishTelemetry by lazy {
+    PendingFinishTelemetryStore(
+      loadPersisted = { pendingFinishTelemetryPrefs.getString("pending_finish_v1", null) },
+      savePersisted = { raw ->
+        commitPrefsStringOrRollback(pendingFinishTelemetryPrefs, "pending_finish_v1", raw)
+      },
+      hydrateOnInit = false
+    )
+  }
+  private val directTelemetryIoMutex = Mutex()
+  private var directTelemetryRetryJob: Job? = null
+  private var directTelemetryRetryAttempts: Int = 0
+  private var pendingLocalFinish: PendingLocalFinish? = null
+  @Volatile private var pendingLocalFinishRef: Pair<String, Long>? = null
+  private val isLocalFinishPending: Boolean
+    get() = pendingLocalFinish != null || pendingLocalFinishRef != null
+  private val pendingDeferredResolutionPlans = LinkedHashMap<String, PendingResolutionPlan>()
+  private var pendingDeferredPlansHydrated: Boolean = false
+  private var pendingDeferredPlansDirty: Boolean = false
+  private val deferredPlanSeqCounter = AtomicLong(0L)
+  private val latestDeferredPlanSeqBySession = LinkedHashMap<String, Long>()
+  private val answeredPresetUpdateSessions = LinkedHashSet<String>()
+  private var restTelemetryExerciseEntryId: String? = null
+  private var pendingPhoneCompletedExerciseId: String? = null
+  private var pendingPhoneCompletedSetId: String? = null
+  private var activeRestStartedAtMs: Long? = null
+  private var sessionStartMonoMs: Long = 0L
+  private var sessionWallMinusMonoMs: Long? = null
+  private var latchedPauseWallMs: Long? = null
+  private var latchedPauseMonoMs: Long? = null
+  private var lastAppliedSensorPauseCutoffMonoMs: Long? = null
+  private val localExerciseBaselineServerIds = HashMap<String, Set<String>>()
+  private val unresolvedWatchAddedExercises = LinkedHashMap<String, PlannedExercise>()
+  private val reconciledServerIds = HashSet<String>()
 
   enum class Phase {
     IDLE, ACTIVE_SET, REST, RPE_PROMPT, ASKING_PRESET_UPDATE, COMPLETED
   }
 
+  enum class LocalFinishStatus {
+    NONE, SAVING, FAILED
+  }
+
   val currentStep: WorkoutStep?
     get() = _steps.value.getOrNull(_stepIndex.value)
+
+  private fun activeTelemetryExerciseEntryId(): String? =
+    resolveActiveTelemetryExerciseEntryId(
+      isResting = _phase.value == Phase.REST,
+      restExerciseEntryId = restTelemetryExerciseEntryId,
+      currentStepExerciseEntryId = currentStep?.exerciseEntryId,
+      lastLoggedExerciseEntryId = _loggedSetOrder.value.lastOrNull()?.let { lastSetId ->
+        _steps.value.firstOrNull { it.setId == lastSetId }?.exerciseEntryId
+      },
+      fallbackExerciseEntryId = _steps.value.lastOrNull()?.exerciseEntryId
+    )
+
+  private fun resolvePausedAtMonoMs(
+    pausedAtWallMs: Long?,
+    monoNowMs: Long = SystemClock.elapsedRealtime(),
+    wallNowMs: Long = System.currentTimeMillis()
+  ): Long? {
+    if (pausedAtWallMs == null) {
+      latchedPauseWallMs = null
+      latchedPauseMonoMs = null
+      return null
+    }
+    val prevWall = latchedPauseWallMs
+    val prevMono = latchedPauseMonoMs
+    if (prevWall != null && prevMono != null && pausedAtWallMs == prevWall) {
+      return prevMono
+    }
+    val resolution = resolveMonotonicPauseCutoff(
+      wallPausedAtMs = pausedAtWallMs,
+      wallNowMs = wallNowMs,
+      monoNowMs = monoNowMs,
+      sessionWallMinusMonoMs = sessionWallMinusMonoMs,
+      sessionStartMonoMs = sessionStartMonoMs
+    )
+    if (resolution.shouldLatch) {
+      latchedPauseWallMs = pausedAtWallMs
+      latchedPauseMonoMs = resolution.monotonicCutoffMs
+    }
+    return resolution.monotonicCutoffMs
+  }
+
+  private fun applySensorPause(paused: Boolean, pausedAtMonoMs: Long?) {
+    if (!paused) {
+      lastAppliedSensorPauseCutoffMonoMs = null
+      sensors?.setWorkoutPaused(
+        owner = WorkoutSensorOwner.WORKOUT_SESSION,
+        paused = false,
+        pausedAtMonoMs = null
+      )
+      return
+    }
+    val prevCutoff = lastAppliedSensorPauseCutoffMonoMs
+    val effectiveCutoff = when {
+      pausedAtMonoMs == null -> prevCutoff
+      prevCutoff == null -> pausedAtMonoMs
+      else -> min(prevCutoff, pausedAtMonoMs)
+    }
+    lastAppliedSensorPauseCutoffMonoMs = effectiveCutoff
+    sensors?.setWorkoutPaused(
+      owner = WorkoutSensorOwner.WORKOUT_SESSION,
+      paused = true,
+      pausedAtMonoMs = effectiveCutoff
+    )
+  }
+
+  private fun syncRecoveredSensorPauseCutoff(isPaused: Boolean, pausedAtMonoMs: Long?) {
+    if (!isPaused || pausedAtMonoMs == null) return
+    val prevCutoff = lastAppliedSensorPauseCutoffMonoMs
+    if (prevCutoff == null || pausedAtMonoMs < prevCutoff) {
+      applySensorPause(paused = true, pausedAtMonoMs = pausedAtMonoMs)
+    }
+  }
+
+  private fun observeTelemetryStep(nowMs: Long = SystemClock.elapsedRealtime()) {
+    val curPlan = _plan.value ?: return
+    if (!isWorkoutActive || isLocalFinishPending) return
+    val activeEntryId = activeTelemetryExerciseEntryId()
+    val isPaused = curPlan.pausedAtMs != null
+    val pausedAtMonoMs = resolvePausedAtMonoMs(curPlan.pausedAtMs, monoNowMs = nowMs)
+    syncRecoveredSensorPauseCutoff(isPaused = isPaused, pausedAtMonoMs = pausedAtMonoMs)
+    sensors?.notifyActiveExerciseChanged(
+      WorkoutSensorOwner.WORKOUT_SESSION,
+      activeEntryId ?: "workout",
+      nowMs
+    )
+    telemetryAccumulator.onActiveExerciseObserved(
+      exerciseEntryId = activeEntryId,
+      nowMs = nowMs,
+      isPaused = isPaused,
+      pausedAtMs = pausedAtMonoMs
+    )
+  }
+
+  private fun setStepIndex(index: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
+    _stepIndex.value = index
+    observeTelemetryStep(nowMs)
+  }
+
+  private fun reconcileWatchAddedExercises(
+    prevPlan: ActiveWorkoutPlan?,
+    nextPlan: ActiveWorkoutPlan
+  ) {
+    if (prevPlan != null) {
+      for (ex in prevPlan.exercises) {
+        if (ex.exerciseEntryId.startsWith("watch_ex_")) {
+          unresolvedWatchAddedExercises.putIfAbsent(ex.exerciseEntryId, ex)
+        }
+      }
+    }
+    if (prevPlan == null && unresolvedWatchAddedExercises.isEmpty()) return
+    val combinedPrev = LinkedHashMap<String, PlannedExercise>()
+    if (prevPlan != null) {
+      for (ex in prevPlan.exercises) {
+        combinedPrev[ex.exerciseEntryId] = ex
+      }
+    }
+    for ((localId, ex) in unresolvedWatchAddedExercises) {
+      combinedPrev.putIfAbsent(localId, ex)
+    }
+    val matches = reconcileRemovedWatchExercises(
+      prevExercises = combinedPrev.values.toList(),
+      nextExercises = nextPlan.exercises,
+      baselineServerIdsByLocal = localExerciseBaselineServerIds,
+      alreadyMatchedServerIds = reconciledServerIds,
+      strictWatchAddCorrelation = nextPlan.supportsWatchAddEntryId
+    )
+    for ((localId, serverId) in matches) {
+      telemetryAccumulator.reconcileExerciseEntryId(localId, serverId)
+      if (restTelemetryExerciseEntryId == localId) {
+        restTelemetryExerciseEntryId = serverId
+      }
+      if (pendingPhoneCompletedExerciseId == localId) {
+        pendingPhoneCompletedExerciseId = serverId
+      }
+      localExerciseBaselineServerIds.remove(localId)
+      unresolvedWatchAddedExercises.remove(localId)
+      reconciledServerIds.add(serverId)
+    }
+  }
+
+  private fun scheduleDirectTelemetryRetryLocked() {
+    val idx = min(directTelemetryRetryAttempts, DIRECT_TELEMETRY_RETRY_DELAYS_MS.lastIndex)
+    val delayMs = DIRECT_TELEMETRY_RETRY_DELAYS_MS[idx]
+    directTelemetryRetryAttempts += 1
+    directTelemetryRetryJob?.cancel()
+    directTelemetryRetryJob = scope.launch(Dispatchers.IO) {
+      delay(delayMs)
+      directTelemetryIoMutex.withLock {
+        flushPendingDirectFinishTelemetryLocked()
+      }
+    }
+  }
+
+  private fun ensurePendingDeferredPlansHydratedLocked() {
+    if (pendingDeferredPlansHydrated) return
+    pendingDeferredPlansHydrated = true
+    val restored = deserializePendingResolutionPlans(
+      deferredResolutionPlansPrefs.getString(KEY_PENDING_DEFERRED_PLANS, null)
+    )
+    for ((sid, plan) in restored) {
+      if (!pendingDeferredResolutionPlans.containsKey(sid)) {
+        // Rebase hydrated plan seq to 0L so the first fresh plan in the new
+        // process (`seq = 1L`) is never rejected behind a prior process's seq.
+        pendingDeferredResolutionPlans[sid] = rebaseHydratedResolutionPlan(plan)
+        latestDeferredPlanSeqBySession.putIfAbsent(sid, 0L)
+      }
+    }
+    while (pendingDeferredResolutionPlans.size > MAX_PENDING_RESOLUTION_PLANS) {
+      val oldestKey = pendingDeferredResolutionPlans.keys.firstOrNull() ?: break
+      pendingDeferredResolutionPlans.remove(oldestKey)
+    }
+  }
+
+  private fun persistPendingDeferredPlansLocked(): Boolean {
+    val encoded = serializePendingResolutionPlans(pendingDeferredResolutionPlans)
+    val ok = commitPrefsStringOrRollback(
+      deferredResolutionPlansPrefs,
+      KEY_PENDING_DEFERRED_PLANS,
+      encoded
+    )
+    pendingDeferredPlansDirty = !ok
+    return ok
+  }
+
+  private suspend fun flushPendingDirectFinishTelemetryLocked() {
+    pendingFinishTelemetry.ensureHydrated()
+    deferredWatchTelemetry.ensureHydrated()
+    ensurePendingDeferredPlansHydratedLocked()
+    val currentGen = checkInStore?.currentAccountGeneration() ?: 0L
+    val activeOwner = checkInStore?.activeOwnerId()?.trim().orEmpty()
+    val ownerFilter = activeOwner.takeIf { it.isNotEmpty() }
+    pendingFinishTelemetry.pruneRetired(currentGen, ownerFilter)
+    // Prune stale retired deferred entries before retrying `retain(...)` so retired sessions
+    // loaded after restart do not permanently occupy bounded deferred slots.
+    deferredWatchTelemetry.pruneStaleForActiveAccount(currentGen, ownerFilter)
+    if (pendingFinishTelemetry.hasDirtyPersistence()) {
+      pendingFinishTelemetry.retryPersistence()
+    }
+    if (deferredWatchTelemetry.hasDirtyPersistence()) {
+      deferredWatchTelemetry.retryPersistence()
+    }
+    val waitingRef = pendingLocalFinishRef
+    if (waitingRef != null && pendingFinishTelemetry.isDurablyPersisted(waitingRef.first)) {
+      scope.launch {
+        completePendingLocalFinishIfMatching(
+          captureToken = waitingRef.second,
+          snapshotId = waitingRef.first
+        )
+      }
+    }
+    val prunedPlans = pendingDeferredResolutionPlans.entries.removeIf { (_, plan) ->
+      plan.accountGen < currentGen ||
+        (plan.accountGen == currentGen &&
+          activeOwner.isNotEmpty() &&
+          plan.ownerId.isNotEmpty() &&
+          plan.ownerId != activeOwner)
+    }
+    if (prunedPlans || pendingDeferredPlansDirty) {
+      persistPendingDeferredPlansLocked()
+    }
+    fun isSnapshotStillActive(snap: PendingFinishTelemetryStore.Snapshot): Boolean {
+      if (!pendingFinishTelemetry.contains(snap.snapshotId)) return false
+      val liveGen = checkInStore?.currentAccountGeneration() ?: 0L
+      if (snap.accountGen != liveGen) return false
+      val liveOwner = checkInStore?.activeOwnerId()?.trim().orEmpty()
+      if (liveOwner.isNotEmpty() && snap.ownerId.isNotEmpty() && snap.ownerId != liveOwner) {
+        return false
+      }
+      return true
+    }
+    val transport = session
+    val blockedDeferredSessionIds = HashSet<String>()
+    for (snapshot in pendingFinishTelemetry.listDurable()) {
+      if (!isSnapshotStillActive(snapshot)) continue
+      val targetOwner = snapshot.ownerId.ifEmpty { activeOwner }
+      if (snapshot.remainingSummaries.isNotEmpty() && transport != null && targetOwner.isNotEmpty()) {
+        val acceptedIds = transport.submitDirectWatchTelemetry(
+          batches = snapshot.remainingSummaries,
+          expectedOwnerId = targetOwner,
+          expectedAccountGen = snapshot.accountGen
+        )
+        if (acceptedIds.isNotEmpty() && pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+          pendingFinishTelemetry.markSummariesAccepted(snapshot.snapshotId, acceptedIds)
+        }
+      }
+      if (!isSnapshotStillActive(snapshot)) continue
+      if (snapshot.unresolved.isNotEmpty() && !snapshot.unresolvedRetained) {
+        val retainedOk = deferredWatchTelemetry.retain(
+          sessionId = snapshot.sessionId,
+          planExercises = snapshot.planExercises,
+          unresolved = snapshot.unresolved,
+          baselineServerIdsByLocal = snapshot.baselineServerIdsByLocal,
+          alreadyMatchedServerIds = snapshot.alreadyMatchedServerIds,
+          ownerId = snapshot.ownerId,
+          accountGen = snapshot.accountGen
+        )
+        if (retainedOk) {
+          if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+            deferredWatchTelemetry.removeSession(snapshot.sessionId)
+            continue
+          }
+          val markedOk = pendingFinishTelemetry.markUnresolvedRetained(snapshot.snapshotId)
+          if (!markedOk) {
+            blockedDeferredSessionIds.add(snapshot.sessionId)
+          }
+        }
+      }
+      if (!isSnapshotStillActive(snapshot)) continue
+      val stop = snapshot.stopIntent
+      if (stop != null && transport != null && targetOwner.isNotEmpty()) {
+        val stopPayload = OutboundPayloads.workoutStop(
+          sessionId = snapshot.sessionId,
+          completedSets = stop.completedSets,
+          ownerId = targetOwner,
+          allowDetachedSync = true,
+          finishedAtMs = stop.finishedAtMs,
+          elapsedSeconds = stop.elapsedSeconds,
+          clientId = stop.stopClientId
+        )
+        val stopAccepted = transport.submitDirectWorkoutStop(
+          payload = stopPayload,
+          expectedOwnerId = targetOwner,
+          expectedAccountGen = snapshot.accountGen
+        )
+        if (stopAccepted) {
+          if (pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+            pendingFinishTelemetry.markStopDispatched(snapshot.snapshotId)
+          }
+        }
+      }
+    }
+    resolvePendingDeferredPlansLocked(
+      currentGen = currentGen,
+      activeOwner = activeOwner,
+      transport = transport,
+      blockedDeferredSessionIds = blockedDeferredSessionIds
+    )
+    // Replay any already-frozen persisted planned batches even if `pendingDeferredResolutionPlans`
+    // is empty after a process restart, while still respecting uncommitted finish-side handoffs.
+    if (!pendingFinishTelemetry.hasDirtyPersistence() && transport != null && activeOwner.isNotEmpty()) {
+      val persistedPlans = deferredWatchTelemetry.listPersistedPlannedResolutions(
+        ownerId = ownerFilter,
+        accountGen = currentGen
+      )
+      for ((plannedSessionId, persistedPlan) in persistedPlans) {
+        if (plannedSessionId in blockedDeferredSessionIds) continue
+        val hasUnretainedFinish = pendingFinishTelemetry.listAll().any { snap ->
+          snap.sessionId == plannedSessionId &&
+            snap.accountGen == currentGen &&
+            (activeOwner.isEmpty() || snap.ownerId.isEmpty() || snap.ownerId == activeOwner) &&
+            !snap.unresolvedRetained &&
+            snap.unresolved.isNotEmpty()
+        }
+        if (hasUnretainedFinish) continue
+        val acceptedIds = transport.submitDirectWatchTelemetry(
+          batches = persistedPlan.batches,
+          expectedOwnerId = persistedPlan.ownerId.ifEmpty { activeOwner },
+          expectedAccountGen = persistedPlan.accountGen
+        )
+        if (acceptedIds.isNotEmpty()) {
+          deferredWatchTelemetry.commitResolution(
+            sessionId = plannedSessionId,
+            planned = persistedPlan,
+            acceptedClientIds = acceptedIds
+          )
+        }
+      }
+    }
+    if (
+      !pendingFinishTelemetry.isEmpty() ||
+      pendingFinishTelemetry.hasDirtyPersistence() ||
+      deferredWatchTelemetry.hasDirtyPersistence() ||
+      deferredWatchTelemetry.hasPersistedPlannedBatches() ||
+      pendingDeferredResolutionPlans.isNotEmpty() ||
+      pendingDeferredPlansDirty
+    ) {
+      scheduleDirectTelemetryRetryLocked()
+    } else {
+      directTelemetryRetryAttempts = 0
+      directTelemetryRetryJob?.cancel()
+      directTelemetryRetryJob = null
+    }
+  }
+
+  private suspend fun resolvePendingDeferredPlansLocked(
+    currentGen: Long,
+    activeOwner: String,
+    transport: WearSessionTransport?,
+    blockedDeferredSessionIds: Set<String> = emptySet()
+  ) {
+    if (pendingDeferredResolutionPlans.isEmpty()) return
+    val ownerFilter = activeOwner.takeIf { it.isNotEmpty() }
+    var plansModified = false
+    fun hasUnretainedFinishSnapshot(targetSessionId: String): Boolean =
+      pendingFinishTelemetry.listAll().any { snap ->
+        snap.sessionId == targetSessionId &&
+          snap.accountGen == currentGen &&
+          (activeOwner.isEmpty() || snap.ownerId.isEmpty() || snap.ownerId == activeOwner) &&
+          !snap.unresolvedRetained &&
+          snap.unresolved.isNotEmpty()
+      }
+    for ((sessionId, plan) in pendingDeferredResolutionPlans.entries.toList()) {
+      if (plan.accountGen != currentGen) continue
+      if (activeOwner.isNotEmpty() && plan.ownerId.isNotEmpty() && plan.ownerId != activeOwner) {
+        pendingDeferredResolutionPlans.remove(sessionId)
+        plansModified = true
+        continue
+      }
+      var keepPlanForRetry = false
+      val finishDirty = pendingFinishTelemetry.hasDirtyPersistence()
+      val hasUnretainedFinish = hasUnretainedFinishSnapshot(plan.sessionId)
+      val blockDeferredPlanForSession =
+        finishDirty ||
+          plan.sessionId in blockedDeferredSessionIds ||
+          hasUnretainedFinish
+      if (blockDeferredPlanForSession) {
+        if (
+          finishDirty ||
+          plan.sessionId in blockedDeferredSessionIds ||
+          deferredWatchTelemetry.hasPending(plan.sessionId)
+        ) {
+          keepPlanForRetry = true
+        }
+      } else {
+        val planned = deferredWatchTelemetry.planResolution(
+          sessionId = plan.sessionId,
+          nextExercises = plan.exercises,
+          ownerId = ownerFilter,
+          accountGen = currentGen,
+          strictWatchAddCorrelation = plan.supportsWatchAddEntryId
+        )
+        if (planned.persistenceFailed) {
+          keepPlanForRetry = true
+        }
+        if (planned.batches.isNotEmpty()) {
+          if (transport != null && activeOwner.isNotEmpty()) {
+            val acceptedIds = transport.submitDirectWatchTelemetry(
+              batches = planned.batches,
+              expectedOwnerId = planned.ownerId.ifEmpty { activeOwner },
+              expectedAccountGen = planned.accountGen
+            )
+            val commitOk = deferredWatchTelemetry.commitResolution(
+              sessionId = plan.sessionId,
+              planned = planned,
+              acceptedClientIds = acceptedIds
+            )
+            if (!commitOk || acceptedIds.size < planned.batches.size) {
+              keepPlanForRetry = true
+            }
+          } else {
+            keepPlanForRetry = true
+          }
+        }
+      }
+      // Fallback if `retain` still failed to commit to SharedPreferences for this session
+      // while the plan update already carries the server UUIDs (only when finish persistence is
+      // clean and this session has no deferred entries waiting on finish-side retirement).
+      if (
+        !finishDirty &&
+        plan.sessionId !in blockedDeferredSessionIds &&
+        !deferredWatchTelemetry.hasPending(plan.sessionId)
+      ) {
+        val nextIds = plan.exercises.map { it.exerciseEntryId }.toSet()
+        for (snapshot in pendingFinishTelemetry.listDurable()) {
+          if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) continue
+          if (snapshot.sessionId != plan.sessionId || snapshot.unresolvedRetained || snapshot.unresolved.isEmpty()) {
+            continue
+          }
+          if (snapshot.accountGen != currentGen) continue
+          if (activeOwner.isNotEmpty() && snapshot.ownerId.isNotEmpty() && snapshot.ownerId != activeOwner) {
+            continue
+          }
+          val namesById = snapshot.planExercises.associate { it.exerciseEntryId to it.name }
+          val exerciseIdsById = snapshot.planExercises.associate { it.exerciseEntryId to it.exerciseId }
+          val fallbackServerIds = snapshot.planExercises
+            .map { it.exerciseEntryId }
+            .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+            .toSet()
+          val unresolvedByLocal = snapshot.unresolved.associateBy { it.localExerciseEntryId }
+          val removedLocal = snapshot.unresolved
+            .filter { !nextIds.contains(it.localExerciseEntryId) }
+            .map {
+              ReconciliationExerciseCandidate(
+                entryId = it.localExerciseEntryId,
+                name = namesById[it.localExerciseEntryId] ?: "",
+                exerciseId = exerciseIdsById[it.localExerciseEntryId]
+              )
+            }
+          if (removedLocal.isEmpty()) continue
+          val baselines = removedLocal.associate { candidate ->
+            candidate.entryId to ((snapshot.baselineServerIdsByLocal[candidate.entryId] ?: fallbackServerIds) + snapshot.alreadyMatchedServerIds)
+          }
+          val candidateServer = plan.exercises
+            .filter { ex ->
+              WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
+                !snapshot.alreadyMatchedServerIds.contains(ex.exerciseEntryId) &&
+                baselines.values.any { base -> !base.contains(ex.exerciseEntryId) }
+            }
+            .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
+          val matches = matchReconciledWatchExercisesByIdentity(
+            prevLocal = removedLocal,
+            candidateServer = candidateServer,
+            baselineServerIdsByLocal = baselines,
+            strictWatchAddCorrelation = plan.supportsWatchAddEntryId
+          )
+          if (matches.isEmpty()) continue
+          val directBatches = matches.mapNotNull { (localId, serverId) ->
+            val item = unresolvedByLocal[localId] ?: return@mapNotNull null
+            HeartRateBatch(
+              clientId = item.clientId,
+              sessionId = snapshot.sessionId,
+              exerciseEntryId = serverId,
+              samples = item.samples,
+              activeEnergyKcal = item.activeEnergyKcal,
+              durationMinutes = item.durationMinutes,
+              allowDetachedSync = true,
+              ownerId = snapshot.ownerId.takeIf { it.isNotEmpty() }
+            ) to serverId
+          }
+          if (directBatches.isEmpty()) continue
+          if (!pendingFinishTelemetry.contains(snapshot.snapshotId)) continue
+          if (transport != null && activeOwner.isNotEmpty()) {
+            val acceptedIds = transport.submitDirectWatchTelemetry(
+              batches = directBatches.map { it.first },
+              expectedOwnerId = snapshot.ownerId.ifEmpty { activeOwner },
+              expectedAccountGen = snapshot.accountGen
+            )
+            if (acceptedIds.isNotEmpty() && pendingFinishTelemetry.contains(snapshot.snapshotId)) {
+              val matchedIds = directBatches
+                .filter { it.first.clientId in acceptedIds }
+                .mapTo(HashSet()) { it.second }
+              val markedDirectOk = pendingFinishTelemetry.markUnresolvedDirectlyAccepted(
+                snapshotId = snapshot.snapshotId,
+                acceptedClientIds = acceptedIds,
+                matchedServerIds = matchedIds
+              )
+              if (!markedDirectOk) {
+                keepPlanForRetry = true
+              }
+            }
+            if (acceptedIds.size < directBatches.size) {
+              keepPlanForRetry = true
+            }
+          } else {
+            keepPlanForRetry = true
+          }
+        }
+      }
+      if (hasUnretainedFinishSnapshot(plan.sessionId)) {
+        keepPlanForRetry = true
+      }
+      if (!keepPlanForRetry) {
+        pendingDeferredResolutionPlans.remove(sessionId)
+        plansModified = true
+      }
+    }
+    if (plansModified) {
+      persistPendingDeferredPlansLocked()
+    }
+  }
+
+  fun retryPendingDirectTelemetry() {
+    scope.launch(Dispatchers.IO) {
+      directTelemetryIoMutex.withLock {
+        directTelemetryRetryAttempts = 0
+        flushPendingDirectFinishTelemetryLocked()
+      }
+    }
+  }
+
+  private fun resolveDeferredWatchTelemetry(incoming: ActiveWorkoutPlan) {
+    val capturedGen = checkInStore?.currentAccountGeneration() ?: 0L
+    val capturedOwner = checkInStore?.activeOwnerId()?.trim().orEmpty()
+    val planSeq = deferredPlanSeqCounter.incrementAndGet()
+    scope.launch(Dispatchers.IO) {
+      directTelemetryIoMutex.withLock {
+        val currentGen = checkInStore?.currentAccountGeneration() ?: 0L
+        val activeOwner = checkInStore?.activeOwnerId()?.trim().orEmpty()
+        if (capturedGen != currentGen) return@withLock
+        if (capturedOwner.isNotEmpty() && activeOwner.isNotEmpty() && capturedOwner != activeOwner) {
+          return@withLock
+        }
+        val latestSeq = latestDeferredPlanSeqBySession[incoming.sessionId] ?: 0L
+        if (planSeq < latestSeq) {
+          return@withLock
+        }
+        latestDeferredPlanSeqBySession[incoming.sessionId] = planSeq
+        while (latestDeferredPlanSeqBySession.size > MAX_PENDING_RESOLUTION_PLANS * 4) {
+          val oldestKey = latestDeferredPlanSeqBySession.keys.firstOrNull() ?: break
+          latestDeferredPlanSeqBySession.remove(oldestKey)
+        }
+        pendingFinishTelemetry.ensureHydrated()
+        deferredWatchTelemetry.ensureHydrated()
+        ensurePendingDeferredPlansHydratedLocked()
+        val hasPendingForSession = deferredWatchTelemetry.hasPending(incoming.sessionId) ||
+          pendingFinishTelemetry.listAll().any {
+            it.sessionId == incoming.sessionId && !it.unresolvedRetained && it.unresolved.isNotEmpty()
+          }
+        if (hasPendingForSession) {
+          val existingSeq = pendingDeferredResolutionPlans[incoming.sessionId]?.seq ?: 0L
+          if (planSeq >= existingSeq) {
+            pendingDeferredResolutionPlans[incoming.sessionId] = PendingResolutionPlan(
+              sessionId = incoming.sessionId,
+              ownerId = capturedOwner.ifEmpty { activeOwner },
+              accountGen = capturedGen,
+              exercises = incoming.exercises,
+              seq = planSeq,
+              supportsWatchAddEntryId = incoming.supportsWatchAddEntryId
+            )
+            while (pendingDeferredResolutionPlans.size > MAX_PENDING_RESOLUTION_PLANS) {
+              val oldestKey = pendingDeferredResolutionPlans.keys.firstOrNull() ?: break
+              pendingDeferredResolutionPlans.remove(oldestKey)
+            }
+            persistPendingDeferredPlansLocked()
+            directTelemetryRetryAttempts = 0
+          }
+        }
+        if (
+          hasPendingForSession ||
+          !pendingFinishTelemetry.isEmpty() ||
+          pendingFinishTelemetry.hasDirtyPersistence() ||
+          deferredWatchTelemetry.hasDirtyPersistence() ||
+          deferredWatchTelemetry.hasPersistedPlannedBatches() ||
+          pendingDeferredResolutionPlans.isNotEmpty() ||
+          pendingDeferredPlansDirty
+        ) {
+          flushPendingDirectFinishTelemetryLocked()
+        }
+      }
+    }
+  }
 
   val isWorkoutActive: Boolean
     get() = _phase.value != Phase.IDLE && _phase.value != Phase.COMPLETED && _phase.value != Phase.ASKING_PRESET_UPDATE
@@ -5539,6 +6223,7 @@ class WorkoutSessionStore(private val context: Context) {
     distanceKm: Double? = null,
     notifyPhone: Boolean = true
   ) {
+    if (isLocalFinishPending) return
     val prev = _setValues.value[setId] ?: SetValues()
     val updated = prev.copy(
       weightKg = weightKg ?: prev.weightKg,
@@ -5668,11 +6353,18 @@ class WorkoutSessionStore(private val context: Context) {
     val prevPlan = _plan.value
     val isSameSession = prevPlan?.sessionId == incoming.sessionId && _phase.value != Phase.IDLE
     val prevStepId = currentStep?.setId
+    val startedDirectOnWatch = (isSameSession && prevPlan?.startedDirectOnWatch == true) ||
+      incoming.startedDirectOnWatch
     val normalizedIncoming = incoming.copy(
-      exercises = ActiveWorkoutPlan.normalizedSupersetExercises(incoming.exercises)
+      exercises = ActiveWorkoutPlan.normalizedSupersetExercises(incoming.exercises),
+      startedDirectOnWatch = startedDirectOnWatch
     )
     normalizedIncoming.armedAtMs?.let { armed ->
       recordSessionArmedAt(normalizedIncoming.sessionId, armed)
+    }
+    resolveDeferredWatchTelemetry(normalizedIncoming)
+    if (isSameSession && isLocalFinishPending) {
+      return
     }
     _plan.value = normalizedIncoming
 
@@ -5720,30 +6412,117 @@ class WorkoutSessionStore(private val context: Context) {
       _prBannerSetId.value = null
       _activePrBanner.value = null
       _stepIndex.value = 0
+      pendingLocalFinish = null
+      pendingLocalFinishRef = null
+      _localFinishStatus.value = LocalFinishStatus.NONE
+      restTelemetryExerciseEntryId = null
+      pendingPhoneCompletedExerciseId = null
+      pendingPhoneCompletedSetId = null
+      activeRestStartedAtMs = null
+      latchedPauseWallMs = null
+      latchedPauseMonoMs = null
+      lastAppliedSensorPauseCutoffMonoMs = null
       _phase.value = Phase.ACTIVE_SET
       checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, true)
+      localExerciseBaselineServerIds.clear()
+      unresolvedWatchAddedExercises.clear()
+      reconciledServerIds.clear()
+      val startWallMs = System.currentTimeMillis()
+      val monoStartMs = SystemClock.elapsedRealtime()
+      sessionStartMonoMs = monoStartMs
+      sessionWallMinusMonoMs = startWallMs - monoStartMs
+      lastAppliedSensorPauseCutoffMonoMs = resolvePausedAtMonoMs(
+        pausedAtWallMs = normalizedIncoming.pausedAtMs,
+        monoNowMs = monoStartMs,
+        wallNowMs = startWallMs
+      )
+      telemetryAccumulator.startSession(
+        sessionId = normalizedIncoming.sessionId,
+        activeExerciseEntryId = activeTelemetryExerciseEntryId(),
+        startedAtMs = monoStartMs,
+        isPaused = normalizedIncoming.pausedAtMs != null
+      )
+      val boundSessionId = normalizedIncoming.sessionId
+      val boundCaptureToken = telemetryAccumulator.currentCaptureToken()
       seedDraftsForCurrentStep()
       startTicker()
       sensors?.startWorkoutSensors(
         owner = WorkoutSensorOwner.WORKOUT_SESSION,
-        sessionId = incoming.sessionId,
-        exerciseEntryIdProvider = { currentStep?.exerciseEntryId ?: "workout" },
+        sessionId = normalizedIncoming.sessionId,
+        exerciseEntryIdProvider = { activeTelemetryExerciseEntryId() ?: "workout" },
         enableGps = false,
+        suppressPhoneBridgeBatches = normalizedIncoming.startedDirectOnWatch,
+        shouldDropPhoneBridgeExercise = { exerciseEntryId ->
+          telemetryAccumulator.isExerciseRetiredForCapture(exerciseEntryId, boundCaptureToken)
+        },
+        initialPaused = normalizedIncoming.pausedAtMs != null,
+        onTelemetryBatch = { exerciseEntryId, samples, kcal ->
+          if (
+            !isLocalFinishPending &&
+            telemetryAccumulator.currentCaptureToken() == boundCaptureToken
+          ) {
+            telemetryAccumulator.recordBatch(exerciseEntryId, samples, kcal)
+          }
+        },
+        onCaloriesTrimmed = { exerciseEntryId, trimKcal ->
+          if (
+            !isLocalFinishPending &&
+            telemetryAccumulator.currentCaptureToken() == boundCaptureToken
+          ) {
+            telemetryAccumulator.trimActiveEnergy(exerciseEntryId, trimKcal)
+            if (
+              _plan.value?.startedDirectOnWatch != true &&
+              !telemetryAccumulator.isExerciseRetiredForCapture(exerciseEntryId, boundCaptureToken) &&
+              trimKcal > 1e-6
+            ) {
+              val roundedTrim = round(trimKcal * 100.0) / 100.0
+              if (roundedTrim > 0.0) {
+                session?.sendHeartRateBatch(
+                  HeartRateBatch(
+                    clientId = UUID.randomUUID().toString(),
+                    sessionId = boundSessionId,
+                    exerciseEntryId = exerciseEntryId,
+                    samples = emptyList(),
+                    activeEnergyKcal = -roundedTrim
+                  )
+                )
+              }
+            }
+          }
+        },
         ongoingConfig = buildOngoingConfig(normalizedIncoming),
         onHeartRate = { bpm ->
           scope.launch {
-            _currentHeartRate.value = bpm
-            hrReadings.add(bpm)
-            _averageHeartRate.value = hrReadings.average()
+            if (
+              !isLocalFinishPending &&
+              telemetryAccumulator.currentCaptureToken() == boundCaptureToken &&
+              _plan.value?.sessionId == boundSessionId
+            ) {
+              _currentHeartRate.value = bpm
+              hrReadings.add(bpm)
+              _averageHeartRate.value = hrReadings.average()
+            }
           }
         },
         onCalories = { kcal ->
-          scope.launch { _activeCalories.value = kcal }
+          scope.launch {
+            if (
+              !isLocalFinishPending &&
+              telemetryAccumulator.currentCaptureToken() == boundCaptureToken &&
+              _plan.value?.sessionId == boundSessionId
+            ) {
+              _activeCalories.value = kcal
+            }
+          }
         },
         onDistance = {}
       )
       Haptics.start()
     } else {
+      reconcileWatchAddedExercises(prevPlan, normalizedIncoming)
+      if (prevPlan?.startedDirectOnWatch != true && normalizedIncoming.startedDirectOnWatch) {
+        sensors?.setSuppressPhoneBridgeBatches(WorkoutSensorOwner.WORKOUT_SESSION, true)
+      }
       val keptIdx = prevStepId?.let { id -> builtSteps.indexOfFirst { it.setId == id } }
       val nextIdx = when {
         keptIdx != null && keptIdx >= 0 -> keptIdx
@@ -5752,7 +6531,7 @@ class WorkoutSessionStore(private val context: Context) {
           if (firstOpen >= 0) firstOpen else builtSteps.size
         }
       }
-      _stepIndex.value = nextIdx
+      setStepIndex(nextIdx)
       syncLoggedOrder(builtSteps)
       // Cancel Get Ready if its set was removed or is no longer current.
       val grId = _getReadySetId.value
@@ -5761,6 +6540,15 @@ class WorkoutSessionStore(private val context: Context) {
       }
       checkAndCelebratePrs(incoming.prSetIds)
       seedDraftsForCurrentStep()
+      if (isWorkoutActive && prevPlan?.pausedAtMs != normalizedIncoming.pausedAtMs) {
+        val monoNow = SystemClock.elapsedRealtime()
+        val pausedAtMono = resolvePausedAtMonoMs(normalizedIncoming.pausedAtMs, monoNowMs = monoNow)
+        applySensorPause(
+          paused = normalizedIncoming.pausedAtMs != null,
+          pausedAtMonoMs = pausedAtMono
+        )
+        observeTelemetryStep(monoNow)
+      }
       if (isWorkoutActive && (
         prevPlan?.pausedAtMs != normalizedIncoming.pausedAtMs ||
         prevPlan?.excludedPauseSeconds != normalizedIncoming.excludedPauseSeconds ||
@@ -5784,6 +6572,7 @@ class WorkoutSessionStore(private val context: Context) {
     )
 
   fun applyIntervalTiming(timing: IntervalTimingUpdate) {
+    if (isLocalFinishPending) return
     val cur = _plan.value ?: return
     if (cur.sessionId != timing.sessionId) return
     val updated = cur.copy(
@@ -5796,6 +6585,15 @@ class WorkoutSessionStore(private val context: Context) {
       recordSessionArmedAt(updated.sessionId, armed)
     }
     _plan.value = updated
+    if (isWorkoutActive && cur.pausedAtMs != updated.pausedAtMs) {
+      val monoNow = SystemClock.elapsedRealtime()
+      val pausedAtMono = resolvePausedAtMonoMs(updated.pausedAtMs, monoNowMs = monoNow)
+      applySensorPause(
+        paused = updated.pausedAtMs != null,
+        pausedAtMonoMs = pausedAtMono
+      )
+      observeTelemetryStep(monoNow)
+    }
     if (isWorkoutActive && (cur.pausedAtMs != updated.pausedAtMs || cur.excludedPauseSeconds != updated.excludedPauseSeconds)) {
       sensors?.updateWorkoutOngoingStatus(
         WorkoutSensorOwner.WORKOUT_SESSION,
@@ -5819,6 +6617,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun applySetTargetsUpdate(update: ContextPayloadMapper.SetTargetsUpdate) {
+    if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
     if (curPlan.sessionId != update.sessionId) return
     if (update.revision <= targetRevision) return
@@ -5828,6 +6627,8 @@ class WorkoutSessionStore(private val context: Context) {
     _steps.value = updatedSteps
 
     // Reconcile completions while preserving in-flight wrist logs and pending unlogs
+    val prevPhoneConfirmed = phoneConfirmedSetIds.toSet()
+    val prevWristLogged = wristLoggedSetIds.toSet()
     val phoneDone = update.completedSetIds
     val synced = SetCompletionSync.reconcile(
       phoneDone = phoneDone,
@@ -5835,6 +6636,9 @@ class WorkoutSessionStore(private val context: Context) {
       prevWristLogged = wristLoggedSetIds,
       prevPendingUnlogs = pendingUnlogs
     )
+    val newlyPhoneConfirmedIds = synced.phoneConfirmed.filter {
+      it in synced.completed && it !in prevPhoneConfirmed && it !in prevWristLogged
+    }
     phoneConfirmedSetIds.clear()
     phoneConfirmedSetIds.addAll(synced.phoneConfirmed)
     wristLoggedSetIds.clear()
@@ -5851,6 +6655,10 @@ class WorkoutSessionStore(private val context: Context) {
     val curStepBefore = currentStep
     completedSetIds.clear()
     completedSetIds.addAll(synced.completed)
+    if (pendingPhoneCompletedSetId != null && !completedSetIds.contains(pendingPhoneCompletedSetId)) {
+      pendingPhoneCompletedSetId = null
+      pendingPhoneCompletedExerciseId = null
+    }
     _completedSetIds.value = completedSetIds.toSet()
     _completedSetsCount.value = completedSetIds.size
     syncLoggedOrder(updatedSteps)
@@ -5862,7 +6670,49 @@ class WorkoutSessionStore(private val context: Context) {
       cancelGetReady()
     }
 
-    // If the phone logged the set currently on screen, advance to the next open set
+    // Validate phone rest state (non-expired and non-stale) BEFORE advancing `_stepIndex`
+    // so an expired/stale phone rest can never overwrite active rest ownership for an earlier exercise.
+    val incomingRest = update.rest
+    val phoneCaughtUp = wristLoggedSetIds.all { phoneDone.contains(it) }
+    val restNowMs = System.currentTimeMillis()
+    val incomingRestRemSec = if (incomingRest is PhoneRest.Resting) {
+      max(0, ((incomingRest.endsAtMs - restNowMs) / 1000L).toInt())
+    } else {
+      0
+    }
+    val prevPhoneRest = lastPhoneRest
+    val phoneRestTimerChanged = incomingRest != null && !incomingRest.hasSameTimerAs(prevPhoneRest)
+    val phoneRestOriginChanged = incomingRest is PhoneRest.Resting &&
+      prevPhoneRest is PhoneRest.Resting &&
+      incomingRest.hasSameTimerAs(prevPhoneRest) &&
+      (incomingRest.setId != prevPhoneRest.setId ||
+        incomingRest.exerciseEntryId != prevPhoneRest.exerciseEntryId)
+    val validIncomingPhoneRest = incomingRest is PhoneRest.Resting &&
+      phoneCaughtUp &&
+      phoneRestTimerChanged &&
+      _phase.value != Phase.COMPLETED &&
+      _phase.value != Phase.ASKING_PRESET_UPDATE &&
+      incomingRestRemSec > 0 &&
+      !StaleRest.isStale(incomingRest.endsAtMs, incomingRest.durationSeconds, restSkippedAtMs)
+
+    // Resolve rest telemetry attribution BEFORE advancing `_stepIndex`. Prefer the explicit
+    // `restSetId`/`restExerciseEntryId` carried by the validated phone rest so cumulative updates
+    // completing multiple sets never attribute a later exercise's rest to an earlier cursor step.
+    val phoneRestAttribution = resolvePhoneRestCompletedAttribution(
+      incomingRest = incomingRest,
+      validIncomingPhoneRest = validIncomingPhoneRest,
+      updatedSteps = updatedSteps,
+      curStepBefore = curStepBefore,
+      newlyPhoneConfirmedIds = newlyPhoneConfirmedIds.toSet()
+    )
+    val completedOnPhoneExerciseId = phoneRestAttribution.exerciseEntryId
+    val completedOnPhoneSetId = phoneRestAttribution.setId
+    if (validIncomingPhoneRest && completedOnPhoneExerciseId != null) {
+      restTelemetryExerciseEntryId = completedOnPhoneExerciseId
+      pendingPhoneCompletedExerciseId = null
+      pendingPhoneCompletedSetId = null
+      _phase.value = Phase.REST
+    }
     if (curStepBefore != null &&
       phoneDone.contains(curStepBefore.setId) &&
       !wristLoggedSetIds.contains(curStepBefore.setId) &&
@@ -5871,22 +6721,70 @@ class WorkoutSessionStore(private val context: Context) {
       completedSetIds.contains(curStepBefore.setId)
     ) {
       val nextOpen = RestRule.nextIndex(_stepIndex.value, updatedSteps.map { completedSetIds.contains(it.setId) })
-      _stepIndex.value = nextOpen ?: updatedSteps.size
+      setStepIndex(nextOpen ?: updatedSteps.size)
+    }
+    if (completedOnPhoneExerciseId != null && !validIncomingPhoneRest) {
+      pendingPhoneCompletedExerciseId = completedOnPhoneExerciseId
+      pendingPhoneCompletedSetId = completedOnPhoneSetId
     }
 
-    // Sync phone rest state when update accounts for all wrist-logged sets
-    val incomingRest = update.rest
-    val phoneCaughtUp = wristLoggedSetIds.all { phoneDone.contains(it) }
-    if (incomingRest != null && phoneCaughtUp && incomingRest != lastPhoneRest) {
+    if (incomingRest is PhoneRest.Resting && phoneRestOriginChanged && phoneCaughtUp) {
+      lastPhoneRest = incomingRest
+      if (
+        _phase.value == Phase.REST &&
+        incomingRestRemSec > 0 &&
+        !StaleRest.isStale(incomingRest.endsAtMs, incomingRest.durationSeconds, restSkippedAtMs)
+      ) {
+        val originAttribution = resolvePhoneRestCompletedAttribution(
+          incomingRest = incomingRest,
+          validIncomingPhoneRest = true,
+          updatedSteps = updatedSteps,
+          curStepBefore = null,
+          newlyPhoneConfirmedIds = emptySet()
+        )
+        val correctedOwnerId = originAttribution.exerciseEntryId
+        if (originAttribution.fromExplicitRest && correctedOwnerId != null && correctedOwnerId != restTelemetryExerciseEntryId) {
+          restTelemetryExerciseEntryId = correctedOwnerId
+          observeTelemetryStep()
+        }
+      }
+    }
+
+    if (incomingRest != null && phoneCaughtUp && phoneRestTimerChanged) {
       lastPhoneRest = incomingRest
       when (incomingRest) {
         is PhoneRest.Resting -> {
-          if (_phase.value != Phase.COMPLETED && _phase.value != Phase.ASKING_PRESET_UPDATE) {
-            val now = System.currentTimeMillis()
-            val remSec = max(0, ((incomingRest.endsAtMs - now) / 1000L).toInt())
-            if (remSec > 0 && !StaleRest.isStale(incomingRest.endsAtMs, incomingRest.durationSeconds, restSkippedAtMs)) {
-              startRestUntil(incomingRest.endsAtMs, max(incomingRest.durationSeconds, remSec))
+          if (validIncomingPhoneRest) {
+            val incomingRestStartedAtMs =
+              incomingRest.endsAtMs - max(1, incomingRest.durationSeconds).toLong() * 1000L
+            val lastLoggedExerciseEntryId = _loggedSetOrder.value.lastOrNull()?.let { lastSetId ->
+              updatedSteps.firstOrNull { it.setId == lastSetId }?.exerciseEntryId
             }
+            val currentRestStart = activeRestStartedAtMs
+            val extendingSameRestWithoutCompletion =
+              completedOnPhoneExerciseId.isNullOrBlank() &&
+                !restTelemetryExerciseEntryId.isNullOrBlank() &&
+                currentRestStart != null &&
+                abs(incomingRestStartedAtMs - currentRestStart) <= 2_000L
+            restTelemetryExerciseEntryId = resolvePhoneRestTelemetryOwner(
+              currentRestOwnerId = restTelemetryExerciseEntryId,
+              activeRestStartedAtMs = currentRestStart,
+              incomingRestStartedAtMs = incomingRestStartedAtMs,
+              completedOnPhoneExerciseId = completedOnPhoneExerciseId,
+              pendingPhoneCompletedExerciseId = pendingPhoneCompletedExerciseId,
+              lastLoggedExerciseEntryId = lastLoggedExerciseEntryId,
+              currentStepBeforeExerciseEntryId = curStepBefore?.exerciseEntryId
+            )
+            if (!extendingSameRestWithoutCompletion) {
+              pendingPhoneCompletedExerciseId = null
+              pendingPhoneCompletedSetId = null
+            }
+            startRestUntil(
+              endsAtMs = incomingRest.endsAtMs,
+              totalDurationSec = max(incomingRest.durationSeconds, incomingRestRemSec),
+              restStartedAtMs = incomingRestStartedAtMs
+            )
+            observeTelemetryStep()
           }
         }
         is PhoneRest.Paused -> {
@@ -5900,6 +6798,7 @@ class WorkoutSessionStore(private val context: Context) {
           if (_phase.value == Phase.REST) {
             stopRestInternal()
             _phase.value = Phase.ACTIVE_SET
+            observeTelemetryStep()
           }
         }
       }
@@ -5944,6 +6843,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun adjustReps(delta: Int) {
+    if (isLocalFinishPending) return
     val next = max(0, _draftReps.value + delta)
     _draftReps.value = next
     currentStep?.let { setValue(it.setId, reps = next.toDouble(), notifyPhone = false) }
@@ -5951,12 +6851,14 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun setDraftReps(reps: Int) {
+    if (isLocalFinishPending) return
     val next = max(0, reps)
     _draftReps.value = next
     currentStep?.let { setValue(it.setId, reps = next.toDouble(), notifyPhone = true) }
   }
 
   fun adjustWeight(deltaSteps: Int) {
+    if (isLocalFinishPending) return
     val u = weightUnit
     val step = if (u == WeightUnit.KG) 1.25 else 2.5
     val next = max(0.0, ((_draftWeight.value + deltaSteps * step) * 100.0).roundToInt() / 100.0)
@@ -5966,6 +6868,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun setDraftWeight(value: Double) {
+    if (isLocalFinishPending) return
     val clamped = if (currentStep?.bodyweight == true) value else max(0.0, value)
     val rounded = (clamped * 100.0).roundToInt() / 100.0
     _draftWeight.value = rounded
@@ -5973,11 +6876,13 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun adjustDuration(deltaSeconds: Int) {
+    if (isLocalFinishPending) return
     _draftDurationSeconds.value = max(5, _draftDurationSeconds.value + deltaSeconds)
     Haptics.click()
   }
 
   fun adjustDistance(deltaSteps: Int) {
+    if (isLocalFinishPending) return
     val stepKm = if (usesMiles) 0.0160934 else 0.01
     val next = max(0.0, ((_draftDistanceKm.value + deltaSteps * stepKm) * 1000.0).roundToInt() / 1000.0)
     _draftDistanceKm.value = next
@@ -5988,6 +6893,7 @@ class WorkoutSessionStore(private val context: Context) {
   // ---- Classic Timed Set Timer ----
 
   fun startSetTimer() {
+    if (isLocalFinishPending) return
     val plan = _plan.value ?: return
     val step = currentStep ?: return
     val nowMs = System.currentTimeMillis()
@@ -6018,6 +6924,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun stopSetTimer() {
+    if (isLocalFinishPending) return
     val plan = _plan.value ?: return
     val step = currentStep ?: return
     val startedMs = activeSetTimerStartMs ?: return
@@ -6041,6 +6948,7 @@ class WorkoutSessionStore(private val context: Context) {
     _holdSetId.value == step.setId && _holdEndsAtMs.value != null
 
   fun beginHold(setId: String, seconds: Int) {
+    if (isLocalFinishPending) return
     if (seconds <= 0 || _getReadySetId.value == setId) return
     if (_holdSetId.value == setId && _holdEndsAtMs.value != null) return
     if (!holdCountdownEnabled()) {
@@ -6070,6 +6978,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun skipGetReady() {
+    if (isLocalFinishPending) return
     val setId = _getReadySetId.value ?: return
     if (completedSetIds.contains(setId) || currentStep?.setId != setId) {
       cancelGetReady()
@@ -6091,6 +7000,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   private fun finishGetReady() {
+    if (isLocalFinishPending) return
     val setId = _getReadySetId.value ?: return
     val secs = getReadyHoldSeconds
     val valid = !completedSetIds.contains(setId) && currentStep?.setId == setId
@@ -6104,6 +7014,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   private fun startPlannedHold(setId: String, seconds: Int) {
+    if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
     clearHold()
     val nowMs = System.currentTimeMillis()
@@ -6142,6 +7053,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   private fun completeFinishedHold(setId: String, durationSec: Int, startedMs: Long) {
+    if (isLocalFinishPending) return
     if (!usesNewWorkoutView()) return
     val step = _steps.value.firstOrNull { it.setId == setId } ?: run {
       clearHold()
@@ -6187,6 +7099,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun startStopwatch(setId: String) {
+    if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
     val nowMs = System.currentTimeMillis()
     _stopwatchSetId.value = setId
@@ -6199,6 +7112,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun stopStopwatch(setId: String) {
+    if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
     if (_stopwatchSetId.value != setId) return
     val startMs = _stopwatchStartedAtMs.value ?: return
@@ -6222,27 +7136,40 @@ class WorkoutSessionStore(private val context: Context) {
   // ---- Mid-Workout Edits ----
 
   fun applyEdit(action: WorkoutEditAction) {
+    if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
+    if (action is WorkoutEditAction.AddExercise && !isAddExerciseAllowed(curPlan)) {
+      return
+    }
     if (action !is WorkoutEditAction.SetValuesEdit) {
       planModifiedOnWatch = true
     }
+    val effectiveAction = when (action) {
+      is WorkoutEditAction.AddExercise -> {
+        val entryUuid = action.exerciseEntryId?.trim()
+          ?.takeIf { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+          ?: UUID.randomUUID().toString()
+        action.copy(exerciseEntryId = entryUuid)
+      }
+      else -> action
+    }
     session?.sendMessageOrQueue(
-      OutboundPayloads.workoutEdit(curPlan.sessionId, UUID.randomUUID().toString(), action),
+      OutboundPayloads.workoutEdit(curPlan.sessionId, UUID.randomUUID().toString(), effectiveAction),
       "workoutEdit"
     )
 
-    if (action is WorkoutEditAction.DoExerciseNow) {
-      doExerciseNow(action.exerciseEntryId)
+    if (effectiveAction is WorkoutEditAction.DoExerciseNow) {
+      doExerciseNow(effectiveAction.exerciseEntryId)
       return
     }
-    if (action is WorkoutEditAction.SetValuesEdit) {
+    if (effectiveAction is WorkoutEditAction.SetValuesEdit) {
       return
     }
 
     val updatedExercises = curPlan.exercises.toMutableList()
-    when (action) {
+    when (effectiveAction) {
       is WorkoutEditAction.AddSet -> {
-        val exIdx = updatedExercises.indexOfFirst { it.exerciseEntryId == action.exerciseEntryId }
+        val exIdx = updatedExercises.indexOfFirst { it.exerciseEntryId == effectiveAction.exerciseEntryId }
         if (exIdx >= 0) {
           val ex = updatedExercises[exIdx]
           val template = ex.sets.lastOrNull()
@@ -6266,17 +7193,20 @@ class WorkoutSessionStore(private val context: Context) {
       is WorkoutEditAction.DeleteSet -> {
         for (i in updatedExercises.indices) {
           val ex = updatedExercises[i]
-          if (ex.sets.any { it.setId == action.setId }) {
+          if (ex.sets.any { it.setId == effectiveAction.setId }) {
             var removed = false
             if (ex.sets.size > 1) {
-              updatedExercises[i] = ex.copy(sets = ex.sets.filterNot { it.setId == action.setId })
+              updatedExercises[i] = ex.copy(sets = ex.sets.filterNot { it.setId == effectiveAction.setId })
               removed = true
             } else if (updatedExercises.size > 1) {
               updatedExercises.removeAt(i)
+              localExerciseBaselineServerIds.remove(ex.exerciseEntryId)
+              unresolvedWatchAddedExercises.remove(ex.exerciseEntryId)
+              telemetryAccumulator.retireDeletedExercise(ex.exerciseEntryId)
               removed = true
             }
             if (removed) {
-              pruneRemovedSetIds(listOf(action.setId))
+              pruneRemovedSetIds(listOf(effectiveAction.setId))
             }
             break
           }
@@ -6286,18 +7216,24 @@ class WorkoutSessionStore(private val context: Context) {
         for (i in updatedExercises.indices) {
           val ex = updatedExercises[i]
           val sets = ex.sets.map { s ->
-            if (s.setId == action.setId) s.copy(setType = action.type) else s
+            if (s.setId == effectiveAction.setId) s.copy(setType = effectiveAction.type) else s
           }
           updatedExercises[i] = ex.copy(sets = sets)
         }
       }
       is WorkoutEditAction.AddExercise -> {
         val suggested = checkInStore?.watchContext?.value?.suggestedExercises
-          ?.firstOrNull { it.exerciseId == action.exerciseId }
-        val newEntryId = "watch_ex_${UUID.randomUUID()}"
+          ?.firstOrNull { it.exerciseId == effectiveAction.exerciseId }
+        val entryUuid = effectiveAction.exerciseEntryId ?: UUID.randomUUID().toString()
+        val newEntryId = "watch_ex_$entryUuid"
+        localExerciseBaselineServerIds[newEntryId] = updatedExercises
+          .map { it.exerciseEntryId }
+          .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
+          .toSet()
         val newEx = PlannedExercise(
           exerciseEntryId = newEntryId,
           name = suggested?.name ?: context.getString(R.string.workout_default_exercise_name),
+          exerciseId = effectiveAction.exerciseId.trim().takeIf { it.isNotEmpty() },
           sets = listOf(
             PlannedSet(
               setId = "watch_set_${UUID.randomUUID()}",
@@ -6308,15 +7244,19 @@ class WorkoutSessionStore(private val context: Context) {
             )
           )
         )
+        unresolvedWatchAddedExercises[newEntryId] = newEx
         updatedExercises.add(newEx)
       }
       is WorkoutEditAction.DeleteExercise -> {
         if (updatedExercises.size > 1) {
           val removedSetIds = updatedExercises
-            .filter { it.exerciseEntryId == action.exerciseEntryId }
+            .filter { it.exerciseEntryId == effectiveAction.exerciseEntryId }
             .flatMap { it.sets.map { s -> s.setId } }
             .toSet()
-          updatedExercises.removeAll { it.exerciseEntryId == action.exerciseEntryId }
+          updatedExercises.removeAll { it.exerciseEntryId == effectiveAction.exerciseEntryId }
+          localExerciseBaselineServerIds.remove(effectiveAction.exerciseEntryId)
+          unresolvedWatchAddedExercises.remove(effectiveAction.exerciseEntryId)
+          telemetryAccumulator.retireDeletedExercise(effectiveAction.exerciseEntryId)
           pruneRemovedSetIds(removedSetIds)
         }
       }
@@ -6330,7 +7270,7 @@ class WorkoutSessionStore(private val context: Context) {
     _steps.value = nextSteps
     syncLoggedOrder(nextSteps)
     recalculateTotalVolume()
-    _stepIndex.value = min(_stepIndex.value, max(0, nextSteps.size - 1))
+    setStepIndex(min(_stepIndex.value, max(0, nextSteps.size - 1)))
     seedDraftsForCurrentStep()
     Haptics.click()
   }
@@ -6353,6 +7293,7 @@ class WorkoutSessionStore(private val context: Context) {
   // ---- Completing & Uncompleting Sets ----
 
   fun completeCurrentSet() {
+    if (isLocalFinishPending) return
     if (_setTimerRunning.value) {
       stopSetTimer()
     }
@@ -6452,11 +7393,14 @@ class WorkoutSessionStore(private val context: Context) {
     val all = _steps.value
     val stepPos = all.indexOfFirst { it.setId == step.setId }.takeIf { it >= 0 } ?: _stepIndex.value
     val allDone = all.all { isCompleted(it) }
+    val monoNowMs = SystemClock.elapsedRealtime()
     if (allDone) {
+      pendingPhoneCompletedExerciseId = null
+      pendingPhoneCompletedSetId = null
       cancelGetReady()
       stopRestInternal()
-      _stepIndex.value = all.size
       _phase.value = Phase.ACTIVE_SET
+      setStepIndex(all.size, monoNowMs)
     } else if (wasDisplayedStep) {
       val nextIdx = RestRule.nextIndex(stepPos, all.map { isCompleted(it) })
       val restSec = if (nextIdx != null) {
@@ -6465,12 +7409,20 @@ class WorkoutSessionStore(private val context: Context) {
         0
       }
       if (nextIdx != null) {
-        _stepIndex.value = nextIdx
-        seedDraftsForCurrentStep()
+        pendingPhoneCompletedExerciseId = null
+        pendingPhoneCompletedSetId = null
         if (restSec > 0) {
+          // Keep rest-period telemetry attributed to the completed set's exercise until rest ends.
+          restTelemetryExerciseEntryId = step.exerciseEntryId
+          _phase.value = Phase.REST
+          setStepIndex(nextIdx, monoNowMs)
+          seedDraftsForCurrentStep()
           startRestTimer(restSec)
         } else {
+          restTelemetryExerciseEntryId = null
           _phase.value = Phase.ACTIVE_SET
+          setStepIndex(nextIdx, monoNowMs)
+          seedDraftsForCurrentStep()
         }
       }
     }
@@ -6503,6 +7455,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun submitPendingRpe(rpe: Double?) {
+    if (isLocalFinishPending) return
     val pending = pendingRpeQueue.removeFirstOrNull() ?: return
     _pendingRpe.value = pendingRpeQueue.firstOrNull()
     if (rpe == null) return
@@ -6587,6 +7540,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun uncompleteStep(step: WorkoutStep): Boolean {
+    if (isLocalFinishPending) return false
     val curPlan = _plan.value ?: return false
     if (!completedSetIds.contains(step.setId)) return false
     if (pendingRpeQueue.removeAll { it.step.setId == step.setId }) {
@@ -6605,7 +7559,7 @@ class WorkoutSessionStore(private val context: Context) {
     val idx = _steps.value.indexOfFirst { it.setId == step.setId }
     if (idx >= 0) {
       stopRestInternal()
-      _stepIndex.value = idx
+      setStepIndex(idx)
       _phase.value = Phase.ACTIVE_SET
       seedDraftsForCurrentStep()
     }
@@ -6624,6 +7578,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun submitRpe(rpe: Double?) {
+    if (isLocalFinishPending) return
     _draftRpe.value = rpe
     commitCurrentSetAndAdvance(rpe = rpe)
   }
@@ -6656,17 +7611,25 @@ class WorkoutSessionStore(private val context: Context) {
       finishWorkout(notifyPhone = true)
     } else {
       val restSec = RestRule.restAfter(step.toRestStepFacts(), all[nextIndex].toRestStepFacts())
-      _stepIndex.value = nextIndex
-      seedDraftsForCurrentStep()
+      pendingPhoneCompletedExerciseId = null
+      pendingPhoneCompletedSetId = null
       if (restSec > 0) {
+        restTelemetryExerciseEntryId = step.exerciseEntryId
+        _phase.value = Phase.REST
+        setStepIndex(nextIndex)
+        seedDraftsForCurrentStep()
         startRestTimer(restSec)
       } else {
+        restTelemetryExerciseEntryId = null
         _phase.value = Phase.ACTIVE_SET
+        setStepIndex(nextIndex)
+        seedDraftsForCurrentStep()
       }
     }
   }
 
   fun skipRest() {
+    if (isLocalFinishPending) return
     val plan = _plan.value
     val prevEnds = restEndsAtMs
     restSkippedAtMs = System.currentTimeMillis()
@@ -6678,14 +7641,17 @@ class WorkoutSessionStore(private val context: Context) {
       )
     }
     _phase.value = Phase.ACTIVE_SET
+    observeTelemetryStep()
     Haptics.click()
   }
 
   fun addRestSeconds(extra: Int = 15) {
+    if (isLocalFinishPending) return
     adjustRest(extra)
   }
 
   fun adjustRest(deltaSeconds: Int) {
+    if (isLocalFinishPending) return
     val plan = _plan.value
     val prevEnds = restEndsAtMs
     val now = System.currentTimeMillis()
@@ -6700,7 +7666,11 @@ class WorkoutSessionStore(private val context: Context) {
     if (deltaSeconds < 0) {
       restSkippedAtMs = now
     }
-    startRestUntil(nextEnds, nextDuration)
+    startRestUntil(
+      endsAtMs = nextEnds,
+      totalDurationSec = nextDuration,
+      restStartedAtMs = activeRestStartedAtMs ?: (nextEnds - max(1, nextDuration).toLong() * 1000L)
+    )
     if (plan != null && prevEnds > 0L) {
       session?.sendMessageOrQueue(
         OutboundPayloads.restChanged(plan.sessionId, prevEnds, nextEnds),
@@ -6711,6 +7681,7 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun skipCurrentExercise() {
+    if (isLocalFinishPending) return
     val step = currentStep ?: return
     val curIdx = _stepIndex.value
     val nextIdx = _steps.value.withIndex().indexOfFirst { (idx, s) ->
@@ -6719,7 +7690,7 @@ class WorkoutSessionStore(private val context: Context) {
     if (nextIdx >= 0) {
       cancelGetReady()
       stopRestInternal()
-      _stepIndex.value = nextIdx
+      setStepIndex(nextIdx)
       seedDraftsForCurrentStep()
       _phase.value = Phase.ACTIVE_SET
       Haptics.click()
@@ -6729,10 +7700,11 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun jumpToStep(index: Int) {
+    if (isLocalFinishPending) return
     if (index in _steps.value.indices) {
       cancelGetReady()
       stopRestInternal()
-      _stepIndex.value = index
+      setStepIndex(index)
       seedDraftsForCurrentStep()
       _phase.value = Phase.ACTIVE_SET
       Haptics.click()
@@ -6740,11 +7712,13 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun goToStep(setId: String) {
+    if (isLocalFinishPending) return
     val idx = _steps.value.indexOfFirst { it.setId == setId }
     if (idx >= 0) jumpToStep(idx)
   }
 
   fun jumpToExercise(exerciseEntryId: String) {
+    if (isLocalFinishPending) return
     val idx = landingIndex(exerciseEntryId)
     if (idx >= 0) jumpToStep(idx)
   }
@@ -6758,7 +7732,7 @@ class WorkoutSessionStore(private val context: Context) {
     val idx = landingIndex(exerciseEntryId)
     if (idx < 0) return
     cancelGetReady()
-    _stepIndex.value = idx
+    setStepIndex(idx)
     seedDraftsForCurrentStep()
     if (_phase.value != Phase.REST) _phase.value = Phase.ACTIVE_SET
     Haptics.click()
@@ -6786,78 +7760,302 @@ class WorkoutSessionStore(private val context: Context) {
     }
   }
 
-  fun finishWorkout(notifyPhone: Boolean) {
-    val plan = _plan.value ?: return
-    // Logged sets were already sent immediately on completion; dismiss any unanswered RPE prompts.
-    clearPendingRpeQueue()
-    val pendingCompletions = unconfirmedCompletions.values.toList()
-    unconfirmedCompletions.clear()
-    tickerJob?.cancel()
-    cancelGetReady()
-    clearHold()
-    clearStopwatch()
-    stopRestInternal()
-    setTimerJob?.cancel()
-    _setTimerRunning.value = false
-    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
-    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
-
-    val finishedAtMs = System.currentTimeMillis()
-    val effectiveEndMs = plan.pausedAtMs?.let { min(finishedAtMs, it) } ?: finishedAtMs
-    val duration = if (startedAtMs > 0L) {
-      max(0, ((effectiveEndMs - startedAtMs) / 1000L).toInt() - plan.excludedPauseSeconds)
-    } else {
-      _elapsedSeconds.value
+  private fun completePendingLocalFinishIfMatching(captureToken: Long, snapshotId: String) {
+    val active = pendingLocalFinish?.takeIf {
+      it.captureToken == captureToken && it.snapshot.snapshotId == snapshotId
+    } ?: return
+    pendingLocalFinish = null
+    if (pendingLocalFinishRef == (snapshotId to captureToken)) {
+      pendingLocalFinishRef = null
     }
-    _elapsedSeconds.value = duration
-    val avgHr = _averageHeartRate.value
-    val maxHr = hrReadings.maxOrNull()
-    val kcal = _activeCalories.value.takeIf { it > 0 }
-    val newView = usesNewWorkoutView()
-    val askPreset = notifyPhone && plan.fromPreset == true && planModifiedOnWatch
-
-    if (notifyPhone) {
-      // In new workout view, tell the phone to hold its preset prompt while the
-      // watch summary's Update/Keep card is open.
-      if (newView && askPreset) {
-        session?.sendMessageOrQueue(
-          OutboundPayloads.presetUpdateAnswer(plan.sessionId, update = false, waiting = true),
-          "presetUpdateAnswer"
-        )
-      }
-      // Bundle any unconfirmed completions in workoutStop so direct HTTP or the
-      // phone bridge applies them before closing the session even if an earlier
-      // setCompleted fell back to a DataItem and arrives after a live workoutStop.
+    _localFinishStatus.value = LocalFinishStatus.NONE
+    val stillValid =
+      _plan.value?.sessionId == active.sessionId &&
+        (checkInStore?.currentAccountGeneration() ?: 0L) == active.accountGen
+    if (!stillValid) {
+      telemetryAccumulator.clearIfCaptureToken(active.captureToken)
+      return
+    }
+    unconfirmedCompletions.clear()
+    stopRestInternal()
+    pendingPhoneCompletedExerciseId = null
+    pendingPhoneCompletedSetId = null
+    sessionStartMonoMs = 0L
+    sessionWallMinusMonoMs = null
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
+    lastAppliedSensorPauseCutoffMonoMs = null
+    localExerciseBaselineServerIds.clear()
+    unresolvedWatchAddedExercises.clear()
+    reconciledServerIds.clear()
+    telemetryAccumulator.clearIfCaptureToken(active.captureToken)
+    _elapsedSeconds.value = active.duration
+    // Send the one-shot waiting notice BEFORE exposing Update/Keep on the summary so
+    // a fast wearer answer can never be followed by a late `waiting = true` from stop retries.
+    if (
+      active.snapshot.stopIntent?.sendPresetWaiting == true &&
+      active.sessionId !in answeredPresetUpdateSessions
+    ) {
       session?.sendMessageOrQueue(
-        OutboundPayloads.workoutStop(
-          sessionId = plan.sessionId,
-          completedSets = pendingCompletions,
-          ownerId = checkInStore?.activeOwnerId(),
-          allowDetachedSync = plan.startedDirectOnWatch,
-          finishedAtMs = finishedAtMs,
-          elapsedSeconds = duration
-        ),
-        "workoutStop"
+        OutboundPayloads.presetUpdateAnswer(active.sessionId, update = false, waiting = true),
+        "presetUpdateAnswer"
       )
     }
-
     _completedSummary.value = WorkoutSummary(
-      sessionId = plan.sessionId,
-      workoutName = plan.workoutName,
-      durationSeconds = duration,
-      setsCompleted = _completedSetsCount.value,
-      volumeKg = totalVolumeKg,
-      averageBpm = avgHr,
-      maxBpm = maxHr,
-      activeEnergyKcal = kcal,
-      changedPresetName = if (newView && askPreset) plan.workoutName else null
+      sessionId = active.sessionId,
+      workoutName = active.workoutName,
+      durationSeconds = active.duration,
+      setsCompleted = active.completedSetsCount,
+      volumeKg = active.volumeKg,
+      averageBpm = active.avgHr,
+      maxBpm = active.maxHr,
+      activeEnergyKcal = active.kcal,
+      changedPresetName = if (active.newView && active.askPreset) active.workoutName else null
     )
-    if (!newView && askPreset) {
+    if (!active.newView && active.askPreset) {
       _phase.value = Phase.ASKING_PRESET_UPDATE
     } else {
       _phase.value = Phase.COMPLETED
     }
     Haptics.success()
+  }
+
+  fun retryPendingLocalFinish() {
+    val pending = pendingLocalFinish ?: return
+    if (!pending.inFlight) {
+      attemptCommitPendingLocalFinish()
+    }
+  }
+
+  private fun attemptCommitPendingLocalFinish() {
+    val pending = pendingLocalFinish ?: return
+    if (pending.inFlight) return
+    val targetSnapshotId = pending.snapshot.snapshotId
+    val targetCaptureToken = pending.captureToken
+    pendingLocalFinish = pending.copy(inFlight = true)
+    pendingLocalFinishRef = targetSnapshotId to targetCaptureToken
+    _localFinishStatus.value = LocalFinishStatus.SAVING
+    scope.launch {
+      val persisted = withContext(Dispatchers.IO) {
+        directTelemetryIoMutex.withLock {
+          val saved = pendingFinishTelemetry.persistSnapshot(targetSnapshotId)
+          if (!saved) {
+            scheduleDirectTelemetryRetryLocked()
+          }
+          saved
+        }
+      }
+      val active = pendingLocalFinish?.takeIf {
+        it.captureToken == targetCaptureToken && it.snapshot.snapshotId == targetSnapshotId
+      }
+      if (active == null) {
+        if (persisted) {
+          telemetryAccumulator.clearIfCaptureToken(targetCaptureToken)
+        }
+        return@launch
+      }
+      if (!persisted) {
+        // Durable snapshot write failed: keep session/accumulator/snapshot intact for retry
+        // without sending `workoutStop` or transitioning to `COMPLETED`, and expose Retry/Discard.
+        pendingLocalFinish = active.copy(inFlight = false)
+        _localFinishStatus.value = LocalFinishStatus.FAILED
+        return@launch
+      }
+      val stillValid =
+        _plan.value?.sessionId == active.sessionId &&
+          (checkInStore?.currentAccountGeneration() ?: 0L) == active.accountGen
+      completePendingLocalFinishIfMatching(targetCaptureToken, targetSnapshotId)
+      if (stillValid) {
+        scope.launch(Dispatchers.IO) {
+          directTelemetryIoMutex.withLock {
+            flushPendingDirectFinishTelemetryLocked()
+          }
+        }
+      }
+    }
+  }
+
+  fun finishWorkout(notifyPhone: Boolean) {
+    val plan = _plan.value ?: return
+    val finishCaptureToken = telemetryAccumulator.currentCaptureToken()
+    val existingPending = pendingLocalFinish
+    if (existingPending != null && existingPending.captureToken == finishCaptureToken) {
+      // Guard re-entry while a durable finish commit is in flight, or retry committing the
+      // exact same snapshot (preserving original IDs) if a prior save failed.
+      if (!existingPending.inFlight) {
+        attemptCommitPendingLocalFinish()
+      }
+      return
+    }
+    // Logged sets were already sent immediately on completion; dismiss any unanswered RPE prompts.
+    clearPendingRpeQueue()
+    val pendingCompletions = unconfirmedCompletions.values.toList()
+    tickerJob?.cancel()
+    cancelGetReady()
+    clearHold()
+    clearStopwatch()
+    // Stop active rest timers/cues, keeping `restTelemetryExerciseEntryId` intact through the
+    // final sensor flush and summary settlement so finishing mid-rest attributes rest to the
+    // completed exercise rather than the upcoming unstarted exercise.
+    restTimerJob?.cancel()
+    restTimerJob = null
+    restCues.cancel()
+    setTimerJob?.cancel()
+    _setTimerRunning.value = false
+    val finishedAtMs = System.currentTimeMillis()
+    val finishedMonoMs = SystemClock.elapsedRealtime()
+    val effectiveEndMs = plan.pausedAtMs?.let { min(finishedAtMs, it) } ?: finishedAtMs
+    val pausedAtMonoMs = resolvePausedAtMonoMs(
+      pausedAtWallMs = plan.pausedAtMs,
+      monoNowMs = finishedMonoMs,
+      wallNowMs = finishedAtMs
+    )
+    syncRecoveredSensorPauseCutoff(isPaused = plan.pausedAtMs != null, pausedAtMonoMs = pausedAtMonoMs)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = true)
+    checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
+
+    val duration = if (startedAtMs > 0L) {
+      max(0, ((effectiveEndMs - startedAtMs) / 1000L).toInt() - plan.excludedPauseSeconds)
+    } else {
+      _elapsedSeconds.value
+    }
+    val completedSetsCount = _completedSetsCount.value
+    val volumeKg = totalVolumeKg
+    val avgHr = _averageHeartRate.value
+    val maxHr = hrReadings.maxOrNull()
+    val kcal = _activeCalories.value.takeIf { it > 0 }
+    val newView = usesNewWorkoutView()
+    val askPreset = notifyPhone && plan.fromPreset == true && planModifiedOnWatch
+    val finishOwnerId = checkInStore?.activeOwnerId()?.trim().orEmpty()
+    val finishAccountGen = checkInStore?.currentAccountGeneration() ?: 0L
+
+    var directSnapshot: PendingFinishTelemetryStore.Snapshot? = null
+    if (plan.startedDirectOnWatch) {
+      val (rawSummaries, unresolved) = telemetryAccumulator.buildSummariesWithUnresolved(
+        nowMs = finishedMonoMs,
+        isPaused = plan.pausedAtMs != null,
+        pausedAtMs = pausedAtMonoMs
+      )
+      val stampedOwner = finishOwnerId.takeIf { it.isNotEmpty() }
+      val summaries = if (stampedOwner != null) {
+        rawSummaries.map { batch -> if (batch.ownerId.isNullOrBlank()) batch.copy(ownerId = stampedOwner) else batch }
+      } else {
+        rawSummaries
+      }
+      if (summaries.isNotEmpty() || unresolved.isNotEmpty() || notifyPhone) {
+        val stopIntent = if (notifyPhone) {
+          PendingFinishTelemetryStore.PendingStopIntent(
+            stopClientId = "workoutStop_${plan.sessionId}_${UUID.randomUUID()}",
+            completedSets = pendingCompletions,
+            finishedAtMs = finishedAtMs,
+            elapsedSeconds = duration,
+            sendPresetWaiting = newView && askPreset
+          )
+        } else {
+          null
+        }
+        val snapshotPlanExercises = ArrayList<PlannedExercise>(plan.exercises.size + unresolvedWatchAddedExercises.size)
+        val seenSnapshotIds = HashSet<String>(plan.exercises.size)
+        for (ex in plan.exercises) {
+          if (seenSnapshotIds.add(ex.exerciseEntryId)) {
+            snapshotPlanExercises.add(ex)
+          }
+        }
+        for ((localId, ex) in unresolvedWatchAddedExercises) {
+          if (seenSnapshotIds.add(localId)) {
+            snapshotPlanExercises.add(ex)
+          }
+        }
+        val snapshot = PendingFinishTelemetryStore.Snapshot(
+          sessionId = plan.sessionId,
+          ownerId = finishOwnerId,
+          accountGen = finishAccountGen,
+          remainingSummaries = summaries,
+          unresolved = unresolved,
+          planExercises = snapshotPlanExercises,
+          baselineServerIdsByLocal = HashMap(localExerciseBaselineServerIds),
+          alreadyMatchedServerIds = reconciledServerIds.toSet(),
+          stopIntent = stopIntent
+        )
+        pendingFinishTelemetry.enqueueInMemory(snapshot)
+        directSnapshot = snapshot
+      }
+    }
+
+    if (directSnapshot == null) {
+      unconfirmedCompletions.clear()
+      stopRestInternal()
+      pendingPhoneCompletedExerciseId = null
+      pendingPhoneCompletedSetId = null
+      sessionStartMonoMs = 0L
+      sessionWallMinusMonoMs = null
+      latchedPauseWallMs = null
+      latchedPauseMonoMs = null
+      lastAppliedSensorPauseCutoffMonoMs = null
+      localExerciseBaselineServerIds.clear()
+      unresolvedWatchAddedExercises.clear()
+      reconciledServerIds.clear()
+      telemetryAccumulator.clear()
+      _elapsedSeconds.value = duration
+      if (notifyPhone) {
+        if (newView && askPreset) {
+          session?.sendMessageOrQueue(
+            OutboundPayloads.presetUpdateAnswer(plan.sessionId, update = false, waiting = true),
+            "presetUpdateAnswer"
+          )
+        }
+        session?.sendMessageOrQueue(
+          OutboundPayloads.workoutStop(
+            sessionId = plan.sessionId,
+            completedSets = pendingCompletions,
+            ownerId = finishOwnerId.takeIf { it.isNotEmpty() },
+            allowDetachedSync = plan.startedDirectOnWatch,
+            finishedAtMs = finishedAtMs,
+            elapsedSeconds = duration
+          ),
+          "workoutStop"
+        )
+      }
+      _completedSummary.value = WorkoutSummary(
+        sessionId = plan.sessionId,
+        workoutName = plan.workoutName,
+        durationSeconds = duration,
+        setsCompleted = completedSetsCount,
+        volumeKg = volumeKg,
+        averageBpm = avgHr,
+        maxBpm = maxHr,
+        activeEnergyKcal = kcal,
+        changedPresetName = if (newView && askPreset) plan.workoutName else null
+      )
+      if (!newView && askPreset) {
+        _phase.value = Phase.ASKING_PRESET_UPDATE
+      } else {
+        _phase.value = Phase.COMPLETED
+      }
+      Haptics.success()
+      return
+    }
+
+    // Durably persist the finish snapshot (and optional local `stopIntent`) off the main thread
+    // BEFORE wiping session state/accumulator, dispatching `workoutStop`, or completing UI state.
+    pendingLocalFinish = PendingLocalFinish(
+      captureToken = finishCaptureToken,
+      sessionId = plan.sessionId,
+      workoutName = plan.workoutName,
+      accountGen = finishAccountGen,
+      ownerId = finishOwnerId,
+      snapshot = directSnapshot,
+      duration = duration,
+      completedSetsCount = completedSetsCount,
+      volumeKg = volumeKg,
+      avgHr = avgHr,
+      maxHr = maxHr,
+      kcal = kcal,
+      newView = newView,
+      askPreset = askPreset,
+      inFlight = false
+    )
+    attemptCommitPendingLocalFinish()
   }
 
   fun answerPresetUpdate(update: Boolean) {
@@ -6870,6 +8068,13 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun sendPresetUpdateAnswer(sessionId: String, update: Boolean) {
+    if (sessionId.isNotBlank()) {
+      answeredPresetUpdateSessions.add(sessionId)
+      while (answeredPresetUpdateSessions.size > 16) {
+        val oldest = answeredPresetUpdateSessions.firstOrNull() ?: break
+        answeredPresetUpdateSessions.remove(oldest)
+      }
+    }
     session?.sendMessageOrQueue(
       OutboundPayloads.presetUpdateAnswer(sessionId, update, waiting = false),
       "presetUpdateAnswer"
@@ -6908,7 +8113,48 @@ class WorkoutSessionStore(private val context: Context) {
     stopRestInternal()
     setTimerJob?.cancel()
     _setTimerRunning.value = false
-    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    sessionStartMonoMs = 0L
+    sessionWallMinusMonoMs = null
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
+    lastAppliedSensorPauseCutoffMonoMs = null
+    localExerciseBaselineServerIds.clear()
+    unresolvedWatchAddedExercises.clear()
+    reconciledServerIds.clear()
+    pendingLocalFinish = null
+    pendingLocalFinishRef = null
+    _localFinishStatus.value = LocalFinishStatus.NONE
+    pendingPhoneCompletedExerciseId = null
+    pendingPhoneCompletedSetId = null
+    telemetryAccumulator.clear()
+    plan?.sessionId?.let { discardedId ->
+      pendingFinishTelemetry.removeSessionInMemory(discardedId)
+      scope.launch(Dispatchers.IO) {
+        directTelemetryIoMutex.withLock {
+          ensurePendingDeferredPlansHydratedLocked()
+          val removedPlan = pendingDeferredResolutionPlans.remove(discardedId) != null
+          latestDeferredPlanSeqBySession.remove(discardedId)
+          val plansOk = if (removedPlan || pendingDeferredPlansDirty) {
+            persistPendingDeferredPlansLocked()
+          } else {
+            true
+          }
+          val finishOk = pendingFinishTelemetry.retryPersistence()
+          val deferredOk = deferredWatchTelemetry.removeSession(discardedId)
+          if (
+            !finishOk ||
+            !deferredOk ||
+            !plansOk ||
+            pendingFinishTelemetry.hasDirtyPersistence() ||
+            deferredWatchTelemetry.hasDirtyPersistence() ||
+            pendingDeferredPlansDirty
+          ) {
+            scheduleDirectTelemetryRetryLocked()
+          }
+        }
+      }
+    }
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
     if (notifyPhone && plan != null) {
       session?.sendMessageOrQueue(
@@ -6934,7 +8180,7 @@ class WorkoutSessionStore(private val context: Context) {
    * Silently retires any active or pending workout state when the watch signs out or switches
    * accounts, without emitting phone network commands or triggering haptics.
    */
-  fun resetForAccountClear() {
+  fun resetForAccountClear(retiredThroughGeneration: Long? = null) {
     presetStartRequestSeq.incrementAndGet()
     clearPendingRpeQueue()
     unconfirmedCompletions.clear()
@@ -6991,7 +8237,82 @@ class WorkoutSessionStore(private val context: Context) {
     _loggedSetOrder.value = emptyList()
     _setValues.value = emptyMap()
     _phase.value = Phase.IDLE
-    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION)
+    sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
+    sessionStartMonoMs = 0L
+    sessionWallMinusMonoMs = null
+    latchedPauseWallMs = null
+    latchedPauseMonoMs = null
+    lastAppliedSensorPauseCutoffMonoMs = null
+    localExerciseBaselineServerIds.clear()
+    unresolvedWatchAddedExercises.clear()
+    reconciledServerIds.clear()
+    pendingLocalFinish = null
+    pendingLocalFinishRef = null
+    _localFinishStatus.value = LocalFinishStatus.NONE
+    answeredPresetUpdateSessions.clear()
+    pendingPhoneCompletedExerciseId = null
+    pendingPhoneCompletedSetId = null
+    telemetryAccumulator.clear()
+    if (retiredThroughGeneration != null) {
+      pendingFinishTelemetry.pruneThroughGenerationInMemory(retiredThroughGeneration)
+      scope.launch(Dispatchers.IO) {
+        directTelemetryIoMutex.withLock {
+          directTelemetryRetryJob?.cancel()
+          directTelemetryRetryJob = null
+          directTelemetryRetryAttempts = 0
+          ensurePendingDeferredPlansHydratedLocked()
+          val prunedPlans = pendingDeferredResolutionPlans.entries.removeIf { (_, plan) ->
+            plan.accountGen <= retiredThroughGeneration
+          }
+          latestDeferredPlanSeqBySession.clear()
+          val plansOk = if (prunedPlans || pendingDeferredPlansDirty) {
+            persistPendingDeferredPlansLocked()
+          } else {
+            true
+          }
+          val finishOk = pendingFinishTelemetry.pruneThroughGeneration(retiredThroughGeneration)
+          val deferredOk = deferredWatchTelemetry.pruneRetired(retiredThroughGeneration)
+          if (
+            !finishOk ||
+            !deferredOk ||
+            !plansOk ||
+            !pendingFinishTelemetry.isEmpty() ||
+            pendingFinishTelemetry.hasDirtyPersistence() ||
+            deferredWatchTelemetry.hasDirtyPersistence() ||
+            pendingDeferredResolutionPlans.isNotEmpty() ||
+            pendingDeferredPlansDirty
+          ) {
+            scheduleDirectTelemetryRetryLocked()
+          }
+        }
+      }
+    } else {
+      pendingFinishTelemetry.clearInMemory()
+      scope.launch(Dispatchers.IO) {
+        directTelemetryIoMutex.withLock {
+          directTelemetryRetryJob?.cancel()
+          directTelemetryRetryJob = null
+          directTelemetryRetryAttempts = 0
+          ensurePendingDeferredPlansHydratedLocked()
+          pendingDeferredResolutionPlans.clear()
+          latestDeferredPlanSeqBySession.clear()
+          val plansOk = persistPendingDeferredPlansLocked()
+          val finishOk = pendingFinishTelemetry.retryPersistence()
+          val deferredOk = deferredWatchTelemetry.clear()
+          if (
+            !finishOk ||
+            !deferredOk ||
+            !plansOk ||
+            !pendingFinishTelemetry.isEmpty() ||
+            pendingFinishTelemetry.hasDirtyPersistence() ||
+            deferredWatchTelemetry.hasDirtyPersistence() ||
+            pendingDeferredPlansDirty
+          ) {
+            scheduleDirectTelemetryRetryLocked()
+          }
+        }
+      }
+    }
     checkInStore?.setWorkoutPageActive(WorkoutSensorOwner.WORKOUT_SESSION, false)
   }
 
@@ -7012,6 +8333,8 @@ class WorkoutSessionStore(private val context: Context) {
     restTimerJob = null
     restCues.cancel()
     restEndsAtMs = 0L
+    restTelemetryExerciseEntryId = null
+    activeRestStartedAtMs = null
     _restRemainingSeconds.value = 0
     _restDurationSeconds.value = 0
     _restEndsAtMs.value = null
@@ -7019,14 +8342,22 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   private fun startRestTimer(seconds: Int) {
-    val endsAt = System.currentTimeMillis() + seconds.toLong() * 1000L
-    startRestUntil(endsAt, seconds)
+    pendingPhoneCompletedExerciseId = null
+    pendingPhoneCompletedSetId = null
+    val now = System.currentTimeMillis()
+    val endsAt = now + seconds.toLong() * 1000L
+    startRestUntil(endsAt, seconds, restStartedAtMs = now)
   }
 
-  private fun startRestUntil(endsAtMs: Long, totalDurationSec: Int) {
+  private fun startRestUntil(
+    endsAtMs: Long,
+    totalDurationSec: Int,
+    restStartedAtMs: Long = endsAtMs - max(1, totalDurationSec).toLong() * 1000L
+  ) {
     restTimerJob?.cancel()
     restCues.cancel()
     restEndsAtMs = endsAtMs
+    activeRestStartedAtMs = restStartedAtMs
     _restEndsAtMs.value = endsAtMs
     _restDurationSeconds.value = max(1, totalDurationSec)
     _restPausedRemaining.value = null
@@ -7057,10 +8388,13 @@ class WorkoutSessionStore(private val context: Context) {
           }
           restTimerJob = null
           restEndsAtMs = 0L
+          restTelemetryExerciseEntryId = null
+          activeRestStartedAtMs = null
           _restRemainingSeconds.value = 0
           _restDurationSeconds.value = 0
           _restEndsAtMs.value = null
           _phase.value = Phase.ACTIVE_SET
+          observeTelemetryStep()
           break
         }
         delay(500)
@@ -7073,9 +8407,19 @@ class WorkoutSessionStore(private val context: Context) {
     tickerJob = scope.launch {
       while (isActive && isWorkoutActive) {
         val now = System.currentTimeMillis()
+        val monoNow = SystemClock.elapsedRealtime()
         val curPlan = _plan.value
         val pauseOffsetSec = curPlan?.excludedPauseSeconds ?: 0
         _elapsedSeconds.value = max(0, ((now - startedAtMs) / 1000L).toInt() - pauseOffsetSec)
+        val isPaused = curPlan?.pausedAtMs != null
+        val pausedAtMono = resolvePausedAtMonoMs(curPlan?.pausedAtMs, monoNowMs = monoNow, wallNowMs = now)
+        syncRecoveredSensorPauseCutoff(isPaused = isPaused, pausedAtMonoMs = pausedAtMono)
+        telemetryAccumulator.onActiveExerciseObserved(
+          exerciseEntryId = activeTelemetryExerciseEntryId(),
+          nowMs = monoNow,
+          isPaused = isPaused,
+          pausedAtMs = pausedAtMono
+        )
 
         val capEnds = curPlan?.capEndsAtMs
         if (capEnds != null) {
@@ -7109,6 +8453,104 @@ class WorkoutSessionStore(private val context: Context) {
 
   companion object {
     const val GET_READY_SECONDS = 3
+    private const val MAX_PENDING_RESOLUTION_PLANS = 32
+    private const val KEY_PENDING_DEFERRED_PLANS = "pending_deferred_plans_v1"
+    private val DIRECT_TELEMETRY_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
+
+    internal fun isAddExerciseAllowed(plan: ActiveWorkoutPlan?): Boolean =
+      plan != null && !plan.startedDirectOnWatch
+
+    internal fun rebaseHydratedResolutionPlan(
+      plan: PendingResolutionPlan
+    ): PendingResolutionPlan = plan.copy(seq = 0L)
+
+    internal fun serializePendingResolutionPlans(
+      plans: Map<String, PendingResolutionPlan>
+    ): String? {
+      if (plans.isEmpty()) return null
+      val arr = JSONArray()
+      for (plan in plans.values) {
+        val exArr = JSONArray()
+        for (ex in plan.exercises) {
+          val exObj = JSONObject()
+            .put("exerciseEntryId", ex.exerciseEntryId)
+            .put("name", ex.name)
+          ex.exerciseId?.trim()?.takeIf { it.isNotEmpty() }?.let { exObj.put("exerciseId", it) }
+          exArr.put(exObj)
+        }
+        arr.put(
+          JSONObject()
+            .put("sessionId", plan.sessionId)
+            .put("ownerId", plan.ownerId)
+            .put("accountGen", plan.accountGen)
+            .put("seq", plan.seq)
+            .put("supportsWatchAddEntryId", plan.supportsWatchAddEntryId)
+            .put("exercises", exArr)
+        )
+      }
+      return arr.toString()
+    }
+
+    internal fun deserializePendingResolutionPlans(
+      raw: String?
+    ): LinkedHashMap<String, PendingResolutionPlan> {
+      val result = LinkedHashMap<String, PendingResolutionPlan>()
+      if (raw.isNullOrBlank()) return result
+      try {
+        val arr = JSONArray(raw)
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val sessionId = obj.optString("sessionId", "").trim()
+          if (sessionId.isEmpty()) continue
+          val ownerId = obj.optString("ownerId", "").trim()
+          val accountGen = obj.optLong("accountGen", 0L)
+          val seq = obj.optLong("seq", 0L)
+          val exArr = obj.optJSONArray("exercises") ?: continue
+          val exercises = mutableListOf<PlannedExercise>()
+          for (j in 0 until exArr.length()) {
+            val exObj = exArr.optJSONObject(j) ?: continue
+            val entryId = exObj.optString("exerciseEntryId", "").trim()
+            if (entryId.isEmpty()) continue
+            exercises.add(
+              PlannedExercise(
+                exerciseEntryId = entryId,
+                name = exObj.optString("name", ""),
+                exerciseId = exObj.optString("exerciseId", "").trim().takeIf { it.isNotEmpty() },
+                sets = emptyList()
+              )
+            )
+          }
+          if (exercises.isNotEmpty()) {
+            result[sessionId] = PendingResolutionPlan(
+              sessionId = sessionId,
+              ownerId = ownerId,
+              accountGen = accountGen,
+              exercises = exercises,
+              seq = seq,
+              supportsWatchAddEntryId = obj.optBoolean("supportsWatchAddEntryId", false)
+            )
+          }
+        }
+      } catch (_: Throwable) {}
+      return result
+    }
+
+    internal fun commitPrefsStringOrRollback(
+      prefs: SharedPreferences,
+      key: String,
+      value: String?
+    ): Boolean {
+      val previous = prefs.getString(key, null)
+      val editor = prefs.edit()
+      if (value == null) editor.remove(key) else editor.putString(key, value)
+      if (editor.commit()) return true
+      // Restore the in-memory SharedPreferences map to `previous` so a later commit on this
+      // file cannot inadvertently flush the rejected value to disk.
+      val rollback = prefs.edit()
+      if (previous == null) rollback.remove(key) else rollback.putString(key, previous)
+      rollback.commit()
+      return false
+    }
 
     internal fun shouldApplyPresetStartResult(
       requestToken: Long,
@@ -7860,6 +9302,17 @@ interface WearSessionTransport {
   fun sendLiveOnly(payload: JSONObject) {}
   fun sendWatchRunFinished(result: WatchRunResult)
   fun sendHeartRateBatch(batch: HeartRateBatch)
+  fun sendDirectWatchTelemetry(batches: List<HeartRateBatch>) {}
+  suspend fun submitDirectWatchTelemetry(
+    batches: List<HeartRateBatch>,
+    expectedOwnerId: String? = null,
+    expectedAccountGen: Long? = null
+  ): Set<String> = emptySet()
+  suspend fun submitDirectWorkoutStop(
+    payload: JSONObject,
+    expectedOwnerId: String,
+    expectedAccountGen: Long
+  ): Boolean = false
   fun cancelWaterTap(clientId: String, ownerId: String) {}
   fun clearQueuedWatchTransfers(retiredThroughGeneration: Long = 0L) {}
   fun isClientIdInFlight(clientId: String): Boolean = false

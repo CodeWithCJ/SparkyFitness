@@ -570,6 +570,8 @@ export interface WatchSetTargetPayload {
 export interface WatchPlannedExercisePayload {
   /** The exercise_entries id — what a heart-rate batch for this exercise names. */
   exerciseEntryId: string;
+  /** Library exercise id for unambiguous reconciliation of watch-added exercises. */
+  exerciseId?: string | null;
   name: string;
   /**
    * Index of the valid superset this exercise belongs to, shared with its
@@ -649,6 +651,11 @@ export interface WatchWorkoutStartPayload {
    * it when Finish is tapped on a workout whose exercises or sets changed.
    */
   fromPreset?: boolean;
+  /**
+   * This phone honors a client-minted `exerciseEntryId` carried on watch
+   * `addExercise` edits, allowing strict entry-UUID correlation on the watch.
+   */
+  watchAddEntryId?: boolean;
 }
 
 /** A set the wearer un-logged on the watch during an active workout. */
@@ -778,6 +785,12 @@ export interface WatchHeartRateBatchPayload {
   exerciseEntryId: string;
   samples: WatchHeartRateSamplePayload[];
   /**
+   * Phone wall-clock timestamp (epoch ms) when the native queue first stored
+   * this batch, preserved across restarts so incomplete chunk-group deadlines
+   * do not reset before detached verification.
+   */
+  receivedAtMs?: number;
+  /**
    * Active energy burned SINCE THE LAST BATCH, in kcal — a delta, not a
    * running total, so the phone can sum per exercise and have the parts add
    * up to the workout's real total. Absent when HealthKit reported no energy
@@ -806,6 +819,21 @@ export interface WatchHeartRateBatchPayload {
    * config was active, in which case the batch was not queued either.
    */
   ownerId?: string;
+  /**
+   * True when the watch started the workout directly with the server (without
+   * arming a live session on the phone) and is handing off telemetry through
+   * the phone bridge on fallback. The phone still verifies session and
+   * exercise ownership via the server before attaching anything.
+   */
+  allowDetachedSync?: boolean;
+  /**
+   * Shared identifier for chunks split from a single detached watch telemetry
+   * batch (`chunkCount > 1`). The phone waits for every index `0..chunkCount-1`
+   * and sorts merged samples chronologically before attaching to the server.
+   */
+  chunkGroupId?: string;
+  chunkIndex?: number;
+  chunkCount?: number;
 }
 
 /** The wearer ended the workout on the watch. */
@@ -895,7 +923,10 @@ export interface WatchWorkoutEditPayload {
     | 'deleteExercise'
     | 'doExerciseNow'
     | 'setValues';
-  /** For `addSet`, `deleteExercise` and `doExerciseNow`. */
+  /**
+   * For `addSet`, `deleteExercise`, `doExerciseNow`, and optionally as the
+   * watch-minted client entry UUID on `addExercise`.
+   */
   exerciseEntryId?: string;
   /**
    * For `doExerciseNow`: the exercise the watch is on, which the picked one
@@ -1460,6 +1491,9 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     /** Epoch-ms deadline and length of a running rest; only when resting. */
     restEndsAt?: number;
     restDurationSeconds?: number;
+    /** Set and exercise entry that triggered the running rest, for accurate watch rest attribution. */
+    restSetId?: string;
+    restExerciseEntryId?: string;
   }): Promise<void>;
   /**
    * Heart-rate batches received before JavaScript was listening. Kept until
