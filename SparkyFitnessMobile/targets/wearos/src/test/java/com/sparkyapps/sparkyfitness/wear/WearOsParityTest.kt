@@ -9209,11 +9209,35 @@ class WearOsParityTest {
         )
         assertEquals(listOf("watch_ex_2" to ex4), partialMatches)
 
-        val fallbackMatches = matchReconciledWatchExercises(
-            prevLocal = listOf("watch_ex_1" to "Cable Row", "watch_ex_2" to "Squat"),
-            newlyAddedServer = listOf(ex3 to "Seated Cable Row", ex4 to "Squat")
+        // Identity-confirmed matching: exact exerciseId matches even if renamed, while concurrent
+        // mismatched adds (watch adds Row, phone adds Curl) NEVER pair via positional fallback.
+        val idRenamedMatches = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_1", name = "Cable Row", exerciseId = "lib-cable-row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_2", name = "Squat", exerciseId = "lib-squat", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex3, name = "Seated Cable Row", exerciseId = "lib-cable-row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Squat", exerciseId = "lib-squat", sets = emptyList())
+            )
         )
-        assertEquals(listOf("watch_ex_2" to ex4, "watch_ex_1" to ex3), fallbackMatches)
+        assertEquals(listOf("watch_ex_1" to ex3, "watch_ex_2" to ex4), idRenamedMatches)
+
+        val concurrentMismatchWithIds = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_row", name = "Row", exerciseId = "lib-row", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex3, name = "Curl", exerciseId = "lib-curl", sets = emptyList())
+            )
+        )
+        assertTrue(concurrentMismatchWithIds.isEmpty())
+
+        val concurrentMismatchLegacyNoIds = matchReconciledWatchExercises(
+            prevLocal = listOf("watch_ex_row" to "Row"),
+            newlyAddedServer = listOf(ex3 to "Curl")
+        )
+        assertTrue(concurrentMismatchLegacyNoIds.isEmpty())
 
         val stillPresentMatches = reconcileRemovedWatchExercises(
             prevExercises = listOf(
@@ -11675,5 +11699,230 @@ class WearOsParityTest {
         assertTrue(dRestart.commitResolution(sessionId, replayed[sessionId]!!, setOf("cap-A")))
         assertFalse(dRestart.hasPersistedPlannedBatches())
         assertNull(restartDeferredRaw)
+    }
+
+    @Test
+    fun pr4086R2ReviewRegressions() {
+        val exA = "11111111-1111-4111-8111-111111111111"
+        val exB = "22222222-2222-4222-8222-222222222222"
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+
+        // Thread #7: Persisted PendingResolutionPlans survive process restart after a failed
+        // DeferredWatchTelemetryStore.planResolution write and resolve deferred readings cleanly.
+        val savedPlanMap = linkedMapOf(
+            sessionId to WorkoutSessionStore.PendingResolutionPlan(
+                sessionId = sessionId,
+                ownerId = "srv-a",
+                accountGen = 7L,
+                exercises = listOf(
+                    PlannedExercise(exerciseEntryId = exA, name = "Bench Press", exerciseId = "lib-bench", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = exB, name = "Seated Cable Row", exerciseId = "lib-row", sets = emptyList())
+                ),
+                seq = 3L
+            )
+        )
+        val encodedPlans = WorkoutSessionStore.serializePendingResolutionPlans(savedPlanMap)
+        assertNotNull(encodedPlans)
+        val restoredPlans = WorkoutSessionStore.deserializePendingResolutionPlans(encodedPlans)
+        assertEquals(setOf(sessionId), restoredPlans.keys)
+        val restoredPlan = restoredPlans[sessionId]!!
+        assertEquals("srv-a", restoredPlan.ownerId)
+        assertEquals(7L, restoredPlan.accountGen)
+        assertEquals(3L, restoredPlan.seq)
+        assertEquals(listOf("lib-bench", "lib-row"), restoredPlan.exercises.map { it.exerciseId })
+
+        var deferredDisk: String? = null
+        var allowDeferredWrite = true
+        fun makeDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredDisk },
+            savePersisted = { next ->
+                if (allowDeferredWrite) {
+                    deferredDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val beforeRestart = makeDeferred()
+        assertTrue(
+            beforeRestart.retain(
+                sessionId = sessionId,
+                planExercises = listOf(
+                    PlannedExercise(exerciseEntryId = exA, name = "Bench Press", exerciseId = "lib-bench", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = "watch_ex_row", name = "Cable Row", exerciseId = "lib-row", sets = emptyList())
+                ),
+                unresolved = listOf(
+                    WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                        localExerciseEntryId = "watch_ex_row",
+                        samples = listOf(
+                            HeartRateSample("2026-12-10T18:00:00.000Z", 122.0),
+                            HeartRateSample("2026-12-10T18:00:20.000Z", 128.0)
+                        ),
+                        activeEnergyKcal = 11.0,
+                        durationMinutes = 1.5,
+                        clientId = "deferred-restart-cap"
+                    )
+                ),
+                baselineServerIdsByLocal = mapOf("watch_ex_row" to setOf(exA)),
+                ownerId = "srv-a",
+                accountGen = 7L
+            )
+        )
+        // Simulate disk write failure during planResolution before process kill.
+        allowDeferredWrite = false
+        val failedPlan = beforeRestart.planResolution(
+            sessionId = sessionId,
+            nextExercises = restoredPlan.exercises,
+            ownerId = "srv-a",
+            accountGen = 7L
+        )
+        assertTrue(failedPlan.persistenceFailed)
+        assertTrue(failedPlan.batches.isEmpty())
+        // After restart, storage recovers and the persisted replacement plan resolves the capture.
+        allowDeferredWrite = true
+        val afterRestart = makeDeferred()
+        val recoveredPlan = afterRestart.planResolution(
+            sessionId = sessionId,
+            nextExercises = restoredPlan.exercises,
+            ownerId = "srv-a",
+            accountGen = 7L
+        )
+        assertFalse(recoveredPlan.persistenceFailed)
+        assertEquals(listOf("deferred-restart-cap"), recoveredPlan.batches.map { it.clientId })
+        assertEquals(listOf(exB), recoveredPlan.batches.map { it.exerciseEntryId })
+
+        // Thread #8: Cumulative phone update completing both A and B while B's rest is running
+        // attributes rest telemetry to B via explicit restSetId/restExerciseEntryId (and also
+        // picks B for older senders that omit explicit rest origin fields).
+        val stepA = WorkoutStep(
+            setId = "set-a",
+            exerciseEntryId = exA,
+            exerciseName = "Bench Press",
+            setIndexInExercise = 1,
+            totalSetsInExercise = 1,
+            setType = "normal",
+            supersetRun = null,
+            bodyweight = false,
+            timed = false,
+            carry = false,
+            weighted = false,
+            targetWeightKg = 60.0,
+            targetReps = 10.0,
+            targetDurationSec = null,
+            previousDurationSec = null,
+            targetDistanceKm = null,
+            restSeconds = 90,
+            restAfterSeconds = 90
+        )
+        val stepB = WorkoutStep(
+            setId = "set-b",
+            exerciseEntryId = exB,
+            exerciseName = "Row",
+            setIndexInExercise = 1,
+            totalSetsInExercise = 2,
+            setType = "normal",
+            supersetRun = null,
+            bodyweight = false,
+            timed = false,
+            carry = false,
+            weighted = false,
+            targetWeightKg = 50.0,
+            targetReps = 10.0,
+            targetDurationSec = null,
+            previousDurationSec = null,
+            targetDistanceKm = null,
+            restSeconds = 90,
+            restAfterSeconds = 90
+        )
+        val parsedUpdate = ContextPayloadMapper.parseSetTargets(
+            JSONObject()
+                .put("sessionId", sessionId)
+                .put("revision", 5.0)
+                .put("targets", JSONArray())
+                .put("completedSetIds", JSONArray(listOf("set-a", "set-b")))
+                .put("restState", "resting")
+                .put("restEndsAt", 200_000.0)
+                .put("restDurationSeconds", 90)
+                .put("restSetId", "set-b")
+                .put("restExerciseEntryId", exB)
+        )
+        assertNotNull(parsedUpdate)
+        val parsedRest = parsedUpdate!!.rest as PhoneRest.Resting
+        assertEquals("set-b", parsedRest.setId)
+        assertEquals(exB, parsedRest.exerciseEntryId)
+
+        val explicitAttr = resolvePhoneRestCompletedAttribution(
+            incomingRest = parsedRest,
+            validIncomingPhoneRest = true,
+            updatedSteps = listOf(stepA, stepB),
+            curStepBefore = stepA,
+            newlyPhoneConfirmedIds = setOf("set-a", "set-b")
+        )
+        assertEquals(exB, explicitAttr.exerciseEntryId)
+        assertEquals("set-b", explicitAttr.setId)
+        assertTrue(explicitAttr.fromExplicitRest)
+
+        val legacyCumulativeAttr = resolvePhoneRestCompletedAttribution(
+            incomingRest = PhoneRest.Resting(endsAtMs = 200_000L, durationSeconds = 90),
+            validIncomingPhoneRest = true,
+            updatedSteps = listOf(stepA, stepB),
+            curStepBefore = stepA,
+            newlyPhoneConfirmedIds = setOf("set-a", "set-b")
+        )
+        assertEquals(exB, legacyCumulativeAttr.exerciseEntryId)
+        assertEquals("set-b", legacyCumulativeAttr.setId)
+        assertFalse(legacyCumulativeAttr.fromExplicitRest)
+
+        // Thread #10: DirectWorkoutPersistedState preserves owner-scoped acceptedStopIds across
+        // restarts so finish retries recognize an already-delivered stop without re-enqueueing.
+        val stopStateJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = emptyList(),
+            conflicts = emptyList(),
+            revisions = mapOf(sessionId to 7),
+            ownerId = "srv-a",
+            acceptedStopIds = listOf("workoutStop_${sessionId}_abc")
+        )
+        assertNotNull(stopStateJson)
+        val restoredSameOwner = WearSessionManager.deserializeDirectWorkoutState(
+            raw = stopStateJson,
+            activeOwner = "srv-a",
+            enqueuedGeneration = 5L
+        )
+        assertEquals(listOf("workoutStop_${sessionId}_abc"), restoredSameOwner.acceptedStopIds)
+        val restoredOtherOwner = WearSessionManager.deserializeDirectWorkoutState(
+            raw = stopStateJson,
+            activeOwner = "srv-b",
+            enqueuedGeneration = 5L
+        )
+        assertTrue(restoredOtherOwner.acceptedStopIds.isEmpty())
+
+        // Thread #11: Standalone watch with no connected phone keeps direct HTTP retries with
+        // capped backoff rather than permanently pinning to phone delivery, while connected
+        // phone hands off and already-pinned ops stay pinned.
+        val standaloneAfter5 = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 5,
+            hasConnectedPhoneNode = false,
+            alreadyPinnedToPhone = false
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(
+                WearSessionManager.DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS
+            ),
+            standaloneAfter5
+        )
+        val connectedAfter5 = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 5,
+            hasConnectedPhoneNode = true,
+            alreadyPinnedToPhone = false
+        )
+        assertEquals(WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone, connectedAfter5)
+        val alreadyPinnedNoPhone = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 0,
+            hasConnectedPhoneNode = false,
+            alreadyPinnedToPhone = true
+        )
+        assertEquals(WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone, alreadyPinnedNoPhone)
     }
 }

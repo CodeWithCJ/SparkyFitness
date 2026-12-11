@@ -449,6 +449,8 @@ export interface ActiveWorkoutState {
    */
   activeSetId: string | null;
   rest: Rest;
+  /** Set ID whose completion triggered the current rest timer (for watch rest telemetry attribution). */
+  restStartedBySetId: string | null;
   /**
    * Stamped when a rest countdown runs out on its own (not Skip / not
    * dismiss), so the screen can move focus to the next set. Transient.
@@ -1040,6 +1042,7 @@ const initialData: Pick<
   | 'completedSetIds'
   | 'activeSetId'
   | 'rest'
+  | 'restStartedBySetId'
   | 'restExpiredAt'
   | 'sessionRevision'
   | 'hasUnsavedChanges'
@@ -1094,6 +1097,7 @@ const initialData: Pick<
   completedSetIds: {},
   activeSetId: null,
   rest: READY_REST,
+  restStartedBySetId: null,
   restExpiredAt: null,
   sessionRevision: 0,
   hasUnsavedChanges: false,
@@ -2529,6 +2533,17 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             ? restSecBeforeNextSet(session, setId, nextStep.setId)
             : nextStep.restSec;
 
+        const nextRest =
+          restSec > 0 && state.workoutFormat === 'standard'
+            ? startRestForStep(
+                state.steps,
+                nextStep.setId,
+                session,
+                restSec,
+                completedSetIds[setId]
+              )
+            : READY_REST;
+
         set({
           session,
           completedSetIds,
@@ -2538,16 +2553,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // of 0) advances straight to ready — no timer flash.
           // Interval formats own their timing (the HUD's work/rest phases), so
           // no second rest timer runs alongside it.
-          rest:
-            restSec > 0 && state.workoutFormat === 'standard'
-              ? startRestForStep(
-                  state.steps,
-                  nextStep.setId,
-                  session,
-                  restSec,
-                  completedSetIds[setId]
-                )
-              : READY_REST,
+          rest: nextRest,
+          restStartedBySetId: nextRest.state === 'resting' ? setId : null,
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
@@ -3749,6 +3756,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             state.activeSetId == null
               ? null
               : (setIdMap.get(state.activeSetId) ?? state.activeSetId);
+          const nextRestStartedBySetId =
+            state.restStartedBySetId == null
+              ? null
+              : (setIdMap.get(state.restStartedBySetId) ??
+                state.restStartedBySetId);
 
           set({
             session: grafted,
@@ -3768,6 +3780,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             setStartSupported:
               state.setStartSupported || sessionStoresSetStart(serverSession),
             activeSetId: nextActiveSetId,
+            restStartedBySetId: nextRestStartedBySetId,
             acknowledgedServerRevision: maxPositiveRevision(
               state.acknowledgedServerRevision,
               serverSession.revision
@@ -3864,11 +3877,23 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             ? null
             : (setIdMap.get(state.activeSetId) ?? state.activeSetId);
         let nextRest = state.rest;
+        let nextRestStartedBySetId =
+          state.restStartedBySetId == null
+            ? null
+            : (setIdMap.get(state.restStartedBySetId) ??
+              state.restStartedBySetId);
+        if (
+          nextRestStartedBySetId != null &&
+          !newSetIds.has(nextRestStartedBySetId)
+        ) {
+          nextRestStartedBySetId = null;
+        }
         if (nextActiveSetId != null && !newSetIds.has(nextActiveSetId)) {
           const fallback = newSteps.find((s) => !nextCompleted[s.setId]);
           nextActiveSetId = fallback?.setId ?? null;
           cancelCurrentRestNotification(state.rest);
           nextRest = READY_REST;
+          nextRestStartedBySetId = null;
         }
 
         set({
@@ -3888,6 +3913,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
           setStartSupported: state.setStartSupported || replyStoresStart,
           activeSetId: nextActiveSetId,
+          restStartedBySetId: nextRestStartedBySetId,
           rest: nextRest,
           hasUnsavedChanges: startUnsent,
           acknowledgedServerRevision: maxPositiveRevision(

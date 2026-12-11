@@ -1243,6 +1243,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
   private val directWorkoutDrainMutex = Mutex()
   private val pendingDirectWorkoutOps = ArrayDeque<PendingDirectWorkoutOp>()
   private val pendingDirectWorkoutConflicts = ArrayDeque<DirectWorkoutConflict>()
+  private val acceptedDirectStopIds = LinkedHashSet<String>()
   private val _directWorkoutConflicts = MutableStateFlow<List<DirectWorkoutConflict>>(emptyList())
   override val directWorkoutConflicts: StateFlow<List<DirectWorkoutConflict>> = _directWorkoutConflicts.asStateFlow()
   private var directWorkoutRetryJob: Job? = null
@@ -1684,6 +1685,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           onResult = op.onResult
         )
         var rejectedByAccount = false
+        var alreadyAcceptedStop = false
         val persisted = synchronized(directWorkoutRetryLock) {
           if (
             checkInStore.currentAccountGeneration() != opGen ||
@@ -1691,6 +1693,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
           ) {
             rejectedByAccount = true
             false
+          } else if (
+            opType == "workoutStop" &&
+            (opId in acceptedDirectStopIds || pendingDirectWorkoutConflicts.any { it.opId == opId })
+          ) {
+            alreadyAcceptedStop = true
+            !directWorkoutQueuePersistDirty
           } else {
             enqueuePendingDirectWorkoutOp(
               PendingDirectWorkoutOp(
@@ -1710,6 +1718,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
           op.onResult?.invoke(false)
           op.onPersisted?.complete(false)
           inFlightTracker.release(clientId, op.opToken)
+          continue
+        }
+        if (alreadyAcceptedStop) {
+          op.onResult?.invoke(true)
+          inFlightTracker.release(clientId, op.opToken)
+          op.onPersisted?.complete(persisted)
+          if (!persisted) {
+            scheduleDirectWorkoutRetry(opGen)
+          }
           continue
         }
         op.onPersisted?.complete(persisted)
@@ -3250,33 +3267,45 @@ class WearSessionManager private constructor(private val appContext: Context) :
             }
           }
           DirectWatchTelemetryOutcome.TransientRetry -> {
-            val backoffMs = directTelemetryBackoffDelayMs(op.attempts)
-            if (backoffMs != null) {
-              val retryAt = System.currentTimeMillis() + backoffMs
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.updateOp(op.opId) { existing ->
-                  existing.copy(attempts = existing.attempts + 1, nextAttemptAtMs = retryAt)
-                }
-              }
+            val steppedBackoffMs = directTelemetryBackoffDelayMs(op.attempts)
+            val retryAction = if (steppedBackoffMs != null) {
+              DirectTelemetryRetryAction.RetryDirectHttp(steppedBackoffMs)
             } else {
-              val pinnedOp = op.copy(pendingPhoneHandoff = true)
-              val pinnedDurably = synchronized(directTelemetryLock) {
-                directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
-              }
-              val handedOff = if (pinnedDurably) {
-                handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
-              } else {
-                false
-              }
-              if (handedOff) {
-                synchronized(directTelemetryLock) {
-                  directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
-                }
-              } else {
-                val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+              resolveDirectTelemetryTransientRetry(
+                attempts = op.attempts,
+                hasConnectedPhoneNode = hasConnectedPhoneNode(),
+                alreadyPinnedToPhone = op.pendingPhoneHandoff
+              )
+            }
+            when (retryAction) {
+              is DirectTelemetryRetryAction.RetryDirectHttp -> {
+                val retryAt = System.currentTimeMillis() + retryAction.delayMs
                 synchronized(directTelemetryLock) {
                   directTelemetryStore.updateOp(op.opId) { existing ->
-                    existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                    existing.copy(attempts = existing.attempts + 1, nextAttemptAtMs = retryAt)
+                  }
+                }
+              }
+              DirectTelemetryRetryAction.HandoffToPhone -> {
+                val pinnedOp = op.copy(pendingPhoneHandoff = true)
+                val pinnedDurably = synchronized(directTelemetryLock) {
+                  directTelemetryStore.ensureDurablePhoneHandoffPin(op.opId, System.currentTimeMillis())
+                }
+                val handedOff = if (pinnedDurably) {
+                  handoffDirectTelemetryOpToPhoneBridge(pinnedOp)
+                } else {
+                  false
+                }
+                if (handedOff) {
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.removeOp(op.opId, System.currentTimeMillis())
+                  }
+                } else {
+                  val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+                  synchronized(directTelemetryLock) {
+                    directTelemetryStore.updateOp(op.opId) { existing ->
+                      existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                    }
                   }
                 }
               }
@@ -3391,50 +3420,54 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
       if (intakeResult.acceptedOpIds.isNotEmpty()) {
         scope.launch(Dispatchers.IO) {
-          // Phase 1: Recalculate CURRENT overflow needed under lock from unpromoted spill minus
-          // free primary slots so drain promotions are never followed by unnecessary evictions.
-          val excludeIds = additions.map { it.opId }.toSet()
-          val claimedOverflow: List<PendingDirectTelemetryOp> = synchronized(directTelemetryLock) {
-            if (
-              checkInStore.currentAccountGeneration() != currentGen ||
-              checkInStore.activeOwnerId()?.trim() != targetOwnerId
-            ) {
-              return@launch
+          // Phase 1: Only evict primary overflow to the phone bridge when a connected phone node
+          // can actually take over. On standalone watches with no phone route, keep primary ops
+          // eligible for direct HTTP retries; new batches are already durable in the spill store
+          // and auto-promote as direct HTTP uploads succeed.
+          if (hasConnectedPhoneNode()) {
+            val excludeIds = additions.map { it.opId }.toSet()
+            val claimedOverflow: List<PendingDirectTelemetryOp> = synchronized(directTelemetryLock) {
+              if (
+                checkInStore.currentAccountGeneration() != currentGen ||
+                checkInStore.activeOwnerId()?.trim() != targetOwnerId
+              ) {
+                return@launch
+              }
+              directTelemetryStore.claimCurrentOverflowForSpill(
+                currentGen = currentGen,
+                activeOwner = targetOwnerId,
+                excludeIds = excludeIds,
+                nowMs = System.currentTimeMillis()
+              )
             }
-            directTelemetryStore.claimCurrentOverflowForSpill(
-              currentGen = currentGen,
-              activeOwner = targetOwnerId,
-              excludeIds = excludeIds,
-              nowMs = System.currentTimeMillis()
-            )
-          }
-          if (claimedOverflow.isNotEmpty()) {
-            val claimedOverflowIds = claimedOverflow.map { it.opId }
-            try {
-              for (evictedOp in claimedOverflow) {
-                val pinnedEvicted = evictedOp.copy(pendingPhoneHandoff = true)
-                val pinnedDurably = synchronized(directTelemetryLock) {
-                  directTelemetryStore.ensureDurablePhoneHandoffPin(
-                    evictedOp.opId,
-                    System.currentTimeMillis()
-                  )
-                }
-                if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
-                  synchronized(directTelemetryLock) {
-                    directTelemetryStore.removeOp(evictedOp.opId, System.currentTimeMillis())
+            if (claimedOverflow.isNotEmpty()) {
+              val claimedOverflowIds = claimedOverflow.map { it.opId }
+              try {
+                for (evictedOp in claimedOverflow) {
+                  val pinnedEvicted = evictedOp.copy(pendingPhoneHandoff = true)
+                  val pinnedDurably = synchronized(directTelemetryLock) {
+                    directTelemetryStore.ensureDurablePhoneHandoffPin(
+                      evictedOp.opId,
+                      System.currentTimeMillis()
+                    )
                   }
-                } else {
-                  val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
-                  synchronized(directTelemetryLock) {
-                    directTelemetryStore.updateOp(evictedOp.opId) { existing ->
-                      existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                  if (pinnedDurably && handoffDirectTelemetryOpToPhoneBridge(pinnedEvicted)) {
+                    synchronized(directTelemetryLock) {
+                      directTelemetryStore.removeOp(evictedOp.opId, System.currentTimeMillis())
+                    }
+                  } else {
+                    val retryAt = System.currentTimeMillis() + PHONE_HANDOFF_RETRY_DELAY_MS
+                    synchronized(directTelemetryLock) {
+                      directTelemetryStore.updateOp(evictedOp.opId) { existing ->
+                        existing.copy(pendingPhoneHandoff = true, nextAttemptAtMs = retryAt)
+                      }
                     }
                   }
                 }
-              }
-            } finally {
-              synchronized(directTelemetryLock) {
-                directTelemetryStore.releaseClaims(claimedOverflowIds)
+              } finally {
+                synchronized(directTelemetryLock) {
+                  directTelemetryStore.releaseClaims(claimedOverflowIds)
+                }
               }
             }
           }
@@ -3650,7 +3683,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
       ops = pendingDirectWorkoutOps,
       conflicts = pendingDirectWorkoutConflicts,
       revisions = WearDirectApiClient.exportDirectWorkoutRevisions(),
-      ownerId = checkInStore.activeOwnerId().orEmpty()
+      ownerId = checkInStore.activeOwnerId().orEmpty(),
+      acceptedStopIds = acceptedDirectStopIds
     )
     val ok = writeAtomicJsonFile(directWorkoutStorageFile(FILE_PENDING_DIRECT_WORKOUT_OPS), content)
     if (!ok) {
@@ -3740,6 +3774,18 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
     val existingOps = ArrayList(pendingDirectWorkoutOps)
     val existingConflicts = ArrayList(pendingDirectWorkoutConflicts)
+    val existingAcceptedStops = ArrayList(acceptedDirectStopIds)
+    acceptedDirectStopIds.clear()
+    for (stopId in state.acceptedStopIds) {
+      if (stopId.isNotBlank()) acceptedDirectStopIds.add(stopId)
+    }
+    for (stopId in existingAcceptedStops) {
+      if (stopId.isNotBlank()) acceptedDirectStopIds.add(stopId)
+    }
+    while (acceptedDirectStopIds.size > MAX_ACCEPTED_DIRECT_STOP_IDS) {
+      val oldest = acceptedDirectStopIds.firstOrNull() ?: break
+      acceptedDirectStopIds.remove(oldest)
+    }
     pendingDirectWorkoutConflicts.clear()
     for (conflict in state.conflicts) {
       if (pendingDirectWorkoutConflicts.none { it.opId == conflict.opId }) {
@@ -3754,12 +3800,20 @@ class WearSessionManager private constructor(private val appContext: Context) :
     val activeConflictIds = pendingDirectWorkoutConflicts.mapTo(HashSet()) { it.opId }
     pendingDirectWorkoutOps.clear()
     for (op in state.ops) {
-      if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+      if (
+        op.opId !in activeConflictIds &&
+        !(op.queueType == "workoutStop" && op.opId in acceptedDirectStopIds) &&
+        pendingDirectWorkoutOps.none { it.opId == op.opId }
+      ) {
         pendingDirectWorkoutOps.addLast(op)
       }
     }
     for (op in existingOps) {
-      if (op.opId !in activeConflictIds && pendingDirectWorkoutOps.none { it.opId == op.opId }) {
+      if (
+        op.opId !in activeConflictIds &&
+        !(op.queueType == "workoutStop" && op.opId in acceptedDirectStopIds) &&
+        pendingDirectWorkoutOps.none { it.opId == op.opId }
+      ) {
         pendingDirectWorkoutOps.addLast(op)
       }
     }
@@ -3770,7 +3824,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
       legacyMigrated ||
       existingOps.isNotEmpty() ||
       existingConflicts.isNotEmpty() ||
-      existingRevisions.isNotEmpty()
+      existingRevisions.isNotEmpty() ||
+      existingAcceptedStops.isNotEmpty()
     ) {
       directWorkoutQueuePersistDirty = true
     }
@@ -3883,11 +3938,27 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
   }
 
-  private fun removePendingDirectWorkoutOp(opId: String): Boolean {
+  private fun removePendingDirectWorkoutOp(
+    opId: String,
+    recordAcceptedStop: Boolean = false
+  ): Boolean {
     return synchronized(directWorkoutRetryLock) {
       val idx = pendingDirectWorkoutOps.indexOfFirst { it.opId == opId }
-      if (idx < 0) return@synchronized true
-      pendingDirectWorkoutOps.removeAt(idx)
+      var changed = false
+      if (idx >= 0) {
+        pendingDirectWorkoutOps.removeAt(idx)
+        changed = true
+      }
+      if (recordAcceptedStop && opId.isNotBlank()) {
+        acceptedDirectStopIds.remove(opId)
+        acceptedDirectStopIds.add(opId)
+        while (acceptedDirectStopIds.size > MAX_ACCEPTED_DIRECT_STOP_IDS) {
+          val oldest = acceptedDirectStopIds.firstOrNull() ?: break
+          acceptedDirectStopIds.remove(oldest)
+        }
+        changed = true
+      }
+      if (!changed) return@synchronized true
       val committed = persistPendingDirectWorkoutStateLocked()
       if (!committed) {
         directWorkoutQueuePersistDirty = true
@@ -4037,6 +4108,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       directWorkoutRestorePending = false
       pendingDirectWorkoutOps.clear()
       pendingDirectWorkoutConflicts.clear()
+      acceptedDirectStopIds.clear()
       _directWorkoutConflicts.value = emptyList()
       phoneHandoffWorkoutSessions.clear()
       WearDirectApiClient.clearDirectWorkoutRevisions(notify = false)
@@ -4225,7 +4297,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
               matches
             }
             if (!accountMatches) return@withLock false
-            val retired = removePendingDirectWorkoutOp(next.opId)
+            val retired = removePendingDirectWorkoutOp(
+              opId = next.opId,
+              recordAcceptedStop = (initialType == "workoutStop")
+            )
             if (retired) {
               anyCommittedProgress = true
             }
@@ -4401,7 +4476,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
                 false
               }
               if (handedOff) {
-                val retired = removePendingDirectWorkoutOp(next.opId)
+                val retired = removePendingDirectWorkoutOp(
+                  opId = next.opId,
+                  recordAcceptedStop = (initialType == "workoutStop")
+                )
                 if (retired) {
                   anyCommittedProgress = true
                 }
@@ -4666,7 +4744,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val conflicts: List<DirectWorkoutConflict>,
       val revisions: Map<String, Int> = emptyMap(),
       val hasRevisionsSection: Boolean = false,
-      val hadDuplicates: Boolean = false
+      val hadDuplicates: Boolean = false,
+      val acceptedStopIds: List<String> = emptyList()
     )
 
     internal fun classifyDirectWorkoutConflict(
@@ -4711,7 +4790,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
       ops: List<PendingDirectWorkoutOp>,
       conflicts: List<DirectWorkoutConflict>,
       revisions: Map<String, Int> = emptyMap(),
-      ownerId: String = ""
+      ownerId: String = "",
+      acceptedStopIds: Collection<String> = emptyList()
     ): String? {
       val cleanRevisions = LinkedHashMap<String, Int>()
       for ((sid, rev) in revisions) {
@@ -4720,7 +4800,16 @@ class WearSessionManager private constructor(private val appContext: Context) :
           cleanRevisions[trimmedSid] = rev
         }
       }
-      if (ops.isEmpty() && conflicts.isEmpty() && cleanRevisions.isEmpty()) return null
+      val cleanAcceptedStops = LinkedHashSet<String>()
+      for (stopId in acceptedStopIds) {
+        val trimmedStop = stopId.trim()
+        if (trimmedStop.isNotEmpty()) {
+          cleanAcceptedStops.add(trimmedStop)
+        }
+      }
+      if (ops.isEmpty() && conflicts.isEmpty() && cleanRevisions.isEmpty() && cleanAcceptedStops.isEmpty()) {
+        return null
+      }
       val opsArr = JSONArray()
       for (op in ops) {
         opsArr.put(
@@ -4753,10 +4842,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
       for ((sid, rev) in cleanRevisions) {
         revObj.put(sid, rev)
       }
+      val acceptedStopsArr = JSONArray()
+      for (stopId in cleanAcceptedStops) {
+        acceptedStopsArr.put(stopId)
+      }
       val root = JSONObject()
         .put("ops", opsArr)
         .put("conflicts", conflictsArr)
         .put("revisions", revObj)
+        .put("acceptedStopIds", acceptedStopsArr)
       val cleanOwner = ownerId.trim()
       if (cleanOwner.isNotEmpty()) {
         root.put("ownerId", cleanOwner)
@@ -4778,6 +4872,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         val opsArr: JSONArray?
         val conflictsArr: JSONArray?
         val revisionsObj: JSONObject?
+        val acceptedStopsArr: JSONArray?
         val hasRevisionsSection: Boolean
         val rootOwnerId: String
         if (trimmed.startsWith("[")) {
@@ -4785,6 +4880,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           opsArr = JSONArray(trimmed)
           conflictsArr = null
           revisionsObj = null
+          acceptedStopsArr = null
           hasRevisionsSection = false
           rootOwnerId = ""
         } else {
@@ -4793,6 +4889,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           conflictsArr = root.optJSONArray("conflicts")
           hasRevisionsSection = root.has("revisions")
           revisionsObj = root.optJSONObject("revisions")
+          acceptedStopsArr = root.optJSONArray("acceptedStopIds")
           rootOwnerId = root.optString("ownerId", "").trim()
         }
         val rootOwnerMismatch =
@@ -4807,6 +4904,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
             val rev = revisionsObj.optInt(sid, 0)
             if (sid.isNotEmpty() && rev > 0) {
               revisions[sid] = rev
+            }
+          }
+        }
+        val acceptedStopIds = LinkedHashSet<String>()
+        if (!rootOwnerMismatch && acceptedStopsArr != null) {
+          for (i in 0 until acceptedStopsArr.length()) {
+            val stopId = acceptedStopsArr.optString(i, "").trim()
+            if (stopId.isNotEmpty()) {
+              acceptedStopIds.add(stopId)
             }
           }
         }
@@ -4870,7 +4976,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
           conflicts = conflicts,
           revisions = revisions,
           hasRevisionsSection = hasRevisionsSection,
-          hadDuplicates = hadDuplicates
+          hadDuplicates = hadDuplicates,
+          acceptedStopIds = acceptedStopIds.toList()
         )
       } catch (_: Throwable) {
         DirectWorkoutPersistedState(emptyList(), emptyList())
@@ -4904,12 +5011,37 @@ class WearSessionManager private constructor(private val appContext: Context) :
       return PendingDirectOpPayloadUpdateResult(committed = true, dirty = false)
     }
 
+    internal const val MAX_ACCEPTED_DIRECT_STOP_IDS = 32
+    internal const val DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS = 300_000L
+
+    internal sealed class DirectTelemetryRetryAction {
+      data class RetryDirectHttp(val delayMs: Long) : DirectTelemetryRetryAction()
+      data object HandoffToPhone : DirectTelemetryRetryAction()
+    }
+
     internal fun directTelemetryBackoffDelayMs(attemptIndex: Int): Long? =
       if (attemptIndex in DIRECT_TELEMETRY_BACKOFF_DELAYS_MS.indices) {
         DIRECT_TELEMETRY_BACKOFF_DELAYS_MS[attemptIndex]
       } else {
         null
       }
+
+    internal fun resolveDirectTelemetryTransientRetry(
+      attempts: Int,
+      hasConnectedPhoneNode: Boolean,
+      alreadyPinnedToPhone: Boolean = false
+    ): DirectTelemetryRetryAction {
+      if (alreadyPinnedToPhone) return DirectTelemetryRetryAction.HandoffToPhone
+      val steppedDelay = directTelemetryBackoffDelayMs(attempts)
+      if (steppedDelay != null) {
+        return DirectTelemetryRetryAction.RetryDirectHttp(steppedDelay)
+      }
+      return if (hasConnectedPhoneNode) {
+        DirectTelemetryRetryAction.HandoffToPhone
+      } else {
+        DirectTelemetryRetryAction.RetryDirectHttp(DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS)
+      }
+    }
 
     internal fun serializeDirectTelemetryOps(ops: List<PendingDirectTelemetryOp>): String {
       val arr = JSONArray()

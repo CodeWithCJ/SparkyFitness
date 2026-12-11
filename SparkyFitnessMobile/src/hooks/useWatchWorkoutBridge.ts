@@ -1038,10 +1038,13 @@ function hasUploadableTelemetry(
   return false;
 }
 
+const MAX_RELEASED_CHUNK_GROUPS_PER_SESSION = 64;
+
 function pruneExpiredIncompleteChunkGroups(
   session: SessionTelemetry,
   sessionId: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  releasedChunkGroups?: Set<string>
 ): { released: boolean; earliestReleaseAtMs: number | null } {
   const groups = session.pendingChunkGroups;
   if (!groups) return { released: false, earliestReleaseAtMs: null };
@@ -1063,6 +1066,16 @@ function pruneExpiredIncompleteChunkGroups(
     if (elapsed >= INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) {
       released = true;
       changed = true;
+      if (releasedChunkGroups) {
+        if (
+          !releasedChunkGroups.has(groupKey) &&
+          releasedChunkGroups.size >= MAX_RELEASED_CHUNK_GROUPS_PER_SESSION
+        ) {
+          const oldest = releasedChunkGroups.values().next().value;
+          if (oldest !== undefined) releasedChunkGroups.delete(oldest);
+        }
+        releasedChunkGroups.add(groupKey);
+      }
       addLog(
         `Released incomplete watch heart-rate chunk group ${groupKey} after ${Math.round(elapsed / 1000)}s wait (${group.received.length}/${group.count} chunks)`,
         'WARNING',
@@ -1456,26 +1469,40 @@ export function useWatchWorkoutBridge(
   // arriving mid-POST triggers a follow-up flush with the updated snapshot.
   const inFlightFlushEntriesRef = useRef<Map<string, number>>(new Map());
   // Per-SessionTelemetry revision maps (WeakMap so pruned/discarded/replaced
-  // sessions never leak entries): `dirty` tracks mutations per exercise entry
-  // and `acked` tracks the latest `sentVersion` confirmed by the server.
+  // sessions never leak entries): `dirty` tracks mutations per exercise entry,
+  // `acked` tracks the latest `sentVersion` confirmed by the server, and
+  // `releasedChunkGroups` tracks expired chunk groups so late chunks upload
+  // immediately instead of starting another 120s wait.
   const sessionEntryVersionsRef = useRef<
     WeakMap<
       SessionTelemetry,
-      { dirty: Map<string, number>; acked: Map<string, number> }
+      {
+        dirty: Map<string, number>;
+        acked: Map<string, number>;
+        releasedChunkGroups: Set<string>;
+      }
     >
   >(new WeakMap());
   const nextEntryDirtyVersionRef = useRef(0);
+  const getSessionVersionState = useCallback((session: SessionTelemetry) => {
+    let state = sessionEntryVersionsRef.current.get(session);
+    if (!state) {
+      state = {
+        dirty: new Map(),
+        acked: new Map(),
+        releasedChunkGroups: new Set(),
+      };
+      sessionEntryVersionsRef.current.set(session, state);
+    }
+    return state;
+  }, []);
   const bumpEntryDirtyVersion = useCallback(
     (session: SessionTelemetry, exerciseEntryId: string): void => {
-      let state = sessionEntryVersionsRef.current.get(session);
-      if (!state) {
-        state = { dirty: new Map(), acked: new Map() };
-        sessionEntryVersionsRef.current.set(session, state);
-      }
+      const state = getSessionVersionState(session);
       nextEntryDirtyVersionRef.current += 1;
       state.dirty.set(exerciseEntryId, nextEntryDirtyVersionRef.current);
     },
-    []
+    [getSessionVersionState]
   );
   const getEntryDirtyVersion = useCallback(
     (session: SessionTelemetry, exerciseEntryId: string): number =>
@@ -1495,17 +1522,13 @@ export function useWatchWorkoutBridge(
       exerciseEntryId: string,
       version: number
     ): void => {
-      let state = sessionEntryVersionsRef.current.get(session);
-      if (!state) {
-        state = { dirty: new Map(), acked: new Map() };
-        sessionEntryVersionsRef.current.set(session, state);
-      }
+      const state = getSessionVersionState(session);
       const prev = state.acked.get(exerciseEntryId);
       if (prev === undefined || version > prev) {
         state.acked.set(exerciseEntryId, version);
       }
     },
-    []
+    [getSessionVersionState]
   );
   const hasPendingTelemetryForSession = useCallback(
     (session: SessionTelemetry): boolean => {
@@ -1751,7 +1774,10 @@ export function useWatchWorkoutBridge(
   // Points at `flushHeartRate` and `retryDetachedOps` below, which handlers
   // need before those callbacks are declared. Populated by the sync effect.
   const flushHeartRateRef = useRef<
-    (options?: { respectEntryBackoff?: boolean }) => Promise<void>
+    (options?: {
+      respectEntryBackoff?: boolean;
+      sessionId?: string;
+    }) => Promise<void>
   >(() => Promise.resolve());
   const retryDetachedOpsRef = useRef<() => Promise<void>>(() =>
     Promise.resolve()
@@ -1961,7 +1987,10 @@ export function useWatchWorkoutBridge(
           current?.pendingChunkGroups != null &&
           Object.keys(current.pendingChunkGroups).length > 0;
         if (!current || (!current.unposted && !hasPendingChunks)) return;
-        void flushHeartRateRef.current({ respectEntryBackoff: true });
+        void flushHeartRateRef.current({
+          respectEntryBackoff: true,
+          sessionId,
+        });
       }, delay);
       flushRetryTimersRef.current.set(sessionId, { timer, fireAt });
     },
@@ -6469,7 +6498,14 @@ export function useWatchWorkoutBridge(
     const now = Date.now();
     let releasedExpiredGroup = false;
     for (const [sessionId, session] of sessions) {
-      if (pruneExpiredIncompleteChunkGroups(session, sessionId, now).released) {
+      if (
+        pruneExpiredIncompleteChunkGroups(
+          session,
+          sessionId,
+          now,
+          getSessionVersionState(session).releasedChunkGroups
+        ).released
+      ) {
         releasedExpiredGroup = true;
       }
       if (
@@ -6499,7 +6535,7 @@ export function useWatchWorkoutBridge(
     if (releasedExpiredGroup && mountedRef.current && restoredRef.current) {
       void flushHeartRateRef.current();
     }
-  }, []);
+  }, [getSessionVersionState]);
 
   // Checks durable settlement for owned detached-capable set events before
   // choosing the live or detached path so a previously settled redelivery
@@ -8254,26 +8290,32 @@ export function useWatchWorkoutBridge(
           detachedChunkArrivalAtRef.current.get(arrivalKey);
         detachedChunkArrivalAtRef.current.delete(arrivalKey);
         if (owned.has(payload.exerciseEntryId)) {
-          const effectiveArrival =
-            rememberedArrival != null
-              ? Math.min(rememberedArrival, arrivalAt)
-              : arrivalAt;
+          const releasedGroups =
+            sessionEntryVersionsRef.current.get(session)?.releasedChunkGroups;
           const groups = { ...(session.pendingChunkGroups ?? {}) };
-          const existingGroup = groups[groupKey];
-          const receivedSet = new Set<number>(existingGroup?.received ?? []);
-          receivedSet.add(chunkMeta.index);
-          if (receivedSet.size >= chunkMeta.count) {
+          if (releasedGroups?.has(groupKey)) {
             delete groups[groupKey];
           } else {
-            groups[groupKey] = {
-              exerciseEntryId: payload.exerciseEntryId,
-              count: chunkMeta.count,
-              received: [...receivedSet].sort((a, b) => a - b),
-              firstSeenAt:
-                existingGroup?.firstSeenAt != null
-                  ? Math.min(existingGroup.firstSeenAt, effectiveArrival)
-                  : effectiveArrival,
-            };
+            const effectiveArrival =
+              rememberedArrival != null
+                ? Math.min(rememberedArrival, arrivalAt)
+                : arrivalAt;
+            const existingGroup = groups[groupKey];
+            const receivedSet = new Set<number>(existingGroup?.received ?? []);
+            receivedSet.add(chunkMeta.index);
+            if (receivedSet.size >= chunkMeta.count) {
+              delete groups[groupKey];
+            } else {
+              groups[groupKey] = {
+                exerciseEntryId: payload.exerciseEntryId,
+                count: chunkMeta.count,
+                received: [...receivedSet].sort((a, b) => a - b),
+                firstSeenAt:
+                  existingGroup?.firstSeenAt != null
+                    ? Math.min(existingGroup.firstSeenAt, effectiveArrival)
+                    : effectiveArrival,
+              };
+            }
           }
           session.pendingChunkGroups =
             Object.keys(groups).length > 0 ? groups : undefined;
@@ -8285,13 +8327,63 @@ export function useWatchWorkoutBridge(
       // them. Samples still merge via the timestamp set above.
       if (payload.clientId && payload.activeEnergyKcal != null) {
         const shares =
-          energyByExercise ??
-          (owned.has(payload.exerciseEntryId)
-            ? new Map([[payload.exerciseEntryId, payload.activeEnergyKcal]])
-            : new Map());
+          energyByExercise != null && energyByExercise.size > 0
+            ? energyByExercise
+            : (payload.samples.length === 0 || energyByExercise == null) &&
+                owned.has(payload.exerciseEntryId)
+              ? new Map([[payload.exerciseEntryId, payload.activeEnergyKcal]])
+              : new Map();
         for (const [exerciseEntryId, kcal] of shares) {
+          if (kcal < 0) {
+            // Deduct pause calorie trim from the tagged exercise first; if phone timeline
+            // attribution had moved earlier calories onto another entry, deduct any remaining
+            // trim from populated entries in reverse order so live & uploaded totals agree.
+            let remainingTrim = Math.round(-kcal * 100) / 100;
+            let totalDeducted = 0;
+            const candidates = [
+              exerciseEntryId,
+              ...[...session.energy.keys()]
+                .reverse()
+                .filter((id) => id !== exerciseEntryId),
+            ];
+            for (const targetEntryId of candidates) {
+              if (remainingTrim <= 0) break;
+              const existing = session.energy.get(targetEntryId) ?? 0;
+              if (existing <= 0) continue;
+              const deducted =
+                Math.round(Math.min(existing, remainingTrim) * 100) / 100;
+              if (deducted <= 0) continue;
+              const nextKcal =
+                Math.round(Math.max(0, existing - deducted) * 100) / 100;
+              if (nextKcal > 0) {
+                session.energy.set(targetEntryId, nextKcal);
+              } else {
+                session.energy.delete(targetEntryId);
+              }
+              bumpEntryDirtyVersion(session, targetEntryId);
+              session.unposted = true;
+              remainingTrim =
+                Math.round((remainingTrim - deducted) * 100) / 100;
+              totalDeducted =
+                Math.round((totalDeducted + deducted) * 100) / 100;
+            }
+            if (live?.startedAt != null && totalDeducted > 0) {
+              useLiveWorkoutEnergyStore
+                .getState()
+                .add(payload.sessionId, live.startedAt, -totalDeducted);
+            }
+            continue;
+          }
           const existing = session.energy.get(exerciseEntryId) ?? 0;
-          session.energy.set(exerciseEntryId, existing + kcal);
+          const nextKcal = Math.max(
+            0,
+            Math.round((existing + kcal) * 100) / 100
+          );
+          if (nextKcal > 0) {
+            session.energy.set(exerciseEntryId, nextKcal);
+          } else {
+            session.energy.delete(exerciseEntryId);
+          }
           bumpEntryDirtyVersion(session, exerciseEntryId);
           session.unposted = true;
           if (live?.startedAt != null && kcal > 0) {
@@ -8487,12 +8579,23 @@ export function useWatchWorkoutBridge(
   // avg/max, calories and the zone rows over the full exercise instead of
   // overwriting them with its last minute.
   const flushHeartRate = useCallback(
-    async (options?: { respectEntryBackoff?: boolean }): Promise<void> => {
+    async (options?: {
+      respectEntryBackoff?: boolean;
+      sessionId?: string;
+    }): Promise<void> => {
       const respectEntryBackoff = options?.respectEntryBackoff ?? true;
+      const targetSessionId = options?.sessionId;
       const flushEpoch = accountEpochRef.current;
       let clearedAnyUnposted = false;
       let triggerFollowUpFlush = false;
-      for (const [sessionId, session] of [...sessionsRef.current.entries()]) {
+      const entriesToFlush: [string, SessionTelemetry][] =
+        targetSessionId != null
+          ? (() => {
+              const target = sessionsRef.current.get(targetSessionId);
+              return target ? [[targetSessionId, target]] : [];
+            })()
+          : [...sessionsRef.current.entries()];
+      for (const [sessionId, session] of entriesToFlush) {
         if (accountEpochRef.current !== flushEpoch) break;
         if (discardedSessionsRef.current.has(sessionId)) {
           sessionsRef.current.delete(sessionId);
@@ -8505,7 +8608,12 @@ export function useWatchWorkoutBridge(
         if (!session.unposted && !hasPendingChunks) continue;
         const wasUnposted = session.unposted;
         const { released: releasedExpiredChunks, earliestReleaseAtMs } =
-          pruneExpiredIncompleteChunkGroups(session, sessionId);
+          pruneExpiredIncompleteChunkGroups(
+            session,
+            sessionId,
+            Date.now(),
+            getSessionVersionState(session).releasedChunkGroups
+          );
         if (!wasUnposted && !releasedExpiredChunks) {
           if (earliestReleaseAtMs != null) {
             scheduleFlushRetry(
@@ -8710,6 +8818,17 @@ export function useWatchWorkoutBridge(
                   break;
                 }
                 markEntryAckedVersion(session, exerciseEntryId, sentVersion);
+                if (
+                  hrSamples &&
+                  session.appleZones &&
+                  session.appleZoneEntryId &&
+                  session.appleZoneEntryId !== exerciseEntryId
+                ) {
+                  // A sibling HR upload recreates computed zones on the server;
+                  // bump the device-zones entry so it reposts last and remains
+                  // authoritative even when already acknowledged in an earlier pass.
+                  bumpEntryDirtyVersion(session, session.appleZoneEntryId);
+                }
                 flushEntryBackoffRef.current.delete(entryBackoffKey);
                 attachedAnyEntry = true;
                 if (
@@ -8883,13 +9002,18 @@ export function useWatchWorkoutBridge(
         mountedRef.current &&
         restoredRef.current
       ) {
-        void flushHeartRateRef.current({ respectEntryBackoff: true });
+        void flushHeartRateRef.current({
+          respectEntryBackoff: true,
+          ...(targetSessionId != null ? { sessionId: targetSessionId } : {}),
+        });
       }
     },
     [
+      bumpEntryDirtyVersion,
       clearFlushRetryTimer,
       getEntryAckedVersion,
       getEntryDirtyVersion,
+      getSessionVersionState,
       hasPendingTelemetryForSession,
       markEntryAckedVersion,
       pruneSessions,

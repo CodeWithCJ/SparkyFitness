@@ -277,6 +277,7 @@ export function buildWatchWorkoutStartPayload(
     workoutName: session.name,
     exercises: session.exercises.map((exercise) => ({
       exerciseEntryId: exercise.id,
+      ...(exercise.exercise_id ? { exerciseId: exercise.exercise_id } : {}),
       name:
         exercise.exercise_snapshot?.name ??
         t('workout.exercise', { defaultValue: 'Exercise' }),

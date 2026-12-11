@@ -4440,6 +4440,9 @@ object WearDirectApiClient {
 
         val exObj = JSONObject().apply {
           put("exerciseEntryId", entryId)
+          sEx.optStringOrNull("exercise_id")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseId", it)
+          }
           put("name", exName)
           put("bodyweight", isBodyweight)
           snap?.optJSONArray("equipment")?.optString(0)?.takeIf { it.isNotBlank() }?.let {

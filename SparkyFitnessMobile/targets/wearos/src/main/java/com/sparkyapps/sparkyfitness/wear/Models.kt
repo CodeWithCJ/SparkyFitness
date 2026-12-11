@@ -505,6 +505,7 @@ data class PlannedSet(
 data class PlannedExercise(
   val exerciseEntryId: String,
   val name: String,
+  val exerciseId: String? = null,
   val supersetRun: Int? = null,
   val bodyweight: Boolean? = null,
   val equipment: String? = null,
@@ -738,7 +739,12 @@ data class SetValues(
 )
 
 sealed class PhoneRest {
-  data class Resting(val endsAtMs: Long, val durationSeconds: Int) : PhoneRest()
+  data class Resting(
+    val endsAtMs: Long,
+    val durationSeconds: Int,
+    val setId: String? = null,
+    val exerciseEntryId: String? = null
+  ) : PhoneRest()
   data object Paused : PhoneRest()
   data object Ready : PhoneRest()
 }

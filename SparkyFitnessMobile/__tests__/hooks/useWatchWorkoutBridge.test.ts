@@ -23837,4 +23837,314 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     expect(postedPayloads).toHaveLength(2);
     expect(entry2PostCount).toBe(1);
   });
+
+  it('uploads a late chunk immediately without restarting a 120s wait after its chunk group already expired', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T18:00:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const chunk0Samples = [
+        { t: '2026-12-10T17:55:00.000Z', bpm: 120 },
+        { t: '2026-12-10T17:55:15.000Z', bpm: 125 },
+      ];
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'exp-late-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: chunk0Samples,
+          activeEnergyKcal: 10,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-expired-once',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['exp-late-c0']);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Expire at 120s -> posts chunk 0 and records grp-expired-once as released.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+
+      // Late chunk 1 arrives 1s later -> must upload immediately without another 120s wait!
+      const chunk1Sample = { t: '2026-12-10T17:55:30.000Z', bpm: 132 };
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+        fire('onHeartRateBatch', {
+          clientId: 'exp-late-c1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [chunk1Sample],
+          activeEnergyKcal: 5,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-expired-once',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
+      });
+      expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: [...chunk0Samples, chunk1Sample],
+          activeEnergyKcal: 15,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('scopes a deadline timer flush to its own session without awaiting another session slow POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T18:10:00.000Z');
+      jest.setSystemTime(t0);
+      const otherSessionId = '99999999-9999-4999-8999-999999999999';
+      const otherEntryId = '88888888-8888-4888-8888-888888888888';
+      mockGetWorkout.mockImplementation(async (sid: string) => {
+        if (sid === otherSessionId) {
+          return {
+            ...makeDetachedServerSession(),
+            id: otherSessionId,
+            exercises: [
+              {
+                ...makeDetachedServerSession().exercises[0],
+                id: otherEntryId,
+              },
+            ],
+          };
+        }
+        return makeDetachedServerSession();
+      });
+
+      let resolveOtherPost!: () => void;
+      let otherPostStarted = false;
+      let targetPosted = false;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === otherEntryId) {
+          otherPostStarted = true;
+          await new Promise<void>((resolve) => {
+            resolveOtherPost = resolve;
+          });
+        } else if (entryId === ownedEntry1) {
+          targetPosted = true;
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Start an incomplete chunk on target detachedSessionId due in 5s (receivedAtMs = t0 - 115s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'scoped-target-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 8,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-scoped-deadline',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: t0 - 115_000,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'scoped-target-c0',
+        ]);
+      });
+
+      // Deliver a batch for otherSessionId whose POST hangs indefinitely.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'scoped-other-1',
+          sessionId: otherSessionId,
+          exerciseEntryId: otherEntryId,
+          samples: detachedSamples,
+          activeEnergyKcal: 12,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(otherPostStarted).toBe(true);
+      });
+      expect(targetPosted).toBe(false);
+
+      // Advance 5s so detachedSessionId's deadline fires while otherSessionId is still hanging.
+      // Because the timer flush is scoped to detachedSessionId, ownedEntry1 must upload immediately!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(targetPosted).toBe(true);
+      });
+
+      await act(async () => {
+        resolveOtherPost();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reposts authoritative Apple workout zones after a sibling HR entry recovers from a retryable 503', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T18:20:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      const wireAppleZones = [
+        { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+        { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+        { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+        { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+        { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+      ];
+
+      let entry1Attempts = 0;
+      const callOrder: string[] = [];
+      mockAttachTelemetry.mockImplementation(
+        async (entryId: string, body: Record<string, unknown>) => {
+          callOrder.push(`${entryId}:${body.appleZones ? 'zones' : 'hr'}`);
+          if (entryId === ownedEntry1) {
+            entry1Attempts += 1;
+            if (entry1Attempts === 1) {
+              throw new ApiError(503, 'Service Unavailable');
+            }
+          }
+        }
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Deliver Entry 1 HR (fails first attempt with 503) and Entry 2 appleZones (succeeds first attempt).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-ex1-hr',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1Attempts).toBe(1);
+      });
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-ex2-zones',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [],
+          appleZones: wireAppleZones,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(callOrder).toContain(`${ownedEntry2}:zones`);
+      });
+
+      // Advance 5s so Entry 1 retries and succeeds -> Entry 2 MUST repost its authoritative
+      // appleZones right after Entry 1 so computed zones from Entry 1 are cleared!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(callOrder).toEqual([
+          `${ownedEntry1}:hr`,
+          `${ownedEntry2}:zones`,
+          `${ownedEntry1}:hr`,
+          `${ownedEntry2}:zones`,
+        ]);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('applies a delayed-pause negative calorie trim delta to a live phone-started workout without going negative', async () => {
+    const baseSession = makeDetachedServerSession();
+    const liveSession = {
+      ...baseSession,
+      exercises: [baseSession.exercises[0]],
+    };
+    useActiveWorkoutStore.getState().startWorkout(liveSession);
+    const liveStartedAt = useActiveWorkoutStore.getState().startedAt!;
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Initial live workout batch adds 12 kcal.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-initial',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 12,
+      });
+    });
+    expect(useLiveWorkoutEnergyStore.getState().energy).toEqual({
+      sessionId: detachedSessionId,
+      startedAt: liveStartedAt,
+      kcal: 12,
+    });
+
+    // Delayed phone pause triggers a negative energy trim batch (-4.5 kcal, empty samples).
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-delta',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [],
+        activeEnergyKcal: -4.5,
+      });
+    });
+    expect(useLiveWorkoutEnergyStore.getState().energy).toEqual({
+      sessionId: detachedSessionId,
+      startedAt: liveStartedAt,
+      kcal: 7.5,
+    });
+
+    // Finishing the workout attaches the trimmed total (7.5 kcal), not the pre-trim 12 kcal.
+    await act(async () => {
+      useActiveWorkoutStore.getState().clearWorkout();
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 7.5,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
 });

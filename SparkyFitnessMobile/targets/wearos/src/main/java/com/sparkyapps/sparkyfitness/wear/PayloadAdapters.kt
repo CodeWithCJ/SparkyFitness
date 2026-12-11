@@ -553,6 +553,7 @@ object ContextPayloadMapper {
         PlannedExercise(
           exerciseEntryId = exerciseEntryId,
           name = name,
+          exerciseId = rawEx.optStringOrNull("exerciseId")?.trim()?.takeIf { it.isNotEmpty() },
           supersetRun = rawEx.optIntOrNull("supersetRun"),
           bodyweight = rawEx.optBooleanOrNull("bodyweight"),
           equipment = rawEx.optStringOrNull("equipment")?.takeIf { it.isNotBlank() },
@@ -658,11 +659,27 @@ object ContextPayloadMapper {
     val completed = obj.optStringList("completedSetIds").toSet()
     val prSetIds = obj.optStringList("prSetIds").toSet()
     val endsAt = obj.optDoubleOrNull("restEndsAt")?.toLong()
+    val restSetId = obj.optStringOrNull("restSetId")?.trim()?.takeIf { it.isNotEmpty() }
+    val restExerciseEntryId = obj.optStringOrNull("restExerciseEntryId")?.trim()?.takeIf { it.isNotEmpty() }
     val rest: PhoneRest? = when (obj.optStringOrNull("restState")) {
-      "resting" -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      "resting" -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
       "paused" -> PhoneRest.Paused
       "ready" -> PhoneRest.Ready
-      else -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      else -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
     }
     val timers = mutableMapOf<String, Long>()
     val timersObj = obj.optJSONObject("setTimers")

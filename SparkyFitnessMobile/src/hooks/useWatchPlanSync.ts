@@ -23,6 +23,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
   return JSON.stringify([
     plan.exercises.map((exercise) => [
       exercise.exerciseEntryId,
+      exercise.exerciseId ?? null,
       exercise.name,
       exercise.supersetRun,
       exercise.bodyweight ?? false,

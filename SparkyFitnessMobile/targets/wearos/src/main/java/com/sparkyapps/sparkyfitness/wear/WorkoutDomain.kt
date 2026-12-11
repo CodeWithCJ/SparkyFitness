@@ -667,6 +667,72 @@ internal fun resolveActiveTelemetryExerciseEntryId(
  * - Otherwise (a genuinely new rest with no explicit phone-completed exercise), attribute to the
  *   most recently logged exercise, falling back to the prior owner or current displayed step.
  */
+internal data class PhoneRestCompletedAttribution(
+  val exerciseEntryId: String?,
+  val setId: String?,
+  val fromExplicitRest: Boolean
+)
+
+/**
+ * Resolves which completed exercise/set owns a validated incoming phone rest (or deferred
+ * phone completion). Prefers the explicit `restSetId` / `restExerciseEntryId` carried on
+ * [PhoneRest.Resting] before advancing the watch cursor, and falls back to newly confirmed
+ * phone completions (preferring the latest completed set in cumulative updates) for older
+ * phone senders that omit explicit rest origin fields.
+ */
+internal fun resolvePhoneRestCompletedAttribution(
+  incomingRest: PhoneRest?,
+  validIncomingPhoneRest: Boolean,
+  updatedSteps: List<WorkoutStep>,
+  curStepBefore: WorkoutStep?,
+  newlyPhoneConfirmedIds: Set<String>
+): PhoneRestCompletedAttribution {
+  if (validIncomingPhoneRest && incomingRest is PhoneRest.Resting) {
+    val explicitSetId = incomingRest.setId?.trim()?.takeIf { it.isNotEmpty() }
+    val explicitExId = incomingRest.exerciseEntryId?.trim()?.takeIf { it.isNotEmpty() }
+      ?: explicitSetId?.let { sid -> updatedSteps.firstOrNull { it.setId == sid }?.exerciseEntryId }
+    if (explicitExId != null) {
+      return PhoneRestCompletedAttribution(
+        exerciseEntryId = explicitExId,
+        setId = explicitSetId,
+        fromExplicitRest = true
+      )
+    }
+  }
+  if (newlyPhoneConfirmedIds.isNotEmpty()) {
+    if (newlyPhoneConfirmedIds.size > 1) {
+      val lastStep = updatedSteps.lastOrNull { it.setId in newlyPhoneConfirmedIds }
+      if (lastStep != null) {
+        return PhoneRestCompletedAttribution(
+          exerciseEntryId = lastStep.exerciseEntryId,
+          setId = lastStep.setId,
+          fromExplicitRest = false
+        )
+      }
+    }
+    if (curStepBefore != null && curStepBefore.setId in newlyPhoneConfirmedIds) {
+      return PhoneRestCompletedAttribution(
+        exerciseEntryId = curStepBefore.exerciseEntryId,
+        setId = curStepBefore.setId,
+        fromExplicitRest = false
+      )
+    }
+    val matchedStep = updatedSteps.lastOrNull { it.setId in newlyPhoneConfirmedIds }
+    if (matchedStep != null) {
+      return PhoneRestCompletedAttribution(
+        exerciseEntryId = matchedStep.exerciseEntryId,
+        setId = matchedStep.setId,
+        fromExplicitRest = false
+      )
+    }
+  }
+  return PhoneRestCompletedAttribution(
+    exerciseEntryId = null,
+    setId = null,
+    fromExplicitRest = false
+  )
+}
+
 internal fun resolvePhoneRestTelemetryOwner(
   currentRestOwnerId: String?,
   activeRestStartedAtMs: Long?,
@@ -1044,36 +1110,21 @@ class WatchExerciseTelemetryAccumulator {
  *   Pass 1: exact case-insensitive trimmed name match across all local exercises.
  *   Pass 2: positional fallback only when unmatched local and server counts are equal.
  */
+internal data class ReconciliationExerciseCandidate(
+  val entryId: String,
+  val name: String,
+  val exerciseId: String? = null
+)
+
 internal fun matchReconciledWatchExercises(
   prevLocal: List<Pair<String, String>>,
   newlyAddedServer: List<Pair<String, String>>
-): List<Pair<String, String>> {
-  if (prevLocal.isEmpty() || newlyAddedServer.isEmpty()) return emptyList()
-  val remainingServer = newlyAddedServer.toMutableList()
-  val unmatchedLocal = mutableListOf<Pair<String, String>>()
-  val matches = mutableListOf<Pair<String, String>>()
-
-  for (local in prevLocal) {
-    val localName = local.second.trim()
-    val byNameIdx = remainingServer.indexOfFirst { (_, serverName) ->
-      serverName.trim().equals(localName, ignoreCase = true)
-    }
-    if (byNameIdx >= 0) {
-      val matched = remainingServer.removeAt(byNameIdx)
-      matches.add(local.first to matched.first)
-    } else {
-      unmatchedLocal.add(local)
-    }
-  }
-
-  if (unmatchedLocal.isNotEmpty() && unmatchedLocal.size == remainingServer.size) {
-    for (i in unmatchedLocal.indices) {
-      matches.add(unmatchedLocal[i].first to remainingServer[i].first)
-    }
-  }
-
-  return matches
-}
+): List<Pair<String, String>> =
+  matchReconciledWatchExercisesByIdentity(
+    prevLocal = prevLocal.map { (id, name) -> ReconciliationExerciseCandidate(id, name) },
+    candidateServer = newlyAddedServer.map { (id, name) -> ReconciliationExerciseCandidate(id, name) },
+    baselineServerIdsByLocal = emptyMap()
+  )
 
 /**
  * Computes `(localWatchId -> serverUuid)` matches ONLY for temporary `watch_ex_*` exercises
@@ -1092,11 +1143,11 @@ internal fun reconcileRemovedWatchExercises(
       ex.exerciseEntryId.startsWith("watch_ex_") &&
         !nextIds.contains(ex.exerciseEntryId)
     }
-    .map { it.exerciseEntryId to it.name }
+    .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
   if (prevLocal.isEmpty()) return emptyList()
   val prevIds = prevExercises.map { it.exerciseEntryId }.toSet()
-  val baselines = prevLocal.associate { (localId, _) ->
-    localId to (baselineServerIdsByLocal[localId] ?: prevIds)
+  val baselines = prevLocal.associate { candidate ->
+    candidate.entryId to (baselineServerIdsByLocal[candidate.entryId] ?: prevIds)
   }
   val candidateServer = nextExercises
     .filter { ex ->
@@ -1104,58 +1155,78 @@ internal fun reconcileRemovedWatchExercises(
         !alreadyMatchedServerIds.contains(ex.exerciseEntryId) &&
         baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
     }
-    .map { it.exerciseEntryId to it.name }
+    .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
   if (candidateServer.isEmpty()) return emptyList()
-  return matchReconciledWatchExercisesWithBaselines(prevLocal, candidateServer, baselines)
+  return matchReconciledWatchExercisesByIdentity(prevLocal, candidateServer, baselines)
 }
 
 /**
- * Per-item baseline-aware two-pass matcher so an overlap state (where both a `watch_ex_*`
- * placeholder and its server replacement UUID appear together in one plan snapshot) still
- * matches the replacement UUID once `watch_ex_*` disappears, while excluding server UUIDs
- * that already existed before that local exercise was added.
+ * Per-item baseline-aware matcher for `(localId, name)` pairs without library `exerciseId`.
  */
 internal fun matchReconciledWatchExercisesWithBaselines(
   prevLocal: List<Pair<String, String>>,
   candidateServer: List<Pair<String, String>>,
   baselineServerIdsByLocal: Map<String, Set<String>>
+): List<Pair<String, String>> =
+  matchReconciledWatchExercisesByIdentity(
+    prevLocal = prevLocal.map { (id, name) -> ReconciliationExerciseCandidate(id, name) },
+    candidateServer = candidateServer.map { (id, name) -> ReconciliationExerciseCandidate(id, name) },
+    baselineServerIdsByLocal = baselineServerIdsByLocal
+  )
+
+/**
+ * Per-item baseline-aware identity matcher. Associates a removed local `watch_ex_*` exercise with
+ * a newly introduced server UUID ONLY when confirmed by matching library `exerciseId` (when both
+ * sides carry it) or exact case-insensitive non-blank exercise name (when `exerciseId`s do not
+ * conflict). Never pairs unrelated concurrent adds (e.g. watch adds Row while phone adds Curl).
+ */
+internal fun matchReconciledWatchExercisesByIdentity(
+  prevLocal: List<ReconciliationExerciseCandidate>,
+  candidateServer: List<ReconciliationExerciseCandidate>,
+  baselineServerIdsByLocal: Map<String, Set<String>>
 ): List<Pair<String, String>> {
   if (prevLocal.isEmpty() || candidateServer.isEmpty()) return emptyList()
   val remainingServer = candidateServer.toMutableList()
-  val unmatchedLocal = mutableListOf<Pair<String, String>>()
+  val unmatchedLocal = mutableListOf<ReconciliationExerciseCandidate>()
   val matches = mutableListOf<Pair<String, String>>()
 
+  // Pass 1: confirmed library exerciseId match.
   for (local in prevLocal) {
-    val baseline = baselineServerIdsByLocal[local.first].orEmpty()
-    val localName = local.second.trim()
-    val byNameIdx = remainingServer.indexOfFirst { (serverId, serverName) ->
-      !baseline.contains(serverId) &&
-        serverName.trim().equals(localName, ignoreCase = true)
+    val baseline = baselineServerIdsByLocal[local.entryId].orEmpty()
+    val localExId = local.exerciseId?.trim()?.takeIf { it.isNotEmpty() }
+    val byIdIdx = if (localExId != null) {
+      remainingServer.indexOfFirst { server ->
+        !baseline.contains(server.entryId) &&
+          server.exerciseId?.trim()?.equals(localExId, ignoreCase = true) == true
+      }
+    } else {
+      -1
     }
-    if (byNameIdx >= 0) {
-      val matched = remainingServer.removeAt(byNameIdx)
-      matches.add(local.first to matched.first)
+    if (byIdIdx >= 0) {
+      val matched = remainingServer.removeAt(byIdIdx)
+      matches.add(local.entryId to matched.entryId)
     } else {
       unmatchedLocal.add(local)
     }
   }
 
-  if (unmatchedLocal.isNotEmpty()) {
-    val eligibleRemaining = remainingServer.filter { (serverId, _) ->
-      unmatchedLocal.any { (localId, _) ->
-        !baselineServerIdsByLocal[localId].orEmpty().contains(serverId)
+  // Pass 2: exact case-insensitive non-blank name match when exerciseIds do not conflict.
+  for (local in unmatchedLocal) {
+    val baseline = baselineServerIdsByLocal[local.entryId].orEmpty()
+    val localName = local.name.trim()
+    if (localName.isEmpty()) continue
+    val localExId = local.exerciseId?.trim()?.takeIf { it.isNotEmpty() }
+    val byNameIdx = remainingServer.indexOfFirst { server ->
+      if (baseline.contains(server.entryId)) return@indexOfFirst false
+      val serverExId = server.exerciseId?.trim()?.takeIf { it.isNotEmpty() }
+      if (localExId != null && serverExId != null && !localExId.equals(serverExId, ignoreCase = true)) {
+        return@indexOfFirst false
       }
+      server.name.trim().equals(localName, ignoreCase = true)
     }
-    if (
-      unmatchedLocal.size == eligibleRemaining.size &&
-      unmatchedLocal.indices.all { i ->
-        !baselineServerIdsByLocal[unmatchedLocal[i].first].orEmpty()
-          .contains(eligibleRemaining[i].first)
-      }
-    ) {
-      for (i in unmatchedLocal.indices) {
-        matches.add(unmatchedLocal[i].first to eligibleRemaining[i].first)
-      }
+    if (byNameIdx >= 0) {
+      val matched = remainingServer.removeAt(byNameIdx)
+      matches.add(local.entryId to matched.entryId)
     }
   }
 
@@ -1196,6 +1267,7 @@ internal class DeferredWatchTelemetryStore(
 
   private data class PendingItem(
     val name: String,
+    val exerciseId: String? = null,
     val telemetry: WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry,
     val baselineServerIds: Set<String>
   )
@@ -1287,6 +1359,7 @@ internal class DeferredWatchTelemetryStore(
     }
     val cleanOwner = ownerId.trim()
     val namesById = planExercises.associate { it.exerciseEntryId to it.name }
+    val exerciseIdsById = planExercises.associate { it.exerciseEntryId to it.exerciseId }
     val fallbackKnownServerIds = planExercises
       .map { it.exerciseEntryId }
       .filter { WatchTelemetryPayloadBuilder.isValidUuid(it) }
@@ -1320,6 +1393,7 @@ internal class DeferredWatchTelemetryStore(
       val normalizedItem = if (stableClientId != item.clientId) item.copy(clientId = stableClientId) else item
       mergedPending[stableClientId] = PendingItem(
         name = namesById[item.localExerciseEntryId] ?: "",
+        exerciseId = exerciseIdsById[item.localExerciseEntryId],
         telemetry = normalizedItem,
         baselineServerIds = baseline
       )
@@ -1419,24 +1493,25 @@ internal class DeferredWatchTelemetryStore(
     }
 
     val matches = mutableListOf<Pair<String, String>>()
-    val unmappedLocal = mutableListOf<Pair<String, String>>()
+    val unmappedLocal = mutableListOf<ReconciliationExerciseCandidate>()
     for ((localId, items) in groupedByLocal) {
       val priorServerId = entry.resolvedLocalToServer[localId]
       if (priorServerId != null && WatchTelemetryPayloadBuilder.isValidUuid(priorServerId)) {
         matches.add(localId to priorServerId)
       } else {
         val label = items.firstOrNull { it.name.isNotBlank() }?.name ?: ""
-        unmappedLocal.add(localId to label)
+        val exId = items.firstOrNull { !it.exerciseId.isNullOrBlank() }?.exerciseId
+        unmappedLocal.add(ReconciliationExerciseCandidate(localId, label, exId))
       }
     }
     if (unmappedLocal.isNotEmpty()) {
-      val baselines = unmappedLocal.associate { (localId, _) ->
-        val items = groupedByLocal[localId].orEmpty()
+      val baselines = unmappedLocal.associate { local ->
+        val items = groupedByLocal[local.entryId].orEmpty()
         val combinedBaseline = items
           .map { it.baselineServerIds }
           .reduceOrNull { acc, next -> acc.intersect(next) }
           .orEmpty()
-        localId to (combinedBaseline + reservedServerIds)
+        local.entryId to (combinedBaseline + reservedServerIds)
       }
       val candidateServer = nextExercises
         .filter { ex ->
@@ -1444,9 +1519,9 @@ internal class DeferredWatchTelemetryStore(
             !reservedServerIds.contains(ex.exerciseEntryId) &&
             baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
         }
-        .map { it.exerciseEntryId to it.name }
+        .map { ReconciliationExerciseCandidate(it.exerciseEntryId, it.name, it.exerciseId) }
       if (candidateServer.isNotEmpty()) {
-        matches.addAll(matchReconciledWatchExercisesWithBaselines(unmappedLocal, candidateServer, baselines))
+        matches.addAll(matchReconciledWatchExercisesByIdentity(unmappedLocal, candidateServer, baselines))
       }
     }
     if (matches.isEmpty()) {
@@ -1749,6 +1824,7 @@ internal class DeferredWatchTelemetryStore(
         pObj.put("localId", item.telemetry.localExerciseEntryId)
         pObj.put("clientId", item.telemetry.clientId)
         pObj.put("name", item.name)
+        item.exerciseId?.trim()?.takeIf { it.isNotEmpty() }?.let { pObj.put("exerciseId", it) }
         val samplesArr = JSONArray()
         for (sample in item.telemetry.samples) {
           samplesArr.put(JSONObject().put("t", sample.t).put("bpm", sample.bpm))
@@ -1831,6 +1907,7 @@ internal class DeferredWatchTelemetryStore(
             if (localId.isEmpty()) continue
             val clientId = pObj.optString("clientId", "").trim().ifEmpty { UUID.randomUUID().toString() }
             val name = pObj.optString("name", "")
+            val exerciseId = pObj.optString("exerciseId", "").trim().takeIf { it.isNotEmpty() }
             val samples = mutableListOf<HeartRateSample>()
             val samplesArr = pObj.optJSONArray("samples")
             if (samplesArr != null) {
@@ -1862,6 +1939,7 @@ internal class DeferredWatchTelemetryStore(
             }
             pendingMap[clientId] = PendingItem(
               name = name,
+              exerciseId = exerciseId,
               telemetry = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
                 localExerciseEntryId = localId,
                 samples = samples,
@@ -2403,7 +2481,11 @@ internal class PendingFinishTelemetryStore(
       obj.put("unresolved", unresArr)
       val planArr = JSONArray()
       for (ex in snap.planExercises) {
-        planArr.put(JSONObject().put("exerciseEntryId", ex.exerciseEntryId).put("name", ex.name))
+        val pObj = JSONObject()
+          .put("exerciseEntryId", ex.exerciseEntryId)
+          .put("name", ex.name)
+        ex.exerciseId?.trim()?.takeIf { it.isNotEmpty() }?.let { pObj.put("exerciseId", it) }
+        planArr.put(pObj)
       }
       obj.put("planExercises", planArr)
       val baseObj = JSONObject()
@@ -2544,6 +2626,7 @@ internal class PendingFinishTelemetryStore(
               PlannedExercise(
                 exerciseEntryId = entryId,
                 name = pObj.optString("name", ""),
+                exerciseId = pObj.optString("exerciseId", "").trim().takeIf { it.isNotEmpty() },
                 sets = emptyList()
               )
             )

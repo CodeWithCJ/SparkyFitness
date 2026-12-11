@@ -570,6 +570,8 @@ export interface WatchSetTargetPayload {
 export interface WatchPlannedExercisePayload {
   /** The exercise_entries id — what a heart-rate batch for this exercise names. */
   exerciseEntryId: string;
+  /** Library exercise id for unambiguous reconciliation of watch-added exercises. */
+  exerciseId?: string | null;
   name: string;
   /**
    * Index of the valid superset this exercise belongs to, shared with its
@@ -1481,6 +1483,9 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     /** Epoch-ms deadline and length of a running rest; only when resting. */
     restEndsAt?: number;
     restDurationSeconds?: number;
+    /** Set and exercise entry that triggered the running rest, for accurate watch rest attribution. */
+    restSetId?: string;
+    restExerciseEntryId?: string;
   }): Promise<void>;
   /**
    * Heart-rate batches received before JavaScript was listening. Kept until
