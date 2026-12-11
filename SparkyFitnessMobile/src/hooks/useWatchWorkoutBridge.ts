@@ -1023,6 +1023,21 @@ function earliestIncompleteChunkGroupWaitMs(
   return earliest;
 }
 
+function hasUploadableTelemetry(
+  session: SessionTelemetry,
+  exerciseEntryId: string
+): boolean {
+  const samples = session.samples.get(exerciseEntryId);
+  if (samples != null && samples.length >= 2) return true;
+  if (session.energy.get(exerciseEntryId) != null) return true;
+  const minutes = session.durations.get(exerciseEntryId);
+  if (minutes != null && minutes > 0) return true;
+  if (session.appleZones && exerciseEntryId === session.appleZoneEntryId) {
+    return true;
+  }
+  return false;
+}
+
 function pruneExpiredIncompleteChunkGroups(
   session: SessionTelemetry,
   sessionId: string,
@@ -1033,12 +1048,7 @@ function pruneExpiredIncompleteChunkGroups(
   let released = false;
   let changed = false;
   let earliestReleaseAtMs: number | null = null;
-  const incompleteEntries: {
-    groupKey: string;
-    group: NonNullable<SessionTelemetry['pendingChunkGroups']>[string];
-    firstSeenAt: number;
-  }[] = [];
-  const minFirstSeenAtByExercise = new Map<string, number>();
+  const nextGroups: NonNullable<SessionTelemetry['pendingChunkGroups']> = {};
   for (const [groupKey, group] of Object.entries(groups)) {
     if (group.received.length >= group.count) {
       released = true;
@@ -1049,17 +1059,7 @@ function pruneExpiredIncompleteChunkGroups(
     if (group.firstSeenAt == null) {
       changed = true;
     }
-    incompleteEntries.push({ groupKey, group, firstSeenAt });
-    const prevMin = minFirstSeenAtByExercise.get(group.exerciseEntryId);
-    if (prevMin == null || firstSeenAt < prevMin) {
-      minFirstSeenAtByExercise.set(group.exerciseEntryId, firstSeenAt);
-    }
-  }
-  const nextGroups: NonNullable<SessionTelemetry['pendingChunkGroups']> = {};
-  for (const { groupKey, group, firstSeenAt } of incompleteEntries) {
-    const exerciseEarliestFirstSeenAt =
-      minFirstSeenAtByExercise.get(group.exerciseEntryId) ?? firstSeenAt;
-    const elapsed = Math.max(0, nowMs - exerciseEarliestFirstSeenAt);
+    const elapsed = Math.max(0, nowMs - firstSeenAt);
     if (elapsed >= INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) {
       released = true;
       changed = true;
@@ -1070,8 +1070,7 @@ function pruneExpiredIncompleteChunkGroups(
       );
       continue;
     }
-    const releaseAtMs =
-      exerciseEarliestFirstSeenAt + INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS;
+    const releaseAtMs = firstSeenAt + INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS;
     earliestReleaseAtMs =
       earliestReleaseAtMs == null
         ? releaseAtMs
@@ -1456,19 +1455,85 @@ export function useWatchWorkoutBridge(
   // is still in flight without issuing a duplicate POST for Exercise A, and so telemetry
   // arriving mid-POST triggers a follow-up flush with the updated snapshot.
   const inFlightFlushEntriesRef = useRef<Map<string, number>>(new Map());
-  // Monotonic per-(`sessionId:exerciseEntryId`) revision bumped whenever telemetry
-  // mutates for an entry, allowing flushHeartRate to detect mid-POST arrivals.
-  const entryDirtyVersionRef = useRef<Map<string, number>>(new Map());
+  // Per-SessionTelemetry revision maps (WeakMap so pruned/discarded/replaced
+  // sessions never leak entries): `dirty` tracks mutations per exercise entry
+  // and `acked` tracks the latest `sentVersion` confirmed by the server.
+  const sessionEntryVersionsRef = useRef<
+    WeakMap<
+      SessionTelemetry,
+      { dirty: Map<string, number>; acked: Map<string, number> }
+    >
+  >(new WeakMap());
   const nextEntryDirtyVersionRef = useRef(0);
   const bumpEntryDirtyVersion = useCallback(
-    (sessionId: string, exerciseEntryId: string): void => {
+    (session: SessionTelemetry, exerciseEntryId: string): void => {
+      let state = sessionEntryVersionsRef.current.get(session);
+      if (!state) {
+        state = { dirty: new Map(), acked: new Map() };
+        sessionEntryVersionsRef.current.set(session, state);
+      }
       nextEntryDirtyVersionRef.current += 1;
-      entryDirtyVersionRef.current.set(
-        `${sessionId}:${exerciseEntryId}`,
-        nextEntryDirtyVersionRef.current
-      );
+      state.dirty.set(exerciseEntryId, nextEntryDirtyVersionRef.current);
     },
     []
+  );
+  const getEntryDirtyVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number =>
+      sessionEntryVersionsRef.current
+        .get(session)
+        ?.dirty.get(exerciseEntryId) ?? 0,
+    []
+  );
+  const getEntryAckedVersion = useCallback(
+    (session: SessionTelemetry, exerciseEntryId: string): number | undefined =>
+      sessionEntryVersionsRef.current.get(session)?.acked.get(exerciseEntryId),
+    []
+  );
+  const markEntryAckedVersion = useCallback(
+    (
+      session: SessionTelemetry,
+      exerciseEntryId: string,
+      version: number
+    ): void => {
+      let state = sessionEntryVersionsRef.current.get(session);
+      if (!state) {
+        state = { dirty: new Map(), acked: new Map() };
+        sessionEntryVersionsRef.current.set(session, state);
+      }
+      const prev = state.acked.get(exerciseEntryId);
+      if (prev === undefined || version > prev) {
+        state.acked.set(exerciseEntryId, version);
+      }
+    },
+    []
+  );
+  const hasPendingTelemetryForSession = useCallback(
+    (session: SessionTelemetry): boolean => {
+      if (
+        session.pendingChunkGroups != null &&
+        Object.keys(session.pendingChunkGroups).length > 0
+      ) {
+        return true;
+      }
+      const entryIds = new Set<string>([
+        ...session.samples.keys(),
+        ...session.energy.keys(),
+        ...session.durations.keys(),
+      ]);
+      if (session.appleZones && session.appleZoneEntryId) {
+        entryIds.add(session.appleZoneEntryId);
+      }
+      for (const exerciseEntryId of entryIds) {
+        if (!hasUploadableTelemetry(session, exerciseEntryId)) continue;
+        const dirtyVersion = getEntryDirtyVersion(session, exerciseEntryId);
+        const ackedVersion = getEntryAckedVersion(session, exerciseEntryId);
+        if (ackedVersion === undefined || ackedVersion < dirtyVersion) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [getEntryAckedVersion, getEntryDirtyVersion]
   );
   const replayRequestedDuringResolveRef = useRef<Set<string>>(new Set());
   // Ref-counted sessions currently awaiting `attachExerciseEntryWatchTelemetry`
@@ -8178,7 +8243,7 @@ export function useWatchWorkoutBridge(
             merged.sort(compareSampleTime);
           }
           session.samples.set(exerciseEntryId, merged);
-          bumpEntryDirtyVersion(payload.sessionId, exerciseEntryId);
+          bumpEntryDirtyVersion(session, exerciseEntryId);
           session.unposted = true;
         }
       }
@@ -8227,7 +8292,7 @@ export function useWatchWorkoutBridge(
         for (const [exerciseEntryId, kcal] of shares) {
           const existing = session.energy.get(exerciseEntryId) ?? 0;
           session.energy.set(exerciseEntryId, existing + kcal);
-          bumpEntryDirtyVersion(payload.sessionId, exerciseEntryId);
+          bumpEntryDirtyVersion(session, exerciseEntryId);
           session.unposted = true;
           if (live?.startedAt != null && kcal > 0) {
             useLiveWorkoutEnergyStore
@@ -8245,7 +8310,7 @@ export function useWatchWorkoutBridge(
         ] of attributed.durationsByExercise) {
           if (minutes > 0 && owned.has(exerciseEntryId)) {
             session.durations.set(exerciseEntryId, minutes);
-            bumpEntryDirtyVersion(payload.sessionId, exerciseEntryId);
+            bumpEntryDirtyVersion(session, exerciseEntryId);
           }
         }
         session.unposted = true;
@@ -8263,7 +8328,7 @@ export function useWatchWorkoutBridge(
             payload.exerciseEntryId,
             payload.durationMinutes
           );
-          bumpEntryDirtyVersion(payload.sessionId, payload.exerciseEntryId);
+          bumpEntryDirtyVersion(session, payload.exerciseEntryId);
           session.unposted = true;
         }
       }
@@ -8271,7 +8336,7 @@ export function useWatchWorkoutBridge(
       if (appleZones && owned.has(payload.exerciseEntryId)) {
         session.appleZones = appleZones;
         session.appleZoneEntryId = payload.exerciseEntryId;
-        bumpEntryDirtyVersion(payload.sessionId, payload.exerciseEntryId);
+        bumpEntryDirtyVersion(session, payload.exerciseEntryId);
         session.unposted = true;
       }
       syncPendingRef.current();
@@ -8493,6 +8558,14 @@ export function useWatchWorkoutBridge(
               heldForIncompleteChunks = true;
               continue;
             }
+            const currentVersion = getEntryDirtyVersion(
+              session,
+              exerciseEntryId
+            );
+            const ackedVersion = getEntryAckedVersion(session, exerciseEntryId);
+            if (ackedVersion !== undefined && ackedVersion >= currentVersion) {
+              continue;
+            }
             const entryBackoffKey = `${sessionId}:${exerciseEntryId}`;
             const inFlightEntryKey = `${flushEpoch}:${entryBackoffKey}`;
             const inFlightVersion =
@@ -8501,10 +8574,7 @@ export function useWatchWorkoutBridge(
               // Another flush pass already has this entry's POST in flight.
               // Keep session.unposted armed if newer telemetry arrived since
               // that pass claimed/built its snapshot; continue to remaining entries.
-              if (
-                (entryDirtyVersionRef.current.get(entryBackoffKey) ?? 0) >
-                inFlightVersion
-              ) {
+              if (currentVersion > inFlightVersion) {
                 session.unposted = true;
               }
               continue;
@@ -8524,19 +8594,7 @@ export function useWatchWorkoutBridge(
                 continue;
               }
             }
-            const preSamples = session.samples.get(exerciseEntryId) ?? [];
-            const preKcal = session.energy.get(exerciseEntryId);
-            const preMinutes = session.durations.get(exerciseEntryId);
-            const preAppleZones =
-              session.appleZones && exerciseEntryId === session.appleZoneEntryId
-                ? session.appleZones
-                : undefined;
-            if (
-              preSamples.length < 2 &&
-              preKcal == null &&
-              !(preMinutes != null && preMinutes > 0) &&
-              !preAppleZones
-            ) {
+            if (!hasUploadableTelemetry(session, exerciseEntryId)) {
               continue;
             }
             // Discarded while an earlier entry of this session was posting.
@@ -8544,11 +8602,9 @@ export function useWatchWorkoutBridge(
             // Claim before pre-POST awaits so a concurrent flush cannot enter
             // the same entry while awaiting offline/server checks, and build
             // the live payload snapshot after those awaits.
-            const claimedVersion =
-              entryDirtyVersionRef.current.get(entryBackoffKey) ?? 0;
             inFlightFlushEntriesRef.current.set(
               inFlightEntryKey,
-              claimedVersion
+              currentVersion
             );
             try {
               // Logged with no connection and not on the server yet: its entries
@@ -8625,8 +8681,10 @@ export function useWatchWorkoutBridge(
               ) {
                 continue;
               }
-              const sentVersion =
-                entryDirtyVersionRef.current.get(entryBackoffKey) ?? 0;
+              const sentVersion = getEntryDirtyVersion(
+                session,
+                exerciseEntryId
+              );
               inFlightFlushEntriesRef.current.set(
                 inFlightEntryKey,
                 sentVersion
@@ -8651,11 +8709,11 @@ export function useWatchWorkoutBridge(
                 ) {
                   break;
                 }
+                markEntryAckedVersion(session, exerciseEntryId, sentVersion);
                 flushEntryBackoffRef.current.delete(entryBackoffKey);
                 attachedAnyEntry = true;
                 if (
-                  (entryDirtyVersionRef.current.get(entryBackoffKey) ?? 0) >
-                  sentVersion
+                  getEntryDirtyVersion(session, exerciseEntryId) > sentVersion
                 ) {
                   session.unposted = true;
                   triggerFollowUpFlush = true;
@@ -8682,6 +8740,13 @@ export function useWatchWorkoutBridge(
                   session.samples.delete(exerciseEntryId);
                   session.energy.delete(exerciseEntryId);
                   session.durations.delete(exerciseEntryId);
+                  if (session.appleZoneEntryId === exerciseEntryId) {
+                    session.appleZones = undefined;
+                    session.appleZoneEntryId = undefined;
+                  }
+                  sessionEntryVersionsRef.current
+                    .get(session)
+                    ?.acked.delete(exerciseEntryId);
                   flushEntryBackoffRef.current.delete(entryBackoffKey);
                   addLog(
                     `Dropped watch telemetry for exercise entry ${exerciseEntryId}: server rejected it (${status})`,
@@ -8737,6 +8802,13 @@ export function useWatchWorkoutBridge(
             !discardedSessionsRef.current.has(sessionId) &&
             sessionsRef.current.get(sessionId) === session
           ) {
+            const isLastActivePass =
+              (inFlightFlushSessionsRef.current.get(sessionId) ?? 0) <= 1;
+            if (isLastActivePass) {
+              session.unposted =
+                hadSessionRetryableFailure ||
+                hasPendingTelemetryForSession(session);
+            }
             if (hadSessionRetryableFailure) {
               scheduleFlushRetry(sessionId, ownerRef.current, flushEpoch);
             }
@@ -8757,6 +8829,7 @@ export function useWatchWorkoutBridge(
               );
             }
             if (
+              isLastActivePass &&
               !hadSessionRetryableFailure &&
               earliestEntryBackoffAtMs == null &&
               !(heldForIncompleteChunks && earliestReleaseAtMs != null) &&
@@ -8813,7 +8886,16 @@ export function useWatchWorkoutBridge(
         void flushHeartRateRef.current({ respectEntryBackoff: true });
       }
     },
-    [clearFlushRetryTimer, pruneSessions, scheduleFlushRetry, settleEfforts]
+    [
+      clearFlushRetryTimer,
+      getEntryAckedVersion,
+      getEntryDirtyVersion,
+      hasPendingTelemetryForSession,
+      markEntryAckedVersion,
+      pruneSessions,
+      scheduleFlushRetry,
+      settleEfforts,
+    ]
   );
 
   const finishLiveWorkoutFromWatch = useCallback(
@@ -12214,6 +12296,12 @@ export function useWatchWorkoutBridge(
         saved,
         createSessionTelemetry
       );
+      for (const sid of saved.keys()) {
+        const mergedSession = sessionsRef.current.get(sid);
+        if (mergedSession) {
+          sessionEntryVersionsRef.current.delete(mergedSession);
+        }
+      }
       for (const discarded of discardedSessionsRef.current) {
         sessionsRef.current.delete(discarded);
       }
@@ -12351,7 +12439,6 @@ export function useWatchWorkoutBridge(
     const replayDuringResolve = replayRequestedDuringResolveRef.current;
     const inFlightFlushes = inFlightFlushSessionsRef.current;
     const inFlightEntries = inFlightFlushEntriesRef.current;
-    const entryDirtyVersions = entryDirtyVersionRef.current;
     const pendingArmedDiscards = pendingArmedDiscardsRef.current;
     return () => {
       mountedRef.current = false;
@@ -12364,7 +12451,7 @@ export function useWatchWorkoutBridge(
       replayDuringResolve.clear();
       inFlightFlushes.clear();
       inFlightEntries.clear();
-      entryDirtyVersions.clear();
+      sessionEntryVersionsRef.current = new WeakMap();
       pendingArmedDiscards.clear();
     };
   }, [clearAllDetachedTelemetryRetryTimers, clearAllFlushRetryTimers]);
@@ -12414,7 +12501,7 @@ export function useWatchWorkoutBridge(
       replayRequestedDuringResolveRef.current.clear();
       inFlightFlushSessionsRef.current.clear();
       inFlightFlushEntriesRef.current.clear();
-      entryDirtyVersionRef.current.clear();
+      sessionEntryVersionsRef.current = new WeakMap();
       pendingArmedDiscardsRef.current.clear();
       restoredRef.current = false;
       ownerRef.current = null;

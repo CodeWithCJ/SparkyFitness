@@ -23353,7 +23353,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     }
   });
 
-  it('does not let a staggered newer incomplete chunk group extend an earlier group 120s cap on the same exercise', async () => {
+  it('expires each incomplete chunk group on its own 120s deadline so a newer group keeps its full wait window', async () => {
     jest.useFakeTimers();
     try {
       jest.setSystemTime(new Date('2026-12-10T16:10:00.000Z'));
@@ -23408,9 +23408,17 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       });
       expect(mockAttachTelemetry).not.toHaveBeenCalled();
 
-      // Advancing only 10s more (to t0 + 120s) must release BOTH incomplete groups on ownedEntry1!
+      // At t0 + 120s, Group A expires independently, while Group B still keeps
+      // its own full 120s wait window (110s remaining).
       await act(async () => {
         await jest.advanceTimersByTimeAsync(10_000);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advancing 110s more (to t0 + 230s) expires Group B on its own deadline
+      // and attaches all accumulated samples and calories for ownedEntry1.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(110_000);
       });
       await waitFor(() => {
         expect(mockAttachTelemetry).toHaveBeenCalledWith(
@@ -23728,13 +23736,18 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     }
   });
 
-  it('triggers a follow-up flush with live combined telemetry when a batch arrives mid-POST for an in-flight exercise', async () => {
+  it('triggers a follow-up flush with live combined telemetry when a batch arrives mid-POST without resending unchanged sibling exercises', async () => {
     mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
 
     let resolveFirstPost!: () => void;
     const postedPayloads: Record<string, unknown>[] = [];
+    let entry2PostCount = 0;
     mockAttachTelemetry.mockImplementation(
       async (entryId: string, body: Record<string, unknown>) => {
+        if (entryId === ownedEntry2) {
+          entry2PostCount += 1;
+          return;
+        }
         if (entryId !== ownedEntry1) return;
         postedPayloads.push(body);
         if (postedPayloads.length === 1) {
@@ -23748,6 +23761,24 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     renderHook(() => useWatchWorkoutBridge(true, true));
     await waitFor(() => {
       expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Attach Exercise 2 first so its version is already acknowledged.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-ex2-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry2,
+        samples: [
+          { t: '2026-12-10T17:10:00.000Z', bpm: 120 },
+          { t: '2026-12-10T17:10:10.000Z', bpm: 125 },
+        ],
+        activeEnergyKcal: 6,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(entry2PostCount).toBe(1);
     });
 
     // Deliver initial batch for Exercise 1 -> starts first in-flight POST.
@@ -23768,6 +23799,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       hrSamples: detachedSamples,
       activeEnergyKcal: 10,
     });
+    expect(entry2PostCount).toBe(1);
 
     // While the first POST is still in flight, deliver a second batch for Exercise 1.
     // It must NOT start a concurrent duplicate POST.
@@ -23787,8 +23819,8 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     });
     expect(postedPayloads).toHaveLength(1);
 
-    // Resolve the first POST -> follow-up flush must automatically POST the combined live payload,
-    // and then settle with no redundant third POST.
+    // Resolve the first POST -> follow-up flush must automatically POST the combined live payload
+    // for Exercise 1, skip already-acknowledged Exercise 2, and settle with no third POST.
     await act(async () => {
       resolveFirstPost();
     });
@@ -23803,5 +23835,6 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       for (let i = 0; i < 6; i += 1) await Promise.resolve();
     });
     expect(postedPayloads).toHaveLength(2);
+    expect(entry2PostCount).toBe(1);
   });
 });
