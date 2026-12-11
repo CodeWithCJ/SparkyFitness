@@ -197,7 +197,7 @@ export async function createSession(
       custom_label:
         body.care_type === 'other' ? (body.custom_label ?? null) : null,
       provider: body.provider,
-      external_id: null,
+      external_id: body.external_id ?? null,
       notes: body.notes ?? null,
     },
     actingUserId

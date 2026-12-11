@@ -26,7 +26,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { TimeInput } from '@/components/ui/TimeInput';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import EnhancedFoodSearch from '../../components/FoodSearch/FoodSearch';
 import { FOOD_SEARCH_DIALOG_CONTENT_CLASS } from '../../components/FoodSearch/foodSearchDialogLayout';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -298,6 +298,7 @@ const MealCard = ({
   );
   const [bulkEntryTime, setBulkEntryTime] = useState('');
   const [isUpdatingTimes, setIsUpdatingTimes] = useState(false);
+  const setTimeSessionRef = useRef(0);
   // One viewer for the whole card; the clicked row supplies its own images.
   const { lightboxProps, openLightbox } = useImageLightbox();
 
@@ -317,7 +318,15 @@ const MealCard = ({
   const { mutateAsync: updateFoodEntry } = useUpdateFoodEntryMutation();
   const { mutateAsync: updateFoodEntryMeal } = useUpdateFoodEntryMealMutation();
 
+  const handleSetTimeOpenChange = (open: boolean) => {
+    if (!open) {
+      setTimeSessionRef.current += 1;
+    }
+    setSetTimeOpen(open);
+  };
+
   const openSetTimeDialog = () => {
+    setTimeSessionRef.current += 1;
     setSelectedTimeEntryIds(meal.entries.map((item) => item.id));
     setBulkEntryTime('');
     setSetTimeOpen(true);
@@ -325,6 +334,7 @@ const MealCard = ({
 
   const handleApplyBulkTime = async () => {
     if (selectedTimeEntryIds.length === 0) return;
+    const sessionId = setTimeSessionRef.current;
     setIsUpdatingTimes(true);
     try {
       const selectedItems = meal.entries.filter((item) =>
@@ -341,6 +351,7 @@ const MealCard = ({
             : updateFoodEntry({ id: item.id, data: { entry_time: timeVal } })
         )
       );
+      if (setTimeSessionRef.current !== sessionId) return;
       const failedIds = selectedItems
         .filter((_, idx) => results[idx]?.status === 'rejected')
         .map((item) => item.id);
@@ -1138,7 +1149,7 @@ const MealCard = ({
           </DialogContent>
         </Dialog>
       )}
-      <Dialog open={setTimeOpen} onOpenChange={setSetTimeOpen}>
+      <Dialog open={setTimeOpen} onOpenChange={handleSetTimeOpenChange}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -1230,7 +1241,7 @@ const MealCard = ({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setSetTimeOpen(false)}
+                onClick={() => handleSetTimeOpenChange(false)}
               >
                 {t('common.cancel', 'Cancel')}
               </Button>

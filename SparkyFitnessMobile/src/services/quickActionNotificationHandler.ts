@@ -74,9 +74,11 @@ async function handleHydrationLog(): Promise<void> {
   await logCustomWaterAmount({ entryDate, waterMl: 250 });
 }
 
-async function handleOralCareLog(): Promise<void> {
+async function handleOralCareLog(notificationId: string): Promise<void> {
   const now = new Date();
   const startedAt = new Date(now.getTime() - 120 * 1000);
+  const trimmedId = notificationId.trim();
+  const externalId = trimmedId ? `notif:${trimmedId}`.slice(0, 200) : undefined;
   await createOralCareSession({
     provider: 'manual',
     entry_date: getTodayDate(),
@@ -84,6 +86,7 @@ async function handleOralCareLog(): Promise<void> {
     end_time: now.toISOString(),
     duration_seconds: 120,
     care_type: 'brushing',
+    ...(externalId ? { external_id: externalId } : {}),
   });
 }
 
@@ -145,7 +148,7 @@ function processQuickActionResponse(
       if (actionId === HYDRATION_LOG_ACTION) {
         await handleHydrationLog();
       } else if (actionId === ORAL_CARE_LOG_ACTION) {
-        await handleOralCareLog();
+        await handleOralCareLog(response.notification.request.identifier);
       } else if (actionId === FASTING_END_ACTION) {
         await handleFastingEnd(
           response.notification.request.content.data?.fastId
