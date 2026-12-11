@@ -287,7 +287,12 @@ data class CustomComplicationRenderSpec(
   val supportsProgress: Boolean = false,
   val activeFastingStartedAtMs: Long? = null,
   val activeFastingTargetEndAtMs: Long? = null,
-  val fastingLiveClock: FastingLiveClock? = null
+  val fastingLiveClock: FastingLiveClock? = null,
+  /**
+   * The complication can draw a ring and every value that could is off in the phone app (only fasting so
+   * far), so the small image slot has no ring to draw.
+   */
+  val ringsTurnedOff: Boolean = false
 )
 
 object CustomComplicationCodec {
@@ -992,7 +997,8 @@ object CustomComplicationEngine {
         supportsProgress = definitionSupportsProgress(definition),
         activeFastingStartedAtMs = if (preview) null else activeFastStart,
         activeFastingTargetEndAtMs = if (preview) null else activeFastTargetEnd,
-        fastingLiveClock = liveClock
+        fastingLiveClock = liveClock,
+        ringsTurnedOff = ringValuesTurnedOff(definition, metrics)
       )
     }
 
@@ -1035,8 +1041,20 @@ object CustomComplicationEngine {
       hasNonDailyItems = hasNonDailyItems,
       supportsProgress = definitionSupportsProgress(definition),
       activeFastingStartedAtMs = if (preview) null else activeFastStart,
-      activeFastingTargetEndAtMs = if (preview) null else activeFastTargetEnd
+      activeFastingTargetEndAtMs = if (preview) null else activeFastTargetEnd,
+      ringsTurnedOff = ringValuesTurnedOff(definition, metrics)
     )
+  }
+
+  /**
+   * [definition] can draw a ring (the rule the picker uses) and every value of it that could is off in the
+   * phone app.
+   */
+  private fun ringValuesTurnedOff(definition: CustomComplicationDefinition, metrics: Map<String, CustomMetric>): Boolean {
+    if (!definitionSupportsProgress(definition)) return false
+    return definition.allItems()
+      .filter { sourceHasProgress(it.source) }
+      .all { metrics[it.source]?.turnedOff == true }
   }
 
   private fun buildCompactExtrasShortTitle(
@@ -1552,6 +1570,13 @@ open class CustomComplicationService : SuspendingTimelineComplicationDataSourceS
         }.orEmpty()
       }
 
+    /**
+     * The rings the small image slot draws, or null to draw the icon alone: that slot has no text, so while
+     * every ring value is off it shows the icon rather than the empty ring of a day with nothing synced yet.
+     */
+    internal fun smallImageRings(spec: CustomComplicationRenderSpec): List<RingLayerSpec>? =
+      if (spec.ringsTurnedOff) null else resolveEffectiveRings(spec)
+
     internal fun buildComplicationDataForContext(
       context: Context,
       type: ComplicationType,
@@ -1662,9 +1687,11 @@ open class CustomComplicationService : SuspendingTimelineComplicationDataSourceS
         }
 
         ComplicationType.SMALL_IMAGE -> {
-          val effectiveRings = resolveEffectiveRings(spec)
-          val img = CustomComplicationBitmaps.concentricRingsSmallImage(effectiveRings)
-            ?: return NoDataComplicationData()
+          val rings = smallImageRings(spec)
+          val img = when (rings) {
+            null -> CustomComplicationBitmaps.tintedIconSmallImage(context, iconRes, spec.primaryColorArgb)
+            else -> CustomComplicationBitmaps.concentricRingsSmallImage(rings)
+          } ?: return NoDataComplicationData()
           SmallImageComplicationData.Builder(
             smallImage = img,
             contentDescription = desc

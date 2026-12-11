@@ -99,6 +99,66 @@ class FastingTurnedOffTest {
     }
 
     @Test
+    fun `a small image slot draws the icon, not an empty ring, while its only ring value is off`() {
+        val ring = CustomComplicationDefinition(
+            id = "fast",
+            name = "Fast",
+            source = "fasting",
+            format = "percent",
+            gauge = true,
+            color = "fasting",
+            icon = "timer"
+        )
+        val offMetrics = CustomComplicationEngine.buildMetrics(
+            context(listOf("fasting")).copy(todayWeightKg = 72.5),
+            useLiveFast = false,
+            liveFast = null
+        )
+
+        val offSpec = CustomComplicationEngine.buildRenderSpec(ring, offMetrics, nowMs, today, Locale.US)
+        assertTrue(offSpec.ringsTurnedOff)
+        assertNull(CustomComplicationService.smallImageRings(offSpec))
+
+        // Next to a value that has no ring (a weight that is showing), there is still nothing to draw.
+        val withWeight = ring.copy(
+            id = "fast-weight",
+            extras = listOf(CustomComplicationItem(source = "weight", format = "value"))
+        )
+        val weightSpec = CustomComplicationEngine.buildRenderSpec(withWeight, offMetrics, nowMs, today, Locale.US)
+        assertTrue(weightSpec.longText.contains("72.5"))
+        assertTrue(weightSpec.ringsTurnedOff)
+        assertNull(CustomComplicationService.smallImageRings(weightSpec))
+
+        // Without a gauge it never draws a ring, so nothing changes for it.
+        val plain = ring.copy(id = "fast-plain", gauge = false)
+        val plainSpec = CustomComplicationEngine.buildRenderSpec(plain, offMetrics, nowMs, today, Locale.US)
+        assertFalse(plainSpec.ringsTurnedOff)
+        assertEquals(emptyList<RingLayerSpec>(), CustomComplicationService.smallImageRings(plainSpec))
+
+        // Next to a value that has a ring (steps), that ring is drawn.
+        val withSteps = ring.copy(
+            id = "fast-steps",
+            extras = listOf(CustomComplicationItem(source = "steps", format = "percent", color = "steps"))
+        )
+        val stepsSpec = CustomComplicationEngine.buildRenderSpec(withSteps, offMetrics, nowMs, today, Locale.US)
+        assertFalse(stepsSpec.ringsTurnedOff)
+        assertEquals(listOf(0.42f), CustomComplicationService.smallImageRings(stepsSpec)?.map { it.progress })
+
+        // On with no fast running, the slot keeps its empty ring.
+        val idleMetrics = CustomComplicationEngine.buildMetrics(
+            context(null).copy(fast = null),
+            useLiveFast = false,
+            liveFast = null
+        )
+        val idleSpec = CustomComplicationEngine.buildRenderSpec(ring, idleMetrics, nowMs, today, Locale.US)
+        assertFalse(idleSpec.ringsTurnedOff)
+        assertEquals(
+            listOf(RingLayerSpec(0f, idleSpec.primaryColorArgb)),
+            CustomComplicationService.smallImageRings(idleSpec)
+        )
+    }
+
+    @Test
     fun `a custom fasting value keeps its clock while fasting is on or the choices are unknown`() {
         for (offFeatures in listOf(null, emptyList(), listOf("medications"))) {
             val metrics = CustomComplicationEngine.buildMetrics(context(offFeatures), useLiveFast = true, liveFast = fast)
