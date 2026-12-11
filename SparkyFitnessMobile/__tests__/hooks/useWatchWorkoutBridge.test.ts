@@ -22926,4 +22926,75 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       jest.useRealTimers();
     }
   });
+
+  it('captures detached chunk arrival time before slow getWorkout verification so verification latency does not extend the 120s cap', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseGet!: (session: PresetSessionResponse) => void;
+      mockGetWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            releaseGet = resolve;
+          })
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:10:00.000Z', bpm: 121 },
+        { t: '2026-12-10T14:10:30.000Z', bpm: 127 },
+      ];
+      // Arrive at t0 while getWorkout(detachedSessionId) is slow.
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'slow-verify-chunk-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 13,
+          allowDetachedSync: true,
+          chunkGroupId: 'slow-verify-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      // 40s elapse before getWorkout resolves.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(40_000);
+        releaseGet(makeDetachedServerSession());
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'slow-verify-chunk-1',
+        ]);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Only 80s remain until t0 + 120s — advancing 80s must release the incomplete chunk group!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(80_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 13,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

@@ -658,6 +658,42 @@ internal fun resolveActiveTelemetryExerciseEntryId(
 }
 
 /**
+ * Resolves which exercise should own rest-period telemetry when a validated [PhoneRest.Resting]
+ * arrives from the phone:
+ * - An explicit phone-completed exercise (from this update or a prior completion-only update)
+ *   always takes ownership and overrides any earlier rest owner.
+ * - Otherwise, if an active rest is already running with the same inferred start timestamp
+ *   (within [sameRestToleranceMs]), preserve its current owner (e.g. phone `+15s` rest extension).
+ * - Otherwise (a genuinely new rest with no explicit phone-completed exercise), attribute to the
+ *   most recently logged exercise, falling back to the prior owner or current displayed step.
+ */
+internal fun resolvePhoneRestTelemetryOwner(
+  currentRestOwnerId: String?,
+  activeRestStartedAtMs: Long?,
+  incomingRestStartedAtMs: Long,
+  completedOnPhoneExerciseId: String?,
+  pendingPhoneCompletedExerciseId: String?,
+  lastLoggedExerciseEntryId: String?,
+  currentStepBeforeExerciseEntryId: String?,
+  sameRestToleranceMs: Long = 2_000L
+): String? {
+  val explicitPhoneCompleted = completedOnPhoneExerciseId?.takeIf { it.isNotBlank() }
+    ?: pendingPhoneCompletedExerciseId?.takeIf { it.isNotBlank() }
+  if (explicitPhoneCompleted != null) {
+    return explicitPhoneCompleted
+  }
+  val isExtendingSameRest = !currentRestOwnerId.isNullOrBlank() &&
+    activeRestStartedAtMs != null &&
+    abs(incomingRestStartedAtMs - activeRestStartedAtMs) <= sameRestToleranceMs
+  if (isExtendingSameRest) {
+    return currentRestOwnerId
+  }
+  return lastLoggedExerciseEntryId?.takeIf { it.isNotBlank() }
+    ?: currentRestOwnerId?.takeIf { it.isNotBlank() }
+    ?: currentStepBeforeExerciseEntryId?.takeIf { it.isNotBlank() }
+}
+
+/**
  * Accumulates per-exercise heart rate samples, HR-derived active calories, and
  * monotonic active duration across a direct-started Wear OS strength workout so
  * the watch can upload complete per-exercise telemetry directly to the server
@@ -691,6 +727,7 @@ class WatchExerciseTelemetryAccumulator {
 
   private val lock = Any()
   private var sessionId: String? = null
+  private var captureToken: Long = 0L
   private var activeExerciseEntryId: String? = null
   private var lastObservedMs: Long = -1L
   private var wasPaused: Boolean = false
@@ -704,7 +741,8 @@ class WatchExerciseTelemetryAccumulator {
     activeExerciseEntryId: String?,
     startedAtMs: Long,
     isPaused: Boolean = false
-  ) = synchronized(lock) {
+  ): Long = synchronized(lock) {
+    captureToken += 1L
     this.sessionId = sessionId.trim().takeIf { it.isNotEmpty() }
     this.idAliases.clear()
     this.creditedIntervals.clear()
@@ -713,7 +751,10 @@ class WatchExerciseTelemetryAccumulator {
     this.wasPaused = isPaused
     this.appliedPauseCutoffMs = null
     buckets.clear()
+    captureToken
   }
+
+  fun currentCaptureToken(): Long = synchronized(lock) { captureToken }
 
   fun onActiveExerciseObserved(
     exerciseEntryId: String?,
@@ -922,6 +963,7 @@ class WatchExerciseTelemetryAccumulator {
     }
 
   fun clear() = synchronized(lock) {
+    captureToken += 1L
     sessionId = null
     activeExerciseEntryId = null
     lastObservedMs = -1L
@@ -933,12 +975,15 @@ class WatchExerciseTelemetryAccumulator {
   }
 
   /**
-   * Clears accumulated telemetry ONLY if this accumulator still belongs to [expectedSessionId],
-   * so an async post-finish durability callback cannot wipe a newly started workout session.
+   * Clears accumulated telemetry ONLY if this accumulator still holds the exact session capture
+   * identified by [expectedCaptureToken], so a delayed post-finish durability callback cannot
+   * wipe a replacement capture (even one reusing the same `sessionId`).
    */
-  fun clearIfSession(expectedSessionId: String): Boolean = synchronized(lock) {
-    val cleanExpected = expectedSessionId.trim()
-    if (cleanExpected.isEmpty() || sessionId != cleanExpected) return@synchronized false
+  fun clearIfCaptureToken(expectedCaptureToken: Long): Boolean = synchronized(lock) {
+    if (expectedCaptureToken <= 0L || captureToken != expectedCaptureToken || sessionId == null) {
+      return@synchronized false
+    }
+    captureToken += 1L
     sessionId = null
     activeExerciseEntryId = null
     lastObservedMs = -1L
@@ -1410,6 +1455,29 @@ internal class DeferredWatchTelemetryStore(
     }
   }
 
+  /**
+   * Prunes deferred entries belonging to strictly older generations (`accountGen < currentGen`)
+   * or a different owner within [currentGen], while preserving entries for `>= currentGen` and
+   * the active owner so retired sessions never occupy bounded deferred slots after restart.
+   */
+  fun pruneStaleForActiveAccount(currentGen: Long, activeOwner: String?): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    val cleanOwner = activeOwner?.trim()
+    val removed = bySession.entries.removeIf { (_, entry) ->
+      when {
+        entry.accountGen < currentGen -> true
+        entry.accountGen > currentGen -> false
+        !cleanOwner.isNullOrEmpty() && entry.ownerId.isNotEmpty() && entry.ownerId != cleanOwner -> true
+        else -> false
+      }
+    }
+    if (removed) {
+      persistLocked()
+    } else {
+      true
+    }
+  }
+
   fun clear(): Boolean = synchronized(lock) {
     ensureHydratedLocked()
     bySession.clear()
@@ -1557,6 +1625,8 @@ internal class PendingFinishTelemetryStore(
   private val maxSnapshots: Int = 16,
   private val loadPersisted: () -> String? = { null },
   private val savePersisted: (String?) -> Boolean = { true },
+  private val loadOverflow: () -> String? = { null },
+  private val saveOverflow: (String?) -> Boolean = { true },
   hydrateOnInit: Boolean = true
 ) {
   internal data class Snapshot(
@@ -1572,144 +1642,345 @@ internal class PendingFinishTelemetryStore(
     val alreadyMatchedServerIds: Set<String>
   )
 
+  private data class PersistCapture(
+    val primaryItems: List<Snapshot>,
+    val primaryVersion: Long,
+    val needPrimary: Boolean,
+    val overflowItems: List<Snapshot>,
+    val overflowVersion: Long,
+    val needOverflow: Boolean
+  )
+
+  // Lock ordering: `ioLock` -> `lock` only (never `lock` -> `ioLock`).
+  // `lock` guards fast in-memory state only; all JSON serialization/parsing and disk I/O run
+  // strictly under `ioLock` outside `lock` so main-thread callers never block on disk commits.
   private val lock = Any()
-  private val snapshots = LinkedHashMap<String, Snapshot>()
+  private val ioLock = Any()
+  private val primarySnapshots = LinkedHashMap<String, Snapshot>()
+  private val overflowSnapshots = LinkedHashMap<String, Snapshot>()
   private var hydrated: Boolean = false
-  private var persistenceDirty: Boolean = false
+  private var primaryMutationVersion: Long = 0L
+  private var primaryPersistedVersion: Long = 0L
+  private var overflowMutationVersion: Long = 0L
+  private var overflowPersistedVersion: Long = 0L
+  private var lastPromotionPrimaryVersion: Long = 0L
   private val removedSessionsBeforeHydration = HashSet<String>()
   private var prunedThroughGenerationBeforeHydration: Long? = null
   private var clearedBeforeHydration: Boolean = false
 
   init {
     if (hydrateOnInit) {
+      ensureHydrated()
+    }
+  }
+
+  fun ensureHydrated() {
+    if (synchronized(lock) { hydrated }) return
+    synchronized(ioLock) {
+      if (synchronized(lock) { hydrated }) return
+      val loadedPrimary = parseSnapshots(loadPersisted())
+      val loadedOverflow = parseSnapshots(loadOverflow())
       synchronized(lock) {
-        ensureHydratedLocked()
+        if (hydrated) return@synchronized
+        hydrated = true
+        if (clearedBeforeHydration) {
+          if (loadedPrimary.isNotEmpty()) primaryMutationVersion += 1L
+          if (loadedOverflow.isNotEmpty()) overflowMutationVersion += 1L
+          return@synchronized
+        }
+        val preHydrationPrimary = ArrayList(primarySnapshots.values)
+        val preHydrationOverflow = ArrayList(overflowSnapshots.values)
+        val preHydrationIds = HashSet<String>(preHydrationPrimary.size + preHydrationOverflow.size).apply {
+          for (s in preHydrationPrimary) add(s.snapshotId)
+          for (s in preHydrationOverflow) add(s.snapshotId)
+        }
+        var droppedPrimary = false
+        var droppedOverflow = false
+        val survivingPrimary = LinkedHashMap<String, Snapshot>()
+        for (snap in loadedPrimary) {
+          val prunedGen = prunedThroughGenerationBeforeHydration
+          val retired = (prunedGen != null && snap.accountGen <= prunedGen) ||
+            snap.sessionId in removedSessionsBeforeHydration
+          if (retired) {
+            droppedPrimary = true
+            continue
+          }
+          if (snap.snapshotId !in preHydrationIds) {
+            survivingPrimary[snap.snapshotId] = snap
+          }
+        }
+        val survivingOverflow = LinkedHashMap<String, Snapshot>()
+        for (snap in loadedOverflow) {
+          val prunedGen = prunedThroughGenerationBeforeHydration
+          val retired = (prunedGen != null && snap.accountGen <= prunedGen) ||
+            snap.sessionId in removedSessionsBeforeHydration
+          if (retired) {
+            droppedOverflow = true
+            continue
+          }
+          if (snap.snapshotId !in preHydrationIds && !survivingPrimary.containsKey(snap.snapshotId)) {
+            survivingOverflow[snap.snapshotId] = snap
+          }
+        }
+        primarySnapshots.clear()
+        overflowSnapshots.clear()
+        var spilledIntoOverflow = false
+        var promotedFromOverflow = false
+        fun insertOrdered(snap: Snapshot, wasInOverflow: Boolean) {
+          if (primarySnapshots.size < maxSnapshots) {
+            primarySnapshots[snap.snapshotId] = snap
+            if (wasInOverflow) promotedFromOverflow = true
+          } else {
+            overflowSnapshots[snap.snapshotId] = snap
+            if (!wasInOverflow) spilledIntoOverflow = true
+          }
+        }
+        for (snap in survivingPrimary.values) insertOrdered(snap, wasInOverflow = false)
+        for (snap in survivingOverflow.values) insertOrdered(snap, wasInOverflow = true)
+        for (snap in preHydrationPrimary) insertOrdered(snap, wasInOverflow = false)
+        for (snap in preHydrationOverflow) insertOrdered(snap, wasInOverflow = true)
+
+        if (droppedPrimary || spilledIntoOverflow || promotedFromOverflow || preHydrationPrimary.isNotEmpty()) {
+          primaryMutationVersion += 1L
+          if (promotedFromOverflow) {
+            lastPromotionPrimaryVersion = primaryMutationVersion
+          }
+        }
+        if (droppedOverflow || spilledIntoOverflow || promotedFromOverflow || preHydrationOverflow.isNotEmpty()) {
+          overflowMutationVersion += 1L
+        }
       }
     }
   }
 
-  fun ensureHydrated() = synchronized(lock) {
-    ensureHydratedLocked()
-  }
-
-  private fun ensureHydratedLocked() {
-    if (hydrated) return
-    hydrated = true
-    val loaded = parseSnapshots(loadPersisted())
-    if (clearedBeforeHydration) {
-      if (loaded.isNotEmpty()) persistenceDirty = true
-      return
-    }
-    var droppedAny = false
-    val merged = LinkedHashMap<String, Snapshot>()
-    for (snap in loaded) {
-      val prunedGen = prunedThroughGenerationBeforeHydration
-      val retired = (prunedGen != null && snap.accountGen <= prunedGen) ||
-        snap.sessionId in removedSessionsBeforeHydration
-      if (retired) {
-        droppedAny = true
-        continue
+  private fun putSnapshotLocked(snapshot: Snapshot) {
+    when {
+      primarySnapshots.containsKey(snapshot.snapshotId) -> {
+        primarySnapshots[snapshot.snapshotId] = snapshot
+        primaryMutationVersion += 1L
       }
-      if (!snapshots.containsKey(snap.snapshotId)) {
-        merged[snap.snapshotId] = snap
+      overflowSnapshots.containsKey(snapshot.snapshotId) -> {
+        overflowSnapshots[snapshot.snapshotId] = snapshot
+        overflowMutationVersion += 1L
+        rebalanceLocked()
+      }
+      primarySnapshots.size < maxSnapshots -> {
+        primarySnapshots[snapshot.snapshotId] = snapshot
+        primaryMutationVersion += 1L
+      }
+      else -> {
+        overflowSnapshots[snapshot.snapshotId] = snapshot
+        overflowMutationVersion += 1L
       }
     }
-    merged.putAll(snapshots)
-    snapshots.clear()
-    snapshots.putAll(merged)
-    while (snapshots.size > maxSnapshots) {
-      val oldest = snapshots.keys.firstOrNull() ?: break
-      snapshots.remove(oldest)
-      droppedAny = true
+  }
+
+  private fun rebalanceLocked() {
+    if (primarySnapshots.size >= maxSnapshots || overflowSnapshots.isEmpty()) return
+    var promotedAny = false
+    val iter = overflowSnapshots.entries.iterator()
+    while (primarySnapshots.size < maxSnapshots && iter.hasNext()) {
+      val (id, snap) = iter.next()
+      iter.remove()
+      primarySnapshots[id] = snap
+      promotedAny = true
     }
-    if (droppedAny) {
-      persistenceDirty = true
+    if (promotedAny) {
+      primaryMutationVersion += 1L
+      lastPromotionPrimaryVersion = primaryMutationVersion
+      overflowMutationVersion += 1L
     }
   }
 
-  fun hasDirtyPersistence(): Boolean = synchronized(lock) { persistenceDirty }
-
-  fun persistNow(): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    persistLocked()
+  fun hasDirtyPersistence(): Boolean = synchronized(lock) {
+    primaryMutationVersion > primaryPersistedVersion ||
+      overflowMutationVersion > overflowPersistedVersion
   }
 
-  fun retryPersistence(): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    if (!persistenceDirty) return@synchronized true
-    persistLocked()
+  fun persistNow(): Boolean = persistDirty(forceWrite = true)
+
+  fun retryPersistence(): Boolean {
+    ensureHydrated()
+    if (!hasDirtyPersistence()) return true
+    return persistDirty(forceWrite = false)
+  }
+
+  private fun persistDirty(forceWrite: Boolean): Boolean {
+    ensureHydrated()
+    return synchronized(ioLock) {
+      val targetVersions = synchronized(lock) {
+        primaryMutationVersion to overflowMutationVersion
+      }
+      var forced = forceWrite
+      for (pass in 0 until 4) {
+        val capture = synchronized(lock) {
+          PersistCapture(
+            primaryItems = primarySnapshots.values.toList(),
+            primaryVersion = primaryMutationVersion,
+            needPrimary = forced || primaryMutationVersion > primaryPersistedVersion,
+            overflowItems = overflowSnapshots.values.toList(),
+            overflowVersion = overflowMutationVersion,
+            needOverflow = (forced && overflowSnapshots.isNotEmpty()) ||
+              overflowMutationVersion > overflowPersistedVersion
+          )
+        }
+        forced = false
+        if (!capture.needPrimary && !capture.needOverflow) {
+          return@synchronized true
+        }
+        if (capture.needPrimary) {
+          val serializedPrimary = serializeSnapshots(capture.primaryItems)
+          if (savePersisted(serializedPrimary)) {
+            synchronized(lock) {
+              if (capture.primaryVersion > primaryPersistedVersion) {
+                primaryPersistedVersion = capture.primaryVersion
+              }
+            }
+          } else {
+            return@synchronized false
+          }
+        }
+        if (capture.needOverflow) {
+          // Never shrink overflow on disk before promoted items have durably committed to primary.
+          val promotionDurable = synchronized(lock) {
+            primaryPersistedVersion >= lastPromotionPrimaryVersion
+          }
+          if (!promotionDurable) {
+            return@synchronized false
+          }
+          val serializedOverflow = serializeSnapshots(capture.overflowItems)
+          if (saveOverflow(serializedOverflow)) {
+            synchronized(lock) {
+              if (capture.overflowVersion > overflowPersistedVersion) {
+                overflowPersistedVersion = capture.overflowVersion
+              }
+            }
+          } else {
+            return@synchronized false
+          }
+        }
+        if (!hasDirtyPersistence()) {
+          return@synchronized true
+        }
+      }
+      synchronized(lock) {
+        primaryPersistedVersion >= targetVersions.first &&
+          overflowPersistedVersion >= targetVersions.second
+      }
+    }
   }
 
   /**
-   * Records [snapshot] in memory without touching disk (safe to invoke synchronously on the main
-   * thread during `finishWorkout`); callers immediately follow up with [persistNow] on `Dispatchers.IO`.
+   * Records [snapshot] in memory without touching disk or acquiring [ioLock] (safe to invoke
+   * synchronously on the main thread during `finishWorkout`); excess snapshots beyond
+   * [maxSnapshots] spill into [overflowSnapshots] instead of evicting older unaccepted snapshots.
    */
   fun enqueueInMemory(snapshot: Snapshot) = synchronized(lock) {
     if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized
-    snapshots[snapshot.snapshotId] = snapshot
-    while (snapshots.size > maxSnapshots) {
-      val oldest = snapshots.keys.firstOrNull() ?: break
-      snapshots.remove(oldest)
-    }
-    persistenceDirty = true
+    putSnapshotLocked(snapshot)
   }
 
   /** Convenience helper for unit tests and IO callers that enqueue and persist immediately. */
-  fun enqueue(snapshot: Snapshot): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized true
-    snapshots[snapshot.snapshotId] = snapshot
-    while (snapshots.size > maxSnapshots) {
-      val oldest = snapshots.keys.firstOrNull() ?: break
-      snapshots.remove(oldest)
+  fun enqueue(snapshot: Snapshot): Boolean {
+    ensureHydrated()
+    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return true
+    synchronized(lock) {
+      putSnapshotLocked(snapshot)
     }
-    persistLocked()
+    return persistDirty(forceWrite = false)
   }
 
   fun contains(snapshotId: String): Boolean = synchronized(lock) {
-    snapshots.containsKey(snapshotId)
+    primarySnapshots.containsKey(snapshotId) || overflowSnapshots.containsKey(snapshotId)
   }
 
-  fun hasSession(sessionId: String): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    snapshots.values.any { it.sessionId == sessionId }
-  }
-
-  fun listAll(): List<Snapshot> = synchronized(lock) {
-    ensureHydratedLocked()
-    snapshots.values.toList()
-  }
-
-  fun isEmpty(): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    snapshots.isEmpty()
-  }
-
-  fun markSummariesAccepted(snapshotId: String, acceptedClientIds: Set<String>): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    if (acceptedClientIds.isEmpty()) return@synchronized true
-    val cur = snapshots[snapshotId] ?: return@synchronized true
-    val remaining = cur.remainingSummaries.filterNot { it.clientId in acceptedClientIds }
-    if (remaining.size == cur.remainingSummaries.size) return@synchronized true
-    val updated = cur.copy(remainingSummaries = remaining)
-    if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
-      snapshots.remove(snapshotId)
-    } else {
-      snapshots[snapshotId] = updated
+  fun hasSession(sessionId: String): Boolean {
+    ensureHydrated()
+    return synchronized(lock) {
+      primarySnapshots.values.any { it.sessionId == sessionId } ||
+        overflowSnapshots.values.any { it.sessionId == sessionId }
     }
-    persistLocked()
   }
 
-  fun markUnresolvedRetained(snapshotId: String): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    val cur = snapshots[snapshotId] ?: return@synchronized true
-    val updated = cur.copy(unresolvedRetained = true)
-    if (updated.remainingSummaries.isEmpty()) {
-      snapshots.remove(snapshotId)
-    } else {
-      snapshots[snapshotId] = updated
+  fun listAll(): List<Snapshot> {
+    ensureHydrated()
+    return synchronized(lock) {
+      primarySnapshots.values.toList() + overflowSnapshots.values.toList()
     }
-    persistLocked()
+  }
+
+  fun isEmpty(): Boolean {
+    ensureHydrated()
+    return synchronized(lock) {
+      primarySnapshots.isEmpty() && overflowSnapshots.isEmpty()
+    }
+  }
+
+  internal fun primaryCount(): Int = synchronized(lock) { primarySnapshots.size }
+
+  internal fun overflowCount(): Int = synchronized(lock) { overflowSnapshots.size }
+
+  fun markSummariesAccepted(snapshotId: String, acceptedClientIds: Set<String>): Boolean {
+    ensureHydrated()
+    if (acceptedClientIds.isEmpty()) return true
+    val changed = synchronized(lock) {
+      val inPrimary = primarySnapshots.containsKey(snapshotId)
+      val cur = if (inPrimary) primarySnapshots[snapshotId] else overflowSnapshots[snapshotId]
+      if (cur == null) return@synchronized false
+      val remaining = cur.remainingSummaries.filterNot { it.clientId in acceptedClientIds }
+      if (remaining.size == cur.remainingSummaries.size) return@synchronized false
+      val updated = cur.copy(remainingSummaries = remaining)
+      val settled = updated.remainingSummaries.isEmpty() &&
+        (updated.unresolved.isEmpty() || updated.unresolvedRetained)
+      if (inPrimary) {
+        if (settled) {
+          primarySnapshots.remove(snapshotId)
+          primaryMutationVersion += 1L
+          rebalanceLocked()
+        } else {
+          primarySnapshots[snapshotId] = updated
+          primaryMutationVersion += 1L
+        }
+      } else {
+        if (settled) {
+          overflowSnapshots.remove(snapshotId)
+        } else {
+          overflowSnapshots[snapshotId] = updated
+        }
+        overflowMutationVersion += 1L
+      }
+      true
+    }
+    return if (changed) persistDirty(forceWrite = false) else true
+  }
+
+  fun markUnresolvedRetained(snapshotId: String): Boolean {
+    ensureHydrated()
+    val changed = synchronized(lock) {
+      val inPrimary = primarySnapshots.containsKey(snapshotId)
+      val cur = if (inPrimary) primarySnapshots[snapshotId] else overflowSnapshots[snapshotId]
+      if (cur == null) return@synchronized false
+      val updated = cur.copy(unresolvedRetained = true)
+      if (inPrimary) {
+        if (updated.remainingSummaries.isEmpty()) {
+          primarySnapshots.remove(snapshotId)
+          primaryMutationVersion += 1L
+          rebalanceLocked()
+        } else {
+          primarySnapshots[snapshotId] = updated
+          primaryMutationVersion += 1L
+        }
+      } else {
+        if (updated.remainingSummaries.isEmpty()) {
+          overflowSnapshots.remove(snapshotId)
+        } else {
+          overflowSnapshots[snapshotId] = updated
+        }
+        overflowMutationVersion += 1L
+      }
+      true
+    }
+    return if (changed) persistDirty(forceWrite = false) else true
   }
 
   /**
@@ -1720,49 +1991,85 @@ internal class PendingFinishTelemetryStore(
     snapshotId: String,
     acceptedClientIds: Set<String>,
     matchedServerIds: Set<String>
-  ): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    if (acceptedClientIds.isEmpty()) return@synchronized true
-    val cur = snapshots[snapshotId] ?: return@synchronized true
-    val remainingUnresolved = cur.unresolved.filterNot { it.clientId in acceptedClientIds }
-    if (remainingUnresolved.size == cur.unresolved.size) return@synchronized true
-    val updated = cur.copy(
-      unresolved = remainingUnresolved,
-      alreadyMatchedServerIds = cur.alreadyMatchedServerIds + matchedServerIds
-    )
-    if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
-      snapshots.remove(snapshotId)
-    } else {
-      snapshots[snapshotId] = updated
+  ): Boolean {
+    ensureHydrated()
+    if (acceptedClientIds.isEmpty()) return true
+    val changed = synchronized(lock) {
+      val inPrimary = primarySnapshots.containsKey(snapshotId)
+      val cur = if (inPrimary) primarySnapshots[snapshotId] else overflowSnapshots[snapshotId]
+      if (cur == null) return@synchronized false
+      val remainingUnresolved = cur.unresolved.filterNot { it.clientId in acceptedClientIds }
+      if (remainingUnresolved.size == cur.unresolved.size) return@synchronized false
+      val updated = cur.copy(
+        unresolved = remainingUnresolved,
+        alreadyMatchedServerIds = cur.alreadyMatchedServerIds + matchedServerIds
+      )
+      val settled = updated.remainingSummaries.isEmpty() &&
+        (updated.unresolved.isEmpty() || updated.unresolvedRetained)
+      if (inPrimary) {
+        if (settled) {
+          primarySnapshots.remove(snapshotId)
+          primaryMutationVersion += 1L
+          rebalanceLocked()
+        } else {
+          primarySnapshots[snapshotId] = updated
+          primaryMutationVersion += 1L
+        }
+      } else {
+        if (settled) {
+          overflowSnapshots.remove(snapshotId)
+        } else {
+          overflowSnapshots[snapshotId] = updated
+        }
+        overflowMutationVersion += 1L
+      }
+      true
     }
-    persistLocked()
+    return if (changed) persistDirty(forceWrite = false) else true
   }
 
   fun removeSessionInMemory(sessionId: String) = synchronized(lock) {
     if (!hydrated) removedSessionsBeforeHydration.add(sessionId)
-    if (snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }) {
-      persistenceDirty = true
+    val removedPrimary = primarySnapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+    val removedOverflow = overflowSnapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+    if (removedPrimary) primaryMutationVersion += 1L
+    if (removedOverflow) overflowMutationVersion += 1L
+    if (removedPrimary) rebalanceLocked()
+  }
+
+  fun removeSession(sessionId: String): Boolean {
+    ensureHydrated()
+    val shouldPersist = synchronized(lock) {
+      val removedPrimary = primarySnapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+      val removedOverflow = overflowSnapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
+      if (removedPrimary) primaryMutationVersion += 1L
+      if (removedOverflow) overflowMutationVersion += 1L
+      if (removedPrimary) rebalanceLocked()
+      removedPrimary || removedOverflow ||
+        primaryMutationVersion > primaryPersistedVersion ||
+        overflowMutationVersion > overflowPersistedVersion
     }
+    return if (shouldPersist) persistDirty(forceWrite = false) else true
   }
 
-  fun removeSession(sessionId: String): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    val removed = snapshots.entries.removeIf { (_, snap) -> snap.sessionId == sessionId }
-    if (removed || persistenceDirty) persistLocked() else true
-  }
-
-  fun pruneRetired(currentGen: Long, activeOwner: String?): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
+  fun pruneRetired(currentGen: Long, activeOwner: String?): Boolean {
+    ensureHydrated()
     val cleanOwner = activeOwner?.trim()
-    val removed = snapshots.entries.removeIf { (_, snap) ->
-      when {
+    val changed = synchronized(lock) {
+      fun isRetired(snap: Snapshot): Boolean = when {
         snap.accountGen < currentGen -> true
         snap.accountGen > currentGen -> false
         !cleanOwner.isNullOrEmpty() && snap.ownerId.isNotEmpty() && snap.ownerId != cleanOwner -> true
         else -> false
       }
+      val removedPrimary = primarySnapshots.entries.removeIf { (_, snap) -> isRetired(snap) }
+      val removedOverflow = overflowSnapshots.entries.removeIf { (_, snap) -> isRetired(snap) }
+      if (removedPrimary) primaryMutationVersion += 1L
+      if (removedOverflow) overflowMutationVersion += 1L
+      if (removedPrimary) rebalanceLocked()
+      removedPrimary || removedOverflow
     }
-    if (removed) persistLocked() else true
+    return if (changed) persistDirty(forceWrite = false) else true
   }
 
   fun pruneThroughGenerationInMemory(retiredThroughGeneration: Long) = synchronized(lock) {
@@ -1774,33 +2081,45 @@ internal class PendingFinishTelemetryStore(
         max(prev, retiredThroughGeneration)
       }
     }
-    if (snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }) {
-      persistenceDirty = true
-    }
+    val removedPrimary = primarySnapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+    val removedOverflow = overflowSnapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+    if (removedPrimary) primaryMutationVersion += 1L
+    if (removedOverflow) overflowMutationVersion += 1L
+    if (removedPrimary) rebalanceLocked()
   }
 
-  fun pruneThroughGeneration(retiredThroughGeneration: Long): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    val removed = snapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
-    if (removed || persistenceDirty) persistLocked() else true
+  fun pruneThroughGeneration(retiredThroughGeneration: Long): Boolean {
+    ensureHydrated()
+    val shouldPersist = synchronized(lock) {
+      val removedPrimary = primarySnapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+      val removedOverflow = overflowSnapshots.entries.removeIf { (_, snap) -> snap.accountGen <= retiredThroughGeneration }
+      if (removedPrimary) primaryMutationVersion += 1L
+      if (removedOverflow) overflowMutationVersion += 1L
+      if (removedPrimary) rebalanceLocked()
+      removedPrimary || removedOverflow ||
+        primaryMutationVersion > primaryPersistedVersion ||
+        overflowMutationVersion > overflowPersistedVersion
+    }
+    return if (shouldPersist) persistDirty(forceWrite = false) else true
   }
 
   fun clearInMemory() = synchronized(lock) {
     if (!hydrated) clearedBeforeHydration = true
-    snapshots.clear()
-    persistenceDirty = true
+    primarySnapshots.clear()
+    overflowSnapshots.clear()
+    primaryMutationVersion += 1L
+    overflowMutationVersion += 1L
   }
 
-  fun clear(): Boolean = synchronized(lock) {
-    ensureHydratedLocked()
-    snapshots.clear()
-    persistLocked()
-  }
-
-  private fun persistLocked(): Boolean {
-    val ok = savePersisted(serializeSnapshots(snapshots.values))
-    persistenceDirty = !ok
-    return ok
+  fun clear(): Boolean {
+    ensureHydrated()
+    synchronized(lock) {
+      primarySnapshots.clear()
+      overflowSnapshots.clear()
+      primaryMutationVersion += 1L
+      overflowMutationVersion += 1L
+    }
+    return persistDirty(forceWrite = false)
   }
 
   private fun serializeSnapshots(items: Collection<Snapshot>): String? {

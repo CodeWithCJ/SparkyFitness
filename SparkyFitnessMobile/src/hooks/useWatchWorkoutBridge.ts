@@ -1396,10 +1396,27 @@ export function useWatchWorkoutBridge(
     new Map()
   );
   // Batches from a watch-started workout (with `allowDetachedSync: true`) held
-  // unacked while `getWorkout(sessionId)` verifies ownership on the server.
+  // unacked while `getWorkout(sessionId)` verifies ownership on the server,
+  // paired with each batch's initial arrival timestamp so chunked wait caps are
+  // never extended by detached verification latency or retries.
   const pendingDetachedBatchesRef = useRef<
-    Map<string, WatchHeartRateBatchPayload[]>
+    Map<string, { payload: WatchHeartRateBatchPayload; receivedAt: number }[]>
   >(new Map());
+  // Earliest arrival timestamp seen for each detached chunk group
+  // (`${sessionId}:${exerciseEntryId}:${groupId}`) so transient `getWorkout`
+  // retries still honor the original arrival deadline.
+  const detachedChunkArrivalAtRef = useRef<Map<string, number>>(new Map());
+  const clearDetachedChunkArrivalsForSession = useCallback(
+    (sessionId: string): void => {
+      const prefix = `${sessionId}:`;
+      for (const key of detachedChunkArrivalAtRef.current.keys()) {
+        if (key.startsWith(prefix)) {
+          detachedChunkArrivalAtRef.current.delete(key);
+        }
+      }
+    },
+    []
+  );
   const resolvingDetachedSessionsRef = useRef<Map<string, symbol>>(new Map());
   const retryDetachedSessionsRef = useRef<Map<string, number>>(new Map());
   const retryDetachedTokenSeqRef = useRef(0);
@@ -1599,7 +1616,7 @@ export function useWatchWorkoutBridge(
   // concurrent session flushes cannot commit out-of-order snapshots.
   const revChainPersistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const handleHeartRateBatchRef = useRef<
-    (payload: WatchHeartRateBatchPayload) => void
+    (payload: WatchHeartRateBatchPayload, receivedAtOverride?: number) => void
   >(() => undefined);
   // False until the saved buffer has been merged. A batch for a session that
   // is not live yet has to stay in the native queue so that replay can apply
@@ -3557,13 +3574,14 @@ export function useWatchWorkoutBridge(
               detachedTelemetryRetryTimersRef.current.has(sessionId) ||
               replayRequestedDuringResolveRef.current.has(sessionId);
             pendingDetachedBatchesRef.current.delete(sessionId);
+            clearDetachedChunkArrivalsForSession(sessionId);
             resolvingDetachedSessionsRef.current.delete(sessionId);
             retryDetachedSessionsRef.current.delete(sessionId);
             clearDetachedTelemetryRetryTimer(sessionId, true);
             clearFlushRetryTimer(sessionId, true);
             replayRequestedDuringResolveRef.current.delete(sessionId);
             const heldAckIds = heldBatches
-              .map((b) => b.clientId || b.queueId)
+              .map(({ payload: b }) => b.clientId || b.queueId)
               .filter((id): id is string => Boolean(id));
             if (heldAckIds.length > 0) {
               const ack = WatchConnectivity?.ackHeartRateBatches?.(heldAckIds);
@@ -4878,6 +4896,7 @@ export function useWatchWorkoutBridge(
       }),
     [
       applyDetachedMutationsToExercises,
+      clearDetachedChunkArrivalsForSession,
       clearDetachedTelemetryRetryTimer,
       clearFlushRetryTimer,
       enqueueDetachedSessionWork,
@@ -7583,11 +7602,15 @@ export function useWatchWorkoutBridge(
   );
 
   const handleHeartRateBatch = useCallback(
-    (payload: WatchHeartRateBatchPayload): void => {
+    (
+      payload: WatchHeartRateBatchPayload,
+      receivedAtOverride?: number
+    ): void => {
       // A batch delivered while the saved buffer is still loading may already
       // be in that buffer. Mutating now lets mergeEnergy add it twice.
       // The native queue keeps it for the replay after the merge.
       if (!restoredRef.current) return;
+      const arrivalAt = receivedAtOverride ?? Date.now();
       // Only a batch stamped with the active server config is applied. One
       // for another config stays in the native queue for that config to
       // replay; acking would discard it. The native module stamps every
@@ -7683,12 +7706,30 @@ export function useWatchWorkoutBridge(
           }
           const heldList =
             pendingDetachedBatchesRef.current.get(sessionId) ?? [];
+          const detachedChunkMeta = validChunkMeta(payload);
+          if (detachedChunkMeta != null) {
+            const arrivalKey = `${sessionId}:${payload.exerciseEntryId}:${detachedChunkMeta.groupId}`;
+            const prevArrival =
+              detachedChunkArrivalAtRef.current.get(arrivalKey);
+            detachedChunkArrivalAtRef.current.set(
+              arrivalKey,
+              prevArrival != null ? Math.min(prevArrival, arrivalAt) : arrivalAt
+            );
+          }
           const batchKey = payload.clientId || payload.queueId;
-          if (
-            !batchKey ||
-            !heldList.some((b) => (b.clientId || b.queueId) === batchKey)
-          ) {
-            heldList.push(payload);
+          const existingHeld = batchKey
+            ? heldList.find(
+                (entry) =>
+                  (entry.payload.clientId || entry.payload.queueId) === batchKey
+              )
+            : undefined;
+          if (existingHeld) {
+            existingHeld.receivedAt = Math.min(
+              existingHeld.receivedAt,
+              arrivalAt
+            );
+          } else {
+            heldList.push({ payload, receivedAt: arrivalAt });
             pendingDetachedBatchesRef.current.set(sessionId, heldList);
           }
           if (resolvingDetachedSessionsRef.current.has(sessionId)) {
@@ -7761,9 +7802,10 @@ export function useWatchWorkoutBridge(
               if (held.length === 0) return;
 
               const heldAckIds = held
-                .map((b) => b.clientId || b.queueId)
+                .map(({ payload: b }) => b.clientId || b.queueId)
                 .filter((id): id is string => Boolean(id));
               if (discardedSessionsRef.current.has(sessionId)) {
+                clearDetachedChunkArrivalsForSession(sessionId);
                 if (heldAckIds.length > 0) {
                   const ack =
                     WatchConnectivity?.ackHeartRateBatches?.(heldAckIds);
@@ -7783,7 +7825,8 @@ export function useWatchWorkoutBridge(
                   : []
               );
               if (verifiedIds.size === 0) {
-                for (const b of held) {
+                clearDetachedChunkArrivalsForSession(sessionId);
+                for (const { payload: b } of held) {
                   addLog(
                     `Watch heart-rate batch dropped: unknown session ${sessionId}`,
                     'WARNING',
@@ -7840,8 +7883,8 @@ export function useWatchWorkoutBridge(
               };
               replayRef.current = replay;
               try {
-                for (const heldBatch of held) {
-                  handleHeartRateBatchRef.current(heldBatch);
+                for (const { payload: heldBatch, receivedAt } of held) {
+                  handleHeartRateBatchRef.current(heldBatch, receivedAt);
                 }
               } finally {
                 replayRef.current = null;
@@ -7908,7 +7951,8 @@ export function useWatchWorkoutBridge(
                 !RETRYABLE_CLIENT_STATUSES.has(status)
               ) {
                 clearDetachedTelemetryRetryTimer(sessionId, true);
-                for (const b of held) {
+                clearDetachedChunkArrivalsForSession(sessionId);
+                for (const { payload: b } of held) {
                   addLog(
                     `Watch heart-rate batch dropped: unknown session ${sessionId}`,
                     'WARNING',
@@ -7921,7 +7965,7 @@ export function useWatchWorkoutBridge(
                   );
                 }
                 const heldAckIds = held
-                  .map((b) => b.clientId || b.queueId)
+                  .map(({ payload: b }) => b.clientId || b.queueId)
                   .filter((id): id is string => Boolean(id));
                 if (heldAckIds.length > 0) {
                   const ack =
@@ -8075,6 +8119,14 @@ export function useWatchWorkoutBridge(
       }
       if (chunkMeta != null && owned.has(payload.exerciseEntryId)) {
         const groupKey = `${payload.exerciseEntryId}:${chunkMeta.groupId}`;
+        const arrivalKey = `${payload.sessionId}:${groupKey}`;
+        const rememberedArrival =
+          detachedChunkArrivalAtRef.current.get(arrivalKey);
+        const effectiveArrival =
+          rememberedArrival != null
+            ? Math.min(rememberedArrival, arrivalAt)
+            : arrivalAt;
+        detachedChunkArrivalAtRef.current.delete(arrivalKey);
         const groups = { ...(session.pendingChunkGroups ?? {}) };
         const existingGroup = groups[groupKey];
         const receivedSet = new Set<number>(existingGroup?.received ?? []);
@@ -8086,7 +8138,7 @@ export function useWatchWorkoutBridge(
             exerciseEntryId: payload.exerciseEntryId,
             count: chunkMeta.count,
             received: [...receivedSet].sort((a, b) => a - b),
-            firstSeenAt: existingGroup?.firstSeenAt ?? Date.now(),
+            firstSeenAt: existingGroup?.firstSeenAt ?? effectiveArrival,
           };
         }
         session.pendingChunkGroups =
@@ -8185,6 +8237,7 @@ export function useWatchWorkoutBridge(
       }
     },
     [
+      clearDetachedChunkArrivalsForSession,
       clearDetachedTelemetryRetryTimer,
       markDetachedTelemetryRetry,
       pruneSessions,
@@ -11455,13 +11508,14 @@ export function useWatchWorkoutBridge(
           if (hadDetachedState) {
             sessionsRef.current.delete(sid);
             pendingDetachedBatchesRef.current.delete(sid);
+            clearDetachedChunkArrivalsForSession(sid);
             resolvingDetachedSessionsRef.current.delete(sid);
             retryDetachedSessionsRef.current.delete(sid);
             clearDetachedTelemetryRetryTimer(sid, true);
             clearFlushRetryTimer(sid, true);
             replayRequestedDuringResolveRef.current.delete(sid);
             const heldAckIds = held
-              .map((b) => b.clientId || b.queueId)
+              .map(({ payload: b }) => b.clientId || b.queueId)
               .filter((id): id is string => Boolean(id));
             if (heldAckIds.length > 0) {
               const ack = WatchConnectivity?.ackHeartRateBatches?.(heldAckIds);
@@ -11512,13 +11566,14 @@ export function useWatchWorkoutBridge(
       discardedSessionsRef.current.add(sessionId);
       sessionsRef.current.delete(sessionId);
       pendingDetachedBatchesRef.current.delete(sessionId);
+      clearDetachedChunkArrivalsForSession(sessionId);
       resolvingDetachedSessionsRef.current.delete(sessionId);
       retryDetachedSessionsRef.current.delete(sessionId);
       clearDetachedTelemetryRetryTimer(sessionId, true);
       clearFlushRetryTimer(sessionId, true);
       replayRequestedDuringResolveRef.current.delete(sessionId);
       const heldLiveAckIds = heldLive
-        .map((b) => b.clientId || b.queueId)
+        .map(({ payload: b }) => b.clientId || b.queueId)
         .filter((id): id is string => Boolean(id));
       if (heldLiveAckIds.length > 0) {
         const ack = WatchConnectivity?.ackHeartRateBatches?.(heldLiveAckIds);
@@ -11556,6 +11611,7 @@ export function useWatchWorkoutBridge(
       if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
     },
     [
+      clearDetachedChunkArrivalsForSession,
       clearDetachedTelemetryRetryTimer,
       clearFlushRetryTimer,
       enqueueAndFlushDetachedOp,
@@ -11709,6 +11765,7 @@ export function useWatchWorkoutBridge(
     const persistedRevVersions = persistedRevChainVersionBySessionRef.current;
     const confirmedProofIds = confirmedProofOpIdsRef.current;
     const pendingDetached = pendingDetachedBatchesRef.current;
+    const detachedChunkArrivals = detachedChunkArrivalAtRef.current;
     const resolvingDetached = resolvingDetachedSessionsRef.current;
     const replayDuringResolve = replayRequestedDuringResolveRef.current;
     const syncPending = syncPendingRef.current;
@@ -12008,6 +12065,7 @@ export function useWatchWorkoutBridge(
       cancelled = true;
       restoredRef.current = false;
       pendingDetached.clear();
+      detachedChunkArrivals.clear();
       resolvingDetached.clear();
       replayDuringResolve.clear();
       detachedEpochRef.current += 1;
@@ -12046,6 +12104,7 @@ export function useWatchWorkoutBridge(
   useEffect(() => {
     mountedRef.current = true;
     const pendingDetached = pendingDetachedBatchesRef.current;
+    const detachedChunkArrivals = detachedChunkArrivalAtRef.current;
     const resolvingDetached = resolvingDetachedSessionsRef.current;
     const retryDetached = retryDetachedSessionsRef.current;
     const replayDuringResolve = replayRequestedDuringResolveRef.current;
@@ -12054,6 +12113,7 @@ export function useWatchWorkoutBridge(
     return () => {
       mountedRef.current = false;
       pendingDetached.clear();
+      detachedChunkArrivals.clear();
       resolvingDetached.clear();
       retryDetached.clear();
       clearAllDetachedTelemetryRetryTimers();
@@ -12101,6 +12161,7 @@ export function useWatchWorkoutBridge(
       unpersistedQueueRemovalsRef.current.clear();
       pendingNativeAcksRef.current.clear();
       pendingDetachedBatchesRef.current.clear();
+      detachedChunkArrivalAtRef.current.clear();
       resolvingDetachedSessionsRef.current.clear();
       retryDetachedSessionsRef.current.clear();
       clearAllDetachedTelemetryRetryTimers();
@@ -12262,13 +12323,14 @@ export function useWatchWorkoutBridge(
         discardedSessionsRef.current.add(ended);
         sessionsRef.current.delete(ended);
         pendingDetachedBatchesRef.current.delete(ended);
+        clearDetachedChunkArrivalsForSession(ended);
         resolvingDetachedSessionsRef.current.delete(ended);
         retryDetachedSessionsRef.current.delete(ended);
         clearDetachedTelemetryRetryTimer(ended, true);
         clearFlushRetryTimer(ended, true);
         replayRequestedDuringResolveRef.current.delete(ended);
         const heldEndedAckIds = heldEnded
-          .map((b) => b.clientId || b.queueId)
+          .map(({ payload: b }) => b.clientId || b.queueId)
           .filter((id): id is string => Boolean(id));
         if (heldEndedAckIds.length > 0) {
           const ack = WatchConnectivity?.ackHeartRateBatches?.(heldEndedAckIds);
@@ -12333,6 +12395,7 @@ export function useWatchWorkoutBridge(
     completePendingPostStampFinish(useActiveWorkoutStore.getState());
     return unsubscribe;
   }, [
+    clearDetachedChunkArrivalsForSession,
     clearDetachedTelemetryRetryTimer,
     clearFlushRetryTimer,
     enabled,

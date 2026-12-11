@@ -856,7 +856,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
       val needed = (unpromotedSpillCount - freePrimarySlots).coerceAtLeast(0)
       if (needed <= 0) return emptyList()
       val candidates = primary
-        .filterNot { it.opId in excludeIds || it.opId in claimedOpIds }
+        .filter { op ->
+          op.accountGen == currentGen &&
+            op.ownerId == activeOwner &&
+            op.opId !in excludeIds &&
+            op.opId !in claimedOpIds
+        }
         .take(needed)
       for (op in candidates) {
         claimedOpIds.add(op.opId)
