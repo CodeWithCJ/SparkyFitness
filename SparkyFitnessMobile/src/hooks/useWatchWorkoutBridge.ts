@@ -8526,14 +8526,20 @@ export function useWatchWorkoutBridge(
         ) {
           if (hadRetryableFailure) {
             scheduleFlushRetry(sessionId, ownerRef.current, flushEpoch);
-          } else if (heldForIncompleteChunks && earliestReleaseAtMs != null) {
+          }
+          if (heldForIncompleteChunks && earliestReleaseAtMs != null) {
             scheduleFlushRetry(
               sessionId,
               ownerRef.current,
               flushEpoch,
               Math.max(0, earliestReleaseAtMs - Date.now())
             );
-          } else if (!session.unposted) {
+          }
+          if (
+            !hadRetryableFailure &&
+            !(heldForIncompleteChunks && earliestReleaseAtMs != null) &&
+            !session.unposted
+          ) {
             clearFlushRetryTimer(sessionId, true);
           }
         }

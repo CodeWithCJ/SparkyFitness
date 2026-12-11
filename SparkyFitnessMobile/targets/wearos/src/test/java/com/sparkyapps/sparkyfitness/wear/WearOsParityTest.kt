@@ -10667,7 +10667,7 @@ class WearOsParityTest {
     }
 
     @Test
-    fun pendingFinishTelemetryOverflowAndLockFreeConcurrency() {
+    fun pendingFinishTelemetryAtomicUnboundedAndLockFreeConcurrency() {
         val ex1 = "11111111-1111-4111-8111-111111111111"
         fun makeSnap(id: String, sessionId: String, gen: Long = 5L) = PendingFinishTelemetryStore.Snapshot(
             snapshotId = id,
@@ -10692,25 +10692,13 @@ class WearOsParityTest {
             alreadyMatchedServerIds = emptySet()
         )
 
-        var persistedPrimary: String? = null
-        var persistedOverflow: String? = null
-        var allowPrimarySave = true
-        var allowOverflowSave = true
+        var persistedSingle: String? = null
+        var allowSave = true
         fun makeStore(hydrateOnInit: Boolean = false) = PendingFinishTelemetryStore(
-            maxSnapshots = 2,
-            loadPersisted = { persistedPrimary },
+            loadPersisted = { persistedSingle },
             savePersisted = { raw ->
-                if (allowPrimarySave) {
-                    persistedPrimary = raw
-                    true
-                } else {
-                    false
-                }
-            },
-            loadOverflow = { persistedOverflow },
-            saveOverflow = { raw ->
-                if (allowOverflowSave) {
-                    persistedOverflow = raw
+                if (allowSave) {
+                    persistedSingle = raw
                     true
                 } else {
                     false
@@ -10720,64 +10708,44 @@ class WearOsParityTest {
         )
 
         val store = makeStore()
-        // Enqueue 4 snapshots into a maxSnapshots=2 store: 2 land in primary, 2 spill to overflow,
-        // ZERO snapshots are evicted.
-        assertTrue(store.enqueue(makeSnap("s1", "sess-1")))
-        assertTrue(store.enqueue(makeSnap("s2", "sess-2")))
-        assertTrue(store.enqueue(makeSnap("s3", "sess-3")))
-        assertTrue(store.enqueue(makeSnap("s4", "sess-4")))
-        assertEquals(2, store.primaryCount())
-        assertEquals(2, store.overflowCount())
-        assertEquals(listOf("s1", "s2", "s3", "s4"), store.listAll().map { it.snapshotId })
-        assertTrue(store.hasSession("sess-4"))
+        // Enqueue 20 snapshots (>16) into the atomic single-file store: ZERO snapshots are
+        // evicted, and all 20 survive a simulated process restart atomically.
+        for (i in 1..20) {
+            assertTrue(store.enqueue(makeSnap("s$i", "sess-$i")))
+        }
+        assertEquals(20, store.listAll().size)
+        assertTrue(store.hasSession("sess-1"))
+        assertTrue(store.hasSession("sess-20"))
 
-        // Simulated restart restores all 4 snapshots across primary + overflow.
         val restarted = makeStore(hydrateOnInit = true)
-        assertEquals(2, restarted.primaryCount())
-        assertEquals(2, restarted.overflowCount())
-        assertEquals(listOf("s1", "s2", "s3", "s4"), restarted.listAll().map { it.snapshotId })
+        assertEquals((1..20).map { "s$it" }, restarted.listAll().map { it.snapshotId })
 
-        // Settling s1 promotes s3 from overflow -> primary. If primary commit fails, overflow on
-        // disk must NOT be overwritten yet (s3 stays durable in overflow on disk until primary commits).
-        allowPrimarySave = false
-        val overflowBeforePromotionFail = persistedOverflow
+        // Failed commit on settlement keeps dirty flag true until retryPersistence succeeds.
+        allowSave = false
         assertFalse(restarted.markSummariesAccepted("s1", setOf("cid-s1")))
         assertTrue(restarted.hasDirtyPersistence())
-        assertEquals(overflowBeforePromotionFail, persistedOverflow)
-
-        // Once primary commit recovers, retryPersistence commits BOTH primary (with s3) and
-        // overflow (now only s4).
-        allowPrimarySave = true
+        allowSave = true
         assertTrue(restarted.retryPersistence())
         assertFalse(restarted.hasDirtyPersistence())
-        val afterPromotionRestart = makeStore(hydrateOnInit = true)
-        assertEquals(2, afterPromotionRestart.primaryCount())
-        assertEquals(1, afterPromotionRestart.overflowCount())
-        assertEquals(listOf("s2", "s3", "s4"), afterPromotionRestart.listAll().map { it.snapshotId })
+        val afterRestart = makeStore(hydrateOnInit = true)
+        assertEquals((2..20).map { "s$it" }, afterRestart.listAll().map { it.snapshotId })
 
         // Lock-free disk I/O: concurrent main-thread enqueueInMemory while savePersisted is blocked
         // on IO must complete immediately without blocking on the disk commit, and the concurrent
         // mutation must be persisted cleanly without losing dirty tracking.
         val enteredSave = java.util.concurrent.CountDownLatch(1)
         val allowSaveFinish = java.util.concurrent.CountDownLatch(1)
-        var concurrentPrimary: String? = null
-        var concurrentOverflow: String? = null
+        var concurrentRaw: String? = null
         var blockFirstSave = true
         val concurrentStore = PendingFinishTelemetryStore(
-            maxSnapshots = 2,
-            loadPersisted = { concurrentPrimary },
+            loadPersisted = { concurrentRaw },
             savePersisted = { raw ->
                 if (blockFirstSave) {
                     blockFirstSave = false
                     enteredSave.countDown()
                     assertTrue(allowSaveFinish.await(5, java.util.concurrent.TimeUnit.SECONDS))
                 }
-                concurrentPrimary = raw
-                true
-            },
-            loadOverflow = { concurrentOverflow },
-            saveOverflow = { raw ->
-                concurrentOverflow = raw
+                concurrentRaw = raw
                 true
             },
             hydrateOnInit = false
@@ -10796,14 +10764,145 @@ class WearOsParityTest {
         assertTrue(ioResult.get())
         assertFalse(concurrentStore.hasDirtyPersistence())
         val verifiedAfterConcurrent = PendingFinishTelemetryStore(
-            maxSnapshots = 2,
-            loadPersisted = { concurrentPrimary },
+            loadPersisted = { concurrentRaw },
             savePersisted = { true },
-            loadOverflow = { concurrentOverflow },
-            saveOverflow = { true },
             hydrateOnInit = true
         )
         assertEquals(listOf("c1", "c2"), verifiedAfterConcurrent.listAll().map { it.snapshotId })
+    }
+
+    @Test
+    fun deferredRetainMergeAndOverflowReservationsAndIntakeRetryPreservation() {
+        val exServer1 = "11111111-1111-4111-8111-111111111111"
+        val exServer2 = "22222222-2222-4222-8222-222222222222"
+        val exServer3 = "33333333-3333-4333-8333-333333333333"
+        var rawDeferred: String? = null
+        val deferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = false
+        )
+        val plan1 = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_a", name = "Row", sets = emptyList())
+        )
+        val plan2 = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_a", name = "Row", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_b", name = "Curl", sets = emptyList())
+        )
+        val itemA = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_a",
+            samples = listOf(HeartRateSample("2026-12-10T18:20:00.000Z", 125.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 1.5,
+            clientId = "cid-a"
+        )
+        val itemB = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_b",
+            samples = listOf(HeartRateSample("2026-12-10T18:22:00.000Z", 132.0)),
+            activeEnergyKcal = 9.0,
+            durationMinutes = 2.0,
+            clientId = "cid-b"
+        )
+        assertTrue(deferred.retain("sess-merge", plan1, listOf(itemA), ownerId = "srv-a", accountGen = 6L))
+        // Retaining a second capture for the same (sessionId, ownerId, accountGen) merges instead
+        // of replacing `watch_ex_a`, and deduplicates retries with the same clientId.
+        assertTrue(deferred.retain("sess-merge", plan2, listOf(itemA, itemB), ownerId = "srv-a", accountGen = 6L))
+        val planned = deferred.planResolution(
+            sessionId = "sess-merge",
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = exServer2, name = "Row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = exServer3, name = "Curl", sets = emptyList())
+            ),
+            ownerId = "srv-a",
+            accountGen = 6L
+        )
+        assertEquals(listOf("cid-a", "cid-b"), planned.batches.map { it.clientId })
+        assertEquals(listOf(8.0, 9.0), planned.batches.map { it.activeEnergyKcal })
+
+        // Concurrent overflow reservations: active overflow claims subtract from `needed` so a
+        // concurrent spill call does not over-claim additional primary ops.
+        fun makeOp(id: String, attempts: Int = 0, nextAttemptAtMs: Long = 0L) =
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = id,
+                ownerId = "srv-1",
+                accountGen = 9L,
+                attempts = attempts,
+                nextAttemptAtMs = nextAttemptAtMs,
+                pendingPhoneHandoff = false,
+                batch = HeartRateBatch(
+                    clientId = id,
+                    sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad",
+                    exerciseEntryId = exServer1,
+                    samples = listOf(HeartRateSample("2026-12-10T18:30:00.000Z", 128.0)),
+                    activeEnergyKcal = 7.0,
+                    durationMinutes = 1.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-1"
+                )
+            )
+        var primaryOps = listOf(makeOp("p-1"), makeOp("p-2"))
+        var spillOps = listOf(makeOp("s-1"))
+        var allowPrimarySave = true
+        val queue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryOps },
+            savePersisted = { next ->
+                if (allowPrimarySave) {
+                    primaryOps = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { spillOps },
+            saveSpill = { next ->
+                spillOps = next
+                true
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 2
+        )
+        val firstClaim = queue.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertEquals(listOf("p-1"), firstClaim.map { it.opId })
+        // Second concurrent call sees 1 unpromoted spill - 0 free slots - 1 active overflow
+        // reservation = 0 needed -> does NOT over-claim p-2!
+        val secondClaim = queue.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertTrue(secondClaim.isEmpty())
+        queue.releaseClaims(firstClaim.map { it.opId })
+
+        // intakeAdditions must preserve existing effective retry/backoff state (`attempts`,
+        // `nextAttemptAtMs`) when an op already lives in `unpersistedOps` overlay.
+        allowPrimarySave = false
+        assertFalse(
+            queue.updateOp("p-2") { existing ->
+                existing.copy(attempts = 3, nextAttemptAtMs = 99_000L, pendingPhoneHandoff = true)
+            }
+        )
+        allowPrimarySave = true
+        val retryIntake = queue.intakeAdditions(
+            listOf(makeOp("p-2", attempts = 0, nextAttemptAtMs = 0L)),
+            nowMs = 5_000L
+        )
+        assertTrue(retryIntake.allDurablyPersisted)
+        val persistedP2 = primaryOps.first { it.opId == "p-2" }
+        assertEquals(3, persistedP2.attempts)
+        assertEquals(99_000L, persistedP2.nextAttemptAtMs)
+        assertTrue(persistedP2.pendingPhoneHandoff)
     }
 
     @Test

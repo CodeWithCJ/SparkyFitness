@@ -22997,4 +22997,83 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       jest.useRealTimers();
     }
   });
+
+  it('schedules the earlier incomplete-chunk release timer even when a sibling entry has a retryable failure on longer backoff', async () => {
+    jest.useFakeTimers();
+    try {
+      let failOwnedEntry1 = true;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1 && failOwnedEntry1) {
+          throw new ApiError('temporary unavailable', 503);
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:20:00.000Z', bpm: 123 },
+        { t: '2026-12-10T14:20:30.000Z', bpm: 129 },
+      ];
+      // Deliver incomplete chunk group for ownedEntry2 (deadline = t0 + 120s) and failing ownedEntry1.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-chunk-ex2-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 14,
+          allowDetachedSync: true,
+          chunkGroupId: 'backoff-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-fail-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 16,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          expect.anything(),
+          DETACHED_OWNER_CONFIG
+        );
+      });
+
+      // Backoff sequence for detached telemetry is 2s -> 5s -> 15s -> 30s -> 60s.
+      // Advance 112s (2+5+15+30+60 = 112s) so ownedEntry1 is now on 60s backoff, while
+      // ownedEntry2's 120s chunk deadline is only 8s away (much sooner than 60s!).
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(112_000);
+      });
+      expect(
+        mockAttachTelemetry.mock.calls.some(([id]) => id === ownedEntry2)
+      ).toBe(false);
+
+      // Advancing just 8s (to t0 + 120s, well before the 60s retry backoff) must release ownedEntry2!
+      failOwnedEntry1 = false;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(8_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 14,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

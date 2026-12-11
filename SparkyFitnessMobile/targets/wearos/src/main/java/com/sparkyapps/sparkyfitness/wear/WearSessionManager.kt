@@ -186,6 +186,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private val settledOpIds = LinkedHashSet<String>()
     private var settledRemovalNextAttemptAtMs: Long = 0L
     private val claimedOpIds = HashSet<String>()
+    private val overflowClaimedOps = HashMap<String, Pair<Long, String>>()
     private val deferredExcessOps = LinkedHashMap<String, PendingDirectTelemetryOp>()
     private val settledSpillOpIds = LinkedHashSet<String>()
     private var settledSpillMarkersDirty: Boolean = false
@@ -275,14 +276,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
     fun releaseClaim(opId: String) {
       claimedOpIds.remove(opId)
+      overflowClaimedOps.remove(opId)
     }
 
     fun releaseClaims(opIds: Iterable<String>) {
-      for (id in opIds) claimedOpIds.remove(id)
+      for (id in opIds) {
+        claimedOpIds.remove(id)
+        overflowClaimedOps.remove(id)
+      }
     }
 
     fun removeOp(opId: String, nowMs: Long): Boolean {
       unpersistedOps.remove(opId)
+      overflowClaimedOps.remove(opId)
       val removedFromSpill = deferredExcessOps.remove(opId) != null
       val spillOk = if (removedFromSpill) {
         persistSpillLocked(nowMs, newlyRemovedIds = listOf(opId)).fullyClean
@@ -749,8 +755,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
       for (op in pendingWork.values) {
         val existingIdx = baseExisting.indexOfFirst { it.opId == op.opId }
         if (existingIdx >= 0) {
-          val sticky = op.pendingPhoneHandoff || baseExisting[existingIdx].pendingPhoneHandoff
-          val next = if (sticky != op.pendingPhoneHandoff) op.copy(pendingPhoneHandoff = sticky) else op
+          // Preserve existing retry/backoff state (`attempts`, `nextAttemptAtMs`) while
+          // honoring sticky `pendingPhoneHandoff`.
+          val existing = baseExisting[existingIdx]
+          val sticky = existing.pendingPhoneHandoff || op.pendingPhoneHandoff
+          val next = if (sticky != existing.pendingPhoneHandoff) {
+            existing.copy(pendingPhoneHandoff = sticky)
+          } else {
+            existing
+          }
           baseExisting[existingIdx] = next
           primaryAttemptOps.add(next)
         } else {
@@ -853,7 +866,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
       if (unpromotedSpillCount <= 0) return emptyList()
       val primary = effectiveOps()
       val freePrimarySlots = (maxOps - primary.size).coerceAtLeast(0)
-      val needed = (unpromotedSpillCount - freePrimarySlots).coerceAtLeast(0)
+      val activeOverflowReservations = overflowClaimedOps.values.count { (gen, owner) ->
+        gen == currentGen && owner == activeOwner
+      }
+      val needed = (unpromotedSpillCount - freePrimarySlots - activeOverflowReservations).coerceAtLeast(0)
       if (needed <= 0) return emptyList()
       val candidates = primary
         .filter { op ->
@@ -865,6 +881,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         .take(needed)
       for (op in candidates) {
         claimedOpIds.add(op.opId)
+        overflowClaimedOps[op.opId] = currentGen to activeOwner
       }
       return candidates
     }
@@ -879,6 +896,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
         .take(count)
       for (op in candidates) {
         claimedOpIds.add(op.opId)
+        overflowClaimedOps[op.opId] = op.accountGen to op.ownerId
       }
       return candidates
     }
@@ -928,8 +946,13 @@ class WearSessionManager private constructor(private val appContext: Context) :
       for (op in dedupedAdditions.values) {
         val existingIdx = baseExisting.indexOfFirst { it.opId == op.opId }
         if (existingIdx >= 0) {
-          val sticky = op.pendingPhoneHandoff || baseExisting[existingIdx].pendingPhoneHandoff
-          val next = if (sticky != op.pendingPhoneHandoff) op.copy(pendingPhoneHandoff = sticky) else op
+          val existing = baseExisting[existingIdx]
+          val sticky = existing.pendingPhoneHandoff || op.pendingPhoneHandoff
+          val next = if (sticky != existing.pendingPhoneHandoff) {
+            existing.copy(pendingPhoneHandoff = sticky)
+          } else {
+            existing
+          }
           baseExisting[existingIdx] = next
           admittedOps.add(next)
         } else {
