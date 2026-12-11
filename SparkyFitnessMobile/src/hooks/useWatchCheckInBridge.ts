@@ -706,8 +706,10 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   );
   const { presets } = useWorkoutPresets({ enabled });
   // Not read while Fasting is off in the app. The watch is then told there is
-  // no fast, whatever is cached: both watches keep their last fast when a push
-  // leaves `fast` out, which would leave a clock running on a complication.
+  // no fast, whatever is cached, with `fastKnown: true`: a push that carries
+  // neither `fast` nor `fastKnown` keeps the watch's last fast (a `fast: null`
+  // is stripped on its way to the Apple Watch), which would leave a clock
+  // running on a complication.
   const fastQuery = useCurrentFast({ enabled: enabled && !fastingOff });
   const fast = fastQuery.data;
   const fastRenderedUpdatedAt = fastQuery.dataUpdatedAt ?? 0;
