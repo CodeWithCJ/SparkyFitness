@@ -171,7 +171,14 @@ export async function createOralCareSession(
        WHERE user_id = $1 AND provider = $2 AND external_id = $3`,
       [userId, data.provider, data.external_id]
     )) as { rows: RawRow[] };
-    return mapRow(existing.rows[0]!);
+    if (!existing.rows[0]) {
+      const err = new Error(
+        'Oral care session conflict: existing row was removed concurrently'
+      ) as Error & { statusCode: number };
+      err.statusCode = 409;
+      throw err;
+    }
+    return mapRow(existing.rows[0]);
   } finally {
     client.release();
   }

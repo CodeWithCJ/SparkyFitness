@@ -207,6 +207,17 @@ router.post('/entries', async (req, res, next) => {
         await oralCareService.createSession(userId, actingUserId, parsed.data)
       );
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'statusCode' in error &&
+      error.statusCode === 409
+    ) {
+      return res.status(409).json({
+        error:
+          error instanceof Error ? error.message : 'Oral care session conflict',
+      });
+    }
     const message = constraintMessage(error);
     if (message) return res.status(400).json({ error: message });
     next(error);
@@ -245,6 +256,17 @@ router.put('/entries/:id', async (req, res, next) => {
     }
     res.json(updated);
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'statusCode' in error &&
+      error.statusCode === 409
+    ) {
+      return res.status(409).json({
+        error:
+          error instanceof Error ? error.message : 'Oral care session conflict',
+      });
+    }
     const message = constraintMessage(error);
     if (message) return res.status(400).json({ error: message });
     next(error);
@@ -274,6 +296,17 @@ router.delete('/entries/:id', async (req, res, next) => {
     }
     res.json({ success: true });
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'statusCode' in error &&
+      error.statusCode === 409
+    ) {
+      return res.status(409).json({
+        error:
+          error instanceof Error ? error.message : 'Oral care session conflict',
+      });
+    }
     const message = constraintMessage(error);
     if (message) return res.status(400).json({ error: message });
     next(error);

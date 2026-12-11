@@ -145,7 +145,12 @@ function processQuickActionResponse(
   const actionId = response.actionIdentifier;
   if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) return;
 
-  const responseKey = `${response.notification.request.identifier}:${actionId}`;
+  const deliveryDate =
+    typeof response.notification.date === 'number' &&
+    Number.isFinite(response.notification.date)
+      ? String(response.notification.date)
+      : '';
+  const responseKey = `${response.notification.request.identifier}:${deliveryDate}:${actionId}`;
   if (handledResponseIds.has(responseKey)) return;
   handledResponseIds.add(responseKey);
   if (typeof Notifications.clearLastNotificationResponse === 'function') {
