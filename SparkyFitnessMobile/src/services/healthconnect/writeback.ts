@@ -366,8 +366,13 @@ const writeMindfulnessForDate = async (
           ? createdMs
           : dayNoon;
       if (!Number.isFinite(anchor)) continue;
-      endMs = anchor;
-      startMs = Math.max(dayStart, anchor - durationMs);
+      if (anchor - durationMs < dayStart) {
+        startMs = dayStart;
+        endMs = Math.min(dayEnd, dayStart + durationMs);
+      } else {
+        endMs = anchor;
+        startMs = anchor - durationMs;
+      }
     } else if (Number.isFinite(startMs) && !Number.isFinite(endMs)) {
       endMs = startMs + durationMs;
     } else if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {

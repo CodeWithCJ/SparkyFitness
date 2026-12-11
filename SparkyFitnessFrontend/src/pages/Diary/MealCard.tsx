@@ -331,7 +331,7 @@ const MealCard = ({
         selectedTimeEntryIds.includes(item.id)
       );
       const timeVal = bulkEntryTime.trim() || null;
-      await Promise.all(
+      const results = await Promise.allSettled(
         selectedItems.map((item) =>
           'foods' in item && 'entry_date' in item
             ? updateFoodEntryMeal({
@@ -341,7 +341,14 @@ const MealCard = ({
             : updateFoodEntry({ id: item.id, data: { entry_time: timeVal } })
         )
       );
-      setSetTimeOpen(false);
+      const failedIds = selectedItems
+        .filter((_, idx) => results[idx]?.status === 'rejected')
+        .map((item) => item.id);
+      if (failedIds.length > 0) {
+        setSelectedTimeEntryIds(failedIds);
+      } else {
+        setSetTimeOpen(false);
+      }
     } finally {
       setIsUpdatingTimes(false);
     }

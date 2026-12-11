@@ -34,6 +34,7 @@ import {
   isCookedWeightUnit,
   type LastCookedFoodEntry,
   foodVolumeToMl,
+  getConversionFactor,
   resolveExerciseCalories,
   SPREADSHEET_FORMULA,
 } from '@workspace/shared';
@@ -365,21 +366,33 @@ function buildEntrySnapshotOverride(
     nutritionBasis === 'per_serving' ? 1 : Number(row.quantity);
   const normalizedBase: Record<string, unknown> = {};
   const variantServingSize = Number(matchedVariant?.serving_size);
+  const variantUnit = String(matchedVariant?.serving_unit ?? '').trim();
+  const rowUnit = String(row.unit ?? '').trim();
+  const unitFactor =
+    variantUnit && rowUnit
+      ? getConversionFactor(rowUnit, variantUnit)
+      : variantUnit.toLowerCase() === rowUnit.toLowerCase()
+        ? 1
+        : null;
   if (
     matchedVariant &&
     Number.isFinite(variantServingSize) &&
     variantServingSize > 0 &&
     Number.isFinite(targetServingSize) &&
     targetServingSize > 0 &&
-    targetServingSize !== variantServingSize
+    unitFactor !== null &&
+    unitFactor > 0
   ) {
-    const ratio = targetServingSize / variantServingSize;
-    for (const field of DIARY_IMPORT_NUTRIENT_FIELDS) {
-      const raw = matchedVariant[field];
-      if (raw === undefined || raw === null) continue;
-      const num = Number(raw);
-      if (Number.isFinite(num)) {
-        normalizedBase[field] = num * ratio;
+    const targetInVariantUnit = targetServingSize / unitFactor;
+    if (targetInVariantUnit !== variantServingSize) {
+      const ratio = targetInVariantUnit / variantServingSize;
+      for (const field of DIARY_IMPORT_NUTRIENT_FIELDS) {
+        const raw = matchedVariant[field];
+        if (raw === undefined || raw === null) continue;
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          normalizedBase[field] = num * ratio;
+        }
       }
     }
   }

@@ -136,6 +136,9 @@ function processQuickActionResponse(
   const responseKey = `${response.notification.request.identifier}:${actionId}`;
   if (handledResponseIds.has(responseKey)) return;
   handledResponseIds.add(responseKey);
+  if (typeof Notifications.clearLastNotificationResponse === 'function') {
+    void Notifications.clearLastNotificationResponse();
+  }
 
   void (async () => {
     try {
@@ -154,6 +157,7 @@ function processQuickActionResponse(
         response.notification.request.identifier
       );
     } catch (err) {
+      handledResponseIds.delete(responseKey);
       addLog(
         `Quick notification action (${actionId}) failed: ${err instanceof Error ? err.message : String(err)}`,
         'WARNING'
