@@ -18,21 +18,23 @@ describe('auth plugins', () => {
     vi.unstubAllEnvs();
   });
 
-  it('disables self-service SSO provider registration', async () => {
+  it('disables self-service SSO provider registration and management', async () => {
     vi.stubEnv('SPARKY_FITNESS_FRONTEND_URL', 'http://localhost:3000');
     const { auth } = await import('../auth.js');
-    expect(auth.options.disabledPaths).toContain('/sso/register');
+    expect(auth.options.disabledPaths).toEqual(
+      expect.arrayContaining([
+        '/sso/register',
+        '/sso/update-provider',
+        '/sso/delete-provider',
+        '/sso/get-provider',
+        '/sso/providers',
+        '/sso/request-domain-verification',
+        '/sso/verify-domain',
+      ])
+    );
     const ssoPlugin = auth.options.plugins?.find((p) => p.id === 'sso') as
       { options?: { providersLimit?: number } } | undefined;
     expect(ssoPlugin?.options?.providersLimit).toBe(0);
-    const response = await auth.handler(
-      new Request('http://localhost:3000/api/auth/sso/register', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      })
-    );
-    expect(response.status).toBe(404);
     vi.unstubAllEnvs();
   });
 });

@@ -374,9 +374,19 @@ const mcpOAuthPlugins = installMcpOAuthPlugins
 const auth = betterAuth({
   database: authPool,
   // The JWT plugin's generic /token endpoint overlaps the OAuth provider's
-  // standards-compliant /oauth2/token endpoint, and /sso/register is unused
-  // because providers are managed through /api/admin/oidc-settings.
-  disabledPaths: ['/token', '/sso/register'],
+  // standards-compliant /oauth2/token endpoint, and the SSO registration and
+  // management paths are unused because providers are managed through
+  // /api/admin/oidc-settings.
+  disabledPaths: [
+    '/token',
+    '/sso/register',
+    '/sso/update-provider',
+    '/sso/delete-provider',
+    '/sso/get-provider',
+    '/sso/providers',
+    '/sso/request-domain-verification',
+    '/sso/verify-domain',
+  ],
   // @ts-expect-error
   secret: Buffer.from(process.env.BETTER_AUTH_SECRET, 'base64'),
   secrets: [
@@ -1013,7 +1023,10 @@ const auth = betterAuth({
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
       providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
-      trustEmailVerified: true, // Trust that OIDC provider emails are verified
+      // Safe only while providersLimit is 0 and SSO registration/management paths
+      // are disabled so users cannot add providers; re-enabling registration
+      // would reintroduce an account-takeover bug.
+      trustEmailVerified: true,
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {
         id: 'id',
