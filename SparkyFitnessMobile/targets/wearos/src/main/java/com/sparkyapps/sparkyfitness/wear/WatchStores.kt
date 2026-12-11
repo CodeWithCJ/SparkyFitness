@@ -7131,6 +7131,9 @@ class WorkoutSessionStore(private val context: Context) {
   fun applyEdit(action: WorkoutEditAction) {
     if (isLocalFinishPending) return
     val curPlan = _plan.value ?: return
+    if (action is WorkoutEditAction.AddExercise && !isAddExerciseAllowed(curPlan)) {
+      return
+    }
     if (action !is WorkoutEditAction.SetValuesEdit) {
       planModifiedOnWatch = true
     }
@@ -7192,6 +7195,10 @@ class WorkoutSessionStore(private val context: Context) {
               updatedExercises.removeAt(i)
               localExerciseBaselineServerIds.remove(ex.exerciseEntryId)
               unresolvedWatchAddedExercises.remove(ex.exerciseEntryId)
+              telemetryAccumulator.retireDeletedExercise(ex.exerciseEntryId)
+              if (restTelemetryExerciseEntryId == ex.exerciseEntryId) {
+                restTelemetryExerciseEntryId = null
+              }
               removed = true
             }
             if (removed) {
@@ -7245,6 +7252,10 @@ class WorkoutSessionStore(private val context: Context) {
           updatedExercises.removeAll { it.exerciseEntryId == effectiveAction.exerciseEntryId }
           localExerciseBaselineServerIds.remove(effectiveAction.exerciseEntryId)
           unresolvedWatchAddedExercises.remove(effectiveAction.exerciseEntryId)
+          telemetryAccumulator.retireDeletedExercise(effectiveAction.exerciseEntryId)
+          if (restTelemetryExerciseEntryId == effectiveAction.exerciseEntryId) {
+            restTelemetryExerciseEntryId = null
+          }
           pruneRemovedSetIds(removedSetIds)
         }
       }
@@ -8444,6 +8455,9 @@ class WorkoutSessionStore(private val context: Context) {
     private const val MAX_PENDING_RESOLUTION_PLANS = 32
     private const val KEY_PENDING_DEFERRED_PLANS = "pending_deferred_plans_v1"
     private val DIRECT_TELEMETRY_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
+
+    internal fun isAddExerciseAllowed(plan: ActiveWorkoutPlan?): Boolean =
+      plan != null && !plan.startedDirectOnWatch
 
     internal fun rebaseHydratedResolutionPlan(
       plan: PendingResolutionPlan

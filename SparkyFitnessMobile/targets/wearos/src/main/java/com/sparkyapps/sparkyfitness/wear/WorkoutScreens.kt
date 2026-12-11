@@ -770,7 +770,11 @@ private fun ActiveWorkoutView(
     WorkoutOptionsSheet(
       steps = steps,
       currentIndex = stepIndex,
-      suggestedExercises = watchCtx.suggestedExercises.orEmpty(),
+      suggestedExercises = if (WorkoutSessionStore.isAddExerciseAllowed(plan)) {
+        watchCtx.suggestedExercises.orEmpty()
+      } else {
+        emptyList()
+      },
       onJumpToStep = { idx ->
         workoutStore.jumpToStep(idx)
         showOptionsSheet = false

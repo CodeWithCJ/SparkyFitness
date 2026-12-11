@@ -1483,6 +1483,7 @@ export function useWatchWorkoutBridge(
     WeakMap<
       SessionTelemetry,
       {
+        generation: number;
         dirty: Map<string, number>;
         acked: Map<string, number>;
         hrDirty: Map<string, number>;
@@ -1492,11 +1493,14 @@ export function useWatchWorkoutBridge(
       }
     >
   >(new WeakMap());
+  const nextSessionVersionGenRef = useRef(0);
   const nextEntryDirtyVersionRef = useRef(0);
   const getSessionVersionState = useCallback((session: SessionTelemetry) => {
     let state = sessionEntryVersionsRef.current.get(session);
     if (!state) {
+      nextSessionVersionGenRef.current += 1;
       state = {
+        generation: nextSessionVersionGenRef.current,
         dirty: new Map(),
         acked: new Map(),
         hrDirty: new Map(),
@@ -1508,6 +1512,39 @@ export function useWatchWorkoutBridge(
     }
     return state;
   }, []);
+  const resetSessionVersionsAfterRestore = useCallback(
+    (session: SessionTelemetry): void => {
+      nextSessionVersionGenRef.current += 1;
+      const dirty = new Map<string, number>();
+      const hrDirty = new Map<string, number>();
+      const dataDirty = new Map<string, number>();
+      const entryIds = new Set<string>([
+        ...session.samples.keys(),
+        ...session.energy.keys(),
+        ...session.durations.keys(),
+      ]);
+      if (session.appleZones && session.appleZoneEntryId) {
+        entryIds.add(session.appleZoneEntryId);
+      }
+      for (const entryId of entryIds) {
+        nextEntryDirtyVersionRef.current += 1;
+        const version = nextEntryDirtyVersionRef.current;
+        dirty.set(entryId, version);
+        hrDirty.set(entryId, version);
+        dataDirty.set(entryId, version);
+      }
+      sessionEntryVersionsRef.current.set(session, {
+        generation: nextSessionVersionGenRef.current,
+        dirty,
+        acked: new Map(),
+        hrDirty,
+        hrAcked: new Map(),
+        dataDirty,
+        dataAcked: new Map(),
+      });
+    },
+    []
+  );
   const bumpEntryDirtyVersion = useCallback(
     (
       session: SessionTelemetry,
@@ -8845,6 +8882,7 @@ export function useWatchWorkoutBridge(
                 exerciseEntryId === session.appleZoneEntryId
                   ? session.appleZones
                   : undefined;
+              const sentGeneration = getSessionVersionState(session).generation;
               const sentVersion = getEntryDirtyVersion(
                 session,
                 exerciseEntryId
@@ -8920,20 +8958,33 @@ export function useWatchWorkoutBridge(
                 ) {
                   break;
                 }
-                markEntryAckedVersion(session, exerciseEntryId, sentVersion);
-                if (hrSamples) {
-                  markEntryHrAckedVersion(
-                    session,
-                    exerciseEntryId,
-                    sentHrVersion
-                  );
-                }
-                if (!zonesOnlyRepair) {
-                  markEntryDataAckedVersion(
-                    session,
-                    exerciseEntryId,
-                    sentDataVersion
-                  );
+                const currentVersionState =
+                  sessionEntryVersionsRef.current.get(session);
+                if (
+                  currentVersionState != null &&
+                  currentVersionState.generation === sentGeneration
+                ) {
+                  markEntryAckedVersion(session, exerciseEntryId, sentVersion);
+                  if (hrSamples) {
+                    markEntryHrAckedVersion(
+                      session,
+                      exerciseEntryId,
+                      sentHrVersion
+                    );
+                  }
+                  if (!zonesOnlyRepair) {
+                    markEntryDataAckedVersion(
+                      session,
+                      exerciseEntryId,
+                      sentDataVersion
+                    );
+                  }
+                } else {
+                  // A restore advanced this session's version generation while
+                  // this POST was in flight; never acknowledge across generations
+                  // and re-flush so any samples merged by restore are uploaded.
+                  session.unposted = true;
+                  triggerFollowUpFlush = true;
                 }
                 if (
                   hrSamples &&
@@ -9144,6 +9195,7 @@ export function useWatchWorkoutBridge(
       getEntryDirtyVersion,
       getEntryHrAckedVersion,
       getEntryHrDirtyVersion,
+      getSessionVersionState,
       hasPendingTelemetryForSession,
       markEntryAckedVersion,
       markEntryDataAckedVersion,
@@ -12555,7 +12607,7 @@ export function useWatchWorkoutBridge(
       for (const sid of saved.keys()) {
         const mergedSession = sessionsRef.current.get(sid);
         if (mergedSession) {
-          sessionEntryVersionsRef.current.delete(mergedSession);
+          resetSessionVersionsAfterRestore(mergedSession);
         }
       }
       for (const discarded of discardedSessionsRef.current) {
@@ -12681,6 +12733,7 @@ export function useWatchWorkoutBridge(
     clearAllDetachedTelemetryRetryTimers,
     clearAllFlushRetryTimers,
     clearDetachedTelemetryRetryTimer,
+    resetSessionVersionsAfterRestore,
     scheduleDetachedTelemetryRetry,
     enabled,
     accountEpoch,

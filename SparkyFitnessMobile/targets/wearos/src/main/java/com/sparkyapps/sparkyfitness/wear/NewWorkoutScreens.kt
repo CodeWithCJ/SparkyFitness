@@ -232,13 +232,19 @@ fun NewActiveWorkoutView(
     }
   }
 
+  val canAddExercise = WorkoutSessionStore.isAddExerciseAllowed(plan)
+  LaunchedEffect(canAddExercise) {
+    if (!canAddExercise) showingAddExercise = false
+  }
+
   val platesOverlayVisible = showingPlates && currentStep?.plates != null
   val setTypeOverlayVisible = showingSetType && currentStep != null
   val swapOverlayVisible = showingSwap && currentStep != null
+  val addExerciseOverlayVisible = showingAddExercise && canAddExercise
   val keypadOverlayVisible = keypadField != null && currentStep != null
 
   val anyOverlayOpen = showingExercises || editingPrevious || platesOverlayVisible ||
-    setTypeOverlayVisible || swapOverlayVisible || showingAddExercise || showingWater ||
+    setTypeOverlayVisible || swapOverlayVisible || addExerciseOverlayVisible || showingWater ||
     confirmAction != null || keypadOverlayVisible || pendingRpe != null || prExercise != null
 
   LaunchedEffect(anyOverlayOpen) {
@@ -255,7 +261,7 @@ fun NewActiveWorkoutView(
       platesOverlayVisible -> showingPlates = false
       setTypeOverlayVisible -> showingSetType = false
       swapOverlayVisible -> showingSwap = false
-      showingAddExercise -> showingAddExercise = false
+      addExerciseOverlayVisible -> showingAddExercise = false
       showingWater -> showingWater = false
       editingPrevious -> editingPrevious = false
       showingExercises -> showingExercises = false
@@ -329,7 +335,8 @@ fun NewActiveWorkoutView(
             onOpenPlates = { showingPlates = true },
             onOpenSetType = { showingSetType = true },
             onOpenSwap = { showingSwap = true },
-            onOpenAddExercise = { showingAddExercise = true },
+            canAddExercise = canAddExercise,
+            onOpenAddExercise = { if (canAddExercise) showingAddExercise = true },
             onOpenWater = { showingWater = true },
             onRequestConfirm = { confirmAction = it },
             onBackToSet = {
@@ -398,7 +405,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingAddExercise) {
+    if (addExerciseOverlayVisible) {
       AddExerciseOverlay(
         suggested = watchCtx.suggestedExercises.orEmpty(),
         onAdd = { exerciseId ->
@@ -1864,6 +1871,7 @@ private fun WorkoutMorePage(
   onOpenPlates: () -> Unit,
   onOpenSetType: () -> Unit,
   onOpenSwap: () -> Unit,
+  canAddExercise: Boolean,
   onOpenAddExercise: () -> Unit,
   onOpenWater: () -> Unit,
   onRequestConfirm: (ConfirmAction) -> Unit,
@@ -2135,11 +2143,13 @@ private fun WorkoutMorePage(
     }
     item {
       Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-        MoreActionTile(
-          title = stringResource(R.string.workout_new_tile_add_exercise),
-          modifier = Modifier.weight(1f),
-          onClick = onOpenAddExercise
-        )
+        if (canAddExercise) {
+          MoreActionTile(
+            title = stringResource(R.string.workout_new_tile_add_exercise),
+            modifier = Modifier.weight(1f),
+            onClick = onOpenAddExercise
+          )
+        }
         MoreActionTile(
           title = stringResource(R.string.workout_new_tile_discard),
           destructive = true,

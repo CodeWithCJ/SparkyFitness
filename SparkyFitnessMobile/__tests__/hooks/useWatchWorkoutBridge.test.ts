@@ -24366,6 +24366,9 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       await waitFor(() => {
         expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
       });
+      await act(async () => {
+        await settleWatchTelemetryWrites();
+      });
       firstMount.unmount();
 
       // Simulate phone restart (fresh hook mount restores persisted releasedChunkGroups).
@@ -24504,6 +24507,94 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       unmountHook?.();
       jest.clearAllTimers();
       jest.useRealTimers();
+    }
+  });
+
+  it('does not let an in-flight POST acknowledge samples merged by a restore after disabling and re-enabling the hook', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const t1 = { t: '2026-04-20T09:00:00Z', bpm: 130 };
+    const t2 = { t: '2026-04-20T09:00:30Z', bpm: 135 };
+    const t3 = { t: '2026-04-20T09:01:00Z', bpm: 142 };
+
+    let resolveFirstPost!: () => void;
+    const uploadedSampleCounts: number[] = [];
+    const uploadedTimestamps: string[][] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (_entryId: string, body: { hrSamples?: { t: string }[] }) => {
+        const samples = body.hrSamples ?? [];
+        uploadedSampleCounts.push(samples.length);
+        uploadedTimestamps.push(samples.map((s) => s.t));
+        if (uploadedSampleCounts.length === 1) {
+          await new Promise<void>((resolve) => {
+            resolveFirstPost = resolve;
+          });
+        }
+      }
+    );
+
+    const { rerender, unmount } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useWatchWorkoutBridge(enabled, true),
+      { initialProps: { enabled: true } }
+    );
+    try {
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Start a deferred POST for [t1, t2].
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'restore-race-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [t1, t2],
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(uploadedSampleCounts).toEqual([2]);
+      });
+
+      // Persist t3 into storage while the first POST for [t1, t2] is still in flight.
+      await settleWatchTelemetryWrites();
+      const persistedWithT3: WatchTelemetrySessionState = {
+        samples: new Map([[ownedEntry1, [t1, t2, t3]]]),
+        energy: new Map(),
+        durations: new Map(),
+        durationFromTimeline: false,
+        handledBatchClientIds: new Set(['restore-race-1', 'restore-race-2']),
+        entryDate: '2026-04-20',
+        unposted: true,
+        endedAt: Date.now(),
+        attribution: null,
+        verifiedEntryIds: new Set([ownedEntry1, ownedEntry2]),
+        ownerId: OWNER,
+      };
+      await writeWatchTelemetry(
+        new Map([[detachedSessionId, persistedWithT3]]),
+        OWNER
+      );
+
+      // Disable and re-enable the hook so restore merges t3 and resets version state
+      // while the first POST is still in flight.
+      rerender({ enabled: false });
+      rerender({ enabled: true });
+      await waitFor(() => {
+        expect(
+          mockPendingHeartRateBatches.mock.calls.length
+        ).toBeGreaterThanOrEqual(2);
+      });
+
+      // Now resolve the pre-restore POST; it MUST NOT ack t3, and t3 MUST upload!
+      await act(async () => {
+        resolveFirstPost();
+      });
+      await waitFor(() => {
+        expect(uploadedTimestamps.some((ts) => ts.includes(t3.t))).toBe(true);
+      });
+    } finally {
+      unmount();
     }
   });
 });

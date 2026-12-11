@@ -12293,5 +12293,71 @@ class WearOsParityTest {
         assertFalse(pinSpillDisk.single().pendingPhoneHandoff)
         assertTrue(pinStore.ensureDurablePhoneHandoffPin("pin-spill", nowMs = 1_500L))
         assertTrue(pinSpillDisk.single().pendingPhoneHandoff)
+
+        // PR #4086 R4 Thread #2: Add Exercise is unavailable on standalone direct-started workouts
+        // while remaining available on live phone-started workouts.
+        val directPlan = ActiveWorkoutPlan(
+            sessionId = sessionId,
+            workoutName = "Direct Upper",
+            exercises = listOf(phoneRow),
+            setOrder = emptyList(),
+            startedDirectOnWatch = true
+        )
+        val livePhonePlan = directPlan.copy(startedDirectOnWatch = false)
+        assertFalse(WorkoutSessionStore.isAddExerciseAllowed(directPlan))
+        assertTrue(WorkoutSessionStore.isAddExerciseAllowed(livePhonePlan))
+        assertFalse(WorkoutSessionStore.isAddExerciseAllowed(null))
+
+        // PR #4086 R4 Thread #3: Deleting an unresolved watch exercise retires its telemetry bucket
+        // and drops delayed sensor flushes, while keeping unresolved exercises that are merely
+        // absent from an intermediate phone plan.
+        val acc = WatchExerciseTelemetryAccumulator()
+        val deletedWatchId = "watch_ex_$otherRowUuid"
+        val keptWatchId = "watch_ex_$watchRowUuid"
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+            ),
+            activeEnergyKcal = 14.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = keptWatchId, nowMs = 60_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = keptWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:01:00Z", 140.0),
+                HeartRateSample("2026-04-20T09:01:30Z", 145.0)
+            ),
+            activeEnergyKcal = 18.0
+        )
+        // Wearer explicitly deletes `deletedWatchId` (or its final set).
+        acc.retireDeletedExercise(deletedWatchId)
+        // Delayed sensor flush and stale observation for the deleted exercise must be ignored.
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:02:00Z", 150.0),
+                HeartRateSample("2026-04-20T09:02:30Z", 152.0)
+            ),
+            activeEnergyKcal = 9.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = deletedWatchId, nowMs = 120_000L, isPaused = false)
+        val (resolvedAfterDelete, unresolvedAfterDelete) = acc.buildSummariesWithUnresolved(nowMs = 180_000L)
+        assertTrue(resolvedAfterDelete.isEmpty())
+        assertEquals(listOf(keptWatchId), unresolvedAfterDelete.map { it.localExerciseEntryId })
+        // Starting a fresh session clears deletedEntryIds.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:05:00Z", 132.0),
+                HeartRateSample("2026-04-20T09:05:30Z", 136.0)
+            ),
+            activeEnergyKcal = 6.0
+        )
+        val (_, unresolvedNextSession) = acc.buildSummariesWithUnresolved(nowMs = 30_000L)
+        assertEquals(listOf(deletedWatchId), unresolvedNextSession.map { it.localExerciseEntryId })
     }
 }

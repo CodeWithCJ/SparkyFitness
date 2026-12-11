@@ -804,6 +804,7 @@ class WatchExerciseTelemetryAccumulator {
   private val buckets = LinkedHashMap<String, EntryBucket>()
   private val idAliases = HashMap<String, String>()
   private val creditedIntervals = ArrayList<CreditedInterval>()
+  private val deletedEntryIds = HashSet<String>()
 
   fun startSession(
     sessionId: String,
@@ -815,6 +816,7 @@ class WatchExerciseTelemetryAccumulator {
     this.sessionId = sessionId.trim().takeIf { it.isNotEmpty() }
     this.idAliases.clear()
     this.creditedIntervals.clear()
+    this.deletedEntryIds.clear()
     this.activeExerciseEntryId = normalizeEntryKey(activeExerciseEntryId)
     this.lastObservedMs = startedAtMs.coerceAtLeast(0L)
     this.wasPaused = isPaused
@@ -864,7 +866,8 @@ class WatchExerciseTelemetryAccumulator {
     if (!isPaused) {
       appliedPauseCutoffMs = null
     }
-    activeExerciseEntryId = resolveEntryKeyLocked(exerciseEntryId)
+    val nextKey = resolveEntryKeyLocked(exerciseEntryId)
+    activeExerciseEntryId = nextKey?.takeUnless { it in deletedEntryIds }
     lastObservedMs = max(lastObservedMs, nowMs)
     wasPaused = isPaused
   }
@@ -875,7 +878,9 @@ class WatchExerciseTelemetryAccumulator {
     activeEnergyKcal: Double?
   ) = synchronized(lock) {
     if (sessionId == null) return@synchronized
-    val cleanId = resolveEntryKeyLocked(exerciseEntryId) ?: return@synchronized
+    val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized
+    val cleanId = resolveEntryKeyLocked(rawClean) ?: return@synchronized
+    if (rawClean in deletedEntryIds || cleanId in deletedEntryIds) return@synchronized
     val bucket = buckets.getOrPut(cleanId) { EntryBucket() }
     for (sample in samples) {
       if (bucket.samples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
@@ -901,6 +906,30 @@ class WatchExerciseTelemetryAccumulator {
     val cleanId = resolveEntryKeyLocked(exerciseEntryId) ?: return@synchronized
     val bucket = buckets[cleanId] ?: return@synchronized
     bucket.activeEnergyKcal = (bucket.activeEnergyKcal - trimKcal).coerceAtLeast(0.0)
+  }
+
+  /**
+   * Retires telemetry for an exercise explicitly deleted by the wearer during this session,
+   * removing any captured bucket/intervals and dropping delayed sensor flushes tagged with
+   * that entry ID (or its pre-reconciliation aliases) without affecting exercises that are
+   * merely absent from an intermediate phone plan.
+   */
+  fun retireDeletedExercise(exerciseEntryId: String) = synchronized(lock) {
+    val rawClean = normalizeEntryKey(exerciseEntryId) ?: return@synchronized
+    val resolvedClean = resolveEntryKeyLocked(rawClean) ?: rawClean
+    deletedEntryIds.add(rawClean)
+    deletedEntryIds.add(resolvedClean)
+    for ((alias, target) in idAliases) {
+      if (target == resolvedClean || alias == rawClean) {
+        deletedEntryIds.add(alias)
+      }
+    }
+    buckets.remove(rawClean)
+    buckets.remove(resolvedClean)
+    creditedIntervals.removeAll { it.exerciseEntryId == rawClean || it.exerciseEntryId == resolvedClean }
+    if (activeExerciseEntryId == rawClean || activeExerciseEntryId == resolvedClean) {
+      activeExerciseEntryId = null
+    }
   }
 
   /**
@@ -992,6 +1021,7 @@ class WatchExerciseTelemetryAccumulator {
       val resolved = ArrayList<HeartRateBatch>()
       val unresolved = ArrayList<UnresolvedWatchExerciseTelemetry>()
       for ((entryId, bucket) in buckets) {
+        if (entryId in deletedEntryIds) continue
         val durationMin = if (bucket.activeDurationMs >= 1000L) {
           round((bucket.activeDurationMs / 60_000.0) * 100.0) / 100.0
         } else {
@@ -1041,6 +1071,7 @@ class WatchExerciseTelemetryAccumulator {
     buckets.clear()
     idAliases.clear()
     creditedIntervals.clear()
+    deletedEntryIds.clear()
   }
 
   /**
@@ -1061,11 +1092,12 @@ class WatchExerciseTelemetryAccumulator {
     buckets.clear()
     idAliases.clear()
     creditedIntervals.clear()
+    deletedEntryIds.clear()
     true
   }
 
   private fun creditIntervalLocked(entryId: String, startMs: Long, endMs: Long) {
-    if (endMs <= startMs) return
+    if (endMs <= startMs || entryId in deletedEntryIds) return
     val bucket = buckets.getOrPut(entryId) { EntryBucket() }
     bucket.activeDurationMs += (endMs - startMs)
     creditedIntervals.add(CreditedInterval(entryId, startMs, endMs))

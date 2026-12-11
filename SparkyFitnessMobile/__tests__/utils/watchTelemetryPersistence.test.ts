@@ -746,6 +746,26 @@ describe('watchTelemetryPersistence', () => {
       live.get('session-rel')?.pendingChunkGroups?.['ex-1:grp-active']
     ).toBeDefined();
     expect(live.get('session-rel')?.unposted).toBe(true);
+
+    // A session carrying only releasedChunkGroups (no samples/energy/durations/pending)
+    // still persists and restores its release markers cleanly.
+    const markersOnly = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-markers-only',
+        session({
+          releasedChunkGroups: ['ex-1:grp-only'],
+          unposted: false,
+        }),
+      ],
+    ]);
+    const rawMarkersOnly = serializeWatchTelemetry(markersOnly);
+    const restoredMarkersOnly = deserializeWatchTelemetry(
+      rawMarkersOnly,
+      create
+    );
+    expect(
+      restoredMarkersOnly.get('session-markers-only')?.releasedChunkGroups
+    ).toEqual(['ex-1:grp-only']);
   });
 });
 
