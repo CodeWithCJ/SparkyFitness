@@ -12,7 +12,7 @@ import {
 import {
   METERS_PER_KM,
   METERS_PER_MILE,
-  formatPace,
+  formatClock,
   paceSecondsPerUnit,
 } from '../../utils/gpsRecording';
 
@@ -48,9 +48,16 @@ export function effortPaceText(
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
       : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
-  const pace = formatPace(
-    paceSecondsPerUnit(distanceMeters, seconds, unitMeters)
+  // A recorded effort can be slow (a long walk-run), so no live-pace cutoff.
+  const secondsPerUnit = paceSecondsPerUnit(
+    distanceMeters,
+    seconds,
+    unitMeters
   );
+  const pace =
+    secondsPerUnit !== null && Number.isFinite(secondsPerUnit)
+      ? formatClock(secondsPerUnit)
+      : '—';
   return `${localizeDigits(pace)} ${unit}`;
 }
 
@@ -158,11 +165,11 @@ const BestEffortsCard: React.FC<BestEffortsCardProps> = ({
             })
           : t('exerciseStatistics.cardio.bestEfforts.hint', {
               defaultValue:
-                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.',
               defaultValue_one:
-                'Searched {{formattedCount}} run with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} run with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.',
               defaultValue_other:
-                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.',
               count: runsAnalyzed,
               formattedCount: formatLocalizedNumber(runsAnalyzed),
             })}

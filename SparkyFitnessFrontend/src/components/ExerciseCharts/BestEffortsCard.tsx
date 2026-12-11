@@ -112,7 +112,7 @@ export const BestEffortsCard = ({
               )
             : t(
                 'exerciseAnalytics.cardio.bestEfforts.hint',
-                'Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording.',
+                'Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.',
                 { count: runsAnalyzed }
               )}
         </p>

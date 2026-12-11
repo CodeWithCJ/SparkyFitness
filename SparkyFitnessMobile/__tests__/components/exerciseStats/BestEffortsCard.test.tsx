@@ -91,7 +91,7 @@ describe('BestEffortsCard', () => {
       />
     );
     expect(
-      screen.getByText('Searched your 1000 most recent runs with a route.')
+      screen.getByText('Searched your 1,000 most recent runs with a route.')
     ).toBeTruthy();
   });
 
