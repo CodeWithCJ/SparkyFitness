@@ -63,6 +63,13 @@ import {
   swipePageDelta,
 } from '../../src/utils/focusView';
 
+// Saved bars come from the plate inventory query; these tests have no
+// QueryClient and no named bars.
+jest.mock('../../src/hooks/usePlateInventory', () => ({
+  ...jest.requireActual('../../src/hooks/usePlateInventory'),
+  useSavedBars: () => undefined,
+}));
+
 jest.mock('../../src/hooks/useExerciseStats', () => ({
   useExerciseStats: jest.fn(),
 }));

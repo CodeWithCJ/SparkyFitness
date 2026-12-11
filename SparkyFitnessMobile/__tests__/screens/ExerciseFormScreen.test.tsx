@@ -20,6 +20,32 @@ jest.mock('../../src/hooks', () => ({
   useUpdateExercise: jest.fn(),
 }));
 
+// The equipment field's bar suggestions use the shared helpers with the bars
+// set here (no QueryClient in these tests).
+let mockSavedBars: { name: string | null; kind: 'barbell' | 'other' }[] = [];
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const shared = jest.requireActual('@workspace/shared');
+  return {
+    useBarEquipmentTags: () => ({
+      suggestions: shared.withBarEquipmentSuggestions(
+        shared.CANONICAL_EQUIPMENT,
+        mockSavedBars
+      ),
+      resolveValue: (input: string) =>
+        shared.resolveBarEquipment(
+          input,
+          mockSavedBars,
+          shared.resolveCanonicalOrCustomEquipment
+        ),
+      withBarKind: (previous: string[], next: string[]) =>
+        shared.withBarKindForNewBarTags(previous, next, mockSavedBars),
+    }),
+  };
+});
+afterEach(() => {
+  mockSavedBars = [];
+});
+
 // The account's "share new exercises publicly" default (#2435).
 let mockShareExercisesPublic = false;
 jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
@@ -432,6 +458,52 @@ describe('ExerciseFormScreen — create mode', () => {
     expect(
       screen.getByRole('button', { name: /^Health activity type: Automatic/ })
     ).toBeTruthy();
+  });
+
+  describe('equipment naming one of your bars', () => {
+    const route = {
+      key: 'ExerciseForm-key',
+      name: 'ExerciseForm' as const,
+      params: { mode: 'create-exercise' as const },
+    };
+
+    it('suggests a named bar, stores its spelling and adds Barbell', async () => {
+      mockSavedBars = [
+        { name: null, kind: 'barbell' },
+        { name: 'Safety squat bar', kind: 'other' },
+      ];
+      const createExerciseAsync = jest.fn().mockResolvedValue(baseExercise);
+      mockUseCreateExercise.mockReturnValue({
+        createExerciseAsync,
+        isPending: false,
+      } as any);
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <ExerciseFormScreen navigation={navigation} route={route as any} />
+        </SafeAreaProvider>
+      );
+      fireEvent.changeText(
+        screen.getByPlaceholderText('e.g. Bulgarian Split Squat'),
+        'SSB squat'
+      );
+      fireEvent.press(screen.getByText('Advanced'));
+      const tagInputs = screen.getAllByPlaceholderText(
+        'Type to add or search...'
+      );
+      const equipmentInput = tagInputs[tagInputs.length - 1]!;
+      fireEvent(equipmentInput, 'focus');
+      fireEvent.changeText(equipmentInput, 'safety');
+      // Shown title-cased like any custom tag; stored in the bar's spelling.
+      fireEvent.press(screen.getByText('Safety Squat Bar'));
+      pressAction(screen, navigation, 'Save');
+      await waitFor(() => {
+        expect(createExerciseAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            equipment: ['Safety squat bar', 'barbell'],
+          })
+        );
+      });
+    });
   });
 
   describe('sharing a new exercise (#2435)', () => {

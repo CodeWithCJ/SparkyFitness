@@ -295,6 +295,18 @@ describe('warmupBarWeightKg', () => {
     ).toBe(15);
   });
 
+  it('uses a bar the equipment names, even with no barbell tag', () => {
+    expect(
+      warmupBarWeightKg(['Safety squat bar'], {
+        unit: 'kg',
+        bars: [
+          { id: 'b', name: null, kind: 'barbell', weight: 20 },
+          { id: 's', name: 'Safety squat bar', kind: 'other', weight: 30 },
+        ],
+      })
+    ).toBe(30);
+  });
+
   it('is undefined for anything not loaded on a bar', () => {
     const kg = presetInventory('kg');
     expect(warmupBarWeightKg(['Dumbbell'], kg)).toBeUndefined();

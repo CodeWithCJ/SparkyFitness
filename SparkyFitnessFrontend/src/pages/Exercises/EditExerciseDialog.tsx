@@ -1,5 +1,6 @@
 // pages/Exercises/EditExerciseDialog.tsx
 import { useTranslation } from 'react-i18next';
+import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   Dialog,
   DialogContent,
@@ -27,11 +28,9 @@ import { useEditExerciseForm } from '@/hooks/Exercises/useEditExerciseForm';
 import {
   isExerciseModality,
   CANONICAL_MUSCLES,
-  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
-  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
@@ -46,6 +45,7 @@ interface EditExerciseDialogProps {
 
 export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
   const { t } = useTranslation();
+  const barEquipment = useBarEquipmentTags();
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const isDuplicate = form.dialogMode === 'duplicate';
 
@@ -319,9 +319,13 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
                 <TagInput
                   id="edit-equipment"
                   value={form.editExerciseEquipment}
-                  onChange={form.setEditExerciseEquipment}
-                  suggestions={CANONICAL_EQUIPMENT}
-                  resolveValue={resolveCanonicalOrCustomEquipment}
+                  onChange={(next) =>
+                    form.setEditExerciseEquipment(
+                      barEquipment.withBarKind(form.editExerciseEquipment, next)
+                    )
+                  }
+                  suggestions={barEquipment.suggestions}
+                  resolveValue={barEquipment.resolveValue}
                   getLabel={(eq) => localizeEquipment(t, eq)}
                   isCanonical={isCanonicalEquipment}
                 />

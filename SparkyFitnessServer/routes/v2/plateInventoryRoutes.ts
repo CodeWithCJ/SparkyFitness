@@ -55,6 +55,11 @@ router.get('/', async (req, res, next) => {
  * /v2/plate-inventory:
  *   put:
  *     summary: Save the bars and plates a person owns (creates or replaces)
+ *     description: >
+ *       A bar whose name changes (same id) is renamed in the equipment tags of
+ *       the person's own exercises in the same transaction; the answer's
+ *       `exercises_renamed` says how many changed. Bar names must be unique,
+ *       ignoring case and repeated spaces.
  *     tags: [Fitness & Workouts]
  *     security:
  *       - cookieAuth: []
@@ -92,7 +97,7 @@ router.get('/', async (req, res, next) => {
  *               collar_weight: {type: number, minimum: 0, maximum: 100}
  *     responses:
  *       200:
- *         description: The saved inventory
+ *         description: The saved inventory, plus `exercises_renamed` (integer)
  *       400:
  *         description: Invalid request body
  *       403:

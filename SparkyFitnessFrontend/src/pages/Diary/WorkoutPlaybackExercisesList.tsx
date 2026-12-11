@@ -21,6 +21,7 @@ import AdaptiveSuggestionNotice from './AdaptiveSuggestionNotice';
 import ImageLightbox from '@/components/ImageLightbox';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
+import { usePlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   filterValidExerciseImages,
   resolveExerciseImageSrc,
@@ -69,6 +70,8 @@ const WorkoutPlaybackExercisesList = ({
   weightUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
+  // A tag naming one of the person's bars makes it a bar lift too.
+  const { data: plateInventory } = usePlateInventory();
   const [expandedCompletedExercises, setExpandedCompletedExercises] = useState<
     Record<string, boolean>
   >({});
@@ -337,7 +340,10 @@ const WorkoutPlaybackExercisesList = ({
                         onRemoveSet={onRemoveSet}
                         canRemove={exercise.sets.length > 1}
                         weightUnit={weightUnit}
-                        canCalculatePlates={usesBarbell(exercise.equipment)}
+                        canCalculatePlates={usesBarbell(
+                          exercise.equipment,
+                          plateInventory?.bars
+                        )}
                         onOpenPlateCalculator={setPlateTarget}
                       />
                     );

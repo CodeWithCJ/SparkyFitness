@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import {
+  hasBarNameIssue,
   inventoryConfigToBody,
   presetInventory,
   savePlateInventoryBodySchema,
@@ -130,10 +131,15 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
     });
     if (!parsed.success) {
       setError(
-        t(
-          'plates.invalid',
-          'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.'
-        )
+        hasBarNameIssue(parsed.error)
+          ? t(
+              'plates.barNameInvalid',
+              'Give each bar its own name, up to 60 characters. Two bars cannot share a name.'
+            )
+          : t(
+              'plates.invalid',
+              'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.'
+            )
       );
       return;
     }
@@ -252,6 +258,12 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
         <h4 className="text-sm font-semibold">
           {t('plates.barsHeading', 'Bars ({{unit}})', { unit: draft.unit })}
         </h4>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'plates.barNameHint',
+            "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises."
+          )}
+        </p>
         {draft.bars.map((bar) => (
           <div key={bar.id} className="flex flex-wrap items-end gap-2">
             <div className="min-w-32 flex-1 space-y-1">

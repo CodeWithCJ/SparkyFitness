@@ -99,6 +99,7 @@ import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
+import { useSavedBars } from '../hooks/usePlateInventory';
 
 interface ActiveWorkoutExerciseCardProps {
   exercise: WorkoutCardExercise;
@@ -651,8 +652,9 @@ function ActiveWorkoutExerciseCard({
   // The set the plates graphic shows: the active one, else the first working
   // set, using the weight it would log (typed or assumed).
   const plateEquipment = exercise.exercise_snapshot?.equipment ?? null;
+  const savedBars = useSavedBars();
   const showPlates =
-    mode !== 'view' && !cardioForm && usesBarbell(plateEquipment);
+    mode !== 'view' && !cardioForm && usesBarbell(plateEquipment, savedBars);
   const plateTargetKgValue = useMemo(
     () =>
       showPlates
