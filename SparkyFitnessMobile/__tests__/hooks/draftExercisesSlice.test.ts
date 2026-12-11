@@ -210,3 +210,37 @@ describe('draftExercisesReducer ADD_WARMUP_SETS', () => {
     ).toBe(once);
   });
 });
+
+describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
+  it('clears the replaced exercise machine', () => {
+    const exercises = [
+      {
+        ...buildWeightRepsExercise(),
+        machineId: 'machine-1',
+        machine: {
+          id: 'machine-1',
+          name: 'Chest press',
+          label: 'R04',
+          brand: null,
+          notes: null,
+        },
+      },
+    ];
+
+    const next = draftExercisesReducer(exercises, {
+      type: 'REPLACE_EXERCISE',
+      clientId: 'ex-1',
+      exercise: {
+        id: 'exercise-2',
+        name: 'Butterfly',
+        category: 'strength',
+      } as Exercise,
+      setClientId: 'new-set',
+      serverId: 'new-entry',
+      preserveSets: true,
+    });
+
+    expect(next[0].machineId).toBeNull();
+    expect(next[0].machine).toBeNull();
+  });
+});

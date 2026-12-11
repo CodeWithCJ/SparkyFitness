@@ -3,17 +3,26 @@ import {
   applyAdaptiveLoadFactorKg,
   calculateDropSetWeightsKg,
   calculateRampedWeightKg,
+  DEFAULT_WARMUP_DUMBBELL_ROUNDING,
+  DEFAULT_WARMUP_PLATE_ROUNDING,
   findDropSetBaseIndex,
   instantHourMinute,
+  isWarmupOrDropSetType,
+  isWarmupSetType,
   isWeightRampActive,
   resolveExerciseModality,
+  scaleSavedWarmupKg,
   setsDurationMinutes,
+  usesDumbbells,
+  warmupBarWeightKg,
   weightRampStepIndexes,
   type AdaptiveAdjustment,
   type AdaptiveAdjustmentKind,
   type AdaptiveReason,
   type CreatePresetSessionRequest,
   type ExerciseModality,
+  type PlateInventoryConfig,
+  type PresetExerciseMachine,
   type PresetSessionResponse,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
@@ -50,6 +59,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** Gym machine from the preset (#3990), shown under the exercise name. */
+  machine?: PresetExerciseMachine | null;
   image_url?: string;
   /** All of the exercise's library images, for the full-screen viewer. */
   images?: string[];
@@ -464,6 +475,7 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.exercise_name ||
           exercise.exercise?.name ||
           `Exercise ${exerciseIndex + 1}`,
+        machine: exercise.machine ?? null,
         image_url:
           firstExerciseImage(exercise.image_url) ??
           firstExerciseImage(exercise.exercise?.images),
@@ -902,6 +914,117 @@ export function applyWeightRampToDraftExercise(
   return changed
     ? { ...exercise, sets, ramp_base_weight: baseWeight }
     : exercise;
+}
+
+/** Two set lists with the same sets, field for field. */
+function sameSets(
+  a: readonly WorkoutPlaybackSetDraft[],
+  b: readonly WorkoutPlaybackSetDraft[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((set, index) => {
+    const other = b[index];
+    if (set === other) return true;
+    if (other === undefined) return false;
+    const keys = new Set([...Object.keys(set), ...Object.keys(other)]);
+    return [...keys].every(
+      (key) =>
+        set[key as keyof WorkoutPlaybackSetDraft] ===
+        other[key as keyof WorkoutPlaybackSetDraft]
+    );
+  });
+}
+
+/**
+ * The load pass's results put into the draft as it is now. The pass waits on
+ * the network while the player stays usable. An exercise whose sets the lifter
+ * changed after it started (a set logged or edited, the exercise replaced,
+ * moved or removed) keeps what the lifter did. Any other exercise takes the
+ * fields the pass changed and keeps the rest as they are now, so moving
+ * between its sets (which stamps its start time) loses nothing.
+ */
+export function mergeLoadAdjustments(
+  current: readonly WorkoutPlaybackExerciseDraft[],
+  started: readonly WorkoutPlaybackExerciseDraft[],
+  adjusted: readonly WorkoutPlaybackExerciseDraft[]
+): WorkoutPlaybackExerciseDraft[] {
+  return current.map((exercise, index) => {
+    const before = started[index];
+    const result = adjusted[index];
+    if (before === undefined || result === undefined) return exercise;
+    if (exercise === before) return result;
+    if (
+      exercise.exercise_id !== before.exercise_id ||
+      !sameSets(exercise.sets, before.sets)
+    ) {
+      return exercise;
+    }
+    const merged: WorkoutPlaybackExerciseDraft = { ...exercise };
+    for (const key of Object.keys(result) as (keyof typeof result)[]) {
+      if (result[key] !== before[key]) {
+        Object.assign(merged, { [key]: result[key] });
+      }
+    }
+    return merged;
+  });
+}
+
+/**
+ * Saved warm-ups follow the working weight (#3835). Each warm-up `saved` (the
+ * exercise as the preset loaded it) holds is read as a share of its first
+ * working set and put against that set's weight in `exercise` (after
+ * progression, the ramp or an adaptive change), rounded to the default plate
+ * or dumbbell step. For a barbell exercise, `inventory` gives the empty bar: a
+ * warm-up saved at or under it stays the bar, and none goes under it. A
+ * warm-up with no loadable step under the working weight (and no bar) is left
+ * without a weight. Applied once when the draft loads, never once a set is
+ * logged. Returns the same object when nothing changes.
+ */
+export function scaleDraftWarmups(
+  exercise: WorkoutPlaybackExerciseDraft,
+  saved: WorkoutPlaybackExerciseDraft,
+  weightUnit: string,
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
+): WorkoutPlaybackExerciseDraft {
+  if (exercise.sets.some((set) => set.completed)) return exercise;
+  const workingIndex = exercise.sets.findIndex(
+    (set) => !isWarmupOrDropSetType(set.set_type)
+  );
+  if (workingIndex < 0) return exercise;
+  const unit = weightUnit === 'kg' ? 'kg' : 'lbs';
+  // The web has no warm-up rounding setting, so it always rounds to the
+  // default plate or dumbbell step. The mobile app uses the lifter's own
+  // warm-up rounding (Workout Settings), so the same preset can show slightly
+  // different warm-ups there when that setting is not the default.
+  const options = {
+    increment: usesDumbbells(exercise.equipment)
+      ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
+      : DEFAULT_WARMUP_PLATE_ROUNDING[unit],
+    barWeightKg: warmupBarWeightKg(exercise.equipment, inventory),
+  };
+  const savedWorkingKg = saved.sets[workingIndex]?.weight;
+  const workingKg = exercise.sets[workingIndex]?.weight;
+  let changed = false;
+  const sets = exercise.sets.map((set, index) => {
+    if (!isWarmupSetType(set.set_type)) return set;
+    const savedWarmupKg = saved.sets[index]?.weight;
+    const weight = scaleSavedWarmupKg(
+      savedWarmupKg,
+      savedWorkingKg,
+      workingKg,
+      unit,
+      options
+    );
+    // Null with a saved weight: no loadable step fits, so the step has no
+    // weight (as the calculator drops it); null without one: nothing to scale.
+    if (weight == null ? savedWarmupKg == null : weight === set.weight) {
+      return set;
+    }
+    changed = true;
+    return { ...set, weight };
+  });
+  return changed ? { ...exercise, sets } : exercise;
 }
 
 /**

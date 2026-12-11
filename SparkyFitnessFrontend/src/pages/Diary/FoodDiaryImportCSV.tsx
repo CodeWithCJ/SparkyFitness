@@ -58,7 +58,8 @@ interface FoodDiaryImportCSVProps {
   onSave: (
     entries: FoodDiaryImportRow[],
     scope: FoodDiaryImportScope,
-    overrideNutrition: boolean
+    overrideNutrition: boolean,
+    nutritionBasis?: 'per_portion' | 'per_serving'
   ) => Promise<FoodDiaryImportResult>;
   onDirtyChange: (dirty: boolean) => void;
 }
@@ -223,6 +224,7 @@ const FoodDiaryImportCSV = ({
   const [includeFamily, setIncludeFamily] = useState(false);
   const [includePublic, setIncludePublic] = useState(false);
   const [overrideNutrition, setOverrideNutrition] = useState(false);
+  const [nutritionPerServing, setNutritionPerServing] = useState(false);
   // Per-meal aggregate imports (e.g. MyFitnessPal) leave food_name/quantity/
   // unit unmapped; when on, each such row reshapes into a meal-group row
   // (meal_name = food_name = meal_type, 1 serving) so it logs the totals.
@@ -653,7 +655,8 @@ const FoodDiaryImportCSV = ({
       const res = await onSave(
         buildEntries(resolvedDecimal),
         scope,
-        overrideNutrition
+        overrideNutrition,
+        nutritionPerServing ? 'per_serving' : 'per_portion'
       );
       setResult(res);
       if (res.errors.length === 0) {
@@ -979,6 +982,31 @@ const FoodDiaryImportCSV = ({
                 "A food_name match outside the ticked scopes is ignored, and a new food is created for you instead (using the row's nutrient columns)."
               )}
             </p>
+          </div>
+
+          <div className="flex items-start gap-2 rounded-md border p-3">
+            <Checkbox
+              id="nutrition-per-serving"
+              checked={nutritionPerServing}
+              onCheckedChange={(checked) =>
+                setNutritionPerServing(checked === true)
+              }
+              className="mt-0.5"
+            />
+            <div className="space-y-1">
+              <Label htmlFor="nutrition-per-serving" className="cursor-pointer">
+                {t(
+                  'diaryCsvImport.perServingLabel',
+                  'CSV nutrition values are per 1 unit (per serving)'
+                )}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'diaryCsvImport.perServingDescription',
+                  'Enable this if your CSV reports nutrients for 1 unit instead of the total logged quantity.'
+                )}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-start gap-2 rounded-md border p-3">

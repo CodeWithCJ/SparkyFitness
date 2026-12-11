@@ -1,10 +1,35 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 import FocusHoldPanel from './FocusHoldPanel';
+import {
+  HeroLabel,
+  HeroStepper,
+  TableCellInput,
+  useStepperField,
+} from './FocusSetCells';
+import {
+  RPE_TONE_VARS,
+  formatRpe,
+  parseRirInput,
+  parseRpeInput,
+} from './ActiveWorkoutSetRow';
 import FocusHoldReadyCard from './FocusHoldReadyCard';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
@@ -16,15 +41,33 @@ import type {
   ActiveSetPatch,
   CompletedSetMap,
 } from '../stores/activeWorkoutStore';
-import { DEFAULT_WARMUP_PLATE_ROUNDING } from '@workspace/shared';
+import type {
+  ActivateSetOptions,
+  SetInputField,
+  SetRowAccessoryHandle,
+} from './SetRowChrome';
+import { focusWithAndroidImeRetry } from '../utils/keyboardFocus';
+import {
+  DEFAULT_WARMUP_PLATE_ROUNDING,
+  isBodyweightModality,
+} from '@workspace/shared';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  useAppPreferencesStore,
+  type ActiveWorkoutMetricColumn,
+} from '../stores/appPreferencesStore';
 import { withAlpha } from '../utils/colors';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 import { formatFocusWeight } from '../utils/focusView';
+import {
+  parseDecimalInput,
+  parseSignedDecimalInput,
+} from '../utils/numericInput';
 import { storedWeightInUnit, weightToKg } from '../utils/unitConversions';
 import {
   alignPreviousSets,
+  effectiveMetricColumn,
+  getRpeTone,
   CATEGORY_ICON_MAP,
   effectiveSetDurationSec,
   formatDurationSeconds,
@@ -132,8 +175,81 @@ function useMemberValues(
 /** Seconds a hold's -/+ tap moves its length. */
 const HOLD_STEP_SEC = 5;
 
+/** Reports a field taking the keyboard, keyed by the set's stable render key. */
+type ActivateSet = (
+  setKey: string,
+  field: Exclude<SetInputField, 'rpe'>,
+  options?: ActivateSetOptions
+) => void;
+
+/** The set's stable identity: its render key, which survives a temp-to-server id swap. */
+function stepKey(step: SupersetStep, setRenderKeys: Record<string, string>) {
+  const setId = String(step.set.id);
+  return setRenderKeys[setId] ?? setId;
+}
+
+type RegisterAccessoryHandle = (
+  key: string,
+  handle: SetRowAccessoryHandle | null
+) => void;
+
+/**
+ * The effort (RPE or RIR) a weight and reps step's editor takes with the set,
+ * or null when the metric column shows something else. A hold's effort is
+ * asked after it, by the effort sheet.
+ */
+function effortFieldOf(
+  exercise: FocusExercise,
+  metricColumn: ActiveWorkoutMetricColumn
+): 'rpe' | 'rir' | null {
+  if (isTimedHoldMember(exercise)) return null;
+  const column = effectiveMetricColumn(
+    metricColumn,
+    resolveSnapshotModality(exercise.exercise_snapshot)
+  );
+  return column === 'rpe' || column === 'rir' ? column : null;
+}
+
+/**
+ * The inputs a step's editor shows, in the keyboard bar's Next order. The
+ * round card of a hold leaves out the seconds, which its hold card edits.
+ */
+function editorFields(
+  exercise: FocusExercise,
+  omitDuration: boolean,
+  metricColumn: ActiveWorkoutMetricColumn
+): SetInputField[] {
+  const fields: SetInputField[] = [];
+  if (carriesWeight(exercise)) fields.push('weight');
+  if (!isTimedHoldMember(exercise)) fields.push('reps');
+  else if (!omitDuration) fields.push('duration');
+  if (effortFieldOf(exercise, metricColumn) != null) fields.push('rpe');
+  return fields;
+}
+
+function firstFieldOf(
+  step: SupersetStep
+): Exclude<SetInputField, 'rpe'> | null {
+  if (carriesWeight(step.exercise)) return 'weight';
+  return isTimedHoldMember(step.exercise) ? null : 'reps';
+}
+
 interface MemberProps {
   step: SupersetStep;
+  /** The set's stable render key (see `stepKey`). */
+  renderKey: string;
+  onActivateSet: ActivateSet;
+  /** The screen's focused set (render key) and field, for Next and Next Set. */
+  focusedSetKey: string | null;
+  focusedField: SetInputField;
+  /** Lets the screen's keyboard bar (Next, Log, Next Set) act on the editor. */
+  onRegisterAccessoryHandle: RegisterAccessoryHandle;
+  /** Next Set: move the keyboard on to the set to do now. */
+  onAdvance: () => void;
+  /** The shared metric column; RPE or RIR puts an effort cell in the editor. */
+  metricColumn: ActiveWorkoutMetricColumn;
+  /** The effort cell taking the keyboard, by the set's render key. */
+  onActivateRpe: (setKey: string) => void;
   badge: string;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
@@ -157,6 +273,14 @@ function formatLoad(
 
 const SupersetStepRow = React.memo(function SupersetStepRow({
   step,
+  renderKey,
+  onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
+  onAdvance,
+  metricColumn,
+  onActivateRpe,
   badge,
   badgeColor,
   done,
@@ -170,7 +294,8 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   badgeColor: string;
   done: boolean;
   expanded: boolean;
-  onToggle: (setId: string) => void;
+  /** Called with the row's render key. */
+  onToggle: (renderKey: string) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
 }) {
   const { t } = useTranslation();
@@ -190,7 +315,20 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   const name =
     step.exercise.exercise_snapshot?.name ??
     t('workout.exercise', { defaultValue: 'Exercise' });
-  const setId = String(step.set.id);
+  // The effort logged with the set: the metric the column shows when the set
+  // has it (a set can hold an older RPE next to a newer RIR), else the other.
+  const rpeText =
+    step.set.rpe != null
+      ? `${t('activeWorkout.setRow.rpe', { defaultValue: 'RPE' })} ${formatRpe(step.set.rpe)}`
+      : null;
+  const rirText =
+    step.set.rir != null
+      ? `${t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })} ${formatRpe(step.set.rir)}`
+      : null;
+  const effortText =
+    effortFieldOf(step.exercise, metricColumn) === 'rir'
+      ? (rirText ?? rpeText)
+      : (rpeText ?? rirText);
   const content = (
     <View
       className="flex-row items-center gap-3 py-1.5"
@@ -214,32 +352,34 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
       >
         {name}
       </Text>
-      {done ? (
-        <Icon name="checkmark" size={18} color={badgeColor} />
-      ) : (
-        <Text
-          className="text-[15px] text-text-secondary"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {timed
-            ? seconds != null
-              ? formatDurationSeconds(seconds)
-              : '–'
-            : formatLoad(
-                step.set.weight ?? assumed?.[index]?.weight ?? null,
-                step.set.reps ?? assumed?.[index]?.reps ?? null,
-                weightUnit,
-                showWeight
-              )}
-        </Text>
-      )}
+      <Text
+        className="text-[15px] text-text-secondary"
+        style={{ fontVariant: ['tabular-nums'] }}
+      >
+        {timed
+          ? seconds != null
+            ? formatDurationSeconds(seconds)
+            : '–'
+          : formatLoad(
+              // A logged set shows what was saved; only a set still to do
+              // shows the planned or last-time values.
+              step.set.weight ??
+                (done ? null : assumed?.[index]?.weight) ??
+                null,
+              step.set.reps ?? (done ? null : assumed?.[index]?.reps) ?? null,
+              weightUnit,
+              showWeight
+            )}
+        {effortText != null && ` · ${effortText}`}
+      </Text>
+      {done && <Icon name="checkmark" size={18} color={badgeColor} />}
     </View>
   );
   return (
     <View testID={`focus-superset-step-${step.set.id}`}>
       {done ? (
         <Pressable
-          onPress={() => onToggle(setId)}
+          onPress={() => onToggle(renderKey)}
           accessibilityRole="button"
           accessibilityState={{ expanded }}
           className="active:opacity-70"
@@ -253,6 +393,14 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
         <View className="gap-2 pb-2">
           <StepEditor
             step={step}
+            renderKey={renderKey}
+            onActivateSet={onActivateSet}
+            focusedSetKey={focusedSetKey}
+            focusedField={focusedField}
+            onRegisterAccessoryHandle={onRegisterAccessoryHandle}
+            onAdvance={onAdvance}
+            metricColumn={metricColumn}
+            onActivateRpe={onActivateRpe}
             sessionId={sessionId}
             verifiedSourcePresetId={verifiedSourcePresetId}
             weightUnit={weightUnit}
@@ -264,66 +412,38 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   );
 });
 
-function RoundStepper({
-  label,
-  text,
-  onDecrement,
-  onIncrement,
-}: {
-  label: string;
-  text: string;
-  onDecrement: () => void;
-  onIncrement: () => void;
-}) {
-  const [textPrimary] = useCSSVariable(['--color-text-primary']) as [string];
-  return (
-    <View className="min-w-0 flex-1 items-center gap-1">
-      <Text className="text-[12px] font-bold uppercase text-text-secondary">
-        {label}
-      </Text>
-      <View className="h-14 w-full flex-row items-center justify-between rounded-2xl bg-raised px-1.5">
-        <Pressable
-          onPress={onDecrement}
-          accessibilityRole="button"
-          accessibilityLabel={`${label} −`}
-          className="h-11 w-11 items-center justify-center rounded-full bg-surface active:opacity-70"
-        >
-          <Icon name="remove" size={20} color={textPrimary} weight="bold" />
-        </Pressable>
-        <Text
-          className="text-[26px] font-bold text-text-primary"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {text}
-        </Text>
-        <Pressable
-          onPress={onIncrement}
-          accessibilityRole="button"
-          accessibilityLabel={`${label} +`}
-          className="h-11 w-11 items-center justify-center rounded-full bg-surface active:opacity-70"
-        >
-          <Icon name="add" size={20} color={textPrimary} weight="bold" />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 /**
  * The weight and reps steppers of one set, committing through `onCommitField`;
  * shared by the current round card and an expanded finished row.
  */
 function StepEditor({
   step,
+  renderKey,
+  onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
+  onAdvance,
+  metricColumn,
+  onActivateRpe,
   sessionId,
   verifiedSourcePresetId,
   weightUnit,
   onCommitField,
   omitDuration = false,
+  flushRef,
+  onLog,
+  footer,
 }: Omit<MemberProps, 'badge'> & {
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   /** Leave the seconds stepper out (the hold card edits the length). */
   omitDuration?: boolean;
+  /** Receives a function that commits any typed drafts now (before Log set). */
+  flushRef?: React.RefObject<(() => void) | null>;
+  /** The keyboard bar's Log, after the drafts are committed; none on a logged set. */
+  onLog?: () => void;
+  /** Shown beside the effort cell (the round card's Log set button). */
+  footer?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const { exercise, set } = step;
@@ -348,63 +468,249 @@ function StepEditor({
     weightUnit
   );
   const setIndex = exercise.sets.findIndex((s) => s.id === set.id);
+  const modality = resolveSnapshotModality(exercise.exercise_snapshot);
   const showWeight = carriesWeight(exercise);
   const timed = isTimedHoldMember(exercise);
-  const seconds =
-    effectiveSetDurationSec(
-      set,
-      resolveSnapshotModality(exercise.exercise_snapshot)
-    ) ?? 0;
-  const weightKg = set.weight ?? assumed?.[setIndex]?.weight ?? null;
-  const reps = set.reps ?? assumed?.[setIndex]?.reps ?? null;
-  const weightDisplay =
-    weightKg != null ? storedWeightInUnit(weightKg, weightUnit) : 0;
-  const commitWeight = (nextDisplay: number) =>
-    onCommitField(String(set.id), {
-      weight: quantizeSetWeightKg(
-        weightToKg(Math.max(0, nextDisplay), weightUnit)
+  // An assisted bodyweight set carries a negative weight.
+  const bodyweight = isBodyweightModality(modality);
+  const setId = String(set.id);
+  const assumedWeightKg = assumed?.[setIndex]?.weight ?? null;
+  const weight = useStepperField({
+    value:
+      set.weight != null ? storedWeightInUnit(set.weight, weightUnit) : null,
+    assumed:
+      assumedWeightKg != null
+        ? storedWeightInUnit(assumedWeightKg, weightUnit)
+        : null,
+    step: weightStep,
+    min: bodyweight ? -Infinity : 0,
+    format: (value) => formatFocusWeight(value, weightUnit),
+    parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
+    onCommit: (next) =>
+      onCommitField(setId, {
+        weight:
+          next === null
+            ? null
+            : quantizeSetWeightKg(weightToKg(next, weightUnit)),
+      }),
+  });
+  const reps = useStepperField({
+    value: set.reps ?? null,
+    assumed: assumed?.[setIndex]?.reps ?? null,
+    step: 1,
+    min: 0,
+    format: String,
+    parse: (text) => parseInt(text, 10),
+    onCommit: (next) => onCommitField(setId, { reps: next }),
+  });
+  const seconds = useStepperField({
+    value: effectiveSetDurationSec(set, modality) ?? null,
+    assumed: null,
+    step: HOLD_STEP_SEC,
+    min: HOLD_STEP_SEC,
+    format: String,
+    parse: (text) => parseInt(text, 10),
+    onCommit: (next) =>
+      onCommitField(setId, {
+        duration: next === null ? null : Math.max(HOLD_STEP_SEC, next),
+      }),
+  });
+  const effortField = effortFieldOf(exercise, metricColumn);
+  const effortValue = (effortField === 'rir' ? set.rir : set.rpe) ?? null;
+  const effort = useStepperField({
+    value: effortValue,
+    assumed: null,
+    step: 1,
+    min: 0,
+    max: 10,
+    format: formatRpe,
+    parse: (text) =>
+      (effortField === 'rir' ? parseRirInput : parseRpeInput)(text) ?? NaN,
+    commitKey: effortField ?? undefined,
+    onCommit: (next) =>
+      onCommitField(
+        setId,
+        effortField === 'rir' ? { rir: next } : { rpe: next }
       ),
+  });
+  const rpeTone = useCSSVariable(
+    effortField === 'rpe' && effortValue != null
+      ? RPE_TONE_VARS[getRpeTone(effortValue)]
+      : '--color-text-primary'
+  );
+  // Log set and Start commit what was typed first: a tap on them keeps the
+  // keyboard up, so the fields have not blurred yet.
+  const flushDrafts = () => {
+    if (showWeight) weight.flush();
+    if (timed) seconds.flush();
+    else reps.flush();
+    if (effortField != null) effort.flush();
+  };
+  // The screen's keyboard bar acts on this editor through a handle that reads
+  // the latest closures through a ref, so it registers once per render key.
+  // Synced in an effect so no ref is written during render.
+  const latestRef = useRef({
+    flushDrafts,
+    flushWeight: weight.flush,
+    onLog,
+    onAdvance,
+  });
+  useEffect(() => {
+    latestRef.current = {
+      flushDrafts,
+      flushWeight: weight.flush,
+      onLog,
+      onAdvance,
+    };
+  });
+  // Hands the page this editor's flush for Log set and Start, and takes it
+  // back on unmount so a later Start never replays a gone editor's draft.
+  useEffect(() => {
+    if (flushRef == null) return;
+    const flush = () => latestRef.current.flushDrafts();
+    flushRef.current = flush;
+    return () => {
+      if (flushRef.current === flush) flushRef.current = null;
+    };
+  }, [flushRef]);
+  const fields = editorFields(exercise, omitDuration, metricColumn);
+  const activate = (field: Exclude<SetInputField, 'rpe'>) =>
+    onActivateSet(renderKey, field, { fields });
+  const weightInputRef = useRef<TextInputInstance>(null);
+  const repsInputRef = useRef<TextInputInstance>(null);
+  const secondsInputRef = useRef<TextInputInstance>(null);
+  const effortInputRef = useRef<TextInputInstance>(null);
+  const inputRefFor = useCallback(
+    (field: SetInputField) =>
+      field === 'weight'
+        ? weightInputRef
+        : field === 'reps'
+          ? repsInputRef
+          : field === 'duration'
+            ? secondsInputRef
+            : field === 'rpe'
+              ? effortInputRef
+              : null,
+    []
+  );
+  useEffect(() => {
+    onRegisterAccessoryHandle(renderKey, {
+      log: () => {
+        latestRef.current.flushDrafts();
+        latestRef.current.onLog?.();
+      },
+      // A field this editor does not show (reps on a hold) ends editing.
+      focusField: (field) => {
+        const ref = inputRefFor(field);
+        if (ref?.current != null) ref.current.focus();
+        else Keyboard.dismiss();
+      },
+      advance: () => latestRef.current.onAdvance(),
+      flushWeight: () => latestRef.current.flushWeight(),
+      flushDrafts: () => latestRef.current.flushDrafts(),
     });
-  const commitReps = (nextReps: number) =>
-    onCommitField(String(set.id), { reps: Math.max(0, nextReps) });
-  const commitSeconds = (next: number) =>
-    onCommitField(String(set.id), { duration: Math.max(HOLD_STEP_SEC, next) });
+    return () => onRegisterAccessoryHandle(renderKey, null);
+  }, [renderKey, onRegisterAccessoryHandle, inputRefFor]);
+  // Move the keyboard here when the screen focuses this set on its own (Next
+  // Set, or a rest running out); a tap has already focused the input.
+  const isFocused = focusedSetKey === renderKey;
+  useEffect(() => {
+    if (!isFocused) return;
+    const ref = inputRefFor(focusedField);
+    if (ref?.current == null || ref.current.isFocused()) return;
+    return focusWithAndroidImeRetry(ref);
+  }, [isFocused, focusedField, inputRefFor]);
+  const weightLabel =
+    weightUnit === 'kg'
+      ? t('workout.kg', { defaultValue: 'kg' })
+      : t('workout.lbs', { defaultValue: 'lbs' });
+  const repsLabel = t('activeWorkout.focus.preview.reps', {
+    defaultValue: 'Reps',
+  });
+  const secondsLabel = t('activeWorkout.focus.superset.seconds', {
+    defaultValue: 'Sec',
+  });
+  const effortLabel =
+    effortField === 'rir'
+      ? t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })
+      : t('activeWorkout.setRow.rpe', { defaultValue: 'RPE' });
   return (
-    <View className="flex-row gap-3">
-      {showWeight && (
-        <RoundStepper
-          label={
-            weightUnit === 'kg'
-              ? t('workout.kg', { defaultValue: 'kg' })
-              : t('workout.lbs', { defaultValue: 'lbs' })
-          }
-          text={formatFocusWeight(weightDisplay, weightUnit)}
-          onDecrement={() => commitWeight(weightDisplay - weightStep)}
-          onIncrement={() => commitWeight(weightDisplay + weightStep)}
-        />
+    <>
+      <View className="flex-row gap-3">
+        {showWeight && (
+          <View className="min-w-0 flex-1 gap-1">
+            <HeroLabel>{weightLabel}</HeroLabel>
+            <HeroStepper
+              {...weight.inputProps}
+              inputRef={weightInputRef}
+              onFocus={() => activate('weight')}
+              keyboardType={
+                !bodyweight
+                  ? 'decimal-pad'
+                  : Platform.OS === 'ios'
+                    ? 'numbers-and-punctuation'
+                    : 'numeric'
+              }
+              accessibilityLabel={weightLabel}
+              decrementLabel={`${weightLabel} −`}
+              incrementLabel={`${weightLabel} +`}
+            />
+          </View>
+        )}
+        {timed ? (
+          !omitDuration && (
+            <View className="min-w-0 flex-1 gap-1">
+              <HeroLabel>{secondsLabel}</HeroLabel>
+              <HeroStepper
+                {...seconds.inputProps}
+                inputRef={secondsInputRef}
+                onFocus={() => activate('duration')}
+                keyboardType="number-pad"
+                accessibilityLabel={secondsLabel}
+                decrementLabel={`${secondsLabel} −`}
+                incrementLabel={`${secondsLabel} +`}
+              />
+            </View>
+          )
+        ) : (
+          <View className="min-w-0 flex-1 gap-1">
+            <HeroLabel>{repsLabel}</HeroLabel>
+            <HeroStepper
+              {...reps.inputProps}
+              inputRef={repsInputRef}
+              onFocus={() => activate('reps')}
+              keyboardType="number-pad"
+              accessibilityLabel={repsLabel}
+              decrementLabel={`${repsLabel} −`}
+              incrementLabel={`${repsLabel} +`}
+            />
+          </View>
+        )}
+      </View>
+      {(effortField != null || footer != null) && (
+        <View className="flex-row items-center gap-2">
+          {/* The effort goes in with the weight and reps, so one Log set saves
+            all three; the column's label is its placeholder. */}
+          {effortField != null && (
+            <View className="w-16">
+              <TableCellInput
+                {...effort.inputProps}
+                placeholder={effortLabel}
+                inputRef={effortInputRef}
+                onFocus={() => onActivateRpe(renderKey)}
+                accessibilityLabel={t('activeWorkout.focus.sets.effortInput', {
+                  defaultValue: '{{metric}} for set {{setNumber}}',
+                  metric: effortLabel,
+                  setNumber: set.set_number,
+                })}
+                textColor={effortField === 'rpe' ? String(rpeTone) : undefined}
+              />
+            </View>
+          )}
+          {footer != null && <View className="flex-1">{footer}</View>}
+        </View>
       )}
-      {timed ? (
-        !omitDuration && (
-          <RoundStepper
-            label={t('activeWorkout.focus.superset.seconds', {
-              defaultValue: 'Sec',
-            })}
-            text={String(seconds)}
-            onDecrement={() => commitSeconds(seconds - HOLD_STEP_SEC)}
-            onIncrement={() => commitSeconds(seconds + HOLD_STEP_SEC)}
-          />
-        )
-      ) : (
-        <RoundStepper
-          label={t('activeWorkout.focus.preview.reps', {
-            defaultValue: 'Reps',
-          })}
-          text={String(reps ?? 0)}
-          onDecrement={() => commitReps((reps ?? 0) - 1)}
-          onIncrement={() => commitReps((reps ?? 0) + 1)}
-        />
-      )}
-    </View>
+    </>
   );
 }
 
@@ -415,6 +721,14 @@ interface Props {
   color: string;
   completedSetIds: CompletedSetMap;
   activeSetId: string | null;
+  /** Stable per-set keys, so an autosave id swap does not remount an editor. */
+  setRenderKeys: Record<string, string>;
+  onActivateSet: ActivateSet;
+  focusedSetKey: string | null;
+  focusedField: SetInputField;
+  onRegisterAccessoryHandle: RegisterAccessoryHandle;
+  metricColumn: ActiveWorkoutMetricColumn;
+  onActivateRpe: (setKey: string) => void;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
   weightUnit: 'kg' | 'lbs';
@@ -440,6 +754,13 @@ function FocusSupersetPage({
   color,
   completedSetIds,
   activeSetId,
+  setRenderKeys,
+  onActivateSet,
+  focusedSetKey,
+  focusedField,
+  onRegisterAccessoryHandle,
+  metricColumn,
+  onActivateRpe,
   sessionId,
   verifiedSourcePresetId,
   weightUnit,
@@ -469,7 +790,33 @@ function FocusSupersetPage({
     );
 
   const currentExercise = current?.exercise ?? members[0];
-  // One finished row is open for editing at a time.
+  const flushCurrentRef = useRef<(() => void) | null>(null);
+  // Next Set from a finished row moves the keyboard to the set to do now.
+  const handleAdvance = () => {
+    const field = current != null ? firstFieldOf(current) : null;
+    if (current == null || field == null) {
+      Keyboard.dismiss();
+      return;
+    }
+    onActivateSet(stepKey(current, setRenderKeys), field, {
+      fields: editorFields(
+        current.exercise,
+        isTimedHoldMember(current.exercise),
+        metricColumn
+      ),
+    });
+  };
+  const editorWiring = {
+    onActivateSet,
+    focusedSetKey,
+    focusedField,
+    onRegisterAccessoryHandle,
+    onAdvance: handleAdvance,
+    metricColumn,
+    onActivateRpe,
+  };
+  // One finished row is open for editing at a time, by render key so an
+  // autosave id swap does not collapse it mid-edit.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const toggleExpanded = useCallback(
     (setId: string) => setExpandedId((prev) => (prev === setId ? null : setId)),
@@ -523,6 +870,14 @@ function FocusSupersetPage({
     }
   };
 
+  // Start commits a typed weight first, so the logged set and its PR check
+  // see it; the keyboard can still be up.
+  const startHold = (s: SupersetStep) => {
+    const setId = String(s.set.id);
+    flushCurrentRef.current?.();
+    hold.start(hold.setId === setId ? undefined : setId);
+  };
+
   // A timed member's round: the hold timer in place of steppers and Log set.
   const renderHold = (s: SupersetStep) => {
     const setId = String(s.set.id);
@@ -546,7 +901,7 @@ function FocusSupersetPage({
         onChangeSeconds={(seconds) =>
           onCommitField(setId, { duration: seconds })
         }
-        onStart={() => hold.start(hold.setId === setId ? undefined : setId)}
+        onStart={() => startHold(s)}
       />
     );
   };
@@ -594,7 +949,7 @@ function FocusSupersetPage({
         {steps.map((s) =>
           s === current ? (
             <View
-              key={s.set.id}
+              key={stepKey(s, setRenderKeys)}
               testID="focus-superset-round-card"
               className="my-1.5 gap-3 rounded-3xl p-3"
               style={{ backgroundColor: withAlpha(accent, 0.14) }}
@@ -654,11 +1009,17 @@ function FocusSupersetPage({
                   {carriesWeight(s.exercise) && (
                     <StepEditor
                       step={s}
+                      renderKey={stepKey(s, setRenderKeys)}
+                      {...editorWiring}
                       sessionId={sessionId}
                       verifiedSourcePresetId={verifiedSourcePresetId}
                       weightUnit={weightUnit}
                       onCommitField={onCommitField}
                       omitDuration
+                      flushRef={flushCurrentRef}
+                      onLog={
+                        hold.phase === 'idle' ? () => startHold(s) : undefined
+                      }
                     />
                   )}
                   {renderHold(s)}
@@ -667,41 +1028,52 @@ function FocusSupersetPage({
                 <>
                   <StepEditor
                     step={s}
+                    renderKey={stepKey(s, setRenderKeys)}
+                    {...editorWiring}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}
                     onCommitField={onCommitField}
+                    flushRef={flushCurrentRef}
+                    onLog={() => onCompleteSet(String(s.set.id))}
+                    footer={
+                      <Pressable
+                        testID="focus-superset-log"
+                        onPress={() => {
+                          flushCurrentRef.current?.();
+                          onCompleteSet(String(s.set.id));
+                        }}
+                        disabled={logLocked}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: logLocked }}
+                        className="min-h-14 items-center justify-center rounded-full active:opacity-80"
+                        style={{
+                          backgroundColor: accent,
+                          opacity: logLocked ? LOG_LOCKED_OPACITY : 1,
+                        }}
+                      >
+                        <Text
+                          className="text-[19px] font-bold"
+                          style={{ color: accentOn ?? '#ffffff' }}
+                        >
+                          {logLabel}
+                        </Text>
+                      </Pressable>
+                    }
                   />
-                  <Pressable
-                    testID="focus-superset-log"
-                    onPress={() => onCompleteSet(String(s.set.id))}
-                    disabled={logLocked}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: logLocked }}
-                    className="min-h-14 items-center justify-center rounded-full active:opacity-80"
-                    style={{
-                      backgroundColor: accent,
-                      opacity: logLocked ? LOG_LOCKED_OPACITY : 1,
-                    }}
-                  >
-                    <Text
-                      className="text-[19px] font-bold"
-                      style={{ color: accentOn ?? '#ffffff' }}
-                    >
-                      {logLabel}
-                    </Text>
-                  </Pressable>
                 </>
               )}
             </View>
           ) : (
             <SupersetStepRow
-              key={s.set.id}
+              key={stepKey(s, setRenderKeys)}
               step={s}
+              renderKey={stepKey(s, setRenderKeys)}
+              {...editorWiring}
               badge={badgeOf(s.memberIndex)}
               badgeColor={color}
               done={completedSetIds[String(s.set.id)] != null}
-              expanded={expandedId === String(s.set.id)}
+              expanded={expandedId === stepKey(s, setRenderKeys)}
               onToggle={toggleExpanded}
               onCommitField={onCommitField}
               sessionId={sessionId}

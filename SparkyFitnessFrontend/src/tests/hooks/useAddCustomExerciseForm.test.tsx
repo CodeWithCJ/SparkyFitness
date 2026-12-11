@@ -1,6 +1,18 @@
 import { act, renderHook } from '@testing-library/react';
 import { useAddCustomExerciseForm } from '@/hooks/Exercises/useAddCustomExerciseForm';
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/use-toast', () => ({
   toast: jest.fn(),
 }));

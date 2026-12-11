@@ -318,6 +318,15 @@ describe('FoodEntryViewScreen', () => {
     });
   });
 
+  it('shows gram macros to one decimal place, like the web (#2728)', () => {
+    const screen = renderScreen({
+      entry: { ...baseEntry, protein: 12.34, carbs: 6.56, fat: 0.5 },
+    });
+    expect(screen.getByText('12.3g')).toBeTruthy();
+    expect(screen.getByText('6.6g')).toBeTruthy();
+    expect(screen.getByText('0.5g')).toBeTruthy();
+  });
+
   it('does not redirect for a standalone food entry', () => {
     renderScreen();
     expect(navigation.replace).not.toHaveBeenCalled();

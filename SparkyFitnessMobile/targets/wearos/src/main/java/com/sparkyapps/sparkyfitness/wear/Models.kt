@@ -505,6 +505,7 @@ data class PlannedSet(
 data class PlannedExercise(
   val exerciseEntryId: String,
   val name: String,
+  val exerciseId: String? = null,
   val supersetRun: Int? = null,
   val bodyweight: Boolean? = null,
   val equipment: String? = null,
@@ -528,7 +529,9 @@ data class ActiveWorkoutPlan(
   val fromPreset: Boolean? = null,
   val pausedAtMs: Long? = null,
   val excludedPauseSeconds: Int = 0,
-  val prSetIds: Set<String> = emptySet()
+  val prSetIds: Set<String> = emptySet(),
+  val startedDirectOnWatch: Boolean = false,
+  val supportsWatchAddEntryId: Boolean = false
 ) {
   /** Maps each superset member's `exerciseEntryId` to its partner names. */
   fun supersetPartners(): Map<String, String> {
@@ -737,9 +740,27 @@ data class SetValues(
 )
 
 sealed class PhoneRest {
-  data class Resting(val endsAtMs: Long, val durationSeconds: Int) : PhoneRest()
+  data class Resting(
+    val endsAtMs: Long,
+    val durationSeconds: Int,
+    val setId: String? = null,
+    val exerciseEntryId: String? = null
+  ) : PhoneRest()
   data object Paused : PhoneRest()
   data object Ready : PhoneRest()
+
+  /**
+   * Compares only the countdown timer state (deadline & duration) without
+   * rest-attribution origin metadata (`setId`/`exerciseEntryId`) so remapping
+   * a temporary rest-trigger set ID never restarts an active wrist countdown.
+   */
+  fun hasSameTimerAs(other: PhoneRest?): Boolean = when {
+    this is Resting && other is Resting ->
+      endsAtMs == other.endsAtMs && durationSeconds == other.durationSeconds
+    this is Paused && other is Paused -> true
+    this is Ready && other is Ready -> true
+    else -> false
+  }
 }
 
 data class CompletedSet(
@@ -766,7 +787,12 @@ data class HeartRateBatch(
   val exerciseEntryId: String,
   val samples: List<HeartRateSample>,
   val activeEnergyKcal: Double? = null,
-  val durationMinutes: Double? = null
+  val durationMinutes: Double? = null,
+  val allowDetachedSync: Boolean = false,
+  val ownerId: String? = null,
+  val chunkGroupId: String? = null,
+  val chunkIndex: Int? = null,
+  val chunkCount: Int? = null
 )
 
 data class WorkoutSummary(
@@ -785,7 +811,10 @@ sealed class WorkoutEditAction {
   data class AddSet(val exerciseEntryId: String) : WorkoutEditAction()
   data class DeleteSet(val setId: String) : WorkoutEditAction()
   data class SetSetType(val setId: String, val type: String) : WorkoutEditAction()
-  data class AddExercise(val exerciseId: String) : WorkoutEditAction()
+  data class AddExercise(
+    val exerciseId: String,
+    val exerciseEntryId: String? = null
+  ) : WorkoutEditAction()
   data class DeleteExercise(val exerciseEntryId: String) : WorkoutEditAction()
   data class DoExerciseNow(val exerciseEntryId: String, val anchorEntryId: String) : WorkoutEditAction()
   data class SetValuesEdit(

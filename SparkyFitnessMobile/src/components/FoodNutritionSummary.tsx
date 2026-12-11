@@ -14,7 +14,10 @@ import {
   type NutrientDisplayItem,
 } from '../types/foodInfo';
 import { localizeNutrientKey } from '../utils/nutrientLocalization';
-import type { FoodDisplayValues } from '../utils/foodDetails';
+import {
+  formatMacroForDisplay,
+  type FoodDisplayValues,
+} from '../utils/foodDetails';
 import NutritionMacroCard, {
   type NutritionGoalPercentages,
 } from './NutritionMacroCard';
@@ -193,7 +196,7 @@ export const FoodNutrientBreakdown: React.FC<FoodNutrientBreakdownProps> = ({
         {localizedNutrientLabel(nutrient.label)}
       </Text>
       <Text className="text-text-primary text-sm">
-        {Math.round(scale(nutrient.value))}
+        {formatMacroForDisplay(scale(nutrient.value))}
         {nutrient.unit}
       </Text>
     </View>

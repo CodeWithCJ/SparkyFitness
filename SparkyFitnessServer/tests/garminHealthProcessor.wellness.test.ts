@@ -277,6 +277,43 @@ describe('processGarminHealthAndWellnessData - respiration', () => {
   });
 });
 
+describe('processGarminHealthAndWellnessData - recovery time', () => {
+  it('converts Garmin recovery minutes to whole hours for daily_health_metrics', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      {
+        daily_summary: [{ date: '2026-08-01', total_calories: 2000 }],
+        recovery_time: [{ date: '2026-08-01', value: 1700 }],
+      },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(upsertDailyHealthMetrics).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ recovery_time_hours: 28 })
+    );
+  });
+
+  it('stores null when Garmin sends no recovery time', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      { daily_summary: [{ date: '2026-08-01', total_calories: 2000 }] },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(upsertDailyHealthMetrics).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ recovery_time_hours: null })
+    );
+  });
+});
+
 describe('processGarminHealthAndWellnessData - daily summary calories', () => {
   interface DailyMetricsPayload {
     entry_date: string;

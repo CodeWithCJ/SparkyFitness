@@ -43,6 +43,25 @@ import {
   buildRestNotificationContent,
 } from '../../src/stores/activeWorkoutStore';
 import type { PresetSessionResponse } from '@workspace/shared';
+import { catalogText } from '../helpers/catalogText';
+
+/** The Polish rest body for the next set, read from the catalog. */
+function polishBody(
+  name: string,
+  setNumber: number | '',
+  setCount: number,
+  reps: number,
+  form: 'one' | 'few' | 'many'
+): string {
+  return catalogText('pl', `notifications.rest.bodySetProgressReps_${form}`, {
+    setProgress: catalogText('pl', 'notifications.rest.bodySetProgress', {
+      name,
+      setNumber,
+      setCount,
+    }),
+    formattedCount: reps,
+  });
+}
 
 jest.mock('../../src/services/notifications', () => ({
   scheduleRestNotification: jest.fn(async () => 'notif-abc'),
@@ -187,12 +206,11 @@ describe('buildRestNotificationContent — localization', () => {
     expect(content.body).not.toContain(' target');
     expect(content.body).not.toContain(' rep');
     expect(content.body).not.toContain(' reps');
-    // Should contain Polish set progress (set 2 is announced after completing set 1)
-    expect(content.body).toContain('Seria 2 z 3');
-    expect(content.body).toContain('Wyciskanie');
+    // Set 2 is announced after completing set 1.
+    expect(content.body).toBe(polishBody('Wyciskanie', 2, 3, 5, 'many'));
   });
 
-  it('PL: body uses correct plural form for 1 powtórzenie (one)', () => {
+  it('PL: body uses the one form for 1 rep', () => {
     i18n.changeLanguage('pl');
     const session = buildSessionWithSet({
       exerciseName: 'Przysiad',
@@ -201,12 +219,10 @@ describe('buildRestNotificationContent — localization', () => {
       reps: 1,
     });
     const content = captureNotificationContent(session, 'set-1');
-    expect(content.body).toContain('powtórzenie');
-    expect(content.body).not.toContain('powtórzenia');
-    expect(content.body).not.toContain('powtórzeń');
+    expect(content.body).toBe(polishBody('Przysiad', 2, 3, 1, 'one'));
   });
 
-  it('PL: body uses correct plural form for 2 powtórzenia (few)', () => {
+  it('PL: body uses the few form for 2 reps', () => {
     i18n.changeLanguage('pl');
     const session = buildSessionWithSet({
       exerciseName: 'Przysiad',
@@ -215,12 +231,10 @@ describe('buildRestNotificationContent — localization', () => {
       reps: 2,
     });
     const content = captureNotificationContent(session, 'set-1');
-    expect(content.body).toContain('powtórzenia');
-    expect(content.body).not.toContain('powtórzenie');
-    expect(content.body).not.toContain('powtórzeń');
+    expect(content.body).toBe(polishBody('Przysiad', 2, 3, 2, 'few'));
   });
 
-  it('PL: body uses correct plural form for 5 powtórzeń (many)', () => {
+  it('PL: body uses the many form for 5 reps', () => {
     i18n.changeLanguage('pl');
     const session = buildSessionWithSet({
       exerciseName: 'Przysiad',
@@ -229,23 +243,24 @@ describe('buildRestNotificationContent — localization', () => {
       reps: 5,
     });
     const content = captureNotificationContent(session, 'set-1');
-    expect(content.body).toContain('powtórzeń');
-    expect(content.body).not.toContain('powtórzenie');
-    expect(content.body).not.toContain('powtórzenia');
+    expect(content.body).toBe(polishBody('Przysiad', 2, 3, 5, 'many'));
   });
 
-  it('PL: duration body key uses "cel" not English "target"', () => {
+  it('PL: duration body key resolves from the Polish catalog', () => {
     i18n.changeLanguage('pl');
     // The duration variant requires a duration-modality exercise snapshot,
-    // which is complex to fixture. Instead verify the catalog key resolves
-    // to Polish "cel" and not English "target".
+    // which is complex to fixture. Instead verify the catalog key resolves.
     const body = i18n.t('notifications.rest.bodySetProgressDuration', {
       defaultValue: '{{setProgress}} · {{duration}} target',
-      setProgress: 'Seria 1 z 2',
+      setProgress: 'SET-PROGRESS',
       duration: '1:00',
     });
-    expect(body).toContain('cel');
-    expect(body).not.toContain('target');
+    expect(body).toBe(
+      catalogText('pl', 'notifications.rest.bodySetProgressDuration', {
+        setProgress: 'SET-PROGRESS',
+        duration: '1:00',
+      })
+    );
   });
 });
 
@@ -281,8 +296,14 @@ describe('buildRestNotificationContent — dependency injection', () => {
     );
     // PL title should be Polish, not English.
     expect(content.title).not.toBe('Rest complete: next set up');
-    // PL body should contain Polish content (e.g. "Seria").
-    expect(content.body).toContain('Seria');
+    expect(content.body).toBe(
+      catalogText('pl', 'notifications.rest.bodySetProgress', {
+        name: 'DI Exercise',
+        // These fixture sets carry no set_number.
+        setNumber: '',
+        setCount: 1,
+      })
+    );
   });
 
   it('produces EN output when given an EN TFunction, regardless of global i18n language', async () => {
@@ -331,10 +352,7 @@ describe('buildRestNotificationContent — dependency injection', () => {
       'set-reps-pl-1',
       'Rest'
     );
-    // PL singular (_one): 1 powtórzenie
-    expect(content.body).toContain('1 powtórzenie');
-    expect(content.body).not.toContain('1 powtórzenia');
-    expect(content.body).not.toContain('1 powtórzeń');
+    expect(content.body).toBe(polishBody('Push-ups', '', 1, 1, 'one'));
   });
 
   it('PL 2 reps uses _few plural form', () => {
@@ -366,10 +384,7 @@ describe('buildRestNotificationContent — dependency injection', () => {
       'set-reps-pl-2',
       'Rest'
     );
-    // PL _few: 2 powtórzenia
-    expect(content.body).toContain('2 powtórzenia');
-    expect(content.body).not.toContain('2 powtórzenie');
-    expect(content.body).not.toContain('2 powtórzeń');
+    expect(content.body).toBe(polishBody('Push-ups', '', 1, 2, 'few'));
   });
 
   it('PL 5 reps uses _many plural form', () => {
@@ -401,9 +416,6 @@ describe('buildRestNotificationContent — dependency injection', () => {
       'set-reps-pl-5',
       'Rest'
     );
-    // PL _many: 5 powtórzeń
-    expect(content.body).toContain('5 powtórzeń');
-    expect(content.body).not.toContain('5 powtórzenie');
-    expect(content.body).not.toContain('5 powtórzenia');
+    expect(content.body).toBe(polishBody('Push-ups', '', 1, 5, 'many'));
   });
 });

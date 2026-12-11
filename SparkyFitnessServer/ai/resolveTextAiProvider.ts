@@ -36,6 +36,7 @@ export async function resolveTextAiProvider(
       api_key: aiService.api_key ?? undefined,
       model_name: aiService.model_name ?? undefined,
       custom_url: aiService.custom_url ?? undefined,
+      request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
     },
     networkPolicy: await resolveAiNetworkPolicy(
       aiService,

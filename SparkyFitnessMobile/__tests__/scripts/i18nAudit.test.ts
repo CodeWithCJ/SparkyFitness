@@ -1057,7 +1057,7 @@ describe('Static key resolution', () => {
     const tmpDir = createFixtureStructure(
       {
         en: '{"common":{"save_as":"Save as"}}',
-        pl: '{"common":{"save_as":"Zapisz jako"}}',
+        pl: '{"common":{"save_as":"Zapisz jako"}}', // i18n-literal-ok
       },
       { 'x.ts': src }
     );
@@ -1556,7 +1556,7 @@ describe('Multilingual source-first regressions', () => {
     const tmpDir = createFixtureStructure({
       en: '{"dashboard": {"weeklyProgress": "Weekly progress"}}',
       pl: '{"dashboard": {}}',
-      de: '{"dashboard": {"weeklyProgress": "Wöchentlicher Fortschritt"}}',
+      de: '{"dashboard": {"weeklyProgress": "Wöchentlicher Fortschritt"}}', // i18n-literal-ok
     });
     const result = auditRun(tmpDir);
     expect(result.hasErrors).toBe(false);

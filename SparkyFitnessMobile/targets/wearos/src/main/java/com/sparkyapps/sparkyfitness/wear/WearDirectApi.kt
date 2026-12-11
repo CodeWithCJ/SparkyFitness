@@ -977,11 +977,31 @@ sealed interface DirectWriteOutcome {
     val medicationStatus: MedicationDoseStatus? = null,
     val fast: WatchFast? = null,
     val fastUpdated: Boolean = false,
-    val fastStartOutcome: String? = null
+    val fastStartOutcome: String? = null,
+    val workoutSessionId: String? = null,
+    val confirmedSetId: String? = null,
+    val confirmedSetClientId: String? = null
   ) : DirectWriteOutcome
 
   data class Rejected(val statusCode: Int) : DirectWriteOutcome
   data object FallbackToPhone : DirectWriteOutcome
+  /**
+   * The direct HTTP write failed after the request body may already have been
+   * sent or processed (transport error after write / 5xx / 408 / 429). Callers
+   * must preserve replay/idempotency metadata on fallback so a committed write
+   * is not duplicated or overwritten.
+   */
+  data class FallbackToPhoneUncertainWrite(
+    val attemptedRevision: Int? = null
+  ) : DirectWriteOutcome
+}
+
+sealed interface DirectWatchTelemetryOutcome {
+  data object Applied : DirectWatchTelemetryOutcome
+  data class Rejected(val statusCode: Int) : DirectWatchTelemetryOutcome
+  data object TransientRetry : DirectWatchTelemetryOutcome
+  data object FallbackToPhone : DirectWatchTelemetryOutcome
+  data object Aborted : DirectWatchTelemetryOutcome
 }
 
 sealed interface PresetWorkoutDirectResult {
@@ -1040,7 +1060,8 @@ object WearDirectApiClient {
 
   private data class HttpResult(
     val status: Int,
-    val body: String?
+    val body: String?,
+    val bodyWritten: Boolean = false
   ) {
     val isSuccess: Boolean get() = status in 200..299
     val isValidationFailure: Boolean get() = status == 400 || status == 422
@@ -1055,8 +1076,9 @@ object WearDirectApiClient {
     val conn = try {
       (URL("${creds.baseUrl}$endpoint").openConnection() as HttpURLConnection)
     } catch (_: Throwable) {
-      return HttpResult(-1, null)
+      return HttpResult(-1, null, bodyWritten = false)
     }
+    var bodyWritten = false
     return try {
       (conn as? HttpsURLConnection)?.sslSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
       conn.requestMethod = method
@@ -1070,9 +1092,12 @@ object WearDirectApiClient {
       if (bodyJson != null) {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.outputStream.use { os ->
-          os.write(bodyJson.toString().toByteArray(StandardCharsets.UTF_8))
-        }
+        val bodyBytes = bodyJson.toString().toByteArray(StandardCharsets.UTF_8)
+        // Obtain outputStream first so TCP/TLS connect failures leave
+        // bodyWritten = false; only mark bodyWritten = true once bytes are sent.
+        val os = conn.outputStream
+        bodyWritten = true
+        os.use { it.write(bodyBytes) }
       }
       val status = conn.responseCode
       val text = try {
@@ -1081,9 +1106,9 @@ object WearDirectApiClient {
       } catch (_: Throwable) {
         null
       }
-      HttpResult(status, text)
+      HttpResult(status, text, bodyWritten = bodyWritten)
     } catch (_: Throwable) {
-      HttpResult(-1, null)
+      HttpResult(-1, null, bodyWritten = bodyWritten)
     } finally {
       conn.disconnect()
     }
@@ -2210,7 +2235,9 @@ object WearDirectApiClient {
     context: Context,
     payload: JSONObject,
     timeFormat: String? = null,
-    isAccountActive: () -> Boolean = { true }
+    isAccountActive: () -> Boolean = { true },
+    currentSessionArmedAtMs: (String) -> Long? = { null },
+    onBeforePut: ((attemptedRevision: Int?) -> Boolean)? = null
   ): DirectWriteOutcome {
     val type = payload.optString("type", "")
     val ownerId = payload.optString("ownerId", "").takeIf { it.isNotEmpty() }
@@ -2227,8 +2254,67 @@ object WearDirectApiClient {
       "checkIn" -> executeCheckIn(context, creds, payload, isAccountActive)
       "fastStart" -> executeFastStart(context, creds, payload, isAccountActive)
       "fastEnd" -> executeFastEnd(context, creds, payload, isAccountActive)
+      "setCompleted" -> executeWorkoutSetCompleted(context, creds, payload, isAccountActive, onBeforePut)
+      "setUncompleted" -> executeWorkoutSetUncompleted(context, creds, payload, isAccountActive, onBeforePut)
+      "workoutStop" -> executeWorkoutStop(context, creds, payload, isAccountActive, onBeforePut)
+      "workoutDiscard" -> executeWorkoutDiscard(
+        context = context,
+        creds = creds,
+        payload = payload,
+        isAccountActive = isAccountActive,
+        currentSessionArmedAtMs = currentSessionArmedAtMs
+      )
+      "workoutEffort" -> executeWorkoutEffort(context, creds, payload, isAccountActive)
       else -> DirectWriteOutcome.FallbackToPhone
     }
+  }
+
+  internal fun classifyWatchTelemetryStatus(status: Int): DirectWatchTelemetryOutcome = when {
+    status in 200..299 -> DirectWatchTelemetryOutcome.Applied
+    status == 400 || status == 404 || status == 422 -> DirectWatchTelemetryOutcome.Rejected(status)
+    status == 401 || status == 403 || status in 300..399 -> DirectWatchTelemetryOutcome.FallbackToPhone
+    else -> DirectWatchTelemetryOutcome.TransientRetry
+  }
+
+  fun executeWatchTelemetry(
+    context: Context,
+    batch: HeartRateBatch,
+    ownerId: String?,
+    isAccountActive: () -> Boolean = { true }
+  ): DirectWatchTelemetryOutcome {
+    if (!isAccountActive()) return DirectWatchTelemetryOutcome.Aborted
+    val exerciseEntryId = batch.exerciseEntryId.trim()
+    if (!WatchTelemetryPayloadBuilder.isValidUuid(exerciseEntryId)) {
+      return DirectWatchTelemetryOutcome.Rejected(400)
+    }
+    val body = WatchTelemetryPayloadBuilder.buildRequestBody(
+      samples = batch.samples,
+      activeEnergyKcal = batch.activeEnergyKcal,
+      durationMinutes = batch.durationMinutes
+    ) ?: return DirectWatchTelemetryOutcome.Rejected(400)
+
+    val expectedOwner = ownerId?.trim()?.takeIf { it.isNotEmpty() }
+    val creds = WearServerCredentialsStore.load(context, expectedOwnerId = expectedOwner)
+      ?: return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    }
+
+    val res = request(
+      creds = creds,
+      method = "POST",
+      endpoint = "/api/exercise-entries/${Uri.encode(exerciseEntryId)}/watch-telemetry",
+      bodyJson = body
+    )
+    return classifyWatchTelemetryStatus(res.status)
   }
 
   private fun executeMedicationTaken(
@@ -2784,6 +2870,1459 @@ object WearDirectApiClient {
     )
   }
 
+  internal data class WorkoutSetMutation(
+    val setId: String,
+    val isUncomplete: Boolean = false,
+    val weightKg: Double? = null,
+    val reps: Double? = null,
+    val durationSec: Int? = null,
+    val distanceKm: Double? = null,
+    val rpe: Double? = null,
+    val rpeOnly: Boolean = false,
+    val replay: Boolean = false,
+    val completedAtIso: String? = null,
+    val requireAlreadyCompleted: Boolean = false
+  )
+
+  private val uuidPattern = Regex(
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+  )
+  private val entryTimePattern = Regex("^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$")
+  private val validProgressionModes = setOf("rep_goal", "fixed", "step_load", "manual")
+  private val validIncrementTypes = setOf("weight", "reps")
+
+  private fun parseSetCompletedMutation(
+    obj: JSONObject,
+    replay: Boolean = false,
+    fallbackNowIso: String
+  ): WorkoutSetMutation? {
+    val setId = obj.optString("setId", "").trim()
+    if (setId.isEmpty()) return null
+    val rpe = obj.optDoubleOrNull("rpe")?.takeIf { it.isFinite() && it in 1.0..10.0 }
+    return WorkoutSetMutation(
+      setId = setId,
+      isUncomplete = false,
+      weightKg = obj.optDoubleOrNull("weightKg")?.takeIf { it.isFinite() },
+      reps = obj.optDoubleOrNull("reps")?.takeIf { it.isFinite() && it >= 0.0 },
+      durationSec = obj.optDoubleOrNull("duration")?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt(),
+      distanceKm = obj.optDoubleOrNull("distanceKm")?.takeIf { it.isFinite() && it >= 0.0 },
+      rpe = rpe,
+      rpeOnly = obj.optBoolean("rpeOnly", false),
+      replay = replay,
+      completedAtIso = obj.optStringOrNull("completedAt")?.takeIf { it.isNotBlank() } ?: fallbackNowIso,
+      requireAlreadyCompleted = obj.optBoolean("requireAlreadyCompleted", false)
+    )
+  }
+
+  /**
+   * Builds a strict `PUT /api/exercise-preset-entries/:id` payload from a fetched
+   * server session by applying [mutations] and/or [finishedAtIso].
+   *
+   * Returns null when [requireMutationMatch] is true and none of [mutations] matched
+   * a set in the session, or when the session cannot be safely updated.
+   */
+  internal const val WATCH_SYNC_RECEIPT_PROVIDER = "SparkyWearOS"
+  internal const val WATCH_SYNC_RECEIPT_DETAIL_TYPE = "watch_sync_receipt_raw_data"
+
+  internal data class WatchMutationReceipt(
+    val clientId: String,
+    val setId: String,
+    val action: String,
+    val baseRevision: Int
+  )
+
+  // Tracks the latest server revision written or created directly by the watch
+  // for each watch-started session so direct DELETE/STOP verifies no other
+  // device has resumed or modified the session in between.
+  private val lastKnownDirectRevisions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+  internal var onDirectWorkoutRevisionsChanged: (() -> Unit)? = null
+
+  internal fun getDirectWorkoutRevision(sessionId: String): Int? =
+    if (sessionId.isBlank()) null else lastKnownDirectRevisions[sessionId]
+
+  internal fun exportDirectWorkoutRevisions(): Map<String, Int> =
+    HashMap(lastKnownDirectRevisions)
+
+  internal fun restoreDirectWorkoutRevisions(revisions: Map<String, Int>) {
+    for ((sessionId, rev) in revisions) {
+      if (sessionId.isNotBlank() && rev > 0) {
+        lastKnownDirectRevisions.putIfAbsent(sessionId, rev)
+      }
+    }
+  }
+
+  internal fun recordDirectWorkoutRevision(sessionId: String, revision: Int) {
+    if (sessionId.isBlank() || revision <= 0) return
+    if (lastKnownDirectRevisions.size >= 32 && !lastKnownDirectRevisions.containsKey(sessionId)) {
+      lastKnownDirectRevisions.keys.firstOrNull { it != sessionId }?.let {
+        lastKnownDirectRevisions.remove(it)
+      }
+    }
+    lastKnownDirectRevisions[sessionId] = revision
+    onDirectWorkoutRevisionsChanged?.invoke()
+  }
+
+  internal fun removeDirectWorkoutRevision(sessionId: String) {
+    if (sessionId.isBlank()) return
+    if (lastKnownDirectRevisions.remove(sessionId) != null) {
+      onDirectWorkoutRevisionsChanged?.invoke()
+    }
+  }
+
+  internal fun clearDirectWorkoutRevisions(notify: Boolean = true) {
+    lastKnownDirectRevisions.clear()
+    if (notify) {
+      onDirectWorkoutRevisionsChanged?.invoke()
+    }
+  }
+
+  data class WorkoutConflictServerState(
+    val sessionId: String,
+    val workoutName: String?,
+    val isFinished: Boolean,
+    val finishedAtIso: String?,
+    val completedSetsCount: Int,
+    val totalSetsCount: Int,
+    val revision: Int?,
+    val targetSetExerciseName: String? = null,
+    val targetSetNumber: Int? = null,
+    val targetSetCompleted: Boolean? = null,
+    val targetSetReps: Double? = null,
+    val targetSetWeightKg: Double? = null,
+    val targetSetRpe: Double? = null
+  )
+
+  sealed interface WorkoutConflictServerInspection {
+    data class Loaded(val state: WorkoutConflictServerState) : WorkoutConflictServerInspection
+    data object NotFound : WorkoutConflictServerInspection
+    data object Unavailable : WorkoutConflictServerInspection
+  }
+
+  internal fun parseWorkoutConflictServerState(
+    sessionId: String,
+    sessionObj: JSONObject,
+    targetSetId: String? = null
+  ): WorkoutConflictServerState {
+    val cleanTargetSetId = targetSetId?.trim().orEmpty()
+    val workoutName = sessionObj.optStringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
+    val finishedAtIso = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    val revision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    var completedSetsCount = 0
+    var totalSetsCount = 0
+    var targetSetExerciseName: String? = null
+    var targetSetNumber: Int? = null
+    var targetSetCompleted: Boolean? = null
+    var targetSetReps: Double? = null
+    var targetSetWeightKg: Double? = null
+    var targetSetRpe: Double? = null
+    val exercisesArr = sessionObj.optJSONArray("exercises")
+    if (exercisesArr != null) {
+      for (i in 0 until exercisesArr.length()) {
+        val exObj = exercisesArr.optJSONObject(i) ?: continue
+        val snap = exObj.optJSONObject("exercise_snapshot")
+        val exName = snap?.optStringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() }
+          ?: exObj.optStringOrNull("exercise_name")?.trim()?.takeIf { it.isNotEmpty() }
+        val setsArr = exObj.optJSONArray("sets") ?: continue
+        for (s in 0 until setsArr.length()) {
+          val setObj = setsArr.optJSONObject(s) ?: continue
+          totalSetsCount += 1
+          val isCompleted = !setObj.optStringOrNull("completed_at")?.trim().isNullOrEmpty()
+          if (isCompleted) {
+            completedSetsCount += 1
+          }
+          if (cleanTargetSetId.isNotEmpty() && targetSetCompleted == null) {
+            val id = setObj.opt("id")?.takeIf { it != JSONObject.NULL }?.toString()?.trim().orEmpty()
+            if (id == cleanTargetSetId) {
+              targetSetExerciseName = exName
+              targetSetNumber = setObj.optIntOrNull("set_number")?.takeIf { it > 0 } ?: (s + 1)
+              targetSetCompleted = isCompleted
+              targetSetReps = setObj.optDoubleOrNull("reps")
+              targetSetWeightKg = setObj.optDoubleOrNull("weight")
+              targetSetRpe = setObj.optDoubleOrNull("rpe")
+            }
+          }
+        }
+      }
+    }
+    return WorkoutConflictServerState(
+      sessionId = sessionId.trim(),
+      workoutName = workoutName,
+      isFinished = finishedAtIso != null,
+      finishedAtIso = finishedAtIso,
+      completedSetsCount = completedSetsCount,
+      totalSetsCount = totalSetsCount,
+      revision = revision,
+      targetSetExerciseName = targetSetExerciseName,
+      targetSetNumber = targetSetNumber,
+      targetSetCompleted = targetSetCompleted,
+      targetSetReps = targetSetReps,
+      targetSetWeightKg = targetSetWeightKg,
+      targetSetRpe = targetSetRpe
+    )
+  }
+
+  fun fetchWorkoutConflictServerState(
+    context: Context,
+    ownerId: String?,
+    sessionId: String,
+    targetSetId: String? = null,
+    isAccountActive: () -> Boolean = { true }
+  ): WorkoutConflictServerInspection {
+    val cleanSessionId = sessionId.trim()
+    if (cleanSessionId.isEmpty() || !isAccountActive()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    val cleanOwner = ownerId?.trim()?.takeIf { it.isNotEmpty() }
+    val creds = WearServerCredentialsStore.load(context, expectedOwnerId = cleanOwner)
+      ?: return WorkoutConflictServerInspection.Unavailable
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    val getRes = request(creds, "GET", "/api/exercise-preset-entries/${Uri.encode(cleanSessionId)}")
+    if (!isAccountActive()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    if (getRes.status == 404) {
+      return WorkoutConflictServerInspection.NotFound
+    }
+    if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+      return WorkoutConflictServerInspection.Unavailable
+    }
+    return try {
+      val sessionObj = JSONObject(getRes.body)
+      WorkoutConflictServerInspection.Loaded(
+        parseWorkoutConflictServerState(
+          sessionId = cleanSessionId,
+          sessionObj = sessionObj,
+          targetSetId = targetSetId
+        )
+      )
+    } catch (_: Throwable) {
+      WorkoutConflictServerInspection.Unavailable
+    }
+  }
+
+  internal fun canDirectDeleteWorkoutSession(
+    sessionId: String,
+    serverRevision: Int?,
+    serverFinishedAt: String?,
+    payloadExpectedRevision: Int? = null
+  ): Boolean {
+    if (!serverFinishedAt.isNullOrBlank()) return false
+    val expected = lastKnownDirectRevisions[sessionId]
+      ?: payloadExpectedRevision?.takeIf { it > 0 }
+      ?: return false
+    return serverRevision != null && serverRevision == expected
+  }
+
+  internal sealed class WorkoutUpdatePlan {
+    data class Put(val body: JSONObject) : WorkoutUpdatePlan()
+    object AlreadyUpToDate : WorkoutUpdatePlan()
+    object CannotApply : WorkoutUpdatePlan()
+    object Conflict : WorkoutUpdatePlan()
+  }
+
+  /**
+   * Same re-arm guard as the phone's `handleWorkoutDiscard`: a discard queued
+   * from an earlier arm of the same session id must not delete a re-armed
+   * session. Missing stamps on either side still match for compatibility.
+   */
+  internal fun isStaleWorkoutDiscard(
+    payloadArmedAtMs: Long?,
+    currentArmedAtMs: Long?
+  ): Boolean {
+    if (payloadArmedAtMs == null || currentArmedAtMs == null) return false
+    return kotlin.math.abs(payloadArmedAtMs - currentArmedAtMs) > 2_000L
+  }
+
+  internal fun buildWorkoutSessionUpdateBody(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation> = emptyList(),
+    finishedAtIso: String? = null,
+    elapsedSeconds: Int? = null,
+    requireMutationMatch: Boolean = false,
+    fallbackNowIso: String = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+  ): JSONObject? = when (
+    val plan = buildWorkoutSessionUpdatePlan(
+      sessionObj = sessionObj,
+      mutations = mutations,
+      finishedAtIso = finishedAtIso,
+      elapsedSeconds = elapsedSeconds,
+      requireMutationMatch = requireMutationMatch,
+      fallbackNowIso = fallbackNowIso
+    )
+  ) {
+    is WorkoutUpdatePlan.Put -> plan.body
+    WorkoutUpdatePlan.AlreadyUpToDate,
+    WorkoutUpdatePlan.CannotApply,
+    WorkoutUpdatePlan.Conflict -> null
+  }
+
+  internal fun buildWorkoutSessionUpdatePlan(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation> = emptyList(),
+    finishedAtIso: String? = null,
+    elapsedSeconds: Int? = null,
+    requireMutationMatch: Boolean = false,
+    fallbackNowIso: String = ContextPayloadMapper.formatIso(System.currentTimeMillis()),
+    mutationReceipt: WatchMutationReceipt? = null
+  ): WorkoutUpdatePlan {
+    val revision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    val existingFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    // Never restamp a session that another device already finished; leave
+    // finished_at absent so the server keeps the existing timestamp intact.
+    val effectiveFinishedAt = if (existingFinishedAt != null) null else finishedAtIso
+    val effectiveReceipt = mutationReceipt?.takeUnless {
+      (it.action == "stop" && effectiveFinishedAt == null) ||
+        (it.action == "stop_sets" && effectiveFinishedAt != null)
+    }
+    val exercisesArr = sessionObj.optJSONArray("exercises") ?: JSONArray()
+    val hasExercises = exercisesArr.length() > 0
+
+    if (mutations.isEmpty() && finishedAtIso != null) {
+      if (effectiveFinishedAt == null) {
+        return WorkoutUpdatePlan.AlreadyUpToDate
+      }
+      val totalTenths = if (elapsedSeconds != null && elapsedSeconds > 0) {
+        ((elapsedSeconds / 60.0) * 10.0).roundToInt()
+      } else {
+        0
+      }
+      val needsDurationBackfill = hasExercises &&
+        totalTenths > 0 &&
+        allExercisesZeroDuration(exercisesArr)
+      if (!needsDurationBackfill) {
+        return WorkoutUpdatePlan.Put(
+          JSONObject().apply {
+            put("finished_at", effectiveFinishedAt)
+            if (revision != null) put("revision", revision)
+            if (effectiveReceipt != null) {
+              put(
+                "activity_details",
+                buildMergedWatchReceiptActivityDetails(sessionObj, effectiveReceipt)
+              )
+            }
+          }
+        )
+      }
+    }
+
+    if (!hasExercises) return WorkoutUpdatePlan.CannotApply
+
+    val mutationsBySetId = LinkedHashMap<String, MutableList<WorkoutSetMutation>>()
+    for (m in mutations) {
+      mutationsBySetId.getOrPut(m.setId) { mutableListOf() }.add(m)
+    }
+
+    val matchedSetIds = HashSet<String>()
+    val outExercises = mutableListOf<JSONObject>()
+    val completedFlags = mutableListOf<Boolean>()
+    val affectsCalorieEstimateFlags = mutableListOf<Boolean>()
+    val derivedZeroCaloriesFlags = mutableListOf<Boolean>()
+    var anyExistingDuration = false
+    var anySetChanged = false
+
+    for (i in 0 until exercisesArr.length()) {
+      val ex = exercisesArr.optJSONObject(i) ?: continue
+      val exSets = ex.optJSONArray("sets") ?: JSONArray()
+      val outSets = JSONArray()
+      var exerciseHasCompletedSet = false
+      var exerciseAffectsCalories = false
+
+      for (sIdx in 0 until exSets.length()) {
+        val ss = exSets.optJSONObject(sIdx) ?: continue
+        val rawId = ss.opt("id")?.takeIf { it != JSONObject.NULL }
+        val setIdStr = rawId?.toString()?.trim().orEmpty()
+        val setNum = ss.optIntOrNull("set_number")?.takeIf { it > 0 } ?: (sIdx + 1)
+
+        var reps = ss.optDoubleOrNull("reps")
+        var weight = ss.optDoubleOrNull("weight")
+        var duration = ss.optDoubleOrNull("duration")?.roundToInt()
+        var distance = ss.optDoubleOrNull("distance")
+        val restTime = ss.optDoubleOrNull("rest_time")
+        val notes = ss.optStringOrNull("notes")
+        var rpe = ss.optDoubleOrNull("rpe")
+        val rir = ss.optDoubleOrNull("rir")?.takeIf { it in 0.0..10.0 }
+        var completedAt = ss.optStringOrNull("completed_at")?.takeIf { it.isNotBlank() }
+        val startedAt = ss.optStringOrNull("started_at")?.takeIf { it.isNotBlank() }
+        var isPr = ss.optBoolean("is_pr", false)
+        val setType = ss.optStringOrNull("set_type")
+
+        val pendingForSet = if (setIdStr.isNotEmpty()) mutationsBySetId[setIdStr] else null
+        if (!pendingForSet.isNullOrEmpty()) {
+          matchedSetIds.add(setIdStr)
+          for (mut in pendingForSet) {
+            if (mut.isUncomplete) {
+              if (completedAt != null || isPr) {
+                anySetChanged = true
+                exerciseAffectsCalories = true
+              }
+              completedAt = null
+              isPr = false
+            } else {
+              val alreadyCompleted = completedAt != null
+              if (alreadyCompleted && mut.replay && !mut.rpeOnly) {
+                continue
+              }
+              if (mut.rpeOnly && mut.requireAlreadyCompleted && !alreadyCompleted) {
+                // Retrying an RPE conflict must not re-complete a set that
+                // another device already undid.
+                return WorkoutUpdatePlan.Conflict
+              }
+              val applyRpeOnly = mut.rpeOnly && alreadyCompleted
+              if (!applyRpeOnly) {
+                mut.weightKg?.let { weight = it }
+                mut.reps?.let { reps = it }
+                mut.durationSec?.let { duration = it }
+                mut.distanceKm?.let { distance = it }
+                completedAt = mut.completedAtIso ?: fallbackNowIso
+                exerciseAffectsCalories = true
+                anySetChanged = true
+              }
+              if (mut.rpe != null && mut.rpe != rpe) {
+                rpe = mut.rpe
+                anySetChanged = true
+              }
+            }
+          }
+        }
+
+        if (completedAt != null) {
+          exerciseHasCompletedSet = true
+        }
+
+        val setJson = JSONObject().apply {
+          if (rawId != null) put("id", rawId)
+          put("set_number", setNum)
+          put("set_type", setType ?: JSONObject.NULL)
+          put("reps", reps ?: JSONObject.NULL)
+          put("weight", weight ?: JSONObject.NULL)
+          put("duration", duration ?: JSONObject.NULL)
+          put("rest_time", restTime ?: JSONObject.NULL)
+          put("notes", notes ?: JSONObject.NULL)
+          put("rpe", rpe ?: JSONObject.NULL)
+          put("rir", rir ?: JSONObject.NULL)
+          put("completed_at", completedAt ?: JSONObject.NULL)
+          if (startedAt != null) put("started_at", startedAt)
+          put("is_pr", isPr)
+          put("distance", distance ?: JSONObject.NULL)
+        }
+        outSets.put(setJson)
+      }
+
+      val rawDurationMin = ex.optDoubleOrNull("duration_minutes")?.takeIf { it >= 0.0 } ?: 0.0
+      if (rawDurationMin > 0.0) anyExistingDuration = true
+      val existingCalories = ex.optDoubleOrNull("calories_burned")?.takeIf { it.isFinite() && it >= 0.0 }
+      val hasActiveCalories = ex.optDoubleOrNull("active_calories")?.takeIf { it.isFinite() && it > 0.0 } != null
+
+      val exIdRaw = ex.optStringOrNull("id")?.trim()?.takeIf { uuidPattern.matches(it) }
+      val exerciseIdRaw = ex.optStringOrNull("exercise_id")?.trim()?.takeIf { uuidPattern.matches(it) }
+      val sortOrder = ex.optIntOrNull("sort_order")?.takeIf { it >= 0 } ?: i
+      val supersetGroup = ex.optIntOrNull("superset_group")
+      val progressionMode = ex.optStringOrNull("progression_mode")?.takeIf { it in validProgressionModes }
+      val repGoal = ex.optIntOrNull("rep_goal")?.takeIf { it > 0 }
+      val incrementType = ex.optStringOrNull("increment_type")?.takeIf { it in validIncrementTypes }
+      val incrementValue = ex.optDoubleOrNull("increment_value")?.takeIf { it > 0.0 }
+      val equipmentBrand = ex.optStringOrNull("equipment_brand")
+      val entryTime = ex.optStringOrNull("entry_time")?.trim()?.takeIf { entryTimePattern.matches(it) }
+      val planAssignmentId = ex.opt("workout_plan_assignment_id")?.takeIf {
+        it != JSONObject.NULL && it.toString().isNotBlank()
+      }
+
+      val exJson = JSONObject().apply {
+        if (exIdRaw != null) put("id", exIdRaw)
+        put("exercise_id", exerciseIdRaw ?: JSONObject.NULL)
+        put("sort_order", sortOrder)
+        put("duration_minutes", rawDurationMin)
+        // Preserve stored calories_burned (including explicit 0 overrides) for
+        // untouched exercises and RPE-only edits so server recalculation only
+        // runs when a change actually affects the calorie estimate.
+        if (!exerciseAffectsCalories && !hasActiveCalories && existingCalories != null) {
+          put("calories_burned", existingCalories)
+        }
+        put("notes", ex.optStringOrNull("notes") ?: JSONObject.NULL)
+        put("superset_group", supersetGroup ?: JSONObject.NULL)
+        if (progressionMode != null) put("progression_mode", progressionMode)
+        if (repGoal != null) put("rep_goal", repGoal)
+        if (incrementType != null) put("increment_type", incrementType)
+        if (incrementValue != null) put("increment_value", incrementValue)
+        if (equipmentBrand != null) put("equipment_brand", equipmentBrand)
+        if (entryTime != null) put("entry_time", entryTime)
+        if (planAssignmentId != null) put("workout_plan_assignment_id", planAssignmentId)
+        put("sets", outSets)
+      }
+      outExercises.add(exJson)
+      completedFlags.add(exerciseHasCompletedSet)
+      affectsCalorieEstimateFlags.add(exerciseAffectsCalories)
+      derivedZeroCaloriesFlags.add(
+        !hasActiveCalories && rawDurationMin <= 0.0 && existingCalories != null && existingCalories == 0.0
+      )
+    }
+
+    if (outExercises.isEmpty()) return WorkoutUpdatePlan.CannotApply
+    if (requireMutationMatch && mutations.isNotEmpty() && !mutations.all { it.setId in matchedSetIds }) {
+      return WorkoutUpdatePlan.CannotApply
+    }
+    if (effectiveFinishedAt == null && !anySetChanged) {
+      return WorkoutUpdatePlan.AlreadyUpToDate
+    }
+
+    if (effectiveFinishedAt != null && !anyExistingDuration && elapsedSeconds != null && elapsedSeconds > 0) {
+      val totalTenths = ((elapsedSeconds / 60.0) * 10.0).roundToInt()
+      if (totalTenths > 0) {
+        val targetIndices = completedFlags.indices.filter { completedFlags[it] }.ifEmpty {
+          outExercises.indices.toList()
+        }
+        val baseTenths = totalTenths / targetIndices.size
+        val remainderTenths = totalTenths % targetIndices.size
+        for ((pos, idx) in targetIndices.withIndex()) {
+          val tenths = baseTenths + if (pos < remainderTenths) 1 else 0
+          if (tenths > 0) {
+            outExercises[idx].put("duration_minutes", tenths / 10.0)
+            // Recalculate server-derived calories when duration backfill moves
+            // an exercise from 0 -> >0 minutes (dropping derived 0 kcal or
+            // mutated exercises), while preserving measured active_calories and
+            // genuine positive manual overrides.
+            if (affectsCalorieEstimateFlags[idx] || derivedZeroCaloriesFlags[idx]) {
+              outExercises[idx].remove("calories_burned")
+            }
+          }
+        }
+      }
+    }
+
+    return WorkoutUpdatePlan.Put(
+      JSONObject().apply {
+        put("exercises", JSONArray(outExercises))
+        if (effectiveFinishedAt != null) put("finished_at", effectiveFinishedAt)
+        if (revision != null) put("revision", revision)
+        if (effectiveReceipt != null) {
+          put(
+            "activity_details",
+            buildMergedWatchReceiptActivityDetails(sessionObj, effectiveReceipt)
+          )
+        }
+      }
+    )
+  }
+
+  private fun parseReceiptObject(obj: JSONObject?): WatchMutationReceipt? {
+    if (obj == null) return null
+    val clientId = obj.optString("client_id", "").trim()
+    val setId = obj.optString("set_id", "").trim()
+    val action = obj.optString("action", "").trim()
+    val baseRevision = obj.optIntOrNull("base_revision")?.takeIf { it > 0 } ?: return null
+    if (clientId.isEmpty() || setId.isEmpty() || action.isEmpty()) return null
+    return WatchMutationReceipt(
+      clientId = clientId,
+      setId = setId,
+      action = action,
+      baseRevision = baseRevision
+    )
+  }
+
+  internal fun extractWatchMutationReceipts(sessionObj: JSONObject): List<WatchMutationReceipt> {
+    val details = sessionObj.optJSONArray("activity_details") ?: return emptyList()
+    val result = mutableListOf<WatchMutationReceipt>()
+    val seen = HashSet<String>()
+    fun addReceipt(r: WatchMutationReceipt?) {
+      if (r == null) return
+      val key = "${r.clientId}|${r.setId}|${r.action}|${r.baseRevision}"
+      if (seen.add(key)) {
+        result.add(r)
+      }
+    }
+    for (i in 0 until details.length()) {
+      val item = details.optJSONObject(i) ?: continue
+      if (item.optString("provider_name", "") != WATCH_SYNC_RECEIPT_PROVIDER) continue
+      if (item.optString("detail_type", "") != WATCH_SYNC_RECEIPT_DETAIL_TYPE) continue
+      val rawData = item.opt("detail_data") ?: continue
+      val dataObj = when (rawData) {
+        is JSONObject -> rawData
+        is String -> runCatching { JSONObject(rawData) }.getOrNull()
+        else -> null
+      } ?: continue
+      val receiptsArr = dataObj.optJSONArray("receipts")
+      if (receiptsArr != null) {
+        for (j in 0 until receiptsArr.length()) {
+          addReceipt(parseReceiptObject(receiptsArr.optJSONObject(j)))
+        }
+      } else {
+        addReceipt(parseReceiptObject(dataObj))
+      }
+    }
+    return result
+  }
+
+  private fun buildMergedWatchReceiptActivityDetails(
+    sessionObj: JSONObject,
+    newReceipt: WatchMutationReceipt
+  ): JSONArray {
+    val merged = extractWatchMutationReceipts(sessionObj).toMutableList()
+    val exists = merged.any {
+      it.clientId == newReceipt.clientId &&
+        it.setId == newReceipt.setId &&
+        it.action == newReceipt.action &&
+        it.baseRevision == newReceipt.baseRevision
+    }
+    if (!exists) {
+      merged.add(newReceipt)
+    }
+    val bounded = if (merged.size > 64) merged.takeLast(64) else merged
+    val receiptsArr = JSONArray()
+    for (r in bounded) {
+      receiptsArr.put(
+        JSONObject().apply {
+          put("client_id", r.clientId)
+          put("set_id", r.setId)
+          put("action", r.action)
+          put("base_revision", r.baseRevision)
+        }
+      )
+    }
+    return JSONArray().put(
+      JSONObject().apply {
+        put("provider_name", WATCH_SYNC_RECEIPT_PROVIDER)
+        put("detail_type", WATCH_SYNC_RECEIPT_DETAIL_TYPE)
+        put("detail_data", JSONObject().put("receipts", receiptsArr))
+      }
+    )
+  }
+
+  private fun allExercisesZeroDuration(exercisesArr: JSONArray): Boolean {
+    for (i in 0 until exercisesArr.length()) {
+      val ex = exercisesArr.optJSONObject(i) ?: continue
+      val d = ex.optDoubleOrNull("duration_minutes") ?: 0.0
+      if (d > 0.0) return false
+    }
+    return true
+  }
+
+  private fun isoTimestampsEqual(a: String?, b: String?): Boolean {
+    if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+    val aMs = runCatching { java.time.Instant.parse(a).toEpochMilli() }.getOrNull()
+    val bMs = runCatching { java.time.Instant.parse(b).toEpochMilli() }.getOrNull()
+    return aMs != null && bMs != null && aMs == bMs
+  }
+
+  private fun hasExactWatchCompletedAtMatch(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation>
+  ): Boolean {
+    val replayCompletions = mutations.filter {
+      !it.isUncomplete && !it.rpeOnly && it.replay && !it.completedAtIso.isNullOrBlank()
+    }
+    if (replayCompletions.isEmpty()) return false
+    val serverCompletedMs = HashMap<String, Long>()
+    val exercisesArr = sessionObj.optJSONArray("exercises") ?: return false
+    for (i in 0 until exercisesArr.length()) {
+      val setsArr = exercisesArr.optJSONObject(i)?.optJSONArray("sets") ?: continue
+      for (s in 0 until setsArr.length()) {
+        val setObj = setsArr.optJSONObject(s) ?: continue
+        val setId = setObj.opt("id")?.takeIf { it != JSONObject.NULL }?.toString()?.trim().orEmpty()
+        val completedStr = setObj.optStringOrNull("completed_at")?.takeIf { it.isNotBlank() } ?: continue
+        if (setId.isNotEmpty()) {
+          runCatching { java.time.Instant.parse(completedStr).toEpochMilli() }.getOrNull()?.let {
+            serverCompletedMs[setId] = it
+          }
+        }
+      }
+    }
+    return replayCompletions.all { mut ->
+      val expectedMs = runCatching { java.time.Instant.parse(mut.completedAtIso!!).toEpochMilli() }.getOrNull()
+      val srvMs = serverCompletedMs[mut.setId]
+      expectedMs != null && srvMs != null && expectedMs == srvMs
+    }
+  }
+
+  internal fun hasExactWatchMutationReceipt(
+    sessionObj: JSONObject,
+    clientId: String?,
+    setId: String?,
+    action: String,
+    expectedBaseRevision: Int
+  ): Boolean {
+    val cleanClient = clientId?.trim().orEmpty()
+    val cleanSet = setId?.trim().orEmpty()
+    if (cleanClient.isEmpty() || cleanSet.isEmpty() || expectedBaseRevision <= 0) return false
+    return extractWatchMutationReceipts(sessionObj).any { r ->
+      r.clientId == cleanClient &&
+        r.setId == cleanSet &&
+        r.action == action &&
+        r.baseRevision == expectedBaseRevision
+    }
+  }
+
+  internal fun resolvePutMutationReceipt(
+    clientId: String?,
+    setId: String?,
+    action: String?,
+    fetchedRev: Int?,
+    putIncludesFinishedAt: Boolean,
+    allowSetOnlyStopReceipt: Boolean = false
+  ): WatchMutationReceipt? {
+    if (
+      clientId.isNullOrBlank() ||
+      setId.isNullOrBlank() ||
+      action.isNullOrBlank() ||
+      fetchedRev == null ||
+      fetchedRev <= 0
+    ) {
+      return null
+    }
+    val effectiveAction = if (action == "stop" && !putIncludesFinishedAt) {
+      if (allowSetOnlyStopReceipt) "stop_sets" else return null
+    } else {
+      action
+    }
+    return WatchMutationReceipt(
+      clientId = clientId,
+      setId = setId,
+      action = effectiveAction,
+      baseRevision = fetchedRev
+    )
+  }
+
+  internal enum class UncertainReplayAction {
+    CONTINUE,
+    SETTLE_APPLIED_ADVANCE_REV,
+    SETTLE_APPLIED_INVALIDATE_REV,
+    SETTLE_APPLIED_KEEP_REV,
+    REJECT_CONFLICT
+  }
+
+  internal fun evaluateUncertainReplayAction(
+    sessionObj: JSONObject,
+    mutations: List<WorkoutSetMutation>,
+    finishedAtIso: String?,
+    prevKnownRev: Int?,
+    fetchedRev: Int?,
+    effectivePutBaseRev: Int?,
+    isUncertainConflictGuardedReplay: Boolean,
+    mutationReceiptClientId: String?,
+    mutationReceiptSetId: String?,
+    mutationReceiptAction: String?
+  ): UncertainReplayAction {
+    val matchedByReceipt =
+      effectivePutBaseRev != null &&
+        mutationReceiptAction != null &&
+        hasExactWatchMutationReceipt(
+          sessionObj = sessionObj,
+          clientId = mutationReceiptClientId,
+          setId = mutationReceiptSetId,
+          action = mutationReceiptAction,
+          expectedBaseRevision = effectivePutBaseRev
+        )
+    val matchedByCompletedAt =
+      finishedAtIso == null &&
+        hasExactWatchCompletedAtMatch(sessionObj, mutations)
+    if (matchedByReceipt || matchedByCompletedAt) {
+      return when {
+        prevKnownRev != null &&
+          effectivePutBaseRev == prevKnownRev &&
+          fetchedRev != null &&
+          fetchedRev == prevKnownRev + 1 -> UncertainReplayAction.SETTLE_APPLIED_ADVANCE_REV
+        prevKnownRev != null && fetchedRev != null && fetchedRev != prevKnownRev ->
+          UncertainReplayAction.SETTLE_APPLIED_INVALIDATE_REV
+        else -> UncertainReplayAction.SETTLE_APPLIED_KEEP_REV
+      }
+    }
+    if (
+      isUncertainConflictGuardedReplay &&
+      fetchedRev != null &&
+      (effectivePutBaseRev == null || fetchedRev != effectivePutBaseRev)
+    ) {
+      return UncertainReplayAction.REJECT_CONFLICT
+    }
+    return UncertainReplayAction.CONTINUE
+  }
+
+  internal data class StopReplayDecision(
+    val alreadyCommittedByUs: Boolean,
+    val canAdvanceRevisionCache: Boolean,
+    val blockedByRevision: Boolean
+  )
+
+  internal fun evaluateStopReplayDecision(
+    sessionObj: JSONObject,
+    finishedAtIso: String?,
+    expectedRevisionForFinish: Int?,
+    fetchedRev: Int?,
+    firstFetchedRev: Int?,
+    attempt: Int,
+    mutationReceiptClientId: String?,
+    mutationReceiptSetId: String?,
+    prevKnownRev: Int? = null
+  ): StopReplayDecision {
+    if (finishedAtIso.isNullOrBlank()) {
+      return StopReplayDecision(
+        alreadyCommittedByUs = false,
+        canAdvanceRevisionCache = false,
+        blockedByRevision = false
+      )
+    }
+    val existingFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    val sameFinishTimestamp = isoTimestampsEqual(finishedAtIso, existingFinishedAt)
+    val oneStepAfterExpected =
+      expectedRevisionForFinish != null &&
+        fetchedRev != null &&
+        fetchedRev == expectedRevisionForFinish + 1
+    // Receipt-based settlement stays valid even after a later edit on another
+    // device advances revision beyond expectedRevisionForFinish + 1, provided
+    // the session still carries this stop's exact finish timestamp and receipt.
+    // Watch-only revision cache advancement and timestamp-only proof keep the
+    // strict one-step requirement.
+    val confirmedByStopReceipt =
+      sameFinishTimestamp &&
+        expectedRevisionForFinish != null &&
+        fetchedRev != null &&
+        fetchedRev > expectedRevisionForFinish &&
+        hasExactWatchMutationReceipt(
+          sessionObj = sessionObj,
+          clientId = mutationReceiptClientId,
+          setId = mutationReceiptSetId,
+          action = "stop",
+          expectedBaseRevision = expectedRevisionForFinish
+        )
+    // A matching-revision stop against an already-finished session (different
+    // finished_at) emits a distinct "stop_sets" receipt for its bundled set
+    // write without claiming the watch finished the session.
+    val confirmedBySetOnlyReceipt =
+      expectedRevisionForFinish != null &&
+        fetchedRev != null &&
+        fetchedRev > expectedRevisionForFinish &&
+        hasExactWatchMutationReceipt(
+          sessionObj = sessionObj,
+          clientId = mutationReceiptClientId,
+          setId = mutationReceiptSetId,
+          action = "stop_sets",
+          expectedBaseRevision = expectedRevisionForFinish
+        )
+    val confirmedByTimestampOnly = sameFinishTimestamp && oneStepAfterExpected
+    val alreadyCommittedByUs =
+      confirmedByStopReceipt || confirmedBySetOnlyReceipt || confirmedByTimestampOnly
+    val canAdvanceRevisionCache =
+      alreadyCommittedByUs &&
+        oneStepAfterExpected &&
+        prevKnownRev != null &&
+        prevKnownRev == expectedRevisionForFinish
+    val blockedByRevision =
+      !alreadyCommittedByUs &&
+        (
+          (fetchedRev != null &&
+            (expectedRevisionForFinish == null || fetchedRev != expectedRevisionForFinish)) ||
+            (attempt > 0 && firstFetchedRev != null && fetchedRev != null && fetchedRev != firstFetchedRev)
+          )
+    return StopReplayDecision(
+      alreadyCommittedByUs = alreadyCommittedByUs,
+      canAdvanceRevisionCache = canAdvanceRevisionCache,
+      blockedByRevision = blockedByRevision
+    )
+  }
+
+  private fun mutateWorkoutSessionDirect(
+    context: Context,
+    creds: WearServerCredentials,
+    sessionId: String,
+    mutations: List<WorkoutSetMutation>,
+    finishedAtIso: String?,
+    elapsedSeconds: Int?,
+    requireMutationMatch: Boolean,
+    confirmedSetId: String? = null,
+    confirmedSetClientId: String? = null,
+    expectedRevisionForFinish: Int? = null,
+    replayPreWriteRevision: Int? = null,
+    putBaseRevision: Int? = null,
+    isUncertainConflictGuardedReplay: Boolean = false,
+    mutationReceiptClientId: String? = null,
+    mutationReceiptSetId: String? = null,
+    mutationReceiptAction: String? = null,
+    onBeforePut: ((attemptedRevision: Int?) -> Boolean)? = null,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    if (sessionId.isBlank()) return DirectWriteOutcome.FallbackToPhone
+    val encodedId = Uri.encode(sessionId)
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    var firstFetchedRev: Int? = null
+
+    for (attempt in 0..1) {
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val getRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+      if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+        // 404 may mean a phone-started offline workout hasn't uploaded yet; fall back to phone.
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val sessionObj = try {
+        JSONObject(getRes.body)
+      } catch (_: Throwable) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+      val prevKnownRev = lastKnownDirectRevisions[sessionId]
+      val fetchedRev = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+      if (attempt == 0) {
+        firstFetchedRev = fetchedRev
+      }
+      // Check historical replay evidence BEFORE planning or issuing another
+      // PUT: match against the actual PUT baseline (putBaseRevision) when known
+      // or replayPreWriteRevision otherwise. If a durable receipt or exact
+      // watch completed_at timestamp proves this uncertain watch mutation
+      // already committed, settle immediately without overwriting a later edit
+      // on another device, and advance the watch-only revision cache ONLY when
+      // the proof directly extends prevKnownRev by one step. Otherwise reject
+      // guarded uncertain replays (completions, undos, and RPE-only edits) once
+      // the server revision has moved past the PUT's actual baseline.
+      val effectivePutBaseRev = putBaseRevision ?: replayPreWriteRevision
+      when (
+        evaluateUncertainReplayAction(
+          sessionObj = sessionObj,
+          mutations = mutations,
+          finishedAtIso = finishedAtIso,
+          prevKnownRev = prevKnownRev,
+          fetchedRev = fetchedRev,
+          effectivePutBaseRev = effectivePutBaseRev,
+          isUncertainConflictGuardedReplay = isUncertainConflictGuardedReplay,
+          mutationReceiptClientId = mutationReceiptClientId,
+          mutationReceiptSetId = mutationReceiptSetId,
+          mutationReceiptAction = mutationReceiptAction
+        )
+      ) {
+        UncertainReplayAction.SETTLE_APPLIED_ADVANCE_REV -> {
+          fetchedRev?.let { recordDirectWorkoutRevision(sessionId, it) }
+          return DirectWriteOutcome.Applied(
+            syncedDomain = "workout",
+            entryDate = entryDate,
+            workoutSessionId = sessionId,
+            confirmedSetId = confirmedSetId,
+            confirmedSetClientId = confirmedSetClientId
+          )
+        }
+        UncertainReplayAction.SETTLE_APPLIED_INVALIDATE_REV -> {
+          removeDirectWorkoutRevision(sessionId)
+          return DirectWriteOutcome.Applied(
+            syncedDomain = "workout",
+            entryDate = entryDate,
+            workoutSessionId = sessionId,
+            confirmedSetId = confirmedSetId,
+            confirmedSetClientId = confirmedSetClientId
+          )
+        }
+        UncertainReplayAction.SETTLE_APPLIED_KEEP_REV -> {
+          return DirectWriteOutcome.Applied(
+            syncedDomain = "workout",
+            entryDate = entryDate,
+            workoutSessionId = sessionId,
+            confirmedSetId = confirmedSetId,
+            confirmedSetClientId = confirmedSetClientId
+          )
+        }
+        UncertainReplayAction.REJECT_CONFLICT -> {
+          removeDirectWorkoutRevision(sessionId)
+          return DirectWriteOutcome.Rejected(statusCode = 409)
+        }
+        UncertainReplayAction.CONTINUE -> Unit
+      }
+      // Check whether this watch stop already committed on an earlier attempt
+      // whose HTTP response was lost, or whether a revision conflict blocks
+      // both finishing and writing unverified bundled completions.
+      val existingFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+      val stopDecision = evaluateStopReplayDecision(
+        sessionObj = sessionObj,
+        finishedAtIso = finishedAtIso,
+        expectedRevisionForFinish = expectedRevisionForFinish,
+        fetchedRev = fetchedRev,
+        firstFetchedRev = firstFetchedRev,
+        attempt = attempt,
+        mutationReceiptClientId = mutationReceiptClientId,
+        mutationReceiptSetId = mutationReceiptSetId,
+        prevKnownRev = prevKnownRev
+      )
+      if (stopDecision.alreadyCommittedByUs) {
+        // The earlier stop PUT committed atomically (including any bundled sets
+        // in that same transaction). Settle without issuing another PUT so a
+        // later phone edit or set undo cannot be overwritten, and advance the
+        // watch-only revision cache only on the exact one-step transition.
+        if (stopDecision.canAdvanceRevisionCache && fetchedRev != null) {
+          recordDirectWorkoutRevision(sessionId, fetchedRev)
+        } else if (prevKnownRev != null && fetchedRev != null && fetchedRev != prevKnownRev) {
+          removeDirectWorkoutRevision(sessionId)
+        }
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId,
+          confirmedSetId = confirmedSetId,
+          confirmedSetClientId = confirmedSetClientId
+        )
+      }
+      if (stopDecision.blockedByRevision) {
+        // Fail closed before planning or writing bundled completions so a stale
+        // watch stop cannot re-complete a set another device already undid.
+        removeDirectWorkoutRevision(sessionId)
+        return DirectWriteOutcome.Rejected(statusCode = 409)
+      }
+      val putIncludesFinishedAt = finishedAtIso != null && existingFinishedAt == null
+      val allowSetOnlyStopReceipt =
+        finishedAtIso != null && existingFinishedAt != null && mutations.isNotEmpty()
+      // Always attach a receipt against the actual PUT baseline (fetchedRev)
+      // whenever the server tracks revisions—even if another device previously
+      // moved fetchedRev ahead of prevKnownRev—so uncertain retries can prove
+      // whether THIS PUT committed without treating any intervening foreign
+      // revision step as a watch write. Never attach a "stop" receipt unless
+      // the PUT actually includes finished_at; when a matching-revision stop
+      // writes only bundled sets onto an already-finished session, attach a
+      // distinct "stop_sets" receipt instead.
+      val receiptForPut = resolvePutMutationReceipt(
+        clientId = mutationReceiptClientId,
+        setId = mutationReceiptSetId,
+        action = mutationReceiptAction,
+        fetchedRev = fetchedRev,
+        putIncludesFinishedAt = putIncludesFinishedAt,
+        allowSetOnlyStopReceipt = allowSetOnlyStopReceipt
+      )
+      val updateBody = when (
+        val plan = buildWorkoutSessionUpdatePlan(
+          sessionObj = sessionObj,
+          mutations = mutations,
+          finishedAtIso = finishedAtIso,
+          elapsedSeconds = elapsedSeconds,
+          requireMutationMatch = requireMutationMatch,
+          fallbackNowIso = nowIso,
+          mutationReceipt = receiptForPut
+        )
+      ) {
+        is WorkoutUpdatePlan.Put -> plan.body
+        WorkoutUpdatePlan.AlreadyUpToDate -> {
+          // If an uncertain watch set completion committed before its response
+          // was lost, verify exact watch completed_at at prevKnownRev + 1
+          // before advancing the watch-only cache.
+          val provedByWatchReplay =
+            prevKnownRev != null &&
+              effectivePutBaseRev == prevKnownRev &&
+              fetchedRev != null &&
+              fetchedRev == prevKnownRev + 1 &&
+              hasExactWatchCompletedAtMatch(sessionObj, mutations)
+          if (provedByWatchReplay) {
+            recordDirectWorkoutRevision(sessionId, fetchedRev!!)
+          } else if (prevKnownRev != null && fetchedRev != null && fetchedRev != prevKnownRev) {
+            removeDirectWorkoutRevision(sessionId)
+          }
+          return DirectWriteOutcome.Applied(
+            syncedDomain = "workout",
+            entryDate = entryDate,
+            workoutSessionId = sessionId,
+            confirmedSetId = confirmedSetId,
+            confirmedSetClientId = confirmedSetClientId
+          )
+        }
+        WorkoutUpdatePlan.CannotApply -> return DirectWriteOutcome.FallbackToPhone
+        WorkoutUpdatePlan.Conflict -> {
+          removeDirectWorkoutRevision(sessionId)
+          return DirectWriteOutcome.Rejected(statusCode = 409)
+        }
+      }
+
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      // Write-ahead persistence hook: allow caller to durably record inFlight,
+      // clientId, and actual putBaseRevision BEFORE sending the PUT request.
+      if (onBeforePut != null) {
+        if (!onBeforePut(fetchedRev)) {
+          return DirectWriteOutcome.FallbackToPhone
+        }
+        // Recheck credentials after pre-PUT disk persistence so credentials
+        // revoked or rotated during the write cannot authorize the PUT.
+        if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+          return DirectWriteOutcome.FallbackToPhone
+        }
+      }
+      val putRes = request(creds, "PUT", "/api/exercise-preset-entries/$encodedId", updateBody)
+      if (putRes.isSuccess) {
+        val responseRev = runCatching {
+          putRes.body?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optIntOrNull("revision") }
+        }.getOrNull()?.takeIf { it > 0 }
+        val nextRev = responseRev ?: fetchedRev?.plus(1)
+        // Advance the direct-delete revision guard ONLY when this watch write
+        // started directly from the watch's previously known revision. If
+        // another device edited the session before our write (fetchedRev !=
+        // prevKnownRev), invalidate the watch-only chain so a queued discard
+        // cannot delete another device's edit.
+        if (prevKnownRev != null && fetchedRev != null && fetchedRev == prevKnownRev) {
+          if (nextRev != null) {
+            recordDirectWorkoutRevision(sessionId, nextRev)
+          }
+        } else if (prevKnownRev != null && fetchedRev != null && fetchedRev != prevKnownRev) {
+          removeDirectWorkoutRevision(sessionId)
+        }
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId,
+          confirmedSetId = confirmedSetId,
+          confirmedSetClientId = confirmedSetClientId
+        )
+      }
+      if (putRes.status == 409 && attempt == 0) {
+        if (finishedAtIso != null) {
+          removeDirectWorkoutRevision(sessionId)
+          return DirectWriteOutcome.Rejected(statusCode = 409)
+        }
+        continue
+      }
+      // If the PUT body was written to the connection before a transport
+      // failure (status < 0 && bodyWritten) or received a transient server
+      // status, the server may already have committed the write. Signal
+      // uncertain write with the actual PUT revision so retries can proceed if
+      // the server stayed at that revision without overwriting newer edits.
+      val uncertainWrite = (putRes.status < 0 && putRes.bodyWritten) ||
+        putRes.status >= 500 ||
+        putRes.status == 408 ||
+        putRes.status == 429
+      return if (uncertainWrite) {
+        DirectWriteOutcome.FallbackToPhoneUncertainWrite(attemptedRevision = fetchedRev)
+      } else {
+        DirectWriteOutcome.FallbackToPhone
+      }
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
+  private fun executeWorkoutSetCompleted(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean,
+    onBeforePut: ((attemptedRevision: Int?) -> Boolean)? = null
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val clientId = payload.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    val isReplay = payload.optBoolean("replay", false) || payload.optBoolean("inFlight", false)
+    val payloadExpectedRev = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
+    val putBaseRev = payload.optIntOrNull("putBaseRevision")?.takeIf { it > 0 }
+    val replayPreWriteRev = if (isReplay || payloadExpectedRev != null) {
+      payloadExpectedRev ?: lastKnownDirectRevisions[sessionId]
+    } else {
+      null
+    }
+    val mutation = parseSetCompletedMutation(payload, replay = isReplay, fallbackNowIso = nowIso)
+      ?: return DirectWriteOutcome.FallbackToPhone
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = listOf(mutation),
+      finishedAtIso = null,
+      elapsedSeconds = null,
+      requireMutationMatch = true,
+      confirmedSetId = mutation.setId,
+      confirmedSetClientId = clientId,
+      replayPreWriteRevision = replayPreWriteRev,
+      putBaseRevision = putBaseRev,
+      isUncertainConflictGuardedReplay = isReplay,
+      mutationReceiptClientId = clientId,
+      mutationReceiptSetId = mutation.setId,
+      mutationReceiptAction = if (mutation.rpeOnly) "rpe" else "complete",
+      onBeforePut = onBeforePut,
+      isAccountActive = isAccountActive
+    )
+  }
+
+  private fun executeWorkoutSetUncompleted(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean,
+    onBeforePut: ((attemptedRevision: Int?) -> Boolean)? = null
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val setId = payload.optString("setId", "").trim()
+    val clientId = payload.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
+    if (sessionId.isEmpty() || setId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    val isReplay = payload.optBoolean("replay", false) || payload.optBoolean("inFlight", false)
+    val payloadExpectedRev = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
+    val putBaseRev = payload.optIntOrNull("putBaseRevision")?.takeIf { it > 0 }
+    val replayPreWriteRev = if (isReplay || payloadExpectedRev != null) {
+      payloadExpectedRev ?: lastKnownDirectRevisions[sessionId]
+    } else {
+      null
+    }
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = listOf(WorkoutSetMutation(setId = setId, isUncomplete = true)),
+      finishedAtIso = null,
+      elapsedSeconds = null,
+      requireMutationMatch = true,
+      replayPreWriteRevision = replayPreWriteRev,
+      putBaseRevision = putBaseRev,
+      isUncertainConflictGuardedReplay = isReplay,
+      mutationReceiptClientId = clientId,
+      mutationReceiptSetId = setId,
+      mutationReceiptAction = "uncomplete",
+      onBeforePut = onBeforePut,
+      isAccountActive = isAccountActive
+    )
+  }
+
+  internal fun resolveStopExpectedRevision(
+    putBaseRevision: Int?,
+    cachedRevision: Int?,
+    payloadExpectedRevision: Int?,
+    conflictRetryConfirmed: Boolean = false
+  ): Int? = putBaseRevision?.takeIf { it > 0 }
+    ?: (if (conflictRetryConfirmed) null else cachedRevision?.takeIf { it > 0 })
+    ?: payloadExpectedRevision?.takeIf { it > 0 }
+
+  private fun executeWorkoutStop(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean,
+    onBeforePut: ((attemptedRevision: Int?) -> Boolean)? = null
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+    val payloadExpectedRev = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
+    val putBaseRev = payload.optIntOrNull("putBaseRevision")?.takeIf { it > 0 }
+    val conflictRetryConfirmed = payload.optBoolean("conflictRetryConfirmed", false)
+    val cachedRevision = lastKnownDirectRevisions[sessionId]
+    // Use the persisted stop PUT baseline when replaying an earlier stop so a
+    // post-commit cached revision cannot mask the original receipt baseline.
+    // For explicit conflict retries (conflictRetryConfirmed), enforce the exact
+    // reviewed revision from the payload rather than adopting an unreviewed
+    // revision or stale local cache entry.
+    val expectedFinishRev = resolveStopExpectedRevision(
+      putBaseRevision = putBaseRev,
+      cachedRevision = cachedRevision,
+      payloadExpectedRevision = payloadExpectedRev,
+      conflictRetryConfirmed = conflictRetryConfirmed
+    )
+    if (!conflictRetryConfirmed && putBaseRev == null && cachedRevision != null) {
+      payload.put("expectedRevision", cachedRevision)
+    }
+    val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+    val finishedAtIso = payload.optStringOrNull("finishedAt")?.takeIf { it.isNotBlank() } ?: nowIso
+    if (payload.optStringOrNull("finishedAt").isNullOrBlank()) {
+      payload.put("finishedAt", finishedAtIso)
+    }
+    val elapsedSeconds = payload.optIntOrNull("elapsedSeconds")?.takeIf { it > 0 }
+    val bundled = payload.optJSONArray("completedSets")
+    val mutations = mutableListOf<WorkoutSetMutation>()
+    if (bundled != null) {
+      for (i in 0 until bundled.length()) {
+        val item = bundled.optJSONObject(i) ?: continue
+        parseSetCompletedMutation(item, replay = true, fallbackNowIso = nowIso)?.let {
+          mutations.add(it)
+        }
+      }
+    }
+    return mutateWorkoutSessionDirect(
+      context = context,
+      creds = creds,
+      sessionId = sessionId,
+      mutations = mutations,
+      finishedAtIso = finishedAtIso,
+      elapsedSeconds = elapsedSeconds,
+      requireMutationMatch = mutations.isNotEmpty(),
+      expectedRevisionForFinish = expectedFinishRev,
+      mutationReceiptClientId = finishedAtIso,
+      mutationReceiptSetId = "__stop__",
+      mutationReceiptAction = "stop",
+      onBeforePut = onBeforePut,
+      isAccountActive = isAccountActive
+    )
+  }
+
+  private fun executeWorkoutDiscard(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean,
+    currentSessionArmedAtMs: (String) -> Long?
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    // Only delete directly when the watch itself created this session; phone-started
+    // sessions may be resumed diary entries that should only clear live state on the phone.
+    val allowDetachedSync = payload.optBoolean("allowDetachedSync", false)
+    if (sessionId.isEmpty() || !allowDetachedSync) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val payloadArmedAtMs = payload.optDoubleOrNull("armedAt")
+      ?.takeIf { it.isFinite() }
+      ?.let { kotlin.math.round(it).toLong() }
+    val currentArmedAtMs = currentSessionArmedAtMs(sessionId)
+    if (isStaleWorkoutDiscard(payloadArmedAtMs, currentArmedAtMs)) {
+      return DirectWriteOutcome.Rejected(statusCode = 409)
+    }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val payloadExpectedRevision = payload.optIntOrNull("expectedRevision")?.takeIf { it > 0 }
+    val cachedRevision = lastKnownDirectRevisions[sessionId]
+    // Use cachedRevision when the watch-only revision chain is intact (each
+    // preceding watch write started from the previous watch-known revision) and
+    // keep payload.expectedRevision updated to that same verified revision so
+    // any fallback to the phone sees the exact post-write revision. If an
+    // intervening edit from another device broke the chain, cachedRevision was
+    // cleared and we preserve payloadExpectedRevision so the foreign edit
+    // triggers a 409 rejection instead of being deleted.
+    val expectedRevision = cachedRevision ?: payloadExpectedRevision
+    if (cachedRevision != null) {
+      payload.put("expectedRevision", cachedRevision)
+    } else if (expectedRevision != null && !payload.has("expectedRevision")) {
+      payload.put("expectedRevision", expectedRevision)
+    }
+    val encodedId = Uri.encode(sessionId)
+    val getRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+    if (getRes.status == 404) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        workoutSessionId = sessionId
+      )
+    }
+    if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val sessionObj = try {
+      JSONObject(getRes.body)
+    } catch (_: Throwable) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+    val serverRevision = sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }
+    val serverFinishedAt = sessionObj.optStringOrNull("finished_at")?.trim()?.takeIf { it.isNotEmpty() }
+    // If another device already finished the session or saved a newer revision,
+    // reconcile the conflict here instead of forwarding an unguarded delete to
+    // the phone that could wipe the intervening edit.
+    if (
+      !serverFinishedAt.isNullOrBlank() ||
+      (expectedRevision != null && serverRevision != null && serverRevision != expectedRevision)
+    ) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Rejected(statusCode = 409)
+    }
+    if (!canDirectDeleteWorkoutSession(sessionId, serverRevision, serverFinishedAt, expectedRevision)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val guardedRevision = expectedRevision ?: serverRevision
+    val guardedBody = JSONObject().apply {
+      if (guardedRevision != null) put("expected_revision", guardedRevision)
+      put("only_if_unfinished", true)
+    }
+    // Use the dedicated guarded-delete endpoint so older servers without guard
+    // support fail closed instead of executing an unconditional DELETE.
+    val res = request(creds, "POST", "/api/exercise-preset-entries/$encodedId/guarded-delete", guardedBody)
+    if (res.isSuccess) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        entryDate = entryDate,
+        workoutSessionId = sessionId
+      )
+    }
+    if (res.status == 404) {
+      val notFoundCode = runCatching {
+        res.body?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optString("code", "") }
+      }.getOrNull()
+      removeDirectWorkoutRevision(sessionId)
+      if (notFoundCode == "SESSION_NOT_FOUND") {
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId
+        )
+      }
+      // Older server without /guarded-delete route: fail closed.
+      return DirectWriteOutcome.Rejected(statusCode = 404)
+    }
+    if (res.status == 405) {
+      removeDirectWorkoutRevision(sessionId)
+      return DirectWriteOutcome.Rejected(statusCode = 405)
+    }
+    if (res.status == 409) {
+      // Server rejected our guarded DELETE because another device modified or
+      // finished the session under lock. Recheck credential admission before
+      // sending a conflict-reconciliation GET so signed-out/rotated credentials
+      // are never reused; only confirm Applied if the session is now 404.
+      removeDirectWorkoutRevision(sessionId)
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.Rejected(statusCode = 409)
+      }
+      val latestRes = request(creds, "GET", "/api/exercise-preset-entries/$encodedId")
+      if (latestRes.status == 404) {
+        return DirectWriteOutcome.Applied(
+          syncedDomain = "workout",
+          entryDate = entryDate,
+          workoutSessionId = sessionId
+        )
+      }
+      return DirectWriteOutcome.Rejected(statusCode = 409)
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
+  private fun executeWorkoutEffort(
+    context: Context,
+    creds: WearServerCredentials,
+    payload: JSONObject,
+    isAccountActive: () -> Boolean
+  ): DirectWriteOutcome {
+    val sessionId = payload.optString("sessionId", "").trim()
+    val rating = payload.optIntOrNull("rating")?.takeIf { it in 1..10 }
+      ?: return DirectWriteOutcome.FallbackToPhone
+    var exerciseEntryId = payload.optStringOrNull("exerciseEntryId")?.trim()?.takeIf { uuidPattern.matches(it) }
+    var entryDate: String? = null
+    if (exerciseEntryId == null) {
+      if (sessionId.isEmpty()) return DirectWriteOutcome.FallbackToPhone
+      if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      val getRes = request(creds, "GET", "/api/exercise-preset-entries/${Uri.encode(sessionId)}")
+      if (!getRes.isSuccess || getRes.body.isNullOrBlank()) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+      try {
+        val sessionObj = JSONObject(getRes.body)
+        entryDate = sessionObj.optStringOrNull("entry_date")?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
+        val exArr = sessionObj.optJSONArray("exercises")
+        if (exArr != null) {
+          for (i in 0 until exArr.length()) {
+            val id = exArr.optJSONObject(i)?.optStringOrNull("id")?.trim()
+            if (id != null && uuidPattern.matches(id)) {
+              exerciseEntryId = id
+              break
+            }
+          }
+        }
+      } catch (_: Throwable) {
+        return DirectWriteOutcome.FallbackToPhone
+      }
+    }
+    val targetEntryId = exerciseEntryId ?: return DirectWriteOutcome.FallbackToPhone
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return DirectWriteOutcome.FallbackToPhone
+    }
+    val body = JSONObject().put("rating", rating)
+    val postRes = request(creds, "POST", "/api/exercise-entries/${Uri.encode(targetEntryId)}/effort", body)
+    if (postRes.isSuccess) {
+      return DirectWriteOutcome.Applied(
+        syncedDomain = "workout",
+        entryDate = entryDate,
+        workoutSessionId = sessionId.takeIf { it.isNotEmpty() }
+      )
+    }
+    return DirectWriteOutcome.FallbackToPhone
+  }
+
   internal fun buildWorkoutPlanFromSessionAndOptionalPreset(
     sessionBody: String,
     presetBody: String?,
@@ -2901,6 +4440,9 @@ object WearDirectApiClient {
 
         val exObj = JSONObject().apply {
           put("exerciseEntryId", entryId)
+          sEx.optStringOrNull("exercise_id")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseId", it)
+          }
           put("name", exName)
           put("bodyweight", isBodyweight)
           snap?.optJSONArray("equipment")?.optString(0)?.takeIf { it.isNotBlank() }?.let {
@@ -2959,6 +4501,9 @@ object WearDirectApiClient {
         exercisesArr.put(b.exJson)
       }
       val nowIso = ContextPayloadMapper.formatIso(System.currentTimeMillis())
+      sessionObj.optIntOrNull("revision")?.takeIf { it > 0 }?.let { rev ->
+        recordDirectWorkoutRevision(sessionId, rev)
+      }
       val workoutName = sessionObj.optStringOrNull("name")?.takeIf { it.isNotBlank() } ?: presetName
       val planJson = JSONObject().apply {
         put("type", "workoutStart")
@@ -2970,6 +4515,7 @@ object WearDirectApiClient {
         put("startedAt", nowIso)
         put("armedAt", nowIso)
         put("fromPreset", true)
+        put("startedDirectOnWatch", true)
         if (timeCapSec != null) put("timeCapSeconds", timeCapSec)
       }
       ContextPayloadMapper.parseWorkoutPlan(planJson, allowEmpty = false)

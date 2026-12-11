@@ -553,6 +553,7 @@ object ContextPayloadMapper {
         PlannedExercise(
           exerciseEntryId = exerciseEntryId,
           name = name,
+          exerciseId = rawEx.optStringOrNull("exerciseId")?.trim()?.takeIf { it.isNotEmpty() },
           supersetRun = rawEx.optIntOrNull("supersetRun"),
           bodyweight = rawEx.optBooleanOrNull("bodyweight"),
           equipment = rawEx.optStringOrNull("equipment")?.takeIf { it.isNotBlank() },
@@ -578,7 +579,9 @@ object ContextPayloadMapper {
       fromPreset = obj.optBooleanOrNull("fromPreset"),
       pausedAtMs = parseIsoMs(obj.optStringOrNull("pausedAt")),
       excludedPauseSeconds = obj.optIntOrNull("excludedPauseSeconds") ?: 0,
-      prSetIds = obj.optStringList("prSetIds").toSet()
+      prSetIds = obj.optStringList("prSetIds").toSet(),
+      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false),
+      supportsWatchAddEntryId = obj.optBoolean("watchAddEntryId", false)
     )
   }
 
@@ -657,11 +660,27 @@ object ContextPayloadMapper {
     val completed = obj.optStringList("completedSetIds").toSet()
     val prSetIds = obj.optStringList("prSetIds").toSet()
     val endsAt = obj.optDoubleOrNull("restEndsAt")?.toLong()
+    val restSetId = obj.optStringOrNull("restSetId")?.trim()?.takeIf { it.isNotEmpty() }
+    val restExerciseEntryId = obj.optStringOrNull("restExerciseEntryId")?.trim()?.takeIf { it.isNotEmpty() }
     val rest: PhoneRest? = when (obj.optStringOrNull("restState")) {
-      "resting" -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      "resting" -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
       "paused" -> PhoneRest.Paused
       "ready" -> PhoneRest.Ready
-      else -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      else -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
     }
     val timers = mutableMapOf<String, Long>()
     val timersObj = obj.optJSONObject("setTimers")
@@ -886,6 +905,9 @@ object OutboundPayloads {
         is WorkoutEditAction.AddExercise -> {
           put("action", "addExercise")
           put("exerciseId", action.exerciseId)
+          action.exerciseEntryId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseEntryId", it)
+          }
         }
         is WorkoutEditAction.DeleteExercise -> {
           put("action", "deleteExercise")
@@ -916,13 +938,26 @@ object OutboundPayloads {
       if (waiting) put("waiting", true)
     }
 
-  fun workoutEffort(sessionId: String, rating: Int): JSONObject = JSONObject().apply {
+  fun workoutEffort(
+    sessionId: String,
+    rating: Int,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    exerciseEntryId: String? = null
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutEffort")
     put("sessionId", sessionId)
     put("rating", rating)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    if (!exerciseEntryId.isNullOrEmpty()) put("exerciseEntryId", exerciseEntryId)
   }
 
-  fun setCompleted(completed: CompletedSet): JSONObject = JSONObject().apply {
+  fun setCompleted(
+    completed: CompletedSet,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "setCompleted")
     put("clientId", completed.clientId)
     put("sessionId", completed.sessionId)
@@ -934,14 +969,24 @@ object OutboundPayloads {
     completed.rpe?.let { put("rpe", it) }
     if (completed.rpeOnly) put("rpeOnly", true)
     put("completedAt", ContextPayloadMapper.formatIso(completed.completedAtMs))
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
-  fun setUncompleted(clientId: String, sessionId: String, setId: String): JSONObject =
+  fun setUncompleted(
+    clientId: String,
+    sessionId: String,
+    setId: String,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject =
     JSONObject().apply {
       put("type", "setUncompleted")
       put("clientId", clientId)
       put("sessionId", sessionId)
       put("setId", setId)
+      if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+      if (allowDetachedSync) put("allowDetachedSync", true)
     }
 
   fun restChanged(sessionId: String, previousEndsAtMs: Long, endsAtMs: Long?): JSONObject =
@@ -974,23 +1019,40 @@ object OutboundPayloads {
 
   fun workoutStop(
     sessionId: String,
-    completedSets: List<CompletedSet> = emptyList()
+    completedSets: List<CompletedSet> = emptyList(),
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    finishedAtMs: Long? = null,
+    elapsedSeconds: Int? = null,
+    clientId: String? = null
   ): JSONObject = JSONObject().apply {
     put("type", "workoutStop")
+    clientId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("clientId", it) }
     put("sessionId", sessionId)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    finishedAtMs?.takeIf { it > 0L }?.let { put("finishedAt", ContextPayloadMapper.formatIso(it)) }
+    elapsedSeconds?.takeIf { it > 0 }?.let { put("elapsedSeconds", it) }
     if (completedSets.isNotEmpty()) {
       val arr = JSONArray()
       for (completed in completedSets) {
-        arr.put(setCompleted(completed))
+        arr.put(setCompleted(completed, ownerId = ownerId, allowDetachedSync = allowDetachedSync))
       }
       put("completedSets", arr)
     }
   }
 
-  fun workoutDiscard(sessionId: String, armedAtMs: Long?): JSONObject = JSONObject().apply {
+  fun workoutDiscard(
+    sessionId: String,
+    armedAtMs: Long?,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutDiscard")
     put("sessionId", sessionId)
     armedAtMs?.let { put("armedAt", it.toDouble()) }
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
   fun liveHeartRate(sessionId: String, exerciseEntryId: String, bpm: Double, atMs: Long): JSONObject =
@@ -1014,6 +1076,17 @@ object OutboundPayloads {
     put("samples", arr)
     batch.activeEnergyKcal?.let { put("activeEnergyKcal", it) }
     batch.durationMinutes?.takeIf { it > 0 }?.let { put("durationMinutes", it) }
+    if (batch.allowDetachedSync) put("allowDetachedSync", true)
+    batch.ownerId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ownerId", it) }
+    batch.chunkGroupId?.trim()?.takeIf { it.isNotEmpty() }?.let { groupId ->
+      val count = batch.chunkCount
+      val index = batch.chunkIndex
+      if (count != null && count > 1 && index != null && index in 0 until count) {
+        put("chunkGroupId", groupId)
+        put("chunkIndex", index)
+        put("chunkCount", count)
+      }
+    }
   }
 
   fun recordingControl(sessionId: String, action: String, atMs: Long = System.currentTimeMillis()): JSONObject =

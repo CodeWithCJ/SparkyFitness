@@ -47,6 +47,7 @@ const ProgressPhotoViewer: React.FC<ProgressPhotoViewerProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent={false}
       animationType="fade"

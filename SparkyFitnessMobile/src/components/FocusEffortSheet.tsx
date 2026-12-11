@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -83,6 +83,7 @@ function FocusEffortSheet({
           });
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="slide"
@@ -91,70 +92,78 @@ function FocusEffortSheet({
     >
       <View className="flex-1 justify-end bg-black/60">
         <View
-          className="gap-2 rounded-t-[28px] bg-surface px-4 pt-3"
+          className="shrink gap-2 rounded-t-[28px] bg-surface px-4 pt-3"
           style={{
+            marginTop: insets.top,
             paddingBottom: Math.max(insets.bottom, 16),
             marginLeft: side.left,
             marginRight: side.right,
           }}
         >
           <View className="h-1.5 w-10 self-center rounded-full bg-border-strong" />
-          <View className="flex-row items-center justify-between gap-2">
-            <View className="min-w-0 flex-1" accessibilityRole="header">
-              <Text
-                numberOfLines={1}
-                className="text-[16px] font-bold text-text-primary"
-              >
-                {title}
-              </Text>
-              <Text
-                testID="focus-effort-summary"
-                numberOfLines={1}
-                className="text-[14px] text-text-secondary"
-                style={{ fontVariant: ['tabular-nums'] }}
-              >
-                {summary != null && summary.length > 0
-                  ? `${setLabel} · ${summary}`
-                  : setLabel}
-              </Text>
-            </View>
-            {rest.state !== 'ready' && (
-              <View
-                testID="focus-effort-rest"
-                className="rounded-full px-3 py-1.5"
-                style={{ backgroundColor: withAlpha(restColor, 0.16) }}
-              >
+          {/* Scrolls in a short window; Skip and Save stay below it. */}
+          <ScrollView
+            className="shrink grow-0"
+            contentContainerClassName="gap-2"
+            bounces={false}
+          >
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="min-w-0 flex-1" accessibilityRole="header">
                 <Text
-                  className="text-[14px] font-bold"
-                  style={{ color: restColor, fontVariant: ['tabular-nums'] }}
+                  numberOfLines={1}
+                  className="text-[16px] font-bold text-text-primary"
                 >
-                  {t('activeWorkout.focus.effort.rest', {
-                    defaultValue: 'Rest {{time}}',
-                    time: formatRestCountdown(rest.remainingMs),
-                  })}
+                  {title}
+                </Text>
+                <Text
+                  testID="focus-effort-summary"
+                  numberOfLines={1}
+                  className="text-[14px] text-text-secondary"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                >
+                  {summary != null && summary.length > 0
+                    ? `${setLabel} · ${summary}`
+                    : setLabel}
                 </Text>
               </View>
-            )}
-          </View>
-          <Text className="text-center text-[20px] font-bold text-text-primary">
-            {cardio
-              ? t('activeWorkout.focus.effort.questionCardio', {
-                  defaultValue: 'How hard was that?',
-                })
-              : timed
-                ? t('activeWorkout.focus.effort.questionHold', {
-                    defaultValue: 'How hard was that hold?',
+              {rest.state !== 'ready' && (
+                <View
+                  testID="focus-effort-rest"
+                  className="rounded-full px-3 py-1.5"
+                  style={{ backgroundColor: withAlpha(restColor, 0.16) }}
+                >
+                  <Text
+                    className="text-[14px] font-bold"
+                    style={{ color: restColor, fontVariant: ['tabular-nums'] }}
+                  >
+                    {t('activeWorkout.focus.effort.rest', {
+                      defaultValue: 'Rest {{time}}',
+                      time: formatRestCountdown(rest.remainingMs),
+                    })}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text className="text-center text-[20px] font-bold text-text-primary">
+              {cardio
+                ? t('activeWorkout.focus.effort.questionCardio', {
+                    defaultValue: 'How hard was that?',
                   })
-                : t('activeWorkout.focus.effort.question', {
-                    defaultValue: 'How hard was that set?',
-                  })}
-          </Text>
-          <FocusEffortSlider
-            metric={metric}
-            value={value}
-            onChange={setValue}
-            caption={caption}
-          />
+                : timed
+                  ? t('activeWorkout.focus.effort.questionHold', {
+                      defaultValue: 'How hard was that hold?',
+                    })
+                  : t('activeWorkout.focus.effort.question', {
+                      defaultValue: 'How hard was that set?',
+                    })}
+            </Text>
+            <FocusEffortSlider
+              metric={metric}
+              value={value}
+              onChange={setValue}
+              caption={caption}
+            />
+          </ScrollView>
           <View className="flex-row gap-3">
             <View className="flex-1">
               <FocusPageButton

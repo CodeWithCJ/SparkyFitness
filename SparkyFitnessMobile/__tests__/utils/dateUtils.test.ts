@@ -11,6 +11,7 @@ import {
   formatRelativeTime,
 } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 const mockGetCalendars = getCalendars as jest.MockedFunction<
   typeof getCalendars
@@ -202,10 +203,10 @@ describe('with a pinned clock', () => {
       await i18n.changeLanguage('pl');
       const polishTranslator = i18n.getFixedT('pl');
       expect(formatDateLabel('2024-06-15', polishTranslator, 'pl')).toBe(
-        'Dzisiaj'
+        catalogText('pl', 'date.today')
       );
       expect(formatDateLabel('2024-06-14', polishTranslator, 'pl')).toBe(
-        'Wczoraj'
+        catalogText('pl', 'date.yesterday')
       );
       expect(formatDate('2024-06-13', 'pl')).not.toBe(
         formatDate('2024-06-13', 'en-US')

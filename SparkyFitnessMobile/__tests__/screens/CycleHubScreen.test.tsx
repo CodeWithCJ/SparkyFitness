@@ -6,6 +6,7 @@ import CycleHubScreen from '../../src/screens/CycleHubScreen';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 import { getTodayDate } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const { View } = require('react-native');
@@ -202,9 +203,13 @@ describe('CycleHubScreen', () => {
     await i18n.changeLanguage('pl');
     const screen = renderScreen();
 
-    expect(screen.getByText('Przegląd')).toBeTruthy();
-    expect(screen.getByText('Trendy')).toBeTruthy();
-    expect(screen.getByText('Historia')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'cycleHub.overview'))
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'cycleHub.trends'))).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'cycleHub.history'))
+    ).toBeTruthy();
 
     await act(async () => {
       await i18n.changeLanguage('en');
@@ -216,9 +221,13 @@ describe('CycleHubScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Przegląd')).toBeTruthy();
-    expect(screen.getByText('Trendy')).toBeTruthy();
-    expect(screen.getByText('Historia')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'cycleHub.overview'))
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'cycleHub.trends'))).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'cycleHub.history'))
+    ).toBeTruthy();
   });
 
   it('renders Overview, Tools, and History tabs in pregnancy mode', () => {

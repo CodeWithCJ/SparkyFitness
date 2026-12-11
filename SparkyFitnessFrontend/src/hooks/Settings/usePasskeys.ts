@@ -4,8 +4,14 @@ import {
   addPasskey,
   deletePasskey,
   getPasskeys,
+  PasskeyFreshSessionError,
+  reauthenticateWithPassword,
   type PasskeyRecord,
+  type ReauthResult,
 } from '@/api/Settings/passkey';
+
+export { PasskeyFreshSessionError };
+export type { ReauthResult };
 
 import i18n from 'i18next';
 export const usePasskeys = () => {
@@ -34,10 +40,9 @@ export const useAddPasskeyMutation = () => {
         'hooks.usePasskeys.passkeyRegisteredSuccessfully',
         'Passkey registered successfully!'
       ),
-      errorMessage: i18n.t(
-        'hooks.usePasskeys.couldNotRegisterPasskeyEnsure',
-        'Could not register passkey. Ensure you are using HTTPS or localhost.'
-      ),
+      // PasskeySettings shows the failure itself: a stale session opens the
+      // re-sign-in dialog, anything else gets the HTTPS hint.
+      silentError: true,
     },
   });
 };
@@ -62,3 +67,12 @@ export const useDeletePasskeyMutation = () => {
     },
   });
 };
+
+/** Signs the current user in again so a stale session can add a passkey. */
+export const useReauthWithPasswordMutation = () =>
+  useMutation({
+    mutationFn: ({ email, password }: { email: string; password: string }) =>
+      reauthenticateWithPassword(email, password),
+    // The re-sign-in dialog shows the failure next to the field.
+    meta: { silentError: true },
+  });

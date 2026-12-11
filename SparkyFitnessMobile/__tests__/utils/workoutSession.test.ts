@@ -77,6 +77,7 @@ import {
   upcomingExercises,
   resolveCurrentSetId,
 } from '../../src/utils/workoutSession';
+import { catalogText } from '../helpers/catalogText';
 import { wodScoreFormat } from '../../src/utils/wodScore';
 import type {
   ExerciseEntryResponse,
@@ -88,6 +89,7 @@ import {
   presetSessionExerciseRequestSchema,
   canEditGroupedWorkout,
   workoutPresetExerciseRequestSchema,
+  presetInventory,
 } from '@workspace/shared';
 import { weightFromKg } from '../../src/utils/unitConversions';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
@@ -937,11 +939,20 @@ describe('workoutSession', () => {
 
       it('localizes Polish strength set counts and restores English afterwards', async () => {
         const cases: [number, string][] = [
-          [1, '1 seria'],
-          [2, '2 serie'],
-          [5, '5 serii'],
-          [22, '22 serie'],
-          [25, '25 serii'],
+          [1, catalogText('pl', 'workout.setCount_one', { formattedCount: 1 })],
+          [2, catalogText('pl', 'workout.setCount_few', { formattedCount: 2 })],
+          [
+            5,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 5 }),
+          ],
+          [
+            22,
+            catalogText('pl', 'workout.setCount_few', { formattedCount: 22 }),
+          ],
+          [
+            25,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 25 }),
+          ],
         ];
         const englishSetNoun = /\bsets?\b/i;
 
@@ -1903,6 +1914,20 @@ describe('workoutSession', () => {
 
     it('returns empty array for no exercises', () => {
       expect(buildPresetExercisesPayload([], 'kg')).toEqual([]);
+    });
+
+    it('sends the machine of each exercise, null when none is linked (#3990)', () => {
+      const payload = buildPresetExercisesPayload(
+        [
+          makeDraftExercise({ machineId: 'machine-1' }),
+          makeDraftExercise({ exerciseId: 'ex-2' }),
+        ],
+        'kg'
+      );
+      expect(payload.map((exercise) => exercise.machine_id)).toEqual([
+        'machine-1',
+        null,
+      ]);
     });
 
     it('preserves exercises with zero sets so saving an unrelated edit does not delete them', () => {
@@ -4255,20 +4280,24 @@ describe('workoutSession', () => {
         await i18n.changeLanguage('pl');
         try {
           expect(formatRecentSessionSet(recentSet(null, 1), 'kg', i18n.t)).toBe(
-            '1 powtórzenie'
+            catalogText('pl', 'workout.repCount_one', { formattedCount: 1 })
           );
           expect(formatRecentSessionSet(recentSet(null, 2), 'kg', i18n.t)).toBe(
-            '2 powtórzenia'
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 2 })
           );
           expect(formatRecentSessionSet(recentSet(null, 5), 'kg', i18n.t)).toBe(
-            '5 powtórzeń'
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 5 })
           );
           expect(
             formatRecentSessionSet(recentSet(null, 22), 'kg', i18n.t)
-          ).toBe('22 powtórzenia');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 22 })
+          );
           expect(
             formatRecentSessionSet(recentSet(null, 25), 'kg', i18n.t)
-          ).toBe('25 powtórzeń');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 25 })
+          );
           expect(
             formatSetLoad({ weightKg: 12.3, reps: null }, 'kg', i18n.t)
           ).toBe('12,3 kg');
@@ -5450,6 +5479,20 @@ describe('workoutSession', () => {
               amrap_bonus_reps: null,
             });
           });
+
+          it('keeps the preset machine for the live workout (#3990)', () => {
+            const machine = {
+              id: 'machine-1',
+              name: 'Chest press',
+              label: 'R04',
+              brand: null,
+              notes: 'Seat 4',
+            };
+            expect(liveExerciseConfigFromPreset({ machine }).machine).toEqual(
+              machine
+            );
+            expect(liveExerciseConfigFromPreset({}).machine).toBeNull();
+          });
         });
 
         describe('adaptive coaching (#1560)', () => {
@@ -6219,6 +6262,21 @@ describe('workoutSession', () => {
 
       it('defaults a missing preference to kg', () => {
         expect(normalizeWeightUnit(undefined)).toBe('kg');
+      });
+
+      it('shows a stray stored value such as lb as lbs (#4069)', () => {
+        expect(normalizeWeightUnit('lb')).toBe('lbs');
+      });
+
+      it('labels volume with the normalized unit', () => {
+        expect(formatVolume(1000, 'lb')).toMatch(/ lbs$/);
+        expect(formatVolume(1000, 'st_lbs')).toMatch(/ lbs$/);
+      });
+
+      it('gives a plate preset for a stray stored value instead of throwing (#4069)', () => {
+        const inventory = presetInventory('lb' as never);
+        expect(inventory.unit).toBe('lbs');
+        expect(inventory.bars.length).toBeGreaterThan(0);
       });
     });
 

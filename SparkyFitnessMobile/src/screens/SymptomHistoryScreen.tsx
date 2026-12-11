@@ -491,6 +491,16 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
 
               {/* Tags summary */}
               <View className="flex-row flex-wrap gap-1 pt-1">
+                {item.bristol_type != null && (
+                  <View className="bg-raised px-2 py-0.5 rounded-md">
+                    <Text className="text-[11px] text-text-muted">
+                      {t('symptoms.bristol.label', {
+                        defaultValue: 'Bristol T{{n}}',
+                        n: item.bristol_type,
+                      })}
+                    </Text>
+                  </View>
+                )}
                 {item.body_locations?.map((loc) => (
                   <View key={loc} className="bg-raised px-2 py-0.5 rounded-md">
                     <Text className="text-[11px] text-text-muted">{loc}</Text>

@@ -371,6 +371,10 @@ describe('published (flat) chatbot tool schemas', () => {
         'source',
         'start_date',
         'end_date',
+        'metrics',
+        'include_custom',
+        'limit',
+        'offset',
       ],
       actions: [
         'log_biometrics',
@@ -712,6 +716,20 @@ describe('strict discriminated-union validation schemas', () => {
         meal_type_id: customMealTypeId,
       }).success
     ).toBe(true);
+  });
+
+  it('manageFoodSchema accepts entry_time on update_entry and rejects a bad one', () => {
+    const base = {
+      action: 'update_entry',
+      entry_id: '33333333-3333-4333-8333-333333333333',
+      entry_type: 'food_entry',
+    };
+    expect(
+      manageFoodSchema.safeParse({ ...base, entry_time: '08:30' }).success
+    ).toBe(true);
+    expect(
+      manageFoodSchema.safeParse({ ...base, entry_time: '8:30am' }).success
+    ).toBe(false);
   });
 
   it('manageFoodSchema accepts food_name in place of entry_id for delete_entry and update_entry', () => {

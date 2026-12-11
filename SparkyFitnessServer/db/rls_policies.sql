@@ -57,8 +57,12 @@ BEGIN
     'run_programs',
     'run_goals',
     'shoes',
+    'bikes',
+    'bike_components',
     'plate_inventories',
+    'gym_machines',
     'custom_reports',
+    'lab_report_scan_jobs',
     'action_tags',
     'custom_run_programs',
     'fitness_tests',
@@ -797,10 +801,17 @@ SELECT create_checkin_policy('custom_measurements');
 SELECT create_diary_policy('exercise_entries');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');
+-- Bikes and their components are the same kind of equipment: diary delegates manage them.
+SELECT create_diary_policy('bikes');
+SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
+-- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
+-- them, report viewers read them.
+SELECT create_diary_policy('gym_machines');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
+SELECT create_owner_policy('lab_report_scan_jobs');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
@@ -1096,6 +1107,15 @@ WITH CHECK (EXISTS (
   SELECT 1 FROM public.workout_presets wp
   WHERE wp.id = workout_preset_exercises.workout_preset_id
     AND authenticated_user_id() = wp.user_id
+    -- A linked machine must belong to the preset's owner.
+    AND (
+      workout_preset_exercises.machine_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.gym_machines gm
+        WHERE gm.id = workout_preset_exercises.machine_id
+          AND gm.user_id = wp.user_id
+      )
+    )
 ));
 
 -- Strictly Private (Tier 1)

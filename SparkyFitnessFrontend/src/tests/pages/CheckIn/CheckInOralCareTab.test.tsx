@@ -47,6 +47,7 @@ jest.mock('@/hooks/CheckIn/useCheckInPhotos', () => ({
 }));
 jest.mock('@/hooks/Fasting/useFasting', () => ({
   useUpdateFastMutation: () => ({ mutateAsync: jest.fn() }),
+  useAddManualFastMutation: () => ({ mutateAsync: jest.fn() }),
 }));
 
 // The page's sections, reduced to what this test looks for.

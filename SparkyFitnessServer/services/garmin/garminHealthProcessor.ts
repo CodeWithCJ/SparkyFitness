@@ -96,6 +96,15 @@ async function loadActivityWindows(
   }
 }
 
+/** Garmin's recovery time is in minutes; daily_health_metrics keeps whole hours. */
+export function garminRecoveryMinutesToHours(
+  minutes: number | null | undefined
+): number | null {
+  if (minutes === null || minutes === undefined) return null;
+  const value = Number(minutes);
+  return Number.isFinite(value) ? Math.round(value / 60) : null;
+}
+
 /**
  * Finds which window (if any) contains a timestamp. Deliberately NOT
  * findGroupForTimestamp from garminTelemetryExtractors.ts: that function falls
@@ -426,8 +435,10 @@ export async function processGarminHealthAndWellnessData(
             trainingReadinessItem?.training_readiness_score ??
             summaryItem.training_readiness_score ??
             null,
-          recovery_time_hours:
-            recoveryTimeItem?.value ?? summaryItem.recovery_time_hours ?? null,
+          // Garmin sends recovery time in minutes; the column holds whole hours.
+          recovery_time_hours: garminRecoveryMinutesToHours(
+            recoveryTimeItem?.value
+          ),
           weekly_training_load: trainingLoadItem?.weekly_training_load ?? null,
           acute_training_load: acuteLoad,
           chronic_training_load: chronicLoad,

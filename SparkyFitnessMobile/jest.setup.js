@@ -360,6 +360,7 @@ jest.mock('react-native-gesture-handler', () => {
       Simultaneous: makeChainableGesture,
       Exclusive: makeChainableGesture,
       Native: makeChainableGesture,
+      Manual: makeChainableGesture,
     },
     Swipeable: View,
     TouchableOpacity: View,
@@ -1040,4 +1041,11 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseAsync: jest.fn(() =>
     Promise.reject(new Error('expo-sqlite is not available in tests'))
   ),
+}));
+
+// Native module; a test that cares about the lock asserts on these mocks.
+jest.mock('expo-screen-orientation', () => ({
+  lockAsync: jest.fn(() => Promise.resolve()),
+  unlockAsync: jest.fn(() => Promise.resolve()),
+  OrientationLock: { PORTRAIT_UP: 3, LANDSCAPE: 5 },
 }));

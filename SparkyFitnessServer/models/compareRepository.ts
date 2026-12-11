@@ -72,7 +72,7 @@ async function getMainSleepDays(userId: string, from: string, to: string) {
     `SELECT DISTINCT ON (entry_date)
             TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
             time_asleep_in_seconds AS time_asleep_seconds,
-            sleep_score,
+            COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score,
             avg_overnight_hrv AS overnight_hrv,
             resting_heart_rate,
             bedtime,

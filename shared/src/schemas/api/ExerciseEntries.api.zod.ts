@@ -632,6 +632,7 @@ export const exerciseEntryResponseSchema = z.object({
   gear_external_id: z.string().nullable().optional(),
   workout_effort: z.number().int().min(1).max(10).nullable().optional(),
   shoe_id: z.string().nullable().optional(),
+  bike_id: z.string().nullable().optional(),
   /** Calories the daily balance counts instead of `calories_burned`; null counts the estimate. */
   calories_applied: z.number().nullable().optional(),
   /** The person left this run out of the estimated VO2 max. */

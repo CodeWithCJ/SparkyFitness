@@ -20,11 +20,16 @@ vi.mock('../services/sleepScienceService.js', () => ({
   },
 }));
 
+vi.mock('../services/dailyScoresService.js', () => ({
+  default: { getDailyScores: vi.fn() },
+}));
+
 vi.mock('../config/logging.js', () => ({
   log: vi.fn(),
 }));
 
 import sleepScienceService from '../services/sleepScienceService.js';
+import dailyScoresService from '../services/dailyScoresService.js';
 import { buildSleepScienceTools } from '../ai/tools/sleepScienceTools.js';
 import { addDays } from '@workspace/shared';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -52,6 +57,96 @@ function getTool() {
 describe('sparky_get_sleep_science', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('reports the day’s three scores with their caveats', async () => {
+    vi.mocked(dailyScoresService.getDailyScores).mockResolvedValue({
+      date: '2026-11-02',
+      recovery: {
+        score: 64,
+        status: 'ok',
+        readiness: {
+          score: 64,
+          level: 'moderate',
+          factors: { hrv: 70, sleep: 80 },
+          warnings: ['respiration'],
+          overreachingPattern: true,
+          weakest: 'hrv',
+        },
+      },
+      strain: {
+        score: 58,
+        status: 'learning',
+        level: 'moderate',
+        raw: 150,
+        anchor: 250,
+        components: { cardio: 30, muscular: 100, allDay: 20 },
+        effortAssumed: true,
+      },
+      sleep: {
+        score: 79,
+        status: 'ok',
+        parts: [],
+        needHours: 8,
+        deviceScore: 85,
+        scoreSource: 'device',
+        sparkyScore: 79,
+        source: 'Oura',
+      },
+    });
+    const result = (await getTool().execute!(
+      { action: 'daily_scores', date: '2026-11-02' },
+      opts
+    )) as string;
+    expect(result).toContain('# Daily Scores (2026-11-02)');
+    expect(result).toContain('- Recovery: 64/100');
+    expect(result).toContain(
+      'Strain: 58/100 (still learning your usual range)'
+    );
+    expect(result).toContain('lifting effort assumed');
+    expect(result).toContain("reported by Oura; Sparky's own score is 79");
+    expect(result).toContain('capped by: respiration');
+    expect(result).toContain('overreaching');
+    expect(result).toContain('a normal score does not rule out illness');
+    expect(dailyScoresService.getDailyScores).toHaveBeenCalledWith(
+      'user-1',
+      '2026-11-02'
+    );
+  });
+
+  it('says there is no data instead of a zero', async () => {
+    vi.mocked(dailyScoresService.getDailyScores).mockResolvedValue({
+      date: '2026-11-02',
+      recovery: {
+        score: null,
+        status: 'noData',
+        readiness: { score: null, level: 'noData', factors: {}, weakest: null },
+      },
+      strain: {
+        score: null,
+        status: 'noData',
+        level: 'noData',
+        raw: 0,
+        anchor: 0,
+        components: { cardio: 0, muscular: 0, allDay: 0 },
+        effortAssumed: false,
+      },
+      sleep: {
+        score: null,
+        status: 'noData',
+        parts: [],
+        needHours: null,
+        deviceScore: null,
+        source: null,
+      },
+    });
+    const result = (await getTool().execute!(
+      { action: 'daily_scores', date: '2026-11-02' },
+      opts
+    )) as string;
+    expect(result).toContain('- Recovery: no data');
+    expect(result).toContain('- Strain: no data');
+    expect(result).toContain('- Sleep: no data');
   });
 
   it('reports sleep debt (inferred default action from {})', async () => {

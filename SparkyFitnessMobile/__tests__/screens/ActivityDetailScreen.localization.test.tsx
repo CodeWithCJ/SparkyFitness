@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import ActivityDetailScreen from '../../src/screens/ActivityDetailScreen';
 import {
   useDeleteExerciseEntry,
@@ -145,6 +146,7 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 }));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: jest.fn(() => ({ invalidateQueries: jest.fn() })),
+  useQuery: jest.fn(() => ({ data: undefined })),
 }));
 jest.mock('../../src/hooks/syncExerciseSessionInCache', () => ({
   syncExerciseSessionInCache: jest.fn(),
@@ -270,9 +272,13 @@ describe('ActivityDetailScreen localization', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Dodaj notatki...')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workout.addNotesPlaceholder'))
+    ).toBeTruthy();
     expect(screen.queryByText('Add notes...')).toBeNull();
-    expect(screen.getByText('Usuń aktywność')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workout.deleteActivity'))
+    ).toBeTruthy();
     expect(screen.queryByText('Delete Activity')).toBeNull();
 
     screen.unmount();
@@ -298,7 +304,7 @@ describe('ActivityDetailScreen localization', () => {
       populate: jest.fn(),
     } as any);
     const literal = renderScreen();
-    fireEvent.press(literal.getByText('Edytuj'));
+    fireEvent.press(literal.getByText(catalogText('pl', 'common.edit')));
     expect(literal.getByText('Dragon custom note 123')).toBeTruthy();
     literal.unmount();
 
@@ -308,8 +314,10 @@ describe('ActivityDetailScreen localization', () => {
       confirmAndDelete: jest.fn(),
     } as any);
     const deleting = renderScreen();
-    fireEvent.press(deleting.getByText('Edytuj'));
-    expect(deleting.getByText('Usuwanie…')).toBeTruthy();
+    fireEvent.press(deleting.getByText(catalogText('pl', 'common.edit')));
+    expect(
+      deleting.getByText(catalogText('pl', 'common.deleting'))
+    ).toBeTruthy();
     expect(deleting.queryByText('Deleting...')).toBeNull();
     deleting.unmount();
     await act(async () => {

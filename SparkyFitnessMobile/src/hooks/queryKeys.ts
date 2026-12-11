@@ -125,7 +125,10 @@ export const allProvidersFoodSearchQueryKey = (
 export const mealTypesQueryKey = ['mealTypes'] as const;
 
 export const shoesQueryKey = ['shoes'] as const;
+/** Root of every bike query (list and detail); invalidate it to refresh all. */
+export const bikesQueryKey = ['bikes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
 export const goalsQueryKey = (date: string) => ['goals', date] as const;
@@ -269,6 +272,14 @@ export const exerciseHistoryForExerciseQueryKey = (exerciseId: string) =>
 export const exerciseHistoryResetQueryKey = ['exerciseHistoryReset'] as const;
 
 export const exerciseStatsQueryKeyRoot = ['exerciseStats'] as const;
+
+/**
+ * The all-time best-efforts board. It sits under the exercise stats root so
+ * the exercise cache invalidation reloads it when a workout is saved, edited
+ * or deleted.
+ */
+export const bestEffortsQueryKey = () =>
+  [...exerciseStatsQueryKeyRoot, 'bestEfforts'] as const;
 
 export const exerciseStatsQueryKey = (
   exerciseId: string,
@@ -421,11 +432,14 @@ export const foodEntriesRangeQueryKey = (startDate: string, endDate: string) =>
 export const lastCookedFoodEntryQueryKey = (foodId: string) =>
   ['lastCookedFoodEntry', foodId] as const;
 
+export const lastLoggedPortionQueryKey = (foodId: string) =>
+  ['lastLoggedPortion', foodId] as const;
+
 export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
   ['exerciseDashboard', startDate, endDate] as const;
 
-export const trainingConsistencyQueryKey = () =>
-  ['trainingConsistency'] as const;
+export const trainingConsistencyQueryKey = (modality = 'all') =>
+  ['trainingConsistency', modality] as const;
 
 export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
 // Keyed on the local day so the card refetches when the week turns over.
@@ -433,6 +447,11 @@ export const strengthVolumeQueryKey = (today: string) =>
   [...strengthVolumeRootQueryKey, today] as const;
 
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
+
+export const dailyScoresRootQueryKey = ['dailyScores'] as const;
+
+export const dailyScoresQueryKey = (date: string) =>
+  [...dailyScoresRootQueryKey, date] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;

@@ -60,6 +60,30 @@ export function parseNamedFoodPortion(
   return { name, amount, unit: match[3] as 'g' | 'ml' };
 }
 
+/** What `labelledServingOf` reads from a variant. */
+export interface LabelledServingCandidate {
+  serving_size?: number | null;
+  serving_unit?: string | null;
+  serving_description?: string | null;
+}
+
+/**
+ * The serving a label names (not the 100 g / 100 ml reference), if any: a
+ * variant with a described serving, or a named portion such as "slice (30 g)".
+ * The "labelled serving" starting quantity (#3929) begins from it.
+ */
+export function labelledServingOf<T extends LabelledServingCandidate>(
+  variants: readonly T[]
+): T | undefined {
+  return variants.find(
+    (v) =>
+      Boolean(
+        v.serving_description || parseNamedFoodPortion(String(v.serving_unit))
+      ) &&
+      !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
+  );
+}
+
 /**
  * Build one named serving inside the same food. Identity/default fields are
  * intentionally absent: the caller saves a variant, retaining the reference

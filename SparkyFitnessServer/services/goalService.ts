@@ -239,6 +239,9 @@ async function getUserGoalsForRange(
     }
   }
 
+  // Carried forward like getLatestCheckInMeasurementsOnOrBeforeDate (the
+  // single-day path): only a positive reading counts, so a logged 0 does not
+  // replace the last real weight, height or body fat.
   const getMeasurementFieldForDate = (dateStr: string, field: string) => {
     const found = allMeasurements.find((m) => {
       const mDateStr =
@@ -249,7 +252,8 @@ async function getUserGoalsForRange(
         mDateStr <= dateStr &&
         m[field] !== null &&
         m[field] !== undefined &&
-        m[field] !== ''
+        m[field] !== '' &&
+        parseFloat(String(m[field])) > 0
       );
     });
     return found ? parseFloat(String(found[field])) : null;

@@ -11,6 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import type { CopyMealSheetRef } from '../components/CopyMealSheet';
+import type { TimeSheetRef } from '../components/TimeSheet';
 import type { FoodRowSelection } from '../components/SwipeableFoodRow';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
@@ -19,8 +20,12 @@ import { dropSupersededUpdate } from '../offline/foodEntryUpdateHandOver';
 import {
   deleteFoodEntry,
   moveDiaryEntries,
+  updateFoodEntry,
 } from '../services/api/foodEntriesApi';
-import { deleteFoodEntryMeal } from '../services/api/foodEntryMealsApi';
+import {
+  deleteFoodEntryMeal,
+  updateFoodEntryMeal,
+} from '../services/api/foodEntryMealsApi';
 import type { FoodEntry } from '../types/foodEntries';
 import { invalidateFoodCache } from './invalidateFoodCache';
 import {
@@ -51,6 +56,7 @@ type Action =
       date: string;
       mealTypeId: string;
     }
+  | { kind: 'time'; entries: readonly FoodEntry[]; time: string | null }
   | { kind: 'delete'; entries: readonly FoodEntry[] };
 
 export function useDiaryEntrySelection({
@@ -58,11 +64,13 @@ export function useDiaryEntrySelection({
   entries,
   enabled,
   moveSheetRef,
+  timeSheetRef,
 }: {
   date: string;
   entries: readonly FoodEntry[];
   enabled: boolean;
   moveSheetRef: RefObject<CopyMealSheetRef | null>;
+  timeSheetRef?: RefObject<TimeSheetRef | null>;
 }) {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
@@ -182,6 +190,33 @@ export function useDiaryEntrySelection({
             )
           )
         );
+      } else if (action.kind === 'time') {
+        const requestStartedAt = Date.now();
+        for (const [key, entry] of uniqueEntries) {
+          if (generation !== accountGeneration()) return;
+          try {
+            if (entry.food_entry_meal_id) {
+              await updateFoodEntryMeal(
+                entry.food_entry_meal_id,
+                { entry_time: action.time },
+                serverConfig
+              );
+            } else {
+              await updateFoodEntry(
+                entry.id,
+                { entry_time: action.time },
+                serverConfig
+              );
+              await dropSupersededUpdate(
+                entry.id,
+                { entry_time: action.time },
+                requestStartedAt
+              );
+            }
+          } catch {
+            failed.add(key);
+          }
+        }
       } else {
         for (const [key, entry] of uniqueEntries) {
           if (generation !== accountGeneration()) return;
@@ -281,6 +316,11 @@ export function useDiaryEntrySelection({
     );
   };
 
+  const openSetTime = useCallback(() => {
+    if (!enabled || isPending || selectedEntries.length === 0) return;
+    timeSheetRef?.current?.present();
+  }, [enabled, isPending, selectedEntries.length, timeSheetRef]);
+
   return {
     isSelecting: !!activeKeys,
     selectedCount: selectedEntries.length,
@@ -290,6 +330,12 @@ export function useDiaryEntrySelection({
     confirmDelete,
     canMoveMeal: enabled && entries.length > 0 && entries.every(selectable),
     openMove,
+    openSetTime,
+    applyTime: (time: string | null) => {
+      if (selectedEntries.length) {
+        void run({ kind: 'time', entries: selectedEntries, time });
+      }
+    },
     move: {
       onConfirm: (targetDate: string, mealTypeId: string) => {
         if (moveEntries?.length) {

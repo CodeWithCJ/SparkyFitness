@@ -8,6 +8,7 @@ import {
   useFoodWaterIntakeQuery,
   useWaterIntakeLogQuery,
   useUpdateWaterIntakeMutation,
+  useLogCustomWaterAmountMutation,
   useUpdateWaterIntakeLogTimeMutation,
 } from '@/hooks/Diary/useWaterIntake';
 import { renderWithClient } from '../test-utils';
@@ -101,6 +102,10 @@ jest.mock('@/hooks/Diary/useWaterIntake', () => ({
   useManualWaterIntakeQuery: jest.fn().mockReturnValue({ data: 500 }),
   useFoodWaterIntakeQuery: jest.fn().mockReturnValue({ data: 0 }),
   useUpdateWaterIntakeMutation: jest.fn(),
+  useLogCustomWaterAmountMutation: jest.fn().mockReturnValue({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
   useWaterIntakeLogQuery: jest.fn().mockReturnValue({ data: [] }),
   useDeleteWaterIntakeLogMutation: jest.fn().mockReturnValue({
     mutate: jest.fn(),
@@ -124,6 +129,8 @@ jest.mock('lucide-react', () => ({
   Minus: () => <div data-testid="minus-icon" />,
   Trash2: () => <div data-testid="trash-icon" />,
   Utensils: () => <div data-testid="utensils-icon" />,
+  Pencil: () => <div data-testid="pencil-icon" />,
+  X: () => <div data-testid="x-icon" />,
 }));
 
 const mockStandardContainers = [
@@ -421,6 +428,38 @@ describe('WaterIntake Component', () => {
       fireEvent.blur(field);
 
       expect(mockUpdateLogTime).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('custom water amount', () => {
+    it('opens the dialog from the volume pill and logs a positive custom amount', () => {
+      const mockLogCustomWater = jest.fn();
+      (useLogCustomWaterAmountMutation as jest.Mock).mockReturnValue({
+        mutate: mockLogCustomWater,
+        isPending: false,
+      });
+
+      renderWithClient(<WaterIntake selectedDate="2023-10-27" />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Custom amount' }));
+
+      const input = screen.getByRole('spinbutton', { name: 'Custom amount' });
+      const submitBtn = screen.getByRole('button', { name: 'Log' });
+      expect(submitBtn).toBeDisabled();
+
+      fireEvent.change(input, { target: { value: '180' } });
+      expect(submitBtn).toBeEnabled();
+
+      fireEvent.click(submitBtn);
+
+      expect(mockLogCustomWater).toHaveBeenCalledWith(
+        {
+          entry_date: '2023-10-27',
+          water_ml: 180,
+          user_id: 'user-1',
+        },
+        expect.any(Object)
+      );
     });
   });
 });

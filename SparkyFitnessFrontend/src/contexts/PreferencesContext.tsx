@@ -15,6 +15,8 @@ import { format, parseISO, startOfDay } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { normalizeTimeFormat } from '@/utils/timeFormatters';
 import {
+  type FoodQuantityMode,
+  type NutrientDisplayMode,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
   VitaminCalculationAlgorithm,
@@ -313,6 +315,11 @@ export interface DefaultPreferences {
   chart_scale_mode: ChartScaleMode;
   weight_trend_smoothing?: WeightTrendMethod;
   weight_trend_ema_alpha?: number;
+  // Saved on their own by useFoodLoggingPreferences, never by the Save button.
+  default_food_quantity_mode?: FoodQuantityMode;
+  nutrient_display_mode?: NutrientDisplayMode;
+  default_food_share_public?: boolean;
+  default_exercise_share_public?: boolean;
   default_glucose_unit?: GlucoseUnit;
   default_temperature_unit?: TemperatureUnit;
   goal_mode: GoalMode;

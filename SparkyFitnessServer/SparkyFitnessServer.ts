@@ -18,7 +18,7 @@ import { installShutdownHandlers } from './utils/gracefulShutdown.js';
 import { watchAuthSchema } from './utils/authSchemaWatch.js';
 import { log } from './config/logging.js';
 import { authenticate, authenticateMcp } from './middleware/authMiddleware.js';
-import { isReadOnlyApiKeyAuthMutation } from './middleware/readOnlyApiKeyGuard.js';
+import { isApiKeyAuthRouteBlocked } from './middleware/readOnlyApiKeyGuard.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -121,6 +121,8 @@ import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
+import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
+import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
 import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
@@ -465,15 +467,17 @@ app.use(async (req, res, next) => {
       );
     }
 
-    // A read-only API key must not reach Better Auth's own mutations either
-    // (creating a new full-access key, changing the password, ...). These
-    // routes never pass through `authenticate`, so check here (issue #2678).
-    if (await isReadOnlyApiKeyAuthMutation(req)) {
+    // API keys of any scope must not reach Better Auth's account-level
+    // mutations, passkey registration, or admin routes. These routes never
+    // pass through `authenticate`, so check here.
+    if (await isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
-        `[AUTH HANDLER] Read-only API key refused for ${req.method} ${req.path}`
+        `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`
       );
-      return res.status(403).json({ error: 'This API key is read-only.' });
+      return res
+        .status(403)
+        .json({ error: 'API keys cannot perform account-level actions.' });
     }
 
     const handledMcpOAuthRequest = await interceptMcpOAuthAuthRequest(
@@ -898,6 +902,8 @@ app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);
 app.use('/api/v2/run-goals', runGoalRoutesV2);
 app.use('/api/v2/coaches', coachRoutesV2);
 app.use('/api/v2/shoes', shoeRoutesV2);
+app.use('/api/v2/bikes', bikeRoutesV2);
+app.use('/api/v2/gym-machines', gymMachineRoutesV2);
 app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
 app.use('/api/v2/custom-reports', customReportRoutesV2);
 app.use('/api/v2/action-tags', actionTagRoutesV2);

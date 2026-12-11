@@ -16,6 +16,7 @@ import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
 import { useStrengthVolume } from '../hooks/useStrengthVolume';
 import { useCardioSessions } from '../hooks/useCardioSessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
+import { useBestEfforts } from '../hooks/useBestEfforts';
 import { usePaceByZone } from '../hooks/usePaceByZone';
 import { usePaceZones } from '../hooks/usePaceZones';
 import { usePreferences } from '../hooks/usePreferences';
@@ -32,6 +33,7 @@ import CollapsibleSection from '../components/CollapsibleSection';
 import RunningFormCard from '../components/exerciseStats/RunningFormCard';
 import CardioSessionList from '../components/exerciseStats/CardioSessionList';
 import RunningTrendsCard from '../components/exerciseStats/RunningTrendsCard';
+import BestEffortsCard from '../components/exerciseStats/BestEffortsCard';
 import PaceByZoneCard from '../components/exerciseStats/PaceByZoneCard';
 import TrainingConsistencyCard from '../components/exerciseStats/TrainingConsistencyCard';
 import StrengthVolumeCard from '../components/exerciseStats/StrengthVolumeCard';
@@ -147,7 +149,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   });
 
   const { data, isLoading } = useExerciseDashboard(range, customRange);
-  const consistency = useTrainingConsistency();
+  // Under Strength only lifting days count; a walk or stretching does not (#3516).
+  const consistency = useTrainingConsistency('strength');
   const strengthVolume = useStrengthVolume();
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();
@@ -156,6 +159,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
   const running = useRunningTrends(view === 'cardio');
+  const bestEfforts = useBestEfforts(view === 'cardio');
   const paceByZone = usePaceByZone(view === 'cardio');
   const paceZones = usePaceZones(view === 'cardio');
   const formTrend = useMemo(
@@ -313,6 +317,28 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             trends={running.trends}
             raceTimes={running.raceTimes}
             distanceUnit={cardio.distanceUnit}
+          />
+        ) : null}
+        {bestEfforts.efforts.length > 0 ? (
+          <BestEffortsCard
+            efforts={bestEfforts.efforts}
+            distanceUnit={cardio.distanceUnit}
+            runsAnalyzed={bestEfforts.runsAnalyzed}
+            truncated={bestEfforts.truncated}
+          />
+        ) : bestEfforts.isLoading ? (
+          <StatusView inline loading />
+        ) : bestEfforts.isError ? (
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.cardio.bestEfforts.loadFailed', {
+              defaultValue: 'Failed to load best efforts',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
           />
         ) : null}
         {paceBlock}

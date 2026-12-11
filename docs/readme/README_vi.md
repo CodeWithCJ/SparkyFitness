@@ -36,6 +36,8 @@ SparkyFitness là một nền tảng theo dõi thể chất tự lưu trữ, bao
 
 Nền tảng lưu trữ và quản lý dữ liệu sức khỏe trên hạ tầng do bạn kiểm soát, không phụ thuộc vào dịch vụ của bên thứ ba.
 
+**Bản demo trực tiếp:** dùng thử SparkyFitness tại [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) mà không cần cài đặt gì.
+
 ## Home Assistant
 
 Hiển thị calo, macro, buổi tập và nhiều thông tin khác của hôm nay trong [Home Assistant](https://www.home-assistant.io/), đồng thời ghi nước uống, thuốc, đánh răng và cân nặng từ các tự động hóa của bạn. Cần có máy chủ SparkyFitness đang chạy và một khóa API. Xem [hướng dẫn thiết lập](https://codewithcj.github.io/SparkyFitness/features/home-assistant).

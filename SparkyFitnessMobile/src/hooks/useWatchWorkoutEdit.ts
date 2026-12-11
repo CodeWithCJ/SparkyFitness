@@ -133,7 +133,13 @@ export async function applyWatchWorkoutEdit(
         if (useActiveWorkoutStore.getState().sessionId !== payload.sessionId) {
           return;
         }
-        useActiveWorkoutStore.getState().addExercise(exercise);
+        if (payload.exerciseEntryId) {
+          useActiveWorkoutStore
+            .getState()
+            .addExercise(exercise, payload.exerciseEntryId);
+        } else {
+          useActiveWorkoutStore.getState().addExercise(exercise);
+        }
         recordApplied(payload.clientId);
       } catch (error) {
         addLog(

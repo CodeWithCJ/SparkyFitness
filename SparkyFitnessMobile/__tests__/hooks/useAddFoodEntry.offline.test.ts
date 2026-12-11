@@ -5,7 +5,11 @@ import {
   useAddFoodEntry,
 } from '../../src/hooks/useAddFoodEntry';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
-import { createFoodVariant, saveFood } from '../../src/services/api/foodsApi';
+import {
+  createFoodVariant,
+  saveFood,
+  updateFood,
+} from '../../src/services/api/foodsApi';
 import { ApiError } from '../../src/services/api/errors';
 import { TimeoutError } from '../../src/utils/concurrency';
 import { createTestQueryClient, createQueryWrapper } from './queryTestUtils';
@@ -17,6 +21,11 @@ jest.mock('../../src/services/api/foodsApi', () => ({
   createFoodVariant: jest.fn(),
   fetchFoodVariants: jest.fn(),
   saveFood: jest.fn(),
+  updateFood: jest.fn(),
+}));
+const mockSetFoodEntryImages = jest.fn();
+jest.mock('../../src/services/api/entryImagesApi', () => ({
+  setFoodEntryImages: (...args: unknown[]) => mockSetFoodEntryImages(...args),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 const mockQueueFoodEntry = jest.fn();
@@ -151,6 +160,32 @@ describe('useAddFoodEntry while the server is unreachable', () => {
     );
   });
 
+  test('uploads no photo for an entry kept on the phone', async () => {
+    mockCreate.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodEntry.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        createEntryPayload: libraryFood,
+        entryImages: { order: ['__new__0'], newUris: ['file:///plate.jpg'] },
+        alsoSetFoodImages: true,
+      });
+    });
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(isPendingEntry(onSuccess.mock.calls[0][0])).toBe(true);
+    expect(mockSetFoodEntryImages).not.toHaveBeenCalled();
+    expect(updateFood).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledTimes(1);
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'info',
+        text2: expect.stringContaining('photo'),
+      })
+    );
+  });
+
   test('does not queue after a timeout: the server may have the entry', async () => {
     mockCreate.mockRejectedValue(new TimeoutError('Request', 1000));
     const { result, onSuccess } = setup();
@@ -271,6 +306,46 @@ describe('useAddFoodEntry creating a food while the server is unreachable', () =
     );
     expect(mockQueueFoodCreate).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a barcode food when the person chose a share setting (#2435)', async () => {
+    // Replayed later, a plain create would keep the sharing of a food the server matches by
+    // barcode, so the choice could not be applied.
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: { ...food, barcode: '0123456789012' },
+        explicitSharing: false,
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      )
+    );
+    expect(mockQueueFoodCreate).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('still keeps a barcode food on the phone when no share choice was made', async () => {
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: { ...food, barcode: '0123456789012' },
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(mockQueueFoodCreate).toHaveBeenCalledTimes(1);
   });
 
   it('does not queue a new food whose equivalent servings need the server', async () => {

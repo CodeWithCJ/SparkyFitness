@@ -5,6 +5,7 @@ import {
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
   suggestedExercisesQueryKey,
+  bikesQueryKey,
   dailySummaryQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -12,6 +13,7 @@ import {
   trainingCalendarRootQueryKey,
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
+  dailyScoresRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -51,6 +53,8 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: [...workoutSessionQueryKeyRoot],
   });
+  // Bike totals and component wear are derived from the linked entries.
+  void queryClient.invalidateQueries({ queryKey: [...bikesQueryKey] });
   // A cardio session read from the list or already open (distance, stride,
   // effort, pace series) and the trends built from the same entries.
   void queryClient.invalidateQueries({ queryKey: ['cardioSessionDetail'] });
@@ -66,6 +70,7 @@ export function invalidateExerciseCache(
   for (const queryKey of [
     trainingLoadRootQueryKey,
     fitnessFatigueRootQueryKey,
+    dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });

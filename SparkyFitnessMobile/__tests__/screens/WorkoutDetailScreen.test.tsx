@@ -1,8 +1,10 @@
 import React from 'react';
+import { Share } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import WorkoutDetailScreen from '../../src/screens/WorkoutDetailScreen';
 import { usePreferences } from '../../src/hooks/usePreferences';
 import type { ActionSheetItem } from '../../src/components/ActionSheet';
@@ -494,6 +496,24 @@ describe('WorkoutDetailScreen', () => {
     });
   });
 
+  describe('share as text (#3693)', () => {
+    it('shares the workout with its sets in the person’s units', () => {
+      const shareSpy = jest
+        .spyOn(Share, 'share')
+        .mockResolvedValue({ action: 'sharedAction' });
+      const session = buildSession();
+      const screen = renderScreen(session);
+
+      fireEvent.press(screen.getByLabelText('Share workout as text'));
+
+      expect(shareSpy).toHaveBeenCalledTimes(1);
+      const { message } = shareSpy.mock.calls[0]![0] as { message: string };
+      expect(message).toContain('Bench Press');
+      expect(message).toMatch(/Set 1: .+ kg × \d+/);
+      shareSpy.mockRestore();
+    });
+  });
+
   describe('set long-press menu', () => {
     const expandAndLongPressSet = (screen: ReturnType<typeof renderScreen>) => {
       fireEvent.press(screen.getByLabelText('Expand Bench Press'));
@@ -725,13 +745,19 @@ describe('WorkoutDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Usuń trening')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutDetail.actions.deleteWorkout'))
+    ).toBeTruthy();
     expect(screen.queryByText('Delete Workout')).toBeNull();
     screen.unmount();
     mockDeletePending = true;
     const pending = renderScreen(buildSession());
-    fireEvent.press(pending.getByLabelText('Edytuj trening'));
-    expect(pending.getByText('Usuwanie…')).toBeTruthy();
+    fireEvent.press(
+      pending.getByLabelText(catalogText('pl', 'screens.editWorkout'))
+    );
+    expect(
+      pending.getByText(catalogText('pl', 'common.deleting'))
+    ).toBeTruthy();
     expect(pending.queryByText('Deleting...')).toBeNull();
   });
   it('resumes a partial workout on this phone when the server cannot be reached', async () => {

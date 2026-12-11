@@ -3,6 +3,7 @@ import { useAppLocale } from '../localization';
 import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { FastingOutcomeFields } from '@workspace/shared';
 
 import {
   fetchCurrentFast,
@@ -13,11 +14,15 @@ import {
   updateFastingPreferences,
   startFast,
   endFast,
+  addManualFast,
   updateFast,
   deleteFast,
 } from '../services/api/fastingApi';
 import {
+  FASTING_GOAL_ALERT_KIND,
+  FASTING_GOAL_CATEGORY,
   cancelScheduledNotification,
+  cancelScheduledNotificationsMatching,
   dismissDeliveredFastGoalAlerts,
   dismissDeliveredNotification,
   hasNotificationPermission,
@@ -138,8 +143,12 @@ export function useStartFast() {
 export function useEndFast() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (params: { id: string; startTime: string; endTime: string }) =>
-      endFast(params),
+    mutationFn: (params: {
+      id: string;
+      startTime: string;
+      endTime: string;
+      outcome?: FastingOutcomeFields;
+    }) => endFast(params),
     onSuccess: () => {
       // Eagerly cancel the goal notification — the reconciler will also catch
       // this once `/current` refetches to null, but eager cancel is snappier.
@@ -163,6 +172,23 @@ export function useUpdateFast() {
       id: string;
       updates: Partial<FastingLog>;
     }) => updateFast(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: fastingRootQueryKey });
+      queryClient.invalidateQueries({ queryKey: dailySummaryRootKey });
+    },
+  });
+}
+
+/** Adds a fast that already happened (#2502). */
+export function useAddManualFast() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (params: {
+      startTime: string;
+      endTime: string;
+      fastingType?: string;
+      outcome?: FastingOutcomeFields;
+    }) => addManualFast(params),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey });
       queryClient.invalidateQueries({ queryKey: dailySummaryRootKey });
@@ -283,12 +309,23 @@ async function clearStoredGoalNotification(
 export function cancelFastGoalNotification(fastId?: string): Promise<void> {
   return enqueueGoalChange(async () => {
     const stored = await readStoredGoalNotification();
-    if (!stored) return;
-    if (fastId !== undefined && stored.fastId !== fastId) return;
-    await clearStoredGoalNotification(
-      stored.notificationId,
-      stored.preEndNotificationId
-    );
+    if (stored && (fastId === undefined || stored.fastId === fastId)) {
+      await clearStoredGoalNotification(
+        stored.notificationId,
+        stored.preEndNotificationId
+      );
+    }
+    await cancelScheduledNotificationsMatching((n) => {
+      const isFastingGoal =
+        n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+        n.content.categoryIdentifier === FASTING_GOAL_CATEGORY;
+      if (!isFastingGoal) return false;
+      if (fastId === undefined) return true;
+      return (
+        n.content.data?.fastId === undefined ||
+        n.content.data?.fastId === fastId
+      );
+    });
   });
 }
 
@@ -313,6 +350,11 @@ export function stopFastGoalNotifications(): Promise<void> {
         if (id) await dismissDeliveredNotification(id);
       }
     }
+    await cancelScheduledNotificationsMatching(
+      (n) =>
+        n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+        n.content.categoryIdentifier === FASTING_GOAL_CATEGORY
+    );
     await dismissDeliveredFastGoalAlerts();
   });
 }
@@ -372,14 +414,27 @@ async function reconcileNow(
           stored.preEndNotificationId
         );
       }
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+          n.content.categoryIdentifier === FASTING_GOAL_CATEGORY
+      );
       return;
     }
 
     // A stored notification belonging to a different fast is stale — drop it.
     if (stored && stored.fastId !== currentFast.id) {
+      const staleFastId = stored.fastId;
       await clearStoredGoalNotification(
         stored.notificationId,
         stored.preEndNotificationId
+      );
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          (n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+            n.content.categoryIdentifier === FASTING_GOAL_CATEGORY) &&
+          (n.content.data?.fastId === undefined ||
+            n.content.data?.fastId === staleFastId)
       );
       stored = null;
       // Its fast is over; a fast started since gets none until fasting is
@@ -428,9 +483,9 @@ async function reconcileNow(
     if (mode === 'keep' && !(await hasNotificationPermission())) return;
 
     const [notificationId, preEndNotificationId] = await Promise.all([
-      scheduleFastGoalNotification(target),
+      scheduleFastGoalNotification(target, currentFast.id),
       preEndMinutes > 0
-        ? scheduleFastPreEndNotification(target, preEndMinutes)
+        ? scheduleFastPreEndNotification(target, preEndMinutes, currentFast.id)
         : Promise.resolve(null),
     ]);
     if (notificationId || preEndNotificationId) {

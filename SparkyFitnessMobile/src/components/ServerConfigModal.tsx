@@ -1171,6 +1171,7 @@ const ServerConfigModal: React.FC<ServerConfigModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

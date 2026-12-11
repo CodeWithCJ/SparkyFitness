@@ -397,7 +397,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     [loggingLevel, navigate]
   );
 
-  const gridClass = getGridClassNormal(availableTabs.length);
   const mobileGridClass = getGridClassNormal(availableMobileTabs.length);
 
   const location = useLocation();
@@ -524,8 +523,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({
         </div>
         <nav
           className={cn(
-            'relative hidden sm:grid w-full gap-1 mb-6 bg-slate-200/60 dark:bg-muted/50 p-1 rounded-lg border transition-colors overflow-hidden',
-            gridClass,
+            // One row while the tabs fit, wrapping only when they do not; a
+            // fixed column count left a second row half empty.
+            'relative hidden sm:flex sm:flex-wrap w-full gap-1 mb-6 bg-slate-200/60 dark:bg-muted/50 p-1 rounded-lg border transition-colors overflow-hidden',
             selectedDateRelation === 'today' && 'border-transparent',
             selectedDateRelation === 'past' && 'border-date-past/40',
             selectedDateRelation === 'future' && 'border-date-future/40'
@@ -544,7 +544,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
             <Button
               key={value}
               variant="ghost"
-              className={`relative flex items-center gap-2 hover:bg-background/50 transition-all ${
+              className={`relative flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-1.5 hover:bg-background/50 transition-all ${
                 isTabActive(location.pathname, value)
                   ? 'bg-background shadow-sm text-foreground'
                   : 'text-muted-foreground'

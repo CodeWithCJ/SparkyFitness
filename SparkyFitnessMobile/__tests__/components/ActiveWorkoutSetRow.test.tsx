@@ -20,6 +20,7 @@ import type {
 } from '../../src/utils/workoutSession';
 import type { ActiveWorkoutMetricColumn } from '../../src/stores/appPreferencesStore';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
@@ -2014,9 +2015,17 @@ describe('ActiveWorkoutSetRow', () => {
           previousSet: prev({ weight: null, reps: 2 }),
         });
         expect(
-          getByLabelText('Uzupełnij serię 1 danymi z poprzedniego treningu')
+          getByLabelText(
+            catalogText('pl', 'activeWorkout.setRow.fillFromPrevious', {
+              setNumber: 1,
+            })
+          )
         ).toBeTruthy();
-        expect(getByText('2 powtórzenia')).toBeTruthy();
+        expect(
+          getByText(
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 2 })
+          )
+        ).toBeTruthy();
       } finally {
         await i18n.changeLanguage('en');
       }
@@ -2032,7 +2041,9 @@ describe('ActiveWorkoutSetRow', () => {
           activeField: 'weight',
           set: { weight: 132.3, rpe: 7.5 },
         });
-        const weight = getByLabelText('Obciążenie');
+        const weight = getByLabelText(
+          catalogText('pl', 'activeWorkout.setRow.weight')
+        );
         const rpe = getByLabelText('RPE');
         expect(weight.props.value).toContain(',');
         expect(rpe.props.value).toBe('7,5');

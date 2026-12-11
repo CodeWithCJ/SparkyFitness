@@ -353,6 +353,8 @@ export interface CreateExercisePayload {
   mechanic?: string;
   /** Image references carried over when duplicating an exercise. */
   images?: string[];
+  /** Shared with everyone (#2435). Omitted, the exercise stays private. */
+  shared_with_public?: boolean;
 }
 
 export interface UpdateExercisePayload {
@@ -509,7 +511,8 @@ export async function createExercise(
     ...payload,
     source: 'custom',
     is_custom: true,
-    shared_with_public: false,
+    // Private unless the person chose to share it (#2435).
+    shared_with_public: payload.shared_with_public ?? false,
   };
 
   const form = new FormData();
@@ -555,6 +558,8 @@ export const createWorkout = async (
   options?: {
     /** Gives up sooner than the default; used where an offline fallback waits. */
     timeoutMs?: number;
+    /** Pins a background create to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
   }
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
@@ -564,6 +569,9 @@ export const createWorkout = async (
     method: 'POST',
     body: payload,
     ...(options?.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options?.serverConfig != null
+      ? { serverConfig: options.serverConfig }
+      : {}),
   });
 };
 
@@ -733,18 +741,23 @@ export const setExerciseEntryForm = async (
 };
 
 export const getWorkout = async (
-  id: string
+  id: string,
+  /** Pins a background read to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
     serviceName: 'Exercise API',
     operation: 'get workout',
+    serverConfig,
   });
 };
 
 export const updateWorkout = async (
   id: string,
-  payload: UpdatePresetSessionRequest
+  payload: UpdatePresetSessionRequest,
+  /** Pins a background write to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
@@ -752,15 +765,53 @@ export const updateWorkout = async (
     operation: 'update workout',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 };
 
-export const deleteWorkout = async (id: string): Promise<void> => {
+export const deleteWorkout = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-preset-entries/${id}`,
     serviceName: 'Exercise API',
     operation: 'delete workout',
     method: 'DELETE',
+    serverConfig,
+  });
+};
+
+/**
+ * Atomic guarded workout delete backed by a dedicated endpoint so older servers
+ * without guard support fail closed instead of executing an unconditional delete.
+ */
+export const guardedDeleteWorkout = async (
+  id: string,
+  options: {
+    expectedRevision?: number;
+    onlyIfUnfinished?: boolean;
+    /** Pins a background delete to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
+  }
+): Promise<void> => {
+  const body: {
+    expected_revision?: number;
+    only_if_unfinished?: boolean;
+  } = {};
+  if (options.expectedRevision != null) {
+    body.expected_revision = options.expectedRevision;
+  }
+  if (options.onlyIfUnfinished === true) {
+    body.only_if_unfinished = true;
+  }
+  return apiFetch<void>({
+    endpoint: `/api/exercise-preset-entries/${id}/guarded-delete`,
+    serviceName: 'Exercise API',
+    operation: 'guarded delete workout',
+    method: 'POST',
+    body,
+    serverConfig: options.serverConfig,
   });
 };
 
@@ -801,7 +852,9 @@ export const attachExerciseEntryWatchTelemetry = async (
     strideLengthCm?: number | null;
     /** Average cadence in steps per minute; null clears it. */
     avgCadence?: number | null;
-  }
+  },
+  /** Pins a telemetry upload to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/watch-telemetry`,
@@ -809,6 +862,7 @@ export const attachExerciseEntryWatchTelemetry = async (
     operation: 'attach exercise entry watch telemetry',
     method: 'POST',
     body: telemetry,
+    serverConfig,
   });
 };
 

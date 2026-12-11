@@ -13,6 +13,8 @@ import {
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   CHART_SCALE_MODES,
   TEMPERATURE_UNITS,
+  WEIGHT_PREFERENCE_UNITS,
+  workoutWeightUnit,
   DEFAULT_GLUCOSE_UNIT,
   isGlucoseUnit,
   DEFAULT_TEMPERATURE_UNIT,
@@ -21,6 +23,8 @@ import {
   BAC_DISPLAY_UNITS,
   BAC_DISTRIBUTION_FORMULAS,
   BAC_ELIMINATION_RATE_RANGE,
+  DEFAULT_FOOD_QUANTITY_MODE,
+  DEFAULT_NUTRIENT_DISPLAY_MODE,
   DEFAULT_WEIGHT_TREND_EMA_ALPHA,
   DEFAULT_WEIGHT_TREND_METHOD,
   MAX_WEIGHT_TREND_EMA_ALPHA,
@@ -160,6 +164,31 @@ function validateBloodAlcoholPreferences(
       ),
       { status: 400 }
     );
+  }
+}
+/** Food logging and display choices (#3929, #2792, #2435): known values only. */
+function validateFoodLoggingPreferences(
+  preferences: Pick<
+    UserPreferencesMutator,
+    | 'default_food_quantity_mode'
+    | 'nutrient_display_mode'
+    | 'default_food_share_public'
+    | 'default_exercise_share_public'
+  >
+): void {
+  const { shape } = userPreferencesMutatorSchema;
+  for (const key of [
+    'default_food_quantity_mode',
+    'nutrient_display_mode',
+    'default_food_share_public',
+    'default_exercise_share_public',
+  ] as const) {
+    const value = preferences[key];
+    if (value !== undefined && !shape[key].safeParse(value).success) {
+      throw Object.assign(new Error(`Invalid ${key}: '${String(value)}'.`), {
+        status: 400,
+      });
+    }
   }
 }
 /** Weight trend smoothing: a known method and an alpha inside the supported range. */
@@ -355,6 +384,29 @@ function assertValidTemperatureUnit(
     );
   }
 }
+/**
+ * Weight unit (#4069): store only kg, lbs or st_lbs. A non-string is refused; an
+ * unknown string (such as `lb`) is saved as the unit every app already shows it
+ * as, so a client that sends back an older stored value still saves.
+ */
+function normalizeWeightUnitPreference(
+  preferenceData: Pick<UserPreferencesMutator, 'default_weight_unit'>
+) {
+  const unit: unknown = preferenceData.default_weight_unit;
+  if (unit === undefined) return;
+  if (typeof unit !== 'string') {
+    // A fixed message: converting an arbitrary value to text can itself throw.
+    throw Object.assign(
+      new Error(
+        `default_weight_unit must be one of: ${WEIGHT_PREFERENCE_UNITS.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+  if (!(WEIGHT_PREFERENCE_UNITS as readonly string[]).includes(unit)) {
+    preferenceData.default_weight_unit = workoutWeightUnit(unit);
+  }
+}
 /** Rejects unsupported display units before persistence, while allowing omitted partial updates. */
 function assertValidGlucoseUnit(
   preferenceData: Pick<UserPreferencesMutator, 'default_glucose_unit'>
@@ -391,6 +443,11 @@ function getDefaultPreferences() {
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
     weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
     weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+    default_food_quantity_mode: DEFAULT_FOOD_QUANTITY_MODE,
+    nutrient_display_mode: DEFAULT_NUTRIENT_DISPLAY_MODE,
+    default_food_share_public: false,
+    default_exercise_share_public: false,
+    variation_suggestions_enabled: true,
   };
 }
 /**
@@ -418,8 +475,10 @@ async function updateUserPreferences(
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
+    normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
     const updatedPreferences = await preferenceRepository.updateUserPreferences(
       targetUserId,
@@ -544,8 +603,10 @@ async function upsertUserPreferences(
     validateCalorieCycling(preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateFoodLoggingPreferences(preferenceData);
     await validateChartScaleMode(preferenceData);
     assertValidTemperatureUnit(preferenceData);
+    normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
     // Provide a default for calorie_goal_adjustment_mode if it's not present
     if (!preferenceData.calorie_goal_adjustment_mode) {

@@ -1588,7 +1588,9 @@
     "customNutrientDisplay": "Wyświetlanie własnych składników odżywczych",
     "limitDescription_one": "Możesz wyświetlić tutaj maksymalnie {{count}} własny składnik odżywczy.",
     "limitDescription_few": "Możesz wyświetlić tutaj maksymalnie {{count}} własne składniki odżywcze.",
-    "limitDescription_many": "Możesz wyświetlić tutaj maksymalnie {{count}} własnych składników odżywczych."
+    "limitDescription_many": "Możesz wyświetlić tutaj maksymalnie {{count}} własnych składników odżywczych.",
+    "liveDailyTotals": "Bieżące sumy dzienne",
+    "liveDailyTotalsSubtitle": "Pokazuj bieżące sumy kalorii i makroskładników w ciągu dnia podczas dodawania lub edycji produktu"
   },
   "about": {
     "title": "Informacje",
@@ -3653,7 +3655,12 @@
     "saltShort": "sól",
     "sodiumOption": "Sód (mg)",
     "saltOption": "Sól (g)",
-    "caloriesRequiredWithUnit": "Kalorie ({{unit}}) *"
+    "caloriesRequiredWithUnit": "Kalorie ({{unit}}) *",
+    "saveOnlyThisServing": "Tylko \"{{unitLabel}}\"",
+    "saveOnlyThisServingDesc": "Aktualizuje tylko tę porcję i odłącza ją od porcji powiązanych.",
+    "saveAllPairedServings": "Wszystkie powiązane porcje",
+    "saveAllPairedServingsDesc": "Aktualizuje \"{{unitLabel}}\" i powiązane z nią porcje razem.",
+    "saveAsNewServingDesc": "Pozostawia istniejące porcje bez zmian i dodaje nową."
   },
   "exerciseHistory": {
     "noSetData": "Brak danych o seriach",
@@ -3683,8 +3690,8 @@
     "updateNutritionPhotos": "Aktualizuj wartości odżywcze i zdjęcia",
     "saveNutritionTitle": "Zapisz wartości odżywcze",
     "overwriteMessage": "Wariant „{{unitLabel}}” jest już zapisany. Czy chcesz zaktualizować go tymi wartościami, czy zapisać nowy wariant?",
-    "saveAsNew": "Zapisz jako nowy",
-    "updateExisting": "Zaktualizuj istniejący",
+    "saveAsNew": "Dodaj jako nową porcję",
+    "updateExisting": "Zaktualizuj zapisaną porcję",
     "missingName": "Brak nazwy",
     "nameRequired": "Wpisz nazwę produktu.",
     "invalidServingSize": "Nieprawidłowa wielkość porcji",
@@ -3701,7 +3708,12 @@
     "saveNutritionFailed": "Nie udało się zapisać wartości odżywczych do przyszłego użycia",
     "editFoodTitle": "Edytuj produkt",
     "adjustNutritionTitle": "Dostosuj wartości odżywcze",
-    "saveNutritionFuture": "Zapisz wartości odżywcze do przyszłego użycia"
+    "saveNutritionFuture": "Zapisz wartości odżywcze do przyszłego użycia",
+    "saveOnlyThisServing": "Tylko \"{{unitLabel}}\"",
+    "saveOnlyThisServingDesc": "Aktualizuje tylko tę porcję i odłącza ją od porcji powiązanych.",
+    "saveAllPairedServings": "Wszystkie powiązane porcje",
+    "saveAllPairedServingsDesc": "Aktualizuje \"{{unitLabel}}\" i powiązane z nią porcje razem.",
+    "saveAsNewServingDesc": "Pozostawia istniejące porcje bez zmian i dodaje nową."
   },
   "foodPhotoImprove": {
     "grams": "gramy",
@@ -4892,7 +4904,18 @@
     "logFood": "Zapisz produkt",
     "deleteFood": "Usuń produkt",
     "notes": "Notatki",
-    "deleteSheetTitle": "Usuń produkt"
+    "deleteSheetTitle": "Usuń produkt",
+    "defaultBadge": "Domyślna",
+    "defaultServingHint": "Przełącz na inną porcję, aby zmienić porcję domyślną lub ją usunąć.",
+    "setAsDefault": "Ustaw jako domyślną",
+    "deleteServing": "Usuń porcję",
+    "defaultServingUpdated": "Zaktualizowano porcję domyślną",
+    "defaultServingUpdateFailed": "Nie udało się zaktualizować porcji domyślnej",
+    "cannotDeleteDefaultServing": "Najpierw ustaw inną porcję jako domyślną",
+    "deleteServingTitle": "Usunąć porcję?",
+    "deleteServingMessage": "Usunąć \"{{serving}}\" z tego produktu? Istniejące wpisy w dzienniku pozostaną bez zmian.",
+    "servingDeleted": "Usunięto porcję",
+    "servingDeleteFailed": "Nie udało się usunąć porcji"
   },
   "foodEntryView": {
     "saveChanges": "Zapisz zmiany wpisu",
@@ -7780,7 +7803,8 @@
       "degreesF": "{{value}}°F",
       "splits": "Podziały",
       "effort": "Wysiłek",
-      "caloriesWithUnit": "{{value}} {{unit}}"
+      "caloriesWithUnit": "{{value}} {{unit}}",
+      "paceByZoneFailed": "Nie udało się wczytać tempa według strefy tętna"
     },
     "consistency": {
       "title": "Systematyczność treningów",
@@ -7868,8 +7892,7 @@
       "level": {
         "high": "Gotowy/Gotowa na mocną sesję.",
         "moderate": "W sam raz na normalną sesję, ale nie na najcięższą.",
-        "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór.",
-        "noData": "Jeszcze za mało danych. Zapisuj treningi i sen, aby zobaczyć gotowość."
+        "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór."
       },
       "form": {
         "fresh": "Świeżość: niedawny trening jest lekki wobec zbudowanej bazy.",
@@ -7883,19 +7906,12 @@
         "restingHeartRate": "Spoczynkowe tętno",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms wobec Twojej normy {{baseline}} ms",
-        "hrvNights": "{{current}} ms wobec Twojej normy {{baseline}} ms (mediana z {{count}} nocy)",
-        "restingHeartRate": "{{current}} bpm wobec Twojej normy {{baseline}} bpm",
-        "restingHeartRateNights": "{{current}} bpm wobec Twojej normy {{baseline}} bpm (mediana z {{count}} nocy)"
-      },
       "loadFailed": "Nie udało się wczytać Twojej gotowości.",
       "outOf": "gotowość ze 100",
       "fitness": "Wydolność",
       "fatigue": "Zmęczenie",
       "formLabel": "Forma",
-      "title": "Gotowość i forma",
-      "subtitle": "Twoja dzisiejsza gotowość, na podstawie formy treningowej, snu i spoczynkowego tętna."
+      "title": "Gotowość i forma"
     },
     "volume": {
       "title": "Tygodniowa objętość mięśniowa",
@@ -7927,6 +7943,33 @@
         "readiness_low": "Gotowość treningowa jest o {{value}}% poniżej Twojej ostatniej wartości bazowej.",
         "hrv_low": "HRV w nocy jest o {{value}}% poniżej Twojej ostatniej wartości bazowej."
       }
+    },
+    "paceByZone": {
+      "title": "Tempo według strefy tętna",
+      "subtitle": "Trendy tempa dopasowane do stref tętna, na podstawie średnich miesięcznych z Twoich biegów.",
+      "secondsShort": "s",
+      "zone2": "Strefa 2 (łatwe tlenowe)",
+      "zone2Hint": "Średnie miesięczne tempo dla wysiłków o niskiej intensywności.",
+      "zone2Faster_one": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesiąca)",
+      "zone2Faster_few": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Faster_many": "Sprawność tlenowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Slower_one": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesiąca)",
+      "zone2Slower_few": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Slower_many": "Spokojne tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone2Steady_one": "Spokojne tempo stabilne w ciągu {{count}} miesiąca",
+      "zone2Steady_few": "Spokojne tempo stabilne w ciągu {{count}} miesięcy",
+      "zone2Steady_many": "Spokojne tempo stabilne w ciągu {{count}} miesięcy",
+      "zone3": "Strefa 3 (tempo)",
+      "zone3Hint": "Średnie miesięczne tempo dla wysiłków o umiarkowanej intensywności.",
+      "zone3Faster_one": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesiąca)",
+      "zone3Faster_few": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Faster_many": "Sprawność tempowa rośnie ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Slower_one": "Tempo spada ({{change}} w ciągu {{count}} miesiąca)",
+      "zone3Slower_few": "Tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Slower_many": "Tempo spada ({{change}} w ciągu {{count}} miesięcy)",
+      "zone3Steady_one": "Tempo stabilne w ciągu {{count}} miesiąca",
+      "zone3Steady_few": "Tempo stabilne w ciągu {{count}} miesięcy",
+      "zone3Steady_many": "Tempo stabilne w ciągu {{count}} miesięcy"
     }
   },
   "aiSettings": {
@@ -10940,15 +10983,16 @@
       "mealTypeHint": "Opcja „Według pory dnia” używa zwykłej pory każdego typu posiłku, tak jak szybkie zapisywanie.",
       "foodOrMeal": "Produkt lub posiłek",
       "foodOrMealPlaceholder": "Wybierz produkt lub posiłek",
-      "allowAmountAdjustment": "Pozwól na zmianę ilości/mnożnika przy potwierdzeniu",
-      "allowAmountAdjustmentHint": "Pozwala wybrać szybki szablon lub własną ilość w oknie potwierdzenia, zachowując domyślny wybór.",
-      "advancedMode": "Zaawansowane szablony i tryb ml",
+      "allowAmountAdjustment": "Pozwól na zmianę ilości przy skanowaniu",
+      "allowAmountAdjustmentHint": "Otwiera okno potwierdzenia przy skanowaniu, aby zmienić ilość lub wybrać szablon.",
+      "advancedMode": "Własne szablony i zapis jednym dotknięciem",
       "allowCustomTimestamp": "Pozwól na własną godzinę przy skanowaniu",
-      "allowCustomTimestampHint": "Gdy wyłączone, zapisuje od razu o bieżącej godzinie. Gdy włączone, pokazuje pole godziny podczas skanowania.",
+      "allowCustomTimestampHint": "Otwiera okno potwierdzenia przy skanowaniu z polem godziny, zamiast zapisywać o bieżącej godzinie.",
       "presetAmountsLabel": "Domyślne ilości (ml dla napojów lub sztuki produktu)",
       "tapToLog": "Dotknij ilości, aby zapisać od razu",
       "tooManyPresets": "Podaj maksymalnie 8 domyślnych ilości",
-      "invalidPresetAmount": "Każda domyślna ilość musi być poprawną liczbą większą od 0 i nie większą niż 10000"
+      "invalidPresetAmount": "Każda domyślna ilość musi być poprawną liczbą większą od 0 i nie większą niż 10000",
+      "advancedModeHint": "Zmień domyślne ilości szybkiego wyboru lub zapisuj od razu po dotknięciu szablonu."
     },
     "unsupportedTitle": "Ten telefon nie obsługuje tagów NFC",
     "unsupportedSubtitle": "Tagi NFC wymagają telefonu z modułem NFC.",
@@ -11237,7 +11281,7 @@
     "confirmSync": "Potwierdź synchronizację wartości odżywczych",
     "syncReviewHelp": "Sprawdź i potwierdź bieżące wartości odżywcze zapisanego posiłku przed aktualizacją Mealie. Zmiany w Dzienniku są niezależne.",
     "syncNeedsCompleteMeal": "Sprawdź składniki zapisanego posiłku i uzupełnij ich wartości odżywcze przed synchronizacją.",
-    "sourceIngredient": "Składnik Mealie",
+    "sourceIngredient": "Składnik przepisu",
     "savedChoice": "Zapisany wybór",
     "savedSuggestion": "Sugerowane z poprzedniego importu",
     "confirmSavedChoice": "Potwierdź zapisany wybór",
@@ -11264,7 +11308,7 @@
     "incompleteCoreNutrition": "Podstawowe wartości odżywcze są niekompletne. Wybierz kompletny wariant produktu.",
     "sourceAmount": "Oryginalna ilość dla całego przepisu: {{quantity}} {{unit}}",
     "notProvided": "nie podano",
-    "title": "Import składników Mealie",
+    "title": "Import składników przepisu",
     "loadingRecipes": "Wczytywanie przepisów…",
     "noRecipes": "Nie znaleziono przepisów.",
     "mealName": "Nazwa posiłku",
@@ -11297,7 +11341,7 @@
     "recipeYield_few": "Przepis daje {{servings}} porcje",
     "recipeYield_many": "Przepis daje {{servings}} porcji",
     "noDeclaredNutrition": "Brak zadeklarowanych wartości odżywczych",
-    "missingNutritionHint": "Ten przepis Mealie nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
+    "missingNutritionHint": "Ten przepis nie ma zadeklarowanych wartości odżywczych. Oblicz je z dopasowanych składników.",
     "importAsMeal": "Importuj składniki jako posiłek",
     "searchMacros": "Białko {{protein}} g · Węglowodany {{carbs}} g · Tłuszcz {{fat}} g",
     "sourceWarning": "Sprawdź przepis źródłowy przed synchronizacją wartości odżywczych.",
@@ -11325,14 +11369,35 @@
     "syncUnavailable": "Ten posiłek służy tylko do śledzenia. Zaimportuj ponownie oryginalny przepis z kompletnymi, niezmienionymi ilościami, aby włączyć synchronizację wartości odżywczych.",
     "lastSynced": "Ostatnia synchronizacja: {{date}}",
     "previewFailed": "Nie udało się wyświetlić podglądu przepisu.",
-    "selectProvider": "Wybierz skonfigurowane źródło Mealie.",
-    "noProvider": "Najpierw skonfiguruj aktywnego dostawcę produktów Mealie w Ustawieniach.",
-    "search": "Szukaj przepisów Mealie",
+    "selectProvider": "Wybierz skonfigurowane źródło przepisów.",
+    "noProvider": "Najpierw skonfiguruj aktywnego dostawcę produktów Mealie lub Tandoor w Ustawieniach.",
+    "search": "Szukaj przepisów",
     "previous": "Poprzednia strona",
     "next": "Następna strona",
     "finishReview": "Potwierdź każdy składnik przed zapisaniem.",
     "amountRequired": "Wpisz ilość dla całego przepisu w wybranej jednostce. Objętość nigdy nie jest automatycznie traktowana jako masa.",
-    "missingServings": "Źródło nie ma porcji przepisu. Wpisz porcje, aby zapisać posiłek do śledzenia; synchronizacja wartości odżywczych pozostanie niedostępna."
+    "missingServings": "Źródło nie ma porcji przepisu. Wpisz porcje, aby zapisać posiłek do śledzenia; synchronizacja wartości odżywczych pozostanie niedostępna.",
+    "removeIngredient": "Usuń {{name}}",
+    "confirmAllSuggested": "Potwierdź wszystkie sugestie",
+    "matchingProgress": "Dopasowywanie {{done}}/{{total}}…",
+    "perServingPreview": "Na porcję",
+    "suggestingProgress": "Sugerowanie {{done}}/{{total}}…",
+    "macroProteinShort": "B {{value}} g",
+    "macroCarbsShort": "W {{value}} g",
+    "macroFatShort": "T {{value}} g",
+    "macroProteinVerbose": "{{value}} g białka",
+    "macroCarbsVerbose": "{{value}} g węglowodanów",
+    "macroFatVerbose": "{{value}} g tłuszczu",
+    "perServingSuffix": "na porcję",
+    "nutritionSummary": "Podgląd wartości odżywczych całego przepisu",
+    "nutritionPending": "Potwierdź wszystkie składniki z kompletnymi wartościami odżywczymi i zgodnymi jednostkami, aby zobaczyć sumy dla przepisu. Nieznane wartości nie są liczone jako zero.",
+    "confirmedCount_one": "Potwierdzono {{formattedCount}} / {{total}} składnik",
+    "confirmedCount_few": "Potwierdzono {{formattedCount}} / {{total}} składniki",
+    "confirmedCount_many": "Potwierdzono {{formattedCount}} / {{total}} składników",
+    "hideOtherMatches": "Ukryj inne dopasowania",
+    "showOtherMatches_one": "{{count}} inne dopasowanie",
+    "showOtherMatches_few": "{{count}} inne dopasowania",
+    "showOtherMatches_many": "{{count}} innych dopasowań"
   },
   "toolfallback": {
     "used": "Użyte narzędzie",
@@ -12583,5 +12648,17 @@
     "placeholder": "Jakie były odczucia? Co warto zapamiętać?",
     "syncedHint": "Twoja notatka zostanie zachowana przy kolejnej synchronizacji treningu.",
     "saved": "Notatka zapisana"
+  },
+  "liveDailyTotals": {
+    "loading": "Wczytywanie sum dziennych…",
+    "dayTotal": "Suma dnia",
+    "dayRemaining": "Pozostało",
+    "leftShort": "pozostało",
+    "macroConsumedWithGoal": "{{consumed}}/{{goal}} g",
+    "macroConsumed": "{{value}} g",
+    "macroLeft": "{{value}} g pozostało",
+    "macroOver": "-{{value}} g",
+    "accessibilityLabel": "Bieżące sumy dzienne",
+    "toggleHint": "Dotknij, aby przełączać między sumami spożytymi a pozostałymi"
   }
 }

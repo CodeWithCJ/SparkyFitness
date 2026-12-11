@@ -295,6 +295,34 @@ describe('goalService g/kg weigh-in auto-updates', () => {
     expect(deniedGoals[date]).toMatchObject({ protein: 140 });
   });
 
+  it('skips a logged weight of 0 like the single-day lookup does', async () => {
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      ...CALORIE_RULE_DEFAULTS,
+      auto_update_macros_with_weigh_in: true,
+      calorie_goal_adjustment_mode: 'fixed',
+      timezone: 'UTC',
+    });
+    vi.mocked(
+      measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate
+    ).mockResolvedValue({ entry_date: '2026-10-18', weight: 80 });
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValue([{ entry_date: '2026-10-19', weight: 0 }]);
+
+    const goals = await goalService.getUserGoalsForRange(
+      'user-1',
+      '2026-10-19',
+      '2026-10-20',
+      true,
+      { includeCheckin: true }
+    );
+
+    // The 0 is not a weigh-in: 80 kg carries on (80 * 2 = 160), as
+    // getLatestCheckInMeasurementsOnOrBeforeDate (weight > 0) gives get_goals.
+    expect(goals['2026-10-19']).toMatchObject({ protein: 160 });
+    expect(goals['2026-10-20']).toMatchObject({ protein: 160 });
+  });
+
   it('tracks multi-day weigh-ins and respects calorieRuleHistory date boundaries', async () => {
     vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
       ...CALORIE_RULE_DEFAULTS,
