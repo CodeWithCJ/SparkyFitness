@@ -106,14 +106,16 @@ export const DismissPromptBodySchema = z
   })
   .loose();
 
-export const BulkFlowLogsBodySchema = z.array(
-  z.object({
-    date: dayString,
-    flow_level: z
-      .enum(['none', 'spotting', 'light', 'medium', 'heavy'])
-      .nullable(),
-  })
-);
+export const BulkFlowLogsBodySchema = z
+  .array(
+    z.object({
+      date: dayString,
+      flow_level: z
+        .enum(['none', 'spotting', 'light', 'medium', 'heavy'])
+        .nullable(),
+    })
+  )
+  .max(5000);
 
 export const CreateManualCycleBodySchema = z
   .object({

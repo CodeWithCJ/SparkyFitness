@@ -1,6 +1,7 @@
 import express from 'express';
 import announcementService from '../services/announcementService.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { isAdminSessionRequest } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -16,7 +17,8 @@ const router = express.Router();
  */
 router.get('/current', async (req, res) => {
   try {
-    const bypassCache = req.query.bypassCache === 'true';
+    const bypassCache =
+      req.query.bypassCache === 'true' && (await isAdminSessionRequest(req));
     const announcement =
       await announcementService.getLatestAnnouncement(bypassCache);
     res.json(announcement);

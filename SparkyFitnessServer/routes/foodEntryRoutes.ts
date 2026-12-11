@@ -185,6 +185,11 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  if (entries.length > 5000) {
+    return res.status(400).json({
+      error: 'Too many entries in one request (maximum 5000).',
+    });
+  }
   const normalizedBasis =
     nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {

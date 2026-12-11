@@ -470,6 +470,16 @@ router.get('/food-variants', authenticate, async (req, res, next) => {
 router.post('/food-variants/bulk', authenticate, async (req, res, next) => {
   try {
     const variantsData = req.body;
+    if (!Array.isArray(variantsData)) {
+      return res
+        .status(400)
+        .json({ error: 'Expected an array of food variants.' });
+    }
+    if (variantsData.length > 500) {
+      return res.status(400).json({
+        error: 'Too many food variants in one request (maximum 500).',
+      });
+    }
     const createdVariants = await foodService.bulkCreateFoodVariants(
       req.authenticatedUserId || req.userId,
       variantsData

@@ -807,20 +807,50 @@ export const loginWithPasskey = async (
   }
 
   let sessionToken: string | null = null;
+  let ticket: string | null = null;
   let email: string | null = null;
   let role: string | undefined = undefined;
 
   try {
-    // Session details ride in the URL fragment (after #), never the query
-    // string, so the raw token is not sent to the server or captured in proxy
-    // / access logs. Parse the fragment directly.
+    // Details ride in the URL fragment (after #), never the query string.
     const fragment = result.url.split('#')[1] ?? '';
     const params = new URLSearchParams(fragment);
+    ticket = params.get('ticket');
     sessionToken = params.get('token');
     email = params.get('email');
     role = params.get('role') || undefined;
   } catch (parseErr) {
     addLog(`[AuthService] Error parsing redirect URL: ${parseErr}`, 'ERROR');
+  }
+
+  if (ticket && !sessionToken) {
+    try {
+      const redeemRes = await fetch(
+        `${baseUrl}/api/auth/web-login/redeem-ticket`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...pendingProxyHeaders,
+          },
+          body: JSON.stringify({ ticket }),
+        }
+      );
+      if (redeemRes.ok) {
+        const redeemData = await redeemRes.json();
+        sessionToken = redeemData?.token ?? null;
+      } else {
+        addLog(
+          `[AuthService] Failed to redeem login ticket: HTTP ${redeemRes.status}`,
+          'ERROR'
+        );
+      }
+    } catch (redeemErr) {
+      addLog(
+        `[AuthService] Error redeeming login ticket: ${redeemErr}`,
+        'ERROR'
+      );
+    }
   }
 
   if (!sessionToken || !email) {

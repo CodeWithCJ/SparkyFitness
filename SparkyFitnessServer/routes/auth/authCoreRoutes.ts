@@ -446,11 +446,11 @@ router.get('/web-login/callback', async (req, res) => {
     const email = session.user.email;
     const role = (session.user as any).role || '';
 
-    // Redirect to the mobile app scheme with session details in the URL
-    // FRAGMENT (after #), not the query string. Fragments are never sent to a
-    // server, so the raw session token can't leak into access / proxy logs.
+    // Mint a single-use, short-TTL ticket instead of putting the raw session
+    // token in a custom-scheme redirect URL (claimable by other installed apps).
+    const ticket = await mintRegistrationTicket(session.user.id, token);
     res.redirect(
-      `sparkyfitnessmobile://oauth-callback#token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}&role=${encodeURIComponent(role)}`
+      `sparkyfitnessmobile://oauth-callback#ticket=${encodeURIComponent(ticket)}&email=${encodeURIComponent(email)}&role=${encodeURIComponent(role)}`
     );
   } catch (err) {
     log('error', `[WEB LOGIN] Callback error: ${err}`);

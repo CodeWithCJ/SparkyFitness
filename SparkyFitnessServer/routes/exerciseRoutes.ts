@@ -1176,6 +1176,11 @@ router.post('/import-json', authenticate, async (req, res, next) => {
         error: 'Invalid data format. Expected an array of exercises.',
       });
     }
+    if (exercises.length > 2000) {
+      return res.status(400).json({
+        error: 'Too many exercises in one request (maximum 2000).',
+      });
+    }
     const result = await exerciseService.importExercisesFromJson(
       req.userId,
       exercises

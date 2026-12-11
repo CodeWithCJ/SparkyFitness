@@ -224,7 +224,11 @@ router.post(
           'info',
           `Garmin resume login successful for user ${userId}. Handling tokens...`
         );
-        await garminConnectService.handleGarminTokens(userId, result.tokens);
+        const provider = await garminConnectService.handleGarminTokens(
+          userId,
+          result.tokens
+        );
+        return res.status(200).json({ status: 'success', provider });
       }
       res.status(200).json(result);
     } catch (error) {

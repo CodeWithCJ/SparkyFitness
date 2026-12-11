@@ -845,8 +845,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         false,
         true,
         true,
-        true,
-        true,
+        false,
+        false,
         false,
         true,
       ],
@@ -1316,7 +1316,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       });
       crudSuite({
         table: 'food_variants',
-        read: ['diary', 'reports', 'foodlib'],
+        read: ['diary', 'foodlib'],
         write: [], // owner-only; no delegate may write
         insert: () => ({
           sql: "INSERT INTO public.food_variants (food_id, serving_size, serving_unit) VALUES ($1, 2, 'g')",
