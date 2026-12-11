@@ -121,7 +121,7 @@ beforeEach(() => {
   vi.mocked(externalProviderRepository.getSyncConnections).mockImplementation(
     async (_userId, types) =>
       rows
-        .filter((row) => types.includes(row.provider_type))
+        .filter((row) => row.is_active && types.includes(row.provider_type))
         .map((row) => ({ ...row }))
   );
   vi.mocked(
@@ -380,6 +380,26 @@ describe('sparky_sync_providers', () => {
       '- Hevy: no longer connected, so no sync was started.'
     );
     expect(sync.hevyNow).not.toHaveBeenCalled();
+    expectNothingPrivate(text);
+  });
+
+  it('starts nothing for a connection made inactive after it was listed', async () => {
+    const hevy = connect('hevy');
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockImplementation(async (...args) => {
+      hevy.is_active = false;
+      return claimRow(...args);
+    });
+
+    const text = await run();
+
+    expect(text).toContain(
+      '- Hevy: no longer connected, so no sync was started.'
+    );
+    expect(sync.hevyNow).not.toHaveBeenCalled();
+    // The claim it had acquired is released.
+    expect(held.has(hevy.id)).toBe(false);
     expectNothingPrivate(text);
   });
 
