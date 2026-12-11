@@ -947,6 +947,10 @@ class WatchExerciseTelemetryAccumulator {
         entry.setValue(cleanNew)
       }
     }
+    if (cleanOld in deletedEntryIds || cleanNew in deletedEntryIds) {
+      retireDeletedExercise(cleanNew)
+      return@synchronized
+    }
     if (activeExerciseEntryId == cleanOld) {
       activeExerciseEntryId = cleanNew
     }

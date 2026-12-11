@@ -770,11 +770,8 @@ private fun ActiveWorkoutView(
     WorkoutOptionsSheet(
       steps = steps,
       currentIndex = stepIndex,
-      suggestedExercises = if (WorkoutSessionStore.isAddExerciseAllowed(plan)) {
-        watchCtx.suggestedExercises.orEmpty()
-      } else {
-        emptyList()
-      },
+      suggestedExercises = watchCtx.suggestedExercises.orEmpty(),
+      canAddExercise = WorkoutSessionStore.isAddExerciseAllowed(plan),
       onJumpToStep = { idx ->
         workoutStore.jumpToStep(idx)
         showOptionsSheet = false
@@ -1546,6 +1543,7 @@ private fun WorkoutOptionsSheet(
   steps: List<WorkoutStep>,
   currentIndex: Int,
   suggestedExercises: List<SuggestedExercise>,
+  canAddExercise: Boolean,
   onJumpToStep: (Int) -> Unit,
   onEditAction: (WorkoutEditAction) -> Unit,
   onSkipExercise: () -> Unit,
@@ -1554,20 +1552,24 @@ private fun WorkoutOptionsSheet(
   onClose: () -> Unit
 ) {
   var showAddExercisePicker by remember { mutableStateOf(false) }
+  LaunchedEffect(canAddExercise) {
+    if (!canAddExercise) showAddExercisePicker = false
+  }
   val columnState = rememberTransformingLazyColumnState()
   val addColumnState = rememberTransformingLazyColumnState()
   val transformationSpec = rememberTransformationSpec()
   val currentStep = steps.getOrNull(currentIndex)
+  val addPickerVisible = showAddExercisePicker && canAddExercise
 
   BackHandler {
-    if (showAddExercisePicker) {
+    if (addPickerVisible) {
       showAddExercisePicker = false
     } else {
       onClose()
     }
   }
 
-  if (showAddExercisePicker) {
+  if (addPickerVisible) {
     SparkyListScaffold(
       columnState = addColumnState,
       edgeButton = {
@@ -1778,7 +1780,7 @@ private fun WorkoutOptionsSheet(
         }
       }
 
-      if (suggestedExercises.isNotEmpty()) {
+      if (canAddExercise && suggestedExercises.isNotEmpty()) {
         item {
           FilledTonalButton(
             onClick = { showAddExercisePicker = true },

@@ -12359,5 +12359,38 @@ class WearOsParityTest {
         )
         val (_, unresolvedNextSession) = acc.buildSummariesWithUnresolved(nowMs = 30_000L)
         assertEquals(listOf(deletedWatchId), unresolvedNextSession.map { it.localExerciseEntryId })
+
+        // Reconcile-then-delete blocks delayed watch_ex_* flushes, and delete-then-reconcile
+        // propagates retirement to the reconciled server UUID across batches and observations.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.reconcileExerciseEntryId(deletedWatchId, otherRowUuid)
+        acc.retireDeletedExercise(otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:10:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:10:30Z", 135.0)
+            ),
+            activeEnergyKcal = 8.0
+        )
+        val (resAfterReconDelete, unresAfterReconDelete) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resAfterReconDelete.isEmpty())
+        assertTrue(unresAfterReconDelete.isEmpty())
+
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.retireDeletedExercise(deletedWatchId)
+        acc.reconcileExerciseEntryId(deletedWatchId, otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:12:00Z", 132.0),
+                HeartRateSample("2026-04-20T09:12:30Z", 138.0)
+            ),
+            activeEnergyKcal = 7.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = otherRowUuid, nowMs = 60_000L, isPaused = false)
+        val (resAfterDeleteRecon, unresAfterDeleteRecon) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
+        assertTrue(resAfterDeleteRecon.isEmpty())
+        assertTrue(unresAfterDeleteRecon.isEmpty())
     }
 }
