@@ -7,6 +7,7 @@ import FoodPhotoImproveScreen from '../../src/screens/FoodPhotoImproveScreen';
 import type { ActionSheetRef as MockActionSheetRef } from '../../src/components/ActionSheet';
 import { useEstimateFoodPhoto } from '../../src/hooks/useEstimateFoodPhoto';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('../../src/hooks/useEstimateFoodPhoto', () => ({
   useEstimateFoodPhoto: jest.fn(),
@@ -288,37 +289,37 @@ describe('FoodPhotoImproveScreen', () => {
 
     it('PL: 1 zdjęcie (one)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 1 })).toBe(
-        'zdjęcie'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_one', { count: 1 })
       );
     });
 
     it('PL: 2 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 2 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 2 })
       );
     });
 
     it('PL: 3 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 3 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 3 })
       );
     });
 
     it('PL: 5 zdjęć (many)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 5 })).toBe(
-        'zdjęć'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_many', { count: 5 })
       );
     });
 
     it('PL: 12 zdjęć (many)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 12 })).toBe(
-        'zdjęć'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_many', { count: 12 })
       );
     });
 
     it('PL: 22 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 22 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 22 })
       );
     });
   });

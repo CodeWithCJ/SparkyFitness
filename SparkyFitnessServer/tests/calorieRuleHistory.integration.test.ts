@@ -63,6 +63,7 @@ const before: CalorieRules = {
   use_external_bmr: false,
   include_bmr_in_net_calories: false,
   adjust_macros_with_exercise: false,
+  auto_update_macros_with_weigh_in: false,
   calorie_cycling_mode: 'off',
   calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
 };
@@ -84,6 +85,7 @@ const changed: Record<CalorieRuleField, CalorieRules[CalorieRuleField]> = {
   use_external_bmr: true,
   include_bmr_in_net_calories: true,
   adjust_macros_with_exercise: true,
+  auto_update_macros_with_weigh_in: true,
   calorie_cycling_mode: 'custom',
   calorie_cycling_offsets: [-10, 10, -10, 10, -10, 10, 0],
 };

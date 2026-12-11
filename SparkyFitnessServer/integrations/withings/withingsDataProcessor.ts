@@ -1,10 +1,17 @@
 import measurementRepository from '../../models/measurementRepository.js';
 import { log } from '../../config/logging.js';
+import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import sleepRepository from '../../models/sleepRepository.js';
-import { instantToDay, isValidTimeZone } from '@workspace/shared';
+import {
+  BLOOD_PRESSURE_CATEGORIES,
+  instantToDay,
+  isValidTimeZone,
+} from '@workspace/shared';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../../utils/healthCategoryDisplayNames.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
+import { recordSyncedBloodPressure } from '../../services/bloodPressureSyncService.js';
 import type {
   WithingsCustomMeasurement,
   WithingsMeasureGroup,
@@ -51,18 +58,21 @@ const WITHINGS_METRIC_MAPPING = {
     categoryName: 'Fat Mass Weight',
     frequency: 'Daily',
   },
+  // Systolic and diastolic arrive in the same measure group with the same
+  // timestamp, so each needs its own category or one overwrites the other
+  // (#3844). They use the categories the phone and CSV import already fill.
   9: {
     name: 'Diastolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.diastolic,
     frequency: 'Hourly',
   },
   10: {
     name: 'Systolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
+    categoryName: BLOOD_PRESSURE_CATEGORIES.systolic,
     frequency: 'Hourly',
   },
   11: {
@@ -136,7 +146,7 @@ const WITHINGS_METRIC_MAPPING = {
   },
   123: {
     name: 'VO2 Max',
-    unit: 'ml/min/kg',
+    unit: 'ml/kg/min',
     type: 'custom_measurement',
     categoryName: 'VO2 Max',
     frequency: 'Daily',
@@ -306,6 +316,28 @@ const WITHINGS_METRIC_MAPPING = {
     frequency: 'Daily',
   },
 };
+
+// The unit of each category when every metric stored in it uses the same one.
+// Categories that mix units (Metabolism holds kcal and years, Sleep Metrics a
+// count, a score and seconds) are left out, so a new one is labelled 'health'
+// instead of the unit of whichever metric happened to create it.
+const CATEGORY_UNITS: ReadonlyMap<string, string> = (() => {
+  const units = new Map<string, Set<string>>();
+  for (const info of Object.values(WITHINGS_METRIC_MAPPING) as {
+    categoryName?: string;
+    unit?: string;
+  }[]) {
+    if (!info.categoryName || !info.unit) continue;
+    const seen = units.get(info.categoryName) ?? new Set<string>();
+    seen.add(info.unit);
+    units.set(info.categoryName, seen);
+  }
+  return new Map(
+    [...units]
+      .filter(([, seen]) => seen.size === 1)
+      .map(([name, seen]) => [name, [...seen][0]])
+  );
+})();
 async function processWithingsMeasures(
   userId: string,
   createdByUserId: string,
@@ -337,6 +369,13 @@ async function processWithingsMeasures(
     const entryDate = instantToDay(timestamp * 1000, timezone); // Convert Unix timestamp to YYYY-MM-DD
     const measurementsToUpsert = {};
     const customMeasurementsToUpsert = [];
+    // Withings measure types 10 (systolic), 9 (diastolic) and 11 (pulse) of one
+    // group are one blood pressure reading.
+    const bloodPressure: {
+      systolic?: number;
+      diastolic?: number;
+      pulse?: number;
+    } = {};
     for (const measure of group.measures) {
       // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
       const metricInfo = WITHINGS_METRIC_MAPPING[measure.type];
@@ -344,6 +383,9 @@ async function processWithingsMeasures(
         // Withings measures often come with a 'unit' field which is a power of 10.
         // E.g., weight in kg with unit 0 means actual kg, unit -1 means 0.1 kg.
         let value = measure.value * Math.pow(10, measure.unit); // Use measure.unit from Withings API for scaling
+        if (measure.type === 10) bloodPressure.systolic = value;
+        if (measure.type === 9) bloodPressure.diastolic = value;
+        if (measure.type === 11) bloodPressure.pulse = value;
         // Apply unit conversions for check_in_measurement types if needed
         if (
           metricInfo.type === 'check_in_measurement' &&
@@ -399,6 +441,29 @@ async function processWithingsMeasures(
         customMeasurement,
         'Withings'
       );
+      if (customMeasurement.categoryName === 'VO2 Max') {
+        await saveDailyVo2Max(
+          userId,
+          createdByUserId,
+          customMeasurement.entryDate,
+          customMeasurement.value,
+          'withings'
+        );
+      }
+    }
+    // Blood pressure also goes to vitals_entries, the single home of readings.
+    if (
+      bloodPressure.systolic !== undefined ||
+      bloodPressure.diastolic !== undefined
+    ) {
+      await recordSyncedBloodPressure(userId, createdByUserId, [
+        {
+          entryDate,
+          timestamp: new Date(timestamp * 1000).toISOString(),
+          sourceProvider: 'withings',
+          ...bloodPressure,
+        },
+      ]);
     }
   }
 }
@@ -516,6 +581,17 @@ async function processWithingsHeartData(
           'Withings'
         );
       }
+      await recordSyncedBloodPressure(userId, createdByUserId, [
+        {
+          entryDate,
+          timestamp: entryTimestamp,
+          // @ts-expect-error TS(2339): Property 'bloodpressure' does not exist on type 'n... Remove this comment to see the full error message
+          systolic: Number(series.bloodpressure.systole),
+          // @ts-expect-error TS(2339): Property 'bloodpressure' does not exist on type 'n... Remove this comment to see the full error message
+          diastolic: Number(series.bloodpressure.diastole),
+          sourceProvider: 'withings',
+        },
+      ]);
       log(
         'info',
         `Upserted Withings heart-rate-sync blood pressure for user ${userId} on ${entryDate}.`
@@ -641,7 +717,7 @@ async function processWithingsSleepData(
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       time_asleep_in_seconds: summary.data.total_sleep_time || 0,
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
-      sleep_score: summary.data.sleep_score || 0,
+      sleep_score: summary.data.sleep_score || null,
       source: 'Withings',
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       awake_count: summary.data.wakeupcount || 0,
@@ -791,6 +867,7 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     frequency,
   } = customMeasurement;
+  const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName];
   let category = await measurementRepository.getCustomCategories(userId);
   category = category.find(
     (cat: { name: string }) => cat.name === categoryName
@@ -801,8 +878,10 @@ async function upsertCustomMeasurementLogic(
     const newCategoryData = {
       user_id: userId,
       name: categoryName,
+      display_name: displayName ?? null,
       frequency: frequency, // 'Daily', 'Hourly', 'All', 'Unlimited'
-      measurement_type: 'health', // Or a more specific type if available
+      // The UI shows measurement_type as the unit (mmHg, bpm, kg, ...).
+      measurement_type: CATEGORY_UNITS.get(categoryName) ?? 'health',
       data_type: typeof value === 'number' ? 'numeric' : 'text',
       created_by_user_id: createdByUserId,
     };
@@ -815,6 +894,15 @@ async function upsertCustomMeasurementLogic(
     );
   } else {
     categoryId = category.id;
+    // Name a category the phone created before display names existed.
+    if (displayName && !category.display_name) {
+      await measurementRepository.updateCustomCategory(
+        categoryId,
+        userId,
+        createdByUserId,
+        { display_name: displayName }
+      );
+    }
   }
   // Upsert the custom measurement entry
   await measurementRepository.upsertCustomMeasurement(
@@ -899,6 +987,22 @@ async function processWithingsActivity(
   }
 }
 
+/**
+ * The source_id a Withings workout's entry is stored under: the workout id,
+ * else its start time. Without a per-workout source_id the entry would fall
+ * back to the manual one-per-exercise-per-day rule, so a second workout of the
+ * same category on one day would overwrite the first instead of being stored.
+ */
+export function withingsWorkoutSourceId(workout: unknown): string {
+  const fields =
+    typeof workout === 'object' && workout !== null
+      ? (workout as { id?: unknown; startdate?: unknown })
+      : {};
+  return fields.id !== undefined && fields.id !== null
+    ? String(fields.id)
+    : `withings-workout-${String(fields.startdate)}`;
+}
+
 async function processWithingsWorkouts(
   userId: string,
   createdByUserId: string,
@@ -961,9 +1065,11 @@ async function processWithingsWorkouts(
     307: 'Indoor Running',
     308: 'Indoor Cycling',
   };
-  // First, delete all existing Withings exercise entries for the date range to prevent duplicates.
-  // We iterate through the dates covered by the workouts and delete entries for each day,
-  // specifically targeting entries with 'Withings' as their source.
+  // First, clear the Withings entries of the dates covered that this sync
+  // will not write again (workouts removed in Withings). Workouts sent again
+  // are kept and updated in place by their source_id, so what the person
+  // edited on them (manual_fields, such as their own note) survives (#3467).
+  const keepSourceIds = workouts.map(withingsWorkoutSourceId);
   const processedDates = new Set();
   for (const workout of workouts) {
     // @ts-expect-error TS(2339): Property 'startdate' does not exist on type 'never... Remove this comment to see the full error message
@@ -983,7 +1089,9 @@ async function processWithingsWorkouts(
         userId,
         entryDate,
         entryDate,
-        'Withings'
+        'Withings',
+        undefined,
+        keepSourceIds
       );
       processedDates.add(entryDate);
     }
@@ -1069,16 +1177,7 @@ async function processWithingsWorkouts(
         .split('T')[0];
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       const caloriesBurned = workout.data.calories || 0;
-      // Without a per-workout source_id the entry falls back to the manual
-      // one-per-exercise-per-day rule, so a second workout of the same
-      // category on one day overwrites the first instead of being stored.
-      // @ts-expect-error TS(2339): Property 'id' does not exist on type 'never'.
-      const workoutId = workout.id;
-      const sourceId =
-        workoutId !== undefined && workoutId !== null
-          ? String(workoutId)
-          : // @ts-expect-error TS(2339): Property 'startdate' does not exist on type 'never'.
-            `withings-workout-${workout.startdate}`;
+      const sourceId = withingsWorkoutSourceId(workout);
       const exerciseEntryData = {
         exercise_id: exercise.id,
         source_id: sourceId,
@@ -1119,7 +1218,8 @@ async function processWithingsWorkouts(
       );
       // Add activity details (HR Zones, etc.)
       if (newEntry && newEntry.id) {
-        await activityDetailsRepository.createActivityDetail(userId, {
+        // Replaced, not added: a re-sent workout keeps its entry.
+        await activityDetailsRepository.replaceActivityDetail(userId, {
           exercise_entry_id: newEntry.id,
           provider_name: 'Withings',
           detail_type: 'workout_summary',

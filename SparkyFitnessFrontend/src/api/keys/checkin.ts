@@ -2,6 +2,8 @@ export const checkInKeys = {
   all: ['checkIn'] as const,
   customCategories: (userId?: string) =>
     [...checkInKeys.all, 'customCategories', userId] as const,
+  vo2MaxCustom: (startDate: string, endDate: string, userId?: string) =>
+    [...checkInKeys.all, 'vo2MaxCustom', startDate, endDate, userId] as const,
   recentCustom: () => [...checkInKeys.all, 'recentCustom'] as const,
   recentStandard: (startDate: string, endDate: string) =>
     [...checkInKeys.all, 'recentStandard', startDate, endDate] as const,
@@ -56,4 +58,10 @@ export const oralCareKeys = {
     [...oralCareKeys.all, 'daySummary', date] as const,
   history: (startDate: string, endDate: string) =>
     [...oralCareKeys.all, 'history', startDate, endDate] as const,
+};
+
+export const bloodPressureKeys = {
+  all: ['bloodPressure'] as const,
+  range: (startDate: string, endDate: string) =>
+    [...bloodPressureKeys.all, 'range', startDate, endDate] as const,
 };

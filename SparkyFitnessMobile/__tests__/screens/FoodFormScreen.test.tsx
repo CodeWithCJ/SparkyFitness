@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import FoodFormScreen from '../../src/screens/FoodFormScreen';
 import type { FoodFormProps } from '../../src/components/FoodForm';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { useMealTypes, usePreferences } from '../../src/hooks';
 import { useSaveFood } from '../../src/hooks/useSaveFood';
 import { useAddFoodEntry } from '../../src/hooks/useAddFoodEntry';
@@ -65,6 +66,19 @@ jest.mock('../../src/hooks', () => ({
   usePreferences: jest.fn(),
 }));
 
+// The account's "share new foods publicly" default (#2435).
+let mockShareFoodsPublic = false;
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+  }),
+}));
+afterEach(() => {
+  mockShareFoodsPublic = false;
+});
+
 jest.mock('../../src/hooks/useSaveFood', () => ({
   useSaveFood: jest.fn(),
 }));
@@ -93,15 +107,33 @@ jest.mock('../../src/services/mealPlanSelection', () => ({
 // The edit path writes through foodsApi directly (not a hook), so without this
 // the save hits the real client, throws for lack of a server config, and never
 // reaches the post-save prompt.
-jest.mock('../../src/services/api/foodsApi', () => ({
-  createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
-  deleteFoodVariant: jest.fn(() => Promise.resolve()),
-  updateFoodVariant: jest.fn(() => Promise.resolve({})),
-  updateFood: jest.fn(() => Promise.resolve({})),
-  updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
-  fetchFoodVariants: jest.fn(() => Promise.resolve([])),
-  saveFood: jest.fn(),
-}));
+jest.mock('../../src/services/api/foodsApi', () => {
+  const updateFood = jest.fn(() => Promise.resolve({}));
+  return {
+    createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
+    deleteFoodVariant: jest.fn(() => Promise.resolve()),
+    updateFoodVariant: jest.fn(() => Promise.resolve({})),
+    updateFood,
+    // The real function is tested in foodsApi.test.ts; this one applies an explicit share
+    // choice through this file's updateFood mock.
+    applyExplicitSharing: jest.fn(async (saved: any, shared?: boolean) => {
+      if (
+        shared === undefined ||
+        typeof saved.shared_with_public !== 'boolean' ||
+        saved.shared_with_public === shared
+      ) {
+        return saved;
+      }
+      const updated: any = await (updateFood as any)(saved.id, {
+        shared_with_public: shared,
+      });
+      return { ...saved, ...updated, default_variant: saved.default_variant };
+    }),
+    updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
+    fetchFoodVariants: jest.fn(() => Promise.resolve([])),
+    saveFood: jest.fn(),
+  };
+});
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
@@ -123,6 +155,39 @@ jest.mock('../../src/components/Icon', () => {
   return {
     __esModule: true,
     default: ({ name }: any) => <View testID={`icon-${name}`} />,
+  };
+});
+
+jest.mock('../../src/components/ActionSheet', () => {
+  const React = require('react');
+  const { View, Text, Pressable } = require('react-native');
+  return {
+    __esModule: true,
+    default: React.forwardRef(({ title, items }: any, ref: any) => {
+      const [open, setOpen] = React.useState(false);
+      React.useImperativeHandle(ref, () => ({
+        present: () => setOpen(true),
+        dismiss: () => setOpen(false),
+      }));
+      if (!open) return null;
+      return (
+        <View>
+          <Text>{title}</Text>
+          {items.map((item: any) => (
+            <Pressable
+              key={item.key}
+              testID={`action-sheet-${item.key}`}
+              onPress={() => {
+                setOpen(false);
+                item.onPress();
+              }}
+            >
+              <Text>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      );
+    }),
   };
 });
 
@@ -300,12 +365,11 @@ function answerSyncPrompt(choice: 'keep' | 'update' = 'keep') {
         list.find((b) => b.text === text)?.onPress?.();
 
       if (title === 'Update past entries?') {
-        press(choice === 'update' ? 'Update' : "Don't Update");
+        press(choice === 'update' ? 'Yes' : 'No');
         return;
       }
-      if (title === 'Save nutrition' || title === 'Zapisz wartości odżywcze') {
-        press('Zaktualizuj istniejący');
-        press('Update existing');
+      if (title === i18n.t('foodFormPersistence.saveNutritionTitle')) {
+        press(i18n.t('foodFormPersistence.updateExisting'));
         return;
       }
       // Anything else: take the first non-cancel action so the flow proceeds.
@@ -1538,7 +1602,7 @@ describe('FoodFormScreen', () => {
           onPress?: () => void;
         }[];
         const label =
-          title === 'Save nutrition' ? 'Update existing' : "Don't Update";
+          title === 'Save nutrition' ? 'Update saved serving' : 'No';
         list.find((b) => b.text === label)?.onPress?.();
       });
     const screen = renderScreen({
@@ -1611,9 +1675,9 @@ describe('FoodFormScreen', () => {
         }[];
         const label =
           title === 'Save nutrition'
-            ? 'Save as new'
+            ? 'Add as new serving'
             : title === 'Update past entries?'
-              ? "Don't Update"
+              ? 'No'
               : undefined;
         (label
           ? list.find((b) => b.text === label)
@@ -1648,6 +1712,7 @@ describe('FoodFormScreen', () => {
     });
     fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
     fireEvent.press(screen.getByText('Save'));
+    fireEvent.press(await screen.findByText('Add as new serving'));
     await waitFor(() =>
       expect(mockToast.show).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2703,6 +2768,229 @@ describe('FoodFormScreen', () => {
     expect(screen.queryByText('Save to Database')).toBeNull();
     expect(screen.getByText('Barcode')).toBeTruthy();
     expect(screen.getByText('Scan with camera')).toBeTruthy();
+  });
+
+  describe('sharing a new food (#2435)', () => {
+    const SHARE = 'Share this food publicly';
+
+    it.each([false, true])(
+      'starts the switch from the account default (%s) and saves it',
+      async (accountDefault) => {
+        mockShareFoodsPublic = accountDefault;
+        mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+        const screen = renderScreen({
+          mode: 'create-food',
+          pickerMode: 'library',
+        });
+        expect(screen.getByLabelText(SHARE).props.value).toBe(accountDefault);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => {
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ shared_with_public: accountDefault }),
+            undefined,
+            undefined,
+            true
+          );
+        });
+      }
+    );
+
+    it('lets the switch override the account default for this food', async () => {
+      mockShareFoodsPublic = true;
+      mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => {
+        expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ shared_with_public: false }),
+          undefined,
+          undefined,
+          true
+        );
+      });
+    });
+
+    it('is offered while building a meal', () => {
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'meal-builder',
+      });
+      expect(screen.getByLabelText(SHARE)).toBeTruthy();
+    });
+
+    it('is offered only while a logged food is also saved, so a quick food stays private', () => {
+      mockShareFoodsPublic = true;
+      const screen = renderScreen({ mode: 'create-food' });
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+      fireEvent(
+        screen.getByLabelText('Save to Database'),
+        'valueChange',
+        false
+      );
+      expect(screen.queryByLabelText(SHARE)).toBeNull();
+      fireEvent(screen.getByLabelText('Save to Database'), 'valueChange', true);
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+    });
+
+    describe('when the server matches an existing food by barcode', () => {
+      // The server returned the food the person already had, with its own sharing.
+      const existing = (shared: boolean) => ({
+        id: 'lib-food-1',
+        name: 'Greek Yogurt',
+        shared_with_public: shared,
+        default_variant: { id: 'variant-1' },
+      });
+      const renderLibrary = () =>
+        renderScreen({ mode: 'create-food', pickerMode: 'library' });
+
+      it('applies a share choice the person made to that food', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(updateFood).toHaveBeenCalledWith('lib-food-1', {
+            shared_with_public: false,
+          })
+        );
+      });
+
+      it('leaves that food alone when the person did not touch the switch', async () => {
+        mockShareFoodsPublic = false;
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+
+      it('keeps such a food off the phone, since only the server can apply the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent.changeText(
+          screen.getByPlaceholderText('012345678905'),
+          '0123456789012'
+        );
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ barcode: '0123456789012' }),
+            undefined,
+            undefined,
+            false
+          )
+        );
+      });
+
+      it('keeps the switch locked until the sharing request has settled', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        let finish!: (value: object) => void;
+        jest
+          .mocked(updateFood)
+          .mockImplementation(
+            () => new Promise((resolve) => (finish = resolve as never)) as never
+          );
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(updateFood).toHaveBeenCalled());
+        // The food is saved and the sharing request is in flight: still locked.
+        expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+        await act(async () => finish({}));
+        await waitFor(() =>
+          expect(screen.getByLabelText(SHARE).props.disabled).toBe(false)
+        );
+      });
+
+      it('refreshes cached search rows once the sharing request succeeded', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest
+          .mocked(updateFood)
+          .mockResolvedValue({ shared_with_public: false } as never);
+        const live = new QueryClient();
+        const spy = jest.spyOn(live, 'invalidateQueries');
+        mockLiveQueryClient = live;
+        try {
+          const screen = renderLibrary();
+          fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+          fireEvent.press(screen.getByText('Save'));
+          await waitFor(() =>
+            expect(spy).toHaveBeenCalledWith(
+              expect.objectContaining({ queryKey: ['foodSearch'] })
+            )
+          );
+        } finally {
+          mockLiveQueryClient = undefined;
+          live.clear();
+        }
+      });
+
+      it('tells the person when the sharing request fails and keeps the form', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest.mocked(updateFood).mockRejectedValue(new Error('server down'));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockToast.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+              type: 'error',
+              text1: 'Could not update sharing',
+            })
+          )
+        );
+        expect(navigation.dispatch).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(SHARE)).toBeTruthy();
+      });
+
+      it('does nothing extra when the food already has the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+    });
+
+    it('locks the switch while the food is being saved', () => {
+      mockUseSaveFood.mockReturnValue({
+        saveFood: jest.fn(),
+        saveFoodAsync: mockSaveFoodAsync,
+        isPending: true,
+        isSaved: false,
+      });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+    });
+
+    it('sends a changed share choice when a saved food is retried', async () => {
+      const { screen } = renderFailedEntryRetry();
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', true);
+      fireEvent.press(screen.getByText('Add Food'));
+      await expectFailedEntry();
+      expect(jest.mocked(saveFood).mock.calls[0]![0]).toMatchObject({
+        shared_with_public: true,
+      });
+
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Add Food'));
+      await waitFor(() => expect(navigation.dispatch).toHaveBeenCalled());
+      expect(saveFood).toHaveBeenCalledTimes(1);
+      expect(updateFood).toHaveBeenLastCalledWith(
+        'food-1',
+        { shared_with_public: false },
+        undefined
+      );
+    });
   });
 
   it('saves a typed barcode with the new food in library mode', async () => {
@@ -3815,18 +4103,25 @@ describe('FoodFormScreen', () => {
     'uses the real EditFood save path for %s with %i changed equivalent rows',
     async (language, count) => {
       const normalizedLanguage = language as 'en' | 'pl';
-      const expected =
+      // Polish has three count forms; name the one each count must pick.
+      const pluralForm =
         normalizedLanguage === 'en'
-          ? count === 0
-            ? 'Saved'
-            : `Saved · ${count} equivalent ${count === 1 ? 'unit' : 'units'} updated`
-          : count === 0
-            ? 'Zapisano'
-            : count === 1
-              ? 'Zapisano · zaktualizowano 1 równoważną jednostkę'
-              : [2, 22].includes(count)
-                ? `Zapisano · zaktualizowano ${count} równoważne jednostki`
-                : `Zapisano · zaktualizowano ${count} równoważnych jednostek`;
+          ? count === 1
+            ? 'one'
+            : 'other'
+          : count === 1
+            ? 'one'
+            : [2, 22].includes(count)
+              ? 'few'
+              : 'many';
+      const expected =
+        count === 0
+          ? catalogText(normalizedLanguage, 'foodForm.saved')
+          : catalogText(
+              normalizedLanguage,
+              `foodForm.equivalentUnitsUpdated_${pluralForm}`,
+              { formattedCount: count }
+            );
       await act(async () => {
         await i18n.changeLanguage(normalizedLanguage);
       });
@@ -3839,6 +4134,9 @@ describe('FoodFormScreen', () => {
       await act(async () => {
         fireEvent.press(screen.getByText('Save'));
       });
+      if (count > 0) {
+        fireEvent.press(await screen.findByTestId('action-sheet-all'));
+      }
       await waitFor(() =>
         expect(mockToast.show).toHaveBeenCalledWith({
           type: 'success',

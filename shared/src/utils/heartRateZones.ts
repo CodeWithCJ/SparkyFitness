@@ -554,7 +554,8 @@ const MAX_GAP_SECONDS = 60;
  */
 export function computeTimeInZones(
   samples: readonly HrSample[],
-  floors: readonly number[]
+  floors: readonly number[],
+  maxGapSeconds: number = MAX_GAP_SECONDS
 ): HrZoneBucket[] {
   if (!Array.isArray(samples) || samples.length < 2) return [];
   if (
@@ -585,7 +586,7 @@ export function computeTimeInZones(
     const gapSeconds = (next.ms - current.ms) / 1000;
     if (gapSeconds <= 0) continue;
 
-    const credited = Math.min(gapSeconds, MAX_GAP_SECONDS);
+    const credited = Math.min(gapSeconds, maxGapSeconds);
     secondsByZone.set(zone, (secondsByZone.get(zone) ?? 0) + credited);
   }
 

@@ -1,3 +1,4 @@
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import express from 'express';
 import type { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
@@ -14,6 +15,7 @@ import {
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
+  moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
 } from '@workspace/shared';
 import {
@@ -73,6 +75,27 @@ function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
     }
   });
 }
+
+router.post('/move', authenticate, async (req, res, next) => {
+  const parsed = moveDiaryEntriesBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid diary move',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const userId = req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || userId;
+    await foodEntryService.moveDiaryEntries(userId, actorId, parsed.data);
+    clearUserTdeeCache(userId);
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger
@@ -1162,6 +1185,61 @@ router.delete(
  *       403:
  *         description: User does not have permission to access this resource.
  */
+/**
+ * @swagger
+ * /food-entries/last-portion/{foodId}:
+ *   get:
+ *     summary: The amount and unit last logged for a food
+ *     tags: [Food Diary]
+ *     description: Used for the "last used" starting quantity. Returns null when the food was never logged on its own.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: foodId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: The last portion, or null.
+ *       400:
+ *         description: Invalid food id.
+ */
+// Opening a food dialog reads this once; a person has no reason to ask for it
+// more than a couple of times a second.
+const lastPortionLimiter = createUserRateLimiter(120, 60 * 1000);
+router.get(
+  '/last-portion/:foodId',
+  authenticate,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    const retryAfter = lastPortionLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({ error: 'Too many requests.' });
+    }
+    const foodId = String(req.params.foodId);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        foodId
+      )
+    ) {
+      return res.status(400).json({ error: 'A valid food id is required.' });
+    }
+    try {
+      const portion = await foodEntryService.getLastLoggedPortion(
+        req.userId,
+        foodId
+      );
+      res.status(200).json(portion);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 router.get(
   '/',
   authenticate,
@@ -1531,7 +1609,10 @@ router.post(
       } catch (persistError) {
         // The files are already out of staging, so cleanupStagedImages can no
         // longer reach them; remove them here or they leak permanently.
-        await removeOrphanedImages(uploadedPaths, []);
+        await removeOrphanedImages(uploadedPaths, [], {
+          domain: 'food_entries',
+          entityId: id,
+        });
         throw persistError;
       }
 

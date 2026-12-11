@@ -5,6 +5,13 @@ import {
   SugarCalculationAlgorithm,
   AddedSugarAlgorithm,
 } from './nutrientAlgorithms.ts';
+import type { MenstruationStatus } from './menstruationStatus.ts';
+import {
+  dachMineralTargets,
+  dachVitaminTargets,
+  efsaMineralTargets,
+  efsaVitaminTargets,
+} from './referenceIntakes.ts';
 
 /**
  * User data interface for nutrient calculations
@@ -16,6 +23,9 @@ export interface UserNutrientData {
   calories: number; // Daily calorie target
   totalFatGrams: number; // Total fat allocation from macros
   activityLevel?: 'not_much' | 'light' | 'moderate' | 'heavy';
+  // Women only; read by the D-A-CH and EFSA options for iron. Not set falls
+  // back to age.
+  menstruationStatus?: MenstruationStatus | null;
 }
 
 /**
@@ -142,9 +152,27 @@ export function calculateMineralTargets(
   userData: UserNutrientData,
   algorithm: MineralCalculationAlgorithm
 ): MineralTargets {
-  const { age, sex, activityLevel } = userData;
+  const { age, sex, activityLevel, menstruationStatus } = userData;
 
   switch (algorithm) {
+    case MineralCalculationAlgorithm.DACH_REFERENCE:
+    case MineralCalculationAlgorithm.EFSA_DRV: {
+      // Reference tables (sources in referenceIntakes.ts). Below the youngest
+      // age group, including an unknown age (0), use RDA Standard. Neither
+      // table sets a cholesterol value, so it stays at RDA Standard's 300 mg.
+      const targets =
+        algorithm === MineralCalculationAlgorithm.DACH_REFERENCE
+          ? dachMineralTargets(age, sex, menstruationStatus)
+          : efsaMineralTargets(age, sex, menstruationStatus);
+      if (!targets) {
+        return calculateMineralTargets(
+          userData,
+          MineralCalculationAlgorithm.RDA_STANDARD
+        );
+      }
+      return { cholesterol: 300, ...targets };
+    }
+
     case MineralCalculationAlgorithm.RDA_STANDARD: {
       // USDA Recommended Dietary Allowance (age/sex-based)
 
@@ -218,9 +246,26 @@ export function calculateVitaminTargets(
   userData: UserNutrientData,
   algorithm: VitaminCalculationAlgorithm
 ): VitaminTargets {
-  const { sex, activityLevel } = userData;
+  const { age, sex, activityLevel } = userData;
 
   switch (algorithm) {
+    case VitaminCalculationAlgorithm.DACH_REFERENCE:
+    case VitaminCalculationAlgorithm.EFSA_DRV: {
+      // Reference tables (sources in referenceIntakes.ts); below the youngest
+      // age group, including an unknown age (0), use RDA Standard.
+      const targets =
+        algorithm === VitaminCalculationAlgorithm.DACH_REFERENCE
+          ? dachVitaminTargets(age, sex)
+          : efsaVitaminTargets(age, sex);
+      return (
+        targets ??
+        calculateVitaminTargets(
+          userData,
+          VitaminCalculationAlgorithm.RDA_STANDARD
+        )
+      );
+    }
+
     case VitaminCalculationAlgorithm.RDA_STANDARD: {
       // USDA RDA
       const vitaminA = sex === 'male' ? 900 : 700;

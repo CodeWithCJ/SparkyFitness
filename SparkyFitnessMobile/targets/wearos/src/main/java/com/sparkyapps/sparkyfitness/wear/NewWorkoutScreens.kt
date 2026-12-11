@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,8 +74,8 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Icon
-import androidx.wear.compose.material.Text
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.Text
 import com.SparkyApps.SparkyFitnessMobile.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -152,7 +153,8 @@ private enum class ConfirmAction {
 fun NewActiveWorkoutView(
   checkInStore: CheckInStore,
   workoutStore: WorkoutSessionStore,
-  isCurrentPage: Boolean
+  isCurrentPage: Boolean,
+  onOverlayChanged: (Boolean) -> Unit = {}
 ) {
   val plan by workoutStore.plan.collectAsState()
   val steps by workoutStore.steps.collectAsState()
@@ -217,17 +219,42 @@ fun NewActiveWorkoutView(
     }
   }
 
-  val anyOverlayOpen = showingExercises || editingPrevious || showingPlates ||
-    showingSetType || showingSwap || showingAddExercise || showingWater ||
-    confirmAction != null || keypadField != null || pendingRpe != null || prExercise != null
+  LaunchedEffect(currentStep?.plates) {
+    if (currentStep?.plates == null && showingPlates) {
+      showingPlates = false
+    }
+  }
+  LaunchedEffect(currentStep == null) {
+    if (currentStep == null) {
+      showingSetType = false
+      showingSwap = false
+      keypadField = null
+    }
+  }
+
+  val platesOverlayVisible = showingPlates && currentStep?.plates != null
+  val setTypeOverlayVisible = showingSetType && currentStep != null
+  val swapOverlayVisible = showingSwap && currentStep != null
+  val keypadOverlayVisible = keypadField != null && currentStep != null
+
+  val anyOverlayOpen = showingExercises || editingPrevious || platesOverlayVisible ||
+    setTypeOverlayVisible || swapOverlayVisible || showingAddExercise || showingWater ||
+    confirmAction != null || keypadOverlayVisible || pendingRpe != null || prExercise != null
+
+  LaunchedEffect(anyOverlayOpen) {
+    onOverlayChanged(anyOverlayOpen)
+  }
+  DisposableEffect(Unit) {
+    onDispose { onOverlayChanged(false) }
+  }
 
   BackHandler(enabled = anyOverlayOpen) {
     when {
-      keypadField != null -> keypadField = null
+      keypadOverlayVisible -> keypadField = null
       confirmAction != null -> confirmAction = null
-      showingPlates -> showingPlates = false
-      showingSetType -> showingSetType = false
-      showingSwap -> showingSwap = false
+      platesOverlayVisible -> showingPlates = false
+      setTypeOverlayVisible -> showingSetType = false
+      swapOverlayVisible -> showingSwap = false
       showingAddExercise -> showingAddExercise = false
       showingWater -> showingWater = false
       editingPrevious -> editingPrevious = false
@@ -336,7 +363,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingPlates && currentStep?.plates != null) {
+    if (platesOverlayVisible && currentStep?.plates != null) {
       val vals = workoutStore.valuesFor(currentStep)
       val curWeightKg = vals.weightKg ?: currentStep.plates.barWeight.let {
         WatchPlates.toKg(it, currentStep.plates)
@@ -352,7 +379,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingSetType && currentStep != null) {
+    if (setTypeOverlayVisible) {
       SetTypeOverlay(
         currentType = currentStep.setType,
         onPick = { type ->
@@ -363,7 +390,7 @@ fun NewActiveWorkoutView(
       )
     }
 
-    if (showingSwap && currentStep != null) {
+    if (swapOverlayVisible) {
       SwapExerciseOverlay(
         workoutStore = workoutStore,
         anchorEntryId = currentStep.exerciseEntryId,
@@ -407,7 +434,7 @@ fun NewActiveWorkoutView(
       }
     }
 
-    if (keypadField != null && currentStep != null) {
+    if (keypadOverlayVisible) {
       val field = keypadField!!
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
@@ -845,15 +872,29 @@ private fun NewWorkoutSetScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          val baseCaption = when {
+          val detail = when {
             currentStep.supersetWith != null -> stringResource(R.string.workout_new_superset_with, currentStep.supersetWith)
             currentStep.equipment != null -> currentStep.equipment
-            else -> localizedSetProgressLabel(currentStep)
+            else -> null
           }
+          val baseCaption = detail ?: localizedSetProgressLabel(currentStep)
           val caption = if (isCompleted) {
             "$baseCaption · ${stringResource(R.string.workout_new_logged_tag)}"
           } else {
             baseCaption
+          }
+          // A warm-up, drop or failure set leads with its coloured letter, as on
+          // the phone, when the line shows the superset or equipment; without
+          // either the set label already names it.
+          val typeLetter = if (detail != null) setTypeLetter(currentStep.setType) else null
+          if (typeLetter != null) {
+            Text(
+              text = typeLetter,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              color = setTypeColor(currentStep.setType) ?: SetTint.Grey
+            )
+            Spacer(Modifier.width(4.dp))
           }
           Text(
             text = caption,
@@ -1356,10 +1397,10 @@ private fun SetProgressDots(
     ) {
       sets.forEach { s ->
         val isCur = s.setId == step.setId
-        val isWarmup = s.setType.equals("warmup", ignoreCase = true)
+        val typeColor = setTypeColor(s.setType)
         val dotColor = when {
-          isCur -> Color.White
-          completedIds.contains(s.setId) -> if (isWarmup) SetTint.Orange else SetTint.Blue.color
+          isCur -> typeColor ?: Color.White
+          completedIds.contains(s.setId) -> typeColor ?: SetTint.Blue.color
           else -> Color.White.copy(alpha = 0.28f)
         }
         Box(
@@ -1380,14 +1421,29 @@ private fun SetProgressDots(
       }
     }
   } else {
-    val isWarmup = step.setType.equals("warmup", ignoreCase = true)
     Text(
       text = "${step.setIndexInExercise}/${step.totalSetsInExercise}",
       fontSize = 10.sp,
       fontWeight = FontWeight.SemiBold,
-      color = if (isWarmup) SetTint.Orange else SetTint.Blue.color
+      color = setTypeColor(step.setType) ?: SetTint.Blue.color
     )
   }
+}
+
+/** The phone's set-type letters (`setTypeLetter`); null for a normal set. */
+private fun setTypeLetter(raw: String?): String? = when (raw?.lowercase(Locale.US)) {
+  "warmup" -> "W"
+  "drop" -> "D"
+  "failure" -> "F"
+  else -> null
+}
+
+/** The phone's set-type colours: orange warm-up, violet drop, red failure; null for a normal set. */
+private fun setTypeColor(raw: String?): Color? = when (raw?.lowercase(Locale.US)) {
+  "warmup" -> SetTint.Orange
+  "drop" -> Color(0xFF8F66CC)
+  "failure" -> Color(0xFFED5E63)
+  else -> null
 }
 
 @Composable
@@ -3059,6 +3115,27 @@ fun WorkoutFinishSummaryView(
   var effortSaved by remember(summary.sessionId) { mutableStateOf(false) }
   var effortSkipped by remember(summary.sessionId) { mutableStateOf(false) }
   val effortScores = remember { (1..10).map { it.toDouble() } }
+  val allConflicts by workoutStore.directWorkoutConflicts.collectAsState()
+  val sessionConflicts = remember(allConflicts, summary.sessionId) {
+    if (summary.sessionId.isBlank()) allConflicts
+    else allConflicts.filter { it.sessionId == summary.sessionId }
+  }
+  var showConflictReview by remember(summary.sessionId) { mutableStateOf(false) }
+
+  LaunchedEffect(sessionConflicts.isEmpty()) {
+    if (sessionConflicts.isEmpty()) {
+      showConflictReview = false
+    }
+  }
+
+  if (showConflictReview && sessionConflicts.isNotEmpty()) {
+    WorkoutConflictReviewView(
+      conflicts = sessionConflicts,
+      workoutStore = workoutStore,
+      onClose = { showConflictReview = false }
+    )
+    return
+  }
 
   val volumeText = remember(summary.volumeKg, unit) {
     val value = unit.fromKg(summary.volumeKg).roundToInt()
@@ -3234,6 +3311,48 @@ fun WorkoutFinishSummaryView(
               presetAnswered = true
               workoutStore.sendPresetUpdateAnswer(summary.sessionId, update = false)
             }
+          }
+        }
+      }
+    }
+
+    // Sync conflict review card when any mutation for this session conflicted
+    if (sessionConflicts.isNotEmpty()) {
+      item(key = "finish_sync_conflicts") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(SetTint.Surface)
+            .border(1.dp, SetTint.Orange.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.workout_conflict_title),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SetTint.Orange
+          )
+          Text(
+            text = pluralStringResource(
+              R.plurals.workout_conflict_count,
+              sessionConflicts.size,
+              sessionConflicts.size
+            ),
+            fontSize = 11.sp,
+            color = SetTint.LightGrey
+          )
+          RestPillButton(
+            label = stringResource(R.string.workout_conflict_review_btn),
+            bg = SetTint.Orange,
+            fg = Color.Black,
+            enabled = true,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Haptics.click()
+            showConflictReview = true
           }
         }
       }

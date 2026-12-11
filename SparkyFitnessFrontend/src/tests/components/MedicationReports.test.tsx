@@ -1,7 +1,16 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MedicationReports from '@/pages/Reports/MedicationReports';
+import { SPREADSHEET_FORMULA } from '@workspace/shared';
+
+const unparse = jest.fn((_rows: unknown[], _config?: unknown) => 'csv');
+jest.mock('papaparse', () => ({
+  __esModule: true,
+  default: {
+    unparse: (rows: unknown[], config?: unknown) => unparse(rows, config),
+  },
+}));
 
 jest.mock('react-i18next', () => ({
   Trans: ({
@@ -70,6 +79,8 @@ jest.mock('recharts', () => {
   );
   const Nothing = () => null;
   return {
+    useXAxisScale: () => undefined,
+    usePlotArea: () => undefined,
     ResponsiveContainer: Container,
     LineChart: Container,
     BarChart: Container,
@@ -170,5 +181,43 @@ describe('MedicationReports localization', () => {
     expect(screen.getByText('Strong Hydration Benefit:').tagName).toBe(
       'STRONG'
     );
+  });
+});
+
+// CWE-1236: the prescriber CSV is written so a spreadsheet never runs a cell
+// as a formula.
+describe('MedicationReports prescriber CSV', () => {
+  it('asks Papa to write formula-like cells as text', () => {
+    URL.createObjectURL = jest.fn(() => 'blob:x');
+    URL.revokeObjectURL = jest.fn();
+    jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    render(
+      <MedicationReports
+        startDate="2026-08-01"
+        endDate="2026-08-01"
+        nutritionData={[]}
+        tabularData={[]}
+        exerciseEntries={[]}
+        measurementData={[]}
+        customCategories={[]}
+        customMeasurementsData={[]}
+        sleepAnalyticsData={[]}
+        medications={[]}
+        medicationEntries={[]}
+        symptomEntries={[]}
+        injections={[]}
+        titrationSteps={[]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Download CSV Data/ }));
+
+    expect(unparse).toHaveBeenCalledTimes(1);
+    expect(unparse.mock.calls[0]?.[1]).toEqual({
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
   });
 });

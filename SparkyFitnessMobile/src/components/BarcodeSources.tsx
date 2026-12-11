@@ -25,6 +25,7 @@ import type { FoodInfoItem } from '../types/foodInfo';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { energyFromKcal } from '@workspace/shared';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 interface Props {
   context: BarcodeLookupContext;
@@ -34,6 +35,7 @@ interface Props {
 
 export default function BarcodeSources({ context, disabled, onSelect }: Props) {
   const { t } = useTranslation();
+  const side = useSideInsets();
   const energyUnit = useEnergyUnit();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -164,13 +166,20 @@ export default function BarcodeSources({ context, disabled, onSelect }: Props) {
         </Text>
       )}
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={visible}
         transparent
         animationType="slide"
         onRequestClose={() => setVisible(false)}
       >
         <View className="flex-1 justify-end bg-black/40">
-          <View className="max-h-[85%] rounded-t-2xl bg-background p-5 pb-8">
+          <View
+            className="max-h-[85%] rounded-t-2xl bg-background p-5 pb-8"
+            style={{
+              marginLeft: side.left,
+              marginRight: side.right,
+            }}
+          >
             <Text className="text-lg font-semibold text-text-primary">
               {t('barcodeSources.otherSources', {
                 defaultValue: 'Other sources',

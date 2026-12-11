@@ -8,11 +8,16 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import { usePreferences } from '../hooks/usePreferences';
 import {
   is12HourTimeFormat,
@@ -46,7 +51,7 @@ export function dateToTimeString(date: Date): string {
 }
 
 export interface TimeSheetRef {
-  present: () => void;
+  present: (initialTime?: string) => void;
   dismiss: () => void;
 }
 
@@ -67,6 +72,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(
       timeFormat !== undefined ? timeFormat : preferences?.time_format
@@ -87,8 +93,9 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const [displayed, setDisplayed] = useState('');
 
     useImperativeHandle(ref, () => ({
-      present: () => {
-        setDisplayed(dateToTimeString(timeStringToDate(value)));
+      present: (initialTime?: string) => {
+        const timeToSeed = initialTime !== undefined ? initialTime : value;
+        setDisplayed(dateToTimeString(timeStringToDate(timeToSeed)));
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -134,6 +141,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}
@@ -141,7 +149,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2">
+        <SheetScrollBody className="pb-safe-or-5 px-2">
           <DateTimePicker
             mode="single"
             date={timeStringToDate(displayed || value)}
@@ -160,7 +168,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
               {t('common.done', { defaultValue: 'Done' })}
             </Button>
           </View>
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

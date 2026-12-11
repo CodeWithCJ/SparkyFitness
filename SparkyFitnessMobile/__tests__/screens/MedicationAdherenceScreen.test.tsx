@@ -204,6 +204,7 @@ describe('MedicationAdherenceScreen', () => {
     );
     expect(mockUseLogDose).toHaveBeenCalledWith(
       '2026-10-14',
+      expect.any(Array),
       expect.any(Array)
     );
   });

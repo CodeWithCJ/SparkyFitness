@@ -16,6 +16,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
+import ExerciseMachineLine from './ExerciseMachineLine';
+import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import SafeImage from './SafeImage';
 import ImageLightbox from './ImageLightbox';
 import CompletionCheck from './CompletionCheck';
@@ -28,7 +30,9 @@ import ActiveWorkoutSetRow, {
 } from './ActiveWorkoutSetRow';
 import type { SetInputField } from './SetRowChrome';
 import ActiveWorkoutSetDetail from './ActiveWorkoutSetDetail';
+import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import ExerciseHeartRateChip from './ExerciseHeartRateChip';
 import WorkoutNotesField from './WorkoutNotesField';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
 import { useExerciseStats } from '../hooks/useExerciseStats';
@@ -36,7 +40,6 @@ import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import {
   distanceFromKm,
   storedWeightInUnit,
-  weightFromKg,
   weightToKg,
 } from '../utils/unitConversions';
 import { formatLocalizedNumber } from '../localization';
@@ -59,7 +62,19 @@ import {
   resolveSnapshotModality,
   type WorkoutCardExercise,
 } from '../utils/workoutSession';
-import { isBodyweightModality, usesBarbell } from '@workspace/shared';
+import {
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
+  gymMachineTitle,
+  isBodyweightModality,
+  usesBarbell,
+  type GymMachineResponse,
+} from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import {
   useCaptureLiveHistory,
@@ -67,8 +82,10 @@ import {
   useLiveAdaptive,
   useLiveAssumedSetValues,
   useLiveProgression,
+  useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
+import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
 import { useLiveHeartRate } from '../stores/liveHeartRateStore';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import AdaptiveSuggestionBanner from './AdaptiveSuggestionBanner';
@@ -234,11 +251,55 @@ interface ActiveWorkoutExerciseCardProps {
     exerciseId: string,
     patch: ExerciseProgressionPatch
   ) => void;
+  /**
+   * Preset edit only: the person's gym machines (#3990). With
+   * onUpdateProgression, renders a machine picker.
+   */
+  machines?: readonly GymMachineResponse[];
+  /**
+   * `machines` comes from a server read made after the form opened, so a
+   * linked machine missing from it really was deleted.
+   */
+  machinesConfirmed?: boolean;
 }
 
 /** A stored kg increment shown in the lifter's unit, trimmed for an input. */
 function formatIncrementForInput(kg: number, unit: 'kg' | 'lbs'): string {
   return String(storedWeightInUnit(kg, unit));
+}
+
+const optionalText = (value: number | null | undefined) =>
+  value == null ? '' : String(value);
+
+/** What each failure-handling field (#3834) accepts; the multiple is above 1. */
+const FAILURE_SETTING_BOUNDS = {
+  failuresAllowed: { min: 0, max: FAILURES_ALLOWED_MAX, integer: true },
+  deloadPercent: {
+    min: DELOAD_PERCENT_MIN,
+    max: DELOAD_PERCENT_MAX,
+    integer: false,
+  },
+  amrapBonusReps: { min: 1, max: AMRAP_BONUS_REPS_MAX, integer: true },
+  amrapBonusMultiplier: {
+    min: 1.1,
+    max: AMRAP_BONUS_MULTIPLIER_MAX,
+    integer: false,
+  },
+} as const;
+
+type FailureSettingField = keyof typeof FAILURE_SETTING_BOUNDS;
+
+/**
+ * A typed failure-handling or AMRAP setting: unreadable or empty is null
+ * (off, or the default), anything else is held within what the server takes.
+ */
+function boundedSetting(
+  text: string,
+  field: FailureSettingField
+): number | null {
+  const bounds = FAILURE_SETTING_BOUNDS[field];
+  const num = bounds.integer ? parseInt(text, 10) : parseDecimalInput(text);
+  return isNaN(num) ? null : Math.min(bounds.max, Math.max(bounds.min, num));
 }
 
 /**
@@ -322,6 +383,8 @@ function ActiveWorkoutExerciseCard({
   onEditFieldChange,
   onRegisterAccessoryHandle,
   onUpdateProgression,
+  machines,
+  machinesConfirmed = false,
 }: ActiveWorkoutExerciseCardProps) {
   const { t } = useTranslation();
   const readOnly = mode === 'view';
@@ -399,7 +462,12 @@ function ActiveWorkoutExerciseCard({
 
   // PREVIOUS column source: the most recent prior session's sets, matched to
   // the current rows by position (Hevy-style).
-  const previousSessionSets = (stats?.recentSessions ?? [])[0]?.sets;
+  // Live, the captured snapshot completion uses; else the stats query.
+  const { previousSessionSets, earlierSessions } = useLiveSessionHistory(
+    exercise,
+    stats,
+    isLive
+  );
   // Warm-ups pair with last time's warm-ups and working sets with its working
   // sets, so warm-ups added ahead of them do not take their history.
   const alignedPreviousSets = useMemo(
@@ -411,14 +479,15 @@ function ActiveWorkoutExerciseCard({
     exercise,
     previousSessionSets,
     weightUnit,
-    isLive
+    isLive,
+    earlierSessions
   );
   const {
     adaptiveAdjustment,
     adaptiveDeclined,
     suggestVariation,
     adaptiveOverridesProgression,
-  } = useLiveAdaptive(exercise, isLive);
+  } = useLiveAdaptive(exercise, isLive, progressionResult);
 
   // Apple-style collapsible progression settings (Preset Edit Mode)
   const [progressionEditorOpen, setProgressionEditorOpen] = useState(false);
@@ -460,6 +529,49 @@ function ActiveWorkoutExerciseCard({
   const [editEquipmentBrand, setEditEquipmentBrand] = useState<string>(
     exercise.equipment_brand ?? ''
   );
+  // Failure handling and AMRAP bonus (#3834): empty = off / default.
+  const [editFailuresAllowed, setEditFailuresAllowed] = useState<string>(() =>
+    optionalText(exercise.failures_allowed)
+  );
+  const [editDeloadPercent, setEditDeloadPercent] = useState<string>(() =>
+    optionalText(exercise.deload_percent)
+  );
+  const [editAmrapBonusReps, setEditAmrapBonusReps] = useState<string>(() =>
+    optionalText(exercise.amrap_bonus_reps)
+  );
+  const [editAmrapBonusMultiplier, setEditAmrapBonusMultiplier] =
+    useState<string>(() => optionalText(exercise.amrap_bonus_multiplier));
+  const isWeightProgression =
+    (editMode === 'rep_goal' || editMode === 'fixed') &&
+    editIncrementType === 'weight';
+  // The machine comes with the card in forms, and from the preset captured at
+  // start in a live workout (#3990); it replaces the free-text equipment.
+  const liveConfig = useActiveWorkoutStore((s) =>
+    isLive ? s.exerciseConfigs[String(exercise.id)] : undefined
+  );
+  const machine = exercise.machine ?? liveConfig?.machine ?? null;
+  const machineSettingsEditor = useMachineSettingsEditor();
+  const equipmentBrand =
+    exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
+  const linkedMachineMissing =
+    machines != null &&
+    exercise.machine_id != null &&
+    !machines.some((m) => m.id === exercise.machine_id);
+  // Only a fresh list proves a deletion: clear that link so the save isn't
+  // rejected. Until then a cached list may just not know the machine yet.
+  const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
+  useEffect(() => {
+    if (linkedMachineDeleted && onUpdateProgression) {
+      onUpdateProgression(exercise.id, { machineId: null, machine: null });
+    }
+  }, [linkedMachineDeleted, onUpdateProgression, exercise.id]);
+  const machineOptions = useMemo(
+    () =>
+      linkedMachineMissing && !linkedMachineDeleted && exercise.machine
+        ? [exercise.machine, ...(machines ?? [])]
+        : [...(machines ?? [])],
+    [linkedMachineMissing, linkedMachineDeleted, exercise.machine, machines]
+  );
 
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
@@ -496,12 +608,31 @@ function ActiveWorkoutExerciseCard({
     [handleCommitProgression, weightUnit]
   );
 
+  // Typed text is kept while typing and stored bounded; on blur the field
+  // shows the bounded value, so what is shown is what will be saved.
+  const failureSettingInput = (
+    field: FailureSettingField,
+    text: string,
+    setText: (value: string) => void
+  ) => ({
+    value: text,
+    onChangeText: (val: string) => {
+      setText(val);
+      handleCommitProgression({ [field]: boundedSetting(val, field) });
+    },
+    onBlur: () => setText(optionalText(boundedSetting(text, field))),
+  });
+  const offPlaceholder = t('activeWorkout.progression.optionOff', {
+    defaultValue: 'Off',
+  });
+
   // Assumed (placeholder) weight/reps per row — live only.
   const assumedSetValues = useLiveAssumedSetValues(
     exercise,
     previousSessionSets,
     weightUnit,
-    isLive
+    isLive,
+    earlierSessions
   );
   // Ramp rounding for store-side resolution (lock-screen completes, the HUD)
   // follows the unit the rows render in.
@@ -561,6 +692,8 @@ function ActiveWorkoutExerciseCard({
   // During a live workout, the newest reading the watch sent for this
   // exercise instead; the saved average only exists once the workout is.
   const liveBpm = useLiveHeartRate(isLive ? String(exercise.id) : null);
+  // Live readings take the person's heart rate zone color, as on the watch.
+  const liveZoneColor = useHeartRateZoneColor(liveBpm);
   const heartRateText = (() => {
     if (!readOnly) return liveBpm != null ? String(liveBpm) : null;
     const avg = exercise.avg_heart_rate;
@@ -742,11 +875,11 @@ function ActiveWorkoutExerciseCard({
               >
                 {name}
               </Text>
-              {exercise.equipment_brand ? (
-                <Text className="text-xs text-text-muted mt-0.5">
-                  {exercise.equipment_brand}
-                </Text>
-              ) : null}
+              <ExerciseMachineLine
+                machine={machine}
+                equipmentBrand={equipmentBrand}
+                showNotes={false}
+              />
             </View>
             <Text
               className="text-sm text-text-muted"
@@ -805,6 +938,7 @@ function ActiveWorkoutExerciseCard({
             autoPlay={false}
           />
         ) : null}
+        {isLive && !readOnly ? machineSettingsEditor.modal : null}
         <Pressable
           onPress={() => onToggleExpanded(exercise.id)}
           onLongPress={longPressMenu}
@@ -822,11 +956,13 @@ function ActiveWorkoutExerciseCard({
           >
             {name}
           </Text>
-          {exercise.equipment_brand ? (
-            <Text className="text-xs text-text-muted mt-0.5">
-              {exercise.equipment_brand}
-            </Text>
-          ) : null}
+          <ExerciseMachineLine
+            machine={machine}
+            equipmentBrand={equipmentBrand}
+            onEditSettings={
+              isLive && !readOnly ? machineSettingsEditor.openEditor : undefined
+            }
+          />
         </Pressable>
         {!readOnly && (
           <Pressable
@@ -865,6 +1001,74 @@ function ActiveWorkoutExerciseCard({
         {/* Apple-Style Modern Progression Configuration (Preset Edit Mode) */}
         {isEdit && onUpdateProgression != null && (
           <View className="mt-2 mb-1 px-1">
+            {machines != null && (
+              <View className="mb-2" testID="exercise-machine-picker">
+                <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
+                  {t('machines.machine', { defaultValue: 'Machine' })}
+                </Text>
+                <View className="flex-row flex-wrap gap-1.5">
+                  {[
+                    {
+                      id: null,
+                      title: t('machines.noMachine', {
+                        defaultValue: 'No machine',
+                      }),
+                    },
+                    ...machineOptions.map((option) => ({
+                      id: option.id,
+                      title: gymMachineTitle(option),
+                    })),
+                  ].map((option) => {
+                    const selected =
+                      (exercise.machine_id ?? null) === option.id;
+                    return (
+                      <Pressable
+                        key={option.id ?? 'none'}
+                        onPress={() => {
+                          const picked =
+                            option.id == null
+                              ? null
+                              : (machineOptions.find(
+                                  (m) => m.id === option.id
+                                ) ?? null);
+                          handleCommitProgression({
+                            machineId: option.id,
+                            machine: picked
+                              ? {
+                                  id: picked.id,
+                                  name: picked.name,
+                                  label: picked.label,
+                                  brand: picked.brand,
+                                  notes: picked.notes,
+                                }
+                              : null,
+                          });
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={option.title}
+                        className={`px-2.5 py-1.5 rounded-lg border ${
+                          selected
+                            ? 'bg-accent-primary/15 border-accent-primary'
+                            : 'bg-raised border-border-subtle'
+                        }`}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          className={`text-xs ${
+                            selected
+                              ? 'font-semibold text-text-primary'
+                              : 'text-text-secondary'
+                          }`}
+                        >
+                          {option.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
             <Pressable
               onPress={() => setProgressionEditorOpen((prev) => !prev)}
               accessibilityRole="button"
@@ -1058,6 +1262,131 @@ function ActiveWorkoutExerciseCard({
                         }}
                       />
                     </View>
+                  </View>
+                )}
+
+                {/* Failure handling and AMRAP bonus (#3834): weight
+                    progression only; empty is off */}
+                {isWeightProgression && (
+                  <View className="gap-2">
+                    <View className="flex-row items-end gap-3">
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.deloadAfterMisses', {
+                            defaultValue: 'Misses before deload',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'failuresAllowed',
+                            editFailuresAllowed,
+                            setEditFailuresAllowed
+                          )}
+                          keyboardType="number-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.deloadAfterMisses',
+                            {
+                              defaultValue: 'Misses before deload',
+                            }
+                          )}
+                          placeholder={offPlaceholder}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.deloadPercent', {
+                            defaultValue: 'Deload %',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'deloadPercent',
+                            editDeloadPercent,
+                            setEditDeloadPercent
+                          )}
+                          keyboardType="decimal-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.deloadPercent',
+                            {
+                              defaultValue: 'Deload %',
+                            }
+                          )}
+                          placeholder={String(DEFAULT_DELOAD_PERCENT)}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                    </View>
+                    <View className="flex-row items-end gap-3">
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.amrapBonusReps', {
+                            defaultValue: 'AMRAP bonus at reps',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'amrapBonusReps',
+                            editAmrapBonusReps,
+                            setEditAmrapBonusReps
+                          )}
+                          keyboardType="number-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.amrapBonusReps',
+                            {
+                              defaultValue: 'AMRAP bonus at reps',
+                            }
+                          )}
+                          placeholder={offPlaceholder}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                          {t('activeWorkout.progression.amrapBonusMultiplier', {
+                            defaultValue: 'Increment multiple',
+                          })}
+                        </Text>
+                        <FormInput
+                          {...failureSettingInput(
+                            'amrapBonusMultiplier',
+                            editAmrapBonusMultiplier,
+                            setEditAmrapBonusMultiplier
+                          )}
+                          keyboardType="decimal-pad"
+                          accessibilityLabel={t(
+                            'activeWorkout.progression.amrapBonusMultiplier',
+                            {
+                              defaultValue: 'Increment multiple',
+                            }
+                          )}
+                          placeholder={String(DEFAULT_AMRAP_BONUS_MULTIPLIER)}
+                          style={{
+                            height: 38,
+                            fontSize: 14,
+                            paddingHorizontal: 10,
+                          }}
+                        />
+                      </View>
+                    </View>
+                    <Text className="text-[11px] text-text-muted">
+                      {t('activeWorkout.progression.failureHint', {
+                        defaultValue:
+                          'A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).',
+                      })}
+                    </Text>
                   </View>
                 )}
 
@@ -1326,8 +1655,14 @@ function ActiveWorkoutExerciseCard({
               </View>
             )}
             {heartRateText != null && (
-              <View
-                className="flex-row items-center"
+              <ExerciseHeartRateChip
+                text={heartRateText}
+                color={
+                  !readOnly ? (liveZoneColor ?? heartRateColor) : heartRateColor
+                }
+                valueColor={
+                  !readOnly ? (liveZoneColor ?? undefined) : undefined
+                }
                 accessibilityLabel={
                   readOnly
                     ? t('activeWorkout.exercise.heartRateFor', {
@@ -1339,18 +1674,7 @@ function ActiveWorkoutExerciseCard({
                         name,
                       })
                 }
-              >
-                <Icon name="heart-rate" size={14} color={heartRateColor} />
-                <Text
-                  className="text-sm text-text-secondary ml-1"
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
-                  {heartRateText}{' '}
-                  {t('activeWorkout.exercise.heartRateUnit', {
-                    defaultValue: 'bpm',
-                  })}
-                </Text>
-              </View>
+              />
             )}
             {showPlates && plateTargetKgValue != null && (
               <PlateBarGraphic
@@ -1416,29 +1740,10 @@ function ActiveWorkoutExerciseCard({
         )}
 
         {!cardioForm && isBodyweightModality(modality) && (
-          <View
-            className="mx-1 mb-1 flex-row items-start gap-2 rounded-lg bg-surface-secondary px-3 py-2"
-            accessibilityRole="text"
-            testID="bodyweight-banner"
-          >
-            <Icon name="info-circle" size={14} color={accentPrimary} />
-            <Text className="flex-1 text-xs text-text-secondary">
-              {bodyWeightKg != null
-                ? t('workout.bodyweightBanner', {
-                    defaultValue:
-                      'Bodyweight exercise: counts your body weight ({{bodyWeight}} {{unit}}) plus the weight you enter. Use a minus sign for assistance.',
-                    bodyWeight: formatLocalizedNumber(
-                      weightFromKg(bodyWeightKg, weightUnit),
-                      { maximumFractionDigits: 1 }
-                    ),
-                    unit: unitLabel,
-                  })
-                : t('workout.bodyweightBannerNoWeight', {
-                    defaultValue:
-                      'Bodyweight exercise: counts your body weight plus the weight you enter. Use a minus sign for assistance. Log a body weight so volume can be calculated.',
-                  })}
-            </Text>
-          </View>
+          <BodyweightBanner
+            bodyWeightKg={bodyWeightKg}
+            weightUnit={weightUnit}
+          />
         )}
 
         {!cardioForm && exercise.sets.length > 0 && (
@@ -1460,7 +1765,7 @@ function ActiveWorkoutExerciseCard({
                 <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
                   {t('workout.sec', { defaultValue: 'Sec' })}
                 </Text>
-                {readOnly && modality === 'duration_distance' && (
+                {(readOnly || isLive) && modality === 'duration_distance' && (
                   <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
                     {distanceUnit === 'miles'
                       ? t('workout.mi', { defaultValue: 'mi' })

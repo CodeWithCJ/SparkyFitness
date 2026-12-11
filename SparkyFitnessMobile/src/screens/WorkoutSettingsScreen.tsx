@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
 import { View, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +45,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
     queryFn: fetchWorkoutCoachingSettings,
   });
 
+  const variationSuggestions = useVariationSuggestions();
   const { mutate: updateCoachingSettings, isPending: isUpdatingCoaching } =
     useMutation({
       mutationFn: saveWorkoutCoachingSettings,
@@ -93,15 +95,6 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   const setPlannedValuesAsPlaceholders = useAppPreferencesStore(
     (s) => s.setPlannedValuesAsPlaceholders
   );
-  const nowCardEnabled = useAppPreferencesStore((s) => s.activeWorkoutNowCard);
-  const setNowCardEnabled = useAppPreferencesStore(
-    (s) => s.setActiveWorkoutNowCard
-  );
-  const workoutView = useAppPreferencesStore((s) => s.activeWorkoutView);
-  const guidedWorkoutEnabled = useAppPreferencesStore(
-    (s) => s.guidedWorkoutEnabled
-  );
-  const setWorkoutView = useAppPreferencesStore((s) => s.setActiveWorkoutView);
   const focusMedia = useAppPreferencesStore((s) => s.focusMediaDefault);
   const setFocusMedia = useAppPreferencesStore((s) => s.setFocusMediaDefault);
   const restSheetRef = useRef<RestPeriodSheetRef>(null);
@@ -287,104 +280,38 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
         />
 
         <SettingsRow
-          title={t('workoutSettings.workoutView', {
-            defaultValue: 'Workout view',
+          title={t('workoutSettings.focusMedia', {
+            defaultValue: 'Exercise photo',
           })}
-          subtitle={
-            guidedWorkoutEnabled
-              ? t('workoutSettings.workoutViewGuidedSubtitle', {
-                  defaultValue:
-                    'Guided workouts always use the list. Focus applies when guided mode is off.',
-                })
-              : t('workoutSettings.workoutViewSubtitle', {
-                  defaultValue:
-                    'List shows every exercise in one scrolling list; Focus shows one exercise at a time with a large photo card.',
-                })
-          }
+          subtitle={t('workoutSettings.focusMediaSubtitle', {
+            defaultValue:
+              'Show the exercise photo large or as a small thumbnail. You can change it during the workout.',
+          })}
           subtitleNumberOfLines={0}
-          testID="workout-view-picker"
+          testID="focus-media-picker"
           rightAccessory={
             <View style={{ width: 150 }}>
               <SegmentedControl
                 segments={[
                   {
-                    key: 'list',
-                    label: t('workoutSettings.workoutViewList', {
-                      defaultValue: 'List',
+                    key: 'expanded',
+                    label: t('workoutSettings.focusMediaLarge', {
+                      defaultValue: 'Large',
                     }),
                   },
                   {
-                    key: 'focus',
-                    label: t('workoutSettings.workoutViewFocus', {
-                      defaultValue: 'Focus',
+                    key: 'minimized',
+                    label: t('workoutSettings.focusMediaSmall', {
+                      defaultValue: 'Small',
                     }),
                   },
                 ]}
-                activeKey={workoutView}
-                onSelect={setWorkoutView}
+                activeKey={focusMedia}
+                onSelect={setFocusMedia}
               />
             </View>
           }
         />
-
-        {/* Each view's own option: the photo card for Focus, the pinned Now
-            card for List (the focus view already shows the set to do now). */}
-        {workoutView === 'focus' ? (
-          <SettingsRow
-            title={t('workoutSettings.focusMedia', {
-              defaultValue: 'Exercise photo',
-            })}
-            subtitle={t('workoutSettings.focusMediaSubtitle', {
-              defaultValue:
-                'Open the focus view with the large photo card or a small thumbnail. You can change it during the workout.',
-            })}
-            subtitleNumberOfLines={0}
-            testID="focus-media-picker"
-            rightAccessory={
-              <View style={{ width: 150 }}>
-                <SegmentedControl
-                  segments={[
-                    {
-                      key: 'expanded',
-                      label: t('workoutSettings.focusMediaLarge', {
-                        defaultValue: 'Large',
-                      }),
-                    },
-                    {
-                      key: 'minimized',
-                      label: t('workoutSettings.focusMediaSmall', {
-                        defaultValue: 'Small',
-                      }),
-                    },
-                  ]}
-                  activeKey={focusMedia}
-                  onSelect={setFocusMedia}
-                />
-              </View>
-            }
-          />
-        ) : (
-          <SettingsRow
-            title={t('workoutSettings.nowCard', {
-              defaultValue: 'Now card',
-            })}
-            subtitle={t('workoutSettings.nowCardSubtitle', {
-              defaultValue:
-                'Pin the set to do now above the exercise list: its target in large type, the exercise photo, what comes next, and Swap to do another exercise first.',
-            })}
-            subtitleNumberOfLines={0}
-            rightAccessory={
-              <Switch
-                testID="workout-now-card-switch"
-                value={nowCardEnabled}
-                onValueChange={setNowCardEnabled}
-                accessibilityLabel={t('workoutSettings.nowCard', {
-                  defaultValue: 'Now card',
-                })}
-              />
-            }
-          />
-        )}
 
         <SettingsRow
           title={t('workoutSettings.warmupCalculator', {
@@ -431,6 +358,31 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
                 {
                   defaultValue: 'Adaptive suggestions',
                 }
+              )}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.variationSuggestions', {
+            defaultValue: 'Variation suggestions',
+          })}
+          subtitle={t('workoutSettings.variationSuggestionsSubtitle', {
+            defaultValue:
+              'Suggests swapping an exercise you have done in most recent workouts.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={variationSuggestions.enabled}
+              disabled={
+                variationSuggestions.isLoading ||
+                variationSuggestions.isUpdating
+              }
+              onValueChange={variationSuggestions.setEnabled}
+              accessibilityLabel={t(
+                'workoutSettings.variationSuggestionsAccessibility',
+                { defaultValue: 'Variation suggestions' }
               )}
             />
           }

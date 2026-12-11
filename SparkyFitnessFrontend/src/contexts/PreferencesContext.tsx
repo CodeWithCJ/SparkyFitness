@@ -15,6 +15,8 @@ import { format, parseISO, startOfDay } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { normalizeTimeFormat } from '@/utils/timeFormatters';
 import {
+  type FoodQuantityMode,
+  type NutrientDisplayMode,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
   VitaminCalculationAlgorithm,
@@ -49,6 +51,11 @@ import {
   type BacDistributionFormula,
   type BacDisplayUnit,
   DEFAULT_CHART_SCALE_MODE,
+  DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+  DEFAULT_WEIGHT_TREND_METHOD,
+  clampEmaAlpha,
+  isWeightTrendMethod,
+  type WeightTrendMethod,
   DEFAULT_TEMPERATURE_UNIT,
   isTemperatureUnit,
   isGlucoseUnit,
@@ -149,6 +156,11 @@ interface PreferencesContextType {
   measurementDecimalPlaces: number;
   chartScaleMode: ChartScaleMode;
   setChartScaleMode: (mode: ChartScaleMode) => void;
+  /** How the weight trend on charts is smoothed (display only; never reaches a calorie target). */
+  weightTrendSmoothing: WeightTrendMethod;
+  setWeightTrendSmoothing: (method: WeightTrendMethod) => void;
+  weightTrendEmaAlpha: number;
+  setWeightTrendEmaAlpha: (alpha: number) => void;
   glucoseUnit: GlucoseUnit;
   setGlucoseUnit: (unit: GlucoseUnit) => void;
   temperatureUnit: TemperatureUnit;
@@ -157,6 +169,7 @@ interface PreferencesContextType {
   goalModeCalculationMethod: GoalModeCalculationMethod;
   adaptiveActivitySeparate: boolean;
   adjustMacrosWithExercise: boolean;
+  autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
   goalModeCustomPercentage: number;
@@ -300,12 +313,20 @@ export interface DefaultPreferences {
   first_day_of_week: number;
   measurement_decimal_places: number;
   chart_scale_mode: ChartScaleMode;
+  weight_trend_smoothing?: WeightTrendMethod;
+  weight_trend_ema_alpha?: number;
+  // Saved on their own by useFoodLoggingPreferences, never by the Save button.
+  default_food_quantity_mode?: FoodQuantityMode;
+  nutrient_display_mode?: NutrientDisplayMode;
+  default_food_share_public?: boolean;
+  default_exercise_share_public?: boolean;
   default_glucose_unit?: GlucoseUnit;
   default_temperature_unit?: TemperatureUnit;
   goal_mode: GoalMode;
   goal_mode_calculation_method: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
+  auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
   goal_mode_custom_percentage: number;
@@ -428,10 +449,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [chartScaleMode, setChartScaleModeState] = useState<ChartScaleMode>(
     DEFAULT_CHART_SCALE_MODE
   );
+  const [weightTrendSmoothing, setWeightTrendSmoothingState] =
+    useState<WeightTrendMethod>(DEFAULT_WEIGHT_TREND_METHOD);
+  const [weightTrendEmaAlpha, setWeightTrendEmaAlphaState] = useState<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [glucoseUnit, setGlucoseUnitState] =
     useState<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
   // Only explicit unit edits may overwrite a preference saved by another session.
   const loadedGlucoseUnit = useRef<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
+  // What the server held when preferences loaded: a save sends the weight trend choice
+  // only when it was changed here, so another device's newer choice is not overwritten.
+  const loadedWeightTrendSmoothing = useRef<WeightTrendMethod>(
+    DEFAULT_WEIGHT_TREND_METHOD
+  );
+  const loadedWeightTrendEmaAlpha = useRef<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -439,6 +473,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [goalModeCalculationMethod, setGoalModeCalculationMethodState] =
     useState<GoalModeCalculationMethod>('manual');
   const [adjustMacrosWithExercise, setAdjustMacrosWithExerciseState] =
+    useState(false);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighInState] =
     useState(false);
   const [calorieCyclingMode, setCalorieCyclingModeState] =
     useState<CalorieCyclingMode>('off');
@@ -896,6 +932,17 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setChartScaleModeState(
               data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
             );
+            // A server older than this setting sends neither field: the long-standing 7-day average.
+            loadedWeightTrendSmoothing.current = isWeightTrendMethod(
+              data.weight_trend_smoothing
+            )
+              ? data.weight_trend_smoothing
+              : DEFAULT_WEIGHT_TREND_METHOD;
+            loadedWeightTrendEmaAlpha.current = clampEmaAlpha(
+              data.weight_trend_ema_alpha
+            );
+            setWeightTrendSmoothingState(loadedWeightTrendSmoothing.current);
+            setWeightTrendEmaAlphaState(loadedWeightTrendEmaAlpha.current);
             loadedGlucoseUnit.current = isGlucoseUnit(data.default_glucose_unit)
               ? data.default_glucose_unit
               : DEFAULT_GLUCOSE_UNIT;
@@ -911,6 +958,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             setAdjustMacrosWithExerciseState(
               data.adjust_macros_with_exercise ?? false
+            );
+            setAutoUpdateMacrosWithWeighInState(
+              data.auto_update_macros_with_weigh_in ?? false
             );
             setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
             setCalorieCyclingOffsetsState(
@@ -1195,6 +1245,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
           edits.adaptiveActivitySeparate ?? adaptiveActivitySeparate,
         adjust_macros_with_exercise:
           edits.adjustMacrosWithExercise ?? adjustMacrosWithExercise,
+        auto_update_macros_with_weigh_in:
+          edits.autoUpdateMacrosWithWeighIn ?? autoUpdateMacrosWithWeighIn,
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
@@ -1225,6 +1277,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         bac_display_unit: edits.bacDisplayUnit ?? bacDisplayUnit,
       };
 
+      const smoothingMethod =
+        edits.weightTrendSmoothing ?? weightTrendSmoothing;
+      const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+
       try {
         // The reload stays in the queue too, so the last reload always runs
         // after the last save and the screen ends on the saved values.
@@ -1232,7 +1288,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         await runInOrder(async () => {
           try {
             if (currentAccount.current !== account) return;
-            await updatePreferences(prefsToSave);
+            // Decided here, not when the save was asked for: an earlier save in the
+            // queue may have changed what the server holds since.
+            const smoothing: Partial<DefaultPreferences> = {
+              ...(smoothingMethod !== loadedWeightTrendSmoothing.current
+                ? { weight_trend_smoothing: smoothingMethod }
+                : {}),
+              ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
+                ? { weight_trend_ema_alpha: smoothingAlpha }
+                : {}),
+            };
+            await updatePreferences({ ...prefsToSave, ...smoothing });
+            // The server accepted it, so it is the new baseline even if the reload
+            // below fails.
+            if (currentAccount.current === account) {
+              loadedWeightTrendSmoothing.current = smoothingMethod;
+              loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+            }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.
             if (queuedSaves.current === 1)
@@ -1297,12 +1369,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1636,12 +1711,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1664,6 +1742,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       setStandardDrinkGrams,
       setMeasurementDecimalPlaces: setMeasurementDecimalPlacesState,
       setChartScaleMode: setChartScaleModeState,
+      setWeightTrendSmoothing: setWeightTrendSmoothingState,
+      setWeightTrendEmaAlpha: setWeightTrendEmaAlphaState,
       setTemperatureUnit: setTemperatureUnitState,
       setGlucoseUnit: setGlucoseUnitState,
       setGoalMode,
@@ -1761,12 +1841,15 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,

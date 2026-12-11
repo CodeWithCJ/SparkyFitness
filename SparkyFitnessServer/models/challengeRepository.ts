@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
 import type { CalorieLinkResolution } from '@workspace/shared';
 
 /**
@@ -1127,26 +1131,7 @@ async function getMemberEntries(
     // row), from the member's own rows only.
     const { rows } = await client.query(
       `WITH sessions AS (
-         SELECT pe.id, json_build_object(
-                  'source', pe.source,
-                  'finished_at', pe.finished_at,
-                  'edited', pe.updated_at > pe.created_at OR EXISTS (
-                    SELECT 1 FROM exercise_entries pe_e
-                     WHERE pe_e.exercise_preset_entry_id = pe.id
-                       AND pe_e.user_id = pe.user_id
-                       AND pe_e.updated_at > pe_e.created_at),
-                  'has_plan_assignment', EXISTS (
-                    SELECT 1 FROM exercise_entries pe_e
-                     WHERE pe_e.exercise_preset_entry_id = pe.id
-                       AND pe_e.user_id = pe.user_id
-                       AND pe_e.workout_plan_assignment_id IS NOT NULL),
-                  'sets', COALESCE((
-                    SELECT json_agg(json_build_object(
-                             'completed_at', pe_s.completed_at, 'started_at', pe_s.started_at))
-                      FROM exercise_entry_sets pe_s
-                      JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
-                     WHERE pe_e.exercise_preset_entry_id = pe.id
-                       AND pe_e.user_id = pe.user_id), '[]'::json)) AS session
+         SELECT pe.id, ${plannedSessionJsonSql('pe', 'pe')} AS session
            FROM exercise_preset_entries pe
           WHERE pe.user_id = $1
             AND pe.id IN (
@@ -1170,7 +1155,7 @@ async function getMemberEntries(
                  LEFT JOIN exercise_entry_hr_zones z
                    ON z.exercise_entry_id = e.id AND z.zone_index = zi
                 HAVING SUM(COALESCE(z.seconds_in_zone, 0)) > 0) AS zone_seconds,
-              e.updated_at > e.created_at AS edited,
+              ${plannedEntryEditedSql('e')} AS edited,
               (SELECT json_agg(json_build_object(
                         'weight', s.weight, 'reps', s.reps, 'set_type', s.set_type,
                         'completed_at', s.completed_at, 'started_at', s.started_at))

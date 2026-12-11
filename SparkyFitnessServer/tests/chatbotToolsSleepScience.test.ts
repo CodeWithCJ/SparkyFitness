@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 vi.mock('../services/sleepScienceService.js', () => ({
   default: {
@@ -12,12 +20,18 @@ vi.mock('../services/sleepScienceService.js', () => ({
   },
 }));
 
+vi.mock('../services/dailyScoresService.js', () => ({
+  default: { getDailyScores: vi.fn() },
+}));
+
 vi.mock('../config/logging.js', () => ({
   log: vi.fn(),
 }));
 
 import sleepScienceService from '../services/sleepScienceService.js';
+import dailyScoresService from '../services/dailyScoresService.js';
 import { buildSleepScienceTools } from '../ai/tools/sleepScienceTools.js';
+import { addDays } from '@workspace/shared';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 const opts = toolOpts;
@@ -43,6 +57,96 @@ function getTool() {
 describe('sparky_get_sleep_science', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('reports the day’s three scores with their caveats', async () => {
+    vi.mocked(dailyScoresService.getDailyScores).mockResolvedValue({
+      date: '2026-11-02',
+      recovery: {
+        score: 64,
+        status: 'ok',
+        readiness: {
+          score: 64,
+          level: 'moderate',
+          factors: { hrv: 70, sleep: 80 },
+          warnings: ['respiration'],
+          overreachingPattern: true,
+          weakest: 'hrv',
+        },
+      },
+      strain: {
+        score: 58,
+        status: 'learning',
+        level: 'moderate',
+        raw: 150,
+        anchor: 250,
+        components: { cardio: 30, muscular: 100, allDay: 20 },
+        effortAssumed: true,
+      },
+      sleep: {
+        score: 79,
+        status: 'ok',
+        parts: [],
+        needHours: 8,
+        deviceScore: 85,
+        scoreSource: 'device',
+        sparkyScore: 79,
+        source: 'Oura',
+      },
+    });
+    const result = (await getTool().execute!(
+      { action: 'daily_scores', date: '2026-11-02' },
+      opts
+    )) as string;
+    expect(result).toContain('# Daily Scores (2026-11-02)');
+    expect(result).toContain('- Recovery: 64/100');
+    expect(result).toContain(
+      'Strain: 58/100 (still learning your usual range)'
+    );
+    expect(result).toContain('lifting effort assumed');
+    expect(result).toContain("reported by Oura; Sparky's own score is 79");
+    expect(result).toContain('capped by: respiration');
+    expect(result).toContain('overreaching');
+    expect(result).toContain('a normal score does not rule out illness');
+    expect(dailyScoresService.getDailyScores).toHaveBeenCalledWith(
+      'user-1',
+      '2026-11-02'
+    );
+  });
+
+  it('says there is no data instead of a zero', async () => {
+    vi.mocked(dailyScoresService.getDailyScores).mockResolvedValue({
+      date: '2026-11-02',
+      recovery: {
+        score: null,
+        status: 'noData',
+        readiness: { score: null, level: 'noData', factors: {}, weakest: null },
+      },
+      strain: {
+        score: null,
+        status: 'noData',
+        level: 'noData',
+        raw: 0,
+        anchor: 0,
+        components: { cardio: 0, muscular: 0, allDay: 0 },
+        effortAssumed: false,
+      },
+      sleep: {
+        score: null,
+        status: 'noData',
+        parts: [],
+        needHours: null,
+        deviceScore: null,
+        source: null,
+      },
+    });
+    const result = (await getTool().execute!(
+      { action: 'daily_scores', date: '2026-11-02' },
+      opts
+    )) as string;
+    expect(result).toContain('- Recovery: no data');
+    expect(result).toContain('- Strain: no data');
+    expect(result).toContain('- Sleep: no data');
   });
 
   it('reports sleep debt (inferred default action from {})', async () => {
@@ -217,5 +321,91 @@ describe('sparky_get_sleep_science', () => {
     svc.calculateSleepDebt.mockRejectedValue(new Error('boom'));
     const result = await getTool().execute!({ action: 'sleep_debt' }, opts);
     expect(result).toBe(DB_ERROR_TEXT);
+  });
+});
+
+// #3713: the tool publishes one flat schema (date, window_days for every
+// action) while each action's runtime schema is strict. A key from another
+// action is read for what it means: dropped when it cannot change the answer,
+// otherwise rejected with the keys the chosen action does accept.
+describe('sparky_get_sleep_science cross-action keys', () => {
+  // Pinned so a run that straddles midnight cannot flake.
+  const today = '2026-06-15';
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+  const debt = {
+    currentDebt: 1,
+    debtCategory: 'low',
+    sleepNeed: 8,
+    paybackTime: 1,
+    trend: { direction: 'stable', change7d: 0 },
+    last14Days: [],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    svc.calculateSleepDebt.mockResolvedValue(debt);
+  });
+
+  it("drops today's date on an action that always answers for today", async () => {
+    const result = await getTool().execute!(
+      { action: 'sleep_debt', date: today },
+      opts
+    );
+    expect(svc.calculateSleepDebt).toHaveBeenCalledWith('user-1');
+    expect(result).toContain('# Sleep Debt');
+  });
+
+  it("drops window_days equal to sleep debt's fixed 14-day window", async () => {
+    const result = await getTool().execute!(
+      { action: 'sleep_debt', window_days: 14 },
+      opts
+    );
+    expect(svc.calculateSleepDebt).toHaveBeenCalledWith('user-1');
+    expect(result).toContain('# Sleep Debt');
+  });
+
+  it('rejects a past date and says the action takes no other parameters', async () => {
+    const result = (await getTool().execute!(
+      { action: 'sleep_debt', date: addDays(today, -3) },
+      opts
+    )) as string;
+    expect(svc.calculateSleepDebt).not.toHaveBeenCalled();
+    expect(result).toContain('Error [VALIDATION]');
+    expect(result).toContain('"date"');
+    expect(result).toContain(
+      "Action 'sleep_debt' takes no parameters besides action."
+    );
+  });
+
+  it('rejects a different window and names what the action accepts', async () => {
+    const result = (await getTool().execute!(
+      { action: 'sleep_debt', window_days: 30 },
+      opts
+    )) as string;
+    expect(svc.calculateSleepDebt).not.toHaveBeenCalled();
+    expect(result).toContain('"window_days"');
+  });
+
+  it('keeps the date on daily_need, which takes one', async () => {
+    svc.getDailyNeed.mockRejectedValue(new Error('stop'));
+    await getTool().execute!({ action: 'daily_need', date: today }, opts);
+    expect(svc.getDailyNeed).toHaveBeenCalledWith('user-1', today);
+  });
+
+  it('lists the accepted keys for an action that has some', async () => {
+    const result = (await getTool().execute!(
+      { action: 'recalculate_baseline', date: addDays(today, -3) },
+      opts
+    )) as string;
+    expect(svc.calculateBaseline).not.toHaveBeenCalled();
+    expect(result).toContain(
+      "Action 'recalculate_baseline' accepts only: window_days."
+    );
   });
 });

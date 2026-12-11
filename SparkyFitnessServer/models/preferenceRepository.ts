@@ -150,11 +150,19 @@ async function updateUserPreferences(
         bac_distribution_formula = COALESCE($65, bac_distribution_formula),
         bac_elimination_rate = COALESCE($66, bac_elimination_rate),
         bac_display_unit = COALESCE($67, bac_display_unit),
+        weight_trend_smoothing = COALESCE($68, weight_trend_smoothing),
+        weight_trend_ema_alpha = COALESCE($69, weight_trend_ema_alpha),
         measurement_decimal_places = COALESCE($40, measurement_decimal_places),
         added_sugar_algorithm = COALESCE($43, added_sugar_algorithm),
         calorie_safety_floor_mode = COALESCE($45, calorie_safety_floor_mode),
         calorie_safety_floor_value = COALESCE($46, calorie_safety_floor_value),
         chart_scale_mode = COALESCE($53, chart_scale_mode),
+        auto_update_macros_with_weigh_in = COALESCE($70, auto_update_macros_with_weigh_in),
+        default_food_quantity_mode = COALESCE($71, default_food_quantity_mode),
+        nutrient_display_mode = COALESCE($72, nutrient_display_mode),
+        default_food_share_public = COALESCE($73, default_food_share_public),
+        default_exercise_share_public = COALESCE($74, default_exercise_share_public),
+        variation_suggestions_enabled = COALESCE($75, variation_suggestions_enabled),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -226,6 +234,14 @@ async function updateUserPreferences(
         preferenceData.bac_distribution_formula,
         preferenceData.bac_elimination_rate,
         preferenceData.bac_display_unit,
+        preferenceData.weight_trend_smoothing,
+        preferenceData.weight_trend_ema_alpha,
+        preferenceData.auto_update_macros_with_weigh_in,
+        preferenceData.default_food_quantity_mode,
+        preferenceData.nutrient_display_mode,
+        preferenceData.default_food_share_public,
+        preferenceData.default_exercise_share_public,
+        preferenceData.variation_suggestions_enabled,
       ]
     );
     return result.rows[0];
@@ -336,6 +352,14 @@ async function upsertUserPreferences(
        bac_distribution_formula,
        bac_elimination_rate,
        bac_display_unit,
+       weight_trend_smoothing,
+       weight_trend_ema_alpha,
+       auto_update_macros_with_weigh_in,
+       default_food_quantity_mode,
+       nutrient_display_mode,
+       default_food_share_public,
+       default_exercise_share_public,
+       variation_suggestions_enabled,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -387,6 +411,14 @@ async function upsertUserPreferences(
        COALESCE($65, 'watson'),
        COALESCE($66, 0.150),
        COALESCE($67, 'permille'),
+       COALESCE($68, 'sma'),
+       COALESCE($69, 0.25),
+       COALESCE($70, FALSE),
+       COALESCE($71, 'current'),
+       COALESCE($72, 'consumed'),
+       COALESCE($73, FALSE),
+       COALESCE($74, FALSE),
+       COALESCE($75, TRUE),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -442,6 +474,8 @@ async function upsertUserPreferences(
        bac_distribution_formula = COALESCE($65, user_preferences.bac_distribution_formula),
        bac_elimination_rate = COALESCE($66, user_preferences.bac_elimination_rate),
        bac_display_unit = COALESCE($67, user_preferences.bac_display_unit),
+       weight_trend_smoothing = COALESCE($68, user_preferences.weight_trend_smoothing),
+       weight_trend_ema_alpha = COALESCE($69, user_preferences.weight_trend_ema_alpha),
        measurement_decimal_places = COALESCE(EXCLUDED.measurement_decimal_places, user_preferences.measurement_decimal_places),
        added_sugar_algorithm = COALESCE(EXCLUDED.added_sugar_algorithm, user_preferences.added_sugar_algorithm),
        calorie_safety_floor_mode = COALESCE($45, user_preferences.calorie_safety_floor_mode),
@@ -459,6 +493,13 @@ async function upsertUserPreferences(
        time_format = COALESCE($44, user_preferences.time_format),
        -- Read $53 directly rather than EXCLUDED, for the same reason as $47.
        chart_scale_mode = COALESCE($53, user_preferences.chart_scale_mode),
+       auto_update_macros_with_weigh_in = COALESCE($70, user_preferences.auto_update_macros_with_weigh_in),
+       default_food_quantity_mode = COALESCE($71, user_preferences.default_food_quantity_mode),
+       nutrient_display_mode = COALESCE($72, user_preferences.nutrient_display_mode),
+       default_food_share_public = COALESCE($73, user_preferences.default_food_share_public),
+       default_exercise_share_public = COALESCE($74, user_preferences.default_exercise_share_public),
+       -- Read $75 directly rather than EXCLUDED, for the same reason as $53.
+       variation_suggestions_enabled = COALESCE($75, user_preferences.variation_suggestions_enabled),
        updated_at = now()
      RETURNING *`,
       [
@@ -529,6 +570,14 @@ async function upsertUserPreferences(
         preferenceData.bac_distribution_formula,
         preferenceData.bac_elimination_rate,
         preferenceData.bac_display_unit,
+        preferenceData.weight_trend_smoothing,
+        preferenceData.weight_trend_ema_alpha,
+        preferenceData.auto_update_macros_with_weigh_in,
+        preferenceData.default_food_quantity_mode,
+        preferenceData.nutrient_display_mode,
+        preferenceData.default_food_share_public,
+        preferenceData.default_exercise_share_public,
+        preferenceData.variation_suggestions_enabled,
       ]
     );
     return result.rows[0];

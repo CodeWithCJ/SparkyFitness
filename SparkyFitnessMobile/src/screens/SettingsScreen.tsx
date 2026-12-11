@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { useCoachesAvailable } from '../hooks/useCoaches';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -36,6 +37,7 @@ import { formatRelativeTime } from '../utils/dateUtils';
 import type { DiagnosticQueryState } from '../types/diagnosticReport';
 import Constants from 'expo-constants';
 import { useDiscreetMode } from '../hooks/useDiscreetMode';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import WatchConnectivity from '../../modules/watch-connectivity';
 import { useNfcSupport } from '../hooks/useNfcSupport';
 
@@ -67,6 +69,9 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
 
   const { isConnected } = useServerConnection();
+  const coachesOn = useCoachesAvailable();
+  // Fasting's settings row leaves while fasting is off in Settings → Features.
+  const fastingOn = useMobileFeatures().isEnabled('fasting');
   const { activeConfig } = useServerConfigs();
   const { preferences: userPreferences } = usePreferences({
     enabled: isConnected,
@@ -300,6 +305,16 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
                   iconColor={catCalories}
                 />
               )}
+              {isConnected && coachesOn && (
+                <SettingsRow
+                  icon="sparkles"
+                  title={t('coaches.settings.title', {
+                    defaultValue: 'Coaches',
+                  })}
+                  onPress={() => navigation.navigate('CoachSettings')}
+                  iconColor={catBlue}
+                />
+              )}
               {isConnected && (
                 <SettingsRow
                   icon="microphone"
@@ -390,7 +405,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
                   iconColor={catPink}
                 />
               )}
-              {isConnected && (
+              {isConnected && fastingOn && (
                 <SettingsRow
                   icon="timer"
                   title={t('settings.rows.fasting', {

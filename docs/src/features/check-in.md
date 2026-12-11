@@ -1,6 +1,6 @@
 # Check-In
 
-The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into six tabs.
+The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into seven tabs.
 
 ## Measurements tab
 
@@ -18,6 +18,8 @@ The top of this tab has two cards side by side:
 
 Fasting behavior (the calorie threshold, pre-goal warning, and alerts) is configured under **Settings → Nutrition & Diet → Intermittent Fasting**. Your fasting history and stats live in [Reports](/features/reports).
 
+While Fasting is turned off on the website (**Settings → Features**), this tab is called **Mood** and holds only your mood check-ins: the fasting card and **Recent Fasts** leave. Its address stays the same, a fast that is running keeps running, and someone acting for you still sees the tab as **Fasting & Mood**.
+
 **Mood card**: answer "How are you feeling today?":
 
 - Set your **Overall mood** with the slider (or tap the emoji face under it): 15 built-in moods from *Sad* to *Excited*
@@ -30,9 +32,9 @@ Your mood over time is available through [Reports](/features/reports).
 
 ### Several check-ins a day
 
-On the web Check-In page, open the **Fasting & Mood** tab. The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
+On the web Check-In page, open the **Fasting & Mood** tab (**Mood** while Fasting is turned off). The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
 
-The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list.
+The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list while Fasting is on.
 
 Moods imported from Garmin or a file are not listed here and can't be edited. In Reports, the mood chart shows one value per day: the average of the moods you logged that day, or the Garmin or imported mood when you logged none. Its tooltip shows how many check-ins the day has.
 
@@ -50,7 +52,28 @@ A small daily space for breathing and meditation:
 
   Press **Begin Breathing**, follow the Inhale / Hold / Exhale / Rest prompts, and the session is logged when you press **Complete**.
 - **Meditation Timer**: run an open or timed session with **Start Timer**, **Pause**, and **Save & Finish**
-- **Today's Sessions**: log a session manually (type: *Meditation* or *Breathwork*, minutes and seconds), or edit and delete past sessions
+- **Today's Sessions**: log a session manually (type: *Meditation*, *Breathwork*, *Reflection*, *Mindful Walking*, *Yoga* or *Other*, minutes and seconds), or edit and delete past sessions
+
+While Mindfulness is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Oral care tab
+
+Log brushing, flossing and the rest of your oral care, run the brushing timer, and set your daily brushing goal. See [Oral Care](/features/oral-care). While Oral care is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Blood pressure tab
+
+Log blood pressure readings by hand and follow them over time. Readings that arrive from a connected device or from Health Connect, Apple Health, Withings or Garmin appear in the same list.
+
+- **Log a reading:** systolic, diastolic (mmHg) and optionally pulse, time, arm, body position and a note. It is saved on the day you have selected.
+- **Category:** each reading shows a category (Normal, Elevated, Stage 1, Stage 2, Severe) from the AHA/ACC adult thresholds. When systolic and diastolic fall in different categories, the higher one is shown. This is information, not a diagnosis.
+- **Trend:** the last 7, 30 or 90 days, with the average, a morning average (before noon), an evening average (from 17:00) and a **home average**.
+- **Home average:** follows the usual home-monitoring approach: the first day of readings is left out and the rest averaged, and it needs readings on at least 5 different days. A home average at or above 135/85 is flagged, because the home cutoff is lower than the clinic one.
+- **Editing:** any reading can be edited or deleted. A reading you logged by hand can change in full. A reading that came from a device or health app keeps its values and time, because the next sync would write the originals back; you can add the arm, body position, pulse and a note to it, and those stay across syncs. A deleted device reading can come back when it syncs again.
+- **Family access:** a profile you view through Family Access shows the readings, but only the account owner can log them here.
+
+On the mobile app, open **Library → Blood pressure** for the same list, averages and trend, and use **+** to add a reading. Press and hold a reading to delete it. Once you have a reading, a **Blood pressure** graph also joins the Health Trends on the Dashboard: a line each for systolic and diastolic, one point per day (the average of that day's readings), for the 7, 30 or 90 days you choose. Hide or reorder it in **Dashboard Settings → Health Trends**.
+
+You can hide it in **Settings → Profile & Account → Features → Blood pressure** on the website and **Settings → Features** in the app. Each app has its own switch. This only hides it; nothing is deleted. While it is off on the website, the tab leaves the page, and a link to it offers to turn it back on.
 
 ## Sleep tab
 

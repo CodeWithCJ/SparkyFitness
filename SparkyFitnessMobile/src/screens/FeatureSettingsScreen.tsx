@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -7,6 +8,7 @@ import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
   OPTIONAL_FEATURES,
+  isFeatureOffered,
   type ChoiceFeatureKey,
   type FeatureGroup,
   type FeatureKey,
@@ -221,13 +223,156 @@ function LabResultsFeatureRows() {
   );
 }
 
-/** One row per feature. A new registry key needs its own rows here. */
-function FeatureRows({ feature }: { feature: FeatureKey }) {
+function ImmunizationsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="immunizations"
+      icon="immunizations"
+      title={t('featureSettings.immunizations.title', {
+        defaultValue: 'Immunizations',
+      })}
+      description={t('featureSettings.immunizations.description', {
+        defaultValue:
+          'Keep a record of the vaccines you have had, with dose, lot and next-due date.',
+      })}
+    />
+  );
+}
+
+/** Supplements and GLP-1 tracking are part of it. Reminders stop while it is
+ * off; supplement nutrients still count in the day's totals. */
+function MedicationsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="medications"
+      icon="medication"
+      title={t('featureSettings.medications.title', {
+        defaultValue: 'Medications',
+      })}
+      description={t('featureSettings.medications.description', {
+        defaultValue:
+          'Medications, supplements and GLP-1 tracking. While it is off, reminders stop and come back when you turn it on; supplement nutrients still count in your totals.',
+      })}
+    />
+  );
+}
+
+function BloodPressureFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="bloodPressure"
+      icon="blood-pressure"
+      title={t('featureSettings.bloodPressure.title', {
+        defaultValue: 'Blood pressure',
+      })}
+      description={t('featureSettings.bloodPressure.description', {
+        defaultValue: 'Log blood pressure readings and follow the trend.',
+      })}
+    />
+  );
+}
+
+/** Brushing reminders stop while it is off and come back when it is on; a
+ * brushing timer already running is never cut off. */
+function OralCareFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="oralCare"
+      icon="oral-care"
+      title={t('featureSettings.oralCare.title', {
+        defaultValue: 'Oral care',
+      })}
+      description={t('featureSettings.oralCare.description', {
+        defaultValue:
+          'Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
+/** Goal alerts stop while it is off and come back when it is on; a fast that
+ * is running keeps running, as it lives on the server. */
+function FastingFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="fasting"
+      icon="timer"
+      title={t('featureSettings.fasting.title', {
+        defaultValue: 'Fasting',
+      })}
+      description={t('featureSettings.fasting.description', {
+        defaultValue:
+          'Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running.',
+      })}
+    />
+  );
+}
+
+/**
+ * The breathing and meditation timers live on MindfulnessDetail and
+ * MindfulnessLog, which the switch does not guard (the Dashboard card shows
+ * insights only), so a timer already open is never cut off.
+ */
+function MindfulnessFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="mindfulness"
+      icon="exercise-yoga"
+      title={t('featureSettings.mindfulness.title', {
+        defaultValue: 'Mindfulness',
+      })}
+      description={t('featureSettings.mindfulness.description', {
+        defaultValue:
+          'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.',
+      })}
+    />
+  );
+}
+
+/** AI coaches (#2013): messages from coaches in Sparky chat. Off by default. */
+function AiCoachesFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="aiCoaches"
+      icon="sparkles"
+      title={t('featureSettings.aiCoaches.title', { defaultValue: 'Coaches' })}
+      description={t('featureSettings.aiCoaches.description', {
+        defaultValue:
+          'AI coaches that watch your food, training and sleep and send a short message when something is worth saying.',
+      })}
+    />
+  );
+}
+
+/** One row per feature. A new registry key needs its own rows here: the
+ * return type makes a missing case fail to compile. */
+function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
     case 'cycle':
       return <CycleFeatureRows />;
+    case 'medications':
+      return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRows />;
+    case 'bloodPressure':
+      return <BloodPressureFeatureRows />;
+    case 'oralCare':
+      return <OralCareFeatureRows />;
+    case 'fasting':
+      return <FastingFeatureRows />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRows />;
+    case 'aiCoaches':
+      return <AiCoachesFeatureRows />;
   }
 }
 
@@ -266,7 +411,9 @@ export default function FeatureSettingsScreen(
         </Text>
         {FEATURE_GROUPS.map((group) => {
           const keys = FEATURE_KEYS.filter(
-            (key) => OPTIONAL_FEATURES[key].group === group
+            (key) =>
+              OPTIONAL_FEATURES[key].group === group &&
+              isFeatureOffered(key, 'mobile')
           );
           if (keys.length === 0) return null;
           return (

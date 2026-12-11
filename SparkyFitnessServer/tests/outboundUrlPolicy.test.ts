@@ -5,6 +5,7 @@ import {
   assertOutboundUrlShapeAndLiteralAllowed,
   createGuardedDispatcher,
   createGuardedFetch,
+  createGuardedFetchWithWait,
   forNativeFetch,
   isOutboundUrlBlockedError,
   OutboundUrlBlockedError,
@@ -252,6 +253,37 @@ describe('createGuardedFetch over a real connection', () => {
           createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY)(`${baseUrl}/x`)
         )
       ).rejects.toBeInstanceOf(OutboundUrlBlockedError);
+    });
+  });
+
+  it('with its own long wait still completes and can be closed', async () => {
+    await withEchoServer(async (baseUrl) => {
+      const guarded = createGuardedFetchWithWait(
+        PRIVATE_ALLOWED_POLICY,
+        600_000
+      );
+      try {
+        const response = await guarded.fetch(`${baseUrl}/slow`);
+        expect(response.status).toBe(200);
+      } finally {
+        guarded.close();
+      }
+    });
+  });
+
+  it('with its own long wait keeps blocking a private address', async () => {
+    await withEchoServer(async (baseUrl) => {
+      const guarded = createGuardedFetchWithWait(
+        PUBLIC_ONLY_AI_NETWORK_POLICY,
+        600_000
+      );
+      try {
+        await expect(
+          Promise.resolve().then(() => guarded.fetch(`${baseUrl}/x`))
+        ).rejects.toBeInstanceOf(OutboundUrlBlockedError);
+      } finally {
+        guarded.close();
+      }
     });
   });
 });

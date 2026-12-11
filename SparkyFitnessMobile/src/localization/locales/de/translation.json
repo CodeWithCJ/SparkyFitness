@@ -166,7 +166,18 @@
       "title": "Glukoseeinheit",
       "subtitle": "Für Blutzucker-Diagramme.",
       "saveFailed": "Die Glukoseeinheit konnte nicht gespeichert werden.",
-      "loadFailed": "Die Einstellungen konnten nicht geladen werden. Tippen Sie hier, um es erneut zu versuchen."
+      "loadFailed": "Die Einstellungen konnten nicht geladen werden. Tippe hier, um es erneut zu versuchen."
+    },
+    "weightTrendSmoothing": {
+      "title": "Gewichtstrend-Glättung",
+      "subtitle": "Wie Trendlinie und Zieldatum in Diagrammen geglättet werden. Kalorienziele bleiben unberührt.",
+      "sma": "7-Tage-Durchschnitt",
+      "ema": "Exponentiell",
+      "strengthTitle": "Glättungsstärke",
+      "strengthSubtitle": "Ein höherer Anteil reagiert schneller auf neue Wiegewerte; ein niedrigerer dämpft tägliche Schwankungen stärker.",
+      "strengthValue": "{{percent}}% jedes neuen Tages",
+      "saveFailed": "Gewichtstrend-Glättung konnte nicht gespeichert werden.",
+      "loadFailed": "Einstellung konnte nicht geladen werden. Zum Wiederholen tippen."
     }
   },
   "languageSettings": {
@@ -315,7 +326,13 @@
       "invalidNumber": "Ungültige Zahl",
       "invalidNumberMessage": "Bitte gib gültige numerische Werte für Stärke und Dosis ein.",
       "updateFailed": "Die Aktualisierung der Medikation ist fehlgeschlagen: {{error}}",
-      "createFailed": "Das Anlegen des Medikaments ist fehlgeschlagen: {{error}}"
+      "createFailed": "Das Anlegen des Medikaments ist fehlgeschlagen: {{error}}",
+      "scheduleAndFrequency": "Einnahmeplan & Zeiten",
+      "scheduleHint": "Lege fest, wie oft und wann dieses Medikament über den Tag verteilt eingenommen wird.",
+      "doseOverride": "Dosis",
+      "addTimeSlot": "Weitere Uhrzeit hinzufügen",
+      "removeTimeSlot": "Zeitfenster {{index}} entfernen",
+      "calculatedTotalDose": "Gesamt pro Dosis: {{amount}} {{unit}}"
     },
     "detail": {
       "deleteTitle": "Medikament löschen",
@@ -353,7 +370,7 @@
       "markTaken": "{{title}} als eingenommen markieren",
       "unmark": "Markierung von {{title}} aufheben",
       "logTitle": "{{title}} erfassen",
-      "logged": "{{name}} eingetragen",
+      "logged": "{{name}} erfasst",
       "takenToast": "{{name}} eingenommen",
       "skippedToast": "{{name}} übersprungen",
       "unmarked": "Markierung von {{name}} aufgehoben",
@@ -430,7 +447,7 @@
       "invalidAmount": "Nährstoffmengen müssen Zahlen größer oder gleich null sein.",
       "nutrientsFailed": "Nährstoffe konnten nicht eingerichtet werden: {{error}}",
       "nutritionTitle": "Nährwerte pro Portion",
-      "nutritionHint": "Gib die Mengen vom Etikett für eine Portion ein. Jede protokollierte Dosis fügt sie deinem Tag hinzu.",
+      "nutritionHint": "Gib die Mengen vom Etikett für eine Portion ein. Jede erfasste Dosis fügt sie deinem Tag hinzu.",
       "energyAndMacros": "Energie und Makros",
       "vitaminsAndMinerals": "Vitamine, Mineralstoffe und mehr",
       "addNutrient": "Nährstoff hinzufügen",
@@ -708,6 +725,14 @@
       "saved": "Dosis aktualisiert",
       "saveFailed": "Speichern fehlgeschlagen: {{error}}",
       "site": "Injektionsstelle"
+    },
+    "frequency": {
+      "onceDaily": "1x täglich",
+      "bid": "2x täglich",
+      "tid": "3x täglich",
+      "qid": "4x täglich",
+      "prn": "Bei Bedarf",
+      "custom": "Benutzerdefiniert"
     }
   },
   "mealBuilder": {
@@ -797,7 +822,7 @@
     "calories": "Aktive Kalorien",
     "exerciseSession": "Trainingseinheit",
     "heartRateVariability": "Herzfrequenzvariabilität",
-    "vo2Max": "VO2max",
+    "vo2Max": "VO₂max",
     "wheelchairPushes": "Rollstuhl-Anschübe",
     "cervicalMucus": "Zervixschleim",
     "intermenstrualBleeding": "Zwischenblutung",
@@ -900,7 +925,7 @@
     "copyServerUpdateRequired": "Server-Update erforderlich",
     "copyServerUpdateGuidance": "Aktualisiere deinen SparkyFitness-Server, um Lebensmittel zu Familienmitgliedern zu kopieren.",
     "copyMealTypesFailed": "Die Zielmahlzeiten konnten nicht geladen werden. Bitte versuche es erneut.",
-    "selectedNutritionWithUnit": "Ausgewählt: {{calories}} {{unit}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
+    "selectedNutritionWithUnit": "Ausgewählt: {{calories}} {{unit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g",
     "mealCaloriesWithUnit": "{{calories}} {{unit}}",
     "nutritionSummaryWithUnit": "{{calories}} {{unit}} · P {{protein}} g · KH {{carbs}} g · F {{fat}} g",
     "copyCaloriesWithUnit": "{{calories}} {{unit}}"
@@ -916,13 +941,15 @@
       "moodCheckin": "Stimmungs-Check-ins",
       "oralCare": "Zahnputz-Erinnerungen",
       "mindfulness": "Meditations-Timer",
-      "challenges": "Challenges"
+      "challenges": "Challenges",
+      "coaches": "Coaches",
+      "immunizations": "Impferinnerungen"
     },
     "actions": {
       "completeSet": "Satz abschließen",
       "logAsTaken": "Als eingenommen erfassen",
       "skip": "Überspringen",
-      "logAllAsTaken": "Alle als eingenommen protokollieren",
+      "logAllAsTaken": "Alle als eingenommen erfassen",
       "skipAll": "Alle überspringen",
       "remindInMinutes": "In {{minutes}} Min. erinnern"
     },
@@ -962,7 +989,7 @@
     },
     "oralCare": {
       "title": "Zeit zum Zähneputzen",
-      "body": "Zwei Minuten für deine Zähne, danach kurz eintragen."
+      "body": "Zwei Minuten für deine Zähne, danach kurz erfassen."
     },
     "brushingTimer": {
       "title": "Zähneputzen abgeschlossen",
@@ -973,7 +1000,7 @@
       "body": "Öffne SparkyFitness, um deine Sitzung zu speichern."
     },
     "offlineUploads": {
-      "title": "Ein Workout wartet auf den Upload",
+      "title": "Ein Training wartet auf den Upload",
       "body": "Öffne SparkyFitness, sobald dein Server erreichbar ist."
     },
     "challengeWeek": {
@@ -981,6 +1008,12 @@
       "bodyWithOwn": "{{leader}} führt mit {{total}}. Du bist #{{rank}} mit {{ownTotal}}. Heute Abend endet die Woche.",
       "bodyYouLead": "Du führst mit {{total}}. Heute Abend endet die Woche.",
       "title": "{{name}}: Wer führt diese Woche?"
+    },
+    "immunization": {
+      "title": "Impfung fällig",
+      "dueToday": "{{name}} ist heute fällig.",
+      "dueSoon_one": "{{name}} ist in {{count}} Tag fällig.",
+      "dueSoon_other": "{{name}} ist in {{count}} Tagen fällig."
     }
   },
   "activeWorkout": {
@@ -1161,7 +1194,13 @@
       "rampDown": "Runter",
       "rampAmountLabel": "Zusätzliches Gewicht pro Satz ({{unit}})",
       "rampPlaceholder": "Aus ({{unit}})",
-      "rampHint": "Jeder Arbeitssatz nach dem ersten wird im selben Training um diesen Betrag schwerer (oder leichter) vorausgefüllt. Aufwärm- und Dropsätze werden übersprungen."
+      "rampHint": "Jeder Arbeitssatz nach dem ersten wird im selben Training um diesen Betrag schwerer (oder leichter) vorausgefüllt. Aufwärm- und Dropsätze werden übersprungen.",
+      "deloadAfterMisses": "Fehlversuche bis Deload",
+      "deloadPercent": "Deload %",
+      "amrapBonusReps": "AMRAP-Bonus ab Wdh.",
+      "amrapBonusMultiplier": "Steigerungsfaktor",
+      "optionOff": "Aus",
+      "failureHint": "Verpasste Einheit hält das Gewicht; bei mehr Fehleinheiten in Folge als erlaubt sinkt es beim nächsten Mal um den Deload-% (Standard: 10 %). Erreicht der letzte AMRAP- oder Versagenssatz die Bonus-Wdh., vervielfacht sich die nächste Steigerung (Standard: 2×)."
     },
     "failedToDeleteWorkout": "Verworfene Trainingseinheit konnte nicht aus dem Tagebuch gelöscht werden.",
     "now": {
@@ -1175,16 +1214,17 @@
     },
     "focus": {
       "media": {
-        "minimize": "verkleinern",
+        "minimize": "Verkleinern",
         "minimizeLabel": "Bild „{{name}}“ verkleinern",
         "expandLabel": "Bild „{{name}}“ vergrößern",
         "expandHint": "Langes Drücken, um den Vollbildmodus zu öffnen",
         "pause": "Pause",
-        "play": "abspielen",
+        "play": "Abspielen",
         "pauseLabel": "Animation von {{name}} anhalten",
         "playLabel": "Animation „{{name}}“ abspielen",
         "openFullScreen": "Bild {{name}} im Vollbildmodus anzeigen",
-        "openFullScreenHint": "Öffnet das Bild, damit Sie es vergrößern können"
+        "openFullScreenHint": "Öffnet das Bild, damit du es vergrößern kannst",
+        "expandFullScreen": "Bild zu {{name}} im Vollbild öffnen"
       },
       "sets": {
         "weightHeader": "Gewicht ({{unit}})",
@@ -1200,7 +1240,9 @@
         "label": "Übung {{number}} von {{total}}, {{name}}, {{status}}",
         "done": "erledigt",
         "inProgress": "in Bearbeitung",
-        "todo": "nicht begonnen"
+        "todo": "nicht begonnen",
+        "add": "Hinzufügen",
+        "addExercise": "Übung hinzufügen"
       },
       "plan": "Plan: {{sets}} × {{reps}}",
       "lastTime": "Letztes Mal: {{sets}}",
@@ -1208,7 +1250,182 @@
       "next": "Nächste",
       "previousLabel": "Vorherige Übung, {{name}}",
       "nextLabel": "Nächste Übung, {{name}}",
-      "backToCurrent": "Zurück zur aktuellen Übung"
+      "backToCurrent": "Zurück zur aktuellen Übung",
+      "header": {
+        "position": "Übung {{position}} von {{total}}",
+        "list": "Übungsliste",
+        "heartRate": "Herzfrequenz {{bpm}} bpm",
+        "calories": "Energie {{value}} {{unit}}"
+      },
+      "now": {
+        "label": "Jetzt · {{name}}",
+        "set": "Satz {{number}}/{{total}}",
+        "tapBack": "Tippen: zurück",
+        "a11y": "Zurück zur aktuellen Übung"
+      },
+      "preview": {
+        "set": "Satz",
+        "prev": "Vorher",
+        "reps": "Wdh.",
+        "doNow": "Jetzt ausführen",
+        "doNowLabel": "{{name}} jetzt ausführen",
+        "doNowHeld": "Beende oder brich das Halten zuerst ab"
+      },
+      "superset": {
+        "title": "Supersatz {{letter}}",
+        "then": "dann",
+        "round": "Runde {{round}} · {{badge}}",
+        "prev": "Vorher {{value}}",
+        "log": "Satz erfassen",
+        "logGoTo": "Satz erfassen · zu {{badge}}",
+        "seconds": "Sek.",
+        "addRound": "Runde hinzufügen",
+        "done": "Supersatz erledigt",
+        "summary_one": "{{count}} Runde · {{order}}, Pause nach {{last}}",
+        "summary_other": "{{count}} Runden · {{order}}, Pause nach {{last}}",
+        "matchRounds_one": "Satzanzahl an {{count}} Runde anpassen",
+        "matchRounds_other": "Satzanzahl an {{count}} Runden anpassen"
+      },
+      "hero": {
+        "label": "Satz {{setNumber}} von {{total}}",
+        "setNumber": "Satz {{setNumber}}",
+        "typedSet": "Satz {{letter}}",
+        "fill": "Vorher {{value}}",
+        "fillLabel": "Satz {{setNumber}} mit {{value}} füllen",
+        "logSet": "Satz erfassen",
+        "planReps_one": "{{count}} Wdh. planen",
+        "planReps_other": "{{count}} Wdh. planen"
+      },
+      "plates": {
+        "perSide": "Pro Seite:",
+        "onBar": "an einer {{bar}}-{{unit}}-Stange",
+        "nearest": "Nächster Wert {{weight}} {{unit}}",
+        "perSideLower": "pro Seite",
+        "calculator": "Hantelscheiben-Rechner"
+      },
+      "planShort": "Plan {{sets}} × {{reps}}",
+      "lastTimeShort": "Zuletzt {{sets}}",
+      "bestLabel": "Bestwert",
+      "rest": {
+        "skip": "Pause überspringen",
+        "next": "Als Nächstes: {{value}}",
+        "pausedTarget": "Pause pausiert · Ziel {{time}}",
+        "labelTarget": "Pause · Ziel {{time}}",
+        "minus15": "−15 s",
+        "plus15": "+15 s",
+        "resumeButton": "Fortsetzen",
+        "pauseButton": "Pausieren",
+        "skipShort": "Überspringen"
+      },
+      "hold": {
+        "startNow": "Halten jetzt starten",
+        "end": "Halten beenden und Satz erfassen",
+        "getReady": "Mach dich bereit",
+        "holding": "Wird gehalten",
+        "plan": "Plan {{time}}",
+        "left": "übrig",
+        "held": "gehalten",
+        "startNowButton": "Jetzt starten",
+        "cancel": "Abbrechen",
+        "endButton": "Halten beenden",
+        "setNumber": "Satz {{number}}",
+        "ready": "Bereit",
+        "planWord": "Plan",
+        "stopwatch": "Stoppuhr",
+        "timeSeconds": "Zeit (s)",
+        "timeInput": "Haltezeit in Sekunden",
+        "decreaseTime": "Haltezeit verkürzen",
+        "increaseTime": "Haltezeit verlängern",
+        "startHold": "Halten starten",
+        "startsInShort": "startet in",
+        "pastPlan": "Über dem Plan",
+        "cap": "Limit {{time}}",
+        "overPlan": "über Plan",
+        "logs": "trägt {{time}} ein"
+      },
+      "exercises": {
+        "title": "Übungen",
+        "add": "Übung hinzufügen",
+        "undo": "Satz rückgängig",
+        "back": "Zurück zum Training",
+        "end": "Training beenden",
+        "superset": "Supersatz",
+        "supersetHeader": "Supersatz",
+        "supersetMember": "Supersatz {{badge}}",
+        "setsProgress": "{{done}}/{{total}} Sätze"
+      },
+      "setOptions": {
+        "title": "Optionen für Satz {{number}}",
+        "metricColumn": "Kennzahlenspalte",
+        "metricHint": "Vol, 1RM und 10RM werden aus Gewicht und Wiederholungen berechnet.",
+        "volume": "Vol",
+        "e1rm": "1RM",
+        "tenrm": "10RM"
+      },
+      "menu": {
+        "viewHint": "Anleitung und Verlauf",
+        "restTimer": "Pausentimer · {{duration}}",
+        "warmupsHint": "Aus deinem Arbeitsgewicht berechnet"
+      },
+      "setTypes": {
+        "title": "Satztypen",
+        "link": "Was bedeuten die Typen?",
+        "intro": "Tippe auf die Satznummer, um den Typ zu ändern. Nur normale Sätze sind nummeriert.",
+        "normal": "Ein Arbeitssatz. Nummeriert mit 1, 2, 3. Hier greift die Progression.",
+        "warmup": "Ein leichterer Satz vor den Arbeitssätzen. Keine Nummer, keine Progression.",
+        "drop": "Ein leichterer Satz direkt nach einem Arbeitssatz. „{{sets}} Dropsätze hinzufügen“ im Menü fügt je {{sets}} mit -{{percent}} % hinzu.",
+        "failure": "Ein Satz bis zum Muskelversagen. Mit F markiert, keine Nummer.",
+        "inTheTable": "In der Tabelle",
+        "colSet": "Satz",
+        "colPrev": "Vorher",
+        "colReps": "Wdh.",
+        "colVolume": "Vol"
+      },
+      "effort": {
+        "maxEffort": "Maximaler Einsatz",
+        "noneLeft": "Nichts mehr übrig",
+        "scaleRpe": "Gleiche Skala wie RPE, 1 bis 10",
+        "scaleRir": "Wiederholungen im Tank (RIR), 0 bis 5",
+        "question": "Wie anstrengend war der Satz?",
+        "questionHold": "Wie anstrengend war das Halten?",
+        "questionCardio": "Wie anstrengend war das?",
+        "easy": "Leicht",
+        "max": "Max",
+        "lower": "Niedriger",
+        "higher": "Höher",
+        "skip": "Überspringen",
+        "save": "Speichern",
+        "rest": "Pause {{time}}",
+        "footer": "Nur wenn „Nach Anstrengung fragen“ aktiv ist. Die Pause startete bereits beim Erfassen des Satzes.",
+        "repsLeft_one": "Noch {{count}} Wdh.",
+        "repsLeft_other": "Noch {{count}} Wdh."
+      },
+      "pr": {
+        "label": "Persönlicher Rekord",
+        "title": "Neuer PR!",
+        "over": "+{{gain}} über deinem bisherigen Bestwert von {{previous}}",
+        "continue": "Weiter · {{seconds}} s",
+        "autoClose": "Schließt nach ca. 5 s automatisch"
+      },
+      "settings": {
+        "title": "Trainingseinstellungen",
+        "askEffortSubtitle": "Zeigt nach dem Erfassen eines Satzes hier und auf der Uhr die Anstrengungsabfrage (identisch mit den Uhren-Einstellungen). Die Pause startet weiterhin beim Erfassen. Die Kennzahlenspalte wird in der Satztabelle gewählt.",
+        "restTimer": "Pausentimer",
+        "restTimerSubtitle": "Standarddauer. ±15-s-Tasten auf der Pausenleiste.",
+        "restShorter": "Kürzere Standardpause",
+        "restLonger": "Längere Standardpause",
+        "nowCard": "Jetzt-Banner",
+        "nowCardSubtitle": "Wird nur angezeigt, während du eine andere Übung ansiehst. Antippen, um zur aktuellen zurückzukehren.",
+        "largeImage": "Großes Bild beim ersten Satz",
+        "largeImageSubtitle": "Zeigt die Demo vor Satz 1 groß und verkleinert sie danach zur Vorschau. Tippe jederzeit auf das Bild zum Vergrößern.",
+        "holdAtZero": "Halte-Timer bei null",
+        "holdAtZeroSubtitle": "Weiterlaufen: Der Timer zählt über null hinaus weiter, damit du länger halten kannst; zum Beenden tippen oder er stoppt automatisch bei der 2-fachen Planzeit (45 s Plan stoppt bei 1:30). Bei null erfassen: Das Halten endet und trägt die Planzeit ein.",
+        "holdKeep": "Weiterlaufen",
+        "holdLog": "Bei null erfassen",
+        "previousValues": "Vorherige Werte",
+        "previousValuesSubtitle": "Wird einmal pro Zeile in der Tabelle angezeigt.",
+        "footnote": "Eine Übung pro Bildschirm. Die Leiste oben wechselt zwischen den Übungen."
+      }
     }
   },
   "addSheet": {
@@ -1345,7 +1562,11 @@
       "trainingCalendar": "Trainingskalender",
       "trainingCalendarSubtitle": "Geplante und absolvierte Trainingseinheiten sowie Trainingsbelastung nach Sportart",
       "challenges": "Challenges",
-      "challengesSubtitle": "Bestenlisten mit Freunden & Familie"
+      "challengesSubtitle": "Bestenlisten mit Freunden & Familie",
+      "bloodPressure": "Blutdruck",
+      "bloodPressureSubtitle": "Messwerte, Durchschnitte und Trend",
+      "immunizations": "Impfungen",
+      "immunizationsSubtitle": "Erhaltene Impfungen und wann die nächste fällig ist"
     },
     "sleep": "Schlaf",
     "healthTrendsSettings": "Gesundheitstrends",
@@ -1353,7 +1574,7 @@
     "progressPhotoCompare": "Vergleichen",
     "progressPhotoTimelapse": "Zeitraffer",
     "duplicateExercise": "Übung duplizieren",
-    "symptomLog": "Symptom protokollieren",
+    "symptomLog": "Symptom erfassen",
     "symptomHistory": "Symptomverlauf",
     "manageSymptoms": "Symptome verwalten",
     "symptomDefinition": "Symptomdetails",
@@ -1406,7 +1627,14 @@
     "trainingCalendar": "Trainingskalender",
     "treadmillSettings": "Laufband & Schrittlänge",
     "features": "Funktionen",
-    "offlineSettings": "Offline"
+    "offlineSettings": "Offline",
+    "bloodPressure": "Blutdruck",
+    "bloodPressureAdd": "Messwert hinzufügen",
+    "bloodPressureEdit": "Messwert bearbeiten",
+    "immunizations": "Impfungen",
+    "immunizationAdd": "Impfung hinzufügen",
+    "immunizationEdit": "Impfung bearbeiten",
+    "immunizationImport": "Nachweis importieren"
   },
   "healthCategories": {
     "Common": "Allgemein",
@@ -1528,29 +1756,29 @@
     "showHeaderValue": "Header-Wert anzeigen",
     "noStandardMethods": "Auf diesem Server sind derzeit keine Standard-Anmeldemethoden aktiviert. Bitte verwende einen API-Schlüssel oder wende dich an eine Administratorin oder einen Administrator.",
     "clientCertificate": {
-      "experimental": "experimentell",
-      "experimentalNote": "Diese Funktion ist neu und funktioniert möglicherweise nicht mit jedem Proxy oder jedem Telefon. Sollte etwas nicht funktionieren, entfernen Sie das Zertifikat und melden Sie das Problem.",
-      "help": "Dies ist nur erforderlich, wenn Ihr Reverse-Proxy ein Client-Zertifikat benötigt (mutual TLS). Es wird ausschließlich an die von Ihnen gespeicherten Server gesendet.",
+      "experimental": "Experimentell",
+      "experimentalNote": "Diese Funktion ist neu und funktioniert möglicherweise nicht mit jedem Proxy oder jedem Telefon. Sollte etwas nicht funktionieren, entferne das Zertifikat und melde das Problem.",
+      "help": "Dies ist nur erforderlich, wenn dein Reverse-Proxy ein Client-Zertifikat benötigt (mutual TLS). Es wird ausschließlich an die von dir gespeicherten Server gesendet.",
       "installed": "Zertifikat installiert",
       "expires": "Gültig bis {{date}}",
       "expiresSoon": "Läuft bald ab, am {{date}}",
-      "expired": "Am {{date}} abgelaufen. Importieren Sie ein neues.",
-      "gap": "Diese Version der App kann das Zertifikat nicht bei jeder Anfrage verwenden. Bitte melden Sie diesen Fehler.",
+      "expired": "Am {{date}} abgelaufen. Importiere ein neues.",
+      "gap": "Diese Version der App kann das Zertifikat nicht bei jeder Anfrage verwenden. Bitte melde diesen Fehler.",
       "passwordPlaceholder": "Zertifikatskennwort",
-      "import": "importieren",
+      "import": "Importieren",
       "choose": "Zertifikat importieren",
       "replace": "Zertifikat ersetzen",
-      "remove": "entfernen",
-      "restartHint": "Schließen Sie die App vollständig und öffnen Sie sie erneut, damit die Änderungen wirksam werden. Bis dahin antwortet der Server möglicherweise noch wie bisher.",
+      "remove": "Entfernen",
+      "restartHint": "Schließe die App vollständig und öffne sie erneut, damit die Änderungen wirksam werden. Bis dahin antwortet der Server möglicherweise noch wie bisher.",
       "restartTitle": "App neu starten",
-      "restartAfterImport": "m das neue Zertifikat zu verwenden, schließen Sie die App vollständig (wischen Sie sie im App-Umschalter weg) und öffnen Sie sie erneut. Stellen Sie anschließend eine Verbindung her.",
-      "restartAfterRemove": "Um die Verwendung des alten Zertifikats zu stoppen, schließen Sie die App vollständig (wischen Sie sie im App-Umschalter weg) und öffnen Sie sie erneut.",
-      "connectionHint": "Falls Ihr Server ein Client-Zertifikat erfordert, fügen Sie dieses unter „Erweiterte Optionen“ hinzu.",
-      "connectionHintRestart": "Falls Ihr Server ein Client-Zertifikat erfordert, fügen Sie dieses unter „Erweiterte Optionen“ hinzu und schließen Sie die App anschließend vollständig, bevor Sie sie erneut öffnen.",
+      "restartAfterImport": "Um das neue Zertifikat zu verwenden, schließe die App vollständig (wische sie im App-Umschalter weg) und öffne sie erneut. Stelle anschließend eine Verbindung her.",
+      "restartAfterRemove": "Um die Verwendung des alten Zertifikats zu stoppen, schließe die App vollständig (wische sie im App-Umschalter weg) und öffne sie erneut.",
+      "connectionHint": "Falls dein Server ein Client-Zertifikat erfordert, füge dieses unter „Erweiterte Optionen“ hinzu.",
+      "connectionHintRestart": "Falls dein Server ein Client-Zertifikat erfordert, füge dieses unter „Erweiterte Optionen“ hinzu und schließe die App anschließend vollständig, bevor du sie erneut öffnest.",
       "errors": {
         "wrongPassword": "Mit diesem Passwort lässt sich diese Datei nicht öffnen.",
-        "invalidFile": "Diese Datei konnte nicht gelesen werden. Überprüfen Sie das Passwort und stellen Sie sicher, dass es sich um eine .p12- oder .pfx-Datei handelt. Eine Datei, die mit einer neueren OpenSSL-Version erstellt wurde, muss möglicherweise erneut im legacy Format exportiert werden.",
-        "noPrivateKey": "Diese Datei enthält ein Zertifikat, aber keinen privaten Schlüssel. Exportieren Sie die Datei erneut, wobei der Schlüssel enthalten sein muss.",
+        "invalidFile": "Diese Datei konnte nicht gelesen werden. Überprüfe das Passwort und stelle sicher, dass es sich um eine .p12- oder .pfx-Datei handelt. Eine Datei, die mit einer neueren OpenSSL-Version erstellt wurde, muss möglicherweise erneut im Legacy-Format exportiert werden.",
+        "noPrivateKey": "Diese Datei enthält ein Zertifikat, aber keinen privaten Schlüssel. Exportiere die Datei erneut, wobei der Schlüssel enthalten sein muss.",
         "storage": "Das Zertifikat konnte auf diesem Gerät nicht gespeichert werden."
       },
       "title": "Client-Zertifikat"
@@ -1598,7 +1826,8 @@
     "logDrinkFailed": "Dieses Getränk konnte nicht erfasst werden",
     "exerciseStatistics": "Statistiken",
     "reportsLink": "Berichte",
-    "ofCaloriesWithUnit": "von {{value}} {{unit}}"
+    "ofCaloriesWithUnit": "von {{value}} {{unit}}",
+    "customAmount": "Eigene Menge"
   },
   "syncScreen": {
     "healthConnectSettings": "Health-Connect-Einstellungen",
@@ -1637,7 +1866,7 @@
       "title": "Berechtigung verweigert",
       "read": "Bitte erteile die Berechtigung für {{metric}} in den {{settings}}.",
       "write": "Bitte erteile die Schreibberechtigung für {{metric}} in den {{settings}}.",
-      "writeRequired": "Bitte erteilen Sie die Berechtigungen, die {{metric}} benötigt, unter {{settings}}."
+      "writeRequired": "Bitte erteile die Berechtigungen, die {{metric}} benötigt, unter {{settings}}."
     },
     "removal": {
       "removed": "Entfernt",
@@ -1837,7 +2066,7 @@
     "cycling": {
       "title": "Kalorien-Cycling",
       "description": "Iss an Trainingstagen mehr und an Ruhetagen weniger. Dein Wochentotal bleibt gleich: dein Tagesziel × 7.",
-      "unavailable": "Nicht verfügbar, solange Trainingskalorien auf dein Ziel angerechnet werden: Dein Ziel erhöht sich bereits an Tagen, an denen du ein Workout einträgst. Wähle „Adaptiv“ oder „Fest“ (oder nutze ganztägig adaptive Ziele), um Kalorien-Cycling zu nutzen.",
+      "unavailable": "Nicht verfügbar, solange Trainingskalorien auf dein Ziel angerechnet werden: Dein Ziel erhöht sich bereits an Tagen, an denen du ein Training einträgst. Wähle „Adaptiv“ oder „Fest“ (oder nutze ganztägig adaptive Ziele), um Kalorien-Cycling zu nutzen.",
       "off": "Aus",
       "pausedByWeeklyPlan": "Ein wöchentlicher Zielplan ist aktiv, daher ist das Kalorien-Cycling an den durch den Plan festgelegten Tagen pausiert.",
       "trainingPercent": "Zusätzlich an Trainingstagen",
@@ -1870,8 +2099,8 @@
       "trainingDay": "Training"
     },
     "adaptiveEstimateRangeWithUnit": "Das Aktivitätslevel bestimmt den Startschätzwert und den Plausibilitätsbereich von ±{{amount}} {{unit}} um BMR × diesem Faktor. Es kann mehrere Wochen dauern, bis sich die Schätzung einpendelt; Gewichtsschwankungen und unvollständige Ernährungsprotokolle erhöhen die Unsicherheit.",
-    "adaptiveFallbackActivityLevel": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird und Workouts nicht extra addiert werden. Wähle ein Level, das deine Workouts mit abdeckt.",
-    "adaptiveFallbackActivitySeparated": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird. Beschreibe deine Aktivität abseits der Schritte und Workouts, die separat gezählt werden."
+    "adaptiveFallbackActivityLevel": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird und Trainings nicht extra addiert werden. Wähle ein Level, das deine Trainings mit abdeckt.",
+    "adaptiveFallbackActivitySeparated": "Solange Adaptive noch keine {{days}} Tage an Ernährungsprotokollen hat, ist deine Basis Grundumsatz × dieses Level, bevor der Zielmodus angewendet wird. Beschreibe deine Aktivität abseits der Schritte und Trainings, die separat gezählt werden."
   },
   "dashboardSettings": {
     "updateFailed": "Einstellung konnte nicht aktualisiert werden.",
@@ -1937,7 +2166,9 @@
     "summarySubtitle": "Kalorien und Makronährstoffe anzeigen",
     "customNutrientDisplay": "Anzeige eigener Nährstoffe",
     "limitDescription_one": "Hier können bis zu {{count}} benutzerdefinierte Nährstoffe angezeigt werden.",
-    "limitDescription_other": "Hier können bis zu {{count}} benutzerdefinierte Nährstoffe angezeigt werden."
+    "limitDescription_other": "Hier können bis zu {{count}} benutzerdefinierte Nährstoffe angezeigt werden.",
+    "liveDailyTotals": "Live-Tageswerte",
+    "liveDailyTotalsSubtitle": "Zeigt beim Hinzufügen oder Bearbeiten von Lebensmitteln Kalorien- und Makro-Tageswerte live an"
   },
   "about": {
     "title": "Über",
@@ -2007,7 +2238,10 @@
     "oralCareAddReminder": "Erinnerung hinzufügen",
     "challengeWeek": "Wochensieger",
     "challengeWeekSubtitle": "Am letzten Abend jeder Challenge-Woche: Wer in deinen Challenges führt",
-    "challenges": "Challenges"
+    "challenges": "Challenges",
+    "immunizations": "Impfungen",
+    "immunizationReminders": "Impferinnerungen",
+    "immunizationRemindersSubtitle": "Erinnerung eine Woche vor Fälligkeit und am Tag selbst"
   },
   "workoutSettings": {
     "title": "Trainingseinstellungen",
@@ -2025,31 +2259,24 @@
     "restSoundSilentSubtitle": "Spielt den Pausenton auch ab, wenn dein Telefon stummgeschaltet oder auf Vibration gestellt ist.",
     "restSoundSilentAccessibility": "Pausen-Timer-Ton trotz Stummmodus abspielen",
     "adaptiveCoaching": "Adaptive Vorschläge",
-    "adaptiveCoachingSubtitle": "Passt kommende Sätze und Übungsvorschläge anhand deines protokollierten Feedbacks zur Einheit an.",
+    "adaptiveCoachingSubtitle": "Passt kommende Sätze und Übungsvorschläge anhand deines erfassten Feedbacks zur Einheit an.",
     "adaptiveCoachingAccessibility": "Adaptive Vorschläge",
     "duckMusic": "Musik bei Ansagen leiser stellen",
     "duckMusicSubtitle": "Senkt die Musik anderer Apps kurz ab, während ein Trainingssignal oder eine gesprochene Ansage abgespielt wird.",
     "duckMusicAccessibility": "Musik bei Ansagen leiser stellen",
     "warmupCalculator": "Aufwärmrechner",
     "warmupCalculatorSubtitle": "Die Steigerung und die Gewichte, auf die gerundet wird, für Aufwärmsätze, die du einer Übung hinzufügst.",
-    "nowCard": "Jetzt-Karte",
-    "nowCardSubtitle": "Heftet den aktuellen Satz über die Übungsliste: Ziel in großer Schrift, Übungsfoto, was als Nächstes kommt, und „Tauschen“, um zuerst eine andere Übung zu machen.",
-    "workoutView": "Workout-Ansicht",
-    "workoutViewSubtitle": "„Liste“ zeigt alle Übungen in einer scrollbaren Liste; „Fokus“ zeigt jeweils eine Übung mit großer Fotokarte.",
-    "workoutViewGuidedSubtitle": "Geführte Workouts nutzen immer die Liste. „Fokus“ gilt, wenn der geführte Modus deaktiviert ist.",
-    "workoutViewList": "Liste",
-    "workoutViewFocus": "Fokus",
     "focusMedia": "Übungsfoto",
-    "focusMediaSubtitle": "Öffne die Fokus-Ansicht mit der großen Fotokarte oder einer kleinen Vorschau. Du kannst dies während des Workouts anpassen.",
+    "focusMediaSubtitle": "Zeigt das Übungsfoto groß oder als kleine Vorschau. Kann während des Trainings geändert werden.",
     "focusMediaLarge": "Groß",
     "focusMediaSmall": "Klein",
     "plannedPlaceholders": "Geplante Werte als Platzhalter verwenden",
-    "plannedPlaceholdersSubtitle": "Bei Workouts, die aus einem Plan oder einem gespeicherten Workout gestartet werden, werden die geplanten Gewichte und Wiederholungen statt der Werte der letzten Einheit vorgeschlagen. Gilt ab dem nächsten gestarteten Workout.",
+    "plannedPlaceholdersSubtitle": "Bei Trainings, die aus einem Plan oder einem gespeicherten Training gestartet werden, werden die geplanten Gewichte und Wiederholungen statt der Werte der letzten Einheit vorgeschlagen. Gilt ab dem nächsten gestarteten Training.",
     "plannedPlaceholdersAccessibility": "Geplante Werte als Platzhalter verwenden",
     "restEndFocus": "Konzentriere dich auf den nächsten Satz, sobald die Pause vorbei ist",
     "restEndFocusSubtitle": "Wenn ein Pausentimer von selbst abgelaufen ist, setze den Cursor auf den ersten Wert des nächsten Satzes und öffne die Tastatur.",
     "restEndFocusAccessibility": "Konzentriere dich auf den nächsten Satz, sobald die Pause vorbei ist",
-    "treadmillStrideSubtitle": "Zeigen Sie die Schrittlänge an, die zur Schätzung der Distanz in Innenräumen verwendet wird, und stellen Sie sie ein, um ein Laufband zu korrigieren, das zu lange oder zu kurze Strecken anzeigt.",
+    "treadmillStrideSubtitle": "Zeigt die Schrittlänge für die Indoor-Distanzschätzung und gleicht Laufbänder ab, die zu lang oder zu kurz messen.",
     "treadmillStride": "Laufband & Schrittlänge"
   },
   "restPeriod": {
@@ -2313,7 +2540,7 @@
     "exercises": "Übungen",
     "presets": "Vorlagen",
     "searchExercises": "Übungen suchen …",
-    "searchPresets": "Volagen suchen...",
+    "searchPresets": "Vorlagen suchen...",
     "search": "Suchen",
     "noMatchingExercises": "Keine passenden Übungen gefunden",
     "noMatchingPresets": "Keine passenden Vorlagen gefunden",
@@ -2505,7 +2732,7 @@
     "addCustomTag": "„{{tag}}“ hinzufügen",
     "modalityBodyweight": "Körpergewicht (+/− Gewicht)",
     "bodyweightBanner": "Körpergewichtsübung: zählt dein Körpergewicht ({{bodyWeight}} {{unit}}) plus das eingegebene Gewicht. Verwende ein Minuszeichen für Unterstützung.",
-    "bodyweightBannerNoWeight": "Körpergewichtsübung: zählt dein Körpergewicht plus das eingegebene Gewicht. Verwende ein Minuszeichen für Unterstützung. Protokolliere ein Körpergewicht, damit das Volumen berechnet werden kann.",
+    "bodyweightBannerNoWeight": "Körpergewichtsübung: zählt dein Körpergewicht plus das eingegebene Gewicht. Verwende ein Minuszeichen für Unterstützung. Erfasse ein Körpergewicht, damit das Volumen berechnet werden kann.",
     "modalityWeightDistance": "Gewicht & Distanz (Tragen)",
     "modalityWeightDuration": "Gewicht & Dauer (Halten mit Gewicht)",
     "addWarmups": "Aufwärmsätze hinzufügen",
@@ -2521,17 +2748,17 @@
       "partial": "Teilweise",
       "completed": "Abgeschlossen"
     },
-    "resumeWorkout": "Workout fortsetzen",
-    "resumeConflictTitle": "Workout anderweitig geändert",
-    "resumeConflictMessage": "Dieses Workout wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade es neu und versuche es erneut.",
-    "resumeFailedTitle": "Workout konnte nicht fortgesetzt werden",
+    "resumeWorkout": "Training fortsetzen",
+    "resumeConflictTitle": "Training anderweitig geändert",
+    "resumeConflictMessage": "Dieses Training wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade es neu und versuche es erneut.",
+    "resumeFailedTitle": "Training konnte nicht fortgesetzt werden",
     "resumeFailedMessage": "Bitte versuche es erneut.",
-    "finishStampFailedTitle": "Workout konnte nicht als abgeschlossen markiert werden",
-    "finishStampFailedMessage": "Deine Sätze wurden gespeichert, aber das Markieren des Workouts als abgeschlossen ist fehlgeschlagen. Versuche es erneut, um es abzuschließen.",
+    "finishStampFailedTitle": "Training konnte nicht als abgeschlossen markiert werden",
+    "finishStampFailedMessage": "Deine Sätze wurden gespeichert, aber das Markieren des Trainings als abgeschlossen ist fehlgeschlagen. Versuche es erneut, um es abzuschließen.",
     "healthActivityType": "Art der Gesundheitsaktivität",
     "healthActivityTypeAutomatic": "Automatisch ({{type}})",
-    "healthActivityTypeHintApple": "Wird verwendet, wenn Ihre Trainingseinheiten in „Apple Health“ gespeichert werden.",
-    "healthActivityTypeHintHealthConnect": "Wird verwendet, wenn Ihre Trainingseinheiten an Health Connect übertragen werden.",
+    "healthActivityTypeHintApple": "Wird verwendet, wenn deine Trainingseinheiten in „Apple Health“ gespeichert werden.",
+    "healthActivityTypeHintHealthConnect": "Wird verwendet, wenn deine Trainingseinheiten an Health Connect übertragen werden.",
     "healthActivityTypeCommon": "Allgemein",
     "healthActivityTypeAll": "Alle Aktivitäten",
     "healthActivityTypeSearch": "Suchaktivitäten"
@@ -2737,7 +2964,8 @@
   "foodSummary": {
     "tapToAddFood": "Tippe, um Lebensmittel hinzuzufügen",
     "caloriesShort": "kcal",
-    "nutritionBreakdown": "{{label}} Nährwerte"
+    "nutritionBreakdown": "{{label}} Nährwerte",
+    "fromTime": "ab {{time}}"
   },
   "exerciseSummary": {
     "tapToAdd": "Tippe, um eine Übung hinzuzufügen",
@@ -3304,7 +3532,7 @@
     "foodName": "Lebensmittelname",
     "foodNamePlaceholder": "z. B. Hähnchenbrust",
     "brand": "Marke",
-    "optional": "optional",
+    "optional": "Optional",
     "servingSize": "Portionsgröße",
     "servingUnit": "Portionseinheit",
     "autoScaleNutrition": "Nährwerte automatisch skalieren",
@@ -3365,7 +3593,12 @@
     "saltShort": "Salz",
     "sodiumOption": "Natrium (mg)",
     "saltOption": "Salz (g)",
-    "caloriesRequiredWithUnit": "Kalorien ({{unit}}) *"
+    "caloriesRequiredWithUnit": "Kalorien ({{unit}}) *",
+    "saveOnlyThisServing": "Nur „{{unitLabel}}“",
+    "saveOnlyThisServingDesc": "Aktualisiert nur diese Portion und hebt ihre Verknüpfung mit anderen Portionen auf.",
+    "saveAllPairedServings": "Alle verknüpften Portionen",
+    "saveAllPairedServingsDesc": "Aktualisiert „{{unitLabel}}“ und verknüpfte Portionen gemeinsam.",
+    "saveAsNewServingDesc": "Bestehende Portionen bleiben unverändert. Eine neue Portion wird hinzugefügt."
   },
   "exerciseHistory": {
     "noSetData": "Keine Satzdaten",
@@ -3395,8 +3628,8 @@
     "updateNutritionPhotos": "Nährwerte & Fotos aktualisieren",
     "saveNutritionTitle": "Nährwerte speichern",
     "overwriteMessage": "„{{unitLabel}}“ ist bereits eine gespeicherte Variante. Möchtest du sie mit diesen Werten aktualisieren oder als neue Variante speichern?",
-    "saveAsNew": "Als neue speichern",
-    "updateExisting": "Vorhandene aktualisieren",
+    "saveAsNew": "Als neue Portion speichern",
+    "updateExisting": "Gespeicherte Portion aktualisieren",
     "missingName": "Fehlender Name",
     "nameRequired": "Bitte gib einen Lebensmittelnamen ein.",
     "invalidServingSize": "Ungültige Portionsgröße",
@@ -3413,7 +3646,12 @@
     "saveNutritionFailed": "Nährwerte konnten nicht für die künftige Verwendung gespeichert werden",
     "editFoodTitle": "Lebensmittel bearbeiten",
     "adjustNutritionTitle": "Nährwerte anpassen",
-    "saveNutritionFuture": "Nährwerte für die künftige Verwendung speichern"
+    "saveNutritionFuture": "Nährwerte für die künftige Verwendung speichern",
+    "saveOnlyThisServing": "Nur „{{unitLabel}}“",
+    "saveOnlyThisServingDesc": "Aktualisiert nur diese Portion und hebt ihre Verknüpfung mit anderen Portionen auf.",
+    "saveAllPairedServings": "Alle verknüpften Portionen",
+    "saveAllPairedServingsDesc": "Aktualisiert „{{unitLabel}}“ und verknüpfte Portionen gemeinsam.",
+    "saveAsNewServingDesc": "Bestehende Portionen bleiben unverändert. Eine neue Portion wird hinzugefügt."
   },
   "foodPhotoImprove": {
     "grams": "Gramm",
@@ -3590,9 +3828,13 @@
       "logged": "Erfasst",
       "vitaminD": "Vitamin D",
       "offlineBadge": "Offline",
-      "offlineSets": "12 Sätze geloggt",
       "offlineWaiting": "Wartet auf Upload",
-      "offlinePush": "Push-Tag"
+      "offlineQueueItems": "1 Training, 2 Mahlzeiten, 1 Getränk",
+      "offlineQueueAction": "Jetzt hochladen",
+      "certificateTitle": "Client-Zertifikat",
+      "certificateBadge": "Experimentell",
+      "certificateInstalled": "Zertifikat installiert",
+      "certificateExpires": "Läuft 2028 ab"
     },
     "features": {
       "medications": {
@@ -3695,10 +3937,16 @@
         "cta": "NFC-Tags einrichten"
       },
       "offlineWorkouts": {
-        "eyebrow": "OFFLINE-WORKOUTS",
-        "headline": "Trainieren ohne Empfang",
-        "body": "Starte, logge und beende ein Workout, selbst wenn dein Server nicht erreichbar ist. Es wird auf deinem Smartphone gespeichert und automatisch hochgeladen, sobald du wieder online bist. Halte Übungen in deiner Bibliothek gedrückt, um auch ihre Bilder offline zu speichern.",
+        "eyebrow": "OFFLINE",
+        "headline": "Trainings, Essen und Getränke funktionieren offline",
+        "body": "Starte, erfasse und beende ein Training oder trage Essen und Getränke ein, auch wenn dein Server nicht erreichbar ist. Alles bleibt auf deinem Handy und lädt automatisch hoch, sobald du wieder online bist. Einstellungen → Offline zeigt ausstehende Einträge, lässt dich sofort hochladen oder bei Änderungen an anderer Stelle eine Version wählen und verwaltet die lokal gespeicherten Daten. Halte Übungen in deiner Bibliothek gedrückt, um auch deren Bilder offline zu behalten.",
         "cta": "Offline-Einstellungen"
+      },
+      "clientCertificate": {
+        "eyebrow": "CLIENT-ZERTIFIKATE",
+        "headline": "Beschränke deinen Server auf eigene Geräte",
+        "body": "Erfordert dein Reverse Proxy ein Client-Zertifikat (mTLS), importiere deine .p12-Datei unter Server-Einstellungen → Erweiterte Optionen – die App sendet es beim Verbinden. Experimentell: Entferne das Zertifikat, falls etwas nicht mehr funktioniert.",
+        "cta": "Server-Einstellungen"
       }
     }
   },
@@ -3900,7 +4148,7 @@
     "eatingWindowOpened": "Fenster geöffnet",
     "eatingWindowCloses": "Fenster schließt",
     "settings": "Fasten-Einstellungen",
-    "logMealToEnd": "Mahlzeit eintragen, um Fasten zu beenden",
+    "logMealToEnd": "Mahlzeit erfassen, um Fasten zu beenden",
     "autoFastEndsWithMeal": "Dein Fasten wird automatisch anhand deiner Mahlzeiten berechnet und endet, sobald du etwas zu essen einträgst."
   },
   "exerciseDetail": {
@@ -3941,7 +4189,21 @@
     "duplicate": "Übung duplizieren",
     "viewImages": "Bilder im Vollbild ansehen",
     "duplicateName": "{{name}} (Kopie)",
-    "caloriesPerHourWithUnit": "{{unit}} / Stunde"
+    "caloriesPerHourWithUnit": "{{unit}} / Stunde",
+    "progress": {
+      "title": "Fortschritt",
+      "weeks": "Wochen",
+      "months": "Monate",
+      "years": "Jahre",
+      "estimated1RM": "Gesch. 1RM",
+      "heaviest": "Höchstgewicht",
+      "volume": "Volumen",
+      "volumeUnit": "{{unit}} × Wdh.",
+      "weekOf": "Woche ab {{date}}",
+      "loadFailed": "Fortschritt konnte nicht geladen werden",
+      "empty": "Keine Einträge in diesem Zeitraum",
+      "footnote": "Bestwert pro Zeitraum. Punkte markieren neue Bestleistungen."
+    }
   },
   "mealTypeSettings": {
     "reorder": "{{name}} neu anordnen",
@@ -4147,7 +4409,9 @@
       "savedFoodUnitFailedDetails": "Du kannst das Lebensmittel trotzdem hinzufügen und dann versuchen, die Einheit erneut zu speichern.",
       "chooseDifferentServing": "Wähle eine andere Portion.",
       "tagNeedsSavedServing": "Wähle eine Portionsgröße dieses Lebensmittels aus",
-      "tagNeedsSavedServingDetails": "Ein Tag erfasst jedes Mal eine gespeicherte Portion. Eine hier manuell geänderte Portion kann daher nicht verwendet werden."
+      "tagNeedsSavedServingDetails": "Ein Tag erfasst jedes Mal eine gespeicherte Portion. Eine hier manuell geänderte Portion kann daher nicht verwendet werden.",
+      "unitNotSaved": "Neue Einheit konnte nicht gespeichert werden",
+      "unitNotSavedDetails": "Prüfe deine Verbindung und versuche es erneut."
     },
     "actions": {
       "adjustNutrition": "Nährwerte anpassen",
@@ -4176,7 +4440,8 @@
     },
     "pickers": {
       "selectServing": "Portion auswählen",
-      "selectMeal": "Mahlzeit auswählen"
+      "selectMeal": "Mahlzeit auswählen",
+      "convertTo": "Umrechnen in"
     },
     "cooked": {
       "switch": "Gekocht gewogen",
@@ -4191,7 +4456,18 @@
       "enterEaten": "Gib das gegessene Kochgewicht ein."
     },
     "queued": "Auf diesem Handy gespeichert",
-    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist."
+    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
+    "quantity": {
+      "chips": {
+        "toolbar": "Mengenoperatoren",
+        "plus": "Plus",
+        "minus": "Minus",
+        "multiply": "Mal",
+        "divide": "Geteilt",
+        "parenOpen": "Klammer auf",
+        "parenClose": "Klammer zu"
+      }
+    }
   },
   "exerciseSearch": {
     "title": "Übungen",
@@ -4266,7 +4542,12 @@
       "noMuscles": "Keine Muskeln für {{name}} hinterlegt",
       "noMusclesHint": "Füge die Hauptmuskeln in der Übungsbibliothek hinzu, um Vorschläge zu erhalten.",
       "empty": "Keine Alternativen gefunden",
-      "catalogUnavailable": "Free Exercise DB ist nicht verfügbar, daher wird nur deine Bibliothek angezeigt."
+      "catalogUnavailable": "Free Exercise DB ist nicht verfügbar, daher wird nur deine Bibliothek angezeigt.",
+      "replaceWith": "Durch {{name}} ersetzen",
+      "replace": "Ersetzen",
+      "cardsHint": "Gegen eine ähnliche Übung tauschen. Eingetragene Sätze bleiben bei der neuen Übung.",
+      "similarHeading": "Ähnliche Übungen",
+      "otherEquipmentHeading": "Anderes Equipment"
     }
   },
   "foodSearch": {
@@ -4532,7 +4813,7 @@
       "all": "Alle",
       "of": "von",
       "top": "Top",
-      "logged": "eingetragen",
+      "logged": "erfasst",
       "partialSets": "{{completed}} von {{total}} Sätzen",
       "allSetsOne": "1 Satz",
       "allSets_one": "{{count}} Satz",
@@ -4572,6 +4853,31 @@
     },
     "units": {
       "bpm": "bpm"
+    },
+    "changes": {
+      "added": "{{name}} hinzugefügt.",
+      "removed": "{{name}} entfernt.",
+      "setTypes": "Satztypen für {{name}} geändert.",
+      "superset": "Supersatz für {{name}} geändert.",
+      "order": "Übungsreihenfolge geändert.",
+      "sets_one": "{{name}}: {{count}} Satz (vorher {{before}}).",
+      "sets_other": "{{name}}: {{count}} Sätze (vorher {{before}})."
+    },
+    "effort": {
+      "easy": "Leicht",
+      "moderate": "Moderat",
+      "hard": "Schwer",
+      "allOut": "Alles gegeben"
+    },
+    "focus": {
+      "niceWork": "Stark gemacht",
+      "setsDone": "{{done}} von {{total}} Sätzen erledigt",
+      "time": "Zeit",
+      "avgBpm": "Ø bpm",
+      "zoneLegend": "Herzfrequenz in Zonenfarbe (Zone 1–5)",
+      "howHard": "Anstrengung",
+      "changedTitle": "Du hast dieses Training geändert",
+      "keepOriginal": "Original behalten"
     }
   },
   "createFood": {
@@ -4622,7 +4928,18 @@
     "logFood": "Lebensmittel erfassen",
     "deleteFood": "Lebensmittel löschen",
     "notes": "Notizen",
-    "deleteSheetTitle": "Lebensmittel löschen"
+    "deleteSheetTitle": "Lebensmittel löschen",
+    "defaultBadge": "Standard",
+    "defaultServingHint": "Wähle eine andere Portion aus, um die Standardportion zu ändern oder diese Portion zu löschen.",
+    "setAsDefault": "Als Standard festlegen",
+    "deleteServing": "Portion löschen",
+    "defaultServingUpdated": "Standardportion aktualisiert",
+    "defaultServingUpdateFailed": "Standardportion konnte nicht aktualisiert werden",
+    "cannotDeleteDefaultServing": "Lege zuerst eine andere Portion als Standard fest",
+    "deleteServingTitle": "Portion löschen?",
+    "deleteServingMessage": "„{{serving}}“ von diesem Lebensmittel entfernen? Bestehende Tagebucheinträge bleiben unverändert.",
+    "servingDeleted": "Portion gelöscht",
+    "servingDeleteFailed": "Portion konnte nicht gelöscht werden"
   },
   "foodEntryView": {
     "saveChanges": "Änderungen am Lebensmitteleintrag speichern",
@@ -4963,7 +5280,8 @@
       "updateExercise": "Übung konnte nicht aktualisiert werden",
       "deleteExercise": "Übung konnte nicht gelöscht werden",
       "editPermission": "Du hast keine Berechtigung, diese Übung zu bearbeiten.",
-      "deletePermission": "Du hast keine Berechtigung, diese Übung zu löschen."
+      "deletePermission": "Du hast keine Berechtigung, diese Übung zu löschen.",
+      "updateNotes": "Notiz konnte nicht gespeichert werden"
     },
     "confirm": {
       "deleteWorkoutTitle": "Training löschen?",
@@ -5471,10 +5789,10 @@
     },
     "noTrendData": "Noch keine Daten für ein Diagramm.",
     "vo2max": {
-      "title": "VO2max",
-      "loadFailed": "VO2max-Daten konnten nicht geladen werden",
-      "empty": "Keine VO2max-Daten für diesen Zeitraum",
-      "estimateTitle": "VO2max (geschätzt)",
+      "title": "VO₂max",
+      "loadFailed": "VO₂max-Daten konnten nicht geladen werden",
+      "empty": "Keine VO₂max-Daten für diesen Zeitraum",
+      "estimateTitle": "VO₂max (geschätzt)",
       "estimateNote": "Geschätzt aus deinen erfassten Läufen. Keine Messung; ein synchronisierter Wert ersetzt sie."
     },
     "heartRate": {
@@ -5483,6 +5801,47 @@
       "rangeLabel": "SPANNE",
       "loadFailed": "Herzfrequenzdaten konnten nicht geladen werden",
       "empty": "Keine Herzfrequenzdaten für diesen Zeitraum"
+    },
+    "mood": {
+      "title": "Stimmung",
+      "loadFailed": "Stimmungsdaten konnten nicht geladen werden",
+      "empty": "Keine Stimmung in diesem Zeitraum erfasst"
+    },
+    "bloodPressure": {
+      "title": "Blutdruck",
+      "loadFailed": "Blutdruckdaten konnten nicht geladen werden",
+      "empty": "Keine Blutdruck-Messwerte für diesen Zeitraum"
+    },
+    "expenditure": {
+      "title": "Energieverbrauch",
+      "subtitle": "Geschätzter täglicher Energieverbrauch aus deinen Gewichts- und Ernährungsprotokollen. Ein Schätzwert, kein Messwert.",
+      "loadFailed": "Energieverbrauch-Schätzung konnte nicht geladen werden",
+      "emptyTitle": "Noch nicht genug Daten für diesen Zeitraum",
+      "emptyBody": "Für eine persönliche Schätzung braucht es mindestens {{weighIns}} Wiegewerte über {{span}} Tage und {{calorieDays}} erfasste Ernährungstage. Bis dahin nutzt die App eine Formel auf Basis deines Profils.",
+      "emptyProgress": "Bisher erfasst: {{weighIns}} Wiegewerte und {{calorieDays}} Ernährungstage.",
+      "now": "Jetzt",
+      "avgIntake": "Durchschnittszufuhr",
+      "status": "Status",
+      "weeklyNote": "Ein Datenpunkt pro Woche bei diesem Zeitraum. Jeder Wert basiert auf deinen Protokollen und den damaligen Kalorienvorgaben.",
+      "dailyNote": "Jeder Tag wird aus deinen Protokollen und den damaligen Kalorienvorgaben berechnet – Korrekturen an älteren Einträgen aktualisieren den Verlauf rückwirkend.",
+      "legend": {
+        "held": "Kein aktueller Wiegewert",
+        "fading": "Auslaufend",
+        "fallback": "Nur Formel"
+      },
+      "limit": {
+        "above": "Deine Protokolle deuten auf einen höheren Wert hin. Auf {{value}} {{unit}} an die Formel begrenzt; prüfe, ob dein Aktivitätslevel zu niedrig eingestellt ist.",
+        "below": "Deine Protokolle deuten auf einen niedrigeren Wert hin. Auf {{value}} {{unit}} an die Formel begrenzt; prüfe, ob dein Aktivitätslevel zu hoch eingestellt ist.",
+        "unknown": "Auf {{value}} {{unit}} an die Formel begrenzt. Prüfe dein Aktivitätslevel."
+      },
+      "state": {
+        "atLimit": "Am Limit begrenzt",
+        "measured": "Adaptive Schätzung",
+        "learning": "Lernt noch",
+        "held": "Fortgeführt (kein aktueller Wiegewert)",
+        "fading": "Kehrt zur Formel zurück",
+        "fallback": "Formelschätzung (nicht gemessen)"
+      }
     }
   },
   "exerciseLibrary": {
@@ -5628,7 +5987,16 @@
     "roundRest": "Rundenpause",
     "rest": "Pause",
     "round": "Runde",
-    "set": "Satz"
+    "set": "Satz",
+    "allSets": "Alle Sätze",
+    "roundRestPeriod": "Rundenpause",
+    "restPeriod": "Pausendauer",
+    "pageHint": "Für jeden Satz oder einzeln festlegen. Neue Übungen starten mit deiner Standardpause.",
+    "lessLabel": "15 Sekunden abziehen",
+    "moreLabel": "15 Sekunden hinzufügen",
+    "less": "− 15 s",
+    "more": "+ 15 s",
+    "pageFootnote": "Während der Pause erscheint der Timer als höhere Leiste in der Trainingsansicht, die Sätze bleiben darunter sichtbar."
   },
   "pregnancyDueDate": {
     "errors": {
@@ -5719,7 +6087,9 @@
     "sets_other": "{{count}} Sätze",
     "drag": "Zum Neuanordnen ziehen",
     "title": "Übungen neu anordnen",
-    "doneHint": "Neuanordnung fertig"
+    "doneHint": "Neuanordnung fertig",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten"
   },
   "ranges": {
     "7d": "7 Tage",
@@ -5771,7 +6141,7 @@
     "title": "Symptome",
     "history": "Verlauf",
     "historyTitle": "Symptomverlauf",
-    "logTitle": "Symptom protokollieren",
+    "logTitle": "Symptom erfassen",
     "editTitle": "Symptom bearbeiten",
     "manageTitle": "Symptome verwalten",
     "newDefinitionTitle": "Neuer Symptomtyp",
@@ -5790,9 +6160,9 @@
     "impact": "Auswirkung auf den Tag",
     "notes": "Notizen & Beobachtungen",
     "notesPlaceholder": "Weitere Notizen oder Beobachtungen...",
-    "logSymptom": "Symptom protokollieren",
-    "logAnother": "Weiteres Symptom protokollieren",
-    "logShort": "+ Protokollieren",
+    "logSymptom": "Symptom erfassen",
+    "logAnother": "Weiteres Symptom erfassen",
+    "logShort": "+ Erfassen",
     "activeEpisode": "Aktive Episode",
     "noneToday": "Heute keine",
     "anySymptomsQuestion": "Hattest du heute Symptome oder Schmerzen?",
@@ -5890,7 +6260,7 @@
     },
     "notification": {
       "dailyTitle": "Symptom-Check-in",
-      "dailyBody": "Wie fühlst du dich heute? Tippe, um Symptome zu protokollieren.",
+      "dailyBody": "Wie fühlst du dich heute? Tippe, um Symptome zu erfassen.",
       "nudgeTitle": "Episode noch aktiv?",
       "nudgeBody": "{{name}} dauert seit {{hours}} Stunden an. Dauert die Episode noch an oder ist sie beendet?",
       "episodeEnded": "Episode beendet",
@@ -6059,7 +6429,15 @@
     "startDate": "Datum",
     "startDateA11y": "Startdatum, {{date}}",
     "startTime": "Uhrzeit",
-    "startTimeA11y": "Startzeit, {{time}}"
+    "startTimeA11y": "Startzeit, {{time}}",
+    "yourSymptoms": "Deine Symptome",
+    "hide": "Verbergen",
+    "hideA11y": "{{name}} verbergen",
+    "show": "Einblenden",
+    "showA11y": "{{name}} einblenden",
+    "hiddenSection": "Ausgeblendet",
+    "pickedUnavailable": "Dieses Symptom ist nicht mehr verfügbar. Wähle ein anderes.",
+    "definitionsNotLoaded": "Deine Symptome werden noch geladen. Versuche es gleich noch einmal."
   },
   "waterIntake": {
     "updateFailed": "Fehler",
@@ -6072,7 +6450,9 @@
     "configureMobile": "Füge einen Wasserbehälter hinzu, um mit dem Erfassen der Flüssigkeitszufuhr zu beginnen.",
     "defaultContainer": "Standard",
     "queued": "Auf diesem Handy gespeichert",
-    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist."
+    "queuedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
+    "customAmountTitle": "Eigene Menge erfasen",
+    "logAmount": "Erfassen"
   },
   "waterContainers": {
     "title": "Wasserbehälter",
@@ -6151,7 +6531,7 @@
     "failedTitle": "Training nicht gespeichert",
     "failedMessage": "Änderungen bleiben auf diesem Gerät erhalten; das Speichern wird erneut versucht.",
     "offlineTitle": "Auf diesem Smartphone gespeichert",
-    "offlineMessage": "Dein Workout wird hochgeladen, sobald dein Server erreichbar ist."
+    "offlineMessage": "Dein Training wird hochgeladen, sobald dein Server erreichbar ist."
   },
   "medicalDisclaimer": {
     "text": "Nur zur Erfassung und allgemeinen Information, kein medizinischer Rat. Sprich bei gesundheitlichen Anliegen mit deinem medizinischen Fachpersonal."
@@ -6589,7 +6969,7 @@
     "cm": "{{value}} cm",
     "mmolL": "{{value}} mmol/L",
     "ms": "{{value}} ms",
-    "vo2": "{{value}} ml/min/kg",
+    "vo2": "{{value}} ml/kg/min",
     "minutes": "{{count}} min",
     "meters": "{{value}} m",
     "watts": "{{value}} W",
@@ -6700,8 +7080,8 @@
       "back": "Rückseite",
       "side": "Seite"
     },
-    "noWeight": "Kein Gewicht eingetragen",
-    "logWeight": "Gewicht eintragen",
+    "noWeight": "Kein Gewicht erfasst",
+    "logWeight": "Gewicht erfassen",
     "logWeightA11y": "Dein Gewicht für diesen Tag erfassen",
     "openPhotoA11y": "Dieses Foto im Vollbild ansehen",
     "sincePrevious": "{{delta}} seit dem vorherigen Foto",
@@ -6835,7 +7215,7 @@
     "actions": {
       "breathe": "Atmen",
       "timer": "Timer",
-      "log": "Protokollieren"
+      "log": "Erfassen"
     },
     "types": {
       "meditation": "Meditation",
@@ -6873,12 +7253,12 @@
     },
     "detail": {
       "title": "Achtsamkeit",
-      "practiceTab": "Üben & Protokollieren",
+      "practiceTab": "Üben & Erfassen",
       "historyTab": "Verlauf",
       "historyHint": "Tippe auf Bearbeiten oder Löschen, um deine Sitzungen zu verwalten",
       "noHistory": "Noch keine Achtsamkeitssitzungen",
       "noHistorySubtitle": "Schließe eine Atem- oder Meditationssitzung ab, um mit der Erfassung zu beginnen",
-      "logTitle": "Achtsamkeitssitzung protokollieren",
+      "logTitle": "Achtsamkeitssitzung erfassen",
       "saveSession": "Achtsamkeitssitzung speichern",
       "updateSession": "Achtsamkeitssitzung aktualisieren",
       "sessionSaved": "Sitzung erfolgreich gespeichert",
@@ -6887,7 +7267,7 @@
       "deleteConfirm": "Bist du sicher, dass du diese Sitzung löschen möchtest?"
     },
     "modal": {
-      "addTitle": "Achtsamkeitssitzung protokollieren",
+      "addTitle": "Achtsamkeitssitzung erfassen",
       "editTitle": "Achtsamkeitssitzung bearbeiten",
       "type": "Sitzungstyp",
       "durationMinutes": "Dauer (Minuten)",
@@ -7024,7 +7404,8 @@
       "doneHintReps_one": "Tippe, wenn du {{count}} Wiederholung geschafft hast",
       "doneHintReps_other": "Tippe, wenn du {{count}} Wiederholungen geschafft hast",
       "doneHint": "Tippe, wenn du fertig bist",
-      "done": "Alle Sätze erledigt. Beende das Training, um es zu speichern."
+      "done": "Alle Sätze erledigt. Beende das Training, um es zu speichern.",
+      "fromHistory": "Aus deinem letzten Training. Planwerte erfordern „Geplante Werte als Platzhalter nutzen“ in den Trainingseinstellungen."
     },
     "settings": {
       "section": "Geführte Trainings",
@@ -7042,7 +7423,7 @@
     }
   },
   "workoutFeedback": {
-    "title": "Wie hat es sich angefühlt?",
+    "title": "Notizen fürs nächste Mal",
     "subtitle": "Deine nächsten Vorschläge passen sich daran an.",
     "difficulty": {
       "tooEasy": "Zu leicht",
@@ -7069,7 +7450,7 @@
       "tooHardRepeated": "Heute leichter: zwei Einheiten in Folge zu schwer.",
       "highEffort": "Gewicht bleibt: Deine letzten Sätze waren nahe an der maximalen Anstrengung.",
       "tooEasyRepeated": "Eine Stufe schwerer: zwei Einheiten in Folge zu leicht.",
-      "lowEffort": "Eine Stufe schwerer: Deine letzten Sätze wurden als leicht eingetragen."
+      "lowEffort": "Eine Stufe schwerer: Deine letzten Sätze wurden als leicht erfasst."
     },
     "declined": "Dein üblicher Vorschlag wird verwendet.",
     "variation": "Du hast das in den meisten deiner letzten Trainings gemacht. Eine Variante ausprobieren?",
@@ -7079,17 +7460,17 @@
   },
   "quickActions": {
     "scanFood": "Lebensmittel scannen",
-    "searchFood": "Lebensmittel protokollieren",
-    "logWater": "Wasser protokollieren",
+    "searchFood": "Lebensmittel erfassen",
+    "logWater": "Wasser erfassen",
     "fasting": "Fasten",
-    "waterLogged": "Wasser protokolliert",
-    "waterFailed": "Wasser konnte nicht protokolliert werden",
-    "logWaterInBackground": "Wasser protokollieren, ohne die App zu öffnen"
+    "waterLogged": "Wasser erfasst",
+    "waterFailed": "Wasser konnte nicht erfasst werden",
+    "logWaterInBackground": "Wasser erfassen, ohne die App zu öffnen"
   },
   "watchSettings": {
     "gesturesTitle": "Gesten",
-    "doubleTapTitle": "Doppeltipp zum Protokollieren eines Satzes",
-    "doubleTapSubtitle": "Ein Doppeltipp auf einer unterstützten Watch (Series 9, Ultra 2 oder neuer, watchOS 11) protokolliert während eines Trainings den angezeigten Satz.",
+    "doubleTapTitle": "Doppeltipp zum Erfassen eines Satzes",
+    "doubleTapSubtitle": "Ein Doppeltipp auf einer unterstützten Watch (Series 9, Ultra 2 oder neuer, watchOS 11) erfasst während eines Trainings den angezeigten Satz.",
     "pagesTitle": "Seiten",
     "description": "Ziehe eine Seite an ihrem Griff, um die Reihenfolge zu ändern, in der du auf deiner Watch durch sie wischst. Schalte eine Seite aus, um sie auszublenden. Die Trainingsseite erscheint weiterhin, solange ein Training läuft.",
     "reorder": "{{name}} neu anordnen",
@@ -7111,7 +7492,7 @@
     "setInputDescription": "So gibst du Gewicht und Wiederholungen während eines Trainings auf der Watch ein: Tippe sie über einen Ziffernblock ein oder tippe auf einen Wert und drehe die Digital Crown oder ziehe ihn – beim Gewicht in 0,5er-Schritten.",
     "setInputKeypad": "Ziffernblock",
     "setInputCrown": "Digital Crown",
-    "rpeTitle": "Nach jedem Satz nach der Anstrengung (RPE) fragen",
+    "rpeTitle": "Anstrengung (RPE) nach Satz abfragen",
     "rpeSubtitle": "Nachdem du auf der Watch einen Satz erfasst hast, drehe die Digital Crown, um von 1 bis 10 zu wählen, wie anstrengend er war, und tippe dann auf „Speichern“ – oder auf „Überspringen“.",
     "rpeSubtitleWearOs": "Nachdem du auf der Uhr einen Satz erfasst hast, dreh die Krone oder tippe auf +/−, um von 5 bis 10 zu wählen, wie anstrengend er war, und tippe dann auf „Speichern“ – oder auf „Überspringen“.",
     "layoutTitle": "Layout",
@@ -7121,11 +7502,11 @@
     "upNextSubtitle": "Eine Seite, einmal nach oben gewischt vom Satzbildschirm, mit der nächsten Übung, ihrem Ziel und einer Tauschen-Schaltfläche, um zuerst eine andere Übung zu machen.",
     "largerTextTitle": "Größere Schrift auf der Uhr",
     "largerTextSubtitle": "Größere Schrift und neuere Layouts auf der Uhr: Ziele, Wasser, Fasten, Schritte und mehr. Bei „Aus“ bleibt das ursprüngliche Design erhalten.",
-    "newWorkoutTitle": "Neue Workout-Ansicht",
-    "newWorkoutSubtitle": "Ein Button zum Satz-Loggen (Doppeltippen loggt ebenfalls), ein Button zum Bearbeiten des vorherigen Satzes, eine „Mehr“-Seite mit Workout-Aktionen und eine Gesamtübersicht beim Beenden. „Aus“ behält die ursprüngliche Ansicht bei.",
-    "newWorkoutSubtitleWearOs": "Ein Button zum Satz-Loggen, ein Button zum Bearbeiten des vorherigen Satzes, Übungsvorschauen, Scheibenrechner, eine „Mehr“-Seite mit Workout-Aktionen und eine Gesamtübersicht beim Beenden. „Aus“ behält die ursprüngliche Ansicht bei.",
+    "newWorkoutTitle": "Neue Trainingsansicht",
+    "newWorkoutSubtitle": "Ein Button zum Satz-Erfassen (Doppeltippen erfasst ebenfalls), ein Button zum Bearbeiten des vorherigen Satzes, eine „Mehr“-Seite mit Trainingsaktionen und eine Gesamtübersicht beim Beenden. „Aus“ behält die ursprüngliche Ansicht bei.",
+    "newWorkoutSubtitleWearOs": "Ein Button zum Satz-Erfassen, ein Button zum Bearbeiten des vorherigen Satzes, Übungsvorschauen, Scheibenrechner, eine „Mehr“-Seite mit Trainingsaktionen und eine Gesamtübersicht beim Beenden. „Aus“ behält die ursprüngliche Ansicht bei.",
     "topLineTitle": "Obere Zeile",
-    "topLineDescription": "Was oben im Watch-Workout zuerst angezeigt wird: verstrichene Zeit oder Live-Herzfrequenz und Kalorien. Auf der Watch tippen, um zu wechseln.",
+    "topLineDescription": "Was oben im Watch-Training zuerst angezeigt wird: verstrichene Zeit oder Live-Herzfrequenz und Kalorien. Auf der Watch tippen, um zu wechseln.",
     "topLineTime": "Zeit",
     "topLineMetrics": "Messwerte",
     "countdownTitle": "Countdown-Ton & Haptik",
@@ -7134,18 +7515,36 @@
     "countdownSeconds": "{{seconds}} s",
     "holdCountdownTitle": "Countdown vor Halteübungen",
     "holdCountdownSubtitle": "Ein „3, 2, 1 Bereitmachen“-Bildschirm vor dem Start einer zeitgesteuerten Halteübung, damit du dich in Position bringen kannst. Zum Überspringen tippen.",
-    "mediaControlsTitle": "Mediensteuerung",
-    "mediaAccessTitle": "Titelinfo (Aktuelle Wiedergabe)",
-    "mediaAccessEnabledSubtitle": "Deine Uhr zeigt Song und Interpret, während du beim Workout die Medien des Handys steuerst.",
-    "mediaAccessDisabledSubtitle": "Wiedergabe, Titelwechsel und Lautstärke funktionieren automatisch. Erlaube den Benachrichtigungszugriff, damit deine Uhr auch Song und Interpret anzeigt. Andere Benachrichtigungen werden ignoriert.",
-    "mediaAccessEnabled": "Aktiviert",
-    "mediaAccessSetup": "Einrichten",
-    "mediaAccessA11yLabel": "{{title}}, {{status}}",
-    "mediaAccessDisclosureTitle": "Benachrichtigungszugriff erlauben?",
-    "mediaAccessDisclosureBody": "Android benötigt Benachrichtigungszugriff, um Song und Interpret für deine Wear-OS-Uhr auszulesen. SparkyFitness liest nur aktive Mediensitzungen und ignoriert Nachrichten sowie andere Benachrichtigungen.",
-    "mediaAccessOpenSettings": "Einstellungen öffnen",
-    "mediaAccessOpenErrorTitle": "Einstellungen konnten nicht geöffnet werden",
-    "mediaAccessOpenErrorBody": "Öffne in den Android-Einstellungen → Benachrichtigungen → Benachrichtigungszugriff (Lesen, Antworten & Steuern) und aktiviere SparkyFitness Media Controls."
+    "complicationsTitle": "Komplikationen",
+    "complicationsRow": "Deine Komplikationen",
+    "complicationsSubtitle": "Eigene Komplikationen fürs Zifferblatt erstellen, importieren oder exportieren.",
+    "complications": {
+      "sources": {
+        "calories": "Kalorien",
+        "caloriesRemaining": "Kalorien übrig",
+        "caloriesBurned": "Verbrannte Kalorien",
+        "protein": "Protein",
+        "carbs": "Kohlenhydrate",
+        "fat": "Fett",
+        "water": "Wasser",
+        "steps": "Schritte",
+        "fasting": "Fasten",
+        "weight": "Gewicht",
+        "bodyFat": "Körperfett",
+        "deepSleep": "Tiefschlaf",
+        "exerciseCalories": "Trainingskalorien",
+        "exerciseMinutes": "Trainingsminuten",
+        "hrv": "Nächtliche HRV",
+        "lightSleep": "Leichtschlaf",
+        "remSleep": "REM-Schlaf",
+        "restingHeartRate": "Ruhepuls",
+        "sleepDuration": "Schlafdauer",
+        "sleepScore": "Schlafwert",
+        "spo2": "Blutsauerstoff",
+        "timeInBed": "Zeit im Bett",
+        "workouts": "Trainings heute"
+      }
+    }
   },
   "exerciseStatistics": {
     "title": "Übungsstatistiken",
@@ -7189,7 +7588,7 @@
     "states": {
       "loadFailed": "Übungsstatistiken konnten nicht geladen werden",
       "empty": "Keine Trainings in diesem Zeitraum",
-      "emptyHint": "Protokolliere ein Training, dann erscheinen seine Sätze hier nach Muskel."
+      "emptyHint": "Erfasse ein Training, dann erscheinen seine Sätze hier nach Muskel."
     },
     "views": {
       "strength": "Kraft",
@@ -7266,7 +7665,8 @@
       "degreesF": "{{value}}°F",
       "splits": "Zwischenzeiten",
       "effort": "Anstrengung",
-      "caloriesWithUnit": "{{value}} {{unit}}"
+      "caloriesWithUnit": "{{value}} {{unit}}",
+      "paceByZoneFailed": "Lauftempo nach Herzfrequenzzonen konnte nicht geladen werden"
     },
     "consistency": {
       "title": "Trainingskonstanz",
@@ -7286,7 +7686,7 @@
       "calendarA11y_one": "Trainingskalender: {{count}} Trainingstag in den letzten {{weeks}} Wochen",
       "calendarA11y_other": "Trainingskalender: {{count}} Trainingstage in den letzten {{weeks}} Wochen",
       "setsTitle": "Sätze pro Muskel",
-      "noSets": "Weder diese noch letzte Woche Sätze protokolliert.",
+      "noSets": "Weder diese noch letzte Woche Sätze erfasst.",
       "loadFailed": "Deine Trainingskonstanz konnte nicht geladen werden."
     },
     "load": {
@@ -7300,8 +7700,8 @@
       "takeRest": "Leg vor deiner nächsten harten Einheit einen Ruhetag oder eine lockere Einheit ein.",
       "ready": "Du bist erholt und bereit für eine gute Einheit.",
       "status": {
-        "noData": "Keine Trainings in den letzten vier Wochen protokolliert.",
-        "learning": "Dein Normalwert wird noch ermittelt. Protokolliere weiter, dann werden deine Wochen hier verglichen.",
+        "noData": "Keine Trainings in den letzten vier Wochen erfasst.",
+        "learning": "Dein Normalwert wird noch ermittelt. Erfasse weiter, dann werden deine Wochen hier verglichen.",
         "low": "Leichter als üblich. Ein guter Zeitpunkt, etwas draufzulegen – oder die Ruhe zu genießen.",
         "steady": "Im Rahmen deines üblichen Trainings. Ein gleichmäßiger Aufbau.",
         "high": "Höher als üblich. Für eine Woche in Ordnung, aber halte die nächsten Einheiten locker.",
@@ -7347,14 +7747,13 @@
       "level": {
         "high": "Bereit für eine harte Einheit.",
         "moderate": "Gut für eine normale Einheit, aber nicht für deine härteste.",
-        "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl.",
-        "noData": "Noch zu wenig Daten. Protokolliere Trainings und Schlaf, um deine Trainingsbereitschaft zu sehen."
+        "low": "Nicht erholt. Ein lockerer Tag oder Ruhe ist die bessere Wahl."
       },
       "form": {
         "fresh": "Frisch: Dein jüngstes Training ist leicht im Vergleich zu dem, was du aufgebaut hast.",
         "tired": "Müde: Dein jüngstes Training ist schwer im Vergleich zu dem, was du aufgebaut hast.",
         "neutral": "Ausgeglichen: Dein jüngstes Training passt zu dem, was du aufgebaut hast.",
-        "learning": "Dein Normalwert wird noch ermittelt. Protokolliere weiter."
+        "learning": "Dein Normalwert wird noch ermittelt. Erfasse weiter."
       },
       "factor": {
         "form": "Trainingsform",
@@ -7362,19 +7761,64 @@
         "restingHeartRate": "Ruheherzfrequenz",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms gegenüber üblich {{baseline}} ms",
-        "hrvNights": "{{current}} ms gegenüber üblich {{baseline}} ms (Median aus {{count}} Nächten)",
-        "restingHeartRate": "{{current}} bpm gegenüber üblich {{baseline}} bpm",
-        "restingHeartRateNights": "{{current}} bpm gegenüber üblich {{baseline}} bpm (Median aus {{count}} Nächten)"
-      },
       "loadFailed": "Deine Trainingsbereitschaft konnte nicht geladen werden.",
       "outOf": "Bereitschaft von 100",
       "fitness": "Fitness",
       "fatigue": "Ermüdung",
       "formLabel": "Form",
-      "title": "Bereitschaft und Form",
-      "subtitle": "Wie bereit du heute bist, aus Trainingsform, Schlaf und Ruheherzfrequenz."
+      "title": "Bereitschaft und Form"
+    },
+    "volume": {
+      "title": "Wöchentliches Muskelvolumen",
+      "subtitle": "Harte Sätze pro Muskel im Vergleich zu {{min}} bis {{max}} pro Woche. Ein Satz zählt 1 für Hauptmuskeln und 0,5 für Hilfsmuskeln; Aufwärmsätze und als leicht markierte Sätze entfallen.",
+      "thisWeek": "Diese Woche",
+      "lastWeek": "Letzte Woche",
+      "noSets": "In den letzten Wochen wurden keine harten Sätze erfasst.",
+      "loadFailed": "Wöchentliches Muskelvolumen konnte nicht geladen werden.",
+      "status": {
+        "under": "Darunter",
+        "inRange": "Im Zielbereich",
+        "over": "Darüber",
+        "building": "Im Aufbau"
+      },
+      "deload": {
+        "title": "Leichtere Woche erwägen",
+        "intro": "Teste nächste Woche (ab {{weekStart}}) etwa {{setsMin}} bis {{setsMax}}% deiner üblichen Sätze bei {{loadMin}} bis {{loadMax}}% deiner üblichen Gewichte.",
+        "targets": "Harte Sätze pro Muskel",
+        "adviceOnly": "Das ist nur ein Vorschlag. An deinen Plänen oder Programmen wurde nichts geändert.",
+        "ok": "Aktuell kein Deload nötig.",
+        "notEnoughData": "Erfasse ein paar Wochen Krafttraining für einen Deload-Tipp.",
+        "recentlyDeloaded": "Du hast letzte Woche bereits leichter trainiert, daher wird aktuell kein Deload empfohlen."
+      },
+      "reason": {
+        "e1rm_dropping": "Geschätztes 1RM liegt {{value}}% unter dem Höchstwert: {{items}}.",
+        "e1rm_stalled": "Seit mindestens zwei Wochen kein neues geschätztes 1RM: {{items}}.",
+        "rpe_rising": "Gleiche Gewichte fühlen sich schwerer an ({{items}}).",
+        "high_volume": "Zwei Wochen in Folge über {{max}} Sätzen für {{items}}.",
+        "readiness_low": "Trainingsbereitschaft liegt {{value}}% unter deinem jüngsten Basiswert.",
+        "hrv_low": "Nächtliche HRV liegt {{value}}% unter deinem jüngsten Basiswert."
+      }
+    },
+    "paceByZone": {
+      "title": "Lauftempo nach Herzfrequenzzonen",
+      "subtitle": "Entwicklung deines Lauftempos in den einzelnen Herzfrequenzzonen, basierend auf den monatlichen Durchschnittswerten deiner Läufe.",
+      "secondsShort": "s",
+      "zone2": "Zone 2: Grundlagenausdauer",
+      "zone2Hint": "Durchschnittliches Lauftempo bei niedriger Belastung pro Monat.",
+      "zone3": "Zone 3: Zügiges Ausdauertraining",
+      "zone3Hint": "Durchschnittliches Lauftempo bei moderater Belastung pro Monat.",
+      "zone2Faster_one": "Aerobe Fitness verbessert sich ({{change}} in {{count}} Monat)",
+      "zone2Faster_other": "Aerobe Fitness verbessert sich ({{change}} in {{count}} Monaten)",
+      "zone2Slower_one": "Grundlagentempo wird langsamer ({{change}} in {{count}} Monat)",
+      "zone2Slower_other": "Grundlagentempo wird langsamer ({{change}} in {{count}} Monaten)",
+      "zone2Steady_one": "Grundlagentempo seit {{count}} Monat stabil",
+      "zone2Steady_other": "Grundlagentempo seit {{count}} Monaten stabil",
+      "zone3Faster_one": "Tempofitness verbessert sich ({{change}} in {{count}} Monat)",
+      "zone3Faster_other": "Tempofitness verbessert sich ({{change}} in {{count}} Monaten)",
+      "zone3Slower_one": "Zügiges Lauftempo wird langsamer ({{change}} in {{count}} Monat)",
+      "zone3Slower_other": "Zügiges Lauftempo wird langsamer ({{change}} in {{count}} Monaten)",
+      "zone3Steady_one": "Zügiges Lauftempo seit {{count}} Monat stabil",
+      "zone3Steady_other": "Zügiges Lauftempo seit {{count}} Monaten stabil"
     }
   },
   "aiSettings": {
@@ -7531,7 +7975,7 @@
     "sequential": "Fortlaufend",
     "weeklyHint": "Die Trainings wiederholen sich jede Woche an denselben Tagen.",
     "sequentialHint": "Die Trainings bilden einen Zyklus. Bei jedem Training machst du die nächste Einheit.",
-    "prefillDiary": "In mein Tagebuch eintragen",
+    "prefillDiary": "In mein Tagebuch erfassen",
     "prefillDiaryHint": "Trägt die Trainings jedes Tages schon vorab ins Tagebuch ein. Ist das aus, wirst du beim Start eines Trainings gefragt.",
     "weeklyPlan": "Wochenplan",
     "restDay": "Nichts geplant. Ein Ruhetag.",
@@ -7543,7 +7987,7 @@
     "assignmentRequired": "Füge dem Plan mindestens ein Training hinzu.",
     "presetNotice": "Du kannst Trainings aus deiner Bibliothek oder einzelne Übungen mit eigenen Sätzen hinzufügen.",
     "deleteTitle": "Trainingsplan löschen",
-    "deleteMessage": "{{name}} löschen? Anstehende Trainings, die dieser Plan in dein Tagebuch eingetragen hat, werden entfernt.",
+    "deleteMessage": "{{name}} löschen? Anstehende Trainings, die dieser Plan in dein Tagebuch erfasst hat, werden entfernt.",
     "deleteSuccess": "Trainingsplan gelöscht",
     "deleteFailed": "Trainingsplan konnte nicht gelöscht werden",
     "title": "Trainingspläne",
@@ -7565,7 +8009,7 @@
     "addSet": "Satz hinzufügen",
     "deactivated": "Tarif deaktiviert",
     "deletePlan": "Plan löschen",
-    "impactNote": "Dieser aktive Plan trägt die anstehenden Trainingseinheiten in Ihren Kalender ein. Bei Änderungen werden nur die geplanten Trainingseinheiten aktualisiert; Trainingseinheiten, die Sie bereits erfasst, begonnen oder abgeschlossen haben, bleiben davon unberührt.",
+    "impactNote": "Dieser aktive Plan trägt die anstehenden Trainingseinheiten in deinen Kalender ein. Bei Änderungen werden nur die geplanten Trainingseinheiten aktualisiert; Trainingseinheiten, die du bereits erfasst, begonnen oder abgeschlossen hast, bleiben davon unberührt.",
     "impactNoteForm": "Durch das Speichern werden die anstehenden Trainingseinträge in diesem Plan aktualisiert. Trainingseinheiten, die du bereits erfasst, begonnen oder abgeschlossen hast, bleiben davon unberührt.",
     "moveDownNamed": "{{name}} nach unten verschieben",
     "moveUpNamed": "{{name}} nach oben verschieben",
@@ -8187,7 +8631,8 @@
       "noRange": "Trag dein Geburtsdatum im Profil ein, um einen Herzfrequenzbereich für Zone 2 zu sehen. Bis dahin hilft der Sprechtest.",
       "zoneCheck": "Zonen-Check: Lauf diese Einheit auf einer flachen, bekannten Strecke mit derselben Anstrengung wie beim letzten Mal und notier dir Tempo und wie leicht es sich anfühlte. Bist du bei gleicher Herzfrequenz schneller, wächst deine aerobe Fitness.",
       "driftNote": "Bei einem langen Lauf steigt die Herzfrequenz um ein paar Schläge, deshalb wird die Obergrenze nach 20 Minuten etwas großzügiger."
-    }
+    },
+    "calories": "Kalorien (geschätzt)"
   },
   "goals": {
     "title": "Ziele",
@@ -8501,7 +8946,7 @@
     "duration": "{{hours}} h {{minutes}} min",
     "metrics": {
       "sleepScore": "Schlafwert",
-      "hrv": "HRV über Nacht",
+      "hrv": "Nächtliche HRV",
       "restingHeartRate": "Ruheherzfrequenz",
       "spo2": "Blutsauerstoff (SpO2)",
       "respiration": "Atmung",
@@ -8556,7 +9001,7 @@
     "needTotal": "Gesamt",
     "needBaseline": "Grundbedarf",
     "needStrain": "Belastung",
-    "needStrainHint": "Durch heutige Workouts",
+    "needStrainHint": "Durch heutige Trainings",
     "needDebt": "Schlafdefizit-Ausgleich",
     "needDebtHint": "Teil deines Schlafdefizits von {{amount}}",
     "needSurplusHint": "Teil deines Schlafüberschusses von {{amount}}",
@@ -8631,7 +9076,9 @@
       "oralCareBrushesChart": "Diagramm: Zähneputzen pro Tag",
       "oralCareMinutesChart": "Diagramm: Putzminuten",
       "oralCareSummary": "Serien und weitere Pflege",
-      "sleepNeed": "Schlafbedarf heute Nacht"
+      "sleepNeed": "Schlafbedarf heute Nacht",
+      "expenditureChart": "Energieverbrauch-Diagramm",
+      "strengthVolume": "Wöchentliches Muskelvolumen"
     },
     "hydrationSections": "Trinkbericht",
     "measurementsSections": "Messwerte-Bericht",
@@ -9413,7 +9860,7 @@
       "focus": "Konzentration",
       "timeAsleep": "Schlafdauer",
       "sleepScore": "Schlafwert",
-      "overnightHrv": "Nacht-HRV",
+      "overnightHrv": "Nächtliche HRV",
       "restingHeartRate": "Ruheherzfrequenz",
       "bedtime": "Schlafenszeit",
       "bedtimeConsistency": "Regelmäßigkeit der Schlafenszeit",
@@ -9421,7 +9868,7 @@
       "meditationSessions7d": "Meditationssitzungen (7 Tage)",
       "meditated": "Meditiert",
       "calories": "Kalorien",
-      "protein": "Eiweiß",
+      "protein": "Protein",
       "carbs": "Kohlenhydrate",
       "fat": "Fett",
       "caffeine": "Koffein",
@@ -9431,7 +9878,8 @@
       "strengthVolume": "Kraftvolumen",
       "trainingLoad": "Trainingsbelastung",
       "weightTrend": "Gewichtstrend",
-      "steps": "Schritte"
+      "steps": "Schritte",
+      "vo2Max": "VO₂max"
     },
     "metricNouns": {
       "meditated": "Meditation"
@@ -9648,8 +10096,6 @@
     "calculatorTitle": "Scheibenrechner",
     "enterWeight": "Gib zuerst ein Gewicht für den Satz ein.",
     "collarsWeight": "Verschlüsse {{weight}} {{unit}}",
-    "loadSummary": "{{perSide}} {{unit}} pro Seite · {{total}} {{unit}} gesamt",
-    "cannotLoad": "Mit deinen Scheiben lassen sich nicht genau {{weight}} {{unit}} auflegen.",
     "nearestBelow": "Nächster Wert darunter: {{weight}} {{unit}}",
     "nearestAbove": "Nächster Wert darüber: {{weight}} {{unit}}",
     "shortBy": "{{diff}} {{unit}} unter dem Ziel",
@@ -9659,7 +10105,7 @@
     "tooLarge": "Dieser Bestand ist zu groß für die Suche. Entferne einige Scheiben oder Paare.",
     "barKind": {
       "barbell": "Langhantel",
-      "womens": "Frauenstange",
+      "womens": "Leichte Langhantel",
       "ez": "SZ-Stange",
       "trap": "Trap Bar",
       "other": "Andere Stange"
@@ -9679,7 +10125,6 @@
     "collarWeight": "Gewicht eines Verschlusses ({{unit}})",
     "resetToStandard": "Auf Standard zurücksetzen",
     "invalid": "Prüfe Gewichte und Paare: Gewichte haben höchstens 3 Nachkommastellen, jede Scheibengröße kommt nur einmal vor, und Paare sind ganze Zahlen bis 20.",
-    "dismiss": "Scheibenrechner schließen",
     "startFrom": "Ausgangspunkt",
     "fewerPairs": "Weniger Paare zu {{weight}}",
     "morePairs": "Mehr Paare zu {{weight}}",
@@ -9698,15 +10143,29 @@
     "graphicNotExact": "Mit deinen Scheiben lassen sich nicht genau {{weight}} {{unit}} zusammenstellen.",
     "graphicNearest": "Scheiben: nächster Wert {{weight}} {{unit}}",
     "graphicBelowBar": "Scheiben: leichter als die Stange",
-    "targetWeight": "Zielgewicht: {{weight}} {{unit}}",
-    "availableEquipment": "Verfügbare Ausrüstung",
-    "manage": "Verwalten",
-    "platesUnit": "Scheiben ({{unit}})",
-    "barUnit": "Stange ({{unit}})",
     "calculatorShort": "Rechner",
     "barCard": "Stange {{number}}: {{name}}",
     "removeBarShort": "Entfernen",
-    "barWeightUnit": "Gewicht ({{unit}})"
+    "barWeightUnit": "Gewicht ({{unit}})",
+    "editInventory": "Hantelscheiben bearbeiten",
+    "targetWeightLabel": "Zielgewicht",
+    "setOf": "{{name}} · Satz {{number}}",
+    "perSideSummary": "{{plates}} · {{weight}} {{unit}} pro Seite",
+    "drawingLabel": "Pro Seite: {{plates}} {{unit}}",
+    "drawingEmpty": "Pro Seite: keine Scheiben, leere Stange",
+    "setNumber": "Satz {{number}}",
+    "barsHint": "Stangen stammen aus deiner Equipment-Liste.",
+    "nearbyWeights": "Naheliegende Gewichte zum Auflegen",
+    "lighter": "Vorheriges Gewicht",
+    "heavier": "Nächstes Gewicht",
+    "lighterWeight": "Leichter: {{weight}} {{unit}}",
+    "heavierWeight": "Schwerer: {{weight}} {{unit}}",
+    "useWeight": "{{weight}} {{unit}} verwenden",
+    "unitKg": "kg",
+    "unitLb": "lb",
+    "cantBeMade": "Wenn das Gewicht nicht steckbar ist",
+    "oneSide": "Eine Seite der Stange",
+    "sheetBreakdown": "{{bar}}-{{unit}}-Stange + {{plates}} {{unit}} Scheiben."
   },
   "barcodeSources": {
     "currentSource": "Quelle: {{name}}",
@@ -9717,7 +10176,7 @@
     "empty": "Keine weiteren Quellen verfügbar",
     "error": "Barcode-Quellen konnten nicht geladen werden. Bitte versuch es erneut.",
     "comparison": "Vergleiche die angegebene Menge jedes Treffers. Gramm und Milliliter sind unterschiedliche Bezugsgrößen.",
-    "retry": "Quellen konnten nicht geladen werden. Tippe für neuen Versuch.",
+    "retry": "Quellen konnten nicht geladen werden. Zum Wiederholen tippen.",
     "providerError": "Quelle nicht verfügbar",
     "noMatch": "Kein Treffer",
     "basis": "Pro {{size}} {{unit}}",
@@ -9901,7 +10360,12 @@
       "indoor": "Laufband",
       "indoorNote": "Auf dem Laufband wird nichts per GPS erfasst. Der Test wird gestoppt, und am Ende gibst du die Distanz und die Steigung vom Laufband ein. Er wird als Indoor-Lauf gespeichert und als Fitnesstest markiert.",
       "outdoorNote": "Draußen wird der Test mit dem GPS deines Handys als Lauf aufgezeichnet und in der Aktivität als Fitnesstest markiert.",
-      "sameAsLast": "Vorgeschlagen, weil dein letzter Test genauso war."
+      "sameAsLast": "Vorgeschlagen, weil dein letzter Test genauso war.",
+      "watchNote": "Deine Uhr zeichnet den Test per eigenem GPS und Pulssensor auf, dein Handy wertet ihn beim Erreichen aus. Bei Erreichen der Marke vibriert sie und gibt bei Sprachansagen Bescheid.",
+      "inclineTitle": "Laufbandsteigung (%)",
+      "inclineInvalid": "Gib eine Steigung von 0 bis 15 ein.",
+      "inclineHint": "Der Uhrenlauf wird mit dieser Steigung gewertet. 1% entspricht flachem Untergrund im Freien. Leer lassen, wenn du sie nicht kennst.",
+      "indoorWatchNote": "Deine Uhr zeichnet den Laufbandtest auf, und dein Telefon wertet ihn aus, wenn der Lauf das Ziel erreicht. Starte Laufband und Uhr gleichzeitig. Beende den 5-km-Lauf, sobald das Laufband 5 km anzeigt. Gib beim Beenden die angezeigte Laufbanddistanz auf der Uhr ein, damit das Ergebnis daraus ermittelt wird."
     },
     "delete": {
       "title": "Diesen Test löschen?",
@@ -9913,7 +10377,6 @@
     "result": {
       "missing": "Dieser Test ist nicht mehr gespeichert.",
       "when": "{{date}} · {{test}}",
-      "derived": "Schwellentempo {{pace}}. Über 5 km sind das etwa {{time}}.",
       "changeTitle": "Seit deinem Test am {{date}}",
       "changeThreshold": "Schwellentempo: {{change}}.",
       "pacesTitle": "Deine Trainingstempos",
@@ -9922,7 +10385,8 @@
       "5k": "5 km in {{time}}",
       "cooperMiles": "{{distance}} mi in 12 Minuten",
       "cooperMeters": "{{distance}} m in 12 Minuten",
-      "30min": "{{pace}} in den letzten 20 Minuten"
+      "30min": "{{pace}} in den letzten 20 Minuten",
+      "derivedWithRace": "5-km-Pace {{race}} ({{time}}). Schwellenpace {{pace}} ist das langsamere Tempo, das du etwa eine Stunde halten könntest."
     },
     "describe": {
       "5k": "Lauf 5 km so schnell, wie du gleichmäßig halten kannst. Deine Zeit legt deine Tempos fest.",
@@ -9954,7 +10418,7 @@
     },
     "indoor": {
       "timeTitle": "Zeit für 5 km",
-      "timeHint": "Deine gestoppte Zeit ist eingetragen. Ändere sie, wenn dein Laufband bei 5 km eine andere Zeit angezeigt hat.",
+      "timeHint": "Deine gestoppte Zeit ist erfasst. Ändere sie, wenn dein Laufband bei 5 km eine andere Zeit angezeigt hat.",
       "splitTitle": "Distanz bei 10:00",
       "splitHint": "Die Distanz, die dein Laufband nach 10 Minuten angezeigt hat. Die letzten 20 Minuten bestimmen dein Schwellentempo. Leer lassen, um ein gleichmäßiges Tempo anzunehmen.",
       "cooperHint": "Gib oben im Feld „Distanz“ ein, was dein Laufband nach 12 Minuten angezeigt hat.",
@@ -10039,7 +10503,7 @@
   },
   "labs": {
     "add": "Laborergebnis hinzufügen",
-    "changeMarker": "ändern",
+    "changeMarker": "Ändern",
     "chartEmpty": "Noch keine Ergebnisse",
     "chartOtherUnits_one": "{{count}} Ergebnis in einer anderen Einheit wird nicht dargestellt.",
     "chartOtherUnits_other": "{{count}} Ergebnisse in anderen Einheiten werden nicht dargestellt.",
@@ -10049,14 +10513,14 @@
     "deleteFailed": "Das Ergebnis konnte nicht gelöscht werden",
     "deleteMessage": "Dieses Laborergebnis löschen?",
     "deleteTitle": "Ergebnis löschen",
-    "empty": "Es liegen noch keine Laborergebnisse vor. Fügen Sie ein Ergebnis wie HbA1c, LDL oder Vitamin D hinzu und verfolgen Sie dessen Entwicklung im Zeitverlauf.",
+    "empty": "Es liegen noch keine Laborergebnisse vor. Füge ein Ergebnis wie HbA1c, LDL oder Vitamin D hinzu und verfolge dessen Entwicklung im Zeitverlauf.",
     "latest": "Aktuelles",
-    "loadFailed": "Ihre Laborergebnisse konnten nicht geladen werden.",
+    "loadFailed": "Deine Laborergebnisse konnten nicht geladen werden.",
     "noMatches": "Keine übereinstimmenden Marker",
     "noResults": "Keine Ergebnisse",
     "notesPlaceholder": "Notiz hinzufügen (optional)",
     "rangeHigh": "Hoch",
-    "rangeInvalid": "Geben Sie Zahlen ein, wobei der niedrigere Wert nicht größer sein darf als der höhere Wert.",
+    "rangeInvalid": "Gib Zahlen ein, wobei der niedrigere Wert nicht größer sein darf als der höhere Wert.",
     "rangeLow": "Niedrig",
     "rangeOptional": "Referenzbereich (optional)",
     "referenceRange": "Referenzbereich:{{range}}",
@@ -10178,7 +10642,7 @@
       "scanFailed": "Dieser Befund konnte nicht gelesen werden.",
       "valueFor": "Ergebnis für {{name}}",
       "deleteTitle": "Importierte Ergebnisse löschen",
-      "deleteMessage": "Alle aus einem Befund importierten Ergebnisse sowie alle nun leeren eigenen Marker löschen? Selbst eingetragene Ergebnisse bleiben erhalten.",
+      "deleteMessage": "Alle aus einem Befund importierten Ergebnisse sowie alle nun leeren eigenen Marker löschen? Selbst erfasste Ergebnisse bleiben erhalten.",
       "deleted_one": "{{count}} importiertes Ergebnis gelöscht",
       "deleted_other": "{{count}} importierte Ergebnisse gelöscht",
       "deleteFailed": "Die importierten Ergebnisse konnten nicht gelöscht werden",
@@ -10242,7 +10706,24 @@
       "serverTooOld": "Dein Server unterstützt noch keine NFC-Tags",
       "failed": "Erfassung fehlgeschlagen",
       "serverTooOldSubtitle": "Aktualisiere deinen SparkyFitness-Server und versuche es erneut.",
-      "failedSubtitle": "Es wurde nichts erfasst. Prüfe deine Verbindung und versuche es erneut."
+      "failedSubtitle": "Es wurde nichts erfasst. Prüfe deine Verbindung und versuche es erneut.",
+      "amountAndUnit": "Menge & Einheit",
+      "configureTag": "Tag-Einstellungen",
+      "confirmWithCalories": "Erfassen (+{{calories}} kcal)",
+      "customTime": "Uhrzeit (HH:MM)",
+      "invalidTime": "Gib eine gültige Uhrzeit ein (z. B. 08:30 oder 20:30).",
+      "lastUsedAmount": "Zuletzt: {{value}} {{unit}}",
+      "mealContext": "Mahlzeit",
+      "ofGoal": "vom Tagesziel",
+      "quickAmounts": "Schnellauswahl",
+      "tapToLogActive": "Antippen zum sofortigen Erfassen",
+      "kcalUnit": "kcal",
+      "proteinShort": "E:",
+      "carbsShort": "KH:",
+      "fatShort": "F:",
+      "timePlaceholder": "HH:MM",
+      "unitOz": "oz",
+      "unitLiter": "Liter"
     },
     "form": {
       "errors": {
@@ -10286,7 +10767,17 @@
       "mealType": "Erfassen unter",
       "mealTypeHint": "„Nach Tageszeit“ nutzt wie bei der Schnellerfassung die übliche Uhrzeit der jeweiligen Mahlzeit.",
       "foodOrMeal": "Lebensmittel oder Mahlzeit",
-      "foodOrMealPlaceholder": "Lebensmittel oder Mahlzeit auswählen"
+      "foodOrMealPlaceholder": "Lebensmittel oder Mahlzeit auswählen",
+      "allowAmountAdjustment": "Mengenanpassung beim Scannen erlauben",
+      "allowAmountAdjustmentHint": "Öffnet beim Scannen eine Auswahl zur Bestätigung, damit du die Menge anpassen oder eine Vorgabe wählen kannst.",
+      "advancedMode": "Eigene Vorgaben & Direkterfassung",
+      "allowCustomTimestamp": "Eigene Uhrzeit beim Scannen erlauben",
+      "allowCustomTimestampHint": "Öffnet beim Scannen die Bestätigungsauswahl mit einem Zeitfeld statt sofort mit der aktuellen Uhrzeit zu erfassen.",
+      "presetAmountsLabel": "Vorgabemengen (ml für Getränke oder Stückzahlen)",
+      "tapToLog": "Menge antippen zum sofortigen Erfassen",
+      "tooManyPresets": "Gib bis zu 8 Vorgabemengen ein",
+      "invalidPresetAmount": "Jede Vorgabemenge muss eine gültige Zahl größer als 0 und höchstens 10000 sein",
+      "advancedModeHint": "Ersetzt die voreingestellten Schnellauswahlmengen oder erfasst eine Menge direkt beim Antippen einer Vorgabe."
     },
     "unsupportedTitle": "Dieses Smartphone unterstützt keine NFC-Tags",
     "unsupportedSubtitle": "Für NFC-Tags wird ein Smartphone mit NFC benötigt.",
@@ -10458,7 +10949,7 @@
     "unreachableTitle": "Server nicht erreichbar",
     "unreachableSubtitle": "Prüfe deine Verbindung oder versuche es erneut.",
     "tryAgain": "Erneut versuchen",
-    "offlineWorkouts": "Gespeichertes Workout offline starten"
+    "offlineWorkouts": "Gespeichertes Training offline starten"
   },
   "waterLog": {
     "title": "Getränke",
@@ -10538,7 +11029,7 @@
     "syncPotassium": "Kalium",
     "syncVitaminA": "Vitamin A",
     "syncVitaminC": "Vitamin C",
-    "syncCalcium": "Calcium",
+    "syncCalcium": "Kalzium",
     "syncIron": "Eisen",
     "syncCaffeine": "Koffein",
     "syncAlcohol": "Alkohol",
@@ -10564,7 +11055,7 @@
     "confirmSync": "Nährwert-Sync bestätigen",
     "syncReviewHelp": "Prüfe und bestätige die aktuellen Nährwerte der gespeicherten Mahlzeit, bevor du Mealie aktualisierst. Änderungen im Tagebuch erfolgen separat.",
     "syncNeedsCompleteMeal": "Prüfe die Zutaten der gespeicherten Mahlzeit und vervollständige deren Nährwerte vor dem Synchronisieren.",
-    "sourceIngredient": "Mealie-Zutat",
+    "sourceIngredient": "Rezeptzutat",
     "savedChoice": "Gespeicherte Auswahl",
     "savedSuggestion": "Vorschlag aus früherem Import",
     "confirmSavedChoice": "Gespeicherte Auswahl bestätigen",
@@ -10591,7 +11082,7 @@
     "incompleteCoreNutrition": "Grundnährwerte sind unvollständig. Wähle eine vollständige Lebensmittelvariante.",
     "sourceAmount": "Ursprüngliche Gesamtmenge (Rezept): {{quantity}} {{unit}}",
     "notProvided": "nicht angegeben",
-    "title": "Mealie-Zutaten importieren",
+    "title": "Rezeptzutaten importieren",
     "loadingRecipes": "Rezepte werden geladen…",
     "noRecipes": "Keine Rezepte gefunden.",
     "mealName": "Name der Mahlzeit",
@@ -10623,7 +11114,7 @@
     "recipeYield_one": "Rezept ergibt {{servings}} Portion",
     "recipeYield_other": "Rezept ergibt {{servings}} Portionen",
     "noDeclaredNutrition": "Keine Nährwerte angegeben",
-    "missingNutritionHint": "Für dieses Mealie-Rezept sind keine Nährwerte angegeben. Berechne sie anhand der zugeordneten Zutaten.",
+    "missingNutritionHint": "Dieses Rezept hat keine angegebenen Nährwerte. Berechne sie aus den zugeordneten Zutaten.",
     "importAsMeal": "Zutaten als Mahlzeit importieren",
     "searchMacros": "Protein {{protein}} g · Kohlenhydrate {{carbs}} g · Fett {{fat}} g",
     "sourceWarning": "Überprüfe das Quellrezept, bevor du die Nährwerte synchronisierst.",
@@ -10637,7 +11128,7 @@
     "saved": "Mahlzeit gespeichert. Trage deine Portion wie gewohnt über deine Mahlzeiten ein.",
     "openMeal": "Gespeicherte Mahlzeit öffnen",
     "chooseRecipe": "Anderes Rezept wählen",
-    "batchExplanation": "Die Zutatenmengen gelten für das gesamte Rezept. Das gekochte Gewicht legt nur die Bezugsgröße für Portionen fest; gib beim späteren Eintragen die verzehrte Menge in Gramm an.",
+    "batchExplanation": "Die Zutatenmengen gelten für das gesamte Rezept. Das gekochte Gewicht legt nur die Bezugsgröße für Portionen fest; gib beim späteren Erfassen die verzehrte Menge in Gramm an.",
     "grams": "Gekochte Gramm",
     "servingsOnly": "Nur Portionen",
     "finishedWeight": "Gekochtes Gesamtgericht ohne Topf in Gramm (optional)",
@@ -10651,14 +11142,33 @@
     "syncUnavailable": "Diese Mahlzeit dient nur zum Tracken. Importiere das Originalrezept erneut mit vollständigen, unveränderten Mengen, um die Nährwert-Synchronisierung zu aktivieren.",
     "lastSynced": "Zuletzt synchronisiert: {{date}}",
     "previewFailed": "Rezeptvorschau konnte nicht geladen werden.",
-    "selectProvider": "Wähle deine konfigurierte Mealie-Quelle aus.",
-    "noProvider": "Richte zuerst eine aktive Mealie-Datenquelle in den Einstellungen ein.",
-    "search": "Mealie-Rezepte durchsuchen",
+    "selectProvider": "Wähle deine konfigurierte Rezeptquelle aus.",
+    "noProvider": "Richte zuerst einen aktiven Mealie- oder Tandoor-Anbieter in den Einstellungen ein.",
+    "search": "Rezepte durchsuchen",
     "previous": "Vorherige Seite",
     "next": "Nächste Seite",
     "finishReview": "Bestätige vor dem Speichern alle Zutaten.",
     "amountRequired": "Gib die Menge für das gesamte Rezept in der gewählten Einheit ein. Volumen wird niemals automatisch als Masse behandelt.",
-    "missingServings": "In der Quelle sind keine Portionen angegeben. Gib die Portionsanzahl ein, um das Rezept zum Tracken zu speichern; die Nährwert-Synchronisierung bleibt deaktiviert."
+    "missingServings": "In der Quelle sind keine Portionen angegeben. Gib die Portionsanzahl ein, um das Rezept zum Tracken zu speichern; die Nährwert-Synchronisierung bleibt deaktiviert.",
+    "removeIngredient": "{{name}} entfernen",
+    "confirmAllSuggested": "Alle Vorschläge bestätigen",
+    "matchingProgress": "Zuordnung {{done}}/{{total}}…",
+    "perServingPreview": "Pro Portion",
+    "suggestingProgress": "Vorschläge {{done}}/{{total}}…",
+    "macroProteinShort": "E {{value}} g",
+    "macroCarbsShort": "KH {{value}} g",
+    "macroFatShort": "F {{value}} g",
+    "macroProteinVerbose": "{{value}} g Protein",
+    "macroCarbsVerbose": "{{value}} g Kohlenhydrate",
+    "macroFatVerbose": "{{value}} g Fett",
+    "perServingSuffix": "pro Portion",
+    "nutritionSummary": "Nährwertvorschau für das gesamte Rezept",
+    "nutritionPending": "Bestätige alle Zutaten mit vollständigen Nährwerten und kompatiblen Einheiten für die Gesamtvorschau. Unbekannte Nährwerte werden nicht als 0 berücksichtigt.",
+    "hideOtherMatches": "Weitere Treffer ausblenden",
+    "confirmedCount_one": "{{formattedCount}} / {{total}} Zutat bestätigt",
+    "confirmedCount_other": "{{formattedCount}} / {{total}} Zutaten bestätigt",
+    "showOtherMatches_one": "{{count}} weiterer Treffer",
+    "showOtherMatches_other": "{{count}} weitere Treffer"
   },
   "toolfallback": {
     "used": "Verwendetes Tool",
@@ -10736,7 +11246,7 @@
     "cross_country_skiing": "Skilanglauf",
     "downhill_skiing": "Ski Alpin",
     "stretching": "Stretching",
-    "hiit": "hochintensives Intervalltraining",
+    "hiit": "Hochintensives Intervalltraining",
     "jump_rope": "Seilspringen",
     "kickboxing": "Kickboxen",
     "pilates": "Pilates",
@@ -10788,7 +11298,41 @@
       "description": "Blutwerte erfassen und einzelne Marker im Zeitverlauf verfolgen."
     },
     "someOff": "Einige Funktionen sind deaktiviert",
-    "manage": "Verwalten"
+    "manage": "Verwalten",
+    "medications": {
+      "title": "Medikamente",
+      "description": "Tracking für Medikamente, Supplements und GLP-1. Ist es aus, pausieren Erinnerungen und starten beim Einschalten neu; Supplement-Nährstoffe zählen weiter zu deinen Tageswerten."
+    },
+    "aiCoaches": {
+      "title": "Coaches",
+      "description": "KI-Coaches, die dein Essen, Training und deinen Schlaf im Blick behalten und eine kurze Nachricht senden, wenn es etwas Wichtiges gibt."
+    },
+    "off": {
+      "title": "{{name}} ist deaktiviert",
+      "description": "Dein Verlauf bleibt erhalten. Aktiviere es wieder, um ihn hier erneut zu sehen.",
+      "turnOn": "Aktivieren",
+      "openFeatures": "Funktionen öffnen"
+    },
+    "oralCare": {
+      "title": "Mundpflege",
+      "description": "Erfasse Zähneputzen, Zahnseide und mehr mit Tagesziel und Serie. Ist die Funktion aus, pausieren die Erinnerungen und sind beim Aktivieren wieder da."
+    },
+    "mindfulness": {
+      "title": "Achtsamkeit",
+      "description": "Erfasse Atem- & Meditationssitzungen mit Atem-Pacer und Meditationstimer."
+    },
+    "bloodPressure": {
+      "title": "Blutdruck",
+      "description": "Erfasse Blutdruckwerte und verfolge den Trend."
+    },
+    "fasting": {
+      "title": "Fasten",
+      "description": "Erfasse deine Fastenzeiten mit Ziel, Verlauf und Auswertung. Ist die Funktion aus, pausieren Zielalarme und sind beim Aktivieren wieder da; ein laufendes Fasten läuft weiter."
+    },
+    "immunizations": {
+      "title": "Impfungen",
+      "description": "Halte deine Impfungen mit Dosis, Chargennummer und nächstem Fälligkeitsdatum fest."
+    }
   },
   "bloodAlcohol": {
     "title": "Geschätzter Blutalkohol",
@@ -10800,8 +11344,8 @@
     "disclaimer": "Nur eine grobe Schätzung. Der tatsächliche Wert kann um 20 % oder mehr abweichen. Niemals zur Beurteilung der Fahrtüchtigkeit verwenden.",
     "missingInputs": "Füge diese Angaben deinem Profil hinzu, um eine Schätzung zu sehen:",
     "missingSex": "Geschlecht: im Web-Profil festlegen",
-    "missingWeight": "Gewicht: unter Messwerte eintragen",
-    "missingHeight": "Größe: unter Messwerte eintragen",
+    "missingWeight": "Gewicht: unter Messwerte erfassen",
+    "missingHeight": "Größe: unter Messwerte erfassen",
     "missingAge": "Alter: Geburtsdatum im Web-Profil festlegen",
     "implausibleInputs": "Dein Gewicht oder deine Größe scheint nicht zu stimmen, daher ist keine Schätzung möglich. Prüfe deine letzten Einträge unter Messwerte.",
     "formulaFallback": "Die gewählte Formel passt nicht zu deinen Körpermaßen, daher wird die Watson-Formel verwendet."
@@ -10849,7 +11393,7 @@
     "measureTreadmillToggle": "Unsicher? Über Schritte berechnen",
     "measureTreadmillHint": "Gehe oder laufe auf dem Laufband und gib anschließend die Schritte aus Health oder von deiner Watch sowie die Laufband-Anzeige ein. Schritte mal Schrittlänge ergeben die reale Distanz.",
     "checkAction": "Laufband prüfen",
-    "checkedLong": "Deine Schritte ergeben {{actual}} {{unit}} ,das Laufband zeigt also {{percent}} mehr an.",
+    "checkedLong": "Deine Schritte ergeben {{actual}} {{unit}}, das Laufband zeigt also {{percent}} mehr an.",
     "checkedShort": "Deine Schritte ergeben {{actual}} {{unit}}, das Laufband zeigt also {{percent}} weniger an.",
     "checkedSame": "Deine Schritte ergeben {{actual}} {{unit}}. Das Laufband misst genau, es ist keine Korrektur nötig.",
     "useCorrection": "Korrektur übernehmen",
@@ -10876,9 +11420,9 @@
       "thisWeek": "Diese Woche",
       "thisMonth": "Diesen Monat",
       "weekly": "Wochenbelastung",
-      "noneYet": "Noch keine Workouts erfasst.",
+      "noneYet": "Noch keine Trainings erfasst.",
       "loadFailed": "Belastung nach Sportart konnte nicht geladen werden.",
-      "method": "Die Belastung ergibt sich aus den Minuten gewichtet nach deinem Durchschnittspuls (1 bis 5, je nach Nähe zum Maximalpuls). Ein Workout ohne Puls zählt mit moderater Gewichtung 2, sodass ein Krafttraining ohne Uhr trotzdem über die Dauer zählt. Anstrengungswerte werden nicht genutzt.",
+      "method": "Die Belastung ergibt sich aus den Minuten gewichtet nach deinem Durchschnittspuls (1 bis 5, je nach Nähe zum Maximalpuls). Ein Training ohne Puls zählt mit moderater Gewichtung 2, sodass ein Krafttraining ohne Uhr trotzdem über die Dauer zählt. Anstrengungswerte werden nicht genutzt.",
       "openCalendar": "Trainingskalender öffnen"
     },
     "sport": {
@@ -10895,7 +11439,7 @@
       "missed": "Verpasst",
       "upcoming": "Bevorstehend"
     },
-    "programWorkout": "{{name}} · Workout {{number}}",
+    "programWorkout": "{{name}} · Training {{number}}",
     "workoutPlanFallback": "Trainingsplan",
     "weekOf": "Woche ab {{date}}",
     "minutesShort": "{{value}} Min.",
@@ -10916,8 +11460,8 @@
       "ahead": "Bevorstehend",
       "extra_one": "{{formattedCount}} zusätzlich",
       "extra_other": "{{formattedCount}} zusätzlich",
-      "sessionsLogged_one": "{{formattedCount}} Einheit protokolliert",
-      "sessionsLogged_other": "{{formattedCount}} Einheiten protokolliert"
+      "sessionsLogged_one": "{{formattedCount}} Einheit erfasst",
+      "sessionsLogged_other": "{{formattedCount}} Einheiten erfasst"
     },
     "loadFailed": "Trainingskalender konnte nicht geladen werden.",
     "refreshFailed": "Aktualisierung fehlgeschlagen. Zeige letzten Stand.",
@@ -10944,8 +11488,8 @@
     "weekEmptyA11y": "Keine Einheiten diese Woche",
     "moreA11y_one": "{{formattedCount}} weitere Einheit",
     "moreA11y_other": "{{formattedCount}} weitere Einheiten",
-    "weekLoggedA11y_one": "{{formattedCount}} Einheit protokolliert",
-    "weekLoggedA11y_other": "{{formattedCount}} Einheiten protokolliert",
+    "weekLoggedA11y_one": "{{formattedCount}} Einheit erfasst",
+    "weekLoggedA11y_other": "{{formattedCount}} Einheiten erfasst",
     "more_one": "+{{formattedCount}}",
     "more_other": "+{{formattedCount}}",
     "showEarlier_one": "Frühere Woche anzeigen ({{formattedCount}})",
@@ -10959,9 +11503,9 @@
     "picturesOnMobileData": "Bilder über mobile Daten laden",
     "picturesOnMobileDataSubtitle": "Aus: Bilder laden nur per WLAN. Bis zu 300 MB.",
     "keptHeading": "Offline gespeicherte Übungen",
-    "keptIntro": "Bilder aus dem Plan dieser Woche und deinen gespeicherten Workouts bleiben automatisch erhalten. Für weitere Übungen lange auf eine Übung in der Übungsbibliothek drücken.",
+    "keptIntro": "Bilder aus dem Plan dieser Woche und deinen gespeicherten Trainings bleiben automatisch erhalten. Für weitere Übungen lange auf eine Übung in der Übungsbibliothek drücken.",
     "keptRemove": "Tippen, um nicht mehr offline zu speichern",
-    "presetOfflineNote": "Offline: Du kannst dieses Workout starten oder erfassen. Änderungen daran und das Duplizieren erfordern eine Verbindung.",
+    "presetOfflineNote": "Offline: Du kannst dieses Training starten oder erfassen. Änderungen daran und das Duplizieren erfordern eine Verbindung.",
     "leave": {
       "deleteMessage": "Beim Entfernen dieses Servers werden auch ausstehende Daten auf diesem Handy gelöscht und erreichen den Server nie.",
       "switchMessage": "Sie bleiben auf diesem Handy und werden hochgeladen, sobald du zu diesem Server zurückwechselst.",
@@ -10971,22 +11515,22 @@
       "title_one": "{{count}} Training wartet auf den Upload",
       "title_other": "{{count}} Trainings warten auf den Upload"
     },
-    "presetUpdateQueued": "Gespeichertes Workout wird aktualisiert, sobald du wieder online bist",
-    "presetUpdateSkipped": "Gespeichertes Workout „{{name}}“ wurde nicht aktualisiert, da es an anderer Stelle geändert wurde",
-    "presetUpdated": "Gespeichertes Workout „{{name}}“ aktualisiert",
-    "diaryNote": "Lebensmittel und Workouts der letzten Woche sind offline verfügbar. Schlaf und andere Einträge benötigen eine Verbindung.",
+    "presetUpdateQueued": "Gespeichertes Training wird aktualisiert, sobald du wieder online bist",
+    "presetUpdateSkipped": "Gespeichertes Training „{{name}}“ wurde nicht aktualisiert, da es an anderer Stelle geändert wurde",
+    "presetUpdated": "Gespeichertes Training „{{name}}“ aktualisiert",
+    "diaryNote": "Lebensmittel und Trainings der letzten Woche sind offline verfügbar. Schlaf und andere Einträge benötigen eine Verbindung.",
     "diaryNothingSaved": "Für diesen Tag ist nichts gespeichert",
     "finishedTitle": "Auf diesem Handy gespeichert",
     "finishedMessage": "Wird hochgeladen, sobald dein Server erreichbar ist.",
     "deleteSavedTitle": "Auf diesem Handy gelöscht",
     "deleteSavedMessage": "Wird auf deinem Server entfernt, sobald er erreichbar ist.",
     "startedTitle": "Offline gestartet",
-    "startedMessage": "Dieses Workout bleibt auf diesem Handy und wird hochgeladen, sobald dein Server erreichbar ist.",
-    "notReadyTitle": "Noch nicht bereit für Offline-Workouts",
-    "notReadyMessage": "Verbinde dich einmal mit deinem Server, damit dieses Handy alle Workout-Daten speichern kann.",
+    "startedMessage": "Dieses Training bleibt auf diesem Handy und wird hochgeladen, sobald dein Server erreichbar ist.",
+    "notReadyTitle": "Noch nicht bereit für Offline-Trainings",
+    "notReadyMessage": "Verbinde dich einmal mit deinem Server, damit dieses Handy alle Trainingsdaten speichern kann.",
     "banner": "Offline: Zeige Daten, die auf diesem Handy gespeichert sind",
     "bannerHint": "Prüft die Verbindung erneut",
-    "intro": "Workouts, Lebensmittel, Mahlzeiten, neue Lebensmittel und Getränke lassen sich ohne Verbindung erfassen. Sie bleiben auf diesem Handy und werden hochgeladen, sobald dein Server erreichbar ist.",
+    "intro": "Trainings, Lebensmittel, Mahlzeiten, neue Lebensmittel und Getränke lassen sich ohne Verbindung erfassen. Sie bleiben auf diesem Handy und werden hochgeladen, sobald dein Server erreichbar ist.",
     "waitingHeading": "Wartet auf Upload",
     "nothingWaiting": "Nichts wartet auf den Upload",
     "nothingWaitingSubtitle": "Alles auf diesem Handy wurde hochgeladen.",
@@ -11008,7 +11552,7 @@
     "clearRow": "Offline-Daten löschen",
     "clearRowSubtitle": "Ausstehende Uploads bleiben erhalten",
     "clearTitle": "Offline-Daten löschen?",
-    "clearMessage": "Gespeicherte Workouts, Übungen, Lebensmittel, Mahlzeiten und weitere Offline-Daten werden von diesem Handy entfernt und beim nächsten Mal neu geladen. Ausstehende Uploads bleiben erhalten.",
+    "clearMessage": "Gespeicherte Trainings, Übungen, Lebensmittel, Mahlzeiten und weitere Offline-Daten werden von diesem Handy entfernt und beim nächsten Mal neu geladen. Ausstehende Uploads bleiben erhalten.",
     "clearConfirm": "Löschen",
     "status": {
       "pending": "Wartet auf Upload",
@@ -11020,22 +11564,22 @@
     "conflict": {
       "phoneSuffix": "(Handy)",
       "deletedTitle": "An anderer Stelle gelöscht",
-      "deletedMessage": "Dieses Workout wurde auf einem anderen Gerät gelöscht, während dieses Handy offline war.",
-      "saveAsNew": "Als neues Workout speichern",
+      "deletedMessage": "Dieses Training wurde auf einem anderen Gerät gelöscht, während dieses Handy offline war.",
+      "saveAsNew": "Als neues Training speichern",
       "discard": "Kopie auf diesem Handy verwerfen",
       "changedTitle": "An anderer Stelle geändert",
-      "changedMessage": "Dieses Workout wurde auf einem anderen Gerät geändert, während dieses Handy offline war. Welche Version möchtest du behalten?",
-      "keepPhone": "Workout auf diesem Handy behalten",
+      "changedMessage": "Dieses Training wurde auf einem anderen Gerät geändert, während dieses Handy offline war. Welche Version möchtest du behalten?",
+      "keepPhone": "Training auf diesem Handy behalten",
       "keepServer": "Andere Version behalten",
       "saveSeparately": "Beide behalten"
     },
     "kind": {
-      "workout": "Workout",
+      "workout": "Training",
       "other": "Gespeicherte Änderung",
       "food": "Lebensmitteleintrag",
       "water": "Getränk"
     },
-    "libraryNote": "Auf diesem Handy gespeicherte Workouts, Übungen, Lebensmittel und Mahlzeiten sind offline verfügbar. Alles andere in der Bibliothek benötigt eine Verbindung.",
+    "libraryNote": "Auf diesem Handy gespeicherte Trainings, Übungen, Lebensmittel und Mahlzeiten sind offline verfügbar. Alles andere in der Bibliothek benötigt eine Verbindung.",
     "keptAdded_one": "Bilder von {{count}} Übung werden offline gespeichert",
     "keptAdded_other": "Bilder von {{count}} Übungen werden offline gespeichert",
     "keptRemoved_one": "{{count}} Übung wird nicht mehr offline gespeichert",
@@ -11110,7 +11654,7 @@
       "notACode": "Füge den erhaltenen Einladungscode oder Link ein.",
       "privacy": "Mitglieder sehen diesen Namen und deine Punkte, niemals dein Tagebuch oder deine E-Mail. Du kannst jederzeit verlassen.",
       "submit": "Beitreten",
-      "submitting": "beitreten…",
+      "submitting": "Beitreten…",
       "title": "Challenge beitreten",
       "tooMany": "Zu viele Versuche. Warte ein paar Minuten und versuche es erneut.",
       "withCode": "Mit Code beitreten"
@@ -11173,7 +11717,7 @@
       "startsIn_other": "Startet in {{count}} Tagen"
     },
     "target": "Ziel: {{target}}",
-    "title": "Challenges",
+    "title": "Herausforderungen",
     "unavailableSubtitle": "Challenges sind auf dem Server deaktiviert oder ein Update fehlt. Frag deinen Administrator.",
     "unavailableTitle": "Challenges nicht verfügbar",
     "value": {
@@ -11190,5 +11734,665 @@
     "youHost": "Du leitest",
     "memberCount_one": "{{count}} Mitglied",
     "memberCount_other": "{{count}} Mitglieder"
+  },
+  "watchComplications": {
+    "deleteTitle": "Komplikation löschen",
+    "deleteMessage": "„{{name}}“ löschen? Ein Zifferblatt-Platz, der sie anzeigt, bleibt dann leer.",
+    "exportFailed": "Komplikationen konnten nicht exportiert werden",
+    "importTooLarge": "Diese Datei ist zu groß",
+    "importFailed": "Datei konnte nicht gelesen werden",
+    "importInvalid": "Keine Datei für Komplikationen",
+    "importInvalidSubtitle": "Wähle eine Datei, die über den Bildschirm „Komplikationen“ exportiert wurde.",
+    "importTitle": "Komplikationen importieren",
+    "importAdd": "Hinzufügen",
+    "importReplace": "Ersetzen",
+    "resetTitle": "Auf Standard zurücksetzen",
+    "resetMessage": "Deine Komplikationen durch die Standardauswahl ersetzen? Deine eigenen gehen dabei verloren.",
+    "resetConfirm": "Zurücksetzen",
+    "title": "Komplikationen",
+    "add": "Komplikation hinzufügen",
+    "menu": "Komplikations-Optionen",
+    "reload": "Komplikationen neu laden",
+    "reloadHint": "Sendet deine Komplikationen an die Apple Watch und aktualisiert sie.",
+    "reloaded": "An Watch gesendet",
+    "reloadedSubtitle": "Öffne die Watch-App, falls die Auswahl noch die alte Liste zeigt.",
+    "reloadFailed": "Senden an die Watch fehlgeschlagen",
+    "builtInTitle": "Integrierte Komplikationen",
+    "builtInHelp": "Diese sind in der App enthalten. Passe ihre Farben und Symbole an.",
+    "changeBuiltIn": "{{name}} anpassen",
+    "builtInReset": "Original-Aussehen wiederherstellen",
+    "builtInDailyEnergy": "Tägliches Energieziel",
+    "builtInEnergyReset": "Originalfarben wiederherstellen",
+    "builtIn": {
+      "calorieGoal": "Kalorienziel",
+      "proteinGoal": "Proteinziel",
+      "carbsGoal": "Kohlenhydratziel",
+      "fatGoal": "Fettziel",
+      "water": "Wasserzufuhr",
+      "fasting": "Fasten",
+      "steps": "Schritte"
+    },
+    "export": "Exportieren",
+    "import": "Importieren",
+    "reset": "Auf Standard zurücksetzen",
+    "withGauge": "Anzeige",
+    "editNamed": "{{name}} bearbeiten",
+    "moveUp": "{{name}} nach oben",
+    "moveDown": "{{name}} nach unten",
+    "deleteNamed": "{{name}} löschen",
+    "intro": "Erstelle eigene Komplikationen fürs Zifferblatt - jede zeigt einen Tageswert. Füge auf der Watch „Eigene Komplikation“ in einen Platz ein und wähle eine aus.",
+    "starterNote": "Das sind die Standard-Komplikationen. Ändere oder ergänze eine, um deine eigene Liste anzulegen.",
+    "emptyTitle": "Noch keine Komplikationen",
+    "emptySubtitle": "Füge eine hinzu (z. B. verbleibendes Protein heute) oder importiere eine Datei.",
+    "nameRequired": "Namen vergeben",
+    "nameRequiredSubtitle": "Unter diesem Namen wählst du sie auf dem Zifferblatt aus.",
+    "saved": "Komplikation gespeichert",
+    "editTitle": "Komplikation bearbeiten",
+    "createTitle": "Komplikation hinzufügen",
+    "previewNote": "Ein Beispieltag in allen Größen. Das Zifferblatt bestimmt die endgültige Darstellung.",
+    "preview": {
+      "left": "übrig",
+      "leftUnit": "{{unit}} übrig",
+      "ofGoal": "von {{goal}}"
+    },
+    "name": "Name",
+    "namePlaceholder": "z. B. Protein übrig",
+    "source": "Zeigt",
+    "sourceHelp": "Nährstoffe, die du auf der Ziele-Seite der Watch anzeigst, werden hier ebenfalls aufgelistet.",
+    "format": "Anzeigen als",
+    "noGoalNote": "Hierfür ist kein Ziel festgelegt, daher kann nur der aktuelle Wert angezeigt werden.",
+    "gauge": "Fortschrittsanzeige",
+    "gaugeSubtitle": "Zeigt einen Ring oder Balken für den aktuellen Ziel-Fortschritt.",
+    "color": "Farbe",
+    "icon": "Symbol",
+    "formats": {
+      "value": "Wert",
+      "percent": "Prozent",
+      "remaining": "Übrig"
+    },
+    "colors": {
+      "calories": "Violett",
+      "protein": "Gold",
+      "carbs": "Grün",
+      "fat": "Himmelblau",
+      "water": "Cyan",
+      "steps": "Mint",
+      "fasting": "Orange",
+      "weight": "Petrol",
+      "neutral": "Weiß",
+      "exercise": "Hellgrün",
+      "heart": "Pink",
+      "sleep": "Indigo"
+    },
+    "icons": {
+      "flame": "Flamme",
+      "fish": "Fisch",
+      "leaf": "Blatt",
+      "drop": "Tropfen",
+      "walk": "Gehen",
+      "timer": "Timer",
+      "scale": "Waage",
+      "heart": "Herz",
+      "bolt": "Blitz",
+      "fork": "Besteck",
+      "chart": "Balkendiagramm",
+      "gauge": "Tacho",
+      "bed": "Bett",
+      "dumbbell": "Hantel",
+      "heartbeat": "Herzschlag",
+      "lungs": "Lunge",
+      "moon": "Mond"
+    },
+    "addValue": "Weiteren Wert hinzufügen",
+    "moreValues": "Weitere Werte",
+    "moreValuesHelp": "Bis zu drei Werte gleichzeitig: als Ringe bei rund/Ecke, als eigene Zeile bei rechteckig.",
+    "remove": "Entfernen",
+    "removeValue": "Wert {{number}} entfernen",
+    "ringsNote": "Bei mehreren Werten erhält jeder Wert mit definiertem Ziel einen eigenen Ring oder Balken.",
+    "starters": {
+      "macros": "Makros"
+    },
+    "valueNumber": "Wert {{number}}",
+    "importDone_one": "{{count}} Komplikation importiert",
+    "importDone_other": "{{count}} Komplikationen importiert",
+    "importMessage_one": "{{count}} Komplikation in der Datei gefunden. Zu deiner Liste hinzufügen oder deine Liste damit ersetzen?",
+    "importMessage_other": "{{count}} Komplikationen in der Datei gefunden. Zu deiner Liste hinzufügen oder deine Liste damit ersetzen?",
+    "importSkipped_one": "{{count}} Eintrag konnte nicht verwendet werden.",
+    "importSkipped_other": "{{count}} Einträge konnten nicht verwendet werden.",
+    "reloadHintWearOs": "Sendet deine Komplikationen an deine Wear-OS-Uhr und aktualisiert sie."
+  },
+  "coaches": {
+    "saved": "Gespeichert.",
+    "saveFailed": "Deine Coach-Einstellungen konnten nicht gespeichert werden.",
+    "previewFailed": "Dieser Coach konnte nicht geprüft werden.",
+    "because": "Weil: {{reason}}",
+    "rulesToggle": "Wann er sich meldet",
+    "settings": {
+      "title": "Coaches",
+      "description": "KI-Coaches, die deine Daten prüfen und sich melden, wenn es darauf ankommt",
+      "off": "Coaches sind aus. Aktiviere sie unter Einstellungen → Funktionen für kurze, passende Nachrichten zu Ernährung, Training und Schlaf.",
+      "turnOn": "Coaches aktivieren",
+      "loadError": "Deine Coaches konnten nicht geladen werden.",
+      "weekday": "Läuft am",
+      "focusHabit": "Fokus-Gewohnheit",
+      "noHabit": "Noch keine",
+      "openFeatures": "Funktionen öffnen"
+    },
+    "aboutMe": {
+      "title": "Über mich",
+      "description": "Deine Coaches und der Sparky-Chat nutzen diese Angaben. Du kannst sie jederzeit ändern oder löschen.",
+      "diet": "Ernährungsform",
+      "tone": "Tonfall",
+      "notSet": "Nicht festgelegt",
+      "foodsAvoid": "Lebensmittel vermeiden",
+      "foodsPrefer": "Bevorzugte Lebensmittel",
+      "notes": "Was Coaches sonst noch wissen sollten",
+      "allergies": "Allergien",
+      "noAllergies": "Keine gespeichert.",
+      "allergiesHint": "Verwaltet unter Einstellungen → Ernährung & Diät → Allergen-Einstellungen.",
+      "clear": "Alles löschen"
+    },
+    "diets": {
+      "omnivore": "Keine Einschränkungen",
+      "vegetarian": "Vegetarisch",
+      "vegan": "Vegan",
+      "pescatarian": "Pescetarisch",
+      "keto": "Keto",
+      "halal": "Halal",
+      "kosher": "Koscher",
+      "other": "Sonstige"
+    },
+    "tones": {
+      "friendly": "Freundlich und kurz",
+      "direct": "Direkt",
+      "encouraging": "Ermutigend",
+      "neutral": "Neutral"
+    },
+    "schedule": {
+      "title": "Check-in-Zeiten der Coaches",
+      "description": "Coaches prüfen deine Daten nur zu diesen Zeiten in deiner Zeitzone und melden sich nur, wenn es etwas Wichtiges gibt.",
+      "checkInTime": "Check-in-Zeit",
+      "removeTime": "Diese Zeit entfernen",
+      "addTime": "Zeit hinzufügen",
+      "maxMessages": "Höchstens so viele Nachrichten pro Tag",
+      "maxMessagesLabel": "Tageslimit",
+      "checkIn": "Check-in {{number}}",
+      "checkInAccessibility": "Check-in {{number}}, {{time}}",
+      "removeCheckIn": "Check-in {{number}} entfernen"
+    },
+    "pause": {
+      "title": "Coaches pausieren",
+      "description": "Krank, unterwegs oder verletzt? Coaches bleiben bis zum gewählten Datum still.",
+      "until": "Pausiert bis {{date}}.",
+      "untilLabel": "Bis",
+      "reason": "Grund",
+      "pause": "Pausieren",
+      "resume": "Jetzt fortsetzen",
+      "reasons": {
+        "sick": "Krank",
+        "travel": "Unterwegs",
+        "injury": "Verletzt",
+        "other": "Sonstiges"
+      },
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tag"
+    },
+    "list": {
+      "title": "Deine Coaches",
+      "cost": "Coaches nutzen deinen KI-Anbieter nur, wenn eine Regel zutrifft. Ohne Anbieter erhältst du stattdessen eine kurze feste Nachricht.",
+      "create": "Eigenen Coach erstellen",
+      "limit": "Du hast das Limit von {{count}} eigenen Coaches erreicht.",
+      "aiDecides": "Die KI entscheidet, wann sie sich meldet.",
+      "customRules_one": "{{count}} Regel",
+      "customRules_other": "{{count}} Regeln"
+    },
+    "preview": {
+      "button": "Würde er sich jetzt melden?",
+      "yes": "Ja, er würde sich melden:",
+      "no": "Nein. Aktuell trifft nichts zu, er würde also still bleiben.",
+      "today": "Heute prüfen",
+      "aiDecides": "Die KI entscheidet bei jedem Check-in, daher gibt es hier nichts zu prüfen."
+    },
+    "thread": {
+      "sparky": "Sparky",
+      "label": "Chatten mit",
+      "readOnly": "Füge in den Einstellungen einen KI-Anbieter hinzu, um deinen Coaches zu antworten.",
+      "unread_one": "{{count}} ungelesene",
+      "unread_other": "{{count}} ungelesene"
+    },
+    "names": {
+      "recovery": "Regeneration",
+      "consistency": "Beständigkeit",
+      "nutrition": "Ernährung",
+      "sleep_recovery": "Schlaf & Erholung",
+      "custom": "Coach",
+      "daily_outlook": "Tagesausblick",
+      "weekly_review": "Wochenrückblick",
+      "training": "Training",
+      "habits": "Gewohnheiten"
+    },
+    "descriptions": {
+      "recovery": "Beobachtet Training und Ernährung zusammen, damit du nach harten Einheiten genug Protein und Kohlenhydrate isst.",
+      "consistency": "Erkennt Erfassungslücken und Serien und hilft dir beim entspannten Wiedereinstieg.",
+      "nutrition": "Prüft heutiges Protein, Ballaststoffe, Kalorien und Wasser im Vergleich zu deinen Zielen.",
+      "sleep_recovery": "Vergleicht den Schlaf der letzten Nacht mit deinem Schnitt und deinem jüngsten Training.",
+      "daily_outlook": "Jeden Morgen: Gas geben, normal oder locker – basierend auf Schlaf und jüngstem Training.",
+      "weekly_review": "Einmal pro Woche: wie die Woche lief und bei passendem Gewichtstrend ein neues Kalorienziel zum Übernehmen.",
+      "training": "Prüft deine Kraftwerte und schlägt Plananpassungen vor, wenn Gewichte steigen oder runtergehen sollten.",
+      "habits": "Unterstützt bei einer kleinen Gewohnheit nach der anderen mit einem sanften Abend-Check."
+    },
+    "when": {
+      "morning": "Morgens",
+      "evening": "Abends",
+      "any": "Bei jedem Check-in",
+      "first_morning": "Erster Morgen-Check-in",
+      "weekday": "Einmal pro Woche",
+      "after_workout": "Nach dem Training"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "Std.",
+      "minutes": "Min.",
+      "days": "Tage"
+    },
+    "directions": {
+      "toward": "auf dein Ziel zu",
+      "away": "von deinem Ziel weg",
+      "flat": "konstant",
+      "fertile": "fruchtbar",
+      "ovulation": "Eisprung",
+      "menstrual": "Menstruation",
+      "follicular": "Follikelphase",
+      "luteal": "Lutealphase"
+    },
+    "ops": {
+      "lt": "liegt unter",
+      "lte": "beträgt höchstens",
+      "gt": "liegt über",
+      "gte": "beträgt mindestens",
+      "eq": "ist gleich"
+    },
+    "signals": {
+      "protein_pct_of_goal": "Protein (% vom Ziel)",
+      "carbs_pct_of_goal": "Kohlenhydrate (% vom Ziel)",
+      "fiber_pct_of_goal": "Ballaststoffe (% vom Ziel)",
+      "calories_pct_of_goal": "Kalorien (% vom Ziel)",
+      "water_pct_of_goal": "Wasser (% vom Ziel)",
+      "hours_since_strength": "Stunden seit Krafttraining",
+      "hours_since_hard_cardio": "Stunden seit hartem Cardio",
+      "sleep_minutes_vs_avg": "Schlaf im Vergleich zu deinem Schnitt",
+      "training_load_ratio": "Trainingsbelastung vs. 4-Wochen-Schnitt",
+      "weight_trend_direction": "Gewichtstrend",
+      "days_since_last_log": "Tage seit dem letzten Eintrag",
+      "logging_streak_days": "Erfassungsserie",
+      "new_prs_since_last_checkin": "Neue Bestleistungen",
+      "protein_goal_hit_streak_days": "Tage in Folge mit erreichtem Proteinziel",
+      "calorie_goal_hit_streak_days": "Tage in Folge auf Kalorienziel",
+      "stalled_lifts": "Stagnierende Übungen",
+      "mood_checkin_today": "Stimmungs-Check-in heute (1 = ja)",
+      "focus_habit_done_today": "Fokus-Gewohnheit heute erledigt (1 = ja)",
+      "focus_habit_streak_days": "Serie der Fokus-Gewohnheit",
+      "cycle_phase": "Zyklusphase",
+      "workout_is_strength": "Training ist Krafttraining (1 = ja)",
+      "workout_is_cardio": "Training ist Cardiotraining (1 = ja)",
+      "workout_duration_min": "Trainingsdauer",
+      "workout_hard": "Training war hart (1 = ja)",
+      "workout_new_pr": "Training brachte Bestleistung (1 = ja)"
+    },
+    "rules": {
+      "recovery": {
+        "protein_after_strength": "Protein nach Krafttraining niedrig",
+        "carbs_after_hard_cardio": "Kohlenhydrate nach hartem Cardio niedrig",
+        "after_strength_session": "Nach einem harten Krafttraining",
+        "new_pr": "Du hast eine Bestleistung aufgestellt"
+      },
+      "consistency": {
+        "logging_gap": "Du hast länger nichts erfasst",
+        "nothing_logged_today": "Heute noch nichts erfasst",
+        "streak_7": "Eine Woche in Folge erfasst",
+        "streak_30": "Einen Monat in Folge erfasst",
+        "energy_question": "Nach meinem Energielevel fragen"
+      },
+      "nutrition": {
+        "fiber_low": "Ballaststoffe sind niedrig",
+        "protein_low": "Protein ist niedrig",
+        "water_low": "Wasser ist niedrig",
+        "protein_streak": "Proteinziel an mehreren Tagen in Folge erreicht"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "Wenig Schlaf vor einer intensiven Woche",
+        "short_sleep": "Deutlich kürzer geschlafen als üblich"
+      },
+      "daily_outlook": {
+        "outlook": "Morgenausblick"
+      },
+      "weekly_review": {
+        "weekly": "Wochenrückblick"
+      },
+      "training": {
+        "weekly_plan_review": "Wöchentlicher Plan-Check",
+        "stall": "Eine Übung stagniert",
+        "after_workout_review": "Nach dem Training"
+      },
+      "habits": {
+        "not_done_evening": "Gewohnheit heute noch offen",
+        "streak_win": "Gewohnheitsserie"
+      }
+    },
+    "templates": {
+      "recovery": {
+        "protein_after_strength": "Du liegst bei {{protein_pct_of_goal}}% deines Proteinziels nach einem Krafttraining vor {{hours_since_strength}} Stunden. Eine proteinreiche Mahlzeit hilft bei der Regeneration.",
+        "carbs_after_hard_cardio": "Du liegst bei {{carbs_pct_of_goal}}% deines Kohlenhydratziels nach hartem Cardio. Etwas Kohlenhydrate helfen beim Auffüllen der Speicher.",
+        "after_strength_session": "Starke Einheit ({{workout_minutes}} Min.). Eine proteinreiche Mahlzeit in den nächsten Stunden unterstützt deine Regeneration.",
+        "new_pr": "Du hast eine neue Bestleistung aufgestellt. Stark gemacht."
+      },
+      "consistency": {
+        "logging_gap": "Du hast seit {{days_since_last_log}} Tagen nichts erfasst. Kein Nachholen nötig: Mit der nächsten Mahlzeit bist du wieder drin.",
+        "nothing_logged_today": "Heute ist noch nichts erfasst. Die nächste Mahlzeit reicht für den Einstieg.",
+        "streak_7": "Du hast {{logging_streak_days}} Tage in Folge erfasst. Starke Beständigkeit.",
+        "streak_30": "{{logging_streak_days}} Tage in Folge erfasst. Das ist echte Routine."
+      },
+      "nutrition": {
+        "fiber_low": "Ballaststoffe liegen bei {{fiber_pct_of_goal}}% deines Ziels. Gemüse, Obst, Hülsenfrüchte oder Haferflocken helfen.",
+        "protein_low": "Protein liegt heute bei {{protein_pct_of_goal}}% deines Ziels. Eine proteinreiche Mahlzeit wäre sinnvoll.",
+        "water_low": "Wasser liegt bei {{water_pct_of_goal}}% deines Ziels. Ein oder zwei Gläser helfen.",
+        "protein_streak": "Du hast dein Proteinziel {{protein_goal_hit_streak_days}} Tage in Folge erreicht."
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "Du hast kürzer als üblich geschlafen und deine Trainingsbelastung ist hoch. Mach es heute lieber etwas lockerer.",
+        "short_sleep": "Du hast deutlich weniger als sonst geschlafen. Geh es heute ruhig an und achte heute Nacht auf guten Schlaf."
+      },
+      "daily_outlook": {
+        "outlook": {
+          "push": "Guter Tag für mehr Tempo: Deine Trainingslast war zuletzt gering und du bist erholt.",
+          "normal": "Ein normaler Trainingstag: Schlaf und Trainingslast wirken ausgeglichen.",
+          "easy": "Mach heute langsamer: Wenig Schlaf oder eine harte Trainingswoche sprechen für Erholung."
+        }
+      },
+      "weekly_review": {
+        "weekly": "Deine Woche: Du hast dein Ziel an rund {{followed_target_percent}}% der Zeit an {{days_logged}} erfassten Tagen erreicht."
+      },
+      "training": {
+        "weekly_plan_review": "Ein Wochenrückblick auf deinen Trainingsplan.",
+        "stall": "Bei {{stalled_lifts}} deiner Übungen stagniert der Fortschritt.",
+        "after_workout_review": "Starke Einheit ({{workout_minutes}} Min.)."
+      },
+      "habits": {
+        "streak_win": "{{focus_habit_streak_days}} Tage in Folge bei deiner Fokus-Gewohnheit. Weiter so."
+      }
+    },
+    "answerFailed": "Antwort konnte nicht gespeichert werden.",
+    "kind": {
+      "win": "Erfolg",
+      "outlook": "Ausblick"
+    },
+    "weekdays": {
+      "0": "Sonntag",
+      "1": "Montag",
+      "2": "Dienstag",
+      "3": "Mittwoch",
+      "4": "Donnerstag",
+      "5": "Freitag",
+      "6": "Samstag"
+    },
+    "editor": {
+      "created": "Coach erstellt.",
+      "deleted": "Coach gelöscht.",
+      "newTitle": "Eigenen Coach erstellen",
+      "editTitle": "Coach bearbeiten",
+      "description": "Lege fest, worüber er schreibt, was er einsehen darf und wann er sich meldet.",
+      "name": "Name",
+      "instructions": "Wie er mit mir schreiben soll",
+      "access": "Worauf er zugreifen darf",
+      "when": "Wann er sich melden soll",
+      "modeRules": "Nur wenn diese Regeln zutreffen",
+      "modeRulesHint": "Es wird keine KI genutzt, bis eine Regel greift.",
+      "modeAi": "KI entscheiden lassen",
+      "modeAiHint": "Ein KI-Aufruf bei jedem Check-in (bis zu {{count}} pro Tag), um zu entscheiden, ob er sich meldet.",
+      "modeAiNeedsProvider": "Erfordert einen KI-Anbieter. Füge zuerst einen in den Einstellungen hinzu.",
+      "aiRule": "Worauf soll geachtet werden?",
+      "aiRulePlaceholder": "Sag mir Bescheid, wenn etwas für meinen Halbmarathon am 14. März ungünstig aussieht.",
+      "addRule": "Regel hinzufügen",
+      "removeRule": "Diese Regel entfernen",
+      "addCondition": "und eine weitere Bedingung",
+      "removeCondition": "Diese Bedingung entfernen",
+      "whenLabel": "Wann",
+      "signalLabel": "Beobachteter Wert",
+      "valueLabel": "Wert",
+      "opLabel": "Vergleich",
+      "deleteTitle": "Diesen Coach löschen?",
+      "deleteBody": "Seine Einstellungen werden entfernt. Bereits gesendete Nachrichten bleiben im Chat erhalten."
+    },
+    "suggestion": {
+      "goalDayProtein": "Heutiges Proteinziel auf {{to}} g erhöhen (statt {{from}} g)? Morgen gilt wieder dein normales Ziel.",
+      "calorieTarget": "Neues tägliches Kalorienziel ab heute: {{to}} {{unit}} (aktuell {{from}}).",
+      "planChanges": "Anpassungen am Trainingsplan: {{up}} Steigerungen, {{down}} leichtere Tage.",
+      "apply": "Übernehmen",
+      "dismiss": "Lieber nicht",
+      "applyFailed": "Konnte nicht übernommen werden. Der Vorschlag wurde eventuell schon verarbeitet oder passt nicht mehr.",
+      "status": {
+        "applied": "Übernommen.",
+        "dismissed": "Nicht übernommen.",
+        "expired": "Das galt für einen anderen Tag."
+      }
+    },
+    "feedback": {
+      "helpful": "Hat geholfen",
+      "notHelpful": "Hat nicht geholfen"
+    },
+    "knowledge": {
+      "title": "Was meine Coaches wissen",
+      "nothing": "Unter „Über mich“ ist noch nichts gespeichert.",
+      "avoids": "Vermeidet: {{foods}}",
+      "likes": "Mag: {{foods}}",
+      "allergies": "Allergien: {{list}}",
+      "noCoaches": "Kein Coach ist aktiviert.",
+      "muted": "Wird nicht mehr erwähnt: {{rule}}",
+      "unmute": "Wieder aktivieren"
+    },
+    "questions": {
+      "answer": "Deine Antwort",
+      "low": "Niedrig",
+      "high": "Hoch",
+      "yes": "Ja",
+      "notYetButton": "Noch nicht",
+      "markedDone": "Als erledigt markiert.",
+      "notYet": "Vermerkt. Heute noch nicht.",
+      "saved": "Im Check-in gespeichert.",
+      "energy": {
+        "ask": "Wie ist dein Energielevel heute?"
+      },
+      "mood": {
+        "ask": "Wie ist deine Stimmung heute?"
+      },
+      "focus": {
+        "ask": "Wie ist dein Fokus heute?"
+      },
+      "habit_done": {
+        "ask": "Hast du deine Fokus-Gewohnheit heute umgesetzt?"
+      }
+    },
+    "notifications": {
+      "title": "Handy-Benachrichtigungen",
+      "description": "Du erhältst eine Benachrichtigung, wenn ein Coach schreibt. Auf dem iPhone kann sie etwas nach der Check-in-Zeit eintreffen.",
+      "all": "Über Coach-Nachrichten benachrichtigen",
+      "coach": "Über {{name}} benachrichtigen"
+    },
+    "checkInNow": {
+      "title": "Jetzt einchecken",
+      "button": "Jetzt einchecken",
+      "openChat": "Chat öffnen",
+      "last": "Letzter Check-in: {{when}}.",
+      "never": "Es hat noch kein Check-in stattgefunden. Diese laufen zu deinen Check-in-Zeiten.",
+      "reasonPaused": "Coaches sind pausiert.",
+      "reasonNoCoaches": "Kein Coach ist aktiviert. Aktiviere einen in der Liste unten.",
+      "reasonLimit": "Das heutige Nachrichtenlimit ist bereits erreicht.",
+      "reasonNothing": "Aktuell nichts Neues: Keine Regel passt zu den heutigen Daten oder die Coaches haben es heute bereits gesagt.",
+      "sent_one": "{{count}} neue Nachricht. Öffne den Chat zum Lesen.",
+      "sent_other": "{{count}} neue Nachrichten. Öffne den Chat zum Lesen."
+    }
+  },
+  "diarySelection": {
+    "deleteFailed": "Einige Einträge konnten nicht gelöscht werden",
+    "move": "Verschieben",
+    "moveFailed": "Einträge konnten nicht verschoben werden",
+    "moveMeal": "Mahlzeit verschieben",
+    "moveTitle": "Einträge verschieben",
+    "moveTo": "Verschieben nach",
+    "moving": "Wird verschoben…",
+    "count_one": "{{count}} ausgewählt",
+    "count_other": "{{count}} ausgewählt",
+    "deleteConfirm_one": "{{count}} ausgewählten Eintrag löschen?",
+    "deleteConfirm_other": "{{count}} ausgewählte Einträge löschen?"
+  },
+  "imageLightbox": {
+    "zoomHint": "Zuziehen zum Zoomen · Doppeltippen zum Zurücksetzen",
+    "pause": "Pause",
+    "play": "Abspielen"
+  },
+  "writebackVo2Max": {
+    "label": "Geschätzte VO₂max"
+  },
+  "vo2Estimate": {
+    "include": "Für VO₂max-Schätzung verwenden",
+    "hint": "Bei Wettkämpfen, Trailläufen oder Läufen mit fehlerhafter Herzfrequenz deaktivieren. Zählt überall sonst weiterhin als Lauf.",
+    "saveFailed": "VO₂max-Schätzung konnte nicht aktualisiert werden"
+  },
+  "bloodPressure": {
+    "add": "Messwert hinzufügen",
+    "latest": "Aktuellster",
+    "average": "Durchschnitt",
+    "morning": "Morgendurchschnitt",
+    "evening": "Abenddurchschnitt",
+    "homeAverage": "Heimdurchschnitt",
+    "loadFailed": "Deine Blutdruckwerte konnten nicht geladen werden.",
+    "empty": "In diesem Zeitraum gibt es noch keine Messwerte. Füge einen hinzu, um deinen Blutdruck zu verfolgen.",
+    "chartEmpty": "Noch keine Messwerte",
+    "homeNeedsDays": "Für den Heimschnitt werden Messwerte an mindestens 5 verschiedenen Tagen benötigt.",
+    "hint": "Tippe auf einen Messwert, um ihn zu bearbeiten. Werte von einem Gerät oder einer Gesundheits-App behalten ihre Messwerte und Uhrzeit; Arm, Position, Puls und eine Notiz kannst du ergänzen. Halte einen Messwert gedrückt, um ihn zu löschen.",
+    "disclaimer": "Nur zur Information, keine medizinische Diagnose. Besprich deine Werte mit ärztlichem Fachpersonal.",
+    "deleteTitle": "Diesen Messwert löschen?",
+    "deleteMessage": "Ein Messwert von einem Gerät kann bei der nächsten Synchronisierung erneut erscheinen.",
+    "deleteFailed": "Messwert konnte nicht gelöscht werden",
+    "saveFailed": "Messwert konnte nicht gespeichert werden",
+    "duplicate": "Für diesen genauen Zeitpunkt existiert bereits ein Messwert",
+    "systolic": "Systolisch",
+    "diastolic": "Diastolisch",
+    "pulse": "Puls (bpm)",
+    "optional": "Optional",
+    "arm": "Arm",
+    "position": "Position",
+    "date": "Datum",
+    "time": "Uhrzeit",
+    "valuesInvalid": "Gib ganze Zahlen in mmHg ein, wobei der systolische Wert über dem diastolischen liegen muss.",
+    "pulseInvalid": "Gib einen Puls zwischen 20 und 300 ein.",
+    "dateFuture": "Das Datum darf nicht in der Zukunft liegen.",
+    "timeFuture": "Die Uhrzeit darf nicht in der Zukunft liegen.",
+    "syncedEditNote": "Dieser Messwert stammt von einem Gerät oder einer Gesundheits-App. Werte und Uhrzeit bleiben wie gemessen; du kannst Arm, Position, Puls und eine Notiz ergänzen.",
+    "note": "Notiz",
+    "notePlaceholder": "Notiz hinzufügen (optional)",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Erhöht",
+      "stage1": "Stufe 1",
+      "stage2": "Stufe 2",
+      "severe": "Stark erhöht"
+    },
+    "arms": {
+      "left": "Linker Arm",
+      "right": "Rechter Arm"
+    },
+    "positions": {
+      "sitting": "Sitzend",
+      "standing": "Stehend",
+      "lying": "Liegend",
+      "reclining": "Zurückgelehnt"
+    },
+    "unit": "mmHg",
+    "pulseValue": "{{value}} bpm",
+    "readingCount_one": "{{count}} Messwert",
+    "readingCount_other": "{{count}} Messwerte",
+    "lastDays_one": "{{count}} Tag",
+    "lastDays_other": "{{count}} Tage",
+    "homeAtOrAbove_one": "Der durchschnittliche Blutdruck zu Hause über {{count}} Tag (ohne den ersten Tag) beträgt mindestens 135/85 mmHg.",
+    "homeAtOrAbove_other": "Der durchschnittliche Blutdruck zu Hause über {{count}} Tage (ohne den ersten Tag) beträgt mindestens 135/85 mmHg.",
+    "homeBelow_one": "Der durchschnittliche Blutdruck zu Hause über {{count}} Tag (ohne den ersten Tag) liegt unter 135/85 mmHg.",
+    "homeBelow_other": "Der durchschnittliche Blutdruck zu Hause über {{count}} Tage (ohne den ersten Tag) liegt unter 135/85 mmHg."
+  },
+  "immunizations": {
+    "add": "Impfung hinzufügen",
+    "administeredBy": "Verabreicht von",
+    "code": "Impfstoffcode (optional)",
+    "date": "Verabreichungsdatum",
+    "dateFuture": "Das Verabreichungsdatum darf nicht in der Zukunft liegen.",
+    "deleteFailed": "Impfung konnte nicht gelöscht werden",
+    "deleteMessage": "Diesen Impfeintrag löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteTitle": "Impfung löschen",
+    "dose": "Dosisnummer",
+    "doseInvalid": "Die Dosisnummer muss zwischen 1 und 20 liegen.",
+    "doseShort": "Dosis {{n}}",
+    "dueBeforeGiven": "Nächste Fälligkeit darf nicht vor dem Impfdatum liegen.",
+    "empty": "Noch keine Impfungen. Füge deine Impfungen hinzu, um sie an einem Ort zu sammeln.",
+    "loadFailed": "Impfungen konnten nicht geladen werden.",
+    "lot": "Chargennummer",
+    "notesPlaceholder": "Notiz hinzufügen (optional)",
+    "saveFailed": "Impfung konnte nicht gespeichert werden",
+    "site": "Impfstelle",
+    "status": {
+      "dueSoon": "Bald fällig",
+      "overdue": "Überfällig"
+    },
+    "vaccine": "Impfstoff",
+    "import": {
+      "alreadyRecorded": "Bereits erfasst",
+      "cta": "Aus Nachweis importieren",
+      "intro": "Wähle ein PDF deines Impfnachweises oder ein Foto bzw. einen Screenshot davon. Dein KI-Anbieter liest es aus und du prüfst die Impfungen, bevor etwas gespeichert wird. Die Datei selbst wird nicht gespeichert.",
+      "reading": "Nachweis wird gelesen …",
+      "scanFailed": "Nachweis konnte nicht gelesen werden.",
+      "accountChanged": "Das Konto hat sich geändert, nachdem dieser Nachweis gelesen wurde. Es wurde nichts gespeichert. Importiere den Nachweis erneut.",
+      "cameraDenied": "Für ein Foto wird Kamerazugriff benötigt.",
+      "chooseAnother": "Anderen Nachweis wählen",
+      "choosePdf": "PDF auswählen",
+      "choosePhoto": "Foto oder Screenshot auswählen",
+      "include": "{{name}} übernehmen",
+      "nothingNew": "Es wurde nichts Neues gespeichert. Diese Impfungen waren bereits erfasst.",
+      "pickFailed": "Datei konnte nicht geöffnet werden.",
+      "reviewHint": "Gleiche die Impfungen mit deinem Nachweis ab. Bereits an diesem Tag vorhandene Einträge sind standardmäßig deaktiviert.",
+      "saveFailed": "Speichern der Einträge konnte nicht bestätigt werden. Prüfe deine Impfliste, bevor du es erneut versuchst.",
+      "takePhoto": "Foto aufnehmen",
+      "tooLarge": "Dieses PDF ist zu groß zum Lesen (Limit: 14 MB).",
+      "saved_one": "{{count}} Impfung gespeichert",
+      "saved_other": "{{count}} Impfungen gespeichert",
+      "saveCount_one": "{{count}} Impfung speichern",
+      "saveCount_other": "{{count}} Impfungen speichern"
+    },
+    "form": {
+      "accountChanged": "Das Konto hat sich geändert, während dieses Formular geöffnet war. Es wurde nichts gespeichert."
+    },
+    "moreActions": "Weitere Aktionen",
+    "nextDue": "Nächste Fälligkeit",
+    "nextDueOptional": "Nächste Fälligkeit (optional)",
+    "notSet": "Nicht festgelegt"
+  },
+  "workoutNotes": {
+    "title": "Notizen",
+    "empty": "Noch keine Notizen.",
+    "add": "Notiz hinzufügen",
+    "edit": "Notiz bearbeiten",
+    "placeholder": "Wie hat es sich angefühlt? Etwas zum Merken?",
+    "syncedHint": "Deine Notiz bleibt erhalten, wenn dieses Training erneut synchronisiert wird.",
+    "saved": "Notiz gespeichert"
+  },
+  "liveDailyTotals": {
+    "loading": "Tageswerte werden geladen…",
+    "dayTotal": "Tageswert",
+    "dayRemaining": "Noch verfügbar",
+    "leftShort": "verbleibend",
+    "macroConsumedWithGoal": "{{consumed}}/{{goal}} g",
+    "macroConsumed": "{{value}} g",
+    "macroLeft": "Noch {{value}} g",
+    "macroOver": "-{{value}} g",
+    "accessibilityLabel": "Aktuelle Tagesgesamtwerte",
+    "toggleHint": "Tippen, um zwischen aufgenommenen und verbleibenden Mengen zu wechseln"
   }
 }

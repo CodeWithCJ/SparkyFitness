@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { Wine, Droplet, TrendingUp, Flame, Activity } from 'lucide-react';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { format } from 'date-fns';
 import {
@@ -23,6 +24,7 @@ import {
   getTimeXAxisProps,
   prepareTimeChartData,
   REPORTS_CHART_SYNC_ID,
+  type WithTimestamp,
 } from '@/utils/chartUtils';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import { CENTRAL_NUTRIENT_CONFIG } from '@/constants/nutrients';
@@ -78,17 +80,22 @@ export function generateReportsNutrientsDefaultLayouts(
   const hasAlcohol = widgetKeys.includes(WIDGET_KEY_ALCOHOL);
   const hasHydration = widgetKeys.includes(WIDGET_KEY_HYDRATION);
   const hasSummary = widgetKeys.includes(WIDGET_KEY_SUMMARY);
+  const customReportKeys = widgetKeys.filter((k) =>
+    k.startsWith('custom-report:')
+  );
   const nutrientKeys = widgetKeys.filter(
     (k) =>
       k !== WIDGET_KEY_ALCOHOL &&
       k !== WIDGET_KEY_HYDRATION &&
-      k !== WIDGET_KEY_SUMMARY
+      k !== WIDGET_KEY_SUMMARY &&
+      !k.startsWith('custom-report:')
   );
 
   const ALCOHOL_H = 6;
   const HYDRATION_H = 9;
   const SUMMARY_H = 14;
   const NUTRIENT_H = 8;
+  const CUSTOM_REPORT_H = 12;
 
   const buildBreakpoint = (
     cols: number,
@@ -151,6 +158,21 @@ export function generateReportsNutrientsDefaultLayouts(
       });
     });
 
+    const nutrientRows = Math.ceil(nutrientKeys.length / nutrientPerRow);
+    let curY = y + nutrientRows * NUTRIENT_H;
+    for (const key of customReportKeys) {
+      items.push({
+        i: key,
+        x: 0,
+        y: curY,
+        w: cols,
+        h: CUSTOM_REPORT_H,
+        minW: 2,
+        minH: 6,
+      });
+      curY += CUSTOM_REPORT_H;
+    }
+
     return items;
   };
 
@@ -171,7 +193,7 @@ interface NutrientChartItem {
 
 interface SingleNutrientChartProps {
   chart: NutrientChartItem;
-  chartData: NutritionData[];
+  chartData: WithTimestamp<NutritionData>[];
   yAxisDomain?: [number, number] | [number, string] | null;
   average: number;
   supplementAverage: number;
@@ -253,6 +275,7 @@ function renderNutrientChart({
                   syncMethod={syncMethod}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,
@@ -397,7 +420,10 @@ export function useNutritionChartWidgets({
 
   const prepareChartData = useMemo(
     () =>
-      (data: NutritionData[], chartKey: string): NutritionData[] => {
+      (
+        data: NutritionData[],
+        chartKey: string
+      ): WithTimestamp<NutritionData>[] => {
         const config = getChartConfig(chartKey);
         let result = config.excludeIncompleteDay
           ? excludeIncompleteDay(data, format(new Date(), 'yyyy-MM-dd'))

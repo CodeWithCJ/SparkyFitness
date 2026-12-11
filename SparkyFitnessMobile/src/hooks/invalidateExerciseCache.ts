@@ -8,9 +8,11 @@ import {
   dailySummaryQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
+  strengthVolumeRootQueryKey,
   trainingCalendarRootQueryKey,
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
+  dailyScoresRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -34,6 +36,9 @@ export function invalidateExerciseCache(
   });
   void queryClient.invalidateQueries({
     queryKey: [...exerciseStatsQueryKeyRoot],
+  });
+  void queryClient.invalidateQueries({
+    queryKey: [...strengthVolumeRootQueryKey],
   });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
@@ -62,6 +67,7 @@ export function invalidateExerciseCache(
   for (const queryKey of [
     trainingLoadRootQueryKey,
     fitnessFatigueRootQueryKey,
+    dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });

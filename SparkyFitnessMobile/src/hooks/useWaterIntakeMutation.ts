@@ -13,6 +13,7 @@ import { navigationRef as rootNavigationRef } from '../components/ActiveWorkoutB
 import {
   logDrinkOrQueue,
   removeDrinkOrQueue,
+  logCustomAmountOrQueue,
   type DrinkRemoval,
   type DrinkResult,
 } from '../offline/logDrink';
@@ -247,6 +248,10 @@ export function useWaterIntakeMutation({
   };
 
   const increment = () => {
+    // Until the list has loaded there is no telling whether the person has
+    // containers, so a press then is ignored rather than met with "No Water
+    // Containers" and a jump to the containers screen.
+    if (!isContainersLoaded) return;
     if (!activeContainer) {
       noContainerAlert();
       return;
@@ -280,7 +285,31 @@ export function useWaterIntakeMutation({
     },
   });
 
+  // A custom amount is a one-off, exact ml figure with no container and no
+  // hydration factor to guess at, so (unlike logPreset) it could carry an
+  // optimistic patch -- but it is logged rarely enough that invalidating on
+  // success, same as logPreset, is simpler and consistent.
+  const logCustomAmountMutation = useMutation({
+    mutationFn: (waterMl: number) => logCustomAmountOrQueue(date, waterMl),
+    onSuccess: (result) => {
+      if (result.queued) {
+        showQueuedToast();
+      }
+      invalidateWaterIntakeQueries(queryClient, date);
+    },
+    onError: () => {
+      Toast.show({
+        type: 'error',
+        text1: t('waterIntake.updateFailed', { defaultValue: 'Error' }),
+        text2: t('waterIntake.updateMessage', {
+          defaultValue: 'Failed to update water intake. Please try again.',
+        }),
+      });
+    },
+  });
+
   const decrement = () => {
+    if (!isContainersLoaded) return;
     if (!activeContainer) {
       noContainerAlert();
       return;
@@ -291,6 +320,7 @@ export function useWaterIntakeMutation({
   return {
     increment,
     logPreset: logPreset.mutate,
+    logCustomAmount: logCustomAmountMutation.mutate,
     decrement,
     isReady: !!activeContainer,
     isContainersLoaded,

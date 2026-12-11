@@ -35,27 +35,25 @@ struct WorkoutMoreUpNextPage: View {
     private func card(_ next: WorkoutStep?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let next {
-                HStack(spacing: WatchStyle.m(4)) {
-                    Text(String(localized: "watch.workout.nextLabel", defaultValue: "Next: "))
-                        .font(.system(size: WatchStyle.m(20), weight: .medium))
-                        .foregroundStyle(WatchStyle.lightGrey)
-                        .fixedSize()
-                    FitName(text: next.exerciseName, size: 20, color: next.supersetRun.map(SetSupersetPalette.color(for:)) ?? Color.white, height: WatchStyle.m(25))
-                }
-                .frame(height: WatchStyle.m(25))
+                // "Next:" small on its own line so the name can be big and scroll.
+                Text(String(localized: "watch.workout.nextLabel", defaultValue: "Next: "))
+                    .font(.system(size: WatchStyle.m(16), weight: .medium))
+                    .foregroundStyle(WatchStyle.lightGrey)
+                    .frame(height: WatchStyle.m(20))
+                FitName(text: next.exerciseName, size: 26, weight: .bold, color: next.supersetRun.map(SetSupersetPalette.color(for:)) ?? Color.white, height: WatchStyle.m(32))
                 if let target = SetValueText.target(for: next, store: store, unit: checkIn.context.effectiveWeightUnit, carry: checkIn.context.effectiveCarryUnit, spaced: true) {
                     Text(target)
-                        .font(.system(size: WatchStyle.m(24), weight: .semibold, design: .rounded))
+                        .font(.system(size: WatchStyle.m(32), weight: .bold, design: .rounded))
                         .foregroundStyle(tint.light)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                        .frame(height: WatchStyle.m(28))
+                        .frame(height: WatchStyle.m(38))
                 }
                 Text(String(localized: "watch.workout.upNextSets", defaultValue: "\(next.setCount) sets"))
-                    .font(.system(size: WatchStyle.m(17)))
+                    .font(.system(size: WatchStyle.m(19)))
                     .foregroundStyle(WatchStyle.lightGrey)
-                    .frame(height: WatchStyle.m(21))
+                    .frame(height: WatchStyle.m(23))
             } else {
                 Text(String(localized: "watch.workout.lastExercise", defaultValue: "This is the last exercise"))
                     .font(.system(size: WatchStyle.m(17), weight: .semibold))
@@ -67,7 +65,7 @@ struct WorkoutMoreUpNextPage: View {
                 if next != nil, checkIn.context.exerciseDoNow == true, let anchor = store.currentStep?.exerciseEntryId, let next {
                     cardButton(String(localized: "watch.workout.doFirst", defaultValue: "Do first")) {
                         session.sendWorkoutEdit(.doExerciseNow(exerciseEntryId: next.exerciseEntryId, anchorEntryId: anchor))
-                        store.jumpToExercise(next.exerciseEntryId)
+                        store.doExerciseNow(next.exerciseEntryId)
                     }
                 }
                 cardButton(String(localized: "watch.workout.moreList", defaultValue: "List"), action: onOpenList)

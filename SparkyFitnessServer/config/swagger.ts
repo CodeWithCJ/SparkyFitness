@@ -107,6 +107,102 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
           },
         },
+        Immunization: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            user_id: { type: 'string', format: 'uuid' },
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
+            source: { type: 'string', enum: ['manual', 'import'] },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+        },
+        ImmunizationInput: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['vaccine_name', 'administered_on'],
+          description:
+            'next_due_on must not be before administered_on. The record is always stored as source manual.',
+          properties: {
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
+          },
+        },
+        ImmunizationImportRecord: {
+          type: 'object',
+          required: [
+            'vaccine_name',
+            'administered_on',
+            'dose_number',
+            'lot_number',
+            'administered_by',
+            'site',
+          ],
+          description:
+            "One reviewed vaccine. Every field must be present; the optional ones accept null. administered_on must not be after the person's today.",
+          properties: {
+            vaccine_name: { type: 'string', minLength: 1, maxLength: 200 },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20,
+              nullable: true,
+            },
+            lot_number: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+            administered_by: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 200,
+              nullable: true,
+            },
+            site: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+          },
+        },
+        ImmunizationUpdate: {
+          type: 'object',
+          additionalProperties: false,
+          description:
+            'Send only the fields to change; null clears an optional field. next_due_on must not be before administered_on.',
+          properties: {
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
+          },
+        },
         LabMarkerUpdate: {
           type: 'object',
           additionalProperties: false,
@@ -1050,6 +1146,44 @@ const options = {
               enum: ['ACTIVE', 'COMPLETED'],
               description: 'The status of the fasting log.',
             },
+            outcome: {
+              type: 'string',
+              nullable: true,
+              enum: [
+                'completed',
+                'ended_early',
+                'extended',
+                'interrupted',
+                'manual',
+                null,
+              ],
+              description: 'How the fast ended (optional).',
+            },
+            end_reason: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Main reason the fast ended (optional), for example hunger or social.',
+            },
+            secondary_reasons: {
+              type: 'array',
+              nullable: true,
+              items: { type: 'string' },
+              description: 'Other reasons that contributed (optional).',
+            },
+            difficulty: {
+              type: 'integer',
+              nullable: true,
+              minimum: 0,
+              maximum: 10,
+              description: 'How hard the fast was, 0 to 10 (optional).',
+            },
+            notes: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Free-text note about how the fast ended (optional).',
+            },
             created_at: {
               type: 'string',
               format: 'date-time',
@@ -1101,6 +1235,39 @@ const options = {
                     maximum: 9999.99,
                     description:
                       'Kg added to each successive working set within one session (negative ramps down; warm-up and drop sets skipped). Null = off. Separate from the between-session progression increment.',
+                  },
+                  failures_allowed: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                    maximum: 5,
+                    description:
+                      'Weight progression only: consecutive sessions that may miss the goal before a deload (0 deloads after the first miss). Null = off.',
+                  },
+                  deload_percent: {
+                    type: 'number',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 50,
+                    description:
+                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10.',
+                  },
+                  amrap_bonus_reps: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 100,
+                    description:
+                      'Weight progression only: reps on the last working AMRAP set that earn a larger increment. Null = off.',
+                  },
+                  amrap_bonus_multiplier: {
+                    type: 'number',
+                    nullable: true,
+                    minimum: 1,
+                    exclusiveMinimum: true,
+                    maximum: 5,
+                    description:
+                      'Multiple of the increment the AMRAP bonus adds. Null = 2.',
                   },
                   sets: {
                     type: 'array',

@@ -20,6 +20,7 @@ import { FastingTimerRing } from '../components/FastingTimerRing';
 import { FastingZoneBar } from '../components/FastingZoneBar';
 import { EatingWindowZoneBar } from '../components/EatingWindowZoneBar';
 import StatusView from '../components/StatusView';
+import FeatureOffView from '../components/FeatureOffView';
 import FastingReport from '../components/FastingReport';
 import FastingProtocolSheet, {
   type FastingProtocolSheetRef,
@@ -37,6 +38,8 @@ import {
   useFastingHistory,
   useDeleteFast,
 } from '../hooks/useFasting';
+import { useSetMobileFeatureChoice } from '../hooks/useFeatureChoices';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { usePreferences } from '../hooks/usePreferences';
 import { useFastingTimer } from '../hooks/useFastingTimer';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -95,13 +98,22 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
   const endFastSheetRef = useRef<EndFastSheetRef>(null);
   const editSheetRef = useRef<FastingEditSheetRef>(null);
 
-  // Read-only here — the dashboard `FastingGoalReconciler` is the single owner
+  // Reached while fasting is off in Settings → Features (the app icon
+  // shortcut, the fasting link, the Android widgets' button), it says so
+  // instead of the fast and reads nothing. A fast runs on the server, so
+  // nothing here has to keep going meanwhile.
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const featureChoice = useSetMobileFeatureChoice();
+  const isOff = !isFeatureOn('fasting');
+
+  // Read-only here — the headless `FastingGoalReconciler` is the single owner
   // of goal-notification reconciliation.
-  const { data: currentFast, isLoading } = useCurrentFast();
-  const { data: stats } = useFastingStats();
+  const { data: currentFast, isLoading } = useCurrentFast({ enabled: !isOff });
+  const { data: stats } = useFastingStats({ enabled: !isOff });
   const { data: history, isLoading: isHistoryLoading } = useFastingHistory(
     historyLimit,
-    0
+    0,
+    { enabled: !isOff }
   );
   const { mutate: deleteFast } = useDeleteFast();
 
@@ -163,7 +175,8 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
   const timer = useFastingTimer(
     currentFast?.start_time,
     currentFast?.target_end_time,
-    isFasting || isEatingWindow
+    // A fast still in the cache must not keep the clock ticking while off.
+    !isOff && (isFasting || isEatingWindow)
   );
 
   const [accentPrimary, trackColor, textPrimary, textMuted, borderSubtle] =
@@ -196,17 +209,23 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
       <Text className="flex-1 text-center text-lg font-semibold text-text-primary">
         {t('fastingDetail.title', { defaultValue: 'Fasting' })}
       </Text>
-      <Button
-        variant="ghost"
-        onPress={() => navigation.navigate('FastingSettings')}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        className="py-0 px-0"
-        accessibilityLabel={t('fastingDetail.settings', {
-          defaultValue: 'Fasting settings',
-        })}
-      >
-        <Icon name="settings" size={22} color={backColor} />
-      </Button>
+      {isOff ? (
+        // No way into the fasting settings while it is off; the spacer keeps
+        // the title centred.
+        <View style={{ width: 22 }} />
+      ) : (
+        <Button
+          variant="ghost"
+          onPress={() => navigation.navigate('FastingSettings')}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          className="py-0 px-0"
+          accessibilityLabel={t('fastingDetail.settings', {
+            defaultValue: 'Fasting settings',
+          })}
+        >
+          <Icon name="settings" size={22} color={backColor} />
+        </Button>
+      )}
     </View>
   );
 
@@ -289,6 +308,25 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
     </View>
   );
 
+  if (isOff) {
+    return (
+      <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+        {header}
+        <FeatureOffView
+          title={t('featureSettings.off.title', {
+            defaultValue: '{{name}} is turned off',
+            name: t('fastingDetail.title', { defaultValue: 'Fasting' }),
+          })}
+          turnOnDisabled={
+            featureChoice.state !== 'ready' || featureChoice.isPending
+          }
+          onTurnOn={() => featureChoice.setFeatureOn('fasting', true)}
+          onOpenFeatures={() => navigation.navigate('FeatureSettings')}
+        />
+      </View>
+    );
+  }
+
   if (isLoading && !currentFast) {
     return (
       <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -341,11 +379,26 @@ const FastingDetailScreen: React.FC<Props> = ({ navigation }) => {
           <FastingReport />
         ) : activeTab === 'history' ? (
           <View className="pt-2">
-            <Text className="text-center text-text-muted text-xs mb-4">
+            <Text className="text-center text-text-muted text-xs mb-3">
               {t('fastingHistory.hint', {
                 defaultValue: 'Tap to edit · swipe left to delete',
               })}
             </Text>
+            <TouchableOpacity
+              onPress={() => editSheetRef.current?.presentCreate()}
+              accessibilityRole="button"
+              className="flex-row items-center justify-center self-center mb-4 px-4 py-2 rounded-xl border border-border"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text
+                className="text-sm font-semibold ml-1.5"
+                style={{ color: accentPrimary }}
+              >
+                {t('fastingHistory.addPast', {
+                  defaultValue: 'Add past fast',
+                })}
+              </Text>
+            </TouchableOpacity>
 
             {isHistoryLoading && pastFasts.length === 0 ? (
               <View className="items-center py-12">

@@ -1,8 +1,18 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import FeatureSettingsScreen from '../../src/screens/FeatureSettingsScreen';
-import type { FeatureKey } from '@workspace/shared';
+import {
+  FEATURE_KEYS,
+  featureStorage,
+  isFeatureOffered,
+  type FeatureKey,
+} from '@workspace/shared';
 import type { CycleSwitchState } from '../../src/hooks/useMobileFeatures';
 import type { FeatureChoiceState } from '../../src/hooks/useFeatureChoices';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -69,6 +79,15 @@ jest.mock('../../src/hooks/useFeatureChoices', () => ({
 }));
 
 const renderScreen = () => render(<FeatureSettingsScreen {...({} as never)} />);
+
+// One row each for the features switched per platform (`feature_choices`)
+// that this app offers.
+const CHOICE_FEATURE_COUNT = FEATURE_KEYS.filter(
+  (key) => featureStorage(key) === 'choices' && isFeatureOffered(key, 'mobile')
+).length;
+
+const featureRow = (feature: FeatureKey) =>
+  within(screen.getByTestId(`feature-row-${feature}`));
 
 /** Every text on screen, and the switch's name, to check what they never say. */
 const allText = () =>
@@ -142,8 +161,11 @@ describe('FeatureSettingsScreen', () => {
     expect(toggle.props.value).toBe(true);
     expect(toggle.props.disabled).toBe(false);
     expect(
-      screen.getByText(/Only this app\. The website has its own switch\./)
+      featureRow('labResults').getByText(
+        /Only this app\. The website has its own switch\./
+      )
     ).toBeTruthy();
+    expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
   });
 
   it('turns lab results off in this app', () => {
@@ -165,6 +187,194 @@ describe('FeatureSettingsScreen', () => {
     expect(mockSetFeatureOn).toHaveBeenCalledWith('labResults', true);
   });
 
+  it('lists medications under Health, on by default, for this app only', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Medications');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    const row = featureRow('medications');
+    expect(
+      row.getByText(/^Medications, supplements and GLP-1 tracking\./)
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /While it is off, reminders stop and come back when you turn it on; supplement nutrients still count in your totals\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(/Only this app\. The website has its own switch\./)
+    ).toBeTruthy();
+  });
+
+  it('lists the features in the registry order', () => {
+    renderScreen();
+    const rows = screen
+      .queryAllByTestId(/^feature-row-/)
+      .map((node) => String(node.props.testID));
+    expect(rows).toEqual([
+      'feature-row-cycle',
+      'feature-row-medications',
+      'feature-row-labResults',
+      'feature-row-immunizations',
+      'feature-row-bloodPressure',
+      'feature-row-oralCare',
+      'feature-row-fasting',
+      'feature-row-mindfulness',
+      'feature-row-aiCoaches',
+    ]);
+  });
+
+  it('lists fasting under Nutrition, on by default, for this app only', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Fasting');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    const row = featureRow('fasting');
+    expect(
+      row.getByText(/^Time your fasts, with a goal, a history and a report\./)
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(/Only this app\. The website has its own switch\./)
+    ).toBeTruthy();
+    // Its own group, between Health and Wellbeing.
+    const text = JSON.stringify(screen.toJSON());
+    const nutrition = text.indexOf('"Nutrition"');
+    expect(nutrition).toBeGreaterThan(text.indexOf('"Health"'));
+    expect(nutrition).toBeLessThan(text.indexOf('"Fasting"'));
+    expect(text.indexOf('"Fasting"')).toBeLessThan(text.indexOf('"Wellbeing"'));
+  });
+
+  it('turns fasting off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-fasting'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('fasting', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['fasting']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-fasting');
+    expect(toggle.props.value).toBe(false);
+    // Only fasting is off.
+    expect(screen.getByTestId('feature-switch-oralCare').props.value).toBe(
+      true
+    );
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('fasting', true);
+  });
+
+  it.each([
+    ['the choices load', { state: 'loading', isPending: false }],
+    ['a change is saving', { state: 'ready', isPending: true }],
+  ] as const)('cannot switch fasting while %s', (_label, choice) => {
+    mockChoice = choice;
+    renderScreen();
+    expect(screen.getByTestId('feature-switch-fasting').props.disabled).toBe(
+      true
+    );
+  });
+
+  it('lists mindfulness, on by default', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Mindfulness');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('mindfulness').getByText(
+        /Log breathing and meditation sessions, with a breathing pacer and a meditation timer\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns mindfulness off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-mindfulness'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-mindfulness');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
+  });
+
+  it('lists oral care, on by default, and says brushing reminders follow it', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Oral care');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    expect(
+      featureRow('oralCare').getByText(
+        /While it is off, brushing reminders stop and come back when you turn it on\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns oral care off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-oralCare'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('oralCare', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['oralCare']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-oralCare');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
+  });
+
+  it('turns coaches on in this app', () => {
+    renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-aiCoaches'),
+      'valueChange',
+      true
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('aiCoaches', true);
+  });
+
+  it('turns medications off in this app', () => {
+    renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-medications'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('medications', false);
+  });
+
+  it('turns medications back on', () => {
+    mockFeaturesOff = new Set<FeatureKey>(['medications']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-medications');
+    expect(toggle.props.value).toBe(false);
+    // Only medications is off.
+    expect(screen.getByTestId('feature-switch-labResults').props.value).toBe(
+      true
+    );
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('medications', true);
+  });
+
   it.each([
     ['the choices load', { state: 'loading', isPending: false }],
     ['a change is saving', { state: 'ready', isPending: true }],
@@ -182,7 +392,10 @@ describe('FeatureSettingsScreen', () => {
     expect(screen.getByTestId('feature-switch-labResults').props.disabled).toBe(
       true
     );
-    fireEvent.press(screen.getByText('Retry'));
+    // One under each switch that reads the choices.
+    const retries = screen.getAllByText('Retry');
+    expect(retries).toHaveLength(CHOICE_FEATURE_COUNT);
+    fireEvent.press(retries[1]);
     expect(mockReloadChoices).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +406,9 @@ describe('FeatureSettingsScreen', () => {
       true
     );
     expect(
-      screen.getByText(/Update your SparkyFitness server to change this\./)
+      featureRow('labResults').getByText(
+        /Update your SparkyFitness server to change this\./
+      )
     ).toBeTruthy();
   });
 

@@ -32,13 +32,19 @@ SparkyFitness est une plateforme de suivi de forme auto-hébergée composée de 
 - Un serveur backend (API + stockage des données)
 - Une interface web
 - Des applications mobiles natives pour iOS et Android
+- Des applications compagnons pour Apple Watch et Wear OS
 
 Elle stocke et gère les données de santé sur une infrastructure que vous contrôlez, sans dépendre de services tiers.
+
+## Home Assistant
+
+Affichez les calories, macros, séances et plus du jour dans [Home Assistant](https://www.home-assistant.io/), et enregistrez l'eau, les médicaments, le brossage et le poids depuis vos automatisations. Il faut un serveur SparkyFitness en marche et une clé API. Voir le [guide de configuration](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
 
 ## Fonctionnalités principales
 
 - Suivi de la nutrition, de l'exercice, de l'hydratation, du sommeil, du jeûne, de l'humeur et des mensurations
 - Définition d'objectifs et bilans quotidiens
+- [Applications Apple Watch et Wear OS](https://codewithcj.github.io/SparkyFitness/mobile-app/watch-apps) : objectifs, eau, poids, jeûne, médicaments, entraînements et complications de cadran
 - Graphiques interactifs et rapports sur le long terme
 - Plusieurs profils utilisateurs et accès familial
 - Thèmes clair et sombre
@@ -71,34 +77,65 @@ La plupart des applications ne font qu'une seule chose. Une bonne application de
 
 **[Voir la comparaison complète →](https://codewithcj.github.io/SparkyFitness/features/comparison)** — 17 applications réparties entre les catégories auto-hébergé, nutrition, spécialisé et écosystème d'appareils, ainsi que les points sur lesquels chacune nous surpasse.
 
-## Intégrations santé et appareils
+## Intégrations santé, appareils et données
 
-SparkyFitness peut synchroniser les données de nombreuses plateformes de santé et de fitness :
+SparkyFitness s'intègre à des plateformes externes, des objets connectés et des bases de données de référence en santé, nutrition et fitness :
+
+### Objets connectés et plateformes de santé
 
 - **Apple Health** (iOS)
 - **Google Health Connect** (Android)
-- **Google Health API** 
-- **Fitbit**
+- **Google Health API**
 - **Garmin Connect**
-- **Withings**
-- **Polar Flow** 
+- **Fitbit**
+- **Polar Flow**
 - **Oura**
-- **Hevy**
-- **OpenFoodFacts**
-- **USDA**
-- **Fatsecret**
-- **Nutritionix**
-- **Mealie**
-- **Tandoor**
-- **Strava** (partiellement testé)
+- **Withings**
 - **COROS**
-- **Norish**
-- **Yazio** (utilise une API non officielle)
+- **Amazfit / Zepp** (expérimental, via ZeppBridge)
+
+### Entraînements et suivi d'activité
+
+- **Strava** (partiellement testé)
+- **Hevy**
+- **Liftosaur**
+- **Intervals.icu**
+
+### Bases de données alimentaires et nutritionnelles
+
+Treize fournisseurs sont disponibles dans l'application : les bases ci-dessous (sauf Nutritionix), ainsi que Mealie et Tandoor dans Gestionnaires de recettes.
+
+- **Open Food Facts**
+- **USDA FoodData Central**
+- **CookTool** (ingrédients de référence de l'USDA)
+- **NutrientGraph** (base de données en graphe multilingue avec les jeux de données de l'USDA et du CIQUAL français)
+- **food-info.org** (panneau de composition des aliments)
+- **FatSecret**
+- **Nutritionix** (ancien ; toujours consultable là où un fournisseur Nutritionix actif est déjà configuré, non compté parmi les 13)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
-- **Free Exercise DB** (Github)
+- **Norish**
+- **Yazio** (utilise une API non officielle)
+
+### Gestionnaires de recettes
+
+- **Mealie**
+- **Tandoor**
+
+### Bibliothèques d'exercices
+
+- **Free Exercise DB** (GitHub)
 - **Wger**
+
+### Compléments et micronutriments
+
+- **NIH Dietary Supplement Label Database**
+
+### Itinéraires et météo
+
+- **Valhalla** (analyse d'altitude et d'itinéraire)
+- **Open-Meteo** (météo historique et prévisions)
 
 Les intégrations synchronisent automatiquement vers votre serveur SparkyFitness les données d'activité, comme les pas, les entraînements et le sommeil, ainsi que les indicateurs de santé comme le poids et les mensurations.
 
@@ -110,7 +147,12 @@ SparkyAI offre une interface conversationnelle pour enregistrer des données et 
 - Envoyez des photos de vos plats pour enregistrer automatiquement vos repas
 - Conserve l'historique des conversations pour les échanges suivants
 
-Remarque : les fonctionnalités d'IA sont actuellement en bêta.
+### Fournisseurs d'IA pris en charge (BYOK et local)
+
+- **Locaux et auto-hébergés** : Ollama, compatibles OpenAI (LocalAI, vLLM, LM Studio)
+- **Fournisseurs cloud** : OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI (Grok), Perplexity
+
+Remarque : les fonctionnalités d'IA sont entièrement facultatives.
 
 ## Installation
 

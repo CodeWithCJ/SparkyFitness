@@ -65,6 +65,7 @@
 "watch.run.cue.tooFast" = "Too fast. Ease off.";
 "watch.run.cue.tooSlow" = "Too slow. Pick it up.";
 "watch.run.cue.planComplete" = "Plan complete.";
+"watch.run.cue.fitnessTestComplete" = "Test complete. Slow down and finish.";
 "watch.run.cue.autoPaused" = "Auto-paused.";
 "watch.run.lapCount" = "Lap, %lld so far";
 "watch.run.lap" = "Lap";
@@ -358,6 +359,7 @@
 "watch.workout.heartRateReading" = "Heart rate %@";
 "watch.workout.holdLabel" = "Hold";
 "watch.workout.holdRunning" = "%lld seconds left";
+"watch.workout.holdOver" = "%lld seconds past the plan";
 "watch.workout.holdStartHint" = "Starts the hold";
 "watch.workout.getReady" = "Get ready";
 "watch.workout.getReadySkip" = "Tap to skip";
@@ -374,6 +376,7 @@
 "watch.workout.platesLighter" = "Lighter";
 "watch.workout.platesClosest" = "Closest";
 "watch.workout.holdTapToEnd" = "Tap the ring to end early";
+"watch.workout.holdTapToLog" = "Tap the ring to log the set";
 "watch.workout.keepShort" = "Keep";
 "watch.workout.logged" = "logged";
 "watch.workout.metricsTitle" = "Live";

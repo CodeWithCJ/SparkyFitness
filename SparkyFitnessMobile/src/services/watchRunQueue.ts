@@ -3,7 +3,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity from '../../modules/watch-connectivity';
 import { ApiError } from './api/errors';
 import { addLog } from './LogService';
-import { getActiveServerConfigId } from './storage';
+import {
+  getActiveServerConfigId,
+  getAllServerConfigs,
+  type ServerConfig,
+} from './storage';
 import { saveWatchRun } from './watchRunSave';
 import { learnFromWatchRun, type WatchRunForm } from './stepDistance';
 import { rememberPendingWatchForm } from './pendingWatchForm';
@@ -20,7 +24,17 @@ import {
   whenPreferencesHydrated,
 } from '../stores/appPreferencesStore';
 import { correctWatchRunDistance } from '../utils/treadmillCorrection';
-import { parseWatchRunPayload, type WatchRunPayload } from '../utils/watchRun';
+import {
+  parseWatchRunPayload,
+  watchRunPoints,
+  type WatchRunPayload,
+} from '../utils/watchRun';
+import { fitnessTestFromPlanId } from '../utils/watchRunPlans';
+import {
+  measureWatchIndoorTest,
+  measureWatchOutdoorTest,
+} from '../utils/fitnessTest';
+import { saveFitnessTest } from './fitnessTestService';
 
 /**
  * Walks and runs the watch sent that are not in the diary yet. A payload is
@@ -350,6 +364,51 @@ async function tickOffProgram(
   }
 }
 
+/**
+ * A run that followed the watch's fitness test plan is scored like a phone
+ * recording of the test: the time to 5 km, or the distance at the test's own
+ * mark, read from the route (outdoors) or from the run's distance curve
+ * (a treadmill, with the incline the test was started with). A run that never
+ * reached the mark is left an ordinary run. The server replaces the test of an entry, so a retry is safe.
+ */
+async function fileFitnessTest(
+  payload: WatchRunPayload,
+  entryId: string,
+  serverConfig: ServerConfig
+): Promise<void> {
+  const test = fitnessTestFromPlanId(payload.planId);
+  if (!test) return;
+  const indoor = payload.place === 'indoor';
+  const measurement = indoor
+    ? measureWatchIndoorTest(test.type, payload, test.inclinePercent)
+    : measureWatchOutdoorTest(test.type, payload, watchRunPoints(payload));
+  if (!measurement) return;
+  try {
+    // Sent with the account that filed the run, never the one active now: the
+    // entry id belongs to that account.
+    await saveFitnessTest(
+      {
+        test_type: measurement.type,
+        test_date: toLocalDateString(new Date(payload.startedAt)),
+        distance_meters: measurement.distanceMeters,
+        duration_seconds: measurement.durationSeconds,
+        split_distance_meters: measurement.splitDistanceMeters ?? null,
+        exercise_entry_id: entryId,
+        surface: indoor ? 'indoor' : 'outdoor',
+        incline_percent: indoor ? (measurement.inclinePercent ?? null) : null,
+        incline_adjusted: indoor && measurement.inclinePercent != null,
+      },
+      serverConfig
+    );
+  } catch (error) {
+    if (isRetryable(error)) throw error;
+    addLog(
+      `[Watch Run] Could not file the fitness test: ${String(error)}`,
+      'WARNING'
+    );
+  }
+}
+
 const isRetryable = (error: unknown): boolean => {
   const status = error instanceof ApiError ? error.statusCode : undefined;
   return !(
@@ -492,6 +551,12 @@ async function drainOnce(
         expectsProgram: !!item.payload.program && item.payload.planCompleted,
       });
       await tickOffProgram(item.payload, entryId);
+      const ownerConfig = (await getAllServerConfigs()).find(
+        (config) => config.id === item.payload.ownerId
+      );
+      if (ownerConfig) {
+        await fileFitnessTest(item.payload, entryId, ownerConfig);
+      }
       // A treadmill distance entered on the wrist teaches the indoor factor.
       // Before marking done, so a run that stops here is learned on retry.
       if (

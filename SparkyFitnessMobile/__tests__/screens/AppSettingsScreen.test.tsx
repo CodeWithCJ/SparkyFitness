@@ -10,9 +10,11 @@ import {
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { AppLanguageNative } from '../../src/services/appLanguageNative';
 
 jest.mock('../../src/components/GlucoseUnitSetting', () => () => null);
+jest.mock('../../src/components/WeightTrendSmoothingSetting', () => () => null);
 
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const React = require('react');
@@ -135,7 +137,9 @@ describe('AppSettingsScreen', () => {
 
     renderScreen();
 
-    expect(picker().accessibilityHint).toBe('Otwiera menu wyboru języka');
+    expect(picker().accessibilityHint).toBe(
+      catalogText('pl', 'settings.language.pickerHint')
+    );
   });
 
   it('renders the native iOS language and opens Settings without changing language state', async () => {

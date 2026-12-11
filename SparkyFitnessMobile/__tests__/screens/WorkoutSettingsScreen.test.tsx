@@ -7,6 +7,7 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockPresent = jest.fn();
 let sheetOnChange: ((seconds: number) => void) | null = null;
@@ -201,37 +202,10 @@ describe('WorkoutSettingsScreen', () => {
     );
   });
 
-  it('says the focus view does not apply while guided mode is on', () => {
-    const { queryByText, getByText } = renderScreen();
-    expect(
-      queryByText(
-        'Guided workouts always use the list. Focus applies when guided mode is off.'
-      )
-    ).toBeNull();
-    expect(getByText(/^List shows every exercise/)).toBeTruthy();
-
-    act(() => {
-      useAppPreferencesStore.getState().setGuidedWorkoutEnabled(true);
-    });
-    expect(
-      getByText(
-        'Guided workouts always use the list. Focus applies when guided mode is off.'
-      )
-    ).toBeTruthy();
-    expect(queryByText(/^List shows every exercise/)).toBeNull();
-  });
-
-  it('shows the focus photo row only in the focus view and the Now card only in the list view', () => {
-    const { getByText, queryByText, queryByTestId, getByTestId } =
-      renderScreen();
-    expect(getByTestId('workout-view-picker')).toBeTruthy();
-    expect(queryByTestId('focus-media-picker')).toBeNull();
-    expect(queryByText('Exercise photo')).toBeNull();
-    expect(getByTestId('workout-now-card-switch')).toBeTruthy();
-
-    fireEvent.press(getByText('Focus'));
-    expect(useAppPreferencesStore.getState().activeWorkoutView).toBe('focus');
+  it('always shows the focus photo row and persists the choice', () => {
+    const { getByText, getByTestId, queryByTestId } = renderScreen();
     expect(getByTestId('focus-media-picker')).toBeTruthy();
+    expect(queryByTestId('workout-view-picker')).toBeNull();
     expect(queryByTestId('workout-now-card-switch')).toBeNull();
 
     fireEvent.press(getByText('Small'));
@@ -242,10 +216,6 @@ describe('WorkoutSettingsScreen', () => {
     expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(
       'expanded'
     );
-
-    fireEvent.press(getByText('List'));
-    expect(useAppPreferencesStore.getState().activeWorkoutView).toBe('list');
-    expect(queryByTestId('focus-media-picker')).toBeNull();
   });
 
   it('localizes the Polish labels and rest accessibility fallback', async () => {
@@ -256,16 +226,24 @@ describe('WorkoutSettingsScreen', () => {
     await initializeI18n('pl');
     const { getByText, getAllByRole } = renderScreen();
 
-    expect(getByText('Domyślny okres odpoczynku')).toBeTruthy();
-    expect(getByText('Dźwięk timera odpoczynku')).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.defaultRest'))
+    ).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.restSound'))
+    ).toBeTruthy();
     expect(getAllByRole('switch')[0].props.accessibilityLabel).toBe(
-      'Dźwięk timera odpoczynku'
+      catalogText('pl', 'workoutSettings.restSound')
     );
     expect(
       i18n.t('workoutSettings.defaultRestAccessibility', {
         defaultValue: 'Default rest period, {{duration}}',
         duration: '1:30',
       })
-    ).toBe('Domyślny odpoczynek: 1:30');
+    ).toBe(
+      catalogText('pl', 'workoutSettings.defaultRestAccessibility', {
+        duration: '1:30',
+      })
+    );
   });
 });

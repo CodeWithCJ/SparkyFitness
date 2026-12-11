@@ -24,6 +24,7 @@ from schemas import (
 )
 from service import (
     ALL_HEALTH_METRICS,
+    body_composition_record,
     GARMIN_DATA_SOURCE,
     IS_CN,
     SAVE_MOCK_DATA,
@@ -40,6 +41,7 @@ from service import (
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
+    totals_captured_at,
 )
 
 logging.basicConfig(level=logging.DEBUG)
@@ -50,6 +52,16 @@ router = APIRouter()
 
 MAX_CONCURRENT_GARMIN_REQUESTS = int(os.getenv("GARMIN_MAX_CONCURRENCY", "4"))
 garmin_concurrency_semaphore = asyncio.Semaphore(MAX_CONCURRENT_GARMIN_REQUESTS)
+
+
+def _metric_counts(data) -> dict:
+    """Metric names with record counts, so logs never carry health values."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: len(value) if isinstance(value, (list, dict)) else 1
+        for key, value in data.items()
+    }
 
 
 async def safe_garmin_call(fn, *args, **kwargs):
@@ -273,8 +285,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Stamped before the fetch so request-start order wins at the
-                # Node side's total_calories upsert gate.
+                # Fallback stamp, taken before the fetch. When Garmin says how
+                # far its totals run (the watch's last upload), that wins below.
                 summary_captured_at = datetime.now(timezone.utc)
                 try:
                     summary_data = garmin.get_user_summary(current_date)
@@ -287,6 +299,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
                 if summary_data:
+                    summary_captured_at = totals_captured_at(
+                        summary_data, summary_captured_at
+                    )
                     if "steps" in metric_types_to_fetch:
                         steps_value = summary_data.get("totalSteps")
                         if steps_value is None:
@@ -1274,7 +1289,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         current_date, current_date
                     )
                     logger.debug(
-                        f"Raw blood pressure data for {current_date}: {blood_pressure_data}"
+                        f"Blood pressure data for {current_date} received: {bool(blood_pressure_data)}"
                     )
                     if blood_pressure_data and blood_pressure_data.get(
                         "measurementSummaries"
@@ -1307,11 +1322,11 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                         )
                                     else:
                                         logger.warning(
-                                            f"Incomplete blood pressure data for {current_date}: {bp_entry}"
+                                            f"Incomplete blood pressure data for {current_date}; entry skipped"
                                         )
                             else:
                                 logger.warning(
-                                    f"No measurements found in blood pressure summary for {current_date}: {summary}"
+                                    f"No measurements found in blood pressure summary for {current_date}"
                                 )
                     else:
                         logger.debug(
@@ -1393,27 +1408,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             logger.info(
                                 f"[GARMIN_SYNC] Body composition entry ALL KEYS: {list(entry.keys())}"
                             )
-                            logger.info(
-                                f"[GARMIN_SYNC] Body composition entry VALUES: weight={entry.get('weight')}, bodyFat={entry.get('bodyFat')}, boneMass={entry.get('boneMass')}, muscleMass={entry.get('muscleMass')}, bmi={entry.get('bmi')}, bodyWater={entry.get('bodyWater')}"
-                            )
                             health_data["body_composition"].append(
-                                {
-                                    "date": entry.get(
-                                        "date"
-                                    ),  # Use the date from the entry itself
-                                    "weight": safe_convert(
-                                        entry.get("weight"), grams_to_kg
-                                    ),
-                                    "body_fat_percentage": entry.get("bodyFat"),
-                                    "bmi": entry.get("bmi"),
-                                    "body_water_percentage": entry.get("bodyWater"),
-                                    "bone_mass": safe_convert(
-                                        entry.get("boneMass"), grams_to_kg
-                                    ),
-                                    "muscle_mass": safe_convert(
-                                        entry.get("muscleMass"), grams_to_kg
-                                    ),
-                                }
+                                body_composition_record(entry, current_date)
                             )
                 except Exception as e:
                     logger.warning(
@@ -1504,7 +1500,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         f"Could not retrieve training load/acute load data for {current_date}: {e}"
                     )
 
-        logger.debug(f"Health data before cleaning: {health_data}")
+        logger.debug(
+            f"Health data before cleaning (records per metric): {_metric_counts(health_data)}"
+        )
         # Clean and filter the data
         cleaned_health_data = clean_garmin_data(health_data)
 
@@ -1535,7 +1533,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 },
             )
 
-        logger.debug(f"Final health data being returned: {final_health_data}")
+        logger.debug(
+            f"Final health data being returned (records per metric): {_metric_counts(final_health_data)}"
+        )
         logger.info(
             f"Successfully retrieved and cleaned health and wellness data for user {user_id} from {start_date} to {end_date}."
         )

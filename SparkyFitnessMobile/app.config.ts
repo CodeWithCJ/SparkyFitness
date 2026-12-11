@@ -92,6 +92,8 @@ const androidPermissions = [
   'android.permission.health.WRITE_HEIGHT',
   'android.permission.health.WRITE_BONE_MASS',
   'android.permission.health.WRITE_BODY_WATER_MASS',
+  // Estimated VO2 max write-back: the run-based estimate, one record per run day.
+  'android.permission.health.WRITE_VO2_MAX',
   // Exact rest-complete alerts: without this special access (user-granted via
   // "Alarms & reminders" on Android 13+), expo-notifications falls back to
   // inexact alarms that the OS batches ~15s late.
@@ -187,8 +189,19 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         ? DEV_BUNDLE_IDENTIFIER
         : IOS_PROD_BUNDLE_IDENTIFIER,
       appleTeamId: isDev ? DEV_APPLE_TEAM_ID : PROD_APPLE_TEAM_ID,
-      supportsTablet: false,
+      // Universal app: runs natively on iPad. Screens centre their content in a
+      // readable column on wide windows (src/components/ReadableWidthLayout.tsx).
+      supportsTablet: true,
       infoPlist: {
+        // iPhone follows the device (the `orientation` in app.json is
+        // "default"). iPad allows every orientation, which iPadOS also
+        // requires for Split View, Slide Over and Stage Manager windows.
+        'UISupportedInterfaceOrientations~ipad': [
+          'UIInterfaceOrientationPortrait',
+          'UIInterfaceOrientationPortraitUpsideDown',
+          'UIInterfaceOrientationLandscapeLeft',
+          'UIInterfaceOrientationLandscapeRight',
+        ],
         NSLocalNetworkUsageDescription:
           'SparkyFitness connects to self-hosted servers on your local network.',
         // Required by the food/meal photo picker and the label/barcode
@@ -235,12 +248,22 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         // Lets iOS honour the `timeSensitive` rest alert (see
         // `scheduleRestNotification`); without it a Focus mode silences it.
         'com.apple.developer.usernotifications.time-sensitive': true,
+        // Protect files at rest while allowing background tasks (offline outbox
+        // drain, background sync, GPS recording) to access storage once the device
+        // has been unlocked after boot.
+        'com.apple.developer.default-data-protection':
+          'NSFileProtectionCompleteUntilFirstUserAuthentication',
       },
       icon: './assets/icons/appicon.icon',
     },
     android: {
       package: isDev ? DEV_PACKAGE : PROD_PACKAGE,
       permissions: androidPermissions,
+      // Exclude the app's files from Android Auto Backup / adb backup. The
+      // offline SQLite cache (src/offline) holds health data in cleartext, and
+      // Keystore-backed SecureStore entries cannot be restored to another
+      // device anyway, so backing the data dir up only risks exposing it.
+      allowBackup: false,
       // NFC tag links (#941): production, or a dev build with ENABLE_NFC_LINKS=1.
       // The tag site lists the production package and signing keys, so an
       // unlisted dev build would only add a chooser. This is the verified web link Android 16 and later use; older
@@ -260,6 +283,7 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
           }),
       adaptiveIcon: {
         foregroundImage: './assets/icons/adaptiveicon.png',
+        monochromeImage: './assets/icons/monochromeicon.png',
         backgroundColor: '#FFFFFF',
       },
     },

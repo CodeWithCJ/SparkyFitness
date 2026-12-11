@@ -67,8 +67,8 @@ export function useMedicationAdherence(
   );
 
   const checklist = useMemo(
-    () => computeChecklistProgress(dueDoses, dayEntries),
-    [dueDoses, dayEntries]
+    () => computeChecklistProgress(dueDoses, dayEntries, timezone),
+    [dueDoses, dayEntries, timezone]
   );
 
   const summary = useMemo(

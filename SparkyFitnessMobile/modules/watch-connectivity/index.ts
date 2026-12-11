@@ -38,6 +38,12 @@ export interface WatchHistoryPoint {
   bodyFatPercentage?: number | null;
 }
 
+/** One dated body-fat reading relayed to the watch (including smart-scale days without weight). */
+export interface WatchBodyFatPoint {
+  day: string;
+  bodyFatPercentage: number;
+}
+
 /** A water container tap captured on the Apple Watch. */
 export interface WatchWaterIntakePayload {
   /** Stable id generated on the watch. Not acknowledged back like a check-in
@@ -56,6 +62,12 @@ export interface WatchWaterDeletePayload {
   clientId: string;
   /** The `water_intake_entries` row id, as relayed in `waterLog` below. */
   entryId: string;
+  ownerId?: string;
+}
+
+/** Wear OS cancellation notice when the wearer undoes a pending water tap before confirmation. */
+export interface WatchWaterTapCancelPayload {
+  clientId: string;
   ownerId?: string;
 }
 
@@ -121,6 +133,10 @@ export interface WatchContainerPayload {
   servingVolumeMl: number;
   /** Display only — `ml` | `oz` | `liter`. `servingVolumeMl` is always ml. */
   unit: string;
+  /** True when marked as the user's primary standard water container. */
+  isPrimary?: boolean;
+  /** True when configured as a one-tap Quick Add drink preset (e.g. Drip Coffee, Coke Zero). */
+  isQuickAdd?: boolean;
 }
 
 /** Today's sleep snapshot relayed to the watch for its Sleep Health tile. */
@@ -182,8 +198,10 @@ export interface WatchContextPayload {
   todayBodyFatPercentage?: number | null;
   lastWeightKg?: number | null;
   lastBodyFatPercentage?: number | null;
+  lastBodyFatDate?: string | null;
   lastEntryDate?: string | null;
   history: WatchHistoryPoint[];
+  bodyFatHistory?: WatchBodyFatPoint[];
   ackedClientIds: string[];
   /**
    * Client ids the phone tried to write and couldn't — check-ins and water
@@ -296,9 +314,21 @@ export interface WatchContextPayload {
    * Settings → Apple Watch: the watch app's pages in swipe order, and the ones
    * turned off (`WATCH_PAGE_KEYS` names). Missing reads as the factory order
    * with nothing hidden; the watch carries the last values forward.
+   * `hiddenPages` also holds the pages of features that are off in the app
+   * (`watchHiddenPagesForContext`), and is left out, with `offFeatures`,
+   * while the app does not know its feature choices.
    */
   pageOrder?: string[] | null;
   hiddenPages?: string[] | null;
+  /**
+   * Optional features (#3487) the watch has pages or tiles of that are off in
+   * the app (`medications`, `fasting`). Empty means none is off; missing means
+   * an older phone build or choices not known yet, and the watch keeps its
+   * last value. While `fasting` is off the push also carries `fastKnown: true`
+   * with no fast (a Wear OS watch with direct sync still reads the current
+   * fast itself in its live refresh; not gated yet).
+   */
+  offFeatures?: string[];
   /**
    * The rows the watch's Goals page lists under the calorie ring, in order
    * (Settings → Apple Watch). Day-scoped like the calorie figures: null when
@@ -312,6 +342,13 @@ export interface WatchContextPayload {
    * the last value forward.
    */
   setInputStyle?: 'keypad' | 'crown' | null;
+  /**
+   * Workout settings → "At zero" for a timed hold: `log` ends the hold and
+   * logs the set at the plan, `keep` lets it run on, which the watch ends at
+   * twice the plan like the phone. Missing reads as `keep`; the watch carries
+   * the last value forward.
+   */
+  holdAtZero?: 'keep' | 'log';
   /**
    * Today's progress toward the phone's daily nutrition goals, each already
    * clamped to 0...1 — reaching or passing a goal always reads as 1, same
@@ -366,6 +403,12 @@ export interface WatchContextPayload {
    * watch, same fallback the phone itself uses.
    */
   waterDisplayUnit?: 'ml' | 'oz' | 'liter' | null;
+  /**
+   * The user's configured clock format (`'HH:mm'` for 24-hour, `'h:mm A'` /
+   * `'h:mm a'` for 12-hour), so direct watch refreshes format drink times in
+   * the same 12/24-hour convention as the phone. Omitted when unset.
+   */
+  timeFormat?: 'HH:mm' | 'h:mm A' | 'h:mm a' | null;
   /**
    * Today's individual logged drinks, newest first, for the watch's water log
    * view. Rides the context push rather than being fetched on demand so the
@@ -437,10 +480,13 @@ export interface WatchContextPayload {
   workoutServerId?: string | null;
   /**
    * The fast running now, or null for none. Left out until the phone has
-   * heard from the server, so a watch keeps what it had.
+   * heard from the server, so a watch keeps what it had. Always none while
+   * Fasting is off in the app (`offFeatures`).
    */
   fastKnown?: boolean;
   fast?: {
+    /** Server fast row id for manual fasts; omitted for calculated fasts. */
+    id?: string | null;
     /** Epoch ms. */
     startedAt: number;
     /** Epoch ms, or null for an open-ended fast. */
@@ -611,6 +657,16 @@ export interface WatchSetUncompletedPayload {
   clientId: string;
   sessionId: string;
   setId: string;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
+  /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
+  allowDetachedSync?: boolean;
+  /** True when replaying an uncertain direct watch undo whose server commit status was unknown. */
+  replay?: boolean;
+  /** Last watch-only server revision known before an uncertain direct set PUT. */
+  expectedRevision?: number;
+  /** Actual server revision targeted by the uncertain direct undo PUT attempt (may differ from watch-only cache after a foreign edit). */
+  putBaseRevision?: number;
 }
 
 /** One set logged on the watch during an active workout. */
@@ -645,11 +701,23 @@ export interface WatchSetCompletedPayload {
    */
   rpeOnly?: boolean | null;
   /**
+   * True when the wearer explicitly confirmed retrying a conflicted RPE-only
+   * update: if the target set is no longer completed on the server or phone,
+   * skip it instead of re-completing the set.
+   */
+  requireAlreadyCompleted?: boolean | null;
+  /**
    * True when the native bridge is replaying an unconfirmed completion bundled
    * inside Wear OS `workoutStop`. Replays recover completions the phone missed
    * without overwriting phone-side edits if the set is already complete.
    */
   replay?: boolean | null;
+  /**
+   * Actual server revision against which the watch attempted its direct PUT
+   * before an uncertain write or crash, distinct from watch-only
+   * `expectedRevision` so receipt lookup and conflict guards stay accurate.
+   */
+  putBaseRevision?: number | null;
   /**
    * When the wearer tapped the set on the watch, ISO 8601. The phone stamps
    * its own clock when this is absent (an older watch build, or a set logged
@@ -657,6 +725,12 @@ export interface WatchSetCompletedPayload {
    * back onto the previous one for as long as the transfer took.
    */
   completedAt?: string | null;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
+  /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
+  allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before an uncertain direct set PUT. */
+  expectedRevision?: number;
 }
 
 /** One heart-rate reading captured on the watch. */
@@ -773,16 +847,37 @@ export interface WatchSetTimerStartedPayload {
 export interface WatchWorkoutEffortPayload {
   sessionId: string;
   rating: number;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  exerciseEntryId?: string;
 }
 
 export interface WatchWorkoutStopPayload {
+  /** Stable operation id generated on the watch when present (e.g. confirmed conflict retries). */
+  clientId?: string | null;
   sessionId: string;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  finishedAt?: string;
+  elapsedSeconds?: number;
+  /** Last server revision known to the watch before stopping. */
+  expectedRevision?: number;
+  /**
+   * True when the wearer explicitly confirmed retrying a conflicted finish:
+   * allows detached stop sync to stamp `finished_at` against the current
+   * server revision on its first attempt when the session is not open live.
+   */
+  conflictRetryConfirmed?: boolean | null;
 }
 
 export interface WatchWorkoutDiscardPayload {
   sessionId: string;
   /** Epoch ms of the arm that was discarded. Absent from an older watch. */
   armedAt?: number;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before discarding. */
+  expectedRevision?: number;
 }
 
 /**
@@ -848,6 +943,8 @@ export interface WatchWorkoutStartRequestedPayload {
   presetId: string;
   /** Active server the list was built for. Empty when an older watch omitted it. */
   serverId?: string;
+  /** Client-minted workout session id when replaying an unconfirmed direct-API start. */
+  sessionId?: string;
 }
 
 /**
@@ -926,12 +1023,20 @@ export interface WatchFastStartRequestPayload {
   presetId: string;
   clientId: string;
   ownerId?: string;
+  /** Epoch ms when the wearer tapped Start on the watch, preserved across offline queueing. */
+  startedAt?: number;
 }
 
 /** The wearer asked to end the running fast from the watch. */
 export interface WatchFastEndRequestPayload {
   clientId: string;
   ownerId?: string;
+  /** Server fast row id on screen when End was tapped, so a late replay never ends a different fast. */
+  fastId?: string;
+  /** Epoch ms of the fast on screen when End was tapped, used when `fastId` was not yet synced. */
+  startedAt?: number;
+  /** Epoch ms when End was tapped on the watch. */
+  endedAt?: number;
 }
 
 /**
@@ -1081,6 +1186,37 @@ export interface WatchRouteSyncPayload {
 }
 
 /**
+ * The wearer's custom complications (`complicationConfig`): what each one
+ * shows and how it looks. Strings other than `name` are wire values; see
+ * `src/utils/watchComplications.ts`. `revision` is epoch ms; the watch keeps
+ * the newest.
+ */
+export interface WatchComplicationConfigPayload {
+  revision: number;
+  /** Refresh the watch's picker and faces even if the list is unchanged. */
+  reload?: boolean;
+  /**
+   * The colour and icon the wearer chose for each built-in complication
+   * (`calorieGoal`, `proteinGoal`, `carbsGoal`, `fatGoal`, `water`, `fasting`,
+   * `steps`) and for each part of Daily Energy Goal (`energyCalories`,
+   * `energyProtein`, `energyCarbs`, `energyFat`, colour only); only the parts
+   * they changed. Empty puts them all back.
+   */
+  builtIns?: { key: string; color?: string; icon?: string }[];
+  definitions: {
+    id: string;
+    name: string;
+    source: string;
+    format: string;
+    gauge: boolean;
+    color: string;
+    icon: string;
+    /** The second and third values, shown with the first. */
+    extras: { source: string; format: string; color: string; icon: string }[];
+  }[];
+}
+
+/**
  * What the watch's route library holds (`routeLibrary`): each stored route
  * with the `updatedAt` it was stored at, the ids it turned away (`full` when
  * the library is at `capacity`, `storage` when the file could not be written)
@@ -1148,12 +1284,26 @@ export interface WatchRunControlPayload {
   controlId: string;
 }
 
+export interface WatchServerSyncedPayload {
+  domain: string;
+  ownerId?: string;
+  entryDate?: string;
+  clientId?: string;
+  fastStartOutcome?: 'confirmed' | 'terminal' | 'superseded';
+  fastId?: string;
+  sessionId?: string;
+  /** Native durable notice key acknowledged once cache invalidation runs. */
+  noticeKey?: string;
+}
+
 export type WatchConnectivityEvents = {
   onReachabilityChange: (payload: { isReachable: boolean }) => void;
+  onWatchServerSynced: (payload: WatchServerSyncedPayload) => void;
   onCheckIn: (payload: WatchCheckInPayload) => void;
   onContextRequest: () => void;
   onWaterIntake: (payload: WatchWaterIntakePayload) => void;
   onWaterDelete: (payload: WatchWaterDeletePayload) => void;
+  onWaterTapCancel: (payload: WatchWaterTapCancelPayload) => void;
   onMedicationTaken: (payload: WatchMedicationTakenPayload) => void;
   onSetCompleted: (payload: WatchSetCompletedPayload) => void;
   onSetUncompleted: (payload: WatchSetUncompletedPayload) => void;
@@ -1186,6 +1336,17 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
   updateContext(context: WatchContextPayload): Promise<void>;
   sendAck(clientId: string, ok: boolean): Promise<void>;
   /**
+   * Android / Wear OS fast-aware acknowledgement carrying the authoritative
+   * server fast state alongside the ack so stale replays never clear a newer
+   * running fast. Absent on iOS, where callers fall back to `sendAck`.
+   */
+  sendFastAck?(
+    clientId: string,
+    ok: boolean,
+    fastKnown: boolean,
+    fast: WatchContextPayload['fast']
+  ): Promise<void>;
+  /**
    * Live stats for a phone GPS recording. `durable` queues the message as
    * well (status changes); the periodic distance refresh is reachable-only.
    */
@@ -1214,6 +1375,12 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
   sendRoute(sync: WatchRouteSyncPayload): Promise<void>;
   /** Takes a route out of the watch's library (queued). */
   removeRoute(routeId: string): Promise<void>;
+  /**
+   * Sends the wearer's custom complications and built-in style overrides to
+   * the watch (queued on iOS, DataClient + live message on Android / Wear OS).
+   * Only the newest list matters, so a copy still waiting is replaced.
+   */
+  sendComplicationConfig(config: WatchComplicationConfigPayload): Promise<void>;
   /** Pause, resume, lap, finish or discard for the run on the watch, or a switch change (`autoPauseOn`/`Off`, `voiceCuesOn`/`Off`, `paceAlertOn`/`Off`, `heartRateAlertOn`/`Off`). */
   sendRunControl(control: WatchRunControlPayload): Promise<void>;
   /** Tells the watch the phone is saying cue `id`, so it stays quiet. */
@@ -1301,6 +1468,16 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    */
   pendingHeartRateBatches(): Promise<WatchHeartRateBatchPayload[]>;
   ackHeartRateBatches(clientIds: string[]): Promise<void>;
+  /** Pending Wear OS direct-sync notices awaiting cache invalidation. */
+  pendingDirectSyncNotices?(): Promise<WatchServerSyncedPayload[]>;
+  /** Acknowledges a persisted direct-sync notice once caches are invalidated. */
+  ackDirectSyncNotice?(noticeKey: string): Promise<void>;
+  /** Acknowledges a detached workout event once persisted or applied in JS. */
+  ackDetachedWorkoutEvent?(
+    type: string,
+    ownerId: string,
+    dedupeId: string
+  ): Promise<void>;
   /**
    * Wrist-only runs received before JavaScript was listening. Kept until
    * `ackWatchRuns` says the phone has stored them.
@@ -1326,20 +1503,10 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
   takeDroppedHeartRateBatchCount(): Promise<number>;
   setServerCredentials?(
     baseUrl: string,
-    headers: Record<string, string>
+    headers: Record<string, string>,
+    expectedOwnerId?: string
   ): Promise<void>;
   clearServerCredentials?(): Promise<void>;
-  /**
-   * Android only: whether SparkyFitness has Notification Access so the Wear OS
-   * Now Playing screen can display track title and artist from the phone's
-   * active media session. Transport and volume controls work without this.
-   */
-  isMediaAccessEnabled?(): Promise<boolean>;
-  /**
-   * Android only: opens Android's Notification Access settings screen so the
-   * user can grant or revoke media session metadata access for Wear OS.
-   */
-  openMediaAccessSettings?(): Promise<void>;
 }
 
 const WatchConnectivityModule: WatchConnectivityModuleType | null =

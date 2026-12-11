@@ -1072,7 +1072,7 @@ struct SwapExerciseSheet: View {
                     Haptics.tap()
                     if let anchor = store.currentStep?.exerciseEntryId {
                         session.sendWorkoutEdit(.doExerciseNow(exerciseEntryId: step.exerciseEntryId, anchorEntryId: anchor))
-                        store.jumpToExercise(step.exerciseEntryId)
+                        store.doExerciseNow(step.exerciseEntryId)
                     }
                     dismiss()
                 } label: {
@@ -1412,7 +1412,6 @@ private struct CurrentSetView: View {
         // `crownStep`, captured when the box was selected.
         .onChange(of: step.plannedSet.setId) {
             endCrownEditing()
-            logFinishedHoldIfDue()
         }
         // crownValue is a number in the unit it was selected in. Committing
         // after the phone switches kg/lb or m/yd would save that number in the new unit.
@@ -1424,11 +1423,6 @@ private struct CurrentSetView: View {
             if editing == .distance { editing = nil }
         }
         .onDisappear { endCrownEditing() }
-        // A running hold that reaches 0:00 logs the set on its own.
-        // It also runs when this set becomes visible again, because the hold
-        // may have finished while another set was on screen.
-        .onChange(of: store.holdFinishedSetId) { logFinishedHoldIfDue() }
-        .onAppear { logFinishedHoldIfDue() }
         .sheet(item: $editing) { field in
             NumericKeypadView(
                 title: title(for: field),
@@ -1440,12 +1434,6 @@ private struct CurrentSetView: View {
                 editing = nil
             }
         }
-    }
-
-    /// Logs this set if its hold already ran out. Idempotent: a completed set
-    /// is skipped.
-    private func logFinishedHoldIfDue() {
-        if store.holdFinishedSetId == step.plannedSet.setId, !store.isCompleted(step) { logSet() }
     }
 
     /// Logs the set on screen, with the value on screen, settled or not. From
@@ -2019,8 +2007,9 @@ private struct HoldGetReady: View {
 
 /// The hold while it runs, in place of the set's values: a ring that empties
 /// with the time left and the heart rate in it. A tap ends the hold early and
-/// logs the set (`onEnd`), and at 0:00 the set screen logs it on its own. It
-/// buzzes at the end through the rest-finished hook. `TimelineView` rather
+/// logs the set (`onEnd`). At 0:00 it buzzes through the rest-finished hook and
+/// keeps counting up ("+7") until the tap, so a hold can go past its plan; the
+/// set logs the time actually held. `TimelineView` rather
 /// than a stored timer publisher: the store republishes every second and would
 /// freeze a `Timer.publish` the way the rest screen used to.
 private struct HoldRunning: View {
@@ -2037,7 +2026,8 @@ private struct HoldRunning: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let setId = step.plannedSet.setId
             let remaining = remaining(setId: setId, now: context.date)
-            let fraction = totalSeconds > 0 ? Double(remaining) / Double(totalSeconds) : 0
+            let over = store.holdOvertime(for: setId, now: context.date)
+            let fraction = over != nil ? 1 : (totalSeconds > 0 ? Double(remaining) / Double(totalSeconds) : 0)
             let size = WatchStyle.m(140)
             let line = size * 12 / 136
             let weight = store.values(for: step).weightKg
@@ -2052,7 +2042,7 @@ private struct HoldRunning: View {
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 0) {
                             HStack(alignment: .lastTextBaseline, spacing: WatchStyle.m(2)) {
-                                Text("\(remaining)")
+                                Text(over.map { "+\($0)" } ?? "\(remaining)") // i18n-ignore
                                     .font(.system(size: WatchStyle.num(50), weight: WatchStyle.numWeight))
                                     .monospacedDigit()
                                 Text("s").font(.system(size: WatchStyle.m(30), weight: WatchStyle.numWeight)) // i18n-ignore
@@ -2075,7 +2065,8 @@ private struct HoldRunning: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "watch.workout.holdRunning", defaultValue: "\(remaining) seconds left"))
+                .accessibilityLabel(over.map { String(localized: "watch.workout.holdOver", defaultValue: "\($0) seconds past the plan") }
+                    ?? String(localized: "watch.workout.holdRunning", defaultValue: "\(remaining) seconds left"))
                 .accessibilityHint(String(localized: "watch.workout.holdEndHint", defaultValue: "Ends the hold and logs the set"))
                 SetProgressRow(step: step, centered: true)
                     .frame(height: WatchStyle.m(8))
@@ -2092,14 +2083,30 @@ private struct HoldRunning: View {
                         .minimumScaleFactor(0.5)
                         .frame(height: WatchStyle.m(24))
                 }
-                Text(String(localized: "watch.workout.holdTapToEnd", defaultValue: "Tap the ring to end early"))
+                Text(over != nil
+                    ? String(localized: "watch.workout.holdTapToLog", defaultValue: "Tap the ring to log the set")
+                    : String(localized: "watch.workout.holdTapToEnd", defaultValue: "Tap the ring to end early"))
                     .font(.system(size: WatchStyle.m(14), weight: .medium))
                     .foregroundStyle(WatchStyle.lightGrey)
                     .frame(height: WatchStyle.m(18))
                     .padding(.top, WatchStyle.m(6))
             }
             .frame(maxWidth: .infinity)
+            // "At zero": log at the plan, or (keep counting) at twice the plan
+            // so a forgotten hold cannot run on. Checked on appear too, for a
+            // hold that already ran out on the phone.
+            .onChange(of: endsItself(remaining: remaining, over: over)) { _, ends in
+                if ends { onEnd() }
+            }
+            .onAppear {
+                if endsItself(remaining: remaining, over: over) { onEnd() }
+            }
         }
+    }
+
+    private func endsItself(remaining: Int, over: Int?) -> Bool {
+        if checkIn.context.logsHoldAtZero { return remaining == 0 && over != nil }
+        return over.map { $0 >= totalSeconds } ?? false
     }
 
     private func remaining(setId: String, now: Date) -> Int {
@@ -2518,8 +2525,9 @@ struct SetPill: View {
 }
 
 /// The line under the exercise's name: its equipment (or, without it, which
-/// set this is; a superset says who it alternates with) at the left and the
-/// set dots at the right.
+/// set this is; a superset says who it alternates with), led by the set type's
+/// coloured letter when it is not a normal set, at the left and the set dots at
+/// the right.
 private struct SetDetailRow: View {
     let step: WorkoutStep
     var onSelect: ((String) -> Void)?
@@ -2528,6 +2536,15 @@ private struct SetDetailRow: View {
 
     var body: some View {
         HStack(spacing: WatchStyle.m(8)) {
+            // W, D or F as on the phone, when the line shows the superset or
+            // equipment; without either the caption already names the type.
+            if step.supersetWith != nil || step.equipment != nil,
+               let letter = SetProgressRow.typeLetter(for: step) {
+                Text(verbatim: letter)
+                    .font(.system(size: WatchStyle.m(15), weight: .bold))
+                    .foregroundStyle(SetProgressRow.typeColor(for: step) ?? WatchStyle.grey)
+                    .padding(.trailing, -WatchStyle.m(4))
+            }
             FitName(
                 text: captionText,
                 size: 15,
@@ -2556,10 +2573,11 @@ private struct SetDetailRow: View {
 }
 
 /// Set progress: one dot per set of this exercise (filled in the screen's
-/// colour once logged, larger and white for the one on screen, orange for a
-/// warm-up) up to 6 sets, then text such as "Set 2/8". A tap on a dot moves
-/// to that set, which is how to go back to one or skip ahead; without
-/// `onSelect` the dots only show.
+/// colour once logged, larger and white for the one on screen; a warm-up, drop
+/// or failure set is in its type's colour once logged or on screen) up to 6
+/// sets, then text such as "Set 2/8". A tap on a dot moves to that set, which
+/// is how to go back to one or skip ahead; without `onSelect` the dots only
+/// show.
 private struct SetProgressRow: View {
     let step: WorkoutStep
     var onSelect: ((String) -> Void)?
@@ -2602,7 +2620,7 @@ private struct SetProgressRow: View {
             } else {
                 Text(step.label)
                     .font(.system(size: WatchStyle.m(14) * labelScale, weight: .semibold))
-                    .foregroundStyle(Self.isWarmup(step) ? Color.orange : tint.color)
+                    .foregroundStyle(Self.typeColor(for: step) ?? tint.color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -2612,15 +2630,34 @@ private struct SetProgressRow: View {
     }
 
     private func dot(for set: WorkoutStep) -> some View {
-        let accent = Self.isWarmup(set) ? Color.orange : tint.color
+        let typeColor = Self.typeColor(for: set)
         let current = set.id == step.id
         let size = WatchStyle.m(current ? 8 : 6)
-        let fill: Color = current ? .white : (store.isCompleted(set) ? accent : Color.white.opacity(0.26))
+        let fill: Color = current
+            ? (typeColor ?? .white)
+            : (store.isCompleted(set) ? (typeColor ?? tint.color) : Color.white.opacity(0.26))
         return Circle().fill(fill).frame(width: size, height: size)
     }
 
-    private static func isWarmup(_ step: WorkoutStep) -> Bool {
-        step.plannedSet.setType?.lowercased() == "warmup"
+    /// The phone's set-type colours: amber-orange warm-up, violet drop, red
+    /// failure. Nil for a normal set.
+    static func typeColor(for step: WorkoutStep) -> Color? {
+        switch step.plannedSet.setType?.lowercased() {
+        case "warmup": return .orange
+        case "drop": return Color(red: 143 / 255, green: 102 / 255, blue: 204 / 255)
+        case "failure": return Color(red: 237 / 255, green: 94 / 255, blue: 99 / 255)
+        default: return nil
+        }
+    }
+
+    /// The phone's set-type letters (`setTypeLetter`); nil for a normal set.
+    static func typeLetter(for step: WorkoutStep) -> String? {
+        switch step.plannedSet.setType?.lowercased() {
+        case "warmup": return "W"
+        case "drop": return "D"
+        case "failure": return "F"
+        default: return nil
+        }
     }
 
     /// "Set 2 of 3", "Warm-up 1 of 2"…

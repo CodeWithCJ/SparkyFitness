@@ -38,14 +38,20 @@ jest.mock('@/hooks/useCycle', () => ({
 }));
 
 let mockFeaturesOff = new Set<FeatureKey>();
-jest.mock('@/hooks/Settings/useWebFeatures', () => ({
-  useWebFeatures: () => ({
-    isEnabled: (key: FeatureKey) =>
-      key === 'cycle'
-        ? mockCycleSettings?.enabled === true
-        : !mockFeaturesOff.has(key),
-  }),
-}));
+jest.mock('@/hooks/Settings/useWebFeatures', () => {
+  const isEnabled = (key: FeatureKey) =>
+    key === 'cycle'
+      ? mockCycleSettings?.enabled === true
+      : !mockFeaturesOff.has(key);
+  return {
+    useWebFeatures: () => ({
+      isEnabled,
+      // Someone acting for the owner sees every feature's entry points.
+      isShown: (key: FeatureKey) =>
+        mockEditState === 'actingOnBehalf' || isEnabled(key),
+    }),
+  };
+});
 
 let mockChallengesAvailable = false;
 jest.mock('@/hooks/Challenges/useChallenges', () => ({
@@ -86,7 +92,19 @@ describe('WebTabsSettings', () => {
     expect(
       screen.queryByRole('switch', { name: 'Lab results' })
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(6);
+    expect(screen.getAllByRole('switch')).toHaveLength(7);
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    expect(mockSetTabHidden).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the Medications row while medications is off, keeping its choice', () => {
+    mockHidden = new Set<WebHideableTabId>(['medications']);
+    mockFeaturesOff = new Set<FeatureKey>(['medications']);
+    renderSettings();
+    expect(
+      screen.queryByRole('switch', { name: 'Medications' })
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(7);
     expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
     expect(mockSetTabHidden).not.toHaveBeenCalled();
   });
@@ -128,6 +146,17 @@ describe('WebTabsSettings', () => {
     ).not.toBeInTheDocument();
   });
 
+  it("lists the Medications row, off limits, to someone acting for the owner, whatever the owner's choice", () => {
+    mockEditState = 'actingOnBehalf';
+    mockFeaturesOff = new Set<FeatureKey>(['medications']);
+    renderSettings();
+    expect(screen.getByRole('switch', { name: 'Medications' })).toBeDisabled();
+    expect(screen.getAllByRole('switch')).toHaveLength(8);
+    expect(
+      screen.queryByText('Some features are turned off')
+    ).not.toBeInTheDocument();
+  });
+
   it('offers Challenges only while the admin switch is on', () => {
     renderSettings();
     expect(screen.queryByLabelText('Challenges')).not.toBeInTheDocument();
@@ -141,7 +170,7 @@ describe('WebTabsSettings', () => {
   it('shows a switch, on, for each tab that can be hidden', () => {
     renderSettings();
     const switches = screen.getAllByRole('switch');
-    expect(switches).toHaveLength(7);
+    expect(switches).toHaveLength(8);
     switches.forEach((toggle) => expect(toggle).toBeChecked());
     expect(screen.getByLabelText('Lab results')).toBeInTheDocument();
     expect(screen.queryByLabelText('Diary')).not.toBeInTheDocument();
@@ -201,7 +230,7 @@ describe('WebTabsSettings', () => {
     renderSettings();
     expect(screen.getByText('Cycle')).toBeInTheDocument();
     expect(screen.getByText('On')).toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(7);
+    expect(screen.getAllByRole('switch')).toHaveLength(8);
     expect(
       screen.getByText('Cycle is turned on or off in Features, above.')
     ).toBeInTheDocument();

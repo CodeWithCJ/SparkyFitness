@@ -259,7 +259,11 @@ async function updateExercisePresetEntry(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteExercisePresetEntry(id: any, userId: any) {
+async function deleteExercisePresetEntry(
+  id: any,
+  userId: any,
+  options?: { expectedRevision?: number; onlyIfUnfinished?: boolean }
+): Promise<boolean | 'conflict'> {
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
@@ -267,12 +271,31 @@ async function deleteExercisePresetEntry(id: any, userId: any) {
     // clearing linked calories first would let that reorder hold the exercise
     // rows and commit ahead of the delete.
     const locked = await client.query(
-      'SELECT id FROM exercise_preset_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      'SELECT id, revision, finished_at FROM exercise_preset_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
       [id, userId]
     );
     if (!locked.rowCount) {
       await client.query('ROLLBACK');
       return false;
+    }
+    const lockedRow = locked.rows[0] as {
+      revision?: number | string | null;
+      finished_at?: string | Date | null;
+    };
+    if (
+      options?.onlyIfUnfinished === true &&
+      lockedRow.finished_at !== null &&
+      lockedRow.finished_at !== undefined
+    ) {
+      await client.query('ROLLBACK');
+      return 'conflict';
+    }
+    if (
+      options?.expectedRevision !== undefined &&
+      Number(lockedRow.revision) !== options.expectedRevision
+    ) {
+      await client.query('ROLLBACK');
+      return 'conflict';
     }
     await clearCalorieLinksForPresetEntryWithClient(client, userId, id);
     const result = await client.query(
@@ -294,15 +317,26 @@ async function deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
   userId: string,
   startDate: string,
   endDate: string,
-  entrySource: string
+  entrySource: string,
+  // Session ids to keep (#3467): a sync that cleans up after writing passes
+  // the sessions it just wrote or updated, so they and their entries (which
+  // a session delete cascades to) survive. Unset deletes every session.
+  keepIds?: string[]
 ) {
   // Get IDs of exercise preset entries to be deleted
   const presetEntryIdsResult = await client.query(
     `SELECT id FROM exercise_preset_entries
      WHERE user_id = $1
        AND entry_date BETWEEN $2 AND $3
-       AND source = $4`,
-    [userId, startDate, endDate, entrySource]
+       AND source = $4${
+         keepIds === undefined
+           ? ''
+           : `
+       AND NOT (id = ANY($5::uuid[]))`
+       }`,
+    keepIds === undefined
+      ? [userId, startDate, endDate, entrySource]
+      : [userId, startDate, endDate, entrySource, keepIds]
   );
   const presetEntryIds = presetEntryIdsResult.rows.map(
     (row: { id: string }) => row.id

@@ -1,7 +1,4 @@
-import {
-  getSupportedLanguages,
-  getLanguageDisplayName,
-} from '@/utils/languageUtils'; // Import language utilities
+import { LanguageSelect } from './LanguageSelect';
 import { useOnChange } from '@/hooks/useOnChange';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { FoodLoggingPreferences } from './FoodLoggingPreferences';
 import { Save, Settings as SettingsIcon } from 'lucide-react';
 import { AccordionTrigger, AccordionContent } from '@/components/ui/accordion'; // Import Accordion components
 import { useTranslation } from 'react-i18next';
@@ -32,7 +30,16 @@ import {
   WeightUnit,
   MeasurementUnit,
 } from '@/contexts/PreferencesContext';
-import type { ChartScaleMode, TemperatureUnit } from '@workspace/shared';
+import type {
+  ChartScaleMode,
+  TemperatureUnit,
+  WeightTrendMethod,
+} from '@workspace/shared';
+import {
+  MAX_WEIGHT_TREND_EMA_ALPHA,
+  MIN_WEIGHT_TREND_EMA_ALPHA,
+} from '@workspace/shared';
+import { Slider } from '@/components/ui/slider';
 import { useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/hooks/use-toast';
@@ -57,6 +64,10 @@ export const PreferenceSettings = () => {
     setTimeFormat,
     chartScaleMode,
     setChartScaleMode,
+    weightTrendSmoothing,
+    setWeightTrendSmoothing,
+    weightTrendEmaAlpha,
+    setWeightTrendEmaAlpha,
     glucoseUnit,
     setGlucoseUnit,
     temperatureUnit,
@@ -171,6 +182,8 @@ export const PreferenceSettings = () => {
         firstDayOfWeek,
         measurementDecimalPlaces,
         chartScaleMode,
+        weightTrendSmoothing,
+        weightTrendEmaAlpha,
         temperatureUnit,
         glucoseUnit,
         timezone,
@@ -313,6 +326,96 @@ export const PreferenceSettings = () => {
                 </SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div>
+            <Label htmlFor="weight_trend_smoothing">
+              {t(
+                'settings.preferences.weightTrendSmoothing',
+                'Weight trend smoothing'
+              )}
+            </Label>
+            <Select
+              value={weightTrendSmoothing}
+              onValueChange={(value) =>
+                setWeightTrendSmoothing(value as WeightTrendMethod)
+              }
+            >
+              <SelectTrigger id="weight_trend_smoothing">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sma">
+                  {t(
+                    'settings.preferences.weightTrendSma',
+                    '7-day average (default)'
+                  )}
+                </SelectItem>
+                <SelectItem value="ema">
+                  {t(
+                    'settings.preferences.weightTrendEma',
+                    'Exponential moving average'
+                  )}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(
+                'settings.preferences.weightTrendSmoothingHint',
+                'How the weight trend line and goal projection on your charts are smoothed. This changes only how charts look; your calorie targets use their own calculation.'
+              )}
+            </p>
+            {weightTrendSmoothing === 'ema' && (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="weight_trend_ema_alpha">
+                    {t(
+                      'settings.preferences.weightTrendEmaAlpha',
+                      "Share of each new day's weight"
+                    )}
+                  </Label>
+                  <span className="text-sm text-muted-foreground">
+                    {t('settings.preferences.weightTrendEmaAlphaValue', {
+                      defaultValue: '{{percent}}% of each new day',
+                      percent: Math.round(weightTrendEmaAlpha * 100),
+                    })}
+                  </span>
+                </div>
+                <Slider
+                  id="weight_trend_ema_alpha"
+                  min={Math.round(MIN_WEIGHT_TREND_EMA_ALPHA * 100)}
+                  max={Math.round(MAX_WEIGHT_TREND_EMA_ALPHA * 100)}
+                  step={5}
+                  value={[Math.round(weightTrendEmaAlpha * 100)]}
+                  onValueChange={([value]) =>
+                    setWeightTrendEmaAlpha((value ?? 25) / 100)
+                  }
+                  valueText={t(
+                    'settings.preferences.weightTrendEmaAlphaValue',
+                    {
+                      defaultValue: '{{percent}}% of each new day',
+                      percent: Math.round(weightTrendEmaAlpha * 100),
+                    }
+                  )}
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>
+                    {t(
+                      'settings.preferences.weightTrendEmaSmoother',
+                      'Smoother'
+                    )}
+                  </span>
+                  <span>
+                    {t('settings.preferences.weightTrendEmaQuicker', 'Quicker')}
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'settings.preferences.weightTrendEmaHint',
+                    'Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.'
+                  )}
+                </p>
+              </div>
+            )}
           </div>
           <div>
             <Label htmlFor="weight_unit">
@@ -794,18 +897,11 @@ export const PreferenceSettings = () => {
             <Label htmlFor="language">
               {t('settings.preferences.language', 'Language')}
             </Label>
-            <Select value={language} onValueChange={setLanguage}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {getSupportedLanguages().map((langCode) => (
-                  <SelectItem key={langCode} value={langCode}>
-                    {getLanguageDisplayName(langCode)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <LanguageSelect
+              id="language"
+              value={language}
+              onValueChange={setLanguage}
+            />
           </div>
           <div className="flex items-center justify-between col-span-2 py-2">
             <div className="space-y-0.5">
@@ -850,6 +946,7 @@ export const PreferenceSettings = () => {
             />
           </div>
         </div>
+        <FoodLoggingPreferences />
         <Button onClick={handlePreferencesUpdate} disabled={loading}>
           <Save className="h-4 w-4 mr-2" />
           {loading

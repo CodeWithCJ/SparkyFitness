@@ -7,6 +7,7 @@ import {
   scheduleWaterReminderNotifications,
 } from '../services/notifications';
 import { addLog } from '../services/LogService';
+import { markAlarmsRearmed, needsAlarmRearm } from '../services/reminderRearm';
 import {
   useAppPreferencesStore,
   type WaterReminderIntervalHours,
@@ -99,7 +100,10 @@ export function reconcileWaterReminders(
   return enqueue(async () => {
     const signature = signatureOf(input);
     const stored = await readStoredSchedule();
-    if (stored?.signature === signature) return;
+    // An unchanged signature means the chain was scheduled, not that its
+    // alarms still exist: Android drops them on a force stop (#3738), so the
+    // first pass of a process schedules the chain again.
+    if (stored?.signature === signature && !needsAlarmRearm('water')) return;
     if (stored) await clearStoredSchedule(stored);
 
     const times = computeReminderSchedule({
@@ -111,7 +115,11 @@ export function reconcileWaterReminders(
       goalMetToday: input.goalMetToday,
     });
     const notificationIds = await scheduleWaterReminderNotifications(times);
-    if (notificationIds.length === 0) return;
+    if (notificationIds.length === 0) {
+      // Nothing wanted (goal met, outside the window) leaves nothing to arm.
+      if (times.length === 0) markAlarmsRearmed('water');
+      return;
+    }
 
     try {
       await AsyncStorage.setItem(
@@ -127,6 +135,7 @@ export function reconcileWaterReminders(
       );
       throw error;
     }
+    markAlarmsRearmed('water');
   });
 }
 

@@ -205,6 +205,7 @@ const CalculationSettings = () => {
     goalModeCalculationMethod: contextGoalModeCalculationMethod,
     adaptiveActivitySeparate: contextAdaptiveActivitySeparate,
     adjustMacrosWithExercise: contextAdjustMacrosWithExercise,
+    autoUpdateMacrosWithWeighIn: contextAutoUpdateMacrosWithWeighIn,
     goalModeCustomPercentage: contextGoalModeCustomPercentage,
     goalModeWeeklyChangeKg: contextGoalModeWeeklyChangeKg,
     calorieSafetyFloorMode: contextCalorieSafetyFloorMode,
@@ -242,6 +243,8 @@ const CalculationSettings = () => {
   const [adjustMacrosWithExercise, setAdjustMacrosWithExercise] = useState(
     contextAdjustMacrosWithExercise ?? false
   );
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighIn] =
+    useState(contextAutoUpdateMacrosWithWeighIn ?? false);
   const [adaptiveActivitySeparate, setAdaptiveActivitySeparate] = useState(
     contextAdaptiveActivitySeparate ?? false
   );
@@ -369,6 +372,7 @@ const CalculationSettings = () => {
       contextGoalModeCalculationMethod,
       contextAdaptiveActivitySeparate,
       contextAdjustMacrosWithExercise,
+      contextAutoUpdateMacrosWithWeighIn,
       contextGoalModeCustomPercentage,
       contextCalorieSafetyFloorMode,
       contextCalorieSafetyFloorValue,
@@ -453,6 +457,10 @@ const CalculationSettings = () => {
     }
   );
 
+  useOnChange([contextAutoUpdateMacrosWithWeighIn], () => {
+    setAutoUpdateMacrosWithWeighIn(contextAutoUpdateMacrosWithWeighIn ?? false);
+  });
+
   useOnChange([contextGoalModeWeeklyChangeKg], () => {
     if (contextGoalModeWeeklyChangeKg !== undefined) {
       setGoalModeWeeklyChangeKg(contextGoalModeWeeklyChangeKg);
@@ -485,6 +493,7 @@ const CalculationSettings = () => {
         goalModeCalculationMethod: goalModeCalculationMethod,
         adaptiveActivitySeparate,
         adjustMacrosWithExercise,
+        autoUpdateMacrosWithWeighIn,
         goalModeCustomPercentage: goalModeCustomPercentage,
         goalModeWeeklyChangeKg,
         calorieSafetyFloorMode,
@@ -1733,6 +1742,32 @@ const CalculationSettings = () => {
           </p>
         </div>
 
+        <div className="mb-4 rounded-lg border p-3 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="auto-update-macros-with-weigh-in">
+              {t(
+                'calculationSettings.autoUpdateMacrosWithWeighIn',
+                'Auto-update g/kg macro goals after weigh-ins'
+              )}
+            </Label>
+            <Switch
+              id="auto-update-macros-with-weigh-in"
+              checked={autoUpdateMacrosWithWeighIn}
+              onCheckedChange={setAutoUpdateMacrosWithWeighIn}
+              aria-describedby="auto-update-macros-with-weigh-in-hint"
+            />
+          </div>
+          <p
+            id="auto-update-macros-with-weigh-in-hint"
+            className="text-sm text-muted-foreground"
+          >
+            {t(
+              'calculationSettings.autoUpdateMacrosWithWeighInHint',
+              'Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.'
+            )}
+          </p>
+        </div>
+
         {/* Custom Percentage Input (visible only for Manual mode) */}
         {calorieGoalAdjustmentMode === 'dynamic' &&
           goalModeCalculationMethod === 'adaptive' && (
@@ -2564,7 +2599,11 @@ const CalculationSettings = () => {
                 {Object.values(VitaminCalculationAlgorithm).map((alg) => (
                   <SelectItem key={alg} value={alg}>
                     {t(
-                      `settings.nutrientAlgorithms.labels.${alg}`,
+                      [
+                        // EFSA states vitamin A as RE, so its vitamin label differs from the mineral one.
+                        `settings.nutrientAlgorithms.vitaminLabels.${alg}`,
+                        `settings.nutrientAlgorithms.labels.${alg}`,
+                      ],
                       VitaminCalculationAlgorithmLabels[alg]
                     )}
                   </SelectItem>

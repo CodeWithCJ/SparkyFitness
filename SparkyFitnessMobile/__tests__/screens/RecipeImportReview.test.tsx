@@ -384,7 +384,7 @@ it.each([null, Number.NaN, Number.POSITIVE_INFINITY])(
       .mocked(fetchFoodVariants)
       .mockResolvedValue([{ ...variant, id: 'complete' }]);
     screen.rerender(view('complete'));
-    expect(await screen.findByText(/P 8 g/)).toBeTruthy();
+    expect(await screen.findByText(/P 8\.0 g/)).toBeTruthy();
     expect(
       screen.queryByText(
         'Core nutrition is incomplete. Choose a complete food variant.'
@@ -867,7 +867,7 @@ it('allows measured zero and unknown optional nutrients after raw nutrition load
     ],
   });
   expect(screen.getByText('Save reusable meal')).toBeDisabled();
-  expect(await screen.findByText(/P 0 g/)).toBeTruthy();
+  expect(await screen.findByText(/P 0\.0 g/)).toBeTruthy();
   await confirmSavedChoice(screen);
   expect(screen.getByText('Save reusable meal')).toBeEnabled();
 });

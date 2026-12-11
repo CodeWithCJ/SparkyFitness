@@ -2,6 +2,8 @@
 
 Track scheduled and as-needed medications and supplements, log each dose as taken or skipped, and see how consistently you take them. The same data is available in the web app (**Medications**) and the mobile app (**Library → Medications**, or the Medications card on the Dashboard).
 
+Medications are on by default. To hide them, turn them off in **Settings → Features**: the website and the mobile app each have their own switch, so you can keep them in one and hide them in the other. The switch covers everything on this page, supplements and GLP-1 tracking included. Turning it off only hides them: the tab, the Add menu entry and the Medications report on the website, the Library row, the Dashboard card and the reminder settings in the app, and the other places listed in [User Settings](/features/user-settings). In the app, medication reminders also stop while it is off. Your medications, doses and reminder settings are kept and come back when you turn it on again. Supplement nutrients still count in your nutrition totals, and the AI assistant can still log and read your medications. The watch's Medications page leaves too, on the Apple Watch and on Wear OS, and the Wear OS Medications tile and complication say it is turned off. If it was the only page you showed, the watch shows Goals. With a server that does not have **Settings → Features** yet, medications stay on and the switch asks you to update the server.
+
 ---
 
 ## 1. Logging Doses
@@ -10,6 +12,7 @@ Track scheduled and as-needed medications and supplements, log each dose as take
 * **As-needed (PRN) medications** have no fixed time; log one whenever you take it.
 * **Supplements** are medications flagged as supplements. Their nutrients count toward the day's nutrition totals, and a **All / Meds / Supplements** filter narrows every view.
 * **GLP-1 injections** are logged as injections so pen and vial inventory stays in sync. They appear in the dose history like any other dose.
+* **Doses logged from elsewhere** (the API, an iOS Shortcut, the AI assistant or an MCP client) can name the slot they are for with `schedule_id`. A dose that names no slot fills one slot of its medication: the one whose time is nearest when the dose was taken. For a medication taken twice a day, one such dose leaves the other slot open.
 
 ---
 

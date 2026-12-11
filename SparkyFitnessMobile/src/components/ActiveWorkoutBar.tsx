@@ -5,7 +5,7 @@ import React, {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { View, Text, Pressable, Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
@@ -23,7 +23,11 @@ import { useCSSVariable } from 'uniwind';
 
 import Icon from './Icon';
 import { TAB_BAR_HEIGHT } from './CustomTabBar';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import {
+  activeWorkoutRunKey,
+  useActiveWorkoutStore,
+  type ActiveWorkoutRunKey,
+} from '../stores/activeWorkoutStore';
 import { flushActiveWorkoutBeforeClear } from '../hooks/useActiveWorkoutAutosave';
 import { usePreferences } from '../hooks/usePreferences';
 import { useRestCountdown } from '../hooks/useRestCountdown';
@@ -60,6 +64,75 @@ import { addLog } from '../services/LogService';
  * we subscribe to the container's state through this ref.
  */
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+type InitiatingWorkoutRun = {
+  sessionId: string;
+  runKey: ActiveWorkoutRunKey;
+};
+
+function isSameActiveWorkoutRun(initiating: InitiatingWorkoutRun): boolean {
+  const current = useActiveWorkoutStore.getState();
+  return (
+    current.sessionId === initiating.sessionId &&
+    activeWorkoutRunKey(current) === initiating.runKey
+  );
+}
+
+/**
+ * Flush-then-clear helper for the ActiveWorkoutBar dismiss action. Bound to
+ * the initiating workout run so a replacement workout started while the flush
+ * or discard-confirmation alert is open can never be prompted or cleared.
+ */
+export async function flushAndClearActiveWorkout(
+  queryClient: QueryClient,
+  t: (key: string, opts: { defaultValue: string }) => string,
+  initiatingRun?: InitiatingWorkoutRun
+): Promise<void> {
+  const startState = useActiveWorkoutStore.getState();
+  const targetRun: InitiatingWorkoutRun | null =
+    initiatingRun ??
+    (startState.sessionId != null
+      ? {
+          sessionId: startState.sessionId,
+          runKey: activeWorkoutRunKey(startState),
+        }
+      : null);
+  if (targetRun == null || !isSameActiveWorkoutRun(targetRun)) {
+    return;
+  }
+  const ok = await flushActiveWorkoutBeforeClear(queryClient);
+  if (!isSameActiveWorkoutRun(targetRun)) {
+    return;
+  }
+  if (!ok) {
+    Alert.alert(
+      t('activeWorkout.bar.saveFailed', {
+        defaultValue: 'Could not save your workout',
+      }),
+      t('activeWorkout.bar.unsavedChanges', {
+        defaultValue: 'Some changes have not reached the server.',
+      }),
+      [
+        {
+          text: t('common.cancel', { defaultValue: 'Cancel' }),
+          style: 'cancel',
+        },
+        {
+          text: t('activeWorkout.bar.discardAnyway', {
+            defaultValue: 'Discard anyway',
+          }),
+          style: 'destructive',
+          onPress: () => {
+            if (!isSameActiveWorkoutRun(targetRun)) return;
+            useActiveWorkoutStore.getState().clearWorkout({ discarded: true });
+          },
+        },
+      ]
+    );
+    return;
+  }
+  useActiveWorkoutStore.getState().clearWorkout();
+}
 
 const BAR_CONTENT_HEIGHT = 60;
 const PROGRESS_BAR_BOTTOM_OFFSET = 1;
@@ -191,6 +264,8 @@ const HIDDEN_ROUTES = new Set<string>([
   'MindfulnessLog',
   'OralCareLog',
   'LabResultAdd',
+  'ImmunizationForm',
+  'ImmunizationImport',
   'LabReportImport',
   'Chat',
   'ActiveWorkout',
@@ -358,6 +433,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   const previousSessionSets = useActiveWorkoutStore(
     (s) => s.previousSessionSets
   );
+  const earlierSessionSets = useActiveWorkoutStore((s) => s.earlierSessionSets);
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
@@ -552,6 +628,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
     activeSetId,
     {
       previousSessionSets,
+      earlierSessionSets,
       plannedSetValues,
       exerciseConfigs,
       weightUnit,
@@ -638,42 +715,17 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   // Clear only via flush: a cold start can leave unsaved session edits with
   // the active-workout screen (and its autosave hook) unmounted, so dirty
   // state is saved before the workout is dismissed.
-  const flushAndClear = async () => {
-    const ok = await flushActiveWorkoutBeforeClear(queryClient);
-    if (!ok) {
-      Alert.alert(
-        t('activeWorkout.bar.saveFailed', {
-          defaultValue: 'Could not save your workout',
-        }),
-        t('activeWorkout.bar.unsavedChanges', {
-          defaultValue: 'Some changes have not reached the server.',
-        }),
-        [
-          {
-            text: t('common.cancel', { defaultValue: 'Cancel' }),
-            style: 'cancel',
-          },
-          {
-            text: t('activeWorkout.bar.discardAnyway', {
-              defaultValue: 'Discard anyway',
-            }),
-            style: 'destructive',
-            onPress: () =>
-              useActiveWorkoutStore
-                .getState()
-                .clearWorkout({ discarded: true }),
-          },
-        ]
-      );
-      return;
-    }
-    useActiveWorkoutStore.getState().clearWorkout();
-  };
+  const flushAndClear = (initiatingRun?: InitiatingWorkoutRun) =>
+    flushAndClearActiveWorkout(queryClient, t, initiatingRun);
 
   const handleClear = () => {
     const state = useActiveWorkoutStore.getState();
     const createdByLiveStart = state.createdByLiveStart;
     const sessionId = state.sessionId;
+    const initiatingRun: InitiatingWorkoutRun | undefined =
+      sessionId != null
+        ? { sessionId, runKey: activeWorkoutRunKey(state) }
+        : undefined;
     const entryDate = state.session?.entry_date
       ? normalizeDate(state.session.entry_date)
       : null;
@@ -694,6 +746,9 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
             text: t('workout.discard', { defaultValue: 'Discard' }),
             style: 'destructive',
             onPress: () => {
+              if (initiatingRun && !isSameActiveWorkoutRun(initiatingRun)) {
+                return;
+              }
               useActiveWorkoutStore
                 .getState()
                 .clearWorkout({ discarded: true });
@@ -725,7 +780,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
     }
 
     if (isWorkoutComplete) {
-      void flushAndClear();
+      void flushAndClear(initiatingRun);
       return;
     }
     Alert.alert(
@@ -745,7 +800,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
           text: t('activeWorkout.bar.clear', { defaultValue: 'Clear' }),
           style: 'destructive',
           onPress: () => {
-            void flushAndClear();
+            void flushAndClear(initiatingRun);
           },
         },
       ]

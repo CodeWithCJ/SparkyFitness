@@ -103,8 +103,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
     refetch: refetchRecentMeals,
   } = useRecentMeals({ enabled: isConnected, limit: RECENT_LIMIT });
   const { meals, refetch: refetchMeals } = useMeals({ enabled: isConnected });
+  const medicationsOn = isFeatureOn('medications');
   const { data: medications, refetch: refetchMedications } = useMedications({
-    enabled: isConnected,
+    enabled: isConnected && medicationsOn,
   });
   const { containers: waterContainers } = useWaterContainersQuery({
     enabled: isConnected,
@@ -154,7 +155,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
         refetchExercisesCount(),
         refetchPresetsCount(),
         refetchRecentExercises(),
-        refetchMedications(),
+        ...(medicationsOn ? [refetchMedications()] : []),
       ]);
     } finally {
       setIsRefreshing(false);
@@ -168,6 +169,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
     refetchExercisesCount,
     refetchPresetsCount,
     refetchRecentExercises,
+    medicationsOn,
     refetchMedications,
   ]);
 
@@ -508,6 +510,31 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
           </View>
           <Icon name="chevron-forward" size={20} color="#999" />
         </Pressable>
+        {isFeatureOn('bloodPressure') && (
+          <Pressable
+            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
+            onPress={() => navigation.navigate('BloodPressure')}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('screens.library.bloodPressure', {
+              defaultValue: 'Blood pressure',
+            })}
+          >
+            <View className="flex-1 mr-3">
+              <Text className="text-base font-semibold text-text-primary">
+                {t('screens.library.bloodPressure', {
+                  defaultValue: 'Blood pressure',
+                })}
+              </Text>
+              <Text className="text-sm text-text-secondary mt-0.5">
+                {t('screens.library.bloodPressureSubtitle', {
+                  defaultValue: 'Readings, averages and trend',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={20} color="#999" />
+          </Pressable>
+        )}
         {isFeatureOn('labResults') && (
           <Pressable
             className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
@@ -523,6 +550,28 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
               <Text className="text-sm text-text-secondary mt-0.5">
                 {t('screens.library.labResultsSubtitle', {
                   defaultValue: 'Blood tests and other markers over time',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={20} color="#999" />
+          </Pressable>
+        )}
+        {isFeatureOn('immunizations') && (
+          <Pressable
+            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
+            onPress={() => navigation.navigate('Immunizations')}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+          >
+            <View className="flex-1 mr-3">
+              <Text className="text-base font-semibold text-text-primary">
+                {t('screens.library.immunizations', {
+                  defaultValue: 'Immunizations',
+                })}
+              </Text>
+              <Text className="text-sm text-text-secondary mt-0.5">
+                {t('screens.library.immunizationsSubtitle', {
+                  defaultValue:
+                    'Vaccines you have had and when the next is due',
                 })}
               </Text>
             </View>
@@ -631,8 +680,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
           </View>
           <Icon name="chevron-forward" size={20} color="#999" />
         </Pressable>
+        {/* The last row has no divider: this one, while Medications is off. */}
         <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
+          className={`px-4 py-4 flex-row items-center justify-between ${medicationsOn ? 'border-b border-border-subtle' : ''}`}
           onPress={() => navigation.navigate('WaterContainers')}
           style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
         >
@@ -655,21 +705,25 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
             <Icon name="chevron-forward" size={20} color="#999" />
           </View>
         </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between"
-          onPress={() => navigation.navigate('MedicationsList')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <Text className="text-base font-semibold text-text-primary">
-            {t('screens.library.medications', { defaultValue: 'Medications' })}
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {medications?.length ?? '-'}
+        {medicationsOn && (
+          <Pressable
+            className="px-4 py-4 flex-row items-center justify-between"
+            onPress={() => navigation.navigate('MedicationsList')}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+          >
+            <Text className="text-base font-semibold text-text-primary">
+              {t('screens.library.medications', {
+                defaultValue: 'Medications',
+              })}
             </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
+            <View className="flex-row items-center">
+              <Text className="text-text-secondary text-base mr-2">
+                {medications?.length ?? '-'}
+              </Text>
+              <Icon name="chevron-forward" size={20} color="#999" />
+            </View>
+          </Pressable>
+        )}
       </View>
 
       <View className="mb-3">
