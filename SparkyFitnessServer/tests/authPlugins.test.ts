@@ -17,4 +17,22 @@ describe('auth plugins', () => {
     ).toEqual([]);
     vi.unstubAllEnvs();
   });
+
+  it('disables self-service SSO provider registration', async () => {
+    vi.stubEnv('SPARKY_FITNESS_FRONTEND_URL', 'http://localhost:3000');
+    const { auth } = await import('../auth.js');
+    expect(auth.options.disabledPaths).toContain('/sso/register');
+    const ssoPlugin = auth.options.plugins?.find((p) => p.id === 'sso') as
+      { options?: { providersLimit?: number } } | undefined;
+    expect(ssoPlugin?.options?.providersLimit).toBe(0);
+    const response = await auth.handler(
+      new Request('http://localhost:3000/api/auth/sso/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+    );
+    expect(response.status).toBe(404);
+    vi.unstubAllEnvs();
+  });
 });

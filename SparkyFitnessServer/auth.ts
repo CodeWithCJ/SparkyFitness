@@ -374,8 +374,9 @@ const mcpOAuthPlugins = installMcpOAuthPlugins
 const auth = betterAuth({
   database: authPool,
   // The JWT plugin's generic /token endpoint overlaps the OAuth provider's
-  // standards-compliant /oauth2/token endpoint and must not be exposed.
-  disabledPaths: ['/token'],
+  // standards-compliant /oauth2/token endpoint, and /sso/register is unused
+  // because providers are managed through /api/admin/oidc-settings.
+  disabledPaths: ['/token', '/sso/register'],
   // @ts-expect-error
   secret: Buffer.from(process.env.BETTER_AUTH_SECRET, 'base64'),
   secrets: [
@@ -1011,6 +1012,7 @@ const auth = betterAuth({
     }),
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
+      providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
       trustEmailVerified: true, // Trust that OIDC provider emails are verified
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {
