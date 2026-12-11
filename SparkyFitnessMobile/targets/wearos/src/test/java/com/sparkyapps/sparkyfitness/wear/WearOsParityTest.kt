@@ -11513,6 +11513,80 @@ class WearOsParityTest {
         assertEquals(listOf("cap-C"), onlyCPlan.batches.map { it.clientId })
         assertTrue(deferredAfterRestart.commitResolution(sessionId, onlyCPlan, setOf("cap-C")))
         assertFalse(deferredAfterRestart.hasPending(sessionId))
+        assertFalse(deferredAfterRestart.hasPersistedPlannedBatches())
         assertNull(deferredRaw)
+
+        // 5. DirectTelemetryQueueStore refuses dispatch and queue deletion until an op's durable
+        //    acceptance receipt commits on disk, guaranteeing restart idempotency.
+        var rPrimary = mutableListOf(makeOp("r-op-1"))
+        var rReceipts = LinkedHashMap<String, WearSessionManager.AcceptedTelemetryReceipt>()
+        var allowReceiptSave = false
+        fun buildReceiptStore() = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { rPrimary.toList() },
+            savePersisted = { next ->
+                rPrimary = next.toMutableList()
+                true
+            },
+            loadSpill = { emptyList() },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(rReceipts) },
+            saveAcceptedReceipts = { next ->
+                if (allowReceiptSave) {
+                    rReceipts = LinkedHashMap(next)
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 2
+        )
+        val rq = buildReceiptStore()
+        // Receipt disk save fails -> selectNextReadyAndClaim MUST NOT dispatch r-op-1 yet!
+        val blockedSel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 1_000L)
+        assertNull(blockedSel.nextReady)
+        assertNotNull(blockedSel.nextRetryAtMs)
+        // removeOp MUST NOT delete r-op-1 while its receipt is uncommitted!
+        assertFalse(rq.removeOp("r-op-1", nowMs = 1_500L))
+        assertEquals(listOf("r-op-1"), rPrimary.map { it.opId })
+        // Once receipt storage recovers, selectNextReadyAndClaim commits the receipt and dispatches.
+        allowReceiptSave = true
+        val readySel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 12_000L)
+        assertEquals("r-op-1", readySel.nextReady?.opId)
+        assertTrue(rReceipts.containsKey("r-op-1"))
+        assertTrue(rq.removeOp("r-op-1", nowMs = 12_500L))
+        assertTrue(rPrimary.isEmpty())
+        val restartedRq = buildReceiptStore()
+        val reintake = restartedRq.intakeAdditions(listOf(makeOp("r-op-1")), nowMs = 13_000L)
+        assertEquals(setOf("r-op-1"), reintake.acceptedOpIds)
+        assertTrue(rPrimary.isEmpty())
+
+        // 6. DeferredWatchTelemetryStore.listPersistedPlannedResolutions exposes frozen planned
+        //    batches after restart even when no fresh plan update is cached in memory.
+        var restartDeferredRaw: String? = null
+        fun buildRestartDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { restartDeferredRaw },
+            savePersisted = { next ->
+                restartDeferredRaw = next
+                true
+            },
+            hydrateOnInit = true
+        )
+        val dInit = buildRestartDeferred()
+        assertTrue(dInit.retain(sessionId, planBefore, listOf(captureA), ownerId = "srv-a", accountGen = 10L))
+        val plannedInit = dInit.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertEquals(listOf("cap-A"), plannedInit.batches.map { it.clientId })
+        assertTrue(dInit.hasPersistedPlannedBatches())
+        val dRestart = buildRestartDeferred()
+        assertTrue(dRestart.hasPersistedPlannedBatches())
+        assertTrue(dRestart.listPersistedPlannedResolutions(ownerId = "srv-b", accountGen = 10L).isEmpty())
+        assertTrue(dRestart.listPersistedPlannedResolutions(ownerId = "srv-a", accountGen = 11L).isEmpty())
+        val replayed = dRestart.listPersistedPlannedResolutions(ownerId = "srv-a", accountGen = 10L)
+        assertEquals(setOf(sessionId), replayed.keys)
+        assertEquals(listOf("cap-A"), replayed[sessionId]?.batches?.map { it.clientId })
+        assertTrue(dRestart.commitResolution(sessionId, replayed[sessionId]!!, setOf("cap-A")))
+        assertFalse(dRestart.hasPersistedPlannedBatches())
+        assertNull(restartDeferredRaw)
     }
 }

@@ -1446,6 +1446,11 @@ export function useWatchWorkoutBridge(
     Map<string, { timer: ReturnType<typeof setTimeout>; fireAt: number }>
   >(new Map());
   const flushRetryAttemptsRef = useRef<Map<string, number>>(new Map());
+  // Per-(sessionId:exerciseEntryId) retry backoff state so an earlier
+  // chunk-deadline wake-up for another exercise skips entries still in backoff.
+  const flushEntryBackoffRef = useRef<
+    Map<string, { attempts: number; retryAtMs: number }>
+  >(new Map());
   const replayRequestedDuringResolveRef = useRef<Set<string>>(new Set());
   // Ref-counted sessions currently awaiting `attachExerciseEntryWatchTelemetry`
   // inside `flushHeartRate`. Protected from eviction while their POST is in flight.
@@ -1661,9 +1666,9 @@ export function useWatchWorkoutBridge(
   const detachedRetryAttemptRef = useRef(0);
   // Points at `flushHeartRate` and `retryDetachedOps` below, which handlers
   // need before those callbacks are declared. Populated by the sync effect.
-  const flushHeartRateRef = useRef<() => Promise<void>>(() =>
-    Promise.resolve()
-  );
+  const flushHeartRateRef = useRef<
+    (options?: { respectEntryBackoff?: boolean }) => Promise<void>
+  >(() => Promise.resolve());
   const retryDetachedOpsRef = useRef<() => Promise<void>>(() =>
     Promise.resolve()
   );
@@ -1801,6 +1806,12 @@ export function useWatchWorkoutBridge(
       }
       if (resetAttempts) {
         flushRetryAttemptsRef.current.delete(sessionId);
+        const prefix = `${sessionId}:`;
+        for (const key of [...flushEntryBackoffRef.current.keys()]) {
+          if (key.startsWith(prefix)) {
+            flushEntryBackoffRef.current.delete(key);
+          }
+        }
       }
     },
     []
@@ -1812,6 +1823,7 @@ export function useWatchWorkoutBridge(
     }
     flushRetryTimersRef.current.clear();
     flushRetryAttemptsRef.current.clear();
+    flushEntryBackoffRef.current.clear();
   }, []);
 
   const scheduleFlushRetry = useCallback(
@@ -1842,7 +1854,7 @@ export function useWatchWorkoutBridge(
       const fireAt = Date.now() + delay;
       const existing = flushRetryTimersRef.current.get(sessionId);
       if (existing != null) {
-        if (delayOverrideMs != null && existing.fireAt <= fireAt) {
+        if (existing.fireAt <= fireAt) {
           return;
         }
         clearTimeout(existing.timer);
@@ -1862,7 +1874,7 @@ export function useWatchWorkoutBridge(
         }
         const current = sessionsRef.current.get(sessionId);
         if (!current || !current.unposted) return;
-        void flushHeartRateRef.current();
+        void flushHeartRateRef.current({ respectEntryBackoff: true });
       }, delay);
       flushRetryTimersRef.current.set(sessionId, { timer, fireAt });
     },
@@ -8159,7 +8171,9 @@ export function useWatchWorkoutBridge(
           delete groups[groupKey];
         } else {
           let exerciseEarliestFirstSeenAt =
-            existingGroup?.firstSeenAt ?? effectiveArrival;
+            existingGroup?.firstSeenAt != null
+              ? Math.min(existingGroup.firstSeenAt, effectiveArrival)
+              : effectiveArrival;
           for (const existing of Object.values(groups)) {
             if (
               existing.exerciseEntryId === payload.exerciseEntryId &&
@@ -8263,12 +8277,12 @@ export function useWatchWorkoutBridge(
           } else if (replayRef.current) {
             replayRef.current.flush = true;
           } else {
-            void flushHeartRateRef.current();
+            void flushHeartRateRef.current({ respectEntryBackoff: true });
           }
         } else if (replayRef.current) {
           replayRef.current.flush = true;
         } else {
-          void flushHeartRateRef.current();
+          void flushHeartRateRef.current({ respectEntryBackoff: true });
         }
       }
     },
@@ -8381,230 +8395,283 @@ export function useWatchWorkoutBridge(
   // accumulated series rather than the tail, so the server recomputes
   // avg/max, calories and the zone rows over the full exercise instead of
   // overwriting them with its last minute.
-  const flushHeartRate = useCallback(async (): Promise<void> => {
-    const flushEpoch = accountEpochRef.current;
-    let clearedAnyUnposted = false;
-    for (const [sessionId, session] of [...sessionsRef.current.entries()]) {
-      if (accountEpochRef.current !== flushEpoch) break;
-      if (discardedSessionsRef.current.has(sessionId)) {
-        sessionsRef.current.delete(sessionId);
-        continue;
-      }
-      if (!session.unposted) continue;
-      const inFlightCount =
-        (inFlightFlushSessionsRef.current.get(sessionId) ?? 0) + 1;
-      inFlightFlushSessionsRef.current.set(sessionId, inFlightCount);
-      try {
-        // Cleared up front so a batch arriving mid-flush re-arms it rather than
-        // being marked posted by this pass, which never saw it.
-        session.unposted = false;
-        let attachedAnyEntry = false;
-        let hadRetryableFailure = false;
-        let heldForIncompleteChunks = false;
-        const { earliestReleaseAtMs } = pruneExpiredIncompleteChunkGroups(
-          session,
-          sessionId
-        );
+  const flushHeartRate = useCallback(
+    async (options?: { respectEntryBackoff?: boolean }): Promise<void> => {
+      const respectEntryBackoff = options?.respectEntryBackoff === true;
+      const flushEpoch = accountEpochRef.current;
+      let clearedAnyUnposted = false;
+      for (const [sessionId, session] of [...sessionsRef.current.entries()]) {
+        if (accountEpochRef.current !== flushEpoch) break;
+        if (discardedSessionsRef.current.has(sessionId)) {
+          sessionsRef.current.delete(sessionId);
+          clearFlushRetryTimer(sessionId, true);
+          continue;
+        }
+        if (!session.unposted) continue;
+        const inFlightCount =
+          (inFlightFlushSessionsRef.current.get(sessionId) ?? 0) + 1;
+        inFlightFlushSessionsRef.current.set(sessionId, inFlightCount);
+        try {
+          // Cleared up front so a batch arriving mid-flush re-arms it rather than
+          // being marked posted by this pass, which never saw it.
+          session.unposted = false;
+          let attachedAnyEntry = false;
+          let hadSessionRetryableFailure = false;
+          let earliestEntryBackoffAtMs: number | null = null;
+          let heldForIncompleteChunks = false;
+          const { earliestReleaseAtMs } = pruneExpiredIncompleteChunkGroups(
+            session,
+            sessionId
+          );
 
-        // One post per exercise entry carrying whichever of the two the watch
-        // actually produced, so an entry with energy but no usable series still
-        // gets its measured calories.
-        const entryIds = new Set([
-          ...session.samples.keys(),
-          ...session.energy.keys(),
-          ...session.durations.keys(),
-        ]);
-        if (
-          session.appleZones &&
-          session.appleZoneEntryId &&
-          !entryIds.has(session.appleZoneEntryId)
-        ) {
-          entryIds.add(session.appleZoneEntryId);
-        }
-        const ordered = [...entryIds];
-        if (session.appleZones && session.appleZoneEntryId) {
-          const target = session.appleZoneEntryId;
-          ordered.sort((a, b) => (a === target ? 1 : b === target ? -1 : 0));
-        }
-        for (const exerciseEntryId of ordered) {
-          if (hasIncompleteChunkGroup(session, exerciseEntryId)) {
-            // Hold attachment until all chunks `0..chunkCount-1` for this
-            // exercise arrive (up to INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) so
-            // out-of-order tails cannot trigger server stale drops.
-            session.unposted = true;
-            heldForIncompleteChunks = true;
-            continue;
-          }
-          const samples = session.samples.get(exerciseEntryId) ?? [];
-          const kcal = session.energy.get(exerciseEntryId);
-          const minutes = session.durations.get(exerciseEntryId);
-          // The zone calculator needs at least two samples to derive a duration
-          // between them; a lone reading has nothing to attach, and the server
-          // rejects a one-sample series outright.
-          const hrSamples = samples.length >= 2 ? samples : undefined;
-          const durationMinutes =
-            minutes != null && minutes > 0 ? minutes : undefined;
-          const appleZones =
-            session.appleZones && exerciseEntryId === session.appleZoneEntryId
-              ? session.appleZones
-              : undefined;
-          // All absent means there is nothing to say; the server rejects that
-          // body, so don't spend a request discovering it.
+          // One post per exercise entry carrying whichever of the two the watch
+          // actually produced, so an entry with energy but no usable series still
+          // gets its measured calories.
+          const entryIds = new Set([
+            ...session.samples.keys(),
+            ...session.energy.keys(),
+            ...session.durations.keys(),
+          ]);
           if (
-            !hrSamples &&
-            kcal == null &&
-            durationMinutes == null &&
-            !appleZones
-          )
-            continue;
-          // Discarded while an earlier entry of this session was posting.
-          if (discardedSessionsRef.current.has(sessionId)) break;
-          // Logged with no connection and not on the server yet: its entries
-          // would answer 404, which drops the readings for good. Kept for a
-          // later flush, after the workout itself has been uploaded.
-          if (await isSessionAwaitingServer(sessionId)) {
-            session.unposted = true;
-            break;
-          }
-          const activeConfig = await getActiveServerConfig().catch(() => null);
-          // Discarded, replaced, or switched account while checking pending
-          // offline uploads or resolving the pinned server config.
-          if (
-            accountEpochRef.current !== flushEpoch ||
-            discardedSessionsRef.current.has(sessionId) ||
-            sessionsRef.current.get(sessionId) !== session
+            session.appleZones &&
+            session.appleZoneEntryId &&
+            !entryIds.has(session.appleZoneEntryId)
           ) {
-            break;
+            entryIds.add(session.appleZoneEntryId);
           }
-          const expectedOwnerId = session.ownerId ?? ownerRef.current;
-          if (expectedOwnerId == null) {
-            session.unposted = true;
-            break;
+          const ordered = [...entryIds];
+          if (session.appleZones && session.appleZoneEntryId) {
+            const target = session.appleZoneEntryId;
+            ordered.sort((a, b) => (a === target ? 1 : b === target ? -1 : 0));
           }
-          if (activeConfig == null) {
-            session.unposted = true;
-            hadRetryableFailure = true;
-            break;
-          }
-          if (activeConfig.id !== expectedOwnerId) {
-            session.unposted = true;
-            break;
-          }
-          const pinnedConfig: ServerConfig = activeConfig;
-          try {
-            const telemetryBody = {
-              ...(hrSamples ? { hrSamples } : {}),
-              ...(kcal != null ? { activeEnergyKcal: kcal } : {}),
-              ...(durationMinutes != null ? { durationMinutes } : {}),
-              ...(appleZones ? { appleZones } : {}),
-            };
-            await attachExerciseEntryWatchTelemetry(
-              exerciseEntryId,
-              telemetryBody,
-              pinnedConfig
-            );
-            attachedAnyEntry = true;
-          } catch (error) {
-            const status =
-              error instanceof ApiError ? error.statusCode : undefined;
-            if (
-              status != null &&
-              status >= 400 &&
-              status < 500 &&
-              !RETRYABLE_CLIENT_STATUSES.has(status)
-            ) {
-              // The server will refuse this entry however often it is asked
-              // (deleted entry → 404, malformed or oversized series → 400), and
-              // retrying would keep the connection poll alive for nothing.
-              session.samples.delete(exerciseEntryId);
-              session.energy.delete(exerciseEntryId);
-              session.durations.delete(exerciseEntryId);
-              addLog(
-                `Dropped watch telemetry for exercise entry ${exerciseEntryId}: server rejected it (${status})`,
-                'WARNING',
-                [`sessionId=${sessionId}`, String(error)]
-              );
+          for (const exerciseEntryId of ordered) {
+            if (hasIncompleteChunkGroup(session, exerciseEntryId)) {
+              // Hold attachment until all chunks `0..chunkCount-1` for this
+              // exercise arrive (up to INCOMPLETE_CHUNK_GROUP_MAX_WAIT_MS) so
+              // out-of-order tails cannot trigger server stale drops.
+              session.unposted = true;
+              heldForIncompleteChunks = true;
               continue;
             }
-            // Offline, a server fault, or a retryable 4xx: left dirty so the
-            // next flush retries.
-            // The buffer still holds every sample, so that retry posts the full
-            // series, not a remnant of it.
-            session.unposted = true;
-            hadRetryableFailure = true;
-            addLog(
-              `Failed to attach watch telemetry to exercise entry ${exerciseEntryId}: ${String(error)}`,
-              'ERROR'
+            const entryBackoffKey = `${sessionId}:${exerciseEntryId}`;
+            if (respectEntryBackoff) {
+              const entryBackoff =
+                flushEntryBackoffRef.current.get(entryBackoffKey);
+              if (entryBackoff != null && Date.now() < entryBackoff.retryAtMs) {
+                session.unposted = true;
+                earliestEntryBackoffAtMs =
+                  earliestEntryBackoffAtMs == null
+                    ? entryBackoff.retryAtMs
+                    : Math.min(
+                        earliestEntryBackoffAtMs,
+                        entryBackoff.retryAtMs
+                      );
+                continue;
+              }
+            }
+            const samples = session.samples.get(exerciseEntryId) ?? [];
+            const kcal = session.energy.get(exerciseEntryId);
+            const minutes = session.durations.get(exerciseEntryId);
+            // The zone calculator needs at least two samples to derive a duration
+            // between them; a lone reading has nothing to attach, and the server
+            // rejects a one-sample series outright.
+            const hrSamples = samples.length >= 2 ? samples : undefined;
+            const durationMinutes =
+              minutes != null && minutes > 0 ? minutes : undefined;
+            const appleZones =
+              session.appleZones && exerciseEntryId === session.appleZoneEntryId
+                ? session.appleZones
+                : undefined;
+            // All absent means there is nothing to say; the server rejects that
+            // body, so don't spend a request discovering it.
+            if (
+              !hrSamples &&
+              kcal == null &&
+              durationMinutes == null &&
+              !appleZones
+            )
+              continue;
+            // Discarded while an earlier entry of this session was posting.
+            if (discardedSessionsRef.current.has(sessionId)) break;
+            // Logged with no connection and not on the server yet: its entries
+            // would answer 404, which drops the readings for good. Kept for a
+            // later flush, after the workout itself has been uploaded.
+            if (await isSessionAwaitingServer(sessionId)) {
+              session.unposted = true;
+              break;
+            }
+            const activeConfig = await getActiveServerConfig().catch(
+              () => null
             );
+            // Discarded, replaced, or switched account while checking pending
+            // offline uploads or resolving the pinned server config.
+            if (
+              accountEpochRef.current !== flushEpoch ||
+              discardedSessionsRef.current.has(sessionId) ||
+              sessionsRef.current.get(sessionId) !== session
+            ) {
+              break;
+            }
+            const expectedOwnerId = session.ownerId ?? ownerRef.current;
+            if (expectedOwnerId == null) {
+              session.unposted = true;
+              break;
+            }
+            if (activeConfig == null) {
+              session.unposted = true;
+              hadSessionRetryableFailure = true;
+              break;
+            }
+            if (activeConfig.id !== expectedOwnerId) {
+              session.unposted = true;
+              break;
+            }
+            const pinnedConfig: ServerConfig = activeConfig;
+            try {
+              const telemetryBody = {
+                ...(hrSamples ? { hrSamples } : {}),
+                ...(kcal != null ? { activeEnergyKcal: kcal } : {}),
+                ...(durationMinutes != null ? { durationMinutes } : {}),
+                ...(appleZones ? { appleZones } : {}),
+              };
+              await attachExerciseEntryWatchTelemetry(
+                exerciseEntryId,
+                telemetryBody,
+                pinnedConfig
+              );
+              flushEntryBackoffRef.current.delete(entryBackoffKey);
+              attachedAnyEntry = true;
+            } catch (error) {
+              const status =
+                error instanceof ApiError ? error.statusCode : undefined;
+              if (
+                status != null &&
+                status >= 400 &&
+                status < 500 &&
+                !RETRYABLE_CLIENT_STATUSES.has(status)
+              ) {
+                // The server will refuse this entry however often it is asked
+                // (deleted entry → 404, malformed or oversized series → 400), and
+                // retrying would keep the connection poll alive for nothing.
+                session.samples.delete(exerciseEntryId);
+                session.energy.delete(exerciseEntryId);
+                session.durations.delete(exerciseEntryId);
+                flushEntryBackoffRef.current.delete(entryBackoffKey);
+                addLog(
+                  `Dropped watch telemetry for exercise entry ${exerciseEntryId}: server rejected it (${status})`,
+                  'WARNING',
+                  [`sessionId=${sessionId}`, String(error)]
+                );
+                continue;
+              }
+              // Offline, a server fault, or a retryable 4xx: left dirty so the
+              // next flush retries.
+              // The buffer still holds every sample, so that retry posts the full
+              // series, not a remnant of it.
+              session.unposted = true;
+              const prevAttempt =
+                flushEntryBackoffRef.current.get(entryBackoffKey)?.attempts ??
+                0;
+              const delayMs =
+                DETACHED_TELEMETRY_RETRY_DELAYS_MS[
+                  Math.min(
+                    prevAttempt,
+                    DETACHED_TELEMETRY_RETRY_DELAYS_MS.length - 1
+                  )
+                ];
+              const retryAtMs = Date.now() + delayMs;
+              flushEntryBackoffRef.current.set(entryBackoffKey, {
+                attempts: prevAttempt + 1,
+                retryAtMs,
+              });
+              earliestEntryBackoffAtMs =
+                earliestEntryBackoffAtMs == null
+                  ? retryAtMs
+                  : Math.min(earliestEntryBackoffAtMs, retryAtMs);
+              addLog(
+                `Failed to attach watch telemetry to exercise entry ${exerciseEntryId}: ${String(error)}`,
+                'ERROR'
+              );
+            }
           }
-        }
-        if (attachedAnyEntry && session.entryDate) {
-          invalidateExerciseCache(queryClient, session.entryDate);
-        }
-        if (
-          accountEpochRef.current === flushEpoch &&
-          !discardedSessionsRef.current.has(sessionId) &&
-          sessionsRef.current.get(sessionId) === session
-        ) {
-          if (hadRetryableFailure) {
-            scheduleFlushRetry(sessionId, ownerRef.current, flushEpoch);
-          }
-          if (heldForIncompleteChunks && earliestReleaseAtMs != null) {
-            scheduleFlushRetry(
-              sessionId,
-              ownerRef.current,
-              flushEpoch,
-              Math.max(0, earliestReleaseAtMs - Date.now())
-            );
+          if (attachedAnyEntry && session.entryDate) {
+            invalidateExerciseCache(queryClient, session.entryDate);
           }
           if (
-            !hadRetryableFailure &&
-            !(heldForIncompleteChunks && earliestReleaseAtMs != null) &&
-            !session.unposted
-          ) {
-            clearFlushRetryTimer(sessionId, true);
-          }
-        }
-      } finally {
-        if (accountEpochRef.current === flushEpoch) {
-          const remaining =
-            (inFlightFlushSessionsRef.current.get(sessionId) ?? 1) - 1;
-          if (remaining <= 0) {
-            inFlightFlushSessionsRef.current.delete(sessionId);
-          } else {
-            inFlightFlushSessionsRef.current.set(sessionId, remaining);
-          }
-          if (
-            remaining <= 0 &&
-            !session.unposted &&
+            accountEpochRef.current === flushEpoch &&
+            !discardedSessionsRef.current.has(sessionId) &&
             sessionsRef.current.get(sessionId) === session
           ) {
-            clearedAnyUnposted = true;
+            if (hadSessionRetryableFailure) {
+              scheduleFlushRetry(sessionId, ownerRef.current, flushEpoch);
+            }
+            if (earliestEntryBackoffAtMs != null) {
+              scheduleFlushRetry(
+                sessionId,
+                ownerRef.current,
+                flushEpoch,
+                Math.max(0, earliestEntryBackoffAtMs - Date.now())
+              );
+            }
+            if (heldForIncompleteChunks && earliestReleaseAtMs != null) {
+              scheduleFlushRetry(
+                sessionId,
+                ownerRef.current,
+                flushEpoch,
+                Math.max(0, earliestReleaseAtMs - Date.now())
+              );
+            }
+            if (
+              !hadSessionRetryableFailure &&
+              earliestEntryBackoffAtMs == null &&
+              !(heldForIncompleteChunks && earliestReleaseAtMs != null) &&
+              !session.unposted
+            ) {
+              clearFlushRetryTimer(sessionId, true);
+            }
+          }
+        } finally {
+          if (accountEpochRef.current === flushEpoch) {
+            const remaining =
+              (inFlightFlushSessionsRef.current.get(sessionId) ?? 1) - 1;
+            if (remaining <= 0) {
+              inFlightFlushSessionsRef.current.delete(sessionId);
+            } else {
+              inFlightFlushSessionsRef.current.set(sessionId, remaining);
+            }
+            if (
+              remaining <= 0 &&
+              !session.unposted &&
+              sessionsRef.current.get(sessionId) === session
+            ) {
+              clearedAnyUnposted = true;
+            }
           }
         }
       }
-    }
-    await settleEfforts();
-    syncPendingRef.current();
-    pruneSessions();
-    // Before restore finishes, the map does not yet hold the saved buffer.
-    // An empty write would delete that ciphertext.
-    if (restoredRef.current) {
-      void writeWatchTelemetry(
-        sessionsRef.current,
-        ownerRef.current,
-        inFlightFlushSessionsRef.current
-      ).catch(() => undefined);
-    }
-    if (
-      clearedAnyUnposted &&
-      retryDetachedSessionsRef.current.size > 0 &&
-      mountedRef.current &&
-      restoredRef.current
-    ) {
-      void replayPendingRef.current();
-    }
-  }, [clearFlushRetryTimer, pruneSessions, scheduleFlushRetry, settleEfforts]);
+      await settleEfforts();
+      syncPendingRef.current();
+      pruneSessions();
+      // Before restore finishes, the map does not yet hold the saved buffer.
+      // An empty write would delete that ciphertext.
+      if (restoredRef.current) {
+        void writeWatchTelemetry(
+          sessionsRef.current,
+          ownerRef.current,
+          inFlightFlushSessionsRef.current
+        ).catch(() => undefined);
+      }
+      if (
+        clearedAnyUnposted &&
+        retryDetachedSessionsRef.current.size > 0 &&
+        mountedRef.current &&
+        restoredRef.current
+      ) {
+        void replayPendingRef.current();
+      }
+    },
+    [clearFlushRetryTimer, pruneSessions, scheduleFlushRetry, settleEfforts]
+  );
 
   const finishLiveWorkoutFromWatch = useCallback(
     async (
@@ -11944,7 +12011,10 @@ export function useWatchWorkoutBridge(
         ownerRef.current,
         inFlightFlushSessionsRef.current
       ).catch(() => undefined);
-      if (shouldFlush) {
+      const hasUnpostedSession =
+        shouldFlush ||
+        [...sessionsRef.current.values()].some((session) => session.unposted);
+      if (hasUnpostedSession) {
         syncPendingRef.current();
         void handlersRef.current.flushHeartRate();
       }

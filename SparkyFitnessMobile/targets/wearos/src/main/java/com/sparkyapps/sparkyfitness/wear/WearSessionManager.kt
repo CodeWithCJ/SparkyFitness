@@ -206,6 +206,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     private var spillDirty: Boolean = false
     private var spillRetryNextAttemptAtMs: Long = 0L
     private val acceptedReceipts = LinkedHashMap<String, AcceptedTelemetryReceipt>()
+    private val durableAcceptedReceipts = LinkedHashMap<String, AcceptedTelemetryReceipt>()
     private var acceptedReceiptsDirty: Boolean = false
     private var acceptedReceiptsRetryNextAttemptAtMs: Long = 0L
 
@@ -225,6 +226,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
       acceptedReceipts.putAll(loadAcceptedReceipts())
       trimAcceptedReceiptsLocked()
+      durableAcceptedReceipts.putAll(acceptedReceipts)
     }
 
     private fun trimAcceptedReceiptsLocked() {
@@ -241,6 +243,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
       return receipt.ownerId.isEmpty() || op.ownerId.isEmpty() || receipt.ownerId == op.ownerId
     }
 
+    private fun hasDurableReceiptLocked(op: PendingDirectTelemetryOp): Boolean =
+      receiptMatches(durableAcceptedReceipts[op.opId], op)
+
     private fun recordAcceptedReceiptLocked(op: PendingDirectTelemetryOp): Boolean {
       val desired = AcceptedTelemetryReceipt(accountGen = op.accountGen, ownerId = op.ownerId)
       val existing = acceptedReceipts[op.opId]
@@ -252,8 +257,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
 
     private fun persistAcceptedReceiptsLocked(nowMs: Long): Boolean {
-      val ok = saveAcceptedReceipts(LinkedHashMap(acceptedReceipts))
+      val snapshot = LinkedHashMap(acceptedReceipts)
+      val ok = saveAcceptedReceipts(snapshot)
       if (ok) {
+        durableAcceptedReceipts.clear()
+        durableAcceptedReceipts.putAll(snapshot)
         acceptedReceiptsDirty = false
         acceptedReceiptsRetryNextAttemptAtMs = 0L
       } else {
@@ -261,6 +269,12 @@ class WearSessionManager private constructor(private val appContext: Context) :
         acceptedReceiptsRetryNextAttemptAtMs = nowMs + settledRemovalRetryDelayMs
       }
       return ok
+    }
+
+    private fun ensureDurableReceiptLocked(op: PendingDirectTelemetryOp, nowMs: Long): Boolean {
+      if (hasDurableReceiptLocked(op)) return true
+      recordAcceptedReceiptLocked(op)
+      return persistAcceptedReceiptsLocked(nowMs)
     }
 
     private fun persistSpillLocked(
@@ -342,19 +356,19 @@ class WearSessionManager private constructor(private val appContext: Context) :
     }
 
     fun removeOp(opId: String, nowMs: Long): Boolean {
-      val removedUnpersisted = unpersistedOps.remove(opId)
-      overflowClaimedOps.remove(opId)
-      val removedDeferred = deferredExcessOps.remove(opId)
       val persisted = loadPersisted()
       val removedPrimary = persisted.firstOrNull { it.opId == opId }
-      val removedOp = removedPrimary ?: removedDeferred ?: removedUnpersisted
-      var receiptsChanged = false
-      if (removedOp != null && recordAcceptedReceiptLocked(removedOp)) {
-        receiptsChanged = true
+      val existingDeferred = deferredExcessOps[opId]
+      val existingUnpersisted = unpersistedOps[opId]
+      val removedOp = removedPrimary ?: existingDeferred ?: existingUnpersisted
+      if (removedOp != null && !ensureDurableReceiptLocked(removedOp, nowMs)) {
+        // Never remove a queue row while its durable acceptance receipt is uncommitted on disk:
+        // leave the row intact so retry commits the receipt first before deletion.
+        return false
       }
-      if (receiptsChanged || acceptedReceiptsDirty) {
-        persistAcceptedReceiptsLocked(nowMs)
-      }
+      unpersistedOps.remove(opId)
+      overflowClaimedOps.remove(opId)
+      val removedDeferred = deferredExcessOps.remove(opId)
       val spillOk = if (removedDeferred != null) {
         persistSpillLocked(nowMs, newlyRemovedIds = listOf(opId)).fullyClean
       } else {
@@ -752,6 +766,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
           if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
           if (op.opId in claimedOpIds) continue
           if (op.nextAttemptAtMs <= nowMs) {
+            if (!ensureDurableReceiptLocked(op, nowMs)) {
+              considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
+              break
+            }
             nextReady = op
             claimedOpIds.add(op.opId)
             break
@@ -763,6 +781,10 @@ class WearSessionManager private constructor(private val appContext: Context) :
             if (op.accountGen != currentGen || op.ownerId != activeOwner) continue
             if (op.opId in claimedOpIds) continue
             if (op.nextAttemptAtMs <= nowMs) {
+              if (!ensureDurableReceiptLocked(op, nowMs)) {
+                considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
+                break
+              }
               nextReady = op
               claimedOpIds.add(op.opId)
               break
@@ -1001,7 +1023,8 @@ class WearSessionManager private constructor(private val appContext: Context) :
     fun claimCurrentOverflowForSpill(
       currentGen: Long,
       activeOwner: String,
-      excludeIds: Set<String>
+      excludeIds: Set<String>,
+      nowMs: Long = System.currentTimeMillis()
     ): List<PendingDirectTelemetryOp> {
       val unpromotedSpillCount = deferredExcessOps.values.count { op ->
         op.accountGen == currentGen && op.ownerId == activeOwner && op.opId !in claimedOpIds
@@ -1022,26 +1045,33 @@ class WearSessionManager private constructor(private val appContext: Context) :
             op.opId !in claimedOpIds
         }
         .take(needed)
+      val claimed = ArrayList<PendingDirectTelemetryOp>(candidates.size)
       for (op in candidates) {
+        if (!ensureDurableReceiptLocked(op, nowMs)) break
         claimedOpIds.add(op.opId)
         overflowClaimedOps[op.opId] = currentGen to activeOwner
+        claimed.add(op)
       }
-      return candidates
+      return claimed
     }
 
     fun claimOldestUnclaimedPrimaryForOverflow(
       count: Int,
-      excludeIds: Set<String>
+      excludeIds: Set<String>,
+      nowMs: Long = System.currentTimeMillis()
     ): List<PendingDirectTelemetryOp> {
       if (count <= 0) return emptyList()
       val candidates = effectiveOps()
         .filterNot { it.opId in excludeIds || it.opId in claimedOpIds }
         .take(count)
+      val claimed = ArrayList<PendingDirectTelemetryOp>(candidates.size)
       for (op in candidates) {
+        if (!ensureDurableReceiptLocked(op, nowMs)) break
         claimedOpIds.add(op.opId)
         overflowClaimedOps[op.opId] = op.accountGen to op.ownerId
+        claimed.add(op)
       }
-      return candidates
+      return claimed
     }
 
     fun commitAdditionsAfterOverflow(

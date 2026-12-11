@@ -23518,4 +23518,126 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       );
     });
   });
+
+  it('preserves earlier chunk-deadline wake-ups across another exercise failure backoff and skips the backed-off exercise until due', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T17:00:00.000Z');
+      jest.setSystemTime(t0);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+      let entry1FailCount = 0;
+      let entry1Calls = 0;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1) {
+          entry1Calls += 1;
+          if (entry1FailCount < 2) {
+            entry1FailCount += 1;
+            throw new ApiError('Server error: 503', 503);
+          }
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Exercise 1 fails at t0 -> 5s backoff (retryAt = t0 + 5s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(1);
+      });
+
+      // Exercise 2 gets an incomplete chunk 1/3 at t0, then chunk 0/3 with an EARLIER
+      // native receivedAtMs (t0 - 110s) which pulls its 120s release deadline earlier to t0 + 10s.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex2-c1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [{ t: '2026-12-10T16:59:10.000Z', bpm: 132 }],
+          activeEnergyKcal: 6,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-pull-earlier',
+          chunkIndex: 1,
+          chunkCount: 3,
+        });
+      });
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex2-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [{ t: '2026-12-10T16:59:00.000Z', bpm: 126 }],
+          activeEnergyKcal: 4,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-pull-earlier',
+          chunkIndex: 0,
+          chunkCount: 3,
+          receivedAtMs: t0 - 110_000,
+        });
+      });
+      // Exercise 1 is still in backoff at t0 so chunk arrival must NOT retry it early.
+      expect(entry1Calls).toBe(1);
+
+      // At t0 + 5s, Exercise 1 retries and fails a 2nd time -> 15s backoff (retryAt = t0 + 20s).
+      // Exercise 2's earlier chunk deadline at t0 + 10s must NOT be pushed back to t0 + 20s!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(2);
+      });
+      expect(
+        mockAttachTelemetry.mock.calls.filter(([id]) => id === ownedEntry2)
+      ).toHaveLength(0);
+
+      // At t0 + 10s (5s later), Exercise 2 releases and attaches ON TIME while Exercise 1 stays skipped.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: [
+              { t: '2026-12-10T16:59:00.000Z', bpm: 126 },
+              { t: '2026-12-10T16:59:10.000Z', bpm: 132 },
+            ],
+            activeEnergyKcal: 10,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+      expect(entry1Calls).toBe(2);
+
+      // At t0 + 20s (10s later), Exercise 1's remaining backoff expires and succeeds.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(3);
+      });
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 11,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

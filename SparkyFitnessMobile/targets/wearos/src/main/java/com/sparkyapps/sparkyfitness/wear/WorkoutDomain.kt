@@ -1626,6 +1626,46 @@ internal class DeferredWatchTelemetryStore(
     entry.pending.isNotEmpty() || entry.plannedBatches.isNotEmpty()
   }
 
+  fun hasPersistedPlannedBatches(): Boolean = synchronized(lock) {
+    ensureHydratedLocked()
+    bySession.values.any { it.plannedBatches.isNotEmpty() }
+  }
+
+  /**
+   * Lists already-persisted frozen planned batch groups matching ([ownerId], [accountGen]) so
+   * startup/retry flushes can finish dispatching them even when no fresh plan update is cached
+   * in memory after a watch restart.
+   */
+  fun listPersistedPlannedResolutions(
+    ownerId: String? = null,
+    accountGen: Long? = null
+  ): Map<String, PlannedResolution> = synchronized(lock) {
+    ensureHydratedLocked()
+    val cleanOwner = ownerId?.trim()
+    val result = LinkedHashMap<String, PlannedResolution>()
+    for ((sessionId, entry) in bySession) {
+      if (entry.plannedBatches.isEmpty()) continue
+      if (accountGen != null && entry.accountGen != accountGen) continue
+      if (!cleanOwner.isNullOrEmpty() && entry.ownerId.isNotEmpty() && entry.ownerId != cleanOwner) {
+        continue
+      }
+      val entries = entry.plannedBatches.values.map { pb ->
+        PlannedEntry(
+          localExerciseEntryId = pb.localExerciseEntryId,
+          serverExerciseEntryId = pb.serverExerciseEntryId,
+          batch = pb.batch,
+          contributingClientIds = LinkedHashSet(pb.contributingClientIds)
+        )
+      }
+      result[sessionId] = PlannedResolution(
+        entries = entries,
+        ownerId = entry.ownerId,
+        accountGen = entry.accountGen
+      )
+    }
+    result
+  }
+
   fun removeSession(sessionId: String): Boolean = synchronized(lock) {
     ensureHydratedLocked()
     if (bySession.remove(sessionId) != null) {
