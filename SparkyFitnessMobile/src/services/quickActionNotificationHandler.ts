@@ -1,7 +1,8 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+import { localDateToDay } from '@workspace/shared';
 import { addLog } from './LogService';
-import { getTodayDate } from '../utils/dateUtils';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   COACH_NUDGE_CATEGORY,
@@ -55,8 +56,30 @@ function channelForCategory(
   }
 }
 
-async function handleHydrationLog(): Promise<void> {
-  const entryDate = getTodayDate();
+const HANDLED_ACTIONS = new Set([
+  HYDRATION_LOG_ACTION,
+  ORAL_CARE_LOG_ACTION,
+  FASTING_END_ACTION,
+  QUICK_SNOOZE_ACTION,
+]);
+
+export const QUICK_ACTION_NOTIFICATION_TASK_NAME =
+  'sparkyfitness-quick-action-notifications';
+
+function notificationActionTimestamp(
+  response: Notifications.NotificationResponse
+): Date {
+  const raw = response.notification.date;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    // expo-notifications uses seconds on iOS and milliseconds on Android.
+    const ms = raw < 1e11 ? raw * 1000 : raw;
+    const parsed = new Date(ms);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
+async function handleHydrationLog(entryDate: string): Promise<void> {
   try {
     const containers = await fetchWaterContainers();
     const primary = containers.find((c) => c.is_primary) ?? containers[0];
@@ -76,10 +99,10 @@ async function handleHydrationLog(): Promise<void> {
 
 async function handleOralCareLog(
   notificationId: string,
-  deliveryDate?: number
+  deliveryDate: number | undefined,
+  actionAt: Date
 ): Promise<void> {
-  const now = new Date();
-  const startedAt = new Date(now.getTime() - 120 * 1000);
+  const startedAt = new Date(actionAt.getTime() - 120 * 1000);
   const trimmedId = notificationId.trim();
   const deliveryPart =
     typeof deliveryDate === 'number' && Number.isFinite(deliveryDate)
@@ -90,9 +113,9 @@ async function handleOralCareLog(
     : undefined;
   await createOralCareSession({
     provider: 'manual',
-    entry_date: getTodayDate(),
+    entry_date: localDateToDay(actionAt),
     start_time: startedAt.toISOString(),
-    end_time: now.toISOString(),
+    end_time: actionAt.toISOString(),
     duration_seconds: 120,
     care_type: 'brushing',
     ...(externalId ? { external_id: externalId } : {}),
@@ -137,13 +160,13 @@ async function handleQuickSnooze(
 
 const handledResponseIds = new Set<string>();
 
-function processQuickActionResponse(
+async function processQuickActionResponse(
   response: Notifications.NotificationResponse
-): void {
+): Promise<boolean> {
   const category = response.notification.request.content.categoryIdentifier;
-  if (!category || !HANDLED_CATEGORIES.has(category)) return;
+  if (!category || !HANDLED_CATEGORIES.has(category)) return false;
   const actionId = response.actionIdentifier;
-  if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+  if (!HANDLED_ACTIONS.has(actionId)) return false;
 
   const deliveryDate =
     typeof response.notification.date === 'number' &&
@@ -151,51 +174,90 @@ function processQuickActionResponse(
       ? String(response.notification.date)
       : '';
   const responseKey = `${response.notification.request.identifier}:${deliveryDate}:${actionId}`;
-  if (handledResponseIds.has(responseKey)) return;
+  if (handledResponseIds.has(responseKey)) return true;
   handledResponseIds.add(responseKey);
   if (typeof Notifications.clearLastNotificationResponse === 'function') {
     void Notifications.clearLastNotificationResponse();
   }
 
-  void (async () => {
-    try {
-      if (actionId === HYDRATION_LOG_ACTION) {
-        await handleHydrationLog();
-      } else if (actionId === ORAL_CARE_LOG_ACTION) {
-        await handleOralCareLog(
-          response.notification.request.identifier,
-          response.notification.date
-        );
-      } else if (actionId === FASTING_END_ACTION) {
-        await handleFastingEnd(
-          response.notification.request.content.data?.fastId
-        );
-      } else if (actionId === QUICK_SNOOZE_ACTION) {
-        await handleQuickSnooze(response);
-      }
-      await dismissDeliveredNotification(
-        response.notification.request.identifier
+  const actionAt = notificationActionTimestamp(response);
+  try {
+    if (actionId === HYDRATION_LOG_ACTION) {
+      await handleHydrationLog(localDateToDay(actionAt));
+    } else if (actionId === ORAL_CARE_LOG_ACTION) {
+      await handleOralCareLog(
+        response.notification.request.identifier,
+        response.notification.date,
+        actionAt
       );
-    } catch (err) {
-      handledResponseIds.delete(responseKey);
-      addLog(
-        `Quick notification action (${actionId}) failed: ${err instanceof Error ? err.message : String(err)}`,
-        'WARNING'
+    } else if (actionId === FASTING_END_ACTION) {
+      await handleFastingEnd(
+        response.notification.request.content.data?.fastId
       );
+    } else if (actionId === QUICK_SNOOZE_ACTION) {
+      await handleQuickSnooze(response);
     }
-  })();
+    await dismissDeliveredNotification(
+      response.notification.request.identifier
+    );
+    return true;
+  } catch (err) {
+    handledResponseIds.delete(responseKey);
+    addLog(
+      `Quick notification action (${actionId}) failed: ${err instanceof Error ? err.message : String(err)}`,
+      'WARNING'
+    );
+    return false;
+  }
 }
 
+TaskManager.defineTask<Notifications.NotificationTaskPayload>(
+  QUICK_ACTION_NOTIFICATION_TASK_NAME,
+  async ({ data, error }) => {
+    if (error) {
+      addLog(
+        `Quick notification action background task error: ${error.message}`,
+        'WARNING'
+      );
+      return Notifications.BackgroundNotificationTaskResult.Failed;
+    }
+
+    if (data && typeof data === 'object' && 'actionIdentifier' in data) {
+      const ok = await processQuickActionResponse(
+        data as unknown as Notifications.NotificationResponse
+      );
+      return ok
+        ? Notifications.BackgroundNotificationTaskResult.NewData
+        : Notifications.BackgroundNotificationTaskResult.Failed;
+    }
+
+    return Notifications.BackgroundNotificationTaskResult.NewData;
+  }
+);
+
 export function initQuickActionNotificationHandler(): () => void {
+  if (typeof Notifications.registerTaskAsync === 'function') {
+    void Notifications.registerTaskAsync(
+      QUICK_ACTION_NOTIFICATION_TASK_NAME
+    ).catch((err: unknown) => {
+      addLog(
+        `Failed to register quick-action notification task: ${err instanceof Error ? err.message : String(err)}`,
+        'WARNING'
+      );
+    });
+  }
+
   const last =
     typeof Notifications.getLastNotificationResponse === 'function'
       ? Notifications.getLastNotificationResponse()
       : null;
   if (last) {
-    processQuickActionResponse(last);
+    void processQuickActionResponse(last);
   }
   const sub = Notifications.addNotificationResponseReceivedListener(
-    processQuickActionResponse
+    (response) => {
+      void processQuickActionResponse(response);
+    }
   );
   return () => sub.remove();
 }

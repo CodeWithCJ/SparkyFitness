@@ -12,6 +12,7 @@ import {
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
   clientRequestIdSchema,
+  isDayString,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
@@ -1058,6 +1059,15 @@ router.put(
     const { id } = req.params;
     if (!id) {
       return res.status(400).json({ error: 'Food entry ID is required.' });
+    }
+    if (
+      req.body.entry_date !== undefined &&
+      (typeof req.body.entry_date !== 'string' ||
+        !isDayString(req.body.entry_date))
+    ) {
+      return res.status(400).json({
+        error: 'entry_date must be a valid YYYY-MM-DD date.',
+      });
     }
     if (
       req.body.entry_time !== null &&

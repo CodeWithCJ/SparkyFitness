@@ -25,9 +25,12 @@ import {
 import type { FastingLog } from '../../src/types/fasting';
 
 jest.mock('../../src/services/notifications', () => ({
+  FASTING_GOAL_ALERT_KIND: 'fasting-goal',
+  FASTING_GOAL_CATEGORY: 'fasting-goal',
   scheduleFastGoalNotification: jest.fn(),
   scheduleFastPreEndNotification: jest.fn(),
   cancelScheduledNotification: jest.fn(),
+  cancelScheduledNotificationsMatching: jest.fn(),
   dismissDeliveredNotification: jest.fn(),
   dismissDeliveredFastGoalAlerts: jest.fn(),
   hasNotificationPermission: jest.fn(),

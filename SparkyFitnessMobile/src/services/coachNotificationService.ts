@@ -11,6 +11,7 @@ import {
   COACHES_CHANNEL_ID,
   COACH_NUDGE_CATEGORY,
   COACH_MESSAGE_KIND,
+  cancelScheduledNotificationsMatching,
   ensureCoachesChannel,
   hasNotificationPermission,
 } from './notifications';
@@ -89,10 +90,19 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
  * iOS decides when background tasks run, so a message can notify later than
  * its check-in time; opening the app always shows it.
  */
+export async function cancelCoachNotifications(): Promise<void> {
+  await cancelScheduledNotificationsMatching(
+    (n) =>
+      n.content.data?.kind === COACH_MESSAGE_KIND ||
+      n.content.categoryIdentifier === COACH_NUDGE_CATEGORY
+  );
+}
+
 export async function notifyNewCoachMessages(): Promise<number> {
   try {
     const prefs = useAppPreferencesStore.getState();
     if (!prefs.notificationsEnabled || !prefs.coachNotificationsEnabled) {
+      await cancelCoachNotifications();
       return 0;
     }
     if (!(await hasNotificationPermission())) return 0;
@@ -107,6 +117,7 @@ export async function notifyNewCoachMessages(): Promise<number> {
         cycleEnabled: null,
       })
     ) {
+      await cancelCoachNotifications();
       return 0;
     }
 

@@ -29,7 +29,8 @@ const CHANNEL_ID = 'workout-timer';
 export const FASTING_CHANNEL_ID = 'fasting';
 /** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
  * clear every one already shown (#3487). */
-const FASTING_GOAL_ALERT_KIND = 'fasting-goal';
+export const FASTING_GOAL_ALERT_KIND = 'fasting-goal';
+export const HYDRATION_REMINDER_KIND = 'hydration-reminder';
 export const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
@@ -1048,7 +1049,7 @@ export async function scheduleWaterReminderNotifications(
           ),
           sound: true,
           categoryIdentifier: HYDRATION_REMINDER_CATEGORY,
-          data: { kind: 'hydration-reminder' },
+          data: { kind: HYDRATION_REMINDER_KIND },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -1071,6 +1072,24 @@ export async function scheduleWaterReminderNotifications(
     }
   }
   return ids;
+}
+
+export async function cancelScheduledNotificationsMatching(
+  predicate: (request: Notifications.NotificationRequest) => boolean
+): Promise<void> {
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .filter(predicate)
+        .map((n) => cancelScheduledNotification(n.identifier))
+    );
+  } catch (err) {
+    addLog(
+      `cancelScheduledNotificationsMatching failed: ${(err as Error).message}`,
+      'ERROR'
+    );
+  }
 }
 
 export async function cancelScheduledNotification(

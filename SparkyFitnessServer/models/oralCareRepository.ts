@@ -136,7 +136,7 @@ export async function createOralCareSession(
   userId: string,
   data: OralCareSessionInsert,
   authenticatedUserId: string = userId
-): Promise<OralCareSessionRow> {
+): Promise<{ row: OralCareSessionRow; created: boolean }> {
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = (await client.query(
@@ -164,7 +164,7 @@ export async function createOralCareSession(
       ]
     )) as { rows: RawRow[] };
     if (result.rows[0]) {
-      return mapRow(result.rows[0]);
+      return { row: mapRow(result.rows[0]), created: true };
     }
     const existing = (await client.query(
       `SELECT * FROM oral_care_sessions
@@ -178,7 +178,7 @@ export async function createOralCareSession(
       err.statusCode = 409;
       throw err;
     }
-    return mapRow(existing.rows[0]);
+    return { row: mapRow(existing.rows[0]), created: false };
   } finally {
     client.release();
   }
