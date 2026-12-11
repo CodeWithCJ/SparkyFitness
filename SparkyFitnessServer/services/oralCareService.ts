@@ -186,7 +186,7 @@ export async function createSession(
   actingUserId: string,
   body: CreateOralCareSessionBody
 ): Promise<OralCareSessionResponse> {
-  const row = await oralCareRepository.upsertOralCareSession(
+  const row = await oralCareRepository.createOralCareSession(
     userId,
     {
       entry_date: body.entry_date,

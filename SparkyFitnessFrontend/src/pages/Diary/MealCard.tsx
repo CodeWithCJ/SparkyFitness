@@ -297,6 +297,7 @@ const MealCard = ({
     []
   );
   const [bulkEntryTime, setBulkEntryTime] = useState('');
+  const [bulkEntryTimeTouched, setBulkEntryTimeTouched] = useState(false);
   const [isUpdatingTimes, setIsUpdatingTimes] = useState(false);
   const setTimeSessionRef = useRef(0);
   // One viewer for the whole card; the clicked row supplies its own images.
@@ -329,6 +330,7 @@ const MealCard = ({
     setTimeSessionRef.current += 1;
     setSelectedTimeEntryIds(meal.entries.map((item) => item.id));
     setBulkEntryTime('');
+    setBulkEntryTimeTouched(false);
     setSetTimeOpen(true);
   };
 
@@ -1171,14 +1173,20 @@ const MealCard = ({
                 <TimeInput
                   id={`bulk-time-${meal.type}`}
                   value={bulkEntryTime}
-                  onChange={setBulkEntryTime}
+                  onChange={(value) => {
+                    setBulkEntryTime(value);
+                    setBulkEntryTimeTouched(true);
+                  }}
                 />
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setBulkEntryTime('')}
-                  disabled={!bulkEntryTime}
+                  onClick={() => {
+                    setBulkEntryTime('');
+                    setBulkEntryTimeTouched(true);
+                  }}
+                  disabled={!bulkEntryTime && bulkEntryTimeTouched}
                 >
                   {t('editFoodEntry.clear', 'Clear')}
                 </Button>
@@ -1247,7 +1255,11 @@ const MealCard = ({
               </Button>
               <Button
                 type="button"
-                disabled={selectedTimeEntryIds.length === 0 || isUpdatingTimes}
+                disabled={
+                  selectedTimeEntryIds.length === 0 ||
+                  isUpdatingTimes ||
+                  !bulkEntryTimeTouched
+                }
                 onClick={() => void handleApplyBulkTime()}
               >
                 {t('common.apply', 'Apply')}
