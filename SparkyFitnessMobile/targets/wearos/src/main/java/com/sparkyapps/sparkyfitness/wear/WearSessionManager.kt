@@ -274,6 +274,9 @@ class WearSessionManager private constructor(private val appContext: Context) :
 
     private fun ensureDurableReceiptLocked(op: PendingDirectTelemetryOp, nowMs: Long): Boolean {
       if (hasDurableReceiptLocked(op)) return true
+      if (acceptedReceiptsDirty && nowMs < acceptedReceiptsRetryNextAttemptAtMs) {
+        return false
+      }
       recordAcceptedReceiptLocked(op)
       return persistAcceptedReceiptsLocked(nowMs)
     }
@@ -793,7 +796,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
           if (op.nextAttemptAtMs <= nowMs) {
             if (!ensureDurableReceiptLocked(op, nowMs)) {
               considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
-              break
+              continue
             }
             nextReady = op
             claimedOpIds.add(op.opId)
@@ -808,7 +811,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
             if (op.nextAttemptAtMs <= nowMs) {
               if (!ensureDurableReceiptLocked(op, nowMs)) {
                 considerRetryDeadline(acceptedReceiptsRetryNextAttemptAtMs)
-                break
+                continue
               }
               nextReady = op
               claimedOpIds.add(op.opId)
@@ -3330,6 +3333,11 @@ class WearSessionManager private constructor(private val appContext: Context) :
           return@mapNotNull null
         }
         val opId = batch.clientId.ifBlank { UUID.randomUUID().toString() }
+        val sessionId = batch.sessionId.trim()
+        if (sessionId.isEmpty()) {
+          if (batch.clientId.isNotBlank()) permanentlyInvalidIds.add(batch.clientId)
+          return@mapNotNull null
+        }
         val entryId = batch.exerciseEntryId.trim()
         if (!WatchTelemetryPayloadBuilder.isValidUuid(entryId)) {
           if (batch.clientId.isNotBlank()) permanentlyInvalidIds.add(batch.clientId)
@@ -3353,11 +3361,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
           pendingPhoneHandoff = false,
           batch = batch.copy(
             clientId = opId,
+            sessionId = sessionId,
             exerciseEntryId = entryId,
             allowDetachedSync = true,
             ownerId = targetOwnerId
           )
         )
+      }
+      if (additions.isNotEmpty() && permanentlyInvalidIds.isNotEmpty()) {
+        permanentlyInvalidIds.removeAll(additions.mapTo(HashSet()) { it.opId })
       }
 
       // Phase 0 (IO thread): verify captured `(currentGen, targetOwnerId)` under lock before
@@ -3451,6 +3463,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
       return@withContext false
     }
     val stopPayload = JSONObject(payload.toString()).apply {
+      put("clientId", clientId)
       put("ownerId", targetOwner)
       put("allowDetachedSync", true)
     }

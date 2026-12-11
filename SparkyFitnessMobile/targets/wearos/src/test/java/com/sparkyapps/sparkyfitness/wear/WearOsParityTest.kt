@@ -11031,6 +11031,20 @@ class WearOsParityTest {
                 currentStepBeforeExerciseEntryId = ex2
             )
         )
+        // Extending the same rest (within 2s) without a fresh phone completion keeps the
+        // active rest owner even if a deferred phone completion is still pending.
+        assertEquals(
+            ex1,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 101_000L,
+                completedOnPhoneExerciseId = null,
+                pendingPhoneCompletedExerciseId = ex2,
+                lastLoggedExerciseEntryId = ex2,
+                currentStepBeforeExerciseEntryId = ex2
+            )
+        )
         assertEquals(
             ex2,
             resolvePhoneRestTelemetryOwner(
@@ -11574,6 +11588,43 @@ class WearOsParityTest {
         assertTrue(rq2.retrySettledRemovalsIfDue(nowMs = 35_000L))
         assertTrue(rPrimary.isEmpty())
         assertTrue(rReceipts.containsKey("r-op-2"))
+
+        // If an earlier op needs a receipt write during receipt backoff, selectNextReadyAndClaim
+        // skips it without retrying disk I/O and still dispatches a later op with a durable receipt.
+        rPrimary = mutableListOf(makeOp("r-unreceipted"), makeOp("r-durable"))
+        rReceipts = linkedMapOf(
+            "r-durable" to WearSessionManager.AcceptedTelemetryReceipt(
+                accountGen = 10L,
+                ownerId = "srv-a"
+            )
+        )
+        var receiptSaveAttempts = 0
+        val rqSkip = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { rPrimary.toList() },
+            savePersisted = { next ->
+                rPrimary = next.toMutableList()
+                true
+            },
+            loadSpill = { emptyList() },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(rReceipts) },
+            saveAcceptedReceipts = {
+                receiptSaveAttempts += 1
+                false
+            },
+            maxOps = 4
+        )
+        val skippedSel = rqSkip.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 40_000L)
+        assertEquals("r-durable", skippedSel.nextReady?.opId)
+        assertNotNull(skippedSel.nextRetryAtMs)
+        assertEquals(1, receiptSaveAttempts)
+        // Re-polling within receipt backoff does not hammer saveAcceptedReceipts again.
+        val duringBackoffSel = rqSkip.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 41_000L)
+        assertNull(duringBackoffSel.nextReady)
+        assertNotNull(duringBackoffSel.nextRetryAtMs)
+        assertEquals(1, receiptSaveAttempts)
 
         // 7. claimCurrentOverflowForSpill excludes primary ops with future nextAttemptAtMs.
         val oPrimary = listOf(

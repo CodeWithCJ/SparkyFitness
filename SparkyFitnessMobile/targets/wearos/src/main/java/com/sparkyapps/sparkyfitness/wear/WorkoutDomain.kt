@@ -677,16 +677,19 @@ internal fun resolvePhoneRestTelemetryOwner(
   currentStepBeforeExerciseEntryId: String?,
   sameRestToleranceMs: Long = 2_000L
 ): String? {
-  val explicitPhoneCompleted = completedOnPhoneExerciseId?.takeIf { it.isNotBlank() }
-    ?: pendingPhoneCompletedExerciseId?.takeIf { it.isNotBlank() }
-  if (explicitPhoneCompleted != null) {
-    return explicitPhoneCompleted
+  val currentCompleted = completedOnPhoneExerciseId?.takeIf { it.isNotBlank() }
+  if (currentCompleted != null) {
+    return currentCompleted
   }
   val isExtendingSameRest = !currentRestOwnerId.isNullOrBlank() &&
     activeRestStartedAtMs != null &&
     abs(incomingRestStartedAtMs - activeRestStartedAtMs) <= sameRestToleranceMs
   if (isExtendingSameRest) {
     return currentRestOwnerId
+  }
+  val pendingCompleted = pendingPhoneCompletedExerciseId?.takeIf { it.isNotBlank() }
+  if (pendingCompleted != null) {
+    return pendingCompleted
   }
   return lastLoggedExerciseEntryId?.takeIf { it.isNotBlank() }
     ?: currentRestOwnerId?.takeIf { it.isNotBlank() }

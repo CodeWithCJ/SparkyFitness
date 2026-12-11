@@ -23727,4 +23727,81 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       jest.useRealTimers();
     }
   });
+
+  it('triggers a follow-up flush with live combined telemetry when a batch arrives mid-POST for an in-flight exercise', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+    let resolveFirstPost!: () => void;
+    const postedPayloads: Record<string, unknown>[] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        if (entryId !== ownedEntry1) return;
+        postedPayloads.push(body);
+        if (postedPayloads.length === 1) {
+          await new Promise<void>((resolve) => {
+            resolveFirstPost = resolve;
+          });
+        }
+      }
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Deliver initial batch for Exercise 1 -> starts first in-flight POST.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-batch-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(postedPayloads).toHaveLength(1);
+    });
+    expect(postedPayloads[0]).toEqual({
+      hrSamples: detachedSamples,
+      activeEnergyKcal: 10,
+    });
+
+    // While the first POST is still in flight, deliver a second batch for Exercise 1.
+    // It must NOT start a concurrent duplicate POST.
+    const extraSample = { t: '2026-12-10T17:13:00.000Z', bpm: 142 };
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-batch-2',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [extraSample],
+        activeEnergyKcal: 7,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['midpost-batch-2']);
+    });
+    expect(postedPayloads).toHaveLength(1);
+
+    // Resolve the first POST -> follow-up flush must automatically POST the combined live payload,
+    // and then settle with no redundant third POST.
+    await act(async () => {
+      resolveFirstPost();
+    });
+    await waitFor(() => {
+      expect(postedPayloads).toHaveLength(2);
+    });
+    expect(postedPayloads[1]).toEqual({
+      hrSamples: [...detachedSamples, extraSample],
+      activeEnergyKcal: 17,
+    });
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(postedPayloads).toHaveLength(2);
+  });
 });
