@@ -1740,16 +1740,23 @@ describe('Toothbrushing records', () => {
       type: 'Toothbrushing',
       source: 'HealthKit',
       source_id: 'hk-brush-1',
-      startTime: '2024-01-15T08:00:00Z',
-      endTime: '2024-01-15T08:02:10Z',
+      startTime: '2024-01-15T08:00:00.000Z',
+      endTime: '2024-01-15T08:02:10.000Z',
       duration_seconds: 130,
     });
   });
 
-  test('skips a sample with no uuid or whose end is before its start', () => {
+  test('synthesizes a deterministic source_id when uuid is missing and skips when end is before start', () => {
     expect(
       transformHealthRecords([{ ...base, uuid: undefined }], metric)
-    ).toEqual([]);
+    ).toMatchObject([
+      {
+        type: 'Toothbrushing',
+        source: 'HealthKit',
+        source_id: 'hk-toothbrushing-2024-01-15T08:00:00.000Z',
+        duration_seconds: 130,
+      },
+    ]);
     expect(
       transformHealthRecords(
         [{ ...base, endTime: '2024-01-15T07:59:00Z' }],

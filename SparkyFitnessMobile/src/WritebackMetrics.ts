@@ -16,6 +16,7 @@ export type WritebackMetricId =
   | 'nutrition'
   | 'hydration'
   | 'toothbrushing'
+  | 'mindfulness'
   | 'exercise'
   | 'vo2Max'
   | BodyWritebackMetricId;
@@ -36,6 +37,7 @@ type WritebackRecordType =
   | 'Nutrition'
   | 'Hydration'
   | 'Toothbrushing'
+  | 'MindfulnessSession'
   | 'ExerciseSession'
   | 'Vo2Max'
   | BodyWritebackRecordType;
@@ -110,6 +112,21 @@ const ALL_WRITEBACK_METRICS: WritebackMetric[] = [
     icon: require('../assets/icons/health-metrics/stress.png'),
     category: 'Hygiene',
     platforms: ['ios'],
+  },
+  {
+    id: 'mindfulness',
+    labelKey: 'healthMetrics.mindfulness',
+    defaultLabel: 'Mindfulness',
+    preferenceKey: 'writebackMindfulnessEnabled',
+    recordType: 'MindfulnessSession',
+    permission: { accessType: 'write', recordType: 'MindfulnessSession' },
+    extraPermissions:
+      Platform.OS === 'android'
+        ? [{ accessType: 'read', recordType: 'MindfulnessSession' }]
+        : undefined,
+    platforms: ['android'],
+    icon: require('../assets/icons/health-metrics/stress.png'),
+    category: 'Mindfulness',
   },
   {
     // Workouts logged in Sparky as one workout per session, with active energy
@@ -288,4 +305,5 @@ export const WRITEBACK_CATEGORY_ORDER: string[] = [
   'Exercise',
   'Body Measurements',
   'Hygiene',
+  'Mindfulness',
 ];

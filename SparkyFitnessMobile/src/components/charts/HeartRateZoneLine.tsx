@@ -69,7 +69,8 @@ const HeartRateZoneLine: React.FC<HeartRateZoneLineProps> = ({
       );
   }, [bands, showZoneLines, yScale, chartBounds.top, chartBounds.bottom]);
 
-  const firstColor = stops[0]?.color ?? bands[0]?.color ?? HEART_RATE_ZONE_COLORS[0];
+  const firstColor =
+    stops[0]?.color ?? bands[0]?.color ?? HEART_RATE_ZONE_COLORS[0];
   const isSolid = stops.every((stop) => stop.color === firstColor);
 
   return (

@@ -60,6 +60,7 @@ import {
   isMenstruationStatus,
   MACRO_KCAL_PER_GRAM,
   MACRO_KEYS,
+  macroCalorieMismatch,
   macroModeOf,
   resolveMacroGrams,
   type AlgorithmBundle,
@@ -1320,6 +1321,48 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         t('goals.sections.macros', { defaultValue: 'Calories & macros' })
       )}
       {renderFields(MACRO_FIELDS)}
+      {(() => {
+        const rawCal = parseDraft(drafts.calories);
+        const caloriesKcal = Number.isFinite(rawCal)
+          ? energyUnit === 'kJ'
+            ? rawCal / 4.184
+            : rawCal
+          : 0;
+        const macroGrams = (m: 'protein' | 'carbs' | 'fat') => {
+          const mode = macroModes[m];
+          const val =
+            mode === 'grams'
+              ? parseDraft(drafts[m])
+              : parseDraft(macroModeDrafts[m]);
+          return resolveMacroGrams({
+            macro: m,
+            mode,
+            value: Number.isFinite(val) ? val : 0,
+            calories: caloriesKcal,
+            referenceWeightKg: latestWeightKg,
+          });
+        };
+        const p = macroGrams('protein');
+        const c = macroGrams('carbs');
+        const f = macroGrams('fat');
+        const mismatch = macroCalorieMismatch({
+          calories: caloriesKcal > 0 ? caloriesKcal : null,
+          protein: p > 0 ? p : null,
+          carbs: c > 0 ? c : null,
+          fat: f > 0 ? f : null,
+        });
+        if (!mismatch) return null;
+        return (
+          <Text className="text-xs text-amber-600 dark:text-amber-400">
+            {t('goals.macroCalorieMismatch', {
+              defaultValue:
+                'Calories do not match macros (~{{expected}} {{unit}}).',
+              expected: roundedEnergy(mismatch.expectedKcal, energyUnit),
+              unit: energyUnitLabel(energyUnit, t),
+            })}
+          </Text>
+        );
+      })()}
       {MACRO_KEYS.some((m) => macroModes[m] === 'g_per_kg') && (
         <View className="gap-2 rounded-xl border border-border bg-surface p-3">
           <View className="flex-row items-center justify-between gap-2">

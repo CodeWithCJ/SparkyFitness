@@ -12,6 +12,7 @@ import {
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
   clientRequestIdSchema,
+  isDayString,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
@@ -180,17 +181,20 @@ router.get(
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis } = req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  const normalizedBasis =
+    nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {
     const result = await foodEntryService.importFoodDiaryEntriesInBulk(
       req.userId,
       req.authenticatedUserId || req.userId,
       entries,
       scope || {},
-      overrideNutrition === true
+      overrideNutrition === true,
+      normalizedBasis
     );
     res.status(200).json(result);
   } catch (error) {
@@ -1057,6 +1061,15 @@ router.put(
       return res.status(400).json({ error: 'Food entry ID is required.' });
     }
     if (
+      req.body.entry_date !== undefined &&
+      (typeof req.body.entry_date !== 'string' ||
+        !isDayString(req.body.entry_date))
+    ) {
+      return res.status(400).json({
+        error: 'entry_date must be a valid YYYY-MM-DD date.',
+      });
+    }
+    if (
       req.body.entry_time !== null &&
       req.body.entry_time !== undefined &&
       !isEntryTimeString(req.body.entry_time)
@@ -1073,13 +1086,26 @@ router.put(
         error: 'cooked_quantity must be a positive number or null.',
       });
     }
+    const snapshotSensitiveKeys = [
+      'quantity',
+      'unit',
+      'variant_id',
+      'food_id',
+      'meal_type_id',
+      'entry_date',
+      'cooked_quantity',
+    ];
+    const hasSnapshotEdit = snapshotSensitiveKeys.some(
+      (k) => req.body[k] !== undefined
+    );
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
 
         req.originalUserId || req.userId,
         id,
-        req.body
+        req.body,
+        hasSnapshotEdit ? undefined : { preserveSnapshot: true }
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedEntry);

@@ -1181,7 +1181,8 @@ async function searchExternalExercises(
           category: exercise.category?.name ?? 'Uncategorized',
           modality: deriveExerciseModality(
             exercise.category?.name,
-            exercise.equipment.map((e) => e.name)
+            exercise.equipment.map((e) => e.name),
+            exercise.name
           ),
           calories_per_hour: 0,
           source: 'wger',
@@ -1234,7 +1235,8 @@ async function searchExternalExercises(
         category: exercise.category,
         modality: deriveExerciseModality(
           exercise.category,
-          normalizeToStringArray(exercise.equipment)
+          normalizeToStringArray(exercise.equipment),
+          exercise.name
         ),
         calories_per_hour: 0,
         description: exercise.description,
@@ -1531,6 +1533,14 @@ async function addFreeExerciseDBExerciseToUserExercises(
       instructions,
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       category: exerciseDetails.category,
+      modality: deriveExerciseModality(
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        exerciseDetails.category,
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        normalizeToStringArray(exerciseDetails.equipment),
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        exerciseDetails.name
+      ),
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       images: localImagePaths.filter((p): p is string => p !== null), // Local upload paths — createExercise handles JSON.stringify
       calories_per_hour:

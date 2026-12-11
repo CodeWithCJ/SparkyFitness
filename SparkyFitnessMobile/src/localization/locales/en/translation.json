@@ -355,7 +355,12 @@
       "logAllAsTaken": "Log all as taken",
       "skip": "Skip",
       "skipAll": "Skip all",
-      "remindInMinutes": "Remind in {{minutes}}m"
+      "remindInMinutes": "Remind in {{minutes}}m",
+      "logWater": "Log water",
+      "logBrushing": "Log brushing",
+      "openCheckin": "Check in",
+      "endFast": "End fast",
+      "openCoach": "Open coach"
     },
     "permission": {
       "notificationsOff": "Notifications off",
@@ -1550,8 +1555,6 @@
     "useExternalBmrIosNote": "Apple Health’s Resting Energy already includes light daily activity, so consider setting Activity Level to None (×1.0) to avoid counting it twice.",
     "adjustMacrosWithExercise": "Adjust percentage macro goals with exercise calories",
     "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.",
-    "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
-    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
     "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
     "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
     "useMoveRingActiveCalories": "Use Move ring for active calories",
@@ -3726,7 +3729,9 @@
     "cycling": {
       "highDay": "High day +{{amount}} {{unit}}",
       "lowDay": "Low day −{{amount}} {{unit}}"
-    }
+    },
+    "hideFullBreakdown": "Hide full nutrient breakdown",
+    "showFullBreakdown": "Show full nutrient breakdown"
   },
   "dateRange": {
     "removeTitle": "Select a date range to remove",
@@ -3819,7 +3824,8 @@
     "equivalentUnitsUpdated_one": "Saved · {{formattedCount}} equivalent unit updated",
     "equivalentUnitsUpdated_other": "Saved · {{formattedCount}} equivalent units updated",
     "notes": "Notes",
-    "notesPlaceholder": "e.g. White rice, double chicken, no beans (supports markdown)"
+    "notesPlaceholder": "e.g. White rice, double chicken, no beans (supports markdown)",
+    "macroCalorieMismatch": "Entered energy does not match macros (~{{expected}} {{unit}})."
   },
   "exerciseEffort": {
     "title": "Effort",
@@ -6445,7 +6451,8 @@
     "moveMeal": "Move meal",
     "moveTitle": "Move entries",
     "moveTo": "Move to",
-    "moving": "Moving…"
+    "moving": "Moving…",
+    "setTime": "Time"
   },
   "copyMeal": {
     "title": "Copy meal: {{meal}}",
@@ -9511,7 +9518,8 @@
     },
     "cyclingNoteTodayWithUnit": "Calorie cycling is on, so the calories below are your base target and each day is higher or lower. Today it is {{calories}} {{unit}}.",
     "cyclingPausedWeeklyPlan": "Calorie cycling is paused today by an active weekly goal plan. The calories below set today’s plan target directly.",
-    "adjustedGoalFailed": "Could not load today’s adjusted goal target."
+    "adjustedGoalFailed": "Could not load today’s adjusted goal target.",
+    "macroCalorieMismatch": "Calories do not match macros (~{{expected}} {{unit}})."
   },
   "reports": {
     "title": "Reports",

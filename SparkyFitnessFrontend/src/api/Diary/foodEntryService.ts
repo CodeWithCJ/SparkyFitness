@@ -108,11 +108,12 @@ export const createFoodEntryCopy = async (
 export const importFoodDiaryEntriesFromCsv = async (
   entries: FoodDiaryImportRow[],
   scope: FoodDiaryImportScope,
-  overrideNutrition: boolean
+  overrideNutrition: boolean,
+  nutritionBasis: 'per_portion' | 'per_serving' = 'per_portion'
 ): Promise<FoodDiaryImportResult> => {
   const response = await apiCall('/food-entries/import-from-csv', {
     method: 'POST',
-    body: { entries, scope, overrideNutrition },
+    body: { entries, scope, overrideNutrition, nutritionBasis },
   });
   return response as FoodDiaryImportResult;
 };
@@ -235,7 +236,7 @@ export interface FoodEntryMealUpdateData {
   quantity?: number;
   unit?: string;
   entry_total_servings?: number | null;
-  foods: MealFood[]; // Foods must be provided for update
+  foods?: MealFood[]; // Optional for time-only updates
 }
 
 export const createFoodEntryMeal = async (

@@ -188,8 +188,10 @@ router.get('/entries', async (req, res, next) => {
  *     summary: Log an oral care session (manual or from the brushing timer)
  *     tags: [Check-In]
  *     responses:
+ *       200: { description: The replayed session for a repeated external_id }
  *       201: { description: The saved session }
  *       400: { description: Invalid body }
+ *       409: { description: Retryable conflict if a replayed session was removed concurrently }
  */
 router.post('/entries', async (req, res, next) => {
   try {
@@ -201,12 +203,24 @@ router.post('/entries', async (req, res, next) => {
       });
     }
     const { userId, actingUserId } = actors(req);
-    res
-      .status(201)
-      .json(
-        await oralCareService.createSession(userId, actingUserId, parsed.data)
-      );
+    const { session, created } = await oralCareService.createSessionWithStatus(
+      userId,
+      actingUserId,
+      parsed.data
+    );
+    res.status(created ? 201 : 200).json(session);
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'statusCode' in error &&
+      error.statusCode === 409
+    ) {
+      return res.status(409).json({
+        error:
+          error instanceof Error ? error.message : 'Oral care session conflict',
+      });
+    }
     const message = constraintMessage(error);
     if (message) return res.status(400).json({ error: message });
     next(error);

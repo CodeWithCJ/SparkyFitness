@@ -34,4 +34,15 @@ describe('findFoodByBarcode', () => {
     const queryStr = mockClient.query.mock.calls[0][0];
     expect(queryStr).toContain('f.is_quick_food = FALSE');
   });
+
+  it('includes family-shared foods where userId is family_user_id with food library access', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+
+    await findFoodByBarcode('0049000050110', userId);
+
+    const queryStr = mockClient.query.mock.calls[0][0];
+    expect(queryStr).toContain('SELECT fa.owner_user_id');
+    expect(queryStr).toContain('WHERE fa.family_user_id = $2');
+    expect(queryStr).toContain('can_view_food_library');
+  });
 });
