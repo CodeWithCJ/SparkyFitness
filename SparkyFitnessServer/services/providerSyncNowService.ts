@@ -2,6 +2,7 @@ import { log } from '../config/logging.js';
 import externalProviderRepository, {
   type SyncConnection,
 } from '../models/externalProviderRepository.js';
+import { runOutsideAbortScope } from '../utils/abortScope.js';
 import { startProviderSyncAfterCooldown } from './providerSyncClaim.js';
 import {
   PROVIDER_SYNC_CONFIGS,
@@ -120,25 +121,33 @@ async function runOne(
 ): Promise<ProviderSyncOutcome> {
   const { config, connection } = target;
   const attempt: Attempt = { startedAt: Date.now(), state: 'running' };
-  const started = await startProviderSyncAfterCooldown(
-    { userId, providerId: connection.id },
-    MIN_INTERVAL_MINUTES,
-    async () => {
-      // Read again under the claim, so a sync that finished before it is not
-      // credited to this one, and a connection removed or switched off since
-      // the list was read is left alone.
-      const before = await readConnection(userId, connection);
-      if (!before) return 'disconnected';
-      target.connection = before;
-      attempts.set(connection.id, attempt);
-      await (config.syncNow ?? config.sync)(before);
-      const after = await readConnection(userId, before);
-      // Kept so a reply sent before every sync has finished shows this time.
-      if (after) target.connection = after;
-      const outcome = lastSyncMoved(before, after) ? 'synced' : 'incomplete';
-      attempt.state = outcome;
-      return outcome;
-    }
+  // A chat turn runs its tools inside the turn's abort scope. Started there,
+  // the sync would be cut short when the user presses Stop or the turn times
+  // out, after this tool may already have answered "still running". Leaving
+  // that scope here covers only the claim statement, which is fenced by its
+  // own predicates: the sync itself runs inside the scope the claim opens, so
+  // a lost claim or a stall still stops it.
+  const started = await runOutsideAbortScope(() =>
+    startProviderSyncAfterCooldown(
+      { userId, providerId: connection.id },
+      MIN_INTERVAL_MINUTES,
+      async () => {
+        // Read again under the claim, so a sync that finished before it is not
+        // credited to this one, and a connection removed or switched off since
+        // the list was read is left alone.
+        const before = await readConnection(userId, connection);
+        if (!before) return 'disconnected';
+        target.connection = before;
+        attempts.set(connection.id, attempt);
+        await (config.syncNow ?? config.sync)(before);
+        const after = await readConnection(userId, before);
+        // Kept so a reply sent before every sync has finished shows this time.
+        if (after) target.connection = after;
+        const outcome = lastSyncMoved(before, after) ? 'synced' : 'incomplete';
+        attempt.state = outcome;
+        return outcome;
+      }
+    )
   );
   if (typeof started === 'string') return started;
   try {

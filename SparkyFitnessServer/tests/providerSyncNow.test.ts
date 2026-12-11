@@ -9,6 +9,7 @@ import {
   MIN_INTERVAL_MINUTES,
   SYNC_WAIT_MS,
 } from '../services/providerSyncNowService.js';
+import { runWithAbortSignal, throwIfWorkAborted } from '../utils/abortScope.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 const sync = vi.hoisted(() => ({
@@ -235,6 +236,35 @@ describe('sparky_sync_providers', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(await run({ check_only: true })).toContain(
       '- Garmin: no sync requested.'
+    );
+  });
+
+  it('keeps a background sync running when the chat turn is stopped', async () => {
+    connect('garmin');
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    sync.garmin.mockImplementation(async (provider) => {
+      await gate;
+      // What the database helpers do before handing out a connection.
+      throwIfWorkAborted();
+      await succeed(provider);
+    });
+    const turn = new AbortController();
+
+    const pending = runWithAbortSignal(turn.signal, () => run());
+    await vi.advanceTimersByTimeAsync(SYNC_WAIT_MS);
+    expect(await pending).toContain(
+      '- Garmin: still syncing in the background.'
+    );
+
+    turn.abort(new Error('The turn was stopped.'));
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await run({ check_only: true })).toContain(
+      '- Garmin: no sync requested. Last successful sync: 2030-01-10 13:00'
     );
   });
 
