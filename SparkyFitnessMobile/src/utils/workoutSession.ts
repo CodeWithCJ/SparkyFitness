@@ -77,6 +77,7 @@ import { formatLocalizedNumber } from '../localization';
 import { wodScoreFormat } from './wodScore';
 import { energyUnitLabel, roundedEnergy } from './energyUnit';
 import type { TranslateFn } from '../localization/translateFn';
+import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 
 // The superset/reorder algebra lives in its own module; re-exported here so
 // the many existing import sites keep working.
@@ -3472,6 +3473,17 @@ export function isMetricClampedToRpe(modality: ExerciseModality): boolean {
     isWeightDurationModality(modality) ||
     isWeightDistanceModality(modality)
   );
+}
+
+/**
+ * The metric column a table of this modality shows: the person's choice, or
+ * RPE where a weight-derived column means nothing (RIR stays RIR).
+ */
+export function effectiveMetricColumn(
+  column: ActiveWorkoutMetricColumn,
+  modality: ExerciseModality
+): ActiveWorkoutMetricColumn {
+  return isMetricClampedToRpe(modality) && column !== 'rir' ? 'rpe' : column;
 }
 
 /**

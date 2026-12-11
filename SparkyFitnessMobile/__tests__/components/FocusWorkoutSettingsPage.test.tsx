@@ -10,6 +10,7 @@ describe('FocusWorkoutSettingsPage', () => {
       focusNowBanner: true,
       focusHoldAtZero: 'keep',
       focusShowPrevious: true,
+      focusCelebrateRecords: true,
       focusMediaDefault: 'expanded',
       defaultRestSec: 90,
     });
@@ -28,6 +29,13 @@ describe('FocusWorkoutSettingsPage', () => {
 
     fireEvent(getByTestId('focus-settings-previous'), 'valueChange', false);
     expect(useAppPreferencesStore.getState().focusShowPrevious).toBe(false);
+
+    fireEvent(
+      getByTestId('focus-settings-celebrate-records'),
+      'valueChange',
+      false
+    );
+    expect(useAppPreferencesStore.getState().focusCelebrateRecords).toBe(false);
 
     fireEvent(getByTestId('focus-settings-large-image'), 'valueChange', false);
     expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(

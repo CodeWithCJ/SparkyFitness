@@ -39,7 +39,7 @@ Swipe between pages on the watch. Choose which pages show, and in what order, on
 
 The settings screen also picks which nutrients the Goals page lists, and:
 
-- **Ask for effort (RPE) after each set**: off by default. When on, logging a set holds it behind a quick effort rating (1–10 on Apple Watch, 5–10 on Wear OS, or 1–10 in the new workout view).
+- **Ask for effort (RPE) after each set**: on by default for new installs (an existing choice is kept). When on, logging a set holds it behind a quick effort rating (1–10 on Apple Watch, 5–10 on Wear OS, or 1–10 in the new workout view).
 - **Apple Watch only:** double-tap to tick a set (watchOS 11 and a watch that supports it), and a **Set input** choice between a keypad and adjusting weight and reps with the Digital Crown.
 
 ## Workouts

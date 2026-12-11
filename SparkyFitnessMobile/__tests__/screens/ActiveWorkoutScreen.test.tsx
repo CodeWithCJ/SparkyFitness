@@ -2002,6 +2002,22 @@ describe('ActiveWorkoutScreen focus view', () => {
       expect(mockPrCard.props.exerciseName).toBe('Deadlift');
       act(() => mockPrCard.props.onClose());
     });
+
+    it('keeps the record but skips the PR card when Celebrate records is off', () => {
+      useAppPreferencesStore.setState({ focusCelebrateRecords: false });
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      useActiveWorkoutStore
+        .getState()
+        .capturePrBaseline('x-ex-c', { weight: 50, reps: 8 });
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(useActiveWorkoutStore.getState().prSetIds).toEqual({
+        '301': true,
+      });
+      act(() => mockEffortSheet.props.onSave(9));
+      expect(mockPrCard.props).toBeNull();
+      useAppPreferencesStore.setState({ focusCelebrateRecords: true });
+    });
   });
 
   it('opens the Exercises sheet from the header list button', () => {

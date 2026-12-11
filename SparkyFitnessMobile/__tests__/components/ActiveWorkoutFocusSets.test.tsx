@@ -1,6 +1,12 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, render, fireEvent, screen } from '@testing-library/react-native';
+import {
+  act,
+  render,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import ActiveWorkoutFocusSets from '../../src/components/ActiveWorkoutFocusSets';
 import { FocusLogLockContext } from '../../src/components/focusLogLock';
 import {
@@ -476,6 +482,34 @@ describe('ActiveWorkoutFocusSets', () => {
       expect(queryByText('step 2.5 kg')).toBeNull();
       expect(queryByLabelText('Increase RPE for set 1')).toBeNull();
       expect(queryByLabelText('Decrease RPE for set 1')).toBeNull();
+    });
+
+    it('takes the RPE on the card and saves it before Log set', () => {
+      const { getByTestId, callbacks } = renderSets({
+        activeSetId: '101',
+        sets: [makeSet({ rpe: null })],
+      });
+      const card = within(getByTestId('focus-active-set-card'));
+      const rpe = card.getByLabelText('RPE for set 1');
+      fireEvent(rpe, 'focus');
+      expect(callbacks.onActivateRpe).toHaveBeenCalled();
+      fireEvent.changeText(rpe, '8.5');
+      fireEvent.press(card.getByLabelText('Log set'));
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 8.5 });
+      expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+    });
+
+    it('leaves the RPE cell off the card when the column shows volume', () => {
+      const { getByTestId } = renderSets({
+        activeSetId: '101',
+        metricColumn: 'volume',
+        sets: [makeSet()],
+      });
+      expect(
+        within(getByTestId('focus-active-set-card')).queryByLabelText(
+          'RPE for set 1'
+        )
+      ).toBeNull();
     });
 
     it('logs the set from the card and shows the planned reps', () => {

@@ -814,7 +814,7 @@
       },
       "settings": {
         "title": "Workout settings",
-        "askEffortSubtitle": "Shows the effort sheet after Log set here and on the watch (the same setting as Watch settings). Rest still starts at Log set. The metric column is chosen in the set table.",
+        "askEffortSubtitle": "Shows the effort sheet after Log set when the set has no effort yet, here and on the watch (the same setting as Watch settings). You can also type it next to Log set. Rest still starts at Log set. The metric column is chosen in the set table.",
         "restTimer": "Rest timer",
         "restTimerSubtitle": "Default length. ±15 s buttons on the rest bar.",
         "restShorter": "Shorter default rest",
@@ -829,6 +829,8 @@
         "holdLog": "Log at zero",
         "previousValues": "Previous values",
         "previousValuesSubtitle": "Shown once per row in the table.",
+        "celebrateRecords": "Celebrate records",
+        "celebrateRecordsSubtitle": "Shows the full-screen New PR card when a logged set beats your best. Records are still saved and shown on the workout summary when this is off.",
         "footnote": "One exercise per screen. The strip on top moves between exercises."
       }
     }
