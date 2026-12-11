@@ -12447,9 +12447,18 @@ class WearOsParityTest {
         assertTrue(unresEmbeddedRetire.isEmpty())
 
         // Mixed-case alias retirement (watch_ex_temp_123 -> otherRowUuid, retired as watch_ex_TEMP_123)
-        // AND symmetric retirement of server UUID U dropping an unaliased watch_ex_U bucket.
+        // must ALSO transitively retire an unaliased watch_ex_<otherRowUuid> bucket in the fixed-point
+        // loop, AND direct server UUID retirement must still drop an unaliased watch_ex_<phoneRowUuid> bucket.
         acc.startSession(sessionId = sessionId, activeExerciseEntryId = "watch_ex_temp_123", startedAtMs = 0L)
         acc.reconcileExerciseEntryId("watch_ex_temp_123", otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$otherRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:24:00Z", 131.0),
+                HeartRateSample("2026-04-20T09:24:30Z", 133.0)
+            ),
+            activeEnergyKcal = 6.0
+        )
         acc.retireDeletedExercise("watch_ex_TEMP_123")
         acc.recordBatch(
             exerciseEntryId = otherRowUuid,
@@ -12458,6 +12467,14 @@ class WearOsParityTest {
                 HeartRateSample("2026-04-20T09:25:30Z", 139.0)
             ),
             activeEnergyKcal = 8.0
+        )
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$otherRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:25:45Z", 140.0),
+                HeartRateSample("2026-04-20T09:25:55Z", 141.0)
+            ),
+            activeEnergyKcal = 4.0
         )
         acc.recordBatch(
             exerciseEntryId = "watch_ex_$phoneRowUuid",

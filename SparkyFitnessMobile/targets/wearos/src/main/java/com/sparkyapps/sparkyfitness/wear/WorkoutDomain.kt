@@ -921,35 +921,32 @@ class WatchExerciseTelemetryAccumulator {
     val resolvedClean = resolveEntryKeyLocked(rawClean) ?: rawClean
     val toRetire = LinkedHashSet<String>(6)
     val retiredLower = HashSet<String>(6)
-    fun addRetired(id: String) {
-      if (toRetire.add(id)) {
-        retiredLower.add(id.lowercase(Locale.ROOT))
-      }
+    fun addRetired(id: String): Boolean {
+      toRetire.add(id)
+      return retiredLower.add(id.lowercase(Locale.ROOT))
     }
     addRetired(rawClean)
     addRetired(resolvedClean)
-    extractWatchAddedExpectedUuid(rawClean)?.let { embeddedUuid ->
-      addRetired(embeddedUuid)
-      resolveEntryKeyLocked(embeddedUuid)?.let { addRetired(it) }
-    }
-    for (id in toRetire.toList()) {
-      if (WatchTelemetryPayloadBuilder.isValidUuid(id)) {
-        val localCounterpart = "watch_ex_${id.lowercase(Locale.ROOT)}"
-        addRetired(localCounterpart)
-        resolveEntryKeyLocked(localCounterpart)?.let { addRetired(it) }
-      }
-    }
     var addedAny = true
     while (addedAny) {
       addedAny = false
+      for (id in toRetire.toList()) {
+        extractWatchAddedExpectedUuid(id.lowercase(Locale.ROOT))?.let { embeddedUuid ->
+          if (addRetired(embeddedUuid)) addedAny = true
+          resolveEntryKeyLocked(embeddedUuid)?.let { if (addRetired(it)) addedAny = true }
+        }
+        if (WatchTelemetryPayloadBuilder.isValidUuid(id)) {
+          val localCounterpart = "watch_ex_${id.lowercase(Locale.ROOT)}"
+          if (addRetired(localCounterpart)) addedAny = true
+          resolveEntryKeyLocked(localCounterpart)?.let { if (addRetired(it)) addedAny = true }
+        }
+      }
       for ((alias, target) in idAliases) {
         val aliasLower = alias.lowercase(Locale.ROOT)
         val targetLower = target.lowercase(Locale.ROOT)
         if (aliasLower in retiredLower || targetLower in retiredLower) {
-          if (retiredLower.add(aliasLower)) addedAny = true
-          if (retiredLower.add(targetLower)) addedAny = true
-          toRetire.add(alias)
-          toRetire.add(target)
+          if (addRetired(alias)) addedAny = true
+          if (addRetired(target)) addedAny = true
         }
       }
     }
