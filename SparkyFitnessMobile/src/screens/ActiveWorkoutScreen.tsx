@@ -124,6 +124,7 @@ import { useActiveWorkoutIntervalLifecycle } from '../hooks/useActiveWorkoutInte
 import { useActiveWorkoutDiscard } from '../hooks/useActiveWorkoutDiscard';
 import { useActiveWorkoutFinish } from '../hooks/useActiveWorkoutFinish';
 import { useActiveWorkoutExerciseActions } from '../hooks/useActiveWorkoutExerciseActions';
+import { useHydrateWorkoutExerciseSettings } from '../hooks/useHydrateWorkoutExerciseSettings';
 import { useLiveCoachingSignals } from '../hooks/useLiveCoachingSignals';
 import { FocusLogLockContext } from '../components/focusLogLock';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -474,6 +475,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     runNavigationAction,
     setRestSheetRef,
   });
+  // An exercise can arrive without how weight and reps count; without it the
+  // set menu has no left and right sides.
+  useHydrateWorkoutExerciseSettings();
 
   const [metricMenu, setMetricMenu] = useState<{
     anchor: AnchorRect;
