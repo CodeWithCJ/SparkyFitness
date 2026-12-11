@@ -64,6 +64,30 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(set).toMatchObject({ restAfterSeconds: 90 });
   });
 
+  it('sends no rest between the two sides of a pair', () => {
+    const session = sessionWith('weight_reps', { rest_time: 90 });
+    const base = (session.exercises[0] as any).sets[0];
+    (session.exercises[0] as any).sets = [
+      { ...base, id: 101, set_number: 1, side: 'left' },
+      { ...base, id: 102, set_number: 2, side: 'right' },
+      { ...base, id: 103, set_number: 3, side: 'left' },
+    ];
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+    });
+    const payload = buildWatchWorkoutStartPayload(
+      session,
+      ((_key: string, opts?: { defaultValue?: string }) =>
+        opts?.defaultValue ?? '') as never,
+      Date.now()
+    );
+    const sets = payload.exercises[0].sets;
+    // Left: switch sides at once. Right: the full rest. The next round's left
+    // set is rested before as usual.
+    expect(sets.map((s) => s.restAfterSeconds)).toEqual([0, 90, 90]);
+    expect(sets.map((s) => s.restSeconds)).toEqual([90, 0, 90]);
+  });
+
   it('marks a carry and sends its distance in km', () => {
     const set = firstSet(
       sessionWith('weight_distance', { weight: 40, distance: 0.03 })

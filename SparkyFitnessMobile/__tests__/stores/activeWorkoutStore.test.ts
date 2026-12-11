@@ -674,6 +674,67 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('rest between the two sides of a set', () => {
+    const sidedSession = (sides: ('left' | 'right' | null)[]) => {
+      const session = makeSession();
+      const exercise = session.exercises[0] as any;
+      exercise.sets = sides.map((side, index) => ({
+        ...exercise.sets[0],
+        id: 301 + index,
+        set_number: index + 1,
+        side,
+        rest_time: 90,
+        completed_at: null,
+      }));
+      return session;
+    };
+
+    it('goes straight to the other side with no rest', async () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right']));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('302');
+      expect(state.rest.state).toBe('ready');
+      await flushPromises();
+    });
+
+    it('rests the full time after the second side', async () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right', 'left', 'right']));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('303');
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.durationSec).toBe(90);
+      await flushPromises();
+    });
+
+    it('still rests between sets with no side', async () => {
+      useActiveWorkoutStore.getState().startWorkout(sidedSession([null, null]));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.durationSec).toBe(90);
+      await flushPromises();
+    });
+
+    it('plans no rest before the second side of a pair', () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right', 'left', 'right']));
+      expect(
+        useActiveWorkoutStore
+          .getState()
+          .steps.filter((s) => s.exerciseId === 'ex-uuid-1')
+          .map((s) => s.restSec)
+      ).toEqual([90, 0, 90, 0]);
+    });
+  });
+
   describe('completeActiveSet', () => {
     beforeEach(() => {
       useActiveWorkoutStore.getState().startWorkout(makeSession());

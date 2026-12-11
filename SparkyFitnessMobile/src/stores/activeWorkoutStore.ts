@@ -46,6 +46,8 @@ import {
   seedPrFromSession,
   supersetSessionExercises,
   ungroupSessionExercise,
+  SIDE_SWITCH_REST_SEC,
+  isSideSwitchAfter,
 } from '../utils/workoutSession';
 import type {
   LiveExerciseConfig,
@@ -804,9 +806,13 @@ export function buildStepsFromSession(
 
     const run = runByFirstEntryId.get(exercise.id);
     if (!run) {
-      for (const set of exercise.sets) {
-        pushStep(exercise, set, set.rest_time ?? getDefaultRestSec());
-      }
+      exercise.sets.forEach((set, index) => {
+        // The second side of a pair starts without a rest.
+        const rest = isSideSwitchAfter(exercise.sets, index - 1)
+          ? SIDE_SWITCH_REST_SEC
+          : (set.rest_time ?? getDefaultRestSec());
+        pushStep(exercise, set, rest);
+      });
       continue;
     }
 
@@ -1161,6 +1167,15 @@ function restSecBeforeNextSet(
     from.setIndex === to.setIndex
   ) {
     return 0;
+  }
+  // Left then right (or right then left) of the same set: no rest between the
+  // two sides, the full rest comes after the second one.
+  if (
+    from.exercise.id === to.exercise.id &&
+    to.setIndex === from.setIndex + 1 &&
+    isSideSwitchAfter(from.exercise.sets, from.setIndex)
+  ) {
+    return SIDE_SWITCH_REST_SEC;
   }
   return from.exercise.sets[from.setIndex]?.rest_time ?? getDefaultRestSec();
 }

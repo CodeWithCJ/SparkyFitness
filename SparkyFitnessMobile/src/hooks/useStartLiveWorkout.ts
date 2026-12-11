@@ -53,9 +53,11 @@ import { isBodyweightModality } from '@workspace/shared';
 import {
   extractPlannedSetValues,
   isDurationModality,
+  isSideSwitchAfter,
   isWeightDistanceModality,
   isWeightDurationModality,
   resolveSnapshotModality,
+  SIDE_SWITCH_REST_SEC,
   stripPlannedSetValues,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
@@ -200,7 +202,7 @@ export function buildWatchWorkoutStartPayload(
       exercise.sets.some((set) => set.side)
         ? { perSide: true }
         : {}),
-      sets: exercise.sets.map((set) => {
+      sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
         const target = targets.get(setId);
         const modality = resolveSnapshotModality(exercise.exercise_snapshot);
@@ -218,7 +220,11 @@ export function buildWatchWorkoutStartPayload(
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
           targetDistanceKm: target?.distanceKm ?? null,
           restSeconds: restSecBySetId.get(setId) ?? 0,
-          restAfterSeconds: set.rest_time ?? getDefaultRestSec(),
+          // No rest between the two sides of a pair; the full rest follows the
+          // second side.
+          restAfterSeconds: isSideSwitchAfter(exercise.sets, setIndex)
+            ? SIDE_SWITCH_REST_SEC
+            : (set.rest_time ?? getDefaultRestSec()),
           setType: set.set_type ?? null,
           side: set.side ?? null,
         };

@@ -684,6 +684,34 @@ export function exerciseOffersSides(exercise: {
   );
 }
 
+/**
+ * Rest between the two sides of one set (left then right, or right then left):
+ * you switch arms and go on, and the full rest comes after the second side.
+ */
+export const SIDE_SWITCH_REST_SEC = 0;
+
+/**
+ * Whether the move from the set at `index` to the next one is a switch between
+ * the two sides of one pair. Adjacent sets on opposite sides pair up from the
+ * start (the "Add other side" copy sits right after its set), so in
+ * Left, Right, Left, Right only the move out of the 1st and 3rd sets is a
+ * switch; the move out of the 2nd starts a new round and rests as usual.
+ */
+export function isSideSwitchAfter(
+  sets: readonly { side?: 'left' | 'right' | null }[],
+  index: number
+): boolean {
+  for (let i = 0; i < sets.length - 1; i++) {
+    const side = sets[i]?.side;
+    const next = sets[i + 1]?.side;
+    if (side && next && side !== next) {
+      if (i === index) return true;
+      i++;
+    }
+  }
+  return false;
+}
+
 /** Whether any exercise in the list is a bodyweight one (needs body weight). */
 export function hasBodyweightExercise(
   exercises: readonly {

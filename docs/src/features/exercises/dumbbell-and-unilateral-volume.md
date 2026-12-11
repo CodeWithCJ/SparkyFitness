@@ -25,3 +25,7 @@ Only volume: the training volume totals and charts in Reports, Exercise Statisti
 ## Marking a side
 
 On the web, hover a set row and use the **L / R / LR** button to cycle left, right and both. On the phone's live workout, tap the set number and choose **Left side**, **Right side** or **Add other side**; the Apple Watch has the same under Set options. A set with no side did both sides.
+
+### Rest between the two sides
+
+The rest timer does not run between the two sides of one set: log the left side and the right side starts straight away, and the full rest comes after the second side. Sets pair up from the start of the exercise, so in Left, Right, Left, Right the rest runs after the 2nd and 4th sets and not after the 1st and 3rd. The Apple Watch follows the same rule. Sets with no side rest as usual.
