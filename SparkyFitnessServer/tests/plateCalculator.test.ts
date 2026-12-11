@@ -10,7 +10,10 @@ import {
   presetInventory,
   barNamedInEquipment,
   barNameKey,
+  aliasNamesFor,
   barRenames,
+  equipmentAliasesFor,
+  withEquipmentAliases,
   isBuiltInEquipmentName,
   misusesPresetBarId,
   presetBarId,
@@ -18,13 +21,11 @@ import {
   machineRename,
   plateCalcInputForMachine,
   plateMachineFor,
-  withMachineForNewMachineTags,
   renameBarTags,
   resolveBarEquipment,
   suggestBar,
   usesBarbell,
   withBarEquipmentSuggestions,
-  withBarKindForNewBarTags,
   type PlateBar,
   type PlateDenomination,
 } from '@workspace/shared';
@@ -368,33 +369,6 @@ describe('bars named in equipment', () => {
     );
   });
 
-  it('adds the built-in tag only when a bar tag is newly added', () => {
-    expect(withBarKindForNewBarTags([], ['Safety squat bar'], bars)).toEqual([
-      'Safety squat bar',
-      'barbell',
-    ]);
-    const ez: PlateBar[] = [
-      { id: 'e', name: 'My curl bar', kind: 'ez', weight: 8 },
-    ];
-    expect(withBarKindForNewBarTags([], ['My curl bar'], ez)).toEqual([
-      'My curl bar',
-      'e-z curl bar',
-    ]);
-    // Already a bar lift: nothing added.
-    expect(
-      withBarKindForNewBarTags(['Barbell'], ['Barbell', 'Rogue Ohio'], bars)
-    ).toEqual(['Barbell', 'Rogue Ohio']);
-    // Removing Barbell later is respected.
-    expect(
-      withBarKindForNewBarTags(
-        ['Safety squat bar', 'barbell'],
-        ['Safety squat bar'],
-        bars
-      )
-    ).toEqual(['Safety squat bar']);
-    expect(withBarKindForNewBarTags([], ['Bench'], bars)).toEqual(['Bench']);
-  });
-
   it('finds the bars a save renames, by id', () => {
     const before = [
       { id: 'a', name: 'SSB' },
@@ -625,26 +599,6 @@ describe('plate-loaded machines', () => {
     expect(plateMachineFor(['barbell'], null, [hack])).toBeNull();
   });
 
-  it('adds the machine tag when a machine is picked as equipment', () => {
-    expect(withMachineForNewMachineTags([], ['Leg press'], [legPress])).toEqual(
-      ['Leg press', 'machine']
-    );
-    expect(
-      withMachineForNewMachineTags(
-        ['machine'],
-        ['machine', 'Leg press'],
-        [legPress]
-      )
-    ).toEqual(['machine', 'Leg press']);
-    expect(
-      withMachineForNewMachineTags(
-        ['Leg press', 'machine'],
-        ['Leg press'],
-        [legPress]
-      )
-    ).toEqual(['Leg press']);
-  });
-
   it('renames tags only for a plate-loaded machine with its own name', () => {
     expect([
       ...machineRename('Leg press', 'Linear leg press', legPress, [])!,
@@ -685,5 +639,46 @@ describe('reserved bar names and ids', () => {
       true
     );
     expect(misusesPresetBarId({ id: 'preset-x', kind: 'barbell' })).toBe(true);
+  });
+});
+
+describe('own equipment names', () => {
+  const aliases = equipmentAliasesFor(
+    [
+      { name: null, kind: 'barbell' },
+      { name: 'Safety squat bar', kind: 'other' },
+      { name: 'My curl bar', kind: 'ez' },
+      // Built-in names are generic tags, never an alias.
+      { name: 'Barbell', kind: 'other' },
+    ],
+    [
+      { name: 'Leg press', plate_loaded: true },
+      { name: 'Chest press', plate_loaded: false },
+    ]
+  );
+
+  it('maps named bars and plate-loaded machines to what they count as', () => {
+    expect([...aliases.values()]).toEqual([
+      { name: 'Safety squat bar', equipment: 'barbell' },
+      { name: 'My curl bar', equipment: 'e-z curl bar' },
+      { name: 'Leg press', equipment: 'machine' },
+    ]);
+  });
+
+  it('replaces own names in tags, ignoring case and spaces', () => {
+    expect(
+      withEquipmentAliases(['safety  squat bar', 'bench', 'LEG PRESS'], aliases)
+    ).toEqual(['barbell', 'bench', 'machine']);
+    expect(withEquipmentAliases(['bench'], null)).toEqual(['bench']);
+    expect(withEquipmentAliases(null, aliases)).toEqual([]);
+  });
+
+  it('lists the own names an equipment filter should also match', () => {
+    expect(aliasNamesFor(['barbell'], aliases)).toEqual(['Safety squat bar']);
+    expect(aliasNamesFor(['EZ bar', 'Machines'], aliases)).toEqual([
+      'My curl bar',
+      'Leg press',
+    ]);
+    expect(aliasNamesFor(['dumbbell'], aliases)).toEqual([]);
   });
 });

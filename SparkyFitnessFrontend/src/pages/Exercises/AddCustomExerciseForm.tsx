@@ -351,11 +351,7 @@ export default function AddCustomExerciseForm({
           <TagInput
             id="equipment"
             value={newExerciseEquipment}
-            onChange={(next) =>
-              setNewExerciseEquipment(
-                barEquipment.withBarKind(newExerciseEquipment, next)
-              )
-            }
+            onChange={setNewExerciseEquipment}
             suggestions={barEquipment.suggestions}
             resolveValue={barEquipment.resolveValue}
             getLabel={(eq) => localizeEquipment(t, eq)}

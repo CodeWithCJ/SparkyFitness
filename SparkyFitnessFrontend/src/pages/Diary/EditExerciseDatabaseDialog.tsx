@@ -399,12 +399,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               <TagInput
                 id="db-equipment"
                 value={formData.equipment || []}
-                onChange={(tags) =>
-                  handleFieldChange(
-                    'equipment',
-                    barEquipment.withBarKind(formData.equipment || [], tags)
-                  )
-                }
+                onChange={(tags) => handleFieldChange('equipment', tags)}
                 suggestions={barEquipment.suggestions}
                 resolveValue={barEquipment.resolveValue}
                 getLabel={(eq) => localizeEquipment(t, eq)}

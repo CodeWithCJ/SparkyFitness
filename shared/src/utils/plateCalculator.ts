@@ -556,33 +556,6 @@ export function resolveBarEquipment(
   return name || resolve(input);
 }
 
-/** The built-in equipment tag that tells exercise matching what a bar is. */
-const BAR_KIND_EQUIPMENT: Record<BarKind, CanonicalEquipment> = {
-  barbell: 'barbell',
-  womens: 'barbell',
-  ez: 'e-z curl bar',
-  trap: 'barbell',
-  other: 'barbell',
-};
-
-/**
- * `next` with the built-in tag for a bar added when the change adds a tag
- * naming one of the person's bars and no tag says it is a bar lift yet, so
- * exercise alternatives keep treating it as one. Removing that tag later is
- * respected: only a newly added bar tag brings it.
- */
-export function withBarKindForNewBarTags(
-  previous: readonly string[],
-  next: readonly string[],
-  bars: readonly { name?: string | null; kind: BarKind }[] | null | undefined
-): string[] {
-  const before = new Set(previous.map(barNameKey));
-  const added = next.filter((tag) => !before.has(barNameKey(tag)));
-  const bar = barNamedInEquipment(added, bars);
-  if (!bar || next.some((tag) => usesBarbell(tag))) return [...next];
-  return [...next, BAR_KIND_EQUIPMENT[bar.kind]];
-}
-
 /**
  * The renames a save makes: for each bar (matched by id) whose typed name
  * changed, its old name's key mapped to the new name. A rename is skipped
@@ -829,28 +802,6 @@ export function plateCalcInputForMachine(
 }
 
 /**
- * `next` with the built-in `machine` tag added when the change adds a tag
- * naming one of the person's plate-loaded machines and no tag says machine
- * yet, so exercise alternatives treat it as a machine lift.
- */
-export function withMachineForNewMachineTags(
-  previous: readonly string[],
-  next: readonly string[],
-  machines: readonly PlateLoadedMachineFields[] | null | undefined
-): string[] {
-  const before = new Set(previous.map(barNameKey));
-  const added = next.filter((tag) => !before.has(barNameKey(tag)));
-  const loaded = (machines ?? []).filter((machine) => machine.plate_loaded);
-  if (
-    barNamedInEquipment(added, loaded) == null ||
-    next.some((tag) => normalizeEquipment(tag) === 'machine')
-  ) {
-    return [...next];
-  }
-  return [...next, 'machine'];
-}
-
-/**
  * The tag rename a machine rename makes, or null: only a plate-loaded
  * machine's name is offered as a tag, a built-in equipment name stays every
  * exercise's own, and a name another plate-loaded machine still has keeps
@@ -878,4 +829,81 @@ export function machineRename(
     return null;
   }
   return new Map([[oldKey, after]]);
+}
+
+/** The built-in equipment a bar of each kind counts as. */
+const BAR_KIND_EQUIPMENT: Record<BarKind, CanonicalEquipment> = {
+  barbell: 'barbell',
+  womens: 'barbell',
+  ez: 'e-z curl bar',
+  trap: 'barbell',
+  other: 'barbell',
+};
+
+/** A name of the person's own and the built-in equipment it counts as. */
+export interface EquipmentAlias {
+  /** The name as the person typed it (how exercises store the tag). */
+  name: string;
+  equipment: CanonicalEquipment;
+}
+
+/**
+ * The person's own equipment names, by `barNameKey`: each named bar counts as
+ * its kind's built-in equipment (an EZ bar as E-Z curl bar, any other as
+ * barbell) and each plate-loaded machine as machine. Exercise matching uses
+ * it so a tag like "Safety squat bar" needs no extra Barbell tag. A name
+ * that is built-in equipment already is left out.
+ */
+export function equipmentAliasesFor(
+  bars: readonly { name?: string | null; kind: BarKind }[] | null | undefined,
+  machines: readonly PlateLoadedMachineFields[] | null | undefined
+): Map<string, EquipmentAlias> {
+  const aliases = new Map<string, EquipmentAlias>();
+  const add = (
+    rawName: string | null | undefined,
+    equipment: CanonicalEquipment
+  ) => {
+    const name = rawName?.trim();
+    if (!name || isBuiltInEquipmentName(name)) return;
+    const key = barNameKey(name);
+    if (!aliases.has(key)) aliases.set(key, { name, equipment });
+  };
+  for (const bar of bars ?? []) add(bar.name, BAR_KIND_EQUIPMENT[bar.kind]);
+  for (const machine of machines ?? []) {
+    if (machine.plate_loaded) add(machine.name, 'machine');
+  }
+  return aliases;
+}
+
+/** Equipment tags with the person's own names replaced by what they count as. */
+export function withEquipmentAliases(
+  tags: readonly (string | null | undefined)[] | null | undefined,
+  aliases: ReadonlyMap<string, EquipmentAlias> | null | undefined
+): (string | null | undefined)[] {
+  if (!tags) return [];
+  if (!aliases || aliases.size === 0) return [...tags];
+  return tags.map((tag) =>
+    tag == null ? tag : (aliases.get(barNameKey(tag))?.equipment ?? tag)
+  );
+}
+
+/**
+ * The person's own equipment names that count as one of `equipment` (an
+ * equipment filter's values), as stored in exercise tags, so filtering by
+ * Barbell also finds an exercise tagged only "Safety squat bar".
+ */
+export function aliasNamesFor(
+  equipment: readonly string[],
+  aliases: ReadonlyMap<string, EquipmentAlias> | null | undefined
+): string[] {
+  if (!aliases || aliases.size === 0 || equipment.length === 0) return [];
+  const wanted = new Set(
+    equipment.flatMap((value) => {
+      const canonical = normalizeEquipment(value);
+      return canonical ? [canonical] : [];
+    })
+  );
+  return [...aliases.values()]
+    .filter((alias) => wanted.has(alias.equipment))
+    .map((alias) => alias.name);
 }

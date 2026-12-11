@@ -50,6 +50,7 @@ import {
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
+import { withOwnEquipmentNames } from './equipmentAliasService.js';
 
 async function getExercisesWithPagination(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -74,13 +75,19 @@ async function getExercisesWithPagination(
   try {
     const limit = parseInt(itemsPerPage, 10) || 10;
     const offset = ((parseInt(currentPage, 10) || 1) - 1) * limit;
+    // The person's own bar and machine names count as their equipment.
+    const equipment = await withOwnEquipmentNames(
+      targetUserId,
+      authenticatedUserId,
+      equipmentFilter
+    );
     const [exercises, totalCount] = await Promise.all([
       exerciseDb.getExercisesWithPagination(
         targetUserId,
         searchTerm,
         categoryFilter,
         ownershipFilter,
-        equipmentFilter,
+        equipment,
         muscleGroupFilter,
         limit,
         offset
@@ -90,7 +97,7 @@ async function getExercisesWithPagination(
         searchTerm,
         categoryFilter,
         ownershipFilter,
-        equipmentFilter,
+        equipment,
         muscleGroupFilter
       ),
     ]);
@@ -138,7 +145,11 @@ async function searchExercises(
     const exercises = await exerciseDb.searchExercises(
       name,
       targetUserId,
-      equipmentFilter,
+      await withOwnEquipmentNames(
+        targetUserId,
+        authenticatedUserId,
+        equipmentFilter
+      ),
       muscleGroupFilter
     );
     const taggedExercises = await Promise.all(
@@ -188,7 +199,11 @@ async function searchExercisesPaginated(
     const { exercises, totalCount } = await exerciseDb.searchExercisesPaginated(
       name,
       targetUserId,
-      equipmentFilter,
+      await withOwnEquipmentNames(
+        targetUserId,
+        authenticatedUserId,
+        equipmentFilter
+      ),
       muscleGroupFilter,
       limit,
       offset

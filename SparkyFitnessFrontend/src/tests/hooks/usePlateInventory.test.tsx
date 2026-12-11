@@ -100,7 +100,7 @@ describe('useBarEquipmentTags', () => {
     mockActingOnBehalf = false;
   });
 
-  it("offers the person's named bars and adds Barbell when one is picked", async () => {
+  it("offers the person's named bars without adding any other tag", async () => {
     (fetchPlateInventory as jest.Mock).mockResolvedValue({
       inventory: {
         ...savedBody,
@@ -119,9 +119,6 @@ describe('useBarEquipmentTags', () => {
       'Safety squat bar'
     );
     expect(result.current.resolveValue('Dumbbells')).toBe('dumbbell');
-    expect(result.current.withBarKind([], ['Safety squat bar'])).toEqual([
-      'Safety squat bar',
-      'barbell',
-    ]);
+    expect('withBarKind' in result.current).toBe(false);
   });
 });

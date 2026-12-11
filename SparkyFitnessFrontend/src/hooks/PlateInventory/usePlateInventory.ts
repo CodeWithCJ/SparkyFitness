@@ -6,8 +6,6 @@ import {
   resolveBarEquipment,
   resolveCanonicalOrCustomEquipment,
   withBarEquipmentSuggestions,
-  withBarKindForNewBarTags,
-  withMachineForNewMachineTags,
   type GymMachineResponse,
   type SavePlateInventoryBody,
 } from '@workspace/shared';
@@ -52,9 +50,8 @@ export const usePlateMachines = (): readonly GymMachineResponse[] | undefined =>
  * What an exercise form's equipment field needs to offer the person's named
  * bars and plate-loaded machines: the suggestions (bars, then machines, then
  * the built-in list), the resolver that stores a typed name in its own
- * spelling, and `withBarKind`, which adds the built-in tag for what was
- * picked (Barbell or E-Z curl bar for a bar, machine for a machine), so
- * exercise alternatives still classify the exercise.
+ * spelling. No extra tag is added: the server counts these names as their
+ * equipment (barbell, E-Z curl bar or machine) when it compares exercises.
  */
 export const useBarEquipmentTags = () => {
   const { data: inventory } = usePlateInventory();
@@ -67,12 +64,6 @@ export const useBarEquipmentTags = () => {
       suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, named),
       resolveValue: (input: string) =>
         resolveBarEquipment(input, named, resolveCanonicalOrCustomEquipment),
-      withBarKind: (previous: readonly string[], next: readonly string[]) =>
-        withMachineForNewMachineTags(
-          previous,
-          withBarKindForNewBarTags(previous, next, bars),
-          loaded
-        ),
     };
   }, [bars, machines]);
 };

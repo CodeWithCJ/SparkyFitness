@@ -37,8 +37,6 @@ jest.mock('../../src/hooks/usePlateInventory', () => {
           mockSavedBars,
           shared.resolveCanonicalOrCustomEquipment
         ),
-      withBarKind: (previous: string[], next: string[]) =>
-        shared.withBarKindForNewBarTags(previous, next, mockSavedBars),
     }),
   };
 });
@@ -467,7 +465,7 @@ describe('ExerciseFormScreen — create mode', () => {
       params: { mode: 'create-exercise' as const },
     };
 
-    it('suggests a named bar, stores its spelling and adds Barbell', async () => {
+    it('suggests a named bar and stores only its own spelling', async () => {
       mockSavedBars = [
         { name: null, kind: 'barbell' },
         { name: 'Safety squat bar', kind: 'other' },
@@ -499,7 +497,7 @@ describe('ExerciseFormScreen — create mode', () => {
       await waitFor(() => {
         expect(createExerciseAsync).toHaveBeenCalledWith(
           expect.objectContaining({
-            equipment: ['Safety squat bar', 'barbell'],
+            equipment: ['Safety squat bar'],
           })
         );
       });
