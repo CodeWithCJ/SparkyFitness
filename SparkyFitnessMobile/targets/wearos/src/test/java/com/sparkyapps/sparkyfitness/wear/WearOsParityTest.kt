@@ -11043,4 +11043,231 @@ class WearOsParityTest {
             )
         )
     }
+
+    @Test
+    fun deferredClientIdKeyedCommitAndSpillRetryPreservationAndStopIntentPersistence() {
+        val exServer1 = "11111111-1111-4111-8111-111111111111"
+        val exServer2 = "22222222-2222-4222-8222-222222222222"
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+
+        // 1. DeferredWatchTelemetryStore keyed by immutable clientId:
+        //    - Distinct captures for the same localId combine without mutating existing rows
+        //    - Retrying an already-retained clientId does not double-count kcal/duration
+        //    - Concurrent retain during unlocked acceptance is NOT erased by commitResolution,
+        //      and reuses resolvedLocalToServer on the follow-up planResolution!
+        var rawDeferred: String? = null
+        val deferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = false
+        )
+        val planBefore = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_dup", name = "Row", sets = emptyList())
+        )
+        val planAfter = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = exServer2, name = "Row", sets = emptyList())
+        )
+        val cap1 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:00:00.000Z", 120.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 1.5,
+            clientId = "cap-1"
+        )
+        val cap2 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:02:00.000Z", 126.0)),
+            activeEnergyKcal = 5.0,
+            durationMinutes = 1.0,
+            clientId = "cap-2"
+        )
+        val cap3 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:04:00.000Z", 132.0)),
+            activeEnergyKcal = 4.0,
+            durationMinutes = 0.75,
+            clientId = "cap-3"
+        )
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap1), ownerId = "srv-a", accountGen = 8L))
+        // Retry with same clientId cap-1 plus new cap-2 -> cap-1 must NOT double-count!
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap1, cap2), ownerId = "srv-a", accountGen = 8L))
+
+        val planned1 = deferred.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 8L)
+        assertEquals(1, planned1.entries.size)
+        assertEquals(setOf("cap-1", "cap-2"), planned1.entries[0].contributingClientIds)
+        assertEquals(13.0, planned1.entries[0].batch.activeEnergyKcal ?: 0.0, 1e-6)
+        assertEquals(2.5, planned1.entries[0].batch.durationMinutes ?: 0.0, 1e-6)
+        assertEquals(2, planned1.entries[0].batch.samples.size)
+
+        // Simulate cap-3 retained concurrently BEFORE commitResolution runs for planned1.
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap3), ownerId = "srv-a", accountGen = 8L))
+        assertTrue(
+            deferred.commitResolution(
+                sessionId = sessionId,
+                planned = planned1,
+                acceptedClientIds = setOf(planned1.entries[0].batch.clientId)
+            )
+        )
+        // cap-3 MUST still be pending and survive restart with resolvedLocalToServer persisted!
+        assertTrue(deferred.hasPending(sessionId))
+        val restartedDeferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = true
+        )
+        val planned2 = restartedDeferred.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 8L)
+        assertEquals(1, planned2.entries.size)
+        assertEquals(exServer2, planned2.entries[0].serverExerciseEntryId)
+        assertEquals("cap-3", planned2.entries[0].batch.clientId)
+        assertEquals(4.0, planned2.entries[0].batch.activeEnergyKcal ?: 0.0, 1e-6)
+        assertTrue(
+            restartedDeferred.commitResolution(
+                sessionId = sessionId,
+                planned = planned2,
+                acceptedClientIds = setOf("cap-3")
+            )
+        )
+        assertFalse(restartedDeferred.hasPending(sessionId))
+
+        // 2. DirectTelemetryQueueStore.intakeAdditions preserves existing spill retry/backoff state.
+        fun makeOp(id: String, attempts: Int = 0, nextAttemptAtMs: Long = 0L) =
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = id,
+                ownerId = "srv-a",
+                accountGen = 8L,
+                attempts = attempts,
+                nextAttemptAtMs = nextAttemptAtMs,
+                pendingPhoneHandoff = false,
+                batch = HeartRateBatch(
+                    clientId = id,
+                    sessionId = sessionId,
+                    exerciseEntryId = exServer1,
+                    samples = listOf(HeartRateSample("2026-12-10T19:10:00.000Z", 122.0)),
+                    activeEnergyKcal = 6.0,
+                    durationMinutes = 1.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-a"
+                )
+            )
+        var primaryOps = listOf(makeOp("p-1"))
+        var spillOps = listOf(makeOp("s-1", attempts = 2, nextAttemptAtMs = 77_000L))
+        var allowSpillWrite = false
+        val queue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryOps },
+            savePersisted = { next ->
+                primaryOps = next
+                true
+            },
+            loadSpill = { spillOps },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    spillOps = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 1
+        )
+        // Mark s-1 dirty in spill (e.g. failed updateOp write) so intakeAdditions re-attempts spill save.
+        assertFalse(
+            queue.updateOp("s-1") { existing ->
+                existing.copy(attempts = 4, nextAttemptAtMs = 88_000L, pendingPhoneHandoff = true)
+            }
+        )
+        allowSpillWrite = true
+        val spillRetry = queue.intakeAdditions(
+            listOf(makeOp("s-1", attempts = 0, nextAttemptAtMs = 0L)),
+            nowMs = 10_000L
+        )
+        assertTrue(spillRetry.allDurablyPersisted)
+        val persistedS1 = spillOps.first { it.opId == "s-1" }
+        assertEquals(4, persistedS1.attempts)
+        assertEquals(88_000L, persistedS1.nextAttemptAtMs)
+        assertTrue(persistedS1.pendingPhoneHandoff)
+
+        // 3. PendingFinishTelemetryStore.PendingStopIntent round-trip & lifecycle:
+        //    snapshot stays retained after summaries/unresolved settle until markStopDispatched.
+        var rawFinish: String? = null
+        fun makeFinishStore(hydrate: Boolean = false) = PendingFinishTelemetryStore(
+            loadPersisted = { rawFinish },
+            savePersisted = { next ->
+                rawFinish = next
+                true
+            },
+            hydrateOnInit = hydrate
+        )
+        val finishStore = makeFinishStore()
+        val stopIntent = PendingFinishTelemetryStore.PendingStopIntent(
+            stopClientId = "workoutStop-cid-1",
+            completedSets = listOf(
+                CompletedSet(
+                    clientId = "set-cid-1",
+                    sessionId = sessionId,
+                    setId = "101",
+                    weightKg = 60.0,
+                    reps = 10.0,
+                    duration = null,
+                    distanceKm = null,
+                    rpe = 8.0,
+                    rpeOnly = false,
+                    completedAtMs = 1_765_400_000_000L
+                )
+            ),
+            finishedAtMs = 1_765_400_120_000L,
+            elapsedSeconds = 120,
+            sendPresetWaiting = true
+        )
+        val finishSnap = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-stop-1",
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = 8L,
+            remainingSummaries = listOf(
+                HeartRateBatch("sum-stop-1", sessionId, exServer1, emptyList(), activeEnergyKcal = 12.0, allowDetachedSync = true, ownerId = "srv-a")
+            ),
+            unresolved = emptyList(),
+            planExercises = planAfter,
+            baselineServerIdsByLocal = emptyMap(),
+            alreadyMatchedServerIds = emptySet(),
+            stopIntent = stopIntent
+        )
+        assertTrue(finishStore.enqueue(finishSnap))
+        assertTrue(finishStore.markSummariesAccepted("snap-stop-1", setOf("sum-stop-1")))
+        // Still persisted because stopIntent has not been dispatched yet!
+        assertFalse(finishStore.isEmpty())
+        val restartedFinish = makeFinishStore(hydrate = true)
+        val restoredSnap = restartedFinish.listAll().single()
+        assertEquals("workoutStop-cid-1", restoredSnap.stopIntent?.stopClientId)
+        assertEquals(120, restoredSnap.stopIntent?.elapsedSeconds)
+        assertEquals(true, restoredSnap.stopIntent?.sendPresetWaiting)
+        assertEquals("set-cid-1", restoredSnap.stopIntent?.completedSets?.single()?.clientId)
+        // OutboundPayloads.workoutStop preserves deterministic clientId.
+        val stopJson = OutboundPayloads.workoutStop(
+            sessionId = sessionId,
+            completedSets = restoredSnap.stopIntent!!.completedSets,
+            ownerId = "srv-a",
+            allowDetachedSync = true,
+            finishedAtMs = restoredSnap.stopIntent!!.finishedAtMs,
+            elapsedSeconds = restoredSnap.stopIntent!!.elapsedSeconds,
+            clientId = restoredSnap.stopIntent!!.stopClientId
+        )
+        assertEquals("workoutStop-cid-1", stopJson.optString("clientId"))
+        // Once markStopDispatched runs, snapshot settles and clears disk.
+        assertTrue(restartedFinish.markStopDispatched("snap-stop-1"))
+        assertTrue(restartedFinish.isEmpty())
+        assertNull(rawFinish)
+    }
 }

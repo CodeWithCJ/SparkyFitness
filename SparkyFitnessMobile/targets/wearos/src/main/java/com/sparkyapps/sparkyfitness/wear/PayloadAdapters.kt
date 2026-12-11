@@ -1002,9 +1002,11 @@ object OutboundPayloads {
     ownerId: String? = null,
     allowDetachedSync: Boolean = false,
     finishedAtMs: Long? = null,
-    elapsedSeconds: Int? = null
+    elapsedSeconds: Int? = null,
+    clientId: String? = null
   ): JSONObject = JSONObject().apply {
     put("type", "workoutStop")
+    clientId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("clientId", it) }
     put("sessionId", sessionId)
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
     if (allowDetachedSync) put("allowDetachedSync", true)

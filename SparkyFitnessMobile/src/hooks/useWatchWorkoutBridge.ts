@@ -7689,6 +7689,16 @@ export function useWatchWorkoutBridge(
           const sessionId = payload.sessionId;
           const expectedOwner = ownerRef.current;
           const startEpoch = accountEpochRef.current;
+          const detachedChunkMeta = validChunkMeta(payload);
+          if (detachedChunkMeta != null) {
+            const arrivalKey = `${sessionId}:${payload.exerciseEntryId}:${detachedChunkMeta.groupId}`;
+            const prevArrival =
+              detachedChunkArrivalAtRef.current.get(arrivalKey);
+            detachedChunkArrivalAtRef.current.set(
+              arrivalKey,
+              prevArrival != null ? Math.min(prevArrival, arrivalAt) : arrivalAt
+            );
+          }
           if (!resolvingDetachedSessionsRef.current.has(sessionId)) {
             pruneSessions();
             if (
@@ -7706,16 +7716,6 @@ export function useWatchWorkoutBridge(
           }
           const heldList =
             pendingDetachedBatchesRef.current.get(sessionId) ?? [];
-          const detachedChunkMeta = validChunkMeta(payload);
-          if (detachedChunkMeta != null) {
-            const arrivalKey = `${sessionId}:${payload.exerciseEntryId}:${detachedChunkMeta.groupId}`;
-            const prevArrival =
-              detachedChunkArrivalAtRef.current.get(arrivalKey);
-            detachedChunkArrivalAtRef.current.set(
-              arrivalKey,
-              prevArrival != null ? Math.min(prevArrival, arrivalAt) : arrivalAt
-            );
-          }
           const batchKey = payload.clientId || payload.queueId;
           const existingHeld = batchKey
             ? heldList.find(

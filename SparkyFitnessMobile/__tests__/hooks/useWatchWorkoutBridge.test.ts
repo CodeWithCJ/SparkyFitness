@@ -23076,4 +23076,142 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       jest.useRealTimers();
     }
   });
+
+  it('retains earliest chunk arrival timestamp across MAX_TRACKED_SESSIONS overflow deferral', async () => {
+    jest.useFakeTimers();
+    try {
+      const fillerIds = [
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+      ];
+      const fillerEntryIds = [
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+      ];
+      const overflowSessionId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const overflowEntryId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+      mockGetWorkout.mockImplementation(async (sessionId: string) => {
+        const fillerIdx = fillerIds.indexOf(sessionId);
+        if (fillerIdx >= 0) {
+          return {
+            ...makeDetachedServerSession(sessionId),
+            exercises: [
+              {
+                id: fillerEntryIds[fillerIdx],
+                exercise_id: 1,
+                exercise_name: 'Bench',
+                sets: [],
+              },
+            ],
+          } as unknown as PresetSessionResponse;
+        }
+        return {
+          ...makeDetachedServerSession(overflowSessionId),
+          exercises: [
+            {
+              id: overflowEntryId,
+              exercise_id: 2,
+              exercise_name: 'Row',
+              sets: [],
+            },
+          ],
+        } as unknown as PresetSessionResponse;
+      });
+
+      let allowFillerAttach = false;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (fillerEntryIds.includes(entryId) && !allowFillerAttach) {
+          throw new ApiError('temporary unavailable', 503);
+        }
+      });
+
+      const overflowChunk = {
+        clientId: 'overflow-chunk-1',
+        sessionId: overflowSessionId,
+        exerciseEntryId: overflowEntryId,
+        samples: [
+          { t: '2026-12-10T14:30:00.000Z', bpm: 122 },
+          { t: '2026-12-10T14:30:30.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12,
+        allowDetachedSync: true,
+        chunkGroupId: 'overflow-group',
+        chunkIndex: 1,
+        chunkCount: 2,
+        ownerId: OWNER,
+      };
+      let overflowQueuedInNative = false;
+      mockPendingHeartRateBatches.mockImplementation(async () =>
+        overflowQueuedInNative ? [overflowChunk] : []
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Fill all 3 MAX_TRACKED_SESSIONS slots with unposted failing sessions.
+      for (let i = 0; i < fillerIds.length; i += 1) {
+        await act(async () => {
+          fire('onHeartRateBatch', {
+            clientId: `filler-${i}`,
+            sessionId: fillerIds[i],
+            exerciseEntryId: fillerEntryIds[i],
+            samples: detachedSamples,
+            activeEnergyKcal: 10,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(mockAckHeartRateBatches).toHaveBeenCalledWith([`filler-${i}`]);
+        });
+      }
+
+      // Now deliver the 4th session's incomplete chunk at t0: rejected by MAX_TRACKED_SESSIONS
+      // capacity guard (stays unacked in native queue), yet earliest arrival t0 must be captured!
+      overflowQueuedInNative = true;
+      await act(async () => {
+        fire('onHeartRateBatch', overflowChunk);
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalledWith(
+        overflowSessionId,
+        expect.anything()
+      );
+
+      // 40s pass while slots remain full; then filler slots clear and native replays overflowChunk.
+      allowFillerAttach = true;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(40_000);
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'overflow-chunk-1',
+        ]);
+      });
+      overflowQueuedInNative = false;
+      expect(
+        mockAttachTelemetry.mock.calls.some(([id]) => id === overflowEntryId)
+      ).toBe(false);
+
+      // Only 80s remain until t0 + 120s — advancing 80s must release overflowEntryId!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(80_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          overflowEntryId,
+          {
+            hrSamples: overflowChunk.samples,
+            activeEnergyKcal: 12,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

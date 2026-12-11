@@ -1174,13 +1174,20 @@ internal class DeferredWatchTelemetryStore(
   private val savePersisted: (String?) -> Boolean = { true },
   hydrateOnInit: Boolean = true
 ) {
+  internal data class PlannedEntry(
+    val localExerciseEntryId: String,
+    val serverExerciseEntryId: String,
+    val batch: HeartRateBatch,
+    val contributingClientIds: Set<String>
+  )
+
   internal data class PlannedResolution(
-    val entries: List<Triple<String, String, HeartRateBatch>>,
+    val entries: List<PlannedEntry>,
     val ownerId: String = "",
     val accountGen: Long = 0L
   ) {
     val batches: List<HeartRateBatch>
-      get() = entries.map { it.third }
+      get() = entries.map { it.batch }
   }
 
   private data class PendingItem(
@@ -1194,6 +1201,10 @@ internal class DeferredWatchTelemetryStore(
     val ownerId: String,
     val accountGen: Long,
     val matchedServerIds: MutableSet<String>,
+    val resolvedLocalToServer: MutableMap<String, String>,
+    // Keyed by immutable `clientId` so distinct captures coexist without in-place mutation or
+    // double-counting across retries/restarts, and `commitResolution` retires ONLY the exact
+    // contributing `clientId`s that were accepted.
     val pending: LinkedHashMap<String, PendingItem>
   )
 
@@ -1269,60 +1280,26 @@ internal class DeferredWatchTelemetryStore(
       it.accountGen == accountGen && it.ownerId == cleanOwner
     }
     val mergedMatched = HashSet<String>(alreadyMatchedServerIds)
+    val mergedResolvedMap = HashMap<String, String>()
     val mergedPending = LinkedHashMap<String, PendingItem>()
     if (sameScopeExisting != null) {
       mergedMatched.addAll(sameScopeExisting.matchedServerIds)
+      mergedResolvedMap.putAll(sameScopeExisting.resolvedLocalToServer)
       mergedPending.putAll(sameScopeExisting.pending)
     }
-    val existingClientIds = mergedPending.values.mapTo(HashSet()) { it.telemetry.clientId }
     for (item in unresolved) {
       val baseline = baselineServerIdsByLocal[item.localExerciseEntryId] ?: fallbackKnownServerIds
       val stableClientId = item.clientId.trim().ifEmpty { UUID.randomUUID().toString() }
-      if (stableClientId in existingClientIds) {
-        // Idempotent retry of an already-retained capture item: keep existing state unchanged.
+      if (mergedPending.containsKey(stableClientId)) {
+        // Idempotent retry of an already-retained capture item: keep existing immutable item.
         continue
       }
       val normalizedItem = if (stableClientId != item.clientId) item.copy(clientId = stableClientId) else item
-      val prevForLocal = mergedPending[item.localExerciseEntryId]
-      if (prevForLocal != null) {
-        // Merge a subsequent capture for the same local watch exercise without losing earlier
-        // samples, energy, or active duration.
-        val seenTs = prevForLocal.telemetry.samples.mapTo(HashSet()) { it.t }
-        val combinedSamples = ArrayList<HeartRateSample>(prevForLocal.telemetry.samples)
-        for (sample in normalizedItem.samples) {
-          if (combinedSamples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
-          if (seenTs.add(sample.t)) {
-            combinedSamples.add(sample)
-          }
-        }
-        if (combinedSamples.size > 1) {
-          combinedSamples.sortBy { it.t }
-        }
-        val combinedKcal = listOfNotNull(
-          prevForLocal.telemetry.activeEnergyKcal,
-          normalizedItem.activeEnergyKcal
-        ).takeIf { it.isNotEmpty() }?.sum()?.let { round(it * 100.0) / 100.0 }
-        val combinedDuration = listOfNotNull(
-          prevForLocal.telemetry.durationMinutes,
-          normalizedItem.durationMinutes
-        ).takeIf { it.isNotEmpty() }?.sum()?.let { round(it * 100.0) / 100.0 }
-        mergedPending[item.localExerciseEntryId] = prevForLocal.copy(
-          name = prevForLocal.name.ifBlank { namesById[item.localExerciseEntryId] ?: "" },
-          telemetry = prevForLocal.telemetry.copy(
-            samples = combinedSamples,
-            activeEnergyKcal = combinedKcal,
-            durationMinutes = combinedDuration
-          ),
-          baselineServerIds = prevForLocal.baselineServerIds.intersect(baseline)
-        )
-      } else {
-        mergedPending[item.localExerciseEntryId] = PendingItem(
-          name = namesById[item.localExerciseEntryId] ?: "",
-          telemetry = normalizedItem,
-          baselineServerIds = baseline
-        )
-        existingClientIds.add(stableClientId)
-      }
+      mergedPending[stableClientId] = PendingItem(
+        name = namesById[item.localExerciseEntryId] ?: "",
+        telemetry = normalizedItem,
+        baselineServerIds = baseline
+      )
     }
     val candidate = LinkedHashMap(bySession)
     candidate.remove(sessionId)
@@ -1331,6 +1308,7 @@ internal class DeferredWatchTelemetryStore(
       ownerId = cleanOwner,
       accountGen = accountGen,
       matchedServerIds = mergedMatched,
+      resolvedLocalToServer = mergedResolvedMap,
       pending = mergedPending
     )
     val encoded = serializeEntries(candidate)
@@ -1344,9 +1322,9 @@ internal class DeferredWatchTelemetryStore(
   }
 
   /**
-   * Computes matched `(localId, serverId, HeartRateBatch)` resolutions for [sessionId] using each
-   * item's stable persisted `clientId` WITHOUT mutating pending entries yet, so callers can
-   * perform async durable submission outside [lock] before invoking [commitResolution].
+   * Computes matched [PlannedEntry] resolutions for [sessionId] from immutable pending items
+   * WITHOUT mutating pending entries yet, so callers can perform async durable submission outside
+   * [lock] before invoking [commitResolution] (which retires ONLY `contributingClientIds`).
    */
   fun planResolution(
     sessionId: String,
@@ -1384,40 +1362,105 @@ internal class DeferredWatchTelemetryStore(
       return@synchronized PlannedResolution(emptyList())
     }
     val nextIds = nextExercises.map { it.exerciseEntryId }.toSet()
-    val removedLocal = entry.pending
-      .filterKeys { localId -> !nextIds.contains(localId) }
-      .map { (localId, item) -> localId to item.name }
-    if (removedLocal.isEmpty()) return@synchronized PlannedResolution(emptyList())
-    val baselines = removedLocal.associate { (localId, _) ->
-      localId to (entry.pending[localId]?.baselineServerIds.orEmpty() + entry.matchedServerIds)
-    }
-    val candidateServer = nextExercises
-      .filter { ex ->
-        WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
-          !entry.matchedServerIds.contains(ex.exerciseEntryId) &&
-          baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
+    val groupedByLocal = LinkedHashMap<String, MutableList<PendingItem>>()
+    for (item in entry.pending.values) {
+      val localId = item.telemetry.localExerciseEntryId
+      if (!nextIds.contains(localId)) {
+        groupedByLocal.getOrPut(localId) { mutableListOf() }.add(item)
       }
-      .map { it.exerciseEntryId to it.name }
-    if (candidateServer.isEmpty()) return@synchronized PlannedResolution(emptyList())
-    val matches = matchReconciledWatchExercisesWithBaselines(removedLocal, candidateServer, baselines)
+    }
+    if (groupedByLocal.isEmpty()) return@synchronized PlannedResolution(emptyList())
+
+    val matches = mutableListOf<Pair<String, String>>()
+    val unmappedLocal = mutableListOf<Pair<String, String>>()
+    for ((localId, items) in groupedByLocal) {
+      val priorServerId = entry.resolvedLocalToServer[localId]
+      if (priorServerId != null && WatchTelemetryPayloadBuilder.isValidUuid(priorServerId)) {
+        matches.add(localId to priorServerId)
+      } else {
+        val label = items.firstOrNull { it.name.isNotBlank() }?.name ?: ""
+        unmappedLocal.add(localId to label)
+      }
+    }
+    if (unmappedLocal.isNotEmpty()) {
+      val baselines = unmappedLocal.associate { (localId, _) ->
+        val items = groupedByLocal[localId].orEmpty()
+        val combinedBaseline = items
+          .map { it.baselineServerIds }
+          .reduceOrNull { acc, next -> acc.intersect(next) }
+          .orEmpty()
+        localId to (combinedBaseline + entry.matchedServerIds)
+      }
+      val candidateServer = nextExercises
+        .filter { ex ->
+          WatchTelemetryPayloadBuilder.isValidUuid(ex.exerciseEntryId) &&
+            !entry.matchedServerIds.contains(ex.exerciseEntryId) &&
+            baselines.values.any { baseline -> !baseline.contains(ex.exerciseEntryId) }
+        }
+        .map { it.exerciseEntryId to it.name }
+      if (candidateServer.isNotEmpty()) {
+        matches.addAll(matchReconciledWatchExercisesWithBaselines(unmappedLocal, candidateServer, baselines))
+      }
+    }
     if (matches.isEmpty()) return@synchronized PlannedResolution(emptyList())
-    val planned = ArrayList<Triple<String, String, HeartRateBatch>>(matches.size)
+
+    val planned = ArrayList<PlannedEntry>(matches.size)
     for ((localId, serverId) in matches) {
-      val item = entry.pending[localId]?.telemetry ?: continue
+      val items = groupedByLocal[localId].orEmpty()
+      if (items.isEmpty()) continue
+      val contributingClientIds = items.mapTo(LinkedHashSet()) { it.telemetry.clientId }
+      val batch = if (items.size == 1) {
+        val single = items[0].telemetry
+        HeartRateBatch(
+          clientId = single.clientId,
+          sessionId = entry.sessionId,
+          exerciseEntryId = serverId,
+          samples = single.samples,
+          activeEnergyKcal = single.activeEnergyKcal,
+          durationMinutes = single.durationMinutes,
+          allowDetachedSync = true,
+          ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
+        )
+      } else {
+        val seenTs = HashSet<String>()
+        val combinedSamples = ArrayList<HeartRateSample>()
+        for (p in items) {
+          for (s in p.telemetry.samples) {
+            if (combinedSamples.size >= WatchTelemetryPayloadBuilder.MAX_HR_SAMPLES) break
+            if (seenTs.add(s.t)) combinedSamples.add(s)
+          }
+        }
+        if (combinedSamples.size > 1) combinedSamples.sortBy { it.t }
+        val combinedKcal = items
+          .mapNotNull { it.telemetry.activeEnergyKcal }
+          .takeIf { it.isNotEmpty() }
+          ?.sum()
+          ?.let { round(it * 100.0) / 100.0 }
+        val combinedDuration = items
+          .mapNotNull { it.telemetry.durationMinutes }
+          .takeIf { it.isNotEmpty() }
+          ?.sum()
+          ?.let { round(it * 100.0) / 100.0 }
+        val combinedClientId = UUID.nameUUIDFromBytes(
+          contributingClientIds.sorted().joinToString("|").toByteArray(Charsets.UTF_8)
+        ).toString()
+        HeartRateBatch(
+          clientId = combinedClientId,
+          sessionId = entry.sessionId,
+          exerciseEntryId = serverId,
+          samples = combinedSamples,
+          activeEnergyKcal = combinedKcal,
+          durationMinutes = combinedDuration,
+          allowDetachedSync = true,
+          ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
+        )
+      }
       planned.add(
-        Triple(
-          localId,
-          serverId,
-          HeartRateBatch(
-            clientId = item.clientId,
-            sessionId = entry.sessionId,
-            exerciseEntryId = serverId,
-            samples = item.samples,
-            activeEnergyKcal = item.activeEnergyKcal,
-            durationMinutes = item.durationMinutes,
-            allowDetachedSync = true,
-            ownerId = entry.ownerId.takeIf { it.isNotEmpty() }
-          )
+        PlannedEntry(
+          localExerciseEntryId = localId,
+          serverExerciseEntryId = serverId,
+          batch = batch,
+          contributingClientIds = contributingClientIds
         )
       )
     }
@@ -1429,9 +1472,10 @@ internal class DeferredWatchTelemetryStore(
   }
 
   /**
-   * Retires ONLY the entries from [planned] whose `clientId` appears in [acceptedClientIds],
-   * leaving any unaccepted entries intact with their original stable `clientId`.
-   * Returns `true` when persistence succeeded (or no mutations were needed).
+   * Retires ONLY the exact `contributingClientIds` from [planned] whose batch `clientId` appears
+   * in [acceptedClientIds], leaving any unaccepted or newly retained items intact with their
+   * original stable `clientId`. Records `resolvedLocalToServer` so later captures for the same
+   * local exercise can immediately resolve to its server UUID.
    */
   fun commitResolution(
     sessionId: String,
@@ -1442,12 +1486,17 @@ internal class DeferredWatchTelemetryStore(
     if (acceptedClientIds.isEmpty() || planned.entries.isEmpty()) return@synchronized true
     val entry = bySession[sessionId] ?: return@synchronized true
     var changed = false
-    for ((localId, serverId, batch) in planned.entries) {
-      if (batch.clientId !in acceptedClientIds) continue
-      val current = entry.pending[localId]
-      if (current != null && current.telemetry.clientId == batch.clientId) {
-        entry.pending.remove(localId)
-        entry.matchedServerIds.add(serverId)
+    for (pe in planned.entries) {
+      if (pe.batch.clientId !in acceptedClientIds) continue
+      var removedAny = false
+      for (cid in pe.contributingClientIds) {
+        if (entry.pending.remove(cid) != null) {
+          removedAny = true
+        }
+      }
+      if (removedAny) {
+        entry.matchedServerIds.add(pe.serverExerciseEntryId)
+        entry.resolvedLocalToServer[pe.localExerciseEntryId] = pe.serverExerciseEntryId
         changed = true
       }
     }
@@ -1552,10 +1601,17 @@ internal class DeferredWatchTelemetryStore(
       val matchedArr = JSONArray()
       for (id in entry.matchedServerIds) matchedArr.put(id)
       obj.put("matchedServerIds", matchedArr)
+      if (entry.resolvedLocalToServer.isNotEmpty()) {
+        val resolvedObj = JSONObject()
+        for ((localId, serverId) in entry.resolvedLocalToServer) {
+          resolvedObj.put(localId, serverId)
+        }
+        obj.put("resolvedLocalToServer", resolvedObj)
+      }
       val pendingArr = JSONArray()
-      for ((localId, item) in entry.pending) {
+      for (item in entry.pending.values) {
         val pObj = JSONObject()
-        pObj.put("localId", localId)
+        pObj.put("localId", item.telemetry.localExerciseEntryId)
         pObj.put("clientId", item.telemetry.clientId)
         pObj.put("name", item.name)
         val samplesArr = JSONArray()
@@ -1591,6 +1647,18 @@ internal class DeferredWatchTelemetryStore(
         if (matchedArr != null) {
           for (j in 0 until matchedArr.length()) {
             matchedArr.optString(j, "").trim().takeIf { it.isNotEmpty() }?.let { matched.add(it) }
+          }
+        }
+        val resolvedMap = HashMap<String, String>()
+        val resolvedObj = obj.optJSONObject("resolvedLocalToServer")
+        if (resolvedObj != null) {
+          val keys = resolvedObj.keys()
+          while (keys.hasNext()) {
+            val lId = keys.next().trim()
+            val sId = resolvedObj.optString(lId, "").trim()
+            if (lId.isNotEmpty() && WatchTelemetryPayloadBuilder.isValidUuid(sId)) {
+              resolvedMap[lId] = sId
+            }
           }
         }
         val pendingMap = LinkedHashMap<String, PendingItem>()
@@ -1631,7 +1699,7 @@ internal class DeferredWatchTelemetryStore(
                 baseArr.optString(k, "").trim().takeIf { it.isNotEmpty() }?.let { baselines.add(it) }
               }
             }
-            pendingMap[localId] = PendingItem(
+            pendingMap[clientId] = PendingItem(
               name = name,
               telemetry = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
                 localExerciseEntryId = localId,
@@ -1650,6 +1718,7 @@ internal class DeferredWatchTelemetryStore(
             ownerId = ownerId,
             accountGen = accountGen,
             matchedServerIds = matched,
+            resolvedLocalToServer = resolvedMap,
             pending = pendingMap
           )
         }
@@ -1677,6 +1746,14 @@ internal class PendingFinishTelemetryStore(
   private val savePersisted: (String?) -> Boolean = { true },
   hydrateOnInit: Boolean = true
 ) {
+  internal data class PendingStopIntent(
+    val stopClientId: String,
+    val completedSets: List<CompletedSet>,
+    val finishedAtMs: Long,
+    val elapsedSeconds: Int,
+    val sendPresetWaiting: Boolean = false
+  )
+
   internal data class Snapshot(
     val snapshotId: String = UUID.randomUUID().toString(),
     val sessionId: String,
@@ -1687,8 +1764,14 @@ internal class PendingFinishTelemetryStore(
     val unresolvedRetained: Boolean = false,
     val planExercises: List<PlannedExercise>,
     val baselineServerIdsByLocal: Map<String, Set<String>>,
-    val alreadyMatchedServerIds: Set<String>
+    val alreadyMatchedServerIds: Set<String>,
+    val stopIntent: PendingStopIntent? = null
   )
+
+  private fun isSettled(snapshot: Snapshot): Boolean =
+    snapshot.remainingSummaries.isEmpty() &&
+      (snapshot.unresolved.isEmpty() || snapshot.unresolvedRetained) &&
+      snapshot.stopIntent == null
 
   // Lock ordering: `ioLock` -> `lock` only (never `lock` -> `ioLock`).
   // `lock` guards fast in-memory state only; all JSON serialization/parsing and atomic
@@ -1802,7 +1885,7 @@ internal class PendingFinishTelemetryStore(
    * synchronously on the main thread during `finishWorkout`); never evicts unaccepted snapshots.
    */
   fun enqueueInMemory(snapshot: Snapshot) = synchronized(lock) {
-    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return@synchronized
+    if (isSettled(snapshot)) return@synchronized
     snapshots[snapshot.snapshotId] = snapshot
     mutationVersion += 1L
   }
@@ -1810,7 +1893,7 @@ internal class PendingFinishTelemetryStore(
   /** Convenience helper for unit tests and IO callers that enqueue and persist immediately. */
   fun enqueue(snapshot: Snapshot): Boolean {
     ensureHydrated()
-    if (snapshot.remainingSummaries.isEmpty() && snapshot.unresolved.isEmpty()) return true
+    if (isSettled(snapshot)) return true
     synchronized(lock) {
       snapshots[snapshot.snapshotId] = snapshot
       mutationVersion += 1L
@@ -1851,7 +1934,7 @@ internal class PendingFinishTelemetryStore(
       val remaining = cur.remainingSummaries.filterNot { it.clientId in acceptedClientIds }
       if (remaining.size == cur.remainingSummaries.size) return@synchronized false
       val updated = cur.copy(remainingSummaries = remaining)
-      if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
+      if (isSettled(updated)) {
         snapshots.remove(snapshotId)
       } else {
         snapshots[snapshotId] = updated
@@ -1867,7 +1950,28 @@ internal class PendingFinishTelemetryStore(
     val changed = synchronized(lock) {
       val cur = snapshots[snapshotId] ?: return@synchronized false
       val updated = cur.copy(unresolvedRetained = true)
-      if (updated.remainingSummaries.isEmpty()) {
+      if (isSettled(updated)) {
+        snapshots.remove(snapshotId)
+      } else {
+        snapshots[snapshotId] = updated
+      }
+      mutationVersion += 1L
+      true
+    }
+    return if (changed) persistDirty(forceWrite = false) else true
+  }
+
+  /**
+   * Retires [Snapshot.stopIntent] ONLY after durable workout-stop intake confirms acceptance,
+   * removing the snapshot once telemetry and stop intent have both settled.
+   */
+  fun markStopDispatched(snapshotId: String): Boolean {
+    ensureHydrated()
+    val changed = synchronized(lock) {
+      val cur = snapshots[snapshotId] ?: return@synchronized false
+      if (cur.stopIntent == null) return@synchronized false
+      val updated = cur.copy(stopIntent = null)
+      if (isSettled(updated)) {
         snapshots.remove(snapshotId)
       } else {
         snapshots[snapshotId] = updated
@@ -1897,7 +2001,7 @@ internal class PendingFinishTelemetryStore(
         unresolved = remainingUnresolved,
         alreadyMatchedServerIds = cur.alreadyMatchedServerIds + matchedServerIds
       )
-      if (updated.remainingSummaries.isEmpty() && (updated.unresolved.isEmpty() || updated.unresolvedRetained)) {
+      if (isSettled(updated)) {
         snapshots.remove(snapshotId)
       } else {
         snapshots[snapshotId] = updated
@@ -2036,6 +2140,30 @@ internal class PendingFinishTelemetryStore(
       val matchedArr = JSONArray()
       for (id in snap.alreadyMatchedServerIds) matchedArr.put(id)
       obj.put("alreadyMatchedServerIds", matchedArr)
+      snap.stopIntent?.let { stop ->
+        val stopObj = JSONObject()
+        stopObj.put("stopClientId", stop.stopClientId)
+        stopObj.put("finishedAtMs", stop.finishedAtMs)
+        stopObj.put("elapsedSeconds", stop.elapsedSeconds)
+        stopObj.put("sendPresetWaiting", stop.sendPresetWaiting)
+        val csArr = JSONArray()
+        for (cs in stop.completedSets) {
+          val cObj = JSONObject()
+          cObj.put("clientId", cs.clientId)
+          cObj.put("sessionId", cs.sessionId)
+          cObj.put("setId", cs.setId)
+          cs.weightKg?.let { cObj.put("weightKg", it) }
+          cs.reps?.let { cObj.put("reps", it) }
+          cs.duration?.let { cObj.put("duration", it) }
+          cs.distanceKm?.let { cObj.put("distanceKm", it) }
+          cs.rpe?.let { cObj.put("rpe", it) }
+          cObj.put("rpeOnly", cs.rpeOnly)
+          cObj.put("completedAtMs", cs.completedAtMs)
+          csArr.put(cObj)
+        }
+        stopObj.put("completedSets", csArr)
+        obj.put("stopIntent", stopObj)
+      }
       arr.put(obj)
     }
     return arr.toString()
@@ -2166,21 +2294,75 @@ internal class PendingFinishTelemetryStore(
             matchedArr.optString(j, "").trim().takeIf { it.isNotEmpty() }?.let { matched.add(it) }
           }
         }
-        if (summaries.isNotEmpty() || (unresolved.isNotEmpty() && !unresolvedRetained)) {
-          result.add(
-            Snapshot(
-              snapshotId = snapshotId,
-              sessionId = sessionId,
-              ownerId = ownerId,
-              accountGen = accountGen,
-              remainingSummaries = summaries,
-              unresolved = unresolved,
-              unresolvedRetained = unresolvedRetained,
-              planExercises = planExercises,
-              baselineServerIdsByLocal = baselines,
-              alreadyMatchedServerIds = matched
+        val stopIntent = obj.optJSONObject("stopIntent")?.let { stopObj ->
+          val stopClientId = stopObj.optString("stopClientId", "").trim()
+          if (stopClientId.isEmpty()) {
+            null
+          } else {
+            val completedSets = mutableListOf<CompletedSet>()
+            val csArr = stopObj.optJSONArray("completedSets")
+            if (csArr != null) {
+              for (j in 0 until csArr.length()) {
+                val cObj = csArr.optJSONObject(j) ?: continue
+                val csClientId = cObj.optString("clientId", "").trim()
+                val csSessionId = cObj.optString("sessionId", sessionId).trim()
+                val csSetId = cObj.optString("setId", "").trim()
+                if (csClientId.isEmpty() || csSetId.isEmpty()) continue
+                val weightKg = if (cObj.has("weightKg") && !cObj.isNull("weightKg")) {
+                  cObj.optDouble("weightKg", Double.NaN).takeIf { it.isFinite() }
+                } else null
+                val reps = if (cObj.has("reps") && !cObj.isNull("reps")) {
+                  cObj.optDouble("reps", Double.NaN).takeIf { it.isFinite() }
+                } else null
+                val duration = if (cObj.has("duration") && !cObj.isNull("duration")) {
+                  cObj.optInt("duration")
+                } else null
+                val distanceKm = if (cObj.has("distanceKm") && !cObj.isNull("distanceKm")) {
+                  cObj.optDouble("distanceKm", Double.NaN).takeIf { it.isFinite() }
+                } else null
+                val rpe = if (cObj.has("rpe") && !cObj.isNull("rpe")) {
+                  cObj.optDouble("rpe", Double.NaN).takeIf { it.isFinite() }
+                } else null
+                completedSets.add(
+                  CompletedSet(
+                    clientId = csClientId,
+                    sessionId = csSessionId,
+                    setId = csSetId,
+                    weightKg = weightKg,
+                    reps = reps,
+                    duration = duration,
+                    distanceKm = distanceKm,
+                    rpe = rpe,
+                    rpeOnly = cObj.optBoolean("rpeOnly", false),
+                    completedAtMs = cObj.optLong("completedAtMs", 0L)
+                  )
+                )
+              }
+            }
+            PendingStopIntent(
+              stopClientId = stopClientId,
+              completedSets = completedSets,
+              finishedAtMs = stopObj.optLong("finishedAtMs", 0L),
+              elapsedSeconds = stopObj.optInt("elapsedSeconds", 0),
+              sendPresetWaiting = stopObj.optBoolean("sendPresetWaiting", false)
             )
-          )
+          }
+        }
+        val parsed = Snapshot(
+          snapshotId = snapshotId,
+          sessionId = sessionId,
+          ownerId = ownerId,
+          accountGen = accountGen,
+          remainingSummaries = summaries,
+          unresolved = unresolved,
+          unresolvedRetained = unresolvedRetained,
+          planExercises = planExercises,
+          baselineServerIdsByLocal = baselines,
+          alreadyMatchedServerIds = matched,
+          stopIntent = stopIntent
+        )
+        if (!isSettled(parsed)) {
+          result.add(parsed)
         }
       }
       result

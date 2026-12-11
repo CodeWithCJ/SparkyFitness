@@ -810,7 +810,15 @@ class WearSessionManager private constructor(private val appContext: Context) :
           val existingDeferred = deferredExcessOps[op.opId]
           previousDeferred[op.opId] = existingDeferred
           val sticky = op.pendingPhoneHandoff || (existingDeferred?.pendingPhoneHandoff == true)
-          val stored = op.copy(pendingPhoneHandoff = sticky, nextAttemptAtMs = 0L)
+          val stored = if (existingDeferred != null) {
+            if (sticky != existingDeferred.pendingPhoneHandoff) {
+              existingDeferred.copy(pendingPhoneHandoff = sticky)
+            } else {
+              existingDeferred
+            }
+          } else {
+            op.copy(pendingPhoneHandoff = sticky, nextAttemptAtMs = 0L)
+          }
           deferredExcessOps[op.opId] = stored
           spillAttemptOps.add(stored)
         }
@@ -3140,6 +3148,69 @@ class WearSessionManager private constructor(private val appContext: Context) :
       }
       intakeResult.acceptedOpIds + permanentlyInvalidIds
     }
+
+  override suspend fun submitDirectWorkoutStop(
+    payload: JSONObject,
+    expectedOwnerId: String,
+    expectedAccountGen: Long
+  ): Boolean = withContext(Dispatchers.IO) {
+    directWorkoutRestoreDone.await()
+    val targetOwner = expectedOwnerId.trim()
+    val sessionId = payload.optString("sessionId", "").trim()
+    val clientId = payload.optString("clientId", "").trim()
+    if (targetOwner.isEmpty() || sessionId.isEmpty() || clientId.isEmpty()) {
+      return@withContext false
+    }
+    val stopPayload = JSONObject(payload.toString()).apply {
+      put("ownerId", targetOwner)
+      put("allowDetachedSync", true)
+      if (!has("expectedRevision")) {
+        WearDirectApiClient.getDirectWorkoutRevision(sessionId)?.let { rev ->
+          put("expectedRevision", rev)
+        }
+      }
+    }
+    val opToken = outboundSeq.incrementAndGet()
+    inFlightTracker.register(clientId, opToken, expectedAccountGen)
+    val callback = DirectWorkoutOpCallback(
+      clientId = clientId,
+      opToken = opToken,
+      onResult = null
+    )
+    var accountMismatch = false
+    val persisted = synchronized(directWorkoutRetryLock) {
+      if (
+        checkInStore.currentAccountGeneration() != expectedAccountGen ||
+        checkInStore.activeOwnerId()?.trim() != targetOwner
+      ) {
+        accountMismatch = true
+        false
+      } else {
+        enqueuePendingDirectWorkoutOp(
+          PendingDirectWorkoutOp(
+            opId = clientId,
+            sessionId = sessionId,
+            ownerId = targetOwner,
+            queueType = "workoutStop",
+            queueKey = clientId,
+            payloadJson = stopPayload.toString(),
+            enqueuedGeneration = expectedAccountGen
+          ),
+          callback
+        )
+      }
+    }
+    if (accountMismatch) {
+      inFlightTracker.release(clientId, opToken)
+      return@withContext false
+    }
+    if (persisted) {
+      directWorkoutDrainSignal.trySend(expectedAccountGen)
+    } else {
+      scheduleDirectWorkoutRetry(expectedAccountGen)
+    }
+    persisted
+  }
 
   override fun cancelWaterTap(clientId: String, ownerId: String) {
     if (clientId.isBlank()) return
