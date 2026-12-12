@@ -546,7 +546,8 @@ object ContextPayloadMapper {
             carry = rawSet.optBooleanOrNull("carry"),
             targetDistanceKm = rawSet.optDoubleOrNull("targetDistanceKm"),
             weighted = rawSet.optBooleanOrNull("weighted"),
-            sideSwitchSetId = rawSet.optStringOrNull("sideSwitchSetId")
+            sideSwitchSetId = rawSet.optStringOrNull("sideSwitchSetId"),
+            side = rawSet.optStringOrNull("side")
           )
         )
       }

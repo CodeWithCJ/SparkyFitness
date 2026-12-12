@@ -3764,7 +3764,17 @@ private fun formatNextTarget(step: WorkoutStep, workoutStore: WorkoutSessionStor
 }
 
 @Composable
-private fun localizedSetProgressLabel(step: WorkoutStep): String = when (step.setType?.lowercase(Locale.US)) {
+private fun localizedSetProgressLabel(step: WorkoutStep): String {
+  val base = localizedSetTypeProgressLabel(step)
+  return when (step.side?.lowercase(Locale.US)) {
+    "left" -> stringResource(R.string.workout_new_set_side, base, stringResource(R.string.workout_new_side_left))
+    "right" -> stringResource(R.string.workout_new_set_side, base, stringResource(R.string.workout_new_side_right))
+    else -> base
+  }
+}
+
+@Composable
+private fun localizedSetTypeProgressLabel(step: WorkoutStep): String = when (step.setType?.lowercase(Locale.US)) {
   "warmup" -> stringResource(R.string.workout_new_warmup_of, step.setIndexInExercise, step.totalSetsInExercise)
   "drop" -> stringResource(R.string.workout_new_drop_of, step.setIndexInExercise, step.totalSetsInExercise)
   "failure" -> stringResource(R.string.workout_new_failure_of, step.setIndexInExercise, step.totalSetsInExercise)
