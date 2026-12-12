@@ -8307,7 +8307,13 @@
     },
     "views": {
       "strength": "Strength",
-      "cardio": "Cardio"
+      "cardio": "Cardio",
+      "mobility": "Mobility"
+    },
+    "mobility": {
+      "duration": "{{value}} min",
+      "empty": "No mobility sessions in this range",
+      "loadFailed": "Failed to load mobility sessions"
     },
     "runningForm": {
       "title": "Running form",
