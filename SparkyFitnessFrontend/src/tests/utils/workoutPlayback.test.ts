@@ -969,7 +969,7 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
   });
 
-  it('keeps each set\'s stored row, side and the exercise\'s volume counting through a resume and finish', () => {
+  it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
     const draft = createWorkoutPlaybackDraftFromSession(
       buildResumedSession(5)
     )!;
