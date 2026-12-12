@@ -36,9 +36,35 @@ final class WatchPageTests: XCTestCase {
         XCTAssertFalse(pages.contains(.medications))
     }
 
-    func testOnlyMedicationsPagesBelongToAFeature() {
+    func testOnlyMedicationsAndFastingPagesBelongToAFeature() {
         XCTAssertEqual(WatchPage.medications.feature, "medications")
-        XCTAssertNil(WatchPage.goals.feature)
-        XCTAssertNil(WatchPage.workout.feature)
+        XCTAssertEqual(WatchPage.fasting.feature, "fasting")
+        for page in WatchPage.allCases where page != .medications && page != .fasting {
+            XCTAssertNil(page.feature, "\(page) should not belong to a feature")
+        }
+    }
+
+    func testFastingTurnedOffDropsOnlyTheFastingPage() {
+        let pages = WatchPage.visible(
+            order: nil,
+            hidden: [],
+            offFeatures: ["fasting"],
+            workoutActive: false
+        )
+        XCTAssertFalse(pages.contains(.fasting))
+        XCTAssertTrue(pages.contains(.medications))
+        XCTAssertTrue(pages.contains(.steps))
+    }
+
+    func testBothFeaturesOffDropBothPagesAndKeepTheRestInOrder() {
+        let pages = WatchPage.visible(
+            order: ["fasting", "steps", "medications", "goals"],
+            hidden: [],
+            offFeatures: ["medications", "fasting"],
+            workoutActive: false
+        )
+        XCTAssertEqual(Array(pages.prefix(2)), [.steps, .goals])
+        XCTAssertFalse(pages.contains(.fasting))
+        XCTAssertFalse(pages.contains(.medications))
     }
 }
