@@ -185,6 +185,8 @@ router.post(
  *     responses:
  *       200:
  *         description: Login result.
+ *       409:
+ *         description: The Garmin connection was removed while signing in; start the sign-in again.
  *       429:
  *         description: Too many MFA codes tried in the last 5 minutes.
  */
@@ -230,7 +232,8 @@ router.post(
         );
         if (!provider) {
           return res.status(409).json({
-            error: 'Garmin connection was removed. Please try again.',
+            error:
+              'The Garmin connection was removed while signing in. Please sign in to Garmin again.',
           });
         }
         return res.status(200).json({ status: 'success', provider });

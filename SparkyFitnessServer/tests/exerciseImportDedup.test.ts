@@ -396,3 +396,39 @@ describe('external exercise import dedup', () => {
     });
   });
 });
+
+describe('exercise import image limits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const rowWithImages = (name: string, count: number) => ({
+    name,
+    primary_muscles: 'chest',
+    images: Array.from(
+      { length: count },
+      (_, i) => `https://example.com/${name}-${i}.png`
+    ).join(','),
+  });
+
+  it('refuses an exercise that lists more than 10 images, before saving or downloading', async () => {
+    await expect(
+      exerciseService.importExercisesFromJson('user-1', [
+        rowWithImages('a', 11),
+      ])
+    ).rejects.toThrow(/maximum 10 per exercise/);
+    expect(downloadImage).not.toHaveBeenCalled();
+    expect(exerciseDb.createExercise).not.toHaveBeenCalled();
+  });
+
+  it('refuses an import that lists more than 200 images in all', async () => {
+    const rows = Array.from({ length: 21 }, (_, i) =>
+      rowWithImages(`e${i}`, 10)
+    );
+    await expect(
+      exerciseService.importExercisesFromJson('user-1', rows)
+    ).rejects.toThrow(/maximum 200 per import/);
+    expect(downloadImage).not.toHaveBeenCalled();
+    expect(exerciseDb.createExercise).not.toHaveBeenCalled();
+  });
+});

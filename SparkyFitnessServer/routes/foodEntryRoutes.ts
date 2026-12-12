@@ -167,6 +167,15 @@ router.get(
  *                 maxItems: 5000
  *                 items:
  *                   type: object
+ *               row_indexes:
+ *                 type: array
+ *                 description: >
+ *                   Optional. Each entry's place in the whole file when a
+ *                   large file is sent in several requests; one whole number
+ *                   per entry.
+ *                 items:
+ *                   type: integer
+ *                   minimum: 0
  *               scope:
  *                 type: object
  *                 properties:
@@ -178,12 +187,13 @@ router.get(
  *       200:
  *         description: Per-row import results (processed/errors/skipped).
  *       400:
- *         description: Entries are required, or more than 5000 were sent.
+ *         description: Entries are required, more than 5000 were sent, or row_indexes does not match them.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition, nutritionBasis } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis, row_indexes } =
+    req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
@@ -191,6 +201,24 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
     return res.status(400).json({
       error: `Too many entries in one request (maximum ${FOOD_DIARY_IMPORT_MAX_ROWS}).`,
     });
+  }
+  // A file sent in several requests passes each row's place in the whole
+  // file, so a row is saved under the same identity as in one request.
+  let rowIndexes: number[] | undefined;
+  if (row_indexes !== undefined) {
+    if (
+      !Array.isArray(row_indexes) ||
+      row_indexes.length !== entries.length ||
+      !row_indexes.every(
+        (value: unknown) =>
+          typeof value === 'number' && Number.isInteger(value) && value >= 0
+      )
+    ) {
+      return res.status(400).json({
+        error: 'row_indexes must list one whole number (0 or more) per entry.',
+      });
+    }
+    rowIndexes = row_indexes;
   }
   const normalizedBasis =
     nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
@@ -201,7 +229,8 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
       entries,
       scope || {},
       overrideNutrition === true,
-      normalizedBasis
+      normalizedBasis,
+      rowIndexes
     );
     res.status(200).json(result);
   } catch (error) {

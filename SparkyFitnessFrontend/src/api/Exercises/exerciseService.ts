@@ -8,7 +8,9 @@ import {
   HistoryImportEntry,
 } from '@/types/exercises';
 import {
+  EXERCISE_IMPORT_MAX_IMAGES,
   EXERCISE_IMPORT_MAX_ROWS,
+  exerciseImportImageUrls,
   exerciseSnapshotResponseSchema,
 } from '@workspace/shared';
 import type { BodyFigure, ImportFitResponse } from '@workspace/shared';
@@ -247,26 +249,49 @@ const isExerciseImportConflict = (
   (error as ExerciseImportConflict).status === 409 &&
   Array.isArray((error as ExerciseImportConflict).data?.duplicates);
 
+// Splits exercises into requests the server accepts: at most
+// EXERCISE_IMPORT_MAX_ROWS exercises and EXERCISE_IMPORT_MAX_IMAGES image URLs
+// each. One exercise over the per-exercise image limit is left for the server
+// to refuse with its own message.
+const exerciseImportBatches = <T extends { images?: unknown }>(
+  exercises: readonly T[]
+): T[][] => {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let images = 0;
+  for (const exercise of exercises) {
+    const count = exerciseImportImageUrls(exercise.images).length;
+    if (
+      current.length > 0 &&
+      (current.length >= EXERCISE_IMPORT_MAX_ROWS ||
+        images + count > EXERCISE_IMPORT_MAX_IMAGES)
+    ) {
+      batches.push(current);
+      current = [];
+      images = 0;
+    }
+    current.push(exercise);
+    images += count;
+  }
+  batches.push(current);
+  return batches;
+};
+
 export const importExercisesFromJson = async (
   exercises: Omit<ExerciseCSVData, 'id'>[]
 ): Promise<unknown> => {
-  // The server takes a limited number of exercises per request, so a large
-  // file goes in several requests. Duplicates are reported per request; they
-  // are gathered and reported once at the end, as for a single request.
+  // The server takes a limited number of exercises and images per request,
+  // so a large file goes in several requests. Duplicates are reported per
+  // request; they are gathered and reported once at the end, as for a single
+  // request.
   let conflict: ExerciseImportConflict | null = null;
   const duplicates: { name: string }[] = [];
   let lastResult: unknown = null;
-  for (
-    let start = 0;
-    start === 0 || start < exercises.length;
-    start += EXERCISE_IMPORT_MAX_ROWS
-  ) {
+  for (const batch of exerciseImportBatches(exercises)) {
     try {
       lastResult = await apiCall('/exercises/import-json', {
         method: 'POST',
-        body: {
-          exercises: exercises.slice(start, start + EXERCISE_IMPORT_MAX_ROWS),
-        },
+        body: { exercises: batch },
       });
     } catch (error) {
       if (!isExerciseImportConflict(error)) throw error;
@@ -275,8 +300,9 @@ export const importExercisesFromJson = async (
     }
   }
   if (conflict) {
-    conflict.data = { ...conflict.data, duplicates };
-    throw conflict;
+    throw Object.assign(conflict, {
+      data: { ...conflict.data, duplicates },
+    });
   }
   return lastResult;
 };

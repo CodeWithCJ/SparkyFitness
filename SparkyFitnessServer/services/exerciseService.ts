@@ -51,39 +51,33 @@ import {
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
 import { ValidationError } from '../utils/errors.js';
-import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
-
-/** Image URLs read from one imported exercise; any more are ignored. */
-const MAX_IMAGES_PER_IMPORT_ROW = 10;
-/** Images downloaded for one import in all; later ones are skipped. */
-const MAX_IMAGES_PER_IMPORT = 200;
+import {
+  EXERCISE_IMPORT_MAX_IMAGES,
+  EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+  EXERCISE_IMPORT_MAX_ROWS,
+  exerciseImportImageUrls,
+} from '@workspace/shared';
 
 /**
- * The image URLs of one imported exercise that may still be downloaded:
- * at most MAX_IMAGES_PER_IMPORT_ROW per exercise and whatever is left of the
- * import's budget, which this takes from.
+ * Refuses an import whose rows list more images than one request may fetch,
+ * before anything is saved or downloaded, so no row silently loses images.
  */
-function takeImportImageUrls(
-  raw: string,
-  budget: { remaining: number },
-  exerciseName: string
-): string[] {
-  const urls = raw
-    .split(',')
-    .map((url) => url.trim())
-    .filter((url) => url.length > 0);
-  const allowed = urls.slice(
-    0,
-    Math.min(MAX_IMAGES_PER_IMPORT_ROW, Math.max(0, budget.remaining))
-  );
-  budget.remaining -= allowed.length;
-  if (allowed.length < urls.length) {
-    log(
-      'warn',
-      `Exercise import: skipped ${urls.length - allowed.length} image(s) for ${exerciseName} (image limit reached).`
+function assertImportImageLimits(rows: readonly { images?: unknown }[]): void {
+  let total = 0;
+  rows.forEach((row, index) => {
+    const count = exerciseImportImageUrls(row.images).length;
+    if (count > EXERCISE_IMPORT_MAX_IMAGES_PER_ROW) {
+      throw new ValidationError(
+        `Row ${index + 1} lists ${count} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES_PER_ROW} per exercise).`
+      );
+    }
+    total += count;
+  });
+  if (total > EXERCISE_IMPORT_MAX_IMAGES) {
+    throw new ValidationError(
+      `This import lists ${total} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES} per import). Split it into smaller files.`
     );
   }
-  return allowed;
 }
 
 async function getExercisesWithPagination(
@@ -1787,7 +1781,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
         `Too many exercises in one file (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
       );
     }
-    const imageBudget = { remaining: MAX_IMAGES_PER_IMPORT };
+    assertImportImageLimits(data);
     const warningRowIndices = new Set<number>();
     if (warnings.length > 0) {
       log('warn', 'CSV parsing warnings:', warnings);
@@ -1856,11 +1850,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
         };
         // Handle images: download and store local paths
         if (row.images) {
-          const imageUrls = takeImportImageUrls(
-            String(row.images),
-            imageBudget,
-            exerciseName
-          );
+          const imageUrls = exerciseImportImageUrls(row.images);
           const localImagePaths = [];
           const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
           for (const imageUrl of imageUrls) {
@@ -2855,7 +2845,7 @@ async function importExercisesFromJson(
   let failedCount = 0;
   const failedRows = [];
   const duplicates = [];
-  const imageBudget = { remaining: MAX_IMAGES_PER_IMPORT };
+  assertImportImageLimits(exercisesArray);
   for (const exerciseData of exercisesArray) {
     try {
       const exerciseName = exerciseData.name ? exerciseData.name.trim() : null;
@@ -2917,11 +2907,7 @@ async function importExercisesFromJson(
       };
       // Handle images: download and store local paths
       if (exerciseData.images) {
-        const imageUrls = takeImportImageUrls(
-          String(exerciseData.images),
-          imageBudget,
-          exerciseName
-        );
+        const imageUrls = exerciseImportImageUrls(exerciseData.images);
         const localImagePaths = [];
         const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
         for (const imageUrl of imageUrls) {

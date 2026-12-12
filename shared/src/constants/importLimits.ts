@@ -4,6 +4,22 @@
  */
 export const FOOD_DIARY_IMPORT_MAX_ROWS = 5000;
 export const EXERCISE_IMPORT_MAX_ROWS = 2000;
+/** Image URLs one imported exercise may list. */
+export const EXERCISE_IMPORT_MAX_IMAGES_PER_ROW = 10;
+/** Image URLs one exercise import request may list in all. */
+export const EXERCISE_IMPORT_MAX_IMAGES = 200;
+
+/**
+ * The image URLs an imported exercise lists: its `images` value split on
+ * commas, blanks dropped. Anything but text lists none.
+ */
+export function exerciseImportImageUrls(images: unknown): string[] {
+  if (typeof images !== 'string') return [];
+  return images
+    .split(',')
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+}
 
 interface FoodDiaryImportGroupingRow {
   date?: string;

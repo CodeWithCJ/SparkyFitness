@@ -113,7 +113,9 @@ export const importFoodDiaryEntriesFromCsv = async (
   nutritionBasis: 'per_portion' | 'per_serving' = 'per_portion'
 ): Promise<FoodDiaryImportResult> => {
   // The server takes a limited number of rows per request, so a large file
-  // goes in several requests. A meal's rows always stay in one request.
+  // goes in several requests. A meal's rows always stay in one request, and
+  // each row's place in the whole file goes with it, so rows are saved under
+  // the same identity as in one request (a re-import updates, not repeats).
   const batches = batchFoodDiaryImportRows(entries);
   const combined: FoodDiaryImportResult = {
     message: '',
@@ -121,32 +123,41 @@ export const importFoodDiaryEntriesFromCsv = async (
     errors: [],
     skipped: [],
   };
-  for (const positions of batches) {
-    const response = (await apiCall('/food-entries/import-from-csv', {
-      method: 'POST',
-      body: {
-        entries: positions.map((position) => entries[position]),
-        scope,
-        overrideNutrition,
-        nutritionBasis,
-      },
-    })) as FoodDiaryImportResult;
-    // Row indexes in each answer count from the start of its request; point
-    // them back at the row's place in the whole file.
-    const toFileIndex = <T>(item: T): T => {
-      if (item && typeof item === 'object' && 'index' in item) {
-        const index = (item as { index?: unknown }).index;
-        if (typeof index === 'number' && positions[index] !== undefined) {
-          return { ...item, index: positions[index] };
+  let lastMessage = '';
+  for (let b = 0; b < batches.length; b++) {
+    const positions = batches[b]!;
+    try {
+      const response = (await apiCall('/food-entries/import-from-csv', {
+        method: 'POST',
+        body: {
+          entries: positions.map((position) => entries[position]),
+          row_indexes: positions,
+          scope,
+          overrideNutrition,
+          nutritionBasis,
+        },
+      })) as FoodDiaryImportResult;
+      lastMessage = response.message;
+      combined.processed.push(...response.processed);
+      combined.errors.push(...response.errors);
+      combined.skipped.push(...response.skipped);
+    } catch (error) {
+      // Rows of earlier requests are saved; report them, and mark this
+      // request's rows and the ones never sent as failed.
+      if (b === 0) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      for (const rest of batches.slice(b)) {
+        for (const position of rest) {
+          combined.errors.push({ error: reason, entry: entries[position] });
         }
       }
-      return item;
-    };
-    combined.message = response.message;
-    combined.processed.push(...response.processed.map(toFileIndex));
-    combined.errors.push(...response.errors.map(toFileIndex));
-    combined.skipped.push(...response.skipped.map(toFileIndex));
+      break;
+    }
   }
+  combined.message =
+    combined.errors.length === 0
+      ? lastMessage
+      : `${combined.processed.length} entries imported, ${combined.errors.length} failed.`;
   return combined;
 };
 
