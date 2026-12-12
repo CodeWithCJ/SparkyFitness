@@ -79,8 +79,8 @@ describe('shareWorkoutProgramFile', () => {
       ),
       expect.objectContaining({ mimeType: 'application/json' })
     );
-    // The share's own folder is removed once the sheet closes.
-    expect(mockDelete).toHaveBeenCalledTimes(1);
+    // The file stays readable for a recipient that opens it later.
+    expect(mockDelete).not.toHaveBeenCalled();
   });
 
   it('resolves to false when the sheet is dismissed', async () => {

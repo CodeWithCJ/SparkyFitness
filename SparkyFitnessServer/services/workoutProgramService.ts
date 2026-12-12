@@ -437,10 +437,12 @@ async function resolveLibraryExercises(
         const added = (await addFreeExerciseDBExerciseToUserExercises(
           userId,
           exercise.sourceId,
-          (insertedId) => addedFromDatabase.push(insertedId)
+          (insertedId) => {
+            addedFromDatabase.push(insertedId);
+            addedCount += 1;
+          }
         )) as LibraryExercise;
         libraryIds.set(exercise.key, added.id);
-        addedCount += 1;
         continue;
       } catch (error) {
         log(

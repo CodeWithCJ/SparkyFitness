@@ -45,8 +45,13 @@ export async function shareWorkoutProgramFile(
   );
   folder.create();
   const file = new File(folder, workoutProgramFileName(name));
-  file.create();
-  file.write(JSON.stringify(program, null, 2));
+  try {
+    file.create();
+    file.write(JSON.stringify(program, null, 2));
+  } catch (error: unknown) {
+    removeShareFolder(folder);
+    throw error;
+  }
   try {
     await Sharing.shareAsync(file.uri, {
       mimeType: 'application/json',
@@ -59,12 +64,17 @@ export async function shareWorkoutProgramFile(
       return false;
     }
     throw error;
-  } finally {
-    try {
-      folder.delete();
-    } catch {
-      // Already gone.
-    }
+  }
+  // The folder is left in the cache once shared: a recipient may open the file
+  // after the sheet closes (Android keeps the read grant), so the system
+  // clears the cache instead.
+}
+
+function removeShareFolder(folder: Directory): void {
+  try {
+    folder.delete();
+  } catch {
+    // Already gone.
   }
 }
 
