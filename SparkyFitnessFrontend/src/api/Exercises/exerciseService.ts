@@ -1,4 +1,6 @@
 import { apiCall } from '@/api/api';
+import { toast } from '@/hooks/use-toast';
+import i18n from 'i18next';
 import { ExerciseCSVData } from '@/pages/Exercises/ExerciseImportCSV';
 import {
   Exercise,
@@ -9,6 +11,7 @@ import {
 } from '@/types/exercises';
 import {
   EXERCISE_IMPORT_MAX_IMAGES,
+  EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
   EXERCISE_IMPORT_MAX_ROWS,
   exerciseImportImageUrls,
   exerciseSnapshotResponseSchema,
@@ -284,6 +287,34 @@ export const importExercisesFromJson = async (
   // so a large file goes in several requests. Duplicates are reported per
   // request; they are gathered and reported once at the end, as for a single
   // request.
+  // An exercise over the per-exercise image limit would be refused only with
+  // its own request, after earlier requests were saved; check it first so
+  // nothing is saved from a file the server would refuse.
+  const tooManyImages = exercises.find(
+    (exercise) =>
+      exerciseImportImageUrls(exercise['images']).length >
+      EXERCISE_IMPORT_MAX_IMAGES_PER_ROW
+  );
+  if (tooManyImages) {
+    const description = i18n.t(
+      'exercise.addExerciseDialog.importTooManyImagesDescription',
+      '{{name}} lists {{count}} images. Each exercise can have at most {{max}}. Nothing was imported.',
+      {
+        name: tooManyImages['name'],
+        count: exerciseImportImageUrls(tooManyImages['images']).length,
+        max: EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+      }
+    );
+    toast({
+      title: i18n.t(
+        'exercise.addExerciseDialog.importTooManyImagesTitle',
+        'Import Failed: Too Many Images'
+      ),
+      description,
+      variant: 'destructive',
+    });
+    throw new Error(description);
+  }
   let conflict: ExerciseImportConflict | null = null;
   const duplicates: { name: string }[] = [];
   let lastResult: unknown = null;

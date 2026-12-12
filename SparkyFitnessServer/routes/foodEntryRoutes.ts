@@ -212,10 +212,12 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
       !row_indexes.every(
         (value: unknown) =>
           typeof value === 'number' && Number.isInteger(value) && value >= 0
-      )
+      ) ||
+      new Set(row_indexes).size !== row_indexes.length
     ) {
       return res.status(400).json({
-        error: 'row_indexes must list one whole number (0 or more) per entry.',
+        error:
+          'row_indexes must list one different whole number (0 or more) per entry.',
       });
     }
     rowIndexes = row_indexes;
