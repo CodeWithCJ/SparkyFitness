@@ -237,7 +237,7 @@ function fileOf(
   presets: WorkoutProgramPreset[],
   plan: WorkoutProgramFile['plan']
 ): WorkoutProgramFile {
-  const file = {
+  const file: WorkoutProgramFile = {
     format: WORKOUT_PROGRAM_FILE_FORMAT,
     version: WORKOUT_PROGRAM_FILE_VERSION,
     exportedAt: new Date().toISOString(),

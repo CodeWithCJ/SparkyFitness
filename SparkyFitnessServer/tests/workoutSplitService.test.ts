@@ -40,7 +40,6 @@ const getBySource = vi.mocked(
 const addExercise = vi.mocked(addFreeExerciseDBExerciseToUserExercises);
 const createPreset = vi.mocked(workoutPresetService.createWorkoutPreset);
 const deletePreset = vi.mocked(workoutPresetService.deleteWorkoutPreset);
-const deleteExercise = vi.mocked(exerciseRepository.deleteExercise);
 const listPlans = vi.mocked(
   workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId
 );

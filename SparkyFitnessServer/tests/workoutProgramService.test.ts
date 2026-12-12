@@ -584,7 +584,7 @@ describe('import weights and failures', () => {
     findByName.mockResolvedValue({ id: 'my-band', user_id: USER_ID });
     createPlan.mockRejectedValue(new Error('prefill failed'));
     listPlans.mockResolvedValue([
-      { id: 9, assignments: [{ workout_preset_id: 201 }] },
+      { id: 9, assignments: [{ id: 1, workout_preset_id: 201 }] },
     ]);
 
     const result = await importWorkoutProgram(USER_ID, minimalFile(), {
