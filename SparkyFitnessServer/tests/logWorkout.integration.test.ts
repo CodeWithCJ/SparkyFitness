@@ -236,6 +236,82 @@ describe.runIf(RUN)('log_workout on a real database', () => {
     await expectNothingWritten();
   });
 
+  it('log_exercise stores an assisted weight on a bodyweight exercise', async () => {
+    const dipId = await insertExercise(OWNER, 'logworkout Assisted Pull-up');
+    await query(
+      "UPDATE public.exercises SET modality = 'bodyweight_reps' WHERE id = $1",
+      [dipId]
+    );
+    const result = await manageExercise({
+      action: 'log_exercise',
+      exercise_id: dipId,
+      entry_date: DATE,
+      sets: [{ reps: 8, weight: -20 }],
+    });
+
+    expect(result).toContain('Exercise logged');
+    const sets = await query(
+      `SELECT s.weight::float AS weight FROM public.exercise_entry_sets s
+         JOIN public.exercise_entries ee ON ee.id = s.exercise_entry_id
+        WHERE ee.user_id = $1`,
+      [OWNER]
+    );
+    expect(sets).toEqual([{ weight: -20 }]);
+  });
+
+  it('log_exercise and update_exercise_entry say why a negative weight is refused', async () => {
+    const logged = await manageExercise({
+      action: 'log_exercise',
+      exercise_id: squatId,
+      entry_date: DATE,
+      sets: [{ reps: 8, weight: -20 }],
+    });
+    expect(logged).toContain(
+      'Nothing was logged. Negative weight is only valid on a bodyweight exercise.'
+    );
+    await expectNothingWritten();
+
+    const created = await manageExercise({
+      action: 'log_exercise',
+      exercise_id: squatId,
+      entry_date: DATE,
+      sets: [{ reps: 5, weight: 100 }],
+    });
+    const entryId = /entry_id: (\S+)/.exec(String(created))?.[1];
+    expect(entryId).toBeDefined();
+    const updated = await manageExercise({
+      action: 'update_exercise_entry',
+      entry_id: entryId,
+      sets: [{ reps: 8, weight: -20 }],
+    });
+    expect(updated).toContain(
+      'Nothing was changed. Negative weight is only valid on a bodyweight exercise.'
+    );
+    const sets = await query(
+      `SELECT weight::float AS weight FROM public.exercise_entry_sets
+        WHERE exercise_entry_id = $1`,
+      [entryId]
+    );
+    expect(sets).toEqual([{ weight: 100 }]);
+  });
+
+  it('log_exercise creates no exercise for an assisted set it cannot log', async () => {
+    const result = await manageExercise({
+      action: 'log_exercise',
+      exercise_name: 'logworkout Zzyzx Assisted Dip',
+      entry_date: DATE,
+      sets: [{ reps: 8, weight: -20 }],
+    });
+    expect(result).toContain('modality: bodyweight_reps');
+    await expectNothingWritten();
+    expect(
+      await query(
+        'SELECT id FROM public.exercises WHERE user_id = $1 AND name = $2',
+        [OWNER, 'logworkout Zzyzx Assisted Dip']
+      )
+    ).toEqual([]);
+  });
+
   it('logs the session in input order, lists it in the diary and lets it be rated', async () => {
     const result = await manageExercise({
       action: 'log_workout',
