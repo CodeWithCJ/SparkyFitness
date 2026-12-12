@@ -15,6 +15,10 @@ vi.mock('../config/logging', () => ({
 // Bind positions of `modality` in the two writer statements.
 const CREATE_MODALITY_PARAM = 17;
 const UPDATE_MODALITY_PARAM = 15;
+// load_convention follows health_activity_type on create, and source_id plus
+// the two health_activity_type binds on update.
+const CREATE_LOAD_CONVENTION_PARAM = 19;
+const UPDATE_LOAD_CONVENTION_PARAM = 19;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lastQuery(mockClient: any): [string, unknown[]] {
@@ -117,8 +121,89 @@ describe('exercise modality writers', () => {
       await exerciseDb.updateExercise(id, uuidv4(), { modality: 'duration' });
       const params = lastQuery(mockClient)[1];
       expect(params[params.length - 1]).toBe(id);
-      // modality, source_id, the two health_activity_type binds, then the id.
-      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 5);
+      // modality, source_id, the two health_activity_type binds,
+      // load_convention, then the id.
+      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 6);
+    });
+  });
+
+  describe('load convention (#3157)', () => {
+    async function createBind(exerciseData: object) {
+      mockClient.query.mockResolvedValueOnce({ rows: [{ id: uuidv4() }] });
+      await exerciseDb.createExercise({
+        user_id: uuidv4(),
+        name: 'Test Exercise',
+        category: 'Strength',
+        ...exerciseData,
+      });
+      return lastQuery(mockClient)[1][CREATE_LOAD_CONVENTION_PARAM];
+    }
+
+    it('creates an exercise with the chosen convention, and total when none is given', async () => {
+      expect(await createBind({ load_convention: 'per_hand' })).toBe(
+        'per_hand'
+      );
+      expect(await createBind({})).toBe('total');
+      expect(await createBind({ load_convention: 'bogus' })).toBe('total');
+    });
+
+    it('binds null on update when the convention is omitted or unrecognized, and leaves entries alone', async () => {
+      for (const updateData of [
+        { name: 'Renamed' },
+        { load_convention: 'x' },
+      ]) {
+        mockClient.query.mockReset();
+        mockClient.query.mockResolvedValue({ rows: [{ id: uuidv4() }] });
+        await exerciseDb.updateExercise(uuidv4(), uuidv4(), updateData);
+        expect(mockClient.query).toHaveBeenCalledTimes(1);
+        expect(
+          mockClient.query.mock.calls[0][1][UPDATE_LOAD_CONVENTION_PARAM]
+        ).toBeNull();
+      }
+    });
+
+    it('carries a changed convention to the exercise entries it was logged on', async () => {
+      const id = uuidv4();
+      mockClient.query.mockReset();
+      mockClient.query.mockResolvedValue({ rows: [{ id }] });
+      const userId = uuidv4();
+      await exerciseDb.updateExercise(id, userId, {
+        load_convention: 'per_side',
+      });
+      // The exercise and its entries change in one transaction.
+      expect(mockClient.query).toHaveBeenCalledTimes(5);
+      expect(mockClient.query.mock.calls[0][0]).toBe('BEGIN');
+      // Taken before the update, so an entry being logged waits for it.
+      expect(mockClient.query.mock.calls[1][0]).toContain(
+        'pg_advisory_xact_lock('
+      );
+      expect(
+        mockClient.query.mock.calls[2][1][UPDATE_LOAD_CONVENTION_PARAM]
+      ).toBe('per_side');
+      const [sql, params] = mockClient.query.mock.calls[3];
+      expect(sql).toContain('UPDATE exercise_entries SET load_convention');
+      // Only the editing person's own entries follow, not a delegate's.
+      expect(params).toEqual(['per_side', id, userId]);
+      expect(mockClient.query.mock.calls[4][0]).toBe('COMMIT');
+    });
+
+    it('rolls everything back when the entries update fails', async () => {
+      const id = uuidv4();
+      mockClient.query.mockReset();
+      mockClient.query.mockImplementation(async (sql: string) => {
+        if (String(sql).startsWith('UPDATE exercise_entries')) {
+          throw new Error('deadlock detected');
+        }
+        return { rows: [{ id }] };
+      });
+      await expect(
+        exerciseDb.updateExercise(id, uuidv4(), { load_convention: 'per_hand' })
+      ).rejects.toThrow('deadlock detected');
+      const statements = mockClient.query.mock.calls.map(([sql]: [string]) =>
+        String(sql)
+      );
+      expect(statements).toContain('ROLLBACK');
+      expect(statements).not.toContain('COMMIT');
     });
   });
 

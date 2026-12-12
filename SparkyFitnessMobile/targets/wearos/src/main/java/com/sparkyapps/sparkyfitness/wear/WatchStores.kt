@@ -1468,7 +1468,8 @@ class CheckInStore(private val context: Context) {
       currentFast = _fast.value,
       snapshot = snapshot,
       pendingFastOps = pendingFastOps,
-      ownerId = ownerId
+      ownerId = ownerId,
+      fastingOff = _watchContext.value.isFeatureOff("fasting")
     )
     if (applyFastFromRefresh) {
       baseFast = nextFast
@@ -1915,6 +1916,8 @@ class CheckInStore(private val context: Context) {
   }
 
   fun endFast() {
+    // Fasting off in the phone app: nothing is queued or sent from the watch.
+    if (_watchContext.value.isFeatureOff("fasting")) return
     val ownerId = activeOwnerId() ?: return
     val currentFast = _fast.value ?: return
     val endedAtMs = System.currentTimeMillis()
@@ -1954,6 +1957,7 @@ class CheckInStore(private val context: Context) {
   }
 
   fun startFast(presetId: String, hours: Double) {
+    if (_watchContext.value.isFeatureOff("fasting")) return
     val ownerId = activeOwnerId() ?: return
     val nowMs = System.currentTimeMillis()
     val targetMs = nowMs + (hours * 3600_000.0).toLong()
@@ -3372,10 +3376,12 @@ class CheckInStore(private val context: Context) {
       currentFast: WatchFast?,
       snapshot: DirectLiveSnapshot,
       pendingFastOps: List<PendingFastOp>,
-      ownerId: String? = snapshot.ownerId
+      ownerId: String? = snapshot.ownerId,
+      fastingOff: Boolean = false
     ): Pair<WatchFast?, Boolean> {
       val hasPendingForOwner = pendingFastOps.any { ownerId == null || it.ownerId == ownerId }
-      val shouldApply = snapshot.fastKnown && !hasPendingForOwner
+      // While fasting is off a refresh that was already on its way does not bring a fast back.
+      val shouldApply = snapshot.fastKnown && !hasPendingForOwner && !fastingOff
       return (if (shouldApply) snapshot.fast else currentFast) to shouldApply
     }
 

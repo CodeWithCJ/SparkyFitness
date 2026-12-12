@@ -273,11 +273,15 @@ data class RestStepFacts(
   /** The set's own rest (`PlannedSet.restAfterSeconds`); null from an older phone. */
   val ownRestSeconds: Int?,
   /** The phone's rest before this set (`PlannedSet.restSeconds`). */
-  val restBeforeSeconds: Int
+  val restBeforeSeconds: Int,
+  val setId: String = "",
+  /** The other side of this set's pair, when it is the first side. */
+  val sideSwitchSetId: String? = null
 )
 
 /**
  * Mirrors `RestRule.swift` and `restSecBeforeNextSet` in `activeWorkoutStore.ts`:
+ * - 0 when the next set is the other side of this set's pair;
  * - 0 when the next set is a drop set;
  * - 0 when the next set is another member of the same superset run in the same round;
  * - otherwise the completed set's own rest (`ownRestSeconds`), falling back to
@@ -286,6 +290,8 @@ data class RestStepFacts(
 object RestRule {
   fun restAfter(completed: RestStepFacts, next: RestStepFacts): Int {
     val own = completed.ownRestSeconds ?: return next.restBeforeSeconds
+    val partner = completed.sideSwitchSetId
+    if (partner != null && partner == next.setId) return 0
     if (next.isDrop) return 0
     val run = next.supersetRun
     if (run != null &&

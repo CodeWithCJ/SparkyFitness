@@ -133,6 +133,7 @@ export function draftExercisesReducer(
           exerciseName: action.exercise.name,
           exerciseCategory: action.exercise.category,
           exerciseModality: action.exercise.modality ?? null,
+          loadConvention: action.exercise.load_convention ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
           progressionMode: 'rep_goal',
@@ -204,6 +205,7 @@ export function draftExercisesReducer(
           exerciseName: action.exercise.name,
           exerciseCategory: action.exercise.category,
           exerciseModality: action.exercise.modality ?? null,
+          loadConvention: action.exercise.load_convention ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
           // The machine belonged to the replaced exercise (#3990).

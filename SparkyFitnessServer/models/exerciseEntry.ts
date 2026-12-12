@@ -1,6 +1,7 @@
 import {
   compareByEntryTime,
   deriveWorkoutSessionStatus,
+  DEFAULT_EXERCISE_LOAD_CONVENTION,
   earliestEntryTime,
   isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
@@ -205,7 +206,7 @@ async function _getExerciseEntryByIdWithClient(client: any, id: any) {
              COALESCE(
                (SELECT json_agg(set_data ORDER BY set_data.set_number)
                 FROM (
-                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
                   FROM exercise_entry_sets ees
                   WHERE ees.exercise_entry_id = ee.id
                 ) AS set_data
@@ -785,6 +786,18 @@ function resolveReplacedSetStartedAt(
   return storedId === null ? null : (storedStartedAt.get(storedId) ?? null);
 }
 
+// Same rule for a set's side: an update that omits it keeps the stored side of
+// the set with the same id, an explicit null means both sides. A client from
+// before side tracking must not wipe a side set by a newer one.
+function resolveReplacedSetSide(
+  set: SetStartedAtInput & { side?: string | null },
+  storedSide: ReadonlyMap<number, string | null>
+): string | null {
+  if (set.side !== undefined) return set.side;
+  const storedId = toStoredSetId(set.id);
+  return storedId === null ? null : (storedSide.get(storedId) ?? null);
+}
+
 async function _updateExerciseEntryWithClient(
   client: PoolClient,
   id: string,
@@ -946,6 +959,7 @@ async function _updateExerciseEntryWithClient(
     mergedData.calories_per_hour = exercise.calories_per_hour;
     mergedData.category = exercise.category;
     mergedData.modality = exercise.modality;
+    mergedData.load_convention = exercise.load_convention;
     // Only synced entries own a provider workout instance. App-logged entries
     // follow the replacement exercise's library identity instead.
     mergedData.source_id = isAppLoggedWorkoutSource(mergedData.source)
@@ -1084,13 +1098,29 @@ async function _updateExerciseEntryWithClient(
     }
     throw new Error('Exercise entry not found for update.');
   }
+  // The load convention is part of the exercise snapshot; it changes only when
+  // the entry is pointed at another exercise.
+  if (
+    mergedData.load_convention &&
+    mergedData.load_convention !== currentEntry.load_convention
+  ) {
+    await client.query(
+      'UPDATE exercise_entries SET load_convention = $1 WHERE id = $2 AND user_id = $3',
+      [mergedData.load_convention, id, userId]
+    );
+  }
   // Handle sets update
   if (updateData.sets !== undefined) {
     // Only modify sets if they are explicitly provided. The rows are replaced,
     // so read the stored started_at first to keep it for sets sent back by id.
     const storedStartedAtResult = await client.query(
-      'SELECT id, started_at FROM exercise_entry_sets WHERE exercise_entry_id = $1',
+      'SELECT id, started_at, side FROM exercise_entry_sets WHERE exercise_entry_id = $1',
       [id]
+    );
+    const storedSide = new Map<number, string | null>(
+      (storedStartedAtResult.rows as { id: number; side: string | null }[]).map(
+        (row) => [row.id, row.side]
+      )
     );
     const storedStartedAt = new Map<number, Date | string | null>(
       (
@@ -1118,13 +1148,14 @@ async function _updateExerciseEntryWithClient(
         set.notes,
         set.rpe,
         set.rir ?? null,
+        resolveReplacedSetSide(set, storedSide),
         set.completed_at ?? null,
         set.is_pr ?? false,
         set.distance ?? null,
         resolveReplacedSetStartedAt(set, storedStartedAt),
       ]);
       const setsQuery = format(
-        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
         setsValues
       );
       await client.query(setsQuery);
@@ -1170,6 +1201,8 @@ interface ExerciseEntrySetInput {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  /** 'left' or 'right'; null is both sides together. */
+  side?: 'left' | 'right' | null;
   completed_at?: string | Date | null;
   is_pr?: boolean | null;
   distance?: number | null;
@@ -1401,9 +1434,17 @@ async function _createExerciseEntryWithClient(
       operation = 'updated';
     } else {
       // No existing entry, create a new one
-      // 1. Fetch the exercise details to create the snapshot
+      // 1. Fetch the exercise details to create the snapshot. The shared
+      // advisory lock is held until this transaction ends, so a concurrent
+      // change of the exercise's volume counting waits and then reaches this
+      // new entry too. It is not a row lock: logging someone else's public or
+      // family-shared exercise only needs SELECT access to it.
+      await client.query(
+        'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
+        [`exercise-load-convention:${entryData.exercise_id}`]
+      );
       const exerciseSnapshotQuery = await client.query(
-        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type
+        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention
          FROM exercises WHERE id = $1`,
         [entryData.exercise_id]
       );
@@ -1451,6 +1492,7 @@ async function _createExerciseEntryWithClient(
         entryData.superset_group ?? null,
         entryData.entry_time ?? null,
         snapshot.modality,
+        snapshot.load_convention ?? DEFAULT_EXERCISE_LOAD_CONVENTION,
         ...telemetryValuesFrom(entryData),
         entryData.record_timezone ?? null,
         snapshot.health_activity_type ?? null,
@@ -1466,7 +1508,7 @@ async function _createExerciseEntryWithClient(
         'exercise_name, calories_per_hour, category, source, source_id, force, level, mechanic, ' +
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
-        'superset_group, entry_time, modality';
+        'superset_group, entry_time, modality, load_convention';
       const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
@@ -1490,13 +1532,14 @@ async function _createExerciseEntryWithClient(
           set.notes,
           set.rpe,
           set.rir ?? null,
+          set.side ?? null,
           set.completed_at ?? null,
           set.is_pr ?? false,
           set.distance ?? null,
           set.started_at ?? null,
         ]);
         const setsQuery = format(
-          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
           setsValues
         );
         await client.query(setsQuery);
@@ -1833,8 +1876,9 @@ async function _reconcileExerciseEntrySetsWithClient(
            is_pr = $10,
            distance = $11,
            rir = $12,
-           started_at = CASE WHEN $15::boolean THEN $16::timestamptz ELSE started_at END
-       WHERE id = $13 AND exercise_entry_id = $14`,
+           side = CASE WHEN $18::boolean THEN $13 ELSE side END,
+           started_at = CASE WHEN $16::boolean THEN $17::timestamptz ELSE started_at END
+       WHERE id = $14 AND exercise_entry_id = $15`,
       [
         set.set_number,
         set.set_type ?? null,
@@ -1848,11 +1892,14 @@ async function _reconcileExerciseEntrySetsWithClient(
         set.is_pr ?? false,
         set.distance ?? null,
         set.rir ?? null,
+        set.side ?? null,
         set.id,
         exerciseEntryId,
         // Omitted keeps the stored start; null clears it (#2840).
         set.started_at !== undefined,
         set.started_at ?? null,
+        // Omitted keeps the stored side; null means both sides.
+        set.side !== undefined,
       ]
     );
   }
@@ -1870,13 +1917,14 @@ async function _reconcileExerciseEntrySetsWithClient(
       set.notes ?? null,
       set.rpe ?? null,
       set.rir ?? null,
+      set.side ?? null,
       set.completed_at ?? null,
       set.is_pr ?? false,
       set.distance ?? null,
       set.started_at ?? null,
     ]);
     const setsQuery = format(
-      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
       setsValues
     );
     await client.query(setsQuery);
@@ -1955,7 +2003,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
@@ -2017,6 +2065,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
           exercise_name,
           category,
           modality,
+          load_convention,
           calories_per_hour,
           source,
           source_id,
@@ -2041,6 +2090,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
             name: exercise_name,
             category: category,
             modality: modality,
+            load_convention: load_convention,
             calories_per_hour: calories_per_hour,
             source: source,
             source_id: source_id,
@@ -2178,6 +2228,7 @@ async function getExerciseProgressData(
          ee.exercise_name,
          e.category,
          COALESCE(ee.modality, e.modality) AS modality,
+         ee.load_convention,
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
@@ -2198,7 +2249,7 @@ async function getExerciseProgressData(
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
@@ -2240,7 +2291,7 @@ async function getExerciseHistory(userId: any, exerciseId: any, limit = 5) {
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data

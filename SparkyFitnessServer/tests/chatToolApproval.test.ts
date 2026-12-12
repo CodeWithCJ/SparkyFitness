@@ -489,4 +489,25 @@ describe('update_food wrappers', () => {
       })
     ).toBe(true);
   });
+
+  it('requires outside approval when a read action wraps a write action', () => {
+    expect(
+      needsOutsideApproval('sparky_manage_food', {
+        action: 'search_food',
+        update_entry: { action: 'set_food_notes', food_id: 'f', notes: 'x' },
+      })
+    ).toBe(true);
+  });
+
+  it('treats web_search results as outside content', () => {
+    expect(
+      outsideResultSeen([
+        { role: 'user', content: 'Look up nutrition' },
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-web_search', output: { results: [] } }],
+        },
+      ])
+    ).toBe(true);
+  });
 });

@@ -934,9 +934,14 @@ describe('#1995 phase 1 resume lifecycle', () => {
         {
           id: 'entry-1',
           exercise_id: 'exercise-1',
-          exercise_snapshot: { name: 'Bench Press' },
+          exercise_snapshot: {
+            name: 'Bench Press',
+            load_convention: 'per_hand',
+          },
           sets: [
             {
+              id: 11,
+              side: 'left',
               set_number: 1,
               reps: 8,
               weight: 80,
@@ -962,6 +967,21 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft!.started_at).toBe('2026-11-10T17:00:00.000Z');
     expect(draft!.exercises[0]!.sets[0]!.completed).toBe(true);
     expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
+  });
+
+  it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    expect(draft.exercises[0]!.load_convention).toBe('per_hand');
+    expect(draft.exercises[0]!.sets[0]!.side).toBe('left');
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    const sets = (
+      update.exercises as unknown as {
+        sets: { id?: number; side?: string }[];
+      }[]
+    )[0]!.sets;
+    expect(sets[0]).toMatchObject({ id: 11, side: 'left' });
   });
 
   it('presents the draft revision on the finish update so concurrent edits are refused, not overwritten', () => {

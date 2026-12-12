@@ -107,6 +107,8 @@ private struct StoredMetric: Decodable {
     let targetEndAt: Double?
     /// `value` is seconds, written as H:MM.
     let isDuration: Bool?
+    /// The source's feature is turned off in the phone app: shows Off.
+    let turnedOff: Bool?
 }
 
 private struct StoredMetrics: Decodable {
@@ -176,6 +178,14 @@ private func display(
     guard let metric else { return .missing }
 
     if source == "fasting" {
+        // Fasting turned off in the phone app: no ring and no clock.
+        if metric.turnedOff == true {
+            return Shown(
+                text: String(localized: "watch.fasting.off", defaultValue: "Off"),
+                detail: nil,
+                progress: nil
+            )
+        }
         // Not fasting: no start time.
         guard let started = metric.startedAt else { return .missing }
         let elapsed = max(0, now.timeIntervalSince1970 - started / 1000)
@@ -489,7 +499,9 @@ struct CustomComplicationProvider: AppIntentTimelineProvider {
         let sources = [definition.source] + (definition.extras ?? []).prefix(2).map(\.source)
         guard
             sources.contains("fasting"),
-            let startedAt = loadMetric(source: "fasting", now: now)?.startedAt
+            let metric = loadMetric(source: "fasting", now: now),
+            metric.turnedOff != true,
+            let startedAt = metric.startedAt
         else { return nil }
         return startedAt / 1000
     }
