@@ -12,6 +12,7 @@ import {
   gymMachineTitle,
   shouldSuggestVariation,
   todayInZone,
+  volumeMultiplier,
   type AdaptiveReason,
   type ExerciseAlternativeReason,
   type WorkoutFeedbackDifficulty,
@@ -297,6 +298,7 @@ interface ExerciseSetInput {
   rpe?: number;
   rir?: number;
   notes?: string;
+  side?: 'left' | 'right' | null;
 }
 
 // The set rows the exercise-entry repository expects: 1-based set_number plus
@@ -1304,6 +1306,9 @@ async function getExerciseProgress(
   const countedByDate = new Map<string, ExerciseSetInput[]>();
   const notesByDate = new Map<string, string[]>();
   const e1rmByDate = new Map<string, number>();
+  // How many times each set's weight x reps counts toward volume: the entry's
+  // load convention and the set's side (volumeMultiplier in @workspace/shared).
+  const volumeFactor = new WeakMap<ExerciseSetInput, number>();
   for (const entry of entries) {
     const sets: ExerciseSetInput[] = entry.sets ?? [];
     if (sets.length === 0) continue;
@@ -1357,6 +1362,7 @@ async function getExerciseProgress(
       if (e1rm > (e1rmByDate.get(key) ?? 0)) e1rmByDate.set(key, e1rm);
     }
     for (const s of sets) {
+      volumeFactor.set(s, volumeMultiplier(entry.load_convention, s.side));
       if (isSet(s.weight)) {
         day.max_weight = isSet(day.max_weight)
           ? Math.max(day.max_weight, weightOf(s))
@@ -1366,7 +1372,9 @@ async function getExerciseProgress(
         day.max_reps = isSet(day.max_reps)
           ? Math.max(day.max_reps, repsOf(s))
           : repsOf(s);
-        day.total_volume = (day.total_volume ?? 0) + repsOf(s) * weightOf(s);
+        day.total_volume =
+          (day.total_volume ?? 0) +
+          repsOf(s) * weightOf(s) * (volumeFactor.get(s) ?? 1);
       }
       if (counts && repsOf(s) > 0) countedByDate.get(key)!.push(s);
     }
@@ -1378,7 +1386,10 @@ async function getExerciseProgress(
     const working = counted.filter((s) => !isWarmupSetType(s.set_type));
     day.working_sets = working.length;
     day.working_volume = round1(
-      working.reduce((sum, s) => sum + weightOf(s) * repsOf(s), 0)
+      working.reduce(
+        (sum, s) => sum + weightOf(s) * repsOf(s) * (volumeFactor.get(s) ?? 1),
+        0
+      )
     );
     const top = pickTopSet(working.length > 0 ? working : counted);
     if (top) {

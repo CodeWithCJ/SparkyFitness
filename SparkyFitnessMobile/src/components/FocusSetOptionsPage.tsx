@@ -40,6 +40,12 @@ interface Props {
   /** Duration-like tables clamp the column to RPE; weight metrics are hidden. */
   clampedToRpe: boolean;
   onSelectType: (type: SetType) => void;
+  /** The set's side; null/undefined reads as both sides. */
+  currentSide?: 'left' | 'right' | null;
+  /** Set the side (null = both). Callers that omit it get no side rows. */
+  onSelectSide?: (side: 'left' | 'right' | null) => void;
+  /** Insert a copy of the set for the opposite side. */
+  onAddOtherSide?: () => void;
   onSelectMetric: (metric: ActiveWorkoutMetricColumn) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   onGenerateDropSets?: () => void;
@@ -399,6 +405,9 @@ function FocusSetOptionsPage({
   metricColumn,
   clampedToRpe,
   onSelectType,
+  currentSide,
+  onSelectSide,
+  onAddOtherSide,
   onSelectMetric,
   onCommitField,
   onGenerateDropSets,
@@ -428,6 +437,11 @@ function FocusSetOptionsPage({
     warmup: { mark: 'W', color: warmup },
     drop: { mark: 'D', color: drop },
     failure: { mark: 'F', color: danger },
+  };
+  const sideLabels = {
+    both: t('workout.sideBoth', { defaultValue: 'Both sides' }),
+    left: t('workout.sideLeft', { defaultValue: 'Left side' }),
+    right: t('workout.sideRight', { defaultValue: 'Right side' }),
   };
   const metricLabels: Record<ActiveWorkoutMetricColumn, string> = {
     rpe: t('workout.metricRpe', { defaultValue: 'RPE' }),
@@ -484,6 +498,39 @@ function FocusSetOptionsPage({
           icon={chevron}
         />
       </MenuCard>
+
+      {onSelectSide != null && (
+        <MenuCard>
+          {(['both', 'left', 'right'] as const).map((key) => {
+            const value = key === 'both' ? null : key;
+            const selected = value === (currentSide ?? null);
+            return (
+              <MenuRow
+                key={key}
+                testID={`focus-set-options-side-${key}`}
+                label={sideLabels[key]}
+                selected={selected}
+                onPress={() => onSelectSide(value)}
+                icon={
+                  selected ? (
+                    <Icon name="checkmark" size={20} color={textPrimary} />
+                  ) : undefined
+                }
+              />
+            );
+          })}
+          {onAddOtherSide != null && (
+            <MenuRow
+              testID="focus-set-options-add-other-side"
+              onPress={onAddOtherSide}
+              label={t('workout.addOtherSide', {
+                defaultValue: 'Add other side',
+              })}
+              icon={chevron}
+            />
+          )}
+        </MenuCard>
+      )}
 
       {(onGenerateDropSets != null || onOpenPlateCalculator != null) && (
         <MenuCard>

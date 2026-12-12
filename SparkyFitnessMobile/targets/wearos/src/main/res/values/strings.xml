@@ -399,6 +399,9 @@
     <string name="workout_new_logged_tag">logged</string>
     <string name="workout_new_superset_with">Superset · %1$s</string>
     <string name="workout_new_set_of">Set %1$d of %2$d</string>
+    <string name="workout_new_set_side">%1$s · %2$s</string>
+    <string name="workout_new_side_left">Left</string>
+    <string name="workout_new_side_right">Right</string>
     <string name="workout_new_warmup_of">Warm-up %1$d of %2$d</string>
     <string name="workout_new_drop_of">Drop %1$d of %2$d</string>
     <string name="workout_new_failure_of">Failure %1$d of %2$d</string>
