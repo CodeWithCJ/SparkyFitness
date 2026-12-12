@@ -8,7 +8,7 @@ import { buildActivitySamplesTools } from '../ai/tools/activitySamplesTools.js';
 import { CHARACTER_LIMIT } from '../ai/tools/truncation.js';
 import { MCP_TOOL_READ_ACCESS } from '../ai/mcp/toolAccess.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
-import { getActivityDetailsByEntryOrPresetId } from '../models/activityDetailsRepository.js';
+import { getActivityDetailsForOwnedEntry } from '../models/activityDetailsRepository.js';
 import {
   getExerciseEntryHeadersByDate,
   getGpsPointsForExerciseEntry,
@@ -21,7 +21,7 @@ vi.mock('../models/exerciseEntry.js', () => ({
   default: {},
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
-  getActivityDetailsByEntryOrPresetId: vi.fn(),
+  getActivityDetailsForOwnedEntry: vi.fn(),
   default: {},
 }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
@@ -60,7 +60,7 @@ const header = (id: string, name: string) => ({
 });
 
 const entryById = vi.mocked(getExerciseEntryById);
-const details = vi.mocked(getActivityDetailsByEntryOrPresetId);
+const details = vi.mocked(getActivityDetailsForOwnedEntry);
 const headersByDate = vi.mocked(getExerciseEntryHeadersByDate);
 const gpsRow = vi.mocked(getGpsPointsForExerciseEntry);
 const preferences = vi.mocked(preferenceService.getUserPreferences);
@@ -89,9 +89,7 @@ const activityFile = (rows: number[][]) =>
         },
       },
     },
-  ] as unknown as Awaited<
-    ReturnType<typeof getActivityDetailsByEntryOrPresetId>
-  >;
+  ] as unknown as Awaited<ReturnType<typeof getActivityDetailsForOwnedEntry>>;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -205,6 +203,9 @@ describe('sparky_get_activity_samples', () => {
 
     expect(out).toContain('(synced activity file)');
     expect(out).toContain('0 | 131 | 132 | 9.0 | 2');
+    // Looked up by the entry's owner, so a file a diary delegate imported
+    // is found too.
+    expect(details).toHaveBeenCalledWith(USER, ENTRY_A);
   });
 
   it("ignores another provider's activity data", async () => {
@@ -212,7 +213,7 @@ describe('sparky_get_activity_samples', () => {
     details.mockResolvedValue([
       { detail_type: 'full_activity_data', detail_data: { workout: {} } },
     ] as unknown as Awaited<
-      ReturnType<typeof getActivityDetailsByEntryOrPresetId>
+      ReturnType<typeof getActivityDetailsForOwnedEntry>
     >);
 
     const out = await run({ exercise_entry_id: ENTRY_A });
@@ -276,6 +277,7 @@ describe('sparky_get_activity_samples', () => {
 
     expect(out).toContain('Error [NOT_FOUND]');
     expect(gpsRow).not.toHaveBeenCalled();
+    expect(details).not.toHaveBeenCalled();
   });
 
   it('lists the choices when several activities that day have samples', async () => {

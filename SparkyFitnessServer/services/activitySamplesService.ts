@@ -5,7 +5,7 @@
 // trackpoints, then the synced activity file (Garmin, FIT import). Trackpoints
 // without a GPS fix are not stored, so indoor activities rely on the second.
 import type { GpsTrackPoint } from '@workspace/shared';
-import { getActivityDetailsByEntryOrPresetId } from '../models/activityDetailsRepository.js';
+import { getActivityDetailsForOwnedEntry } from '../models/activityDetailsRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
 import {
   getExerciseEntryHeadersByDate,
@@ -165,7 +165,9 @@ async function loadSamples(
   if (stored.length > 0) {
     return { sample_source: 'stored_trackpoints', samples: stored };
   }
-  const details = await getActivityDetailsByEntryOrPresetId(userId, entryId);
+  // By entry owner, not by who wrote the file: a diary delegate may have
+  // imported it.
+  const details = await getActivityDetailsForOwnedEntry(userId, entryId);
   for (const detail of details) {
     if (detail.detail_type !== 'full_activity_data') continue;
     const payload = asRecord(detail.detail_data);
