@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
 import exerciseService from '../services/exerciseService.js';
+import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
 import reportRepository from '../models/reportRepository.js';
 import wgerService from '../integrations/wger/wgerService.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
@@ -60,6 +61,28 @@ const storage = multer.diskStorage({
   },
 });
 const upload = multer({ storage: storage });
+// The CSV import takes one text file; bound it so one request cannot fill the
+// disk or keep the import loop busy for long.
+const MAX_EXERCISE_CSV_BYTES = 5 * 1024 * 1024;
+const csvUpload = multer({
+  storage,
+  limits: { fileSize: MAX_EXERCISE_CSV_BYTES, files: 1 },
+});
+const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
+  csvUpload.single('file')(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      const tooLarge =
+        (err as Error & { code?: string }).code === 'LIMIT_FILE_SIZE';
+      res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge
+          ? 'The CSV file is too large (maximum 5 MB).'
+          : 'Send one CSV file in the "file" field.',
+      });
+      return;
+    }
+    next(err);
+  });
+};
 
 type ParsedExerciseData =
   | { ok: true; data: ExerciseWriteArrayFields }
@@ -1085,7 +1108,10 @@ router.post(
  *               file:
  *                 type: string
  *                 format: binary
- *                 description: CSV file containing exercise data.
+ *                 description: >
+ *                   CSV file containing exercise data, at most 5 MB and 2000
+ *                   rows. Each row downloads at most 10 images, and one
+ *                   import at most 200.
  *     responses:
  *       201:
  *         description: Result of the import operation.
@@ -1102,19 +1128,26 @@ router.post(
  *                   type: array
  *                   items:
  *                     type: string
+ *       400:
+ *         description: No file was sent, or the file has more than 2000 rows.
+ *       413:
+ *         description: The file is larger than 5 MB.
  *       500:
  *         description: Server error.
  */
 router.post(
   '/import',
   authenticate,
-  upload.single('file'),
+  uploadExerciseCsv,
   async (req, res, next) => {
     try {
+      const file = (req as express.Request & { file?: { path: string } }).file;
+      if (!file) {
+        return res.status(400).json({ error: 'A CSV file is required.' });
+      }
       const result = await exerciseService.importExercisesFromCSV(
         req.userId,
-        // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
-        req.file.path
+        file.path
       );
       res.status(201).json(result);
     } catch (error) {
@@ -1142,9 +1175,12 @@ router.post(
  *             properties:
  *               exercises:
  *                 type: array
+ *                 maxItems: 2000
  *                 items:
  *                   $ref: '#/components/schemas/Exercise'
- *                 description: Array of exercise objects to import.
+ *                 description: >
+ *                   Array of exercise objects to import. Each downloads at
+ *                   most 10 images, and one import at most 200.
  *     responses:
  *       201:
  *         description: Result of the import operation.
@@ -1162,7 +1198,7 @@ router.post(
  *                   items:
  *                     type: string
  *       400:
- *         description: Bad request, if data format is invalid.
+ *         description: The data format is invalid, or more than 2000 exercises were sent.
  *       409:
  *         description: Conflict, if there are duplicate exercises.
  *       500:
@@ -1174,6 +1210,11 @@ router.post('/import-json', authenticate, async (req, res, next) => {
     if (!exercises || !Array.isArray(exercises)) {
       return res.status(400).json({
         error: 'Invalid data format. Expected an array of exercises.',
+      });
+    }
+    if (exercises.length > EXERCISE_IMPORT_MAX_ROWS) {
+      return res.status(400).json({
+        error: `Too many exercises in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
       });
     }
     const result = await exerciseService.importExercisesFromJson(

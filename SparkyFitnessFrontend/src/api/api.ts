@@ -23,12 +23,16 @@ export class HttpApiError extends Error {
   // never succeed on retry from a transient server error that might.
   readonly status: number;
   readonly code?: string;
+  // The parsed error body, for callers that need more than the message
+  // (such as the duplicate list of a 409 from an import).
+  readonly data?: unknown;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, data?: unknown) {
     super(message);
     this.name = 'HttpApiError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -317,7 +321,12 @@ export async function apiCall<T = any>(
           localStorage.removeItem('token');
           // window.location.reload(); // Removed aggressive reload, causing loops
         }
-        throw new HttpApiError(errorMessage, response.status, errorCode);
+        throw new HttpApiError(
+          errorMessage,
+          response.status,
+          errorCode,
+          errorData
+        );
       }
     }
 

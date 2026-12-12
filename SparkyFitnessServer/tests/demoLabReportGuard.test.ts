@@ -100,4 +100,17 @@ describe('demo account and the AI document routes', () => {
     );
     expect(next).toHaveBeenCalled();
   });
+
+  it.each([
+    ['/api/Chat', '/ai-service-settings'],
+    ['/api/v2/Coaches', ''],
+    ['/api/Integrations/garmin', '/status'],
+    ['/api/Withings', '/status'],
+    ['/api/Admin', '/users'],
+    ['/api/Identity', '/user'],
+  ])('refuses mixed-case prefix %s%s on the demo account', (baseUrl, path) => {
+    const { status, next } = run('demo@example.test', path, baseUrl);
+    expect(next).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledWith(403);
+  });
 });

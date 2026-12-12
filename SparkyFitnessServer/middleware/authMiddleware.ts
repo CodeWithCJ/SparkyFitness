@@ -334,9 +334,27 @@ const isAdmin = async <P extends ParamsDictionary>(
   log('warn', `Admin Check: Access denied for User ${req.userId}`);
   return res.status(403).json({ error: 'Admin access required.' });
 };
+const isAdminSessionRequest = async (req: Request): Promise<boolean> => {
+  try {
+    const session = await auth.api.getSession({
+      headers: fromNodeHeaders(req.headers),
+    });
+    if (!session?.user) {
+      return false;
+    }
+    return await resolveIsAdmin(
+      session.user as { email?: unknown; role?: unknown },
+      session.user.id
+    );
+  } catch {
+    return false;
+  }
+};
+
 export { authenticate };
 export { authenticateMcp };
 export { isAdmin };
+export { isAdminSessionRequest };
 export default {
   authenticate,
   authenticateMcp,
