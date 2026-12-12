@@ -7801,6 +7801,20 @@
     "syncSavedValues": "Это сохранённые значения ингредиентов. Чтобы применить исправление из базы продуктов, замените затронутый ингредиент на его исправленный вариант, проверьте показатели и затем сохраните блюдо.",
     "syncSavedAt": "Последнее сохранение: {{date}}",
     "syncSavedAtUnknown": "Последнее сохраненное время недоступно.",
-    "syncSkippedUnknown": "Пропущено: не известное значение ингредиента."
+    "syncSkippedUnknown": "Пропущено: не известное значение ингредиента.",
+    "removeIngredient": "Удалить {{name}}",
+    "confirmAllSuggested": "Подтвердить все предложения",
+    "matchingProgress": "Совпадений {{done}}/{{total}}",
+    "perServingPreview": "На порцию",
+    "macroProteinShort": "Б {{value}}г",
+    "macroCarbsShort": "У {{value}}г",
+    "macroFatShort": "Ж {{value}}г",
+    "macroProteinVerbose": "{{value}}г белков",
+    "macroCarbsVerbose": "{{value}}г углеводов",
+    "macroFatVerbose": "{{value}}г жиров",
+    "perServingSuffix": "на порцию",
+    "syncPartial": "Частично: {{known}}/{{total}} значений известны",
+    "syncCoverageHelp": "Частичная сумма включает только известные значения ингредиентов. Пропущенные значения останутся неизменными в Mealie.",
+    "syncSkippedUnsupported": "{{nutrient}} — не поддерживается в Mealie."
   }
 }
