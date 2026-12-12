@@ -14,6 +14,7 @@ import { getWorkoutCoachingSettings } from '../services/workoutCoachingService.j
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { manageExerciseInput } from '../ai/tools/schemas/exercise.js';
 import { withFixedActor } from '../db/poolManager.js';
+import { ValidationError } from '../utils/errors.js';
 
 vi.mock('../services/exerciseService', () => ({
   default: {
@@ -470,6 +471,138 @@ describe('log_exercise', () => {
     expect(result).toMatch(/^Error \[VALIDATION\]/);
     expect(result).toContain('entry_date');
     expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('passes a negative (assisted) weight on to the insert', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(result).toContain('Exercise logged');
+    const [, , data] = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0];
+    expect(data.sets?.[0]).toMatchObject({ reps: 8, weight: -20 });
+  });
+
+  it('refuses a negative weight before creating a new exercise for it', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_name: 'Assisted Dips',
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(result).toContain('Nothing was logged');
+    expect(result).toContain('modality: bodyweight_reps');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('says why when the exercise is not a bodyweight one', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+      new ValidationError(
+        'Negative weight is only valid on a bodyweight exercise.'
+      )
+    );
+    const logged = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(logged).toContain(
+      'Nothing was logged. Negative weight is only valid on a bodyweight exercise.'
+    );
+
+    vi.mocked(exerciseService.updateExerciseEntry).mockRejectedValue(
+      new ValidationError(
+        'Negative weight is only valid on a bodyweight exercise.'
+      )
+    );
+    const updated = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(updated).toContain(
+      'Nothing was changed. Negative weight is only valid on a bodyweight exercise.'
+    );
+  });
+
+  it('removes the exercise it created when the insert is refused', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Sled Push',
+    } as any);
+    vi.mocked(exerciseDb.getExerciseDeletionImpact).mockResolvedValue({
+      totalReferences: 0,
+    } as any);
+    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+      new ValidationError('Some rule the insert checks.')
+    );
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_name: 'Sled Push',
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: 40 }],
+      },
+      opts
+    );
+    expect(result).toContain(
+      'Nothing was logged. Some rule the insert checks.'
+    );
+    expect(exerciseService.deleteExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID
+    );
+  });
+
+  it('update_exercise_entry passes a negative weight on, and still caps it', async () => {
+    vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue(
+      undefined as never
+    );
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -12.5 }],
+      },
+      opts
+    );
+    const [, , , data] = vi.mocked(exerciseService.updateExerciseEntry).mock
+      .calls[0];
+    expect(data.sets?.[0]).toMatchObject({ weight: -12.5 });
+
+    vi.mocked(exerciseService.updateExerciseEntry).mockClear();
+    const tooBig = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -100_000_000 }],
+      },
+      opts
+    );
+    expect(String(tooBig)).toContain('weight');
+    expect(exerciseService.updateExerciseEntry).not.toHaveBeenCalled();
   });
 
   it('update_exercise_entry remaps a single misfiled start_date to entry_date and moves the entry', async () => {
