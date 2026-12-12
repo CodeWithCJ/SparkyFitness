@@ -1206,7 +1206,43 @@
         "bodyFat": "Tkanka tłuszczowa",
         "waist": "Obwód talii",
         "systolic": "Ciśnienie krwi (górna wartość)",
-        "diastolic": "Ciśnienie krwi (dolna wartość)"
+        "diastolic": "Ciśnienie krwi (dolna wartość)",
+        "neck": "Szyja",
+        "hips": "Biodra",
+        "bodyWater": "Woda w organizmie",
+        "bmr": "BMR",
+        "bloodGlucose": "Glukoza we krwi",
+        "bodyTemperature": "Temperatura ciała",
+        "fastingHours": "Czas trwania postu",
+        "maxStressLevel": "Szczytowy poziom stresu",
+        "bodyBatteryMax": "Bateria organizmu (szczyt)",
+        "bodyBatteryMin": "Bateria organizmu (najniższy poziom)",
+        "bodyBatteryCharged": "Bateria organizmu naładowana",
+        "bodyBatteryDrained": "Bateria organizmu rozładowana",
+        "floorsAscended": "Pokonane piętra",
+        "readinessScore": "Gotowość treningowa",
+        "chronicTrainingLoad": "Forma (CTL)",
+        "acuteTrainingLoad": "Zmęczenie (ATL)",
+        "acwrRatio": "Wskaźnik obciążenia ostrego do przewlekłego (ACWR)",
+        "exerciseCalories": "Kalorie spalone podczas treningu",
+        "exerciseDistance": "Dystans treningu",
+        "workoutCount": "Treningi",
+        "elevationGain": "Suma wzniesień",
+        "respirationRate": "Tempo oddechu",
+        "awakeSleepMinutes": "Czas czuwania podczas snu",
+        "sleepEfficiency": "Wydajność snu",
+        "sleepStress": "Stres podczas snu",
+        "awakeCount": "Liczba przebudzeń",
+        "spo2": "Nocne SpO2",
+        "lowestSpo2": "Najniższe SpO2",
+        "medicationDoses": "Przyjęte dawki leków",
+        "medicationAdherence": "Przestrzeganie przyjmowania leków",
+        "glp1DoseMg": "Dawka GLP-1 / iniekcji",
+        "symptomSeverity": "Nasilenie objawów",
+        "peakSymptomSeverity": "Szczytowe nasilenie objawów",
+        "symptomCount": "Epizody objawów",
+        "oralCareSessions": "Sesje higieny jamy ustnej",
+        "brushingMinutes": "Czas szczotkowania"
       },
       "showTrend": "Narysuj prostą linię trendu dla tej serii",
       "daysUnit": "dni",
@@ -1276,7 +1312,7 @@
       "chartArea": "Obszar",
       "smoothing": "Wygładzanie",
       "smoothingNone": "Bez wygładzania",
-      "smoothingSma": "Średnia z 7 punktów",
+      "smoothingSma": "Prosta średnia krocząca",
       "smoothingEma": "Średnia wykładnicza",
       "idInFormulas": "Nazwa w formułach",
       "idInvalid": "Używaj małych liter, cyfr i podkreśleń, zaczynając od litery (do 24 znaków).",
@@ -1330,7 +1366,24 @@
           "expenditure": "Szacowany wydatek energetyczny",
           "gap": "Zjedzone minus spalone"
         }
-      }
+      },
+      "selectMetric": "Wybierz wskaźnik...",
+      "category": "Kategoria",
+      "allCategories": "Wszystkie kategorie",
+      "searchMetrics": "Szukaj wskaźników...",
+      "noMatchingMetrics": "Brak pasujących wskaźników.",
+      "chartSmooth": "Gładka linia",
+      "chartStep": "Linia schodkowa",
+      "chartScatter": "Punkty rozproszone",
+      "smoothingPolynomial": "Krzywa wielomianowa",
+      "smaWindow": "Liczba punktów w średniej kroczącej",
+      "polyOrder": "Stopień wielomianu",
+      "showMarkers": "Oznacz punkty danych",
+      "markersLabel": "Punkty danych",
+      "markersAuto": "Automatycznie (≤ 40 punktów)",
+      "markersAlways": "Zawsze pokazuj",
+      "markersHide": "Ukryj",
+      "alsoShowIn": "Pokaż także w kartach raportów"
     },
     "expenditure": {
       "title": "Wydatek energetyczny",
@@ -1618,7 +1671,8 @@
     "addPortionToFood": "Dodaj porcję do produktu",
     "hidePortionDetails": "Ukryj szczegóły",
     "editPortionDetails": "Edytuj jednostkę",
-    "removePortion": "Usuń porcję"
+    "removePortion": "Usuń porcję",
+    "sharePublicLabel": "Udostępnij ten produkt publicznie"
   },
   "customNutritionForm": {
     "dietaryFiberLabel": "Błonnik (g)",
@@ -1886,7 +1940,10 @@
       "weightTrendEmaAlphaValue": "{{percent}}% z każdego nowego dnia",
       "weightTrendEmaSmoother": "Płynniejszy",
       "weightTrendEmaQuicker": "Szybszy",
-      "weightTrendEmaHint": "Każde nowe ważenie przesuwa trend o taką część drogi do niego. Wyższa wartość reaguje szybciej; niższa lepiej ukrywa codzienne wahania."
+      "weightTrendEmaHint": "Każde nowe ważenie przesuwa trend o taką część drogi do niego. Wyższa wartość reaguje szybciej; niższa lepiej ukrywa codzienne wahania.",
+      "noLanguageFound": "Nie znaleziono języka.",
+      "searchLanguages": "Szukaj języków...",
+      "selectLanguage": "Wybierz język..."
     },
     "waterTracking": {
       "title": "Śledzenie wody",
@@ -2283,6 +2340,11 @@
         "xhigh": "Bardzo wysoki",
         "max": "Maksymalny",
         "description": "Wyższy poziom daje złożonym zadaniom dotyczącym produktów i posiłków więcej czasu na rozumowanie, ale może wydłużyć czas odpowiedzi i zwiększyć koszt."
+      },
+      "requestTimeout": {
+        "label": "Limit czasu żądania (sekundy)",
+        "placeholder": "Domyślnie",
+        "description": "Jak długo czekać, aż ta usługa odpowie na jedno żądanie skanowania lub innej jednorazowej funkcji AI (odpowiedzi czatu mają własny limit pięciu minut). Pozostaw puste, aby użyć wartości domyślnej (90 sekund lub 5 minut dla usługi pod własnym adresem URL). Zwiększ ją dla wolnego modelu; od {{min}} do {{max}} sekund."
       }
     },
     "apiKeyManagement": {
@@ -2771,7 +2833,16 @@
       "title": "Klucze dostępu",
       "unnamed": "Klucz dostępu bez nazwy",
       "yourPasskeys": "Zarejestrowane klucze dostępu",
-      "addedOn2": "Dodano {{format}}"
+      "addedOn2": "Dodano {{format}}",
+      "reauth": {
+        "title": "Zaloguj się ponownie, aby dodać klucz dostępu",
+        "description": "Ze względów bezpieczeństwa dodanie klucza dostępu wymaga zalogowania się w ciągu ostatnich 24 godzin.",
+        "password": "Hasło",
+        "continue": "Kontynuuj",
+        "ssoHint": "Nie masz hasła, bo logujesz się przez SSO?",
+        "signOut": "Wyloguj się i zaloguj ponownie",
+        "needsFullSignIn": "Twoje konto korzysta z logowania dwuetapowego. Wyloguj się i zaloguj ponownie, a następnie dodaj klucz dostępu."
+      }
     },
     "tabs": {
       "developerIntegrations": "Opcje deweloperskie i integracje",
@@ -3468,6 +3539,27 @@
       "overviewNote": "SparkyFitness tylko odczytuje dane z Twojego własnego serwera ZeppBridge (uruchomionego przez `zeppbridge-cli serve`). Nigdy nie łączy się z Zepp i nie widzi Twojego loginu Zepp.",
       "urlNote": "Wpisz pełny adres wraz z http:// (lub https://). W Dockerze umieść oba kontenery w jednej sieci i użyj nazwy kontenera, na przykład http://zeppbridge-serve:43921.",
       "privateNetworkNote": "Adres prywatny lub z sieci lokalnej działa dla kont administratorów. Na serwerze z kilkoma użytkownikami administrator musi najpierw zezwolić na dostawców z sieci prywatnej."
+    },
+    "foodLogging": {
+      "title": "Zapisywanie produktów",
+      "hint": "Te ustawienia zapisują się od razu po zmianie.",
+      "quantityLabel": "Początkowa ilość podczas zapisywania produktu",
+      "quantity": {
+        "current": "Wielkość porcji (zwykle 100 g)",
+        "serving": "Porcja podana na etykiecie produktu, jeśli jest dostępna",
+        "lastUsed": "Ilość zapisana ostatnim razem",
+        "blank": "Puste, sam wpiszę ilość"
+      },
+      "displayLabel": "Sumy składników odżywczych w Dzienniku",
+      "display": {
+        "consumed": "Zjedzone do tej pory",
+        "remaining": "Pozostało na dziś",
+        "both": "Zjedzone i pozostało"
+      },
+      "shareFoods": "Domyślnie udostępniaj nowe produkty publicznie",
+      "shareFoodsHint": "Przełącznik nowego produktu będzie włączony. Nadal możesz go zmienić dla każdego produktu.",
+      "shareExercises": "Domyślnie udostępniaj nowe ćwiczenia publicznie",
+      "shareExercisesHint": "Przełącznik nowego ćwiczenia będzie włączony. Nadal możesz go zmienić dla każdego ćwiczenia."
     }
   },
   "admin": {
@@ -3514,7 +3606,7 @@
       "mcpOAuthRedirectsUpdated": "Lista dozwolonych przekierowań OAuth została zaktualizowana.",
       "mcpOAuthRedirectsFailed": "Nie udało się zapisać listy dozwolonych przekierowań OAuth.",
       "versionCheck": "Sprawdzaj nowe wersje",
-      "versionCheckDescription": "Odpytuj GitHub (api.github.com) o najnowszy release i informuj użytkowników, gdy dostępna jest nowsza wersja. Wyłącz, jeśli aktualizacje są zarządzane poza aplikacją lub serwer nie powinien łączyć się z GitHubem.",
+      "versionCheckDescription": "Pytaj GitHub o najnowsze wydanie i ogłoszenie projektu oraz informuj użytkowników, gdy dostępna jest nowsza wersja. Wyłącz tę opcję, jeśli aktualizacje są zarządzane poza aplikacją lub serwer nie powinien kontaktować się z GitHubem.",
       "versionCheckUpdated": "Ustawienie sprawdzania wersji zostało zaktualizowane.",
       "failedToSaveVersionCheck": "Nie udało się zapisać ustawienia sprawdzania wersji."
     },
@@ -3546,7 +3638,7 @@
       "failedToSaveSettings": "Błąd zapisywania ustawień.",
       "failedToRestoreBackup": "Błąd przywracania kopii.",
       "availableBackups": "Dostępne kopie zapasowe",
-      "availableBackupsDescription": "Wybierz plik kopii zapasowej do pobrania.",
+      "availableBackupsDescription": "Wybierz plik kopii zapasowej do pobrania lub przywrócenia.",
       "backupCompletedDate": "Ukończono",
       "backupCount_one": "{{count}} kopia zapasowa",
       "backupCount_few": "{{count}} kopie zapasowe",
@@ -3568,7 +3660,10 @@
       "saveWarningSchedulerFailed": "Ustawienia zapisano, ale nie udało się zaktualizować aktywnego harmonogramu. Zmiany zaczną obowiązywać po ponownym uruchomieniu serwera.",
       "failedToLoadSettings": "Nie udało się wczytać ustawień.",
       "importantNoteThisBackupFunctionality": "<strong>Ważna uwaga:</strong> ta funkcja kopii zapasowych jest nowa i należy jej używać ostrożnie. Mimo że tworzy kopię zapasową, zdecydowanie zaleca się tworzenie dodatkowych kopii niezależnie od tej aplikacji. Zawsze stosuj strategię 3-2-1 (3 kopie danych, na 2 różnych nośnikach, 1 kopia poza siedzibą), aby zapewnić bezpieczeństwo danych. Przywracanie może nie działać poprawnie we wszystkich scenariuszach, więc nie polegaj wyłącznie na tej kopii w aplikacji.",
-      "warningRestoringABackupWill": "OSTRZEŻENIE: przywrócenie kopii zapasowej usunie wszystkie bieżące dane i zastąpi je zawartością kopii. Postępuj z największą ostrożnością. Po przywróceniu uruchom serwer ponownie ręcznie."
+      "warningRestoringABackupWill": "OSTRZEŻENIE: przywrócenie kopii zapasowej usunie wszystkie bieżące dane i zastąpi je zawartością kopii. Postępuj z największą ostrożnością. Po przywróceniu uruchom serwer ponownie ręcznie.",
+      "restore": "Przywróć",
+      "restoreBackupFile": "Przywróć {{fileName}}",
+      "restoreStoredBackupConfirm": "Przywrócić {{fileName}}? Spowoduje to zastąpienie bieżących danych zawartością wybranej kopii zapasowej."
     },
     "oidcSettings": {
       "title": "Dostawcy OIDC",
@@ -3822,14 +3917,24 @@
       "protein2": "Białko:",
       "carbs": "Węglowodany:",
       "fat2": "Tłuszcz:",
-      "startDateToEndDate": "{{start_date}} do {{end_date}}"
+      "startDateToEndDate": "{{start_date}} do {{end_date}}",
+      "unit": "jednostka",
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeight": "Masa odniesienia",
+      "useLatestWeighIn": "Użyj ostatniego ważenia ({{weight}} {{unit}})",
+      "referenceWeightRequired": "Wpisz masę odniesienia, aby obliczyć cele g/kg.",
+      "calculatedMacroGrams": "= {{grams}} g",
+      "macroCaloriesSummary": "Suma makroskładników: {{energy}} {{unit}}",
+      "macroCalorieMismatch": "Kalorie nie zgadzają się z makroskładnikami (~{{expected}} {{energyUnit}})."
     },
     "mealDistribution": {
       "selectTemplate": "Wybierz szablon rozkładu",
       "custom": "Własny",
       "distributeRemaining": "Rozdziel resztę równomiernie",
       "total": "Suma",
-      "mustBe100": "Musi wynosić 100%, aby zapisać",
+      "mustBe100": "Aby zapisać, suma musi wynosić 100%",
       "title": "Rozkład kalorii w posiłkach",
       "protein": "Białko:",
       "carbs": "Węglowodany:",
@@ -3963,7 +4068,8 @@
     "notice": "Uwaga",
     "type": "Typ",
     "unit": "Jednostka",
-    "value": "Wartość"
+    "value": "Wartość",
+    "apply": "Zastosuj"
   },
   "diary": {
     "nutritionSummary": "Podsumowanie odżywiania",
@@ -4394,7 +4500,27 @@
       "drinks": "Policzone drinki",
       "drink": "Drink",
       "gramsAlcohol": "{{grams}} g alkoholu"
-    }
+    },
+    "left": "pozostało",
+    "tapToChangeView": "Dotknij, aby przełączać między zjedzonym, pozostałym i oboma",
+    "overTheGoal": "ponad cel {{goal}}{{unit}}",
+    "weight": {
+      "title": "Masa ciała",
+      "empty": "Nie zapisano jeszcze masy ciała. Dodaj ją we Wpisie dnia.",
+      "logged": "Zapisano {{date}}. Zmiany kończą się na tym ważeniu.",
+      "change7": "7 dni",
+      "change30": "30 dni",
+      "goal": "Cel",
+      "loggedEarlier": "Zapisano ponad {{days}} dni temu",
+      "trend": "Trend",
+      "unavailable": "Nie udało się wczytać masy ciała."
+    },
+    "details": "Szczegóły",
+    "noContributingFoods": "Żaden zapisany produkt nie wniósł dziś tego składnika.",
+    "nutrientBreakdown": "Dzienny rozkład składników odżywczych",
+    "nutrientBreakdownDescription": "Postęp wszystkich makro- i mikroskładników dla {{date}}. Kliknij dowolny składnik, aby zobaczyć produkty, które go dostarczyły.",
+    "setTimeForEntries": "Ustaw godzinę dla wpisów",
+    "setTimeForEntriesDescription": "Wybierz wpisy w tym posiłku, które chcesz zaktualizować, i ustaw ich godzinę."
   },
   "foodDiary": {
     "title": "Dziennik posiłków",
@@ -4435,7 +4561,11 @@
       "noWaterCreditHint": "Ten napój jest ustawiony tak, aby nie liczyć się jako woda",
       "logTime": "Czas picia",
       "zeroPercentWater": "0% wody",
-      "todaySDrinks": "Dzisiejsze napoje ({{logEntriesCount}})"
+      "todaySDrinks": "Dzisiejsze napoje ({{logEntriesCount}})",
+      "customAmount": "Niestandardowa ilość",
+      "customAmountTitle": "Zapisz niestandardową ilość wody",
+      "customAmountDescription": "Wpisz jednorazową ilość w {{unit}}, bez zmieniania swoich pojemników.",
+      "logAmount": "Zapisz"
     },
     "copyFoodEntryDialog": {
       "title": "Kopiuj wpisy",
@@ -4663,7 +4793,9 @@
     "avgSpO2": "Śr. SpO2:",
     "avgHRV": "Śr. HRV:",
     "avgStress": "Śr. stres:",
-    "restingHR": "Tętno w spoczynku:"
+    "restingHR": "Tętno w spoczynku:",
+    "sleepScoreFrom": "Wynik snu ({{source}}):",
+    "sleepScoreSparky": "Wynik snu (Sparky):"
   },
   "moodMeter": {
     "howAreYouFeelingToday": "Jak się dziś czujesz?",
@@ -5550,7 +5682,9 @@
     "useExternalBmr": "Używaj zmierzonego BMR z wpisów dnia i zsynchronizowanych urządzeń",
     "useExternalBmrHint": "Domyślnie wyłączone — dopóki nie włączysz tej opcji, zawsze używany jest wybrany wzór. Po włączeniu BMR zapisany we wpisie dnia albo zsynchronizowany z inteligentnej wagi lub od dostawcy danych zdrowotnych zastępuje wzór dla tego dnia, pod warunkiem że jest fizjologicznie wiarygodny. Niektóre urządzenia raportują BMR jako narastającą dzienną sumę, a nie tempo metaboliczne — dlatego ta opcja jest dobrowolna.",
     "adjustMacrosWithExercise": "Dopasuj procentowe cele makroskładników do kalorii z treningu",
-    "adjustMacrosWithExerciseHint": "Zwiększa cele białka, węglowodanów i tłuszczów według zapisanych procentów, gdy trening dodaje kalorie do dziennego budżetu. Respektuje ustawienia odpracowania kalorii z treningu. Cele wpisane w gramach pozostają bez zmian. Zmiany obowiązują od dzisiaj; wcześniejsze dni zachowują swoje ustawienie."
+    "adjustMacrosWithExerciseHint": "Zwiększa cele białka, węglowodanów i tłuszczów według zapisanych procentów, gdy trening dodaje kalorie do dziennego budżetu. Respektuje ustawienia odpracowania kalorii z treningu. Cele wpisane w gramach pozostają bez zmian. Zmiany obowiązują od dzisiaj; wcześniejsze dni zachowują swoje ustawienie.",
+    "autoUpdateMacrosWithWeighIn": "Automatycznie aktualizuj cele makroskładników g/kg po ważeniu",
+    "autoUpdateMacrosWithWeighInHint": "Automatycznie przeliczaj docelowe ilości makroskładników na masę ciała (g/kg), gdy nowe ważenie zostanie zapisane lub zsynchronizowane. Cele w gramach i procentach pozostają bez zmian. Zmiany obowiązują od dziś; wcześniejsze dni zachowują swoje ustawienie."
   },
   "sync": {
     "syncAll": "Synchronizuj dane wszystkich aktywnych dostawców",
@@ -5623,7 +5757,10 @@
     "lastNight": "Ostatnia noc",
     "restingHR": "Tętno spoczynkowe",
     "restless": "Niespokojne momenty",
-    "sleepScore": "Wynik snu"
+    "sleepScore": "Wynik snu",
+    "sparkyScore": "Wynik Sparky",
+    "sleepScoreFrom": "Wynik snu ({{source}})",
+    "sleepScoreSparky": "Wynik snu (Sparky)"
   },
   "sleepScience": {
     "title": "Nauka o śnie",
@@ -7444,7 +7581,9 @@
     "overrideLabel": "Zastąp wartości odżywcze istniejącego produktu zaimportowanymi wartościami",
     "aggregateLabel": "Importuj jako sumy posiłków (agregat per posiłek)",
     "aggregateDescription": "Ten plik ma jeden wiersz na posiłek, bez nazwy i ilości produktu. Zapisz wartości odżywcze każdego wiersza jako jedną porcję posiłku nazwanego według jego typu.",
-    "unit": "Jednostka"
+    "unit": "Jednostka",
+    "perServingDescription": "Włącz, jeśli CSV podaje wartości odżywcze dla 1 jednostki, a nie dla łącznej zapisanej ilości.",
+    "perServingLabel": "Wartości odżywcze w CSV są na 1 jednostkę (na porcję)"
   },
   "healthDataImport": {
     "fileTooLarge": "Wybrany plik jest zbyt duży. Prześlij plik mniejszy niż 25 MB.",
@@ -7985,7 +8124,49 @@
       "hours": "{{start}}-{{end}} godz."
     },
     "logMealToEnd": "Zapisz posiłek, aby zakończyć post",
-    "autoFastEndsWithMeal": "Post jest obliczany automatycznie na podstawie posiłków i zakończy się, gdy zapiszesz produkt."
+    "autoFastEndsWithMeal": "Post jest obliczany automatycznie na podstawie posiłków i zakończy się, gdy zapiszesz produkt.",
+    "addPastFast": "Dodaj przeszły post",
+    "addPastFastTitle": "Dodaj przeszły post",
+    "addPastFastDesc": "Zapisz post, który już się odbył. Pojawi się w historii jak każdy inny post.",
+    "addedPastFast": "Przeszły post dodany.",
+    "failedToAdd": "Nie udało się dodać postu.",
+    "errorEndInFuture": "Przeszły post nie może kończyć się w przyszłości.",
+    "outcomeSection": {
+      "title": "Jak poszło?",
+      "optional": "(opcjonalne)",
+      "outcome": "Jak się zakończył",
+      "reason": "Główny powód zakończenia",
+      "secondary": "Również się przyczyniło",
+      "difficulty": "Jak trudny był?",
+      "notRated": "Nie oceniono",
+      "easy": "Łatwy",
+      "veryHard": "Bardzo trudny",
+      "clearRating": "Wyczyść ocenę",
+      "notes": "Notatka"
+    },
+    "outcomes": {
+      "completed": "Ukończony zgodnie z planem",
+      "ended_early": "Zakończony wcześniej",
+      "extended": "Wydłużony ponad cel",
+      "interrupted": "Przerwany przypadkowo",
+      "manual": "Zakończony ręcznie, bez celu"
+    },
+    "reasons": {
+      "target_reached": "Planowany posiłek / osiągnięty cel",
+      "hunger": "Głód",
+      "cravings": "Zachcianki",
+      "social": "Wydarzenie towarzyskie / rodzinne",
+      "work": "Praca / harmonogram",
+      "travel": "Podróż",
+      "exercise": "Trening / regeneracja",
+      "felt_unwell": "Złe samopoczucie",
+      "medication": "Leki / powód medyczny",
+      "consumed_calories": "Przypadkowe spożycie kalorii",
+      "forgot": "Zapomniałem, że poszczę",
+      "chose_to_end": "Samodzielna decyzja o wcześniejszym zakończeniu",
+      "sleep_schedule": "Sen / harmonogram zmianowy",
+      "other": "Inne"
+    }
   },
   "copyFoodEntryDialog": {
     "targetDate": "Data docelowa",
@@ -8385,7 +8566,8 @@
     "foam roll": "Rolka piankowa",
     "e-z curl bar": "Gryf łamany E-Z",
     "other": "Inne",
-    "title": "Sprzęt"
+    "title": "Sprzęt",
+    "subtitle": "Twoje buty do biegania, talerze i sztangi oraz maszyny siłowe."
   },
   "foodPhoto": {
     "title": "Szacuj ze zdjęcia",
@@ -8464,7 +8646,8 @@
     "editInMealBuilder": "Edytuj w kreatorze posiłków",
     "loggedSuccess": "Posiłek pomyślnie zapisany w dzienniku.",
     "openInMealBuilder": "Otwórz w kreatorze posiłków",
-    "energyPGCG": "{{calories_kcal}} {{unit}} · B: {{protein_g}}g · W: {{carbs_g}}g · T: {{fat_g}}g"
+    "energyPGCG": "{{calories_kcal}} {{unit}} · B: {{protein_g}}g · W: {{carbs_g}}g · T: {{fat_g}}g",
+    "attachPhoto": "Dołącz to zdjęcie do wpisu w dzienniku"
   },
   "waterContainerManager": {
     "title": "Zarządzaj pojemnikami na wodę",
@@ -8562,7 +8745,8 @@
       "low": "Przybliżona"
     },
     "aboutThisFood": "O tym produkcie",
-    "entryNotes": "Notatka do tego wpisu (opcjonalnie)"
+    "entryNotes": "Notatka do tego wpisu (opcjonalnie)",
+    "date": "Data"
   },
   "release": {
     "whatsNew": "Co nowego"
@@ -9076,7 +9260,9 @@
     "settingsSubtitle": "Dostosowuje nadchodzące serie i podpowiedzi ćwiczeń na podstawie Twojej opinii o sesji (trudność, oznaczenia bólu).",
     "settingsLoadFailed": "Nie udało się wczytać ustawień podpowiedzi treningowych",
     "settingsSaved": "Ustawienia zapisano",
-    "settingsSaveFailed": "Nie udało się zapisać ustawień podpowiedzi treningowych"
+    "settingsSaveFailed": "Nie udało się zapisać ustawień podpowiedzi treningowych",
+    "variationTitle": "Sugestie zamiany ćwiczeń",
+    "variationSubtitle": "Proponuje zamianę ćwiczenia, które wykonywałeś w większości ostatnich treningów."
   },
   "adaptiveCoaching": {
     "reasons": {
@@ -9200,7 +9386,8 @@
       "update": "Zaktualizuj",
       "saveEpisode": "Zapisz epizod",
       "save": "Zapisz",
-      "title": "Zarejestruj objaw"
+      "title": "Zarejestruj objaw",
+      "when": "Kiedy"
     },
     "sections": {
       "where": "Gdzie",
@@ -9511,6 +9698,9 @@
       "eczemaFlare": "Zaostrzenie egzemy",
       "itching": "Świąd",
       "fever": "Gorączka"
+    },
+    "bristol": {
+      "label": "Bristol T{{n}}"
     }
   },
   "trainingConsistency": {
@@ -10028,7 +10218,9 @@
       "sodiumShort": "sód",
       "saltShort": "sól",
       "sodiumOption": "Sód (mg)",
-      "saltOption": "Sól (g)"
+      "saltOption": "Sól (g)",
+      "calculateFromMacros": "Oblicz z makroskładników",
+      "macroCalorieMismatch": "Wprowadzona energia nie zgadza się z makroskładnikami (~{{expected}} {{energyUnit}})."
     },
     "nutrientGrid": {
       "protein": "białko",
@@ -10600,7 +10792,9 @@
     "level": {
       "high": "Gotowy/Gotowa na mocną sesję.",
       "moderate": "W sam raz na normalną sesję, ale nie na najcięższą.",
-      "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór."
+      "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór.",
+      "noVitals": "Regeneracja wymaga nocnego HRV lub tętna spoczynkowego z zegarka albo pierścienia. Zsynchronizuj jedno urządzenie, aby zobaczyć wynik.",
+      "learningUsual": "Poznajemy Twoją zwykłą normę. Noś zegarek lub pierścień w nocy: wynik pojawi się po 14 nocach, z czego co najmniej 3 z ostatnich 7."
     },
     "status": {
       "fresh": "Świeżość: niedawny trening jest lekki wobec zbudowanej bazy.",
@@ -10613,6 +10807,19 @@
       "sleep": "Sen",
       "restingHeartRate": "Spoczynkowe tętno",
       "hrv": "HRV"
+    },
+    "subtitleRecovery": "Jak wygląda dziś Twoja regeneracja: nocne HRV i tętno spoczynkowe z ostatnich 7 nocy na tle Twojej normy oraz niedawny sen. Forma treningowa jest pokazana poniżej, ale nie jest oceniana.",
+    "warning": {
+      "respiration": "Twoje tempo oddechu ostatniej nocy było znacznie powyżej normy. To ogranicza dzisiejszy wynik; nie jest diagnozą.",
+      "skinTemperature": "Temperatura skóry była znacznie powyżej Twojej normy przez dwie noce z rzędu. To ogranicza dzisiejszy wynik; nie jest diagnozą."
+    },
+    "overreaching": "HRV jest powyżej, a tętno spoczynkowe poniżej Twojej normy, podczas gdy trening jest ciężki. To może też oznaczać przetrenowanie, więc wysoki wynik nie jest pełnym zielonym światłem.",
+    "learningShort": "Uczenie się",
+    "disclaimer": "Wskazówka na podstawie Twoich danych, a nie pomiar medyczny. Jeśli samopoczucie się nie zgadza, kieruj się samopoczuciem.",
+    "vital": {
+      "weekRange": "{{current}} {{unit}} przez ostatnie {{recent}} nocy; Twoja norma to {{low}}–{{high}} {{unit}} (z {{count}} nocy)",
+      "weekLearning": "{{current}} {{unit}} przez ostatnie {{recent}} nocy; Twoja dotychczasowa norma to {{baseline}} {{unit}} (z {{count}} nocy)",
+      "lastNight": "ostatniej nocy {{value}} {{unit}}"
     }
   },
   "runEstimates": {
@@ -11253,7 +11460,8 @@
       "unconfirmedNoKey": "Zapis nie został ukończony, a ta przeglądarka nie może oznaczyć raportu tak, aby ponowne zapisanie zapisało go tylko raz. Raport może się jeszcze zapisywać. Zamknij to okno i sprawdź swoje wyniki laboratoryjne za kilka minut, zanim ponownie coś zaimportujesz, aby nie zapisać go dwukrotnie.",
       "dataCta": "Importuj dane",
       "fromReport": "Z wyniku badania (PDF / zdjęcie)",
-      "clinicalRecord": "Z pliku C-CDA (XML / zip)"
+      "clinicalRecord": "Z pliku C-CDA (XML / zip)",
+      "scanTookTooLong": "Skanowanie trwało zbyt długo. Spróbuj ponownie."
     },
     "moreActions": "Więcej działań",
     "deleteMarker": "Usuń wskaźnik i wszystkie wyniki",
@@ -12537,5 +12745,149 @@
       "overdue": "Po terminie"
     },
     "vaccine": "Szczepionka"
+  },
+  "dailyScores": {
+    "title": "Dzienne wyniki",
+    "loadFailed": "Nie udało się wczytać dziennych wyników.",
+    "recovery": "Regeneracja",
+    "strain": "Obciążenie",
+    "sleep": "Sen",
+    "dialogHint": "Bliższe spojrzenie na dzisiejsze czynniki. Każdy wynik jest odniesiony do Twojej własnej niedawnej historii.",
+    "illness": "Prawidłowy wynik nie wyklucza choroby, a niski jej nie diagnozuje. Jeśli samopoczucie się nie zgadza, kieruj się samopoczuciem.",
+    "learning": "Uczenie się",
+    "learningRange": "Poznajemy Twoją zwykłą normę. Wynik pojawi się po 14 nocach danych z zegarka lub pierścienia.",
+    "needsWatch": "Wymaga zegarka lub pierścienia",
+    "noData": "Brak danych",
+    "notRecorded": "nie zapisano",
+    "device": "Twoje urządzenie",
+    "sparkyScore": "Wynik Sparky",
+    "strainNoData": "Nie zapisano treningów ani tętna z tego dnia.",
+    "strainCardio": "Treningi cardio",
+    "strainLifting": "Trening siłowy",
+    "strainLearning": "Nadal poznajemy Twoje najcięższe dni, więc 100 jest na razie ustawione na typową wartość domyślną.",
+    "strainAnchor": "100 to około {{anchor}} punktów obciążenia, ustalone na podstawie Twoich najcięższych dni.",
+    "effortAssumed": "Niektóre serie siłowe nie miały RPE ani RIR, więc policzono je jako ciężkie (RPE 8).",
+    "sleepNoData": "Nie zapisano snu z tej nocy.",
+    "sleepNeed": "Oceniane względem potrzeby {{hours}} godz.",
+    "sleepPart": {
+      "duration": "Czas snu",
+      "regularity": "Regularny harmonogram",
+      "interruptions": "Przebudzenia",
+      "stages": "Głęboki i REM"
+    },
+    "eyebrow": "Za Twoimi liczbami",
+    "dialogTitle": "Co wpłynęło na Twoje wyniki",
+    "outOf100": "Na 100",
+    "viewBreakdown": "Zobacz szczegóły",
+    "heroSub": "Twój osobisty dzienny wynik · na 100",
+    "hrv": "Zmienność tętna (HRV)",
+    "restingHeartRate": "Tętno spoczynkowe",
+    "sleepContribution": "Wkład snu",
+    "strainOutside": "Poza treningami",
+    "strainContributors": "Dzisiejsze obciążenie aktywnością",
+    "recoveryContributors": "Czynniki regeneracji",
+    "sleepContributors": "Czynniki Twojego snu",
+    "strainBarsHint": "Słupki pokazują każdą część względem tego najcięższego dnia.",
+    "recoveryExplain": "Regeneracja łączy HRV, tętno spoczynkowe i sen. Każdy czynnik jest mierzony względem Twojej własnej niedawnej historii.",
+    "sleepReportedBy": "Dzienny wynik zgłoszony przez {{source}}",
+    "sleepSparkyOwn": "Własny wynik Sparky, ponieważ Twoje źródło nie podało żadnego",
+    "sparkyScoredIt": "Jak Sparky ocenił noc: {{score}}",
+    "weight": "{{percent}}% masy ciała",
+    "chip": {
+      "learning": "Uczenie się",
+      "noData": "Brak danych",
+      "ready": "Gotowy",
+      "steady": "Stabilnie",
+      "easy": "Na luzie",
+      "rest": "Odpoczynek",
+      "light": "Lekko",
+      "moderate": "Umiarkowanie",
+      "hard": "Ciężko",
+      "veryHard": "Bardzo ciężko",
+      "sparky": "Sparky"
+    },
+    "recoveryWords": {
+      "high": "Gotowy do działania",
+      "highTagline": "Mocna podstawa na cały dzień.",
+      "moderate": "Stabilnie",
+      "moderateTagline": "W porządku na zwykły dzień, ale nie na najcięższy.",
+      "low": "Na luzie",
+      "lowTagline": "Lżejszy dzień będzie lepszym wyborem.",
+      "learning": "Poznajemy Twoją normę",
+      "learningTagline": "Wynik pojawi się po 14 nocach danych z zegarka lub pierścienia.",
+      "noDataTagline": "Potrzebne jest nocne HRV lub tętno spoczynkowe."
+    },
+    "strainWords": {
+      "rest": "Dzień odpoczynku",
+      "restTagline": "Na razie dziś bardzo małe obciążenie.",
+      "light": "Lekki wysiłek",
+      "lightTagline": "Na razie łatwy dzień. Dużo zapasu.",
+      "moderate": "Umiarkowany wysiłek",
+      "moderateTagline": "Trochę wysiłku. Sporo zapasu.",
+      "hard": "Ciężki wysiłek",
+      "hardTagline": "Duży dzień w porównaniu z Twoją normą.",
+      "veryHard": "Bardzo ciężki wysiłek",
+      "veryHardTagline": "Jeden z Twoich najcięższych dni.",
+      "noDataTagline": "Nie zapisano jeszcze treningów ani tętna."
+    },
+    "sleepWords": {
+      "good": "Wyspany",
+      "goodTagline": "Dobra noc, jaśniejszy poranek.",
+      "fair": "Niezła noc",
+      "fairTagline": "Przyzwoita noc, choć nie Twoja najlepsza.",
+      "short": "Za mało snu",
+      "shortTagline": "Ciężka noc. Jeśli możesz, zwolnij.",
+      "noDataTagline": "Nie zapisano snu z ostatniej nocy."
+    },
+    "loadPoints_one": "{{count}} punkt obciążenia",
+    "loadPoints_other": "{{count}} load points",
+    "loadPoints_few": "{{count}} punkty obciążenia",
+    "loadPoints_many": "{{count}} punktów obciążenia",
+    "openBreakdown": "Zobacz szczegóły: {{title}}",
+    "sleepDifferent": "Twoje urządzenie wylicza własny wynik po swojemu, więc oba mogą się różnić. Poniższe elementy wyjaśniają wynik Sparky.",
+    "howWorkedOut": "Jak wyliczane są te wyniki, wraz z każdym wzorem",
+    "explain": {
+      "hrv": "HRV z ostatnich 7 nocy w porównaniu z Twoim zwykłym zakresem z poprzednich 60 nocy. Na poziomie Twojej normy lub wyżej daje 100; spada do 0, gdy jest znacznie poniżej.",
+      "restingHeartRate": "Tętno spoczynkowe z ostatnich 7 nocy w porównaniu z Twoją normą. Na poziomie normy lub niżej daje 100; spada do 0, gdy jest znacznie powyżej.",
+      "sleepContribution": "Ile spałeś przez ostatnie 7 dni w porównaniu z potrzebnym snem. Pełna wartość przy Twojej potrzebie, niższa im większy niedobór.",
+      "cardio": "Minuty w każdej strefie tętna z Twoich treningów, ważone strefą: strefa 1 liczy się jako 1, strefa 5 jako 5.",
+      "lifting": "Średni wysiłek serii roboczych (RPE lub 10 minus zapas powtórzeń) razy minuty razy 0,5. Serie bez zapisanego wysiłku liczą się jako RPE 8.",
+      "outside": "Tętno w strefie 2 i wyżej poza treningami. Dodaje najwyżej 15% Twojego najcięższego dnia.",
+      "duration": "Czas snu w porównaniu z potrzebnym snem. Pełna wartość przy Twojej potrzebie, zero przy połowie. Dłuższy sen nigdy nie odejmuje punktów.",
+      "regularity": "Jak stabilny jest środek Twojego snu w ostatnim tygodniu. Pełna wartość w granicach 30 minut, zero przy 90 minutach lub więcej.",
+      "interruptions": "Czas czuwania po zaśnięciu i liczba przebudzeń. Jeśli Twoje źródło ich nie raportuje, używana jest wydajność snu.",
+      "stages": "Udział snu głębokiego i REM. Liczy się niewiele, bo wearables mierzą fazy snu tylko zgrubnie."
+    }
+  },
+  "machines": {
+    "title": "Maszyny",
+    "machine": "Maszyna",
+    "noMachine": "Brak maszyny",
+    "addMachine": "Dodaj maszynę",
+    "editMachine": "Edytuj maszynę",
+    "formDescription": "Zapisz maszynę ze swojej siłowni z jej numerem i ustawieniami, a następnie wybierz ją do ćwiczenia w szablonie treningu.",
+    "name": "Nazwa",
+    "namePlaceholder": "np. Wyciskanie na klatkę",
+    "label": "Numer",
+    "labelPlaceholder": "np. R04",
+    "brand": "Marka",
+    "notes": "Ustawienia i notatki",
+    "notesPlaceholder": "np. Siedzenie 4, oparcie 2, dolny chwyt",
+    "empty": "Nie ma jeszcze żadnych maszyn. Dodaj maszyny ze swojej siłowni z ich numerami i ustawieniami, a następnie wybierz jedną do ćwiczenia w szablonie treningu.",
+    "deleteTitle": "Usunąć tę maszynę?",
+    "deleteDescription": "Szablony treningów korzystające z tej maszyny pozostaną bez zmian; ich ćwiczenia po prostu nie będą już powiązane z maszyną.",
+    "added": "Maszyna dodana.",
+    "updated": "Maszyna zaktualizowana.",
+    "deleted": "Maszyna usunięta.",
+    "failedToLoad": "Nie udało się wczytać maszyn.",
+    "failedToSave": "Nie udało się zapisać maszyny.",
+    "failedToDelete": "Nie udało się usunąć maszyny.",
+    "search": "Szukaj maszyn...",
+    "presets": "Szablony",
+    "openMenu": "Otwórz menu",
+    "photo": "Zdjęcie",
+    "photoOf": "Zdjęcie: {{name}}",
+    "photoHint": "Jedno zdjęcie na maszynę. Usuń je, aby wybrać inne.",
+    "failedToSavePhoto": "Nie udało się zapisać zdjęcia."
   }
 }

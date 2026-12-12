@@ -475,4 +475,39 @@
         <item quantity="other">%1$s porcji</item>
     </plurals>
     <string name="workout_heart_rate_cd">Tętno, %1$d uderzeń na minutę</string>
+    <string name="workout_conflict_title">Konflikt synchronizacji</string>
+    <plurals name="workout_conflict_count">
+        <item quantity="one">%1$d zmiana wymaga przeglądu</item>
+        <item quantity="few">%1$d zmiany wymagają przeglądu</item>
+        <item quantity="many">%1$d zmian wymaga przeglądu</item>
+        <item quantity="other">%1$d changes need review</item>
+    </plurals>
+    <string name="workout_conflict_position">%1$d z %2$d</string>
+    <string name="workout_conflict_review_btn">Przejrzyj</string>
+    <string name="workout_conflict_watch_change">Zmiana z zegarka</string>
+    <string name="workout_conflict_reason_http">Zmieniono gdzie indziej (HTTP %1$d)</string>
+    <string name="workout_conflict_op_finish">Zakończ trening</string>
+    <string name="workout_conflict_op_complete_set">Ukończ serię</string>
+    <string name="workout_conflict_op_undo_set">Cofnij serię</string>
+    <string name="workout_conflict_op_rpe">Zaktualizuj RPE serii</string>
+    <string name="workout_conflict_op_generic">Aktualizacja treningu</string>
+    <string name="workout_conflict_server_state">Stan serwera</string>
+    <string name="workout_conflict_checking">Sprawdzanie serwera…</string>
+    <string name="workout_conflict_status_finished">Status: zakończony</string>
+    <string name="workout_conflict_status_in_progress">Status: w trakcie</string>
+    <string name="workout_conflict_sets_done">Serie: %1$d / %2$d ukończone</string>
+    <string name="workout_conflict_target_set_named">%1$s · Seria %2$d</string>
+    <string name="workout_conflict_target_set_num">Seria %1$d</string>
+    <string name="workout_conflict_set_completed">Na serwerze: ukończona</string>
+    <string name="workout_conflict_set_open">Na serwerze: nieukończona</string>
+    <string name="workout_conflict_set_rpe">RPE na serwerze: %1$s</string>
+    <string name="workout_conflict_revision">Wersja: v%1$d</string>
+    <string name="workout_conflict_deleted">Trening został usunięty na serwerze.</string>
+    <string name="workout_conflict_unavailable">Brak połączenia z serwerem. Odśwież, gdy będzie online.</string>
+    <string name="workout_conflict_retry_btn">Ponów</string>
+    <string name="workout_conflict_dismiss_btn">Odrzuć</string>
+    <string name="workout_conflict_refresh_btn">Odśwież</string>
+    <string name="workout_conflict_next_btn">Dalej</string>
+    <string name="workout_conflict_close_btn">Zamknij</string>
+    <string name="workout_conflict_action_failed">Nie udało się zapisać. Spróbuj ponownie.</string>
 </resources>

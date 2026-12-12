@@ -12490,7 +12490,8 @@
     "loadFailed": "Deine Geräte konnten nicht geladen werden.",
     "notFound": "Gerät nicht gefunden.",
     "saveFailed": "Gerät konnte nicht gespeichert werden",
-    "noMatches": "Keine Geräte passen zu deiner Suche"
+    "noMatches": "Keine Geräte passen zu deiner Suche",
+    "photo": "Foto"
   },
   "dailyScores": {
     "recovery": "Erholung",
