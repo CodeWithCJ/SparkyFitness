@@ -54,7 +54,8 @@ function presetExercise(
   const perSet =
     !timed &&
     (exercise.progressionMode === 'fixed' ||
-      (exercise.progressionMode === 'rep_goal' && exercise.repGoal !== undefined));
+      (exercise.progressionMode === 'rep_goal' &&
+        exercise.repGoal !== undefined));
   return {
     exercise: exercise.exerciseId,
     supersetGroup: exercise.supersetGroup ?? null,

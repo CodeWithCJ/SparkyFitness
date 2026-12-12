@@ -498,12 +498,17 @@ async function assertWeightSigns(
   libraryIds: Map<string, string>
 ): Promise<void> {
   const setsByExercise = new Map<string, WorkoutProgramSet[]>();
-  const add = (key: string | undefined, sets: WorkoutProgramSet[] | undefined) => {
+  const add = (
+    key: string | undefined,
+    sets: WorkoutProgramSet[] | undefined
+  ) => {
     if (!key || !sets) return;
     setsByExercise.set(key, [...(setsByExercise.get(key) ?? []), ...sets]);
   };
   for (const preset of program.presets) {
-    for (const exercise of preset.exercises) add(exercise.exercise, exercise.sets);
+    for (const exercise of preset.exercises) {
+      add(exercise.exercise, exercise.sets);
+    }
   }
   for (const session of program.plan?.sessions ?? []) {
     add(session.exercise, session.sets);
@@ -569,9 +574,9 @@ async function findCommittedPlan(
   if (presetIds.length === 0) return null;
   try {
     const wanted = new Set(presetIds.map(String));
-    const plans = (await workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId(
-      userId
-    )) as {
+    const rows =
+      await workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId(userId);
+    const plans = rows as {
       id: number;
       assignments?: { workout_preset_id?: number | string | null }[] | null;
     }[];

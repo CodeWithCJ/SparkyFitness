@@ -529,7 +529,10 @@ describe('import weights and failures', () => {
 
   it('accepts assistance on a bodyweight exercise', async () => {
     findByName.mockResolvedValue({ id: 'my-pullup', user_id: USER_ID });
-    getExercise.mockResolvedValue({ id: 'my-pullup', modality: 'bodyweight_reps' });
+    getExercise.mockResolvedValue({
+      id: 'my-pullup',
+      modality: 'bodyweight_reps',
+    });
 
     await importWorkoutProgram(USER_ID, assistedFile(), {
       activate: false,
@@ -555,8 +558,18 @@ describe('import weights and failures', () => {
   it('removes only the exercises a failed built-in import added', async () => {
     const file = minimalFile({ plan: null });
     file.exercises = [
-      { key: 'e1', name: 'Squat', source: 'free-exercise-db', sourceId: 'Squat' },
-      { key: 'e2', name: 'Bench', source: 'free-exercise-db', sourceId: 'Bench' },
+      {
+        key: 'e1',
+        name: 'Squat',
+        source: 'free-exercise-db',
+        sourceId: 'Squat',
+      },
+      {
+        key: 'e2',
+        name: 'Bench',
+        source: 'free-exercise-db',
+        sourceId: 'Bench',
+      },
       { key: 'e3', name: 'Row', source: 'free-exercise-db', sourceId: 'Row' },
     ];
     file.presets = [];
