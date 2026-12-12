@@ -15,13 +15,26 @@ import {
   activitySamplesInput,
   activitySamplesSchema,
 } from './schemas/activitySamples.js';
-import { CHARACTER_LIMIT } from './truncation.js';
+import {
+  CHARACTER_LIMIT,
+  NOTE_PREVIEW_LIMIT,
+  truncateIfNeeded,
+} from './truncation.js';
 import { KM_TO_MILES } from './unitConversion.js';
 
 type SpeedUnit = 'km/h' | 'mph';
 
 // Row lengths to widen to, in minutes, when a long activity would not fit.
 const WIDER_INTERVALS = [2, 5, 10, 15, 30, 60];
+
+// The entry name is free text of any length. Shorten it so a long name cannot
+// take the response budget from the rows.
+function entryName(name: string | null, fallback: string): string {
+  if (name === null) return fallback;
+  return name.length > NOTE_PREVIEW_LIMIT
+    ? `${name.slice(0, NOTE_PREVIEW_LIMIT)}… (truncated)`
+    : name;
+}
 
 function formatSpeed(mps: number | null, unit: SpeedUnit): string {
   if (mps === null) return '-';
@@ -50,7 +63,7 @@ function renderActivity(
   ).replace('T', ' ');
 
   const lines = [
-    `# Activity samples: ${entry.exercise_name ?? 'Exercise'} (${dayString(entry.entry_date)})`,
+    `# Activity samples: ${entryName(entry.exercise_name, 'Exercise')} (${dayString(entry.entry_date)})`,
     '',
     `- Entry ID: ${entry.id}`,
     `- Source: ${entry.source ?? 'unknown'} (${sample_source === 'activity_file' ? 'synced activity file' : 'stored trackpoints'})`,
@@ -86,7 +99,14 @@ function formatActivity(
     if (wider <= requestedInterval) continue;
     text = renderActivity(activity, wider, unit, tz, requestedInterval);
   }
-  return text;
+  // Hour-long rows still overflow only when samples fall in more than about
+  // 200 separate hours; cut the trailing rows then.
+  return truncateIfNeeded(
+    text,
+    'Later rows were left out; the summary above covers the whole activity.',
+    'full',
+    true
+  );
 }
 
 export function buildActivitySamplesTools(userId: string, tz: string) {
@@ -126,7 +146,7 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
           }
           const { activity } = lookup;
           if (activity.samples.length === 0) {
-            return `${activity.entry.exercise_name ?? 'This exercise entry'} has no heart rate or speed samples.`;
+            return `${entryName(activity.entry.exercise_name, 'This exercise entry')} has no heart rate or speed samples.`;
           }
           const prefs = await preferenceService.getUserPreferences(
             actorUserIdFor(userId),
