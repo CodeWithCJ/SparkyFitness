@@ -64,7 +64,7 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(set).toMatchObject({ restAfterSeconds: 90 });
   });
 
-  it('names the other side of a pair and keeps every set\'s own rest', () => {
+  it("names the other side of a pair and keeps every set's own rest", () => {
     const session = sessionWith('weight_reps', { rest_time: 90 });
     const base = (session.exercises[0] as any).sets[0];
     (session.exercises[0] as any).sets = [

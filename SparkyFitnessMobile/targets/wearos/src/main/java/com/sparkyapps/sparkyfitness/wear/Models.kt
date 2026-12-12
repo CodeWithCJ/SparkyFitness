@@ -499,7 +499,9 @@ data class PlannedSet(
   val timed: Boolean? = null,
   val carry: Boolean? = null,
   val targetDistanceKm: Double? = null,
-  val weighted: Boolean? = null
+  val weighted: Boolean? = null,
+  /** The other side of this set's pair, when this is the first side; see [RestRule]. */
+  val sideSwitchSetId: String? = null
 )
 
 data class PlannedExercise(
@@ -585,6 +587,7 @@ data class ActiveWorkoutPlan(
       targetDistanceKm = set.targetDistanceKm,
       restSeconds = set.restSeconds,
       restAfterSeconds = set.restAfterSeconds,
+      sideSwitchSetId = set.sideSwitchSetId,
       equipment = ex.equipment,
       plates = ex.plates,
       imageKey = ex.imageKey,
@@ -715,6 +718,7 @@ data class WorkoutStep(
   val targetDistanceKm: Double?,
   val restSeconds: Int,
   val restAfterSeconds: Int? = null,
+  val sideSwitchSetId: String? = null,
   val equipment: String? = null,
   val plates: WatchPlateConfig? = null,
   val imageKey: String? = null,
@@ -727,7 +731,9 @@ data class WorkoutStep(
     setNumber = setIndexInExercise,
     isDrop = setType.equals("drop", ignoreCase = true),
     ownRestSeconds = restAfterSeconds,
-    restBeforeSeconds = restSeconds
+    restBeforeSeconds = restSeconds,
+    setId = setId,
+    sideSwitchSetId = sideSwitchSetId
   )
 }
 
