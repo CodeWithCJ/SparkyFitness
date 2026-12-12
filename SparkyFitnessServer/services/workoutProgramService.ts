@@ -488,6 +488,10 @@ async function resolveLibraryExercises(
   return { libraryIds, addedCount };
 }
 
+interface ModalityRow {
+  modality?: string | null;
+}
+
 /**
  * A negative weight is assistance on a bodyweight exercise and nothing else.
  * Checked against the modality of the exercise each set will run on, before
@@ -517,11 +521,13 @@ async function assertWeightSigns(
   for (const [key, sets] of setsByExercise) {
     if (!sets.some((set) => (set.weight ?? 0) < 0)) continue;
     const libraryId = libraryIds.get(key);
-    const row = libraryId
-      ? ((await exerciseRepository.getExerciseById(libraryId, userId)) as
-          | { modality?: string | null }
-          | undefined)
-      : undefined;
+    let row: ModalityRow | undefined;
+    if (libraryId) {
+      row = (await exerciseRepository.getExerciseById(
+        libraryId,
+        userId
+      )) as ModalityRow | undefined;
+    }
     assertSetWeightSign(sets, row?.modality);
   }
 }
@@ -563,6 +569,11 @@ function presetPayload(
   };
 }
 
+interface PlanWithPresetIds {
+  id: number;
+  assignments?: { workout_preset_id?: number | string | null }[] | null;
+}
+
 /**
  * The id of a plan of this person that already runs one of these presets (so
  * the plan call committed before it failed), null when there is none, or
@@ -577,10 +588,7 @@ async function findCommittedPlan(
     const wanted = new Set(presetIds.map(String));
     const rows =
       await workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId(userId);
-    const plans = rows as {
-      id: number;
-      assignments?: { workout_preset_id?: number | string | null }[] | null;
-    }[];
+    const plans = rows as PlanWithPresetIds[];
     const found = plans.find((plan) =>
       (plan.assignments ?? []).some(
         (assignment) =>

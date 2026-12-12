@@ -498,9 +498,8 @@ describe('export limits and session indices', () => {
 
     const file = await exportWorkoutPlan(USER_ID, 4);
 
-    expect(file.plan?.sessions.map((session) => session.sessionIndex)).toEqual([
-      1, 1, 2,
-    ]);
+    const indices = file.plan?.sessions.map((session) => session.sessionIndex);
+    expect(indices).toEqual([1, 1, 2]);
   });
 });
 
