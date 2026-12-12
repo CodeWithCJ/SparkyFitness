@@ -8,6 +8,7 @@ import type {
   ExerciseRecentSessionSet,
   ExerciseStatsResponse,
   EntryExerciseSnapshotResponse,
+  ExerciseLoadConvention,
   ExerciseSessionResponse,
   PresetExerciseMachine,
   PresetSessionExerciseRequest,
@@ -978,6 +979,10 @@ export function draftExerciseToCardExercise(
     modality: exercise.exerciseModality ?? null,
     equipment: exercise.exerciseEquipment ?? null,
     images: exercise.images,
+    // An exercise added or swapped in while editing has no saved snapshot.
+    ...(exercise.loadConvention
+      ? { load_convention: exercise.loadConvention as ExerciseLoadConvention }
+      : {}),
   };
   const modality = resolveSnapshotModality(snapshot);
   return {
