@@ -121,3 +121,17 @@ describe.each(FETCHES)('$name', ({ context, fetch, body }) => {
     expect(await fetch()).toEqual([]);
   });
 });
+
+describe('fetchSleepSummaryData paging', () => {
+  it('rejects when a later page carries a failed status', async () => {
+    vi.mocked(axios.post)
+      .mockResolvedValueOnce({
+        data: { status: 0, body: { series: [{ id: 1 }], more: 1, offset: 1 } },
+      })
+      .mockResolvedValueOnce({ data: { status: 601, body: {} } });
+
+    await expect(
+      fetchSleepSummaryData('user-1', '2020-01-01', '2020-01-02')
+    ).rejects.toThrow('Withings sleep summary request failed with status 601');
+  });
+});
