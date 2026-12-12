@@ -21,7 +21,11 @@ enum class WatchPage(val key: String, val label: String) {
    * `src/constants/watchPages.ts`). While the phone lists it in `offFeatures`, the page does not show.
    */
   val feature: String?
-    get() = if (this == MEDICATIONS) "medications" else null
+    get() = when (this) {
+      MEDICATIONS -> "medications"
+      FASTING -> "fasting"
+      else -> null
+    }
 
   companion object {
     val defaultOrder = listOf(
@@ -376,8 +380,9 @@ data class WatchContext(
   val pageOrder: List<String>? = null,
   val hiddenPages: List<String>? = null,
   /**
-   * Optional features turned off in the phone app (`offFeatures`, such as `medications`): their pages
-   * and tiles say so. Null, from an older phone or before the phone knows its choices, reads as none off.
+   * Optional features turned off in the phone app (`offFeatures`, such as `medications` or `fasting`):
+   * their pages leave and their tiles and complications say so. Null, from an older phone or before
+   * the phone knows its choices, reads as none off.
    */
   val offFeatures: List<String>? = null,
   val setInputStyle: String? = null,

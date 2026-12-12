@@ -133,8 +133,10 @@ struct FastingView: View {
     }
 
     /// Sends a request and holds the buttons until the phone's answer changes
-    /// the fast, or eight seconds pass.
+    /// the fast, or eight seconds pass. Does nothing while Fasting is off in
+    /// the phone app (the page is leaving the watch then).
     private func begin(_ send: () -> Void) {
+        guard !store.context.isFeatureOff("fasting") else { return }
         waitTask?.cancel()
         waiting = true
         send()

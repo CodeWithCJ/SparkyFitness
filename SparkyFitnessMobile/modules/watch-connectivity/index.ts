@@ -325,8 +325,9 @@ export interface WatchContextPayload {
    * the app (`medications`, `fasting`). Empty means none is off; missing means
    * an older phone build or choices not known yet, and the watch keeps its
    * last value. While `fasting` is off the push also carries `fastKnown: true`
-   * with no fast (a Wear OS watch with direct sync still reads the current
-   * fast itself in its live refresh; not gated yet).
+   * with no fast, and the watches show their Fasting complications as Off,
+   * refuse their own Start/End fast, and (Wear OS) leave the fast out of
+   * their direct live refresh.
    */
   offFeatures?: string[];
   /**
