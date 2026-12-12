@@ -13,7 +13,7 @@
  * seeding via the superuser client and reading back through the RLS-enforced
  * `getClient(userId)` path the model uses. The history endpoint's `exerciseId`
  * session filter (EXISTS over preset children + standalone match) is proven
- * here too, against the same fixture.
+ * here too, along with the Cardio filter for timed stretching and indoor cycling.
  *
  * It seeds and deletes only its own synthetic `@example.test` rows. The gate does
  * a short-timeout connection probe, so it SKIPS cleanly when no database is
@@ -26,6 +26,7 @@ import { getSystemClient, endPool } from '../db/poolManager.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import exercisePresetEntryDb from '../models/exercisePresetEntryRepository.js';
 import { getExerciseEntryHistory } from '../services/exerciseEntryHistoryService.js';
+import exerciseStatsService from '../services/exerciseStatsService.js';
 
 async function statsDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
@@ -90,13 +91,14 @@ const EN7_STANDARD = '00000000-0000-4000-b000-000000000702';
 const EN7_WOD = '00000000-0000-4000-b000-000000000703';
 
 const ALL_EXERCISES = [E1, E2, E3, E4, E5, E6, E7];
+const CARDIO_TEST_DAY = '2026-07-10';
 let presetAId: number;
 let presetBId: number;
 let presetCId: number;
 let presetWodId: number;
 let wodSessionId: string;
 
-describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
+describe.runIf(RUN)('exercise stats SQL', () => {
   beforeAll(async () => {
     const sys = await getSystemClient();
     try {
@@ -342,6 +344,17 @@ describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
       await insertSet(EN7_STANDARD, 1, 'Working Set', 110, 5);
       await insertEntry(EN7_WOD, E7, wodSessionId, '2026-07-09');
       await insertSet(EN7_WOD, 1, 'Working Set', 150, 20);
+
+      await sys.query(
+        `INSERT INTO public.exercise_entries
+           (user_id, exercise_name, category, modality, duration_minutes, distance, calories_burned, entry_date)
+         VALUES
+           ($1, 'Rear shoulder stretch', 'Mobility', 'duration', 5, 0, 10, $2),
+           ($1, 'Doorway chest stretch', 'sTrEtChInG', 'duration', 5, 0, 10, $2),
+           ($1, 'Hamstring stretch', 'Flexibility', 'duration', 5, 0, 10, $2),
+           ($1, 'Stationary bike', 'Cardio', 'duration', 20, 0, 100, $2)`,
+        [U, CARDIO_TEST_DAY]
+      );
     } finally {
       sys.release();
     }
@@ -370,6 +383,36 @@ describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
       sys.release();
     }
     await endPool();
+  });
+
+  it('keeps timed stretches in history and indoor cycling in Cardio', async () => {
+    const cardio = await exerciseStatsService.queryExerciseActivities(U, {
+      startDate: CARDIO_TEST_DAY,
+      endDate: CARDIO_TEST_DAY,
+      page: 1,
+      pageSize: 20,
+      sortBy: 'entry_date',
+      sortOrder: 'desc',
+      unitSystem: 'metric',
+    });
+    expect(cardio.totalCount).toBe(1);
+    expect(cardio.items).toMatchObject([
+      {
+        exerciseName: 'Stationary bike',
+        durationMinutes: 20,
+        distanceMeters: null,
+        hasGpsTrack: false,
+      },
+    ]);
+
+    const history = await getExerciseEntryHistory(U, 1, 20);
+    expect(history.sessions).toContainEqual(
+      expect.objectContaining({
+        type: 'individual',
+        name: 'Rear shoulder stretch',
+        duration_minutes: 5,
+      })
+    );
   });
 
   it('excludes every warmup variant from the best set', async () => {

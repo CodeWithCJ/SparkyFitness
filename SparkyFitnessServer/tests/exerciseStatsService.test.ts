@@ -438,6 +438,29 @@ describe('exerciseStatsService', () => {
       expect(sql).not.toContain('(run|walk|cycle');
       expect(sql).toContain('OR COALESCE(distance, 0) > 0');
     });
+
+    it('excludes mobility, stretching and flexibility from the Cardio count and list', async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [{ count: '0' }] });
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+
+      await exerciseStatsService.queryExerciseActivities('user-123', {
+        page: 1,
+        pageSize: 10,
+        sortBy: 'entry_date',
+        sortOrder: 'desc',
+        unitSystem: 'metric',
+      });
+
+      expect(mockClient.query).toHaveBeenCalledTimes(2);
+      for (const [sql] of mockClient.query.mock.calls) {
+        const excludedCategories = String(sql).match(
+          /LOWER\(COALESCE\(category, ''\)\) NOT IN \(([^)]+)\)/
+        )?.[1];
+        for (const category of ['mobility', 'stretching', 'flexibility']) {
+          expect(excludedCategories).toContain(`'${category}'`);
+        }
+      }
+    });
   });
 
   describe('getPersonalRecordMatrix', () => {
