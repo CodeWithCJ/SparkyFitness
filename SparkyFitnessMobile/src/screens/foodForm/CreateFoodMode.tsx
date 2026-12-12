@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../../localization';
-import { View, TouchableOpacity, Platform, Text } from 'react-native';
+import { View, TouchableOpacity, Text } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { StackActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,6 +10,8 @@ import {
   buildNamedFoodPortion,
   getFoodPortionUnit,
   parseNamedFoodPortion,
+  prefillEntryTime,
+  userHourMinute,
 } from '@workspace/shared';
 import Icon from '../../components/Icon';
 import StepperInput from '../../components/StepperInput';
@@ -24,6 +25,7 @@ import BottomSheetPicker from '../../components/BottomSheetPicker';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../../components/CalendarSheet';
+import TimeSheet, { type TimeSheetRef } from '../../components/TimeSheet';
 import Switch from '../../components/ui/Switch';
 import { setPendingMealIngredientSelection } from '../../services/mealBuilderSelection';
 import {
@@ -32,6 +34,11 @@ import {
 } from '../../services/mealPlanSelection';
 import { useMealTypes, usePreferences } from '../../hooks';
 import { useSaveFood } from '../../hooks/useSaveFood';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
+import {
+  isPendingFoodId,
+  sharingNeedsServer,
+} from '../../offline/foodCreateHandOver';
 import {
   resolveSelectedVariant,
   useAddFoodEntry,
@@ -41,9 +48,12 @@ import {
   getTodayDate,
   normalizeDate,
   formatDateLabel,
+  getDeviceTimezone,
 } from '../../utils/dateUtils';
+import { formatTimeLabel } from '../../utils/entryTimeDisplay';
 import { parseOptional } from '../../types/foodInfo';
 import {
+  applyExplicitSharing,
   createFoodVariant,
   deleteFoodVariant,
   fetchFoodVariants,
@@ -86,8 +96,8 @@ import {
   confirmDiscardEquivalents,
   equivalentsDiffer,
   isBlankEquivalent,
-  invalidateFoodCaches,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type CreateFoodParams = Extract<
   FoodFormScreenProps['route']['params'],
@@ -102,6 +112,7 @@ interface FoodSaveSnapshot {
   images: string;
   barcode: string | null;
   isQuickFood: boolean;
+  sharedWithPublic: boolean;
 }
 
 export function CreateFoodMode({
@@ -117,7 +128,6 @@ export function CreateFoodMode({
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const [textPrimary, textSecondary] = useCSSVariable([
     '--color-text-primary',
@@ -134,19 +144,32 @@ export function CreateFoodMode({
   const initialFood = params.initialFood;
   const hasImportedInitialFood = !!initialFood;
   const showAutoScaleNutrition = isSelectionMode || hasImportedInitialFood;
-  const { preferences } = usePreferences({ enabled: showAutoScaleNutrition });
-  const initialAutoScaleNutritionEnabled =
-    preferences?.auto_scale_online_imports ?? false;
+  const { preferences } = usePreferences({
+    enabled: showAutoScaleNutrition || isLogEntryMode,
+  });
+  const initialAutoScaleNutritionEnabled = showAutoScaleNutrition
+    ? (preferences?.auto_scale_online_imports ?? false)
+    : false;
 
   const providerType = params.providerType;
   const [barcodeInput, setBarcodeInput] = useState(params.barcode ?? '');
   const { pendingScannedBarcode, scannedBarcodeNonce } = params;
 
+  // Consume a one-shot navigation param: applied once per nonce, then cleared
+  // with setParams.
+  const [appliedBarcodeNonce, setAppliedBarcodeNonce] = useState<
+    typeof scannedBarcodeNonce | null
+  >(null);
+  const hasPendingScan =
+    scannedBarcodeNonce != null && pendingScannedBarcode != null;
+  if (!hasPendingScan) {
+    if (appliedBarcodeNonce !== null) setAppliedBarcodeNonce(null);
+  } else if (appliedBarcodeNonce !== scannedBarcodeNonce) {
+    setAppliedBarcodeNonce(scannedBarcodeNonce);
+    setBarcodeInput(pendingScannedBarcode);
+  }
   useEffect(() => {
     if (scannedBarcodeNonce == null || pendingScannedBarcode == null) return;
-    // Consume a one-shot navigation param: guarded by the nonce and paired with
-    // clearing the param via setParams, so it can't move to a render-time derive.
-    setBarcodeInput(pendingScannedBarcode);
     navigation.setParams({
       pendingScannedBarcode: undefined,
       scannedBarcodeNonce: undefined,
@@ -206,10 +229,58 @@ export function CreateFoodMode({
     params.date ?? getTodayDate()
   );
   const calendarRef = useRef<CalendarSheetRef>(null);
-  const { mealTypes, defaultMealTypeId } = useMealTypes();
-  const [selectedMealId, setSelectedMealId] = useState<string | undefined>();
-  const effectiveMealId = selectedMealId ?? defaultMealTypeId;
+  const timeSheetRef = useRef<TimeSheetRef>(null);
+  const {
+    mealTypes,
+    defaultMealTypeId,
+    isLoading: isMealTypesLoading,
+    isError: isMealTypesError,
+  } = useMealTypes();
+  const [selectedMealId, setSelectedMealId] = useState<string | undefined>(
+    params.mealTypeId
+  );
+  const effectiveMealId =
+    selectedMealId &&
+    (isMealTypesLoading || mealTypes.some((mt) => mt.id === selectedMealId))
+      ? selectedMealId
+      : isMealTypesLoading
+        ? undefined
+        : (defaultMealTypeId ?? undefined);
   const selectedMealType = mealTypes.find((mt) => mt.id === effectiveMealId);
+
+  if (
+    !isMealTypesLoading &&
+    !isMealTypesError &&
+    mealTypes.length > 0 &&
+    selectedMealId &&
+    !mealTypes.some((mt) => mt.id === selectedMealId)
+  ) {
+    setSelectedMealId(defaultMealTypeId ?? undefined);
+  }
+
+  const [entryTime, setEntryTime] = useState(params.entryTime ?? '');
+  const entryTimeTouched = useRef(params.entryTime !== undefined);
+  useEffect(() => {
+    if (entryTimeTouched.current) return;
+    setEntryTime(
+      prefillEntryTime({
+        defaultTime: selectedMealType?.default_time,
+        isToday: selectedDate === getTodayDate(),
+        tz: getDeviceTimezone(),
+      })
+    );
+  }, [selectedDate, selectedMealType?.default_time]);
+
+  const handleSelectEntryTime = (time: string) => {
+    entryTimeTouched.current = true;
+    setEntryTime(time);
+  };
+  const handleSetEntryTimeNow = () => {
+    const { hour, minute } = userHourMinute(getDeviceTimezone());
+    handleSelectEntryTime(
+      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+    );
+  };
   const mealTypeLabel = (mealType: (typeof mealTypes)[number]) =>
     mealType.user_id == null
       ? getLocalizedMealLabel(
@@ -221,6 +292,15 @@ export function CreateFoodMode({
       : mealType.name;
 
   const [saveToDatabase, setSaveToDatabase] = useState(true);
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch. A food that is only logged (not saved) stays private.
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const savesFood = !isLogEntryMode || saveToDatabase;
+  const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
+  // Only a choice the person made counts when the server matches an existing food of theirs
+  // (same barcode) instead of creating one: that food keeps its sharing unless they asked.
+  const explicitShare = savesFood ? shareChoice : undefined;
   const initialServingSize =
     parseDecimalInput(initialFood?.servingSize ?? '') || 100;
   const [formServingSize, setFormServingSize] = useState(initialServingSize);
@@ -339,6 +419,24 @@ export function CreateFoodMode({
   });
 
   const isSubmitting = isAddPending || isSavePending || isPortionSaving;
+  // Locked while saving: the request carries the value it was sent with.
+  const shareRow = (
+    <View className="flex-row items-center justify-between">
+      <Text className="text-text-secondary text-base flex-shrink">
+        {t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+      </Text>
+      <Switch
+        accessibilityLabel={t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+        value={sharePublic}
+        onValueChange={setShareChoice}
+        disabled={isSubmitting}
+      />
+    </View>
+  );
 
   const handleSubmit = async (data: FoodFormData) => {
     if (!data.name.trim()) {
@@ -424,6 +522,7 @@ export function CreateFoodMode({
       alcohol_g: parseOptional(data.alcoholG),
       is_custom: true,
       is_quick_food: isLogEntryMode ? !saveToDatabase : false,
+      shared_with_public: sharePublic,
       is_default: true,
       barcode: resolvedBarcode,
       provider_type: providerType ?? null,
@@ -442,20 +541,72 @@ export function CreateFoodMode({
       images: JSON.stringify(imageArgs ?? null),
       barcode: resolvedBarcode,
       isQuickFood: saveFoodPayload.is_quick_food,
+      sharedWithPublic: saveFoodPayload.shared_with_public,
+    };
+
+    // The food is saved, but a share choice that could not be applied is told to the person,
+    // and the form stays open for a retry: this request is outside the save hook's error toast.
+    const shareAfterSave = async (saved: FoodItem) => {
+      try {
+        const aligned = await applyExplicitSharing(saved, explicitShare);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (aligned !== saved) invalidateFoodCaches(queryClient, aligned.id);
+        return aligned;
+      } catch (error) {
+        Toast.show({
+          type: 'error',
+          text1: t('createFood.errors.sharingFailed', {
+            defaultValue: 'Could not update sharing',
+          }),
+          text2: t('createFood.errors.sharingFailedMessage', {
+            defaultValue:
+              'The food was saved. Try again to change who can see it.',
+          }),
+        });
+        throw error;
+      }
     };
 
     const saveFoodForForm = async () => {
       if (portionDraft.length === 0 && !savedFoodRef.current) {
-        return saveFoodAsync(saveFoodPayload, imageArgs);
+        // Held locked until the sharing request settles too, not only the save.
+        setIsPortionSaving(true);
+        try {
+          // A food made only for the library can wait on the phone, unless it
+          // carries equivalent servings (saved after the food, so they would be
+          // lost) or a share choice only the server can apply to a food it matches
+          // by barcode: those need the server.
+          return await shareAfterSave(
+            await saveFoodAsync(
+              saveFoodPayload,
+              imageArgs,
+              undefined,
+              isLibraryMode &&
+                cleanEquivalents.length === 0 &&
+                !sharingNeedsServer(saveFoodPayload, explicitShare)
+            )
+          );
+        } finally {
+          setIsPortionSaving(false);
+        }
       }
       setIsPortionSaving(true);
       try {
         let saved = savedFoodRef.current;
         let source: FoodItem['default_variant'];
         if (!saved) {
-          saved = await saveFoodAsync(saveFoodPayload, imageArgs);
+          saved = await shareAfterSave(
+            await saveFoodAsync(saveFoodPayload, imageArgs)
+          );
           savedFoodRef.current = saved;
-          savedRequestRef.current = requestSnapshot;
+          // What the server holds, not what was asked: a matched food may keep its own.
+          savedRequestRef.current = {
+            ...requestSnapshot,
+            sharedWithPublic:
+              typeof saved.shared_with_public === 'boolean'
+                ? saved.shared_with_public
+                : requestSnapshot.sharedWithPublic,
+          };
           source = saved.default_variant;
           savedReferenceVariantIdRef.current = source.id ?? null;
         } else {
@@ -502,6 +653,14 @@ export function CreateFoodMode({
             )
           )
             metadata.is_quick_food = requestSnapshot.isQuickFood;
+          if (
+            explicitShare !== undefined &&
+            metadataChanged(
+              'shared_with_public',
+              requestSnapshot.sharedWithPublic !== previous?.sharedWithPublic
+            )
+          )
+            metadata.shared_with_public = requestSnapshot.sharedWithPublic;
           const imagesChanged =
             pendingMetadataImagesRef.current ||
             previous?.images !== requestSnapshot.images;
@@ -788,14 +947,18 @@ export function CreateFoodMode({
       try {
         const savedFood = await saveFoodForForm();
         isSavingRef.current = true;
-        if (portionDraft.length === 0 && !savedFoodRef.current)
+        const waitsOnPhone = isPendingFoodId(savedFood.id);
+        if (portionDraft.length === 0 && !savedFoodRef.current && !waitsOnPhone)
           saveEquivalentsAsync(savedFood.id);
-        Toast.show({
-          type: 'success',
-          text1: t('createFood.success.foodSaved', {
-            defaultValue: 'Food saved',
-          }),
-        });
+        // A food kept on the phone is announced by the save itself.
+        if (!waitsOnPhone) {
+          Toast.show({
+            type: 'success',
+            text1: t('createFood.success.foodSaved', {
+              defaultValue: 'Food saved',
+            }),
+          });
+        }
         navigation.dispatch(StackActions.pop(returnDepth));
       } catch {
         // Error toast is handled in the save hook.
@@ -811,6 +974,27 @@ export function CreateFoodMode({
         }),
         text2: t('createFood.errors.amountRequired', {
           defaultValue: 'Amount must be greater than zero.',
+        }),
+      });
+      return;
+    }
+    if (isMealTypesLoading) {
+      Toast.show({
+        type: 'info',
+        text1: t('common.loading', { defaultValue: 'Loading...' }),
+        text2: t('createFood.errors.loadingMealTypes', {
+          defaultValue:
+            'Meal types are still loading. Please try again in a moment.',
+        }),
+      });
+      return;
+    }
+    if (isMealTypesError && !effectiveMealId) {
+      Toast.show({
+        type: 'error',
+        text1: t('common.error', { defaultValue: 'Error' }),
+        text2: t('createFood.errors.mealTypesLoadFailed', {
+          defaultValue: 'Failed to load meal types. Please try again.',
         }),
       });
       return;
@@ -844,6 +1028,7 @@ export function CreateFoodMode({
             quantity,
             unit: data.servingUnit || 'serving',
             entry_date: selectedDate,
+            entry_time: entryTime || null,
           },
         });
       } catch {
@@ -860,12 +1045,15 @@ export function CreateFoodMode({
     // isSavingRef is set in onSuccess so it stays false if addEntry fails.
     addEntry({
       saveFoodPayload,
+      explicitSharing: explicitShare,
       saveFoodImages: imageArgs,
+      hasEquivalentServings: cleanEquivalents.length > 0,
       createEntryPayload: {
         meal_type_id: effectiveMealId,
         quantity,
         unit: data.servingUnit || 'serving',
         entry_date: selectedDate,
+        entry_time: entryTime || null,
       },
     });
   };
@@ -877,6 +1065,7 @@ export function CreateFoodMode({
     : t('createFood.actions.addFood', { defaultValue: 'Add Food' });
 
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('createFood.title', { defaultValue: 'New Food' }),
     left: {
       kind: 'dismiss',
@@ -903,10 +1092,7 @@ export function CreateFoodMode({
   } = useRetryLabelScan(params, navigation);
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <FoodForm
@@ -1009,6 +1195,51 @@ export function CreateFoodMode({
                 </View>
               ) : null}
             </View>
+
+            {/* Time */}
+            <View className="flex-row items-center">
+              <TouchableOpacity
+                onPress={() => timeSheetRef.current?.present()}
+                activeOpacity={0.7}
+                className="flex-row items-center"
+              >
+                <Text className="text-text-secondary text-base">
+                  {t('foodEntryAdd.labels.time', { defaultValue: 'Time' })}
+                </Text>
+                <Text className="text-text-primary text-base font-medium mx-1.5">
+                  {formatTimeLabel(entryTime, preferences?.time_format) ??
+                    t('foodEntryAdd.labels.none', { defaultValue: 'None' })}
+                </Text>
+                <Icon
+                  name="chevron-down"
+                  size={12}
+                  color={textPrimary}
+                  weight="medium"
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.7}
+                className="flex-row items-center mx-4"
+                onPress={handleSetEntryTimeNow}
+              >
+                <Text className="text-text-link text-sm font-medium mx-1.5">
+                  {t('foodEntryAdd.actions.now', { defaultValue: 'Now' })}
+                </Text>
+              </TouchableOpacity>
+
+              {entryTime !== '' && (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  className="flex-row items-center"
+                  onPress={() => handleSelectEntryTime('')}
+                >
+                  <Text className="text-text-link text-sm font-medium mx-1.5">
+                    {t('foodEntryAdd.actions.clear', { defaultValue: 'Clear' })}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
             {/* Amount */}
             <View>
               <View className="flex-row items-center">
@@ -1056,8 +1287,13 @@ export function CreateFoodMode({
                 onValueChange={setSaveToDatabase}
               />
             </View>
+            {saveToDatabase ? shareRow : null}
           </View>
-        ) : null}
+        ) : (
+          <View className="bg-surface rounded-xl p-4 shadow-sm">
+            {shareRow}
+          </View>
+        )}
         {showBarcodeField ? (
           <BarcodeField
             value={barcodeInput}
@@ -1074,11 +1310,18 @@ export function CreateFoodMode({
       </FoodForm>
 
       {isLogEntryMode ? (
-        <CalendarSheet
-          ref={calendarRef}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-        />
+        <>
+          <CalendarSheet
+            ref={calendarRef}
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+          />
+          <TimeSheet
+            ref={timeSheetRef}
+            value={entryTime}
+            onSelectTime={handleSelectEntryTime}
+          />
+        </>
       ) : null}
     </View>
   );

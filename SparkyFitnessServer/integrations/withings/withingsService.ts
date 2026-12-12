@@ -75,6 +75,29 @@ function parseWithingsTokenResponse(
   return { ...data.body, access_token, refresh_token };
 }
 
+// The statuses Withings documents as "Unauthorized: You are not allowed to
+// call this service". Its documentation does not say which status a scope the
+// user deselected returns; this family is the nearest it names.
+const WITHINGS_UNAUTHORIZED_STATUSES = new Set([214, 277, 2553, 2555]);
+
+// A data request that failed is still answered with HTTP 200, the failure in
+// the status and usually an empty body, so unchecked it reads as "no data".
+// An "Unauthorized" status is thrown in the shape isPermissionRejection
+// recognises, as an HTTP 403 would be, because it repeats on every run.
+function assertWithingsDataResponse(
+  data: Pick<WithingsTokenEnvelope, 'status' | 'error'> | undefined,
+  context: string
+): void {
+  if (data?.status === undefined || Number(data.status) === 0) return;
+  const error: Error & { response?: { status: number } } = new Error(
+    `Withings ${context} failed with ${describeWithingsFailure(data)}.`
+  );
+  if (WITHINGS_UNAUTHORIZED_STATUSES.has(Number(data.status))) {
+    error.response = { status: 403 };
+  }
+  throw error;
+}
+
 // Withings expects token requests as form-encoded POST bodies on the v2/oauth2 endpoint.
 async function requestWithingsToken(params: Record<string, string>) {
   return axios.post(
@@ -398,6 +421,7 @@ async function fetchMeasuresData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'measures request');
       if (response.data && response.data.body) {
         if (response.data.body.measuregrps) {
           allGroups = allGroups.concat(response.data.body.measuregrps);

@@ -43,6 +43,12 @@ interface Omission {
 
 const DELIBERATE_OMISSIONS: Omission[] = [
   {
+    file: /^pages\/Reports\/CustomReports\/customReportLabels\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'The custom report picker lists a curated set of food nutrients as metrics; caffeine and alcohol are Compare metrics and water has its own entry.',
+  },
+  {
     file: /^api\/Foods\/nutrionix\.ts$/,
     columns: TRACKED_COLUMNS,
     reason:
@@ -105,6 +111,12 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     columns: TRACKED_COLUMNS,
     reason:
       'CSV import column contract — widening it changes the file format users already have, so it is a deliberate, separate change.',
+  },
+  {
+    file: /^components\/CsvImport\/csvFieldDescriptions\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'Describes the CSV import columns, which deliberately exclude these (same contract as the CSV importers above).',
   },
   {
     file: /^constants\/standardNutrientAliases\.ts$/,

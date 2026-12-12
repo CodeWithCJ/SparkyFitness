@@ -703,6 +703,13 @@ describe('compareAmountText', () => {
   test('bedtime is a span of whole minutes, not a clock time', () => {
     expect(compareAmountText('bedtime', -30.4, true)).toBe('-30');
   });
+
+  test('calories follow the energy unit; other metrics do not', () => {
+    expect(compareAmountText('calories', 2000)).toBe('2,000');
+    expect(compareAmountText('calories', 2000, false, 'kJ')).toBe('8,368');
+    expect(compareValueText('calories', 100, 'kJ')).toBe('418');
+    expect(compareAmountText('steps', 2000, false, 'kJ')).toBe('2,000');
+  });
 });
 
 describe('compareValueText', () => {
@@ -727,14 +734,14 @@ describe('compareValueText', () => {
 });
 
 describe('metric names in a language that capitalizes nouns', () => {
-  // German labels and the German question, as translated on Weblate.
+  // Synthetic German-like labels: capitalized nouns and lowercase-able verb.
   const GERMAN: Record<string, string> = {
-    'compareReport.metrics.mood': 'Stimmung',
-    'compareReport.metrics.steps': 'Schritte',
-    'compareReport.metrics.meditated': 'Meditiert',
-    'compareReport.yesNo.onDays': 'An Tagen, an denen du {{yes}} hast',
+    'compareReport.metrics.mood': 'MoodNoun',
+    'compareReport.metrics.steps': 'StepsNoun',
+    'compareReport.metrics.meditated': 'MeditatedVerb',
+    'compareReport.yesNo.onDays': 'T:onDays {{yes}}',
   };
-  // The German string where the test has one, else the app's own (English)
+  // The synthetic string where the test has one, else the app's own (English)
   // catalog. Not via `defaultValue`: i18next prefers the English fallback.
   const german = ((key: string, options: Record<string, unknown>) => {
     const template = GERMAN[key];
@@ -754,8 +761,8 @@ describe('metric names in a language that capitalizes nouns', () => {
       { a: 'mood', b: 'steps', choice: 'sameDay' },
       german
     );
-    expect(text).toContain('Stimmung');
-    expect(text).toContain('Schritte');
+    expect(text).toContain('MoodNoun');
+    expect(text).toContain('StepsNoun');
   });
 
   test('German still lowers a yes/no label, which is a verb', async () => {
@@ -765,7 +772,7 @@ describe('metric names in a language that capitalizes nouns', () => {
       'meditated',
       german
     );
-    expect(wording.when).toBe('An Tagen, an denen du meditiert hast');
+    expect(wording.when).toBe('T:onDays meditatedVerb');
   });
 
   test('German lowers a label that is not translated yet, as English needs', async () => {

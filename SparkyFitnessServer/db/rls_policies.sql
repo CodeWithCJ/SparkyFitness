@@ -30,6 +30,7 @@ BEGIN
     'lab_markers',
     'lab_results',
     'lab_reports',
+    'immunizations',
     'exercise_entries',
     'exercise_entry_sets',
     'exercise_entry_activity_details',
@@ -43,6 +44,7 @@ BEGIN
     'food_variants',
     'foods',
     'goal_presets',
+    'intervals_nutrition_pushes',
     'meal_foods',
     'meal_plan_template_assignments',
     'meal_plan_templates',
@@ -51,10 +53,16 @@ BEGIN
     'meal_types',
     'mood_entries',
     'mindfulness_sessions',
+    'oral_care_sessions',
     'run_programs',
     'run_goals',
     'shoes',
+    'bikes',
+    'bike_components',
     'plate_inventories',
+    'gym_machines',
+    'custom_reports',
+    'lab_report_scan_jobs',
     'action_tags',
     'custom_run_programs',
     'fitness_tests',
@@ -69,6 +77,9 @@ BEGIN
     'food_assistant_preferences',
     'food_assistant_tasks',
     'food_assistant_operations',
+    'coach_profile',
+    'user_coaches',
+    'coach_nudges',
     'admin_activity_logs',
     'api_key',
     'jwks',
@@ -142,7 +153,14 @@ BEGIN
     'health_metric_samples',
     'vitals_entries',
     'daily_health_metrics',
-    'user_fasting_preferences'
+    'user_fasting_preferences',
+    'challenges',
+    'challenge_members',
+    'challenge_daily_scores',
+    'challenge_activity_cards',
+    'challenge_results',
+    'challenge_rule_changes',
+    'challenge_score_queue'
   ]::text[])
   LOOP
     EXECUTE 'ALTER TABLE public.' || quote_ident(table_name) || ' ENABLE ROW LEVEL SECURITY;';
@@ -453,6 +471,57 @@ AS $function$
   );
 $function$;
 
+-- Challenges: is the signed-in person (never a delegate acting for someone)
+-- a member of the challenge? SECURITY DEFINER so the check does not recurse
+-- through challenge_members' own policy.
+CREATE OR REPLACE FUNCTION public.is_challenge_member(p_challenge_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.challenge_members m
+    WHERE m.challenge_id = p_challenge_id
+      AND m.user_id = authenticated_user_id()
+  );
+$function$;
+
+-- Foods: which of these foods, all owned by the current profile, does another
+-- account still use (a family member logged, planned or saved one in their
+-- own account, or put it on an action tag)? merge_foods refuses to merge such
+-- a food. SECURITY DEFINER because those rows are hidden by their owners'
+-- policies; it only answers for the caller's own foods and returns ids only.
+CREATE OR REPLACE FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT f.id FROM public.foods f
+  WHERE f.id = ANY(p_food_ids)
+    AND f.user_id = current_user_id()
+    AND (
+      EXISTS (SELECT 1 FROM public.food_entries e
+               WHERE e.food_id = f.id AND e.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_foods mf
+                   JOIN public.meals m ON m.id = mf.meal_id
+                  WHERE mf.food_id = f.id AND m.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plans p
+                  WHERE p.food_id = f.id AND p.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.meal_plan_template_assignments a
+                   JOIN public.meal_plan_templates t ON t.id = a.template_id
+                  WHERE a.food_id = f.id AND t.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.recipe_food_mappings r
+                  WHERE r.food_id = f.id AND r.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.user_water_containers w
+                  WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.food_favorites fav
+                  WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.action_tags tag
+                  WHERE tag.action->>'type' = 'food'
+                    AND lower(tag.action->>'food_id') = f.id::text
+                    AND tag.user_id <> f.user_id)
+    )
+  ORDER BY f.id;
+$function$;
+
 -- Step 4: Define generic policy creation functions.
 CREATE OR REPLACE FUNCTION create_owner_policy(table_name text, id_column text DEFAULT 'user_id') RETURNS void
 LANGUAGE plpgsql
@@ -641,6 +710,9 @@ SELECT create_owner_policy('sparky_chat_history');
 SELECT create_owner_policy('food_assistant_preferences');
 SELECT create_owner_policy('food_assistant_tasks');
 SELECT create_owner_policy('food_assistant_operations');
+SELECT create_owner_policy('coach_profile');
+SELECT create_owner_policy('user_coaches');
+SELECT create_owner_policy('coach_nudges');
 
 -- Profiles: delegates can read (with any meaningful permission) but only owner can write.
 -- Delegates do not need to modify another user's profile to manage their diary.
@@ -659,8 +731,12 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- existing profile-read and owner-write policies cover them without new grants.
 -- adaptive_activity_separate inherits the existing preference read/write rules.
 -- adjust_macros_with_exercise uses the same owner-write, delegate-read rules.
+-- calorie_cycling_mode and calorie_cycling_offsets inherit the existing preference read/write rules.
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
+-- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
+-- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
+-- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.
 CREATE POLICY select_policy ON public.user_preferences FOR SELECT TO PUBLIC USING (has_profile_read_access(user_id));
 CREATE POLICY modify_policy ON public.user_preferences FOR ALL TO PUBLIC
 USING (authenticated_user_id() = user_id)
@@ -725,8 +801,17 @@ SELECT create_checkin_policy('custom_measurements');
 SELECT create_diary_policy('exercise_entries');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');
+-- Bikes and their components are the same kind of equipment: diary delegates manage them.
+SELECT create_diary_policy('bikes');
+SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
+-- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
+-- them, report viewers read them.
+SELECT create_diary_policy('gym_machines');
+-- Saved report definitions are the person's own: owner-only, no delegates.
+SELECT create_owner_policy('custom_reports');
+SELECT create_owner_policy('lab_report_scan_jobs');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
@@ -740,6 +825,8 @@ USING (
 );
 -- The modify policy for exercise_entries is already handled by create_diary_policy('exercise_entries')
 
+-- Provider session identities (including Hevy source_id) use the same diary
+-- owner/delegate policy; a provider ID never grants access to another owner.
 SELECT create_diary_policy('exercise_preset_entries');
 
 -- Workout feedback (#1560) follows the diary rows it describes: readable by
@@ -808,7 +895,12 @@ SELECT create_owner_policy('run_goals');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
+-- Recipe integration provenance and source-food mappings are never delegated.
+SELECT create_owner_policy('recipe_imports');
+SELECT create_owner_policy('recipe_food_mappings');
 SELECT create_owner_policy('routes');
+-- Intervals.icu nutrition push log: owner-only, never shared.
+SELECT create_owner_policy('intervals_nutrition_pushes');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with
@@ -816,11 +908,15 @@ SELECT create_owner_policy('routes');
 -- consistency (a delegate managing the owner's check-in sees the owner's moods).
 SELECT create_checkin_policy('user_custom_moods');
 SELECT create_checkin_policy('mindfulness_sessions');
+-- Oral care (brushing, flossing, ...) is check-in data like mindfulness (#1862).
+SELECT create_checkin_policy('oral_care_sessions');
 -- Lab results are check-in data. Built-in markers live in @workspace/shared; only a
 -- user's own markers and their results are stored, both under the check-in policy.
 SELECT create_checkin_policy('lab_markers');
 SELECT create_checkin_policy('lab_results');
 SELECT create_checkin_policy('lab_reports');
+-- Immunization records (#2765) are check-in data like lab results.
+SELECT create_checkin_policy('immunizations');
 
 -- Mood display preferences: personal picker config, owner-only.
 SELECT create_owner_policy('user_mood_display_preferences');
@@ -1011,6 +1107,15 @@ WITH CHECK (EXISTS (
   SELECT 1 FROM public.workout_presets wp
   WHERE wp.id = workout_preset_exercises.workout_preset_id
     AND authenticated_user_id() = wp.user_id
+    -- A linked machine must belong to the preset's owner.
+    AND (
+      workout_preset_exercises.machine_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.gym_machines gm
+        WHERE gm.id = workout_preset_exercises.machine_id
+          AND gm.user_id = wp.user_id
+      )
+    )
 ));
 
 -- Strictly Private (Tier 1)
@@ -1119,3 +1224,25 @@ CREATE POLICY deny_all_policy ON public.openfoodfacts_product_read_rate_limit FO
 -- own owner pool, which bypasses RLS; the rows hold client addresses, so the
 -- app role is denied entirely.
 CREATE POLICY deny_all_policy ON public.rate_limit FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+
+-- Challenges (Tier 2 - member-read, server-write). Joining is the consent:
+-- members read the challenge, its members' display names, scores, workout
+-- cards, results and rules log, and nothing else of each other. Rows are
+-- written only by the server's owner pool after the service has checked
+-- membership and the host role in code, so the app role gets no write policy.
+-- Family delegation does not apply: is_challenge_member checks the signed-in
+-- person only.
+CREATE POLICY select_policy ON public.challenges FOR SELECT TO PUBLIC
+USING (is_challenge_member(id));
+CREATE POLICY select_policy ON public.challenge_members FOR SELECT TO PUBLIC
+USING (is_challenge_member(challenge_id));
+CREATE POLICY select_policy ON public.challenge_daily_scores FOR SELECT TO PUBLIC
+USING (is_challenge_member(challenge_id));
+CREATE POLICY select_policy ON public.challenge_activity_cards FOR SELECT TO PUBLIC
+USING (is_challenge_member(challenge_id));
+CREATE POLICY select_policy ON public.challenge_results FOR SELECT TO PUBLIC
+USING (is_challenge_member(challenge_id));
+CREATE POLICY select_policy ON public.challenge_rule_changes FOR SELECT TO PUBLIC
+USING (is_challenge_member(challenge_id));
+-- The score queue is internal to the score job (and its trigger).
+CREATE POLICY deny_all_policy ON public.challenge_score_queue FOR ALL TO PUBLIC USING (false) WITH CHECK (false);

@@ -1,4 +1,11 @@
-import { useState, useMemo, useEffect, useRef, SubmitEvent } from 'react';
+import {
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+  SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -49,7 +56,12 @@ import {
   type ConfidenceTone,
   toHourMinute,
   userHourMinute,
+  isCookedWeightUnit,
 } from '@workspace/shared';
+import {
+  CookedWeightSection,
+  type CookedWeightResult,
+} from '@/components/FoodUnitSelector/CookedWeightSection';
 import { formatServingLabel } from '@/utils/foodServing';
 import FoodEntryImageOverride from './FoodEntryImageOverride';
 import { useEntryImageDraft } from '@/hooks/Diary/useEntryImageDraft';
@@ -90,10 +102,29 @@ const EditFoodEntryDialog = ({
     entry?.variant_id || null
   );
   const [mealId, setMealId] = useState<string>(entry?.meal_type_id ?? '');
+  const initialEntryDate = entry?.entry_date
+    ? String(entry.entry_date).slice(0, 10)
+    : '';
+  const [entryDate, setEntryDate] = useState<string>(initialEntryDate);
   const [entryTime, setEntryTime] = useState<string>(
     toHourMinute(entry?.entry_time) || ''
   );
   const [entryNotes, setEntryNotes] = useState<string>(entry?.notes || '');
+  // "Weighed it cooked" (#3534): reopens with the stored yield and the cooked
+  // weight eaten. Sent with every save, because the server clears a stored
+  // cooked weight when quantity or unit change without one.
+  const [cookedEnabled, setCookedEnabled] = useState(false);
+  const [cookedResult, setCookedResult] = useState<CookedWeightResult | null>(
+    null
+  );
+  const handleCookedChange = useCallback(
+    (enabled: boolean, result: CookedWeightResult | null) => {
+      setCookedEnabled(enabled);
+      setCookedResult(result);
+      if (enabled && result) setQuantity(result.rawQuantity);
+    },
+    []
+  );
 
   // Photos a note may embed: this entry's own override if it has one, else the
   // parent food's. `diaryEntryImages` already resolves each to a usable src,
@@ -262,6 +293,14 @@ const EditFoodEntryDialog = ({
     },
   });
 
+  // Components of a logged meal keep no cooked weight: the meal has its own.
+  const cookedSectionShown =
+    isEditingAllowed &&
+    !!entry &&
+    !entry.food_entry_meal_id &&
+    !isConverting &&
+    isCookedWeightUnit(selectedVariant?.serving_unit);
+
   const quickInfoPreferences =
     nutrientDisplayPreferences.find(
       (p) => p.view_group === 'food_database' && p.platform === platform
@@ -315,8 +354,16 @@ const EditFoodEntryDialog = ({
               ? null
               : variantWithId.id || null,
           meal_type_id: mealId,
+          entry_date:
+            !entry.food_entry_meal_id &&
+            entryDate &&
+            entryDate !== initialEntryDate
+              ? entryDate
+              : undefined,
           entry_time: entryTime || null,
           notes: entryNotes.trim() || null,
+          // A new unit is saved as a new variant first; no cooked weight.
+          cooked_quantity: null,
         };
         await updateFoodEntry({
           id: entry.id,
@@ -343,9 +390,12 @@ const EditFoodEntryDialog = ({
       return;
     }
 
+    if (cookedSectionShown && cookedEnabled && !cookedResult) return;
+    const cookedActive = cookedSectionShown && cookedEnabled && cookedResult;
     try {
       const updateData = {
-        quantity,
+        // The raw quantity always comes from the same result as the cooked weight.
+        quantity: cookedActive ? cookedResult.rawQuantity : quantity,
         unit: selectedVariant.serving_unit,
         meal_type_id: mealId,
         variant_id:
@@ -353,8 +403,15 @@ const EditFoodEntryDialog = ({
           selectedVariant.id === 'snapshot-variant'
             ? entry.variant_id || null
             : selectedVariant.id,
+        entry_date:
+          !entry.food_entry_meal_id &&
+          entryDate &&
+          entryDate !== initialEntryDate
+            ? entryDate
+            : undefined,
         entry_time: entryTime || null,
         notes: entryNotes.trim() || null,
+        cooked_quantity: cookedActive ? cookedResult.cookedQuantity : null,
       };
 
       await updateFoodEntry({ id: entry.id, data: updateData });
@@ -447,6 +504,7 @@ const EditFoodEntryDialog = ({
                     min="0.01"
                     value={quantity}
                     ref={inputRef}
+                    disabled={cookedSectionShown && cookedEnabled}
                     onValueChange={(value) => setQuantity(value ?? 0)}
                   />
                 </div>
@@ -543,6 +601,44 @@ const EditFoodEntryDialog = ({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {cookedSectionShown && selectedVariant && (
+                  <div className="col-span-4">
+                    <CookedWeightSection
+                      key={selectedVariant.serving_unit}
+                      unit={selectedVariant.serving_unit}
+                      editingEntry={
+                        entry.cooked_quantity &&
+                        entry.unit === selectedVariant.serving_unit
+                          ? {
+                              quantity: entry.quantity,
+                              cookedQuantity: entry.cooked_quantity,
+                            }
+                          : null
+                      }
+                      caloriesFor={(rawQuantity) =>
+                        ((selectedVariant.calories || 0) * rawQuantity) /
+                        (selectedVariant.serving_size || 1)
+                      }
+                      onChange={handleCookedChange}
+                    />
+                  </div>
+                )}
+
+                {!entry.food_entry_meal_id && (
+                  <div className="col-span-4 space-y-1 max-w-[280px]">
+                    <Label htmlFor="entryDate">
+                      {t('editFoodEntry.date', 'Date')}
+                    </Label>
+                    <Input
+                      id="entryDate"
+                      type="date"
+                      required={!entry.food_entry_meal_id}
+                      value={entryDate}
+                      onChange={(e) => setEntryDate(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="col-span-4 space-y-1 max-w-[280px]">
                   <div className="flex items-center justify-between">
@@ -780,6 +876,8 @@ const EditFoodEntryDialog = ({
                   type="submit"
                   disabled={
                     createFoodVariantMutation.isPending ||
+                    (!entry.food_entry_meal_id && !entryDate) ||
+                    (cookedSectionShown && cookedEnabled && !cookedResult) ||
                     (isConverting &&
                       (!pendingUnit.trim() ||
                         (autoConversionFactor === null &&

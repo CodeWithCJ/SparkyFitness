@@ -1,11 +1,16 @@
 import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { useClockTick } from '../hooks/useClockTick';
+import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
+import { useLiveHeartRate } from '../stores/liveHeartRateStore';
+import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import { formatElapsed } from '../utils/workoutSession';
 import type { ExerciseProgress } from '../utils/workoutProgress';
+import { formatLocalizedNumber } from '../localization/i18n';
 import Icon, { type IconName } from './Icon';
 import LiquidGlassSurface, {
   createLiquidGlassPillStyle,
@@ -22,11 +27,6 @@ interface ActiveWorkoutHeaderProps {
   location?: string | null;
   startedAt: number | null;
   progress: ExerciseProgress[];
-  /**
-   * Show "n / m exercises" on the elapsed line instead of the segmented bar
-   * (the focus view's numbered chips already show each exercise's progress).
-   */
-  progressInSubtitle?: boolean;
   onBack: () => void;
   onDiscard: () => void;
   /** Adds an "End workout" action (the finish flow) in its own menu group. */
@@ -43,12 +43,38 @@ interface ActiveWorkoutHeaderProps {
   onOpenSettings?: () => void;
   /** When provided (any set logged), adds a "Clear all logged sets" action. */
   onClearAllSets?: () => void;
+  /** Side-bar poses: the screen draws back and menu itself, in the strip. */
+  buttonsInStrip?: boolean;
+  /** The header publishes its menu opener here for the strip's menu button. */
+  openMenuRef?: React.MutableRefObject<(() => void) | null>;
+  /** The header sits in the top status row, beside the clock and Wi-Fi cluster. */
+  inStatusRow?: boolean;
+  /**
+   * With `inStatusRow`: the system status cluster's left edge, in window
+   * points (measured). A Live Activity widens it, and the title row, menu
+   * button included, stops at that edge instead of a fixed width.
+   */
+  statusCluster?: { left: number } | null;
+  /**
+   * The focus view's pill bar, with the viewed exercise's position and a list
+   * button. Ignored when the buttons live in a side strip, where a compact
+   * title block shows instead.
+   */
+  focusBar: {
+    position: number;
+    total: number;
+    onOpenList?: () => void;
+    /** The viewed exercise's entry id: its live watch heart rate shows in the pill. */
+    exerciseEntryId?: string | null;
+    /** Workout energy so far, kcal. The calories segment shows only when set. */
+    caloriesKcal?: number | null;
+  };
 }
 
 /**
  * Header action button. With Liquid Glass active it floats on its own round
  * glass surface, matching the native iOS 26 bar buttons every native-header
- * screen gets; otherwise it stays a flat pressable icon.
+ * screen gets (49 pt, measured on App Settings' back button); otherwise it stays a flat pressable icon.
  */
 function HeaderIconButton({
   icon,
@@ -57,6 +83,9 @@ function HeaderIconButton({
   chromeBorder,
   onPress,
   accessibilityLabel,
+  accessibilityValue,
+  caption,
+  captionColor,
 }: {
   icon: IconName;
   color: string;
@@ -64,6 +93,10 @@ function HeaderIconButton({
   chromeBorder: string;
   onPress: () => void;
   accessibilityLabel: string;
+  accessibilityValue?: string;
+  /** A small line under the icon (the list button's `3/4`). */
+  caption?: string;
+  captionColor?: string;
 }) {
   const button = (
     <Pressable
@@ -71,11 +104,26 @@ function HeaderIconButton({
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityValue={
+        accessibilityValue != null ? { text: accessibilityValue } : undefined
+      }
       className={
-        usesGlass ? 'h-[38px] w-[38px] items-center justify-center' : 'p-2'
+        usesGlass ? 'h-[49px] w-[49px] items-center justify-center' : 'p-2'
       }
     >
-      <Icon name={icon} size={22} color={color} />
+      <Icon
+        name={icon}
+        size={caption != null ? 18 : usesGlass ? 24 : 22}
+        color={color}
+      />
+      {caption != null ? (
+        <Text
+          className="text-[10px] font-bold"
+          style={{ color: captionColor, fontVariant: ['tabular-nums'] }}
+        >
+          {caption}
+        </Text>
+      ) : null}
     </Pressable>
   );
 
@@ -90,6 +138,80 @@ function HeaderIconButton({
     >
       {button}
     </LiquidGlassSurface>
+  );
+}
+
+// Status row geometry on the Duo's tall inner pose: the clock and Wi-Fi cluster
+// are centred ~48 pt down and span the last ~120 pt of the row (measured).
+const STATUS_ROW_TOP_PAD = 24;
+const STATUS_CLUSTER_WIDTH = 120;
+
+/**
+ * Back and menu buttons stacked for the status strip (side-bar poses).
+ */
+export function ActiveWorkoutStripButtons({
+  onBack,
+  onMenu,
+  list,
+}: {
+  onBack: () => void;
+  onMenu: () => void;
+  /**
+   * The exercise list button, between back and menu as in the tall pose's
+   * header. The side-strip header has no room for the list pill, so without
+   * this the Exercises sheet (reorder, undo, end workout) cannot be opened.
+   */
+  list?: { position: number; total: number; onPress: () => void };
+}) {
+  const { t } = useTranslation();
+  const [textPrimary, chromeBorder, accentPrimary] = useCSSVariable([
+    '--color-text-primary',
+    '--color-chrome-border',
+    '--color-accent-primary',
+  ]) as [string, string, string];
+  const usesGlass = useNativeIOSTabsActive();
+  return (
+    <View className="items-center gap-2 pb-2">
+      <HeaderIconButton
+        icon="chevron-back"
+        color={textPrimary}
+        usesGlass={usesGlass}
+        chromeBorder={chromeBorder}
+        onPress={onBack}
+        accessibilityLabel={t('activeWorkout.header.back', {
+          defaultValue: 'Back',
+        })}
+      />
+      {list != null ? (
+        <HeaderIconButton
+          icon="list"
+          color={textPrimary}
+          usesGlass={usesGlass}
+          chromeBorder={chromeBorder}
+          onPress={list.onPress}
+          caption={`${formatLocalizedNumber(list.position)}/${formatLocalizedNumber(list.total)}`}
+          captionColor={accentPrimary}
+          accessibilityLabel={t('activeWorkout.focus.header.list', {
+            defaultValue: 'Exercise list',
+          })}
+          accessibilityValue={t('activeWorkout.focus.header.position', {
+            defaultValue: 'Exercise {{position}} of {{total}}',
+            position: list.position,
+            total: list.total,
+          })}
+        />
+      ) : null}
+      <HeaderIconButton
+        icon="ellipsis-horizontal"
+        color={textPrimary}
+        usesGlass={usesGlass}
+        chromeBorder={chromeBorder}
+        onPress={onMenu}
+        accessibilityLabel={t('activeWorkout.header.menu', {
+          defaultValue: 'Workout menu',
+        })}
+      />
+    </View>
   );
 }
 
@@ -113,17 +235,119 @@ function ElapsedTime({ startedAt }: { startedAt: number | null }) {
   );
 }
 
+/** A 44 pt round or pill-shaped chip for the focus view's top bar. */
+const FOCUS_PILL_CLASS =
+  'h-11 min-w-11 flex-row items-center justify-center rounded-full bg-raised px-3.5';
+
+/**
+ * The focus bar's one centred pill: the elapsed clock, then the watch's live
+ * heart rate (in its zone colour) and the workout's energy when there is one.
+ * It ticks on its own like {@link ElapsedTime}; the heart rate segment
+ * subscribes to the live store, so only this pill re-renders on a new reading.
+ */
+function StatsPill({
+  startedAt,
+  exerciseEntryId,
+  caloriesKcal,
+}: {
+  startedAt: number | null;
+  exerciseEntryId: string | null;
+  caloriesKcal: number | null;
+}) {
+  const { t } = useTranslation();
+  const now = useClockTick();
+  const energyUnit = useEnergyUnit();
+  const [heartRateColor, activeEnergyColor, borderSubtle] = useCSSVariable([
+    '--color-heart-rate',
+    '--color-active-energy',
+    '--color-border-subtle',
+  ]) as [string, string, string];
+  const bpm = useLiveHeartRate(exerciseEntryId);
+  const zoneColor = useHeartRateZoneColor(bpm);
+  const hrColor = zoneColor ?? heartRateColor;
+  const time = formatElapsed(startedAt, now);
+  const showCalories = caloriesKcal != null && caloriesKcal > 0;
+  const divider = (
+    <View
+      className="mx-2.5 h-5 w-px"
+      style={{ backgroundColor: borderSubtle }}
+    />
+  );
+  return (
+    <View className={`${FOCUS_PILL_CLASS} px-3`}>
+      <View
+        accessible
+        accessibilityLabel={t('activeWorkout.header.elapsedTime', {
+          defaultValue: '{{time}} elapsed',
+          time,
+        })}
+      >
+        <Text
+          className="text-[17px] font-bold text-accent-primary"
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
+          {time}
+        </Text>
+      </View>
+      {bpm != null && (
+        <>
+          {divider}
+          <View
+            testID="focus-header-heart-rate"
+            className="flex-row items-center gap-1"
+            accessible
+            accessibilityLabel={t('activeWorkout.focus.header.heartRate', {
+              defaultValue: 'Heart rate {{bpm}} bpm',
+              bpm,
+            })}
+          >
+            <Icon name="heart-rate" size={14} color={hrColor} />
+            <Text
+              className="text-[15px] font-bold"
+              style={{ color: hrColor, fontVariant: ['tabular-nums'] }}
+            >
+              {bpm}
+            </Text>
+          </View>
+        </>
+      )}
+      {showCalories && (
+        <>
+          {divider}
+          <View
+            testID="focus-header-calories"
+            className="flex-row items-center gap-1"
+            accessible
+            accessibilityLabel={t('activeWorkout.focus.header.calories', {
+              defaultValue: 'Energy {{value}} {{unit}}',
+              value: formatEnergyNumber(caloriesKcal, energyUnit),
+              unit: energyUnitLabel(energyUnit, t),
+            })}
+          >
+            <Icon name="flame" size={14} color={activeEnergyColor} />
+            <Text
+              className="text-[15px] font-bold text-text-primary"
+              style={{ fontVariant: ['tabular-nums'] }}
+            >
+              {formatEnergyNumber(caloriesKcal, energyUnit)}
+            </Text>
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
 /**
  * Custom chrome for the active-workout screen (the route renders with
- * `headerShown: false`): back, name + elapsed clock, kebab menu, and the
- * one segmented per-exercise progress bar.
+ * `headerShown: false`): the focus view's pill bar (back, one centred clock / heart rate /
+ * energy pill, list with the position, kebab menu), or a compact title block beside a side strip.
  */
 function ActiveWorkoutHeader({
   name,
   location,
   startedAt,
   progress,
-  progressInSubtitle = false,
   onBack,
   onDiscard,
   onEndWorkout,
@@ -133,27 +357,28 @@ function ActiveWorkoutHeader({
   onReorder,
   onOpenSettings,
   onClearAllSets,
+  buttonsInStrip = false,
+  openMenuRef,
+  inStatusRow = false,
+  statusCluster = null,
+  focusBar,
 }: ActiveWorkoutHeaderProps) {
   const { t } = useTranslation();
-  const [
-    textPrimary,
-    textMuted,
-    accentPrimary,
-    successColor,
-    trackColor,
-    chromeBorder,
-  ] = useCSSVariable([
+  const { width: windowWidth } = useWindowDimensions();
+  const clusterReserve =
+    statusCluster != null
+      ? Math.max(STATUS_CLUSTER_WIDTH, windowWidth - statusCluster.left + 8)
+      : STATUS_CLUSTER_WIDTH;
+  const [textPrimary, accentPrimary] = useCSSVariable([
     '--color-text-primary',
-    '--color-text-muted',
     '--color-accent-primary',
-    '--color-icon-success',
-    '--color-progress-track',
-    '--color-chrome-border',
-  ]) as [string, string, string, string, string, string];
-  const usesGlass = useNativeIOSTabsActive();
+  ]) as [string, string];
 
   const menuSheetRef = useRef<ActionSheetRef>(null);
   const openMenu = () => menuSheetRef.current?.present();
+  React.useEffect(() => {
+    if (openMenuRef) openMenuRef.current = openMenu;
+  });
 
   const doneCount = progress.filter(
     (p) => p.totalSets > 0 && p.completedSets >= p.totalSets
@@ -175,6 +400,7 @@ function ActiveWorkoutHeader({
   if (onAddExercise) {
     menuItems.push({
       key: 'add-exercise',
+      icon: 'add-circle',
       label: t('activeWorkout.header.addExercise', {
         defaultValue: 'Add exercise',
       }),
@@ -185,6 +411,7 @@ function ActiveWorkoutHeader({
   if (onReorder) {
     menuItems.push({
       key: 'reorder',
+      icon: 'reorder-handle',
       label: t('activeWorkout.header.reorderExercises', {
         defaultValue: 'Reorder exercises',
       }),
@@ -195,6 +422,7 @@ function ActiveWorkoutHeader({
   if (onRename) {
     menuItems.push({
       key: 'rename',
+      icon: 'pencil',
       label: t('activeWorkout.header.renameWorkout', {
         defaultValue: 'Rename workout',
       }),
@@ -205,6 +433,7 @@ function ActiveWorkoutHeader({
   if (onEditLocation) {
     menuItems.push({
       key: 'location',
+      icon: 'location',
       label: location
         ? t('activeWorkout.header.gymLocationSet', {
             defaultValue: 'Gym: {{location}}',
@@ -220,6 +449,7 @@ function ActiveWorkoutHeader({
   if (onOpenSettings) {
     menuItems.push({
       key: 'workout-settings',
+      icon: 'settings',
       label: t('activeWorkout.header.settings', {
         defaultValue: 'Workout settings',
       }),
@@ -230,6 +460,7 @@ function ActiveWorkoutHeader({
   if (onEndWorkout) {
     menuItems.push({
       key: 'end-workout',
+      icon: 'checkmark-circle',
       label: t('activeWorkout.header.endWorkout', {
         defaultValue: 'End workout',
       }),
@@ -240,6 +471,7 @@ function ActiveWorkoutHeader({
   if (onClearAllSets) {
     menuItems.push({
       key: 'clear-sets',
+      icon: 'close',
       label: t('activeWorkout.header.clearAllSets', {
         defaultValue: 'Clear all logged sets',
       }),
@@ -250,6 +482,7 @@ function ActiveWorkoutHeader({
   }
   menuItems.push({
     key: 'discard',
+    icon: 'trash',
     label: t('activeWorkout.header.discardWorkout', {
       defaultValue: 'Discard workout',
     }),
@@ -258,20 +491,91 @@ function ActiveWorkoutHeader({
     onPress: onDiscard,
   });
 
-  return (
-    <View className="px-3 pb-2 border-b border-border-subtle bg-background">
-      <View className="flex-row items-center">
-        <HeaderIconButton
-          icon="chevron-back"
-          color={textPrimary}
-          usesGlass={usesGlass}
-          chromeBorder={chromeBorder}
-          onPress={onBack}
-          accessibilityLabel={t('activeWorkout.header.back', {
-            defaultValue: 'Back',
-          })}
+  if (!buttonsInStrip) {
+    return (
+      <View
+        className="px-4 pb-1 bg-background"
+        style={inStatusRow ? { paddingTop: STATUS_ROW_TOP_PAD } : undefined}
+      >
+        <View
+          className="flex-row items-center gap-2"
+          style={inStatusRow ? { marginRight: clusterReserve } : undefined}
+        >
+          <Pressable
+            onPress={onBack}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={t('activeWorkout.header.back', {
+              defaultValue: 'Back',
+            })}
+            className={`${FOCUS_PILL_CLASS} w-11 px-0 active:opacity-70`}
+          >
+            <Icon name="chevron-back" size={22} color={textPrimary} />
+          </Pressable>
+          <View className="flex-1 items-center">
+            <StatsPill
+              startedAt={startedAt}
+              exerciseEntryId={focusBar.exerciseEntryId ?? null}
+              caloriesKcal={focusBar.caloriesKcal ?? null}
+            />
+          </View>
+          {focusBar.onOpenList != null && (
+            <Pressable
+              onPress={focusBar.onOpenList}
+              accessibilityRole="button"
+              accessibilityLabel={t('activeWorkout.focus.header.list', {
+                defaultValue: 'Exercise list',
+              })}
+              accessibilityValue={{
+                text: t('activeWorkout.focus.header.position', {
+                  defaultValue: 'Exercise {{position}} of {{total}}',
+                  position: focusBar.position,
+                  total: focusBar.total,
+                }),
+              }}
+              className={`${FOCUS_PILL_CLASS} w-11 flex-col px-0 active:opacity-70`}
+            >
+              <Icon name="list" size={18} color={textPrimary} />
+              <Text
+                className="text-[10px] font-bold text-accent-primary"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {`${focusBar.position}/${focusBar.total}`}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable
+            onPress={openMenu}
+            accessibilityRole="button"
+            accessibilityLabel={t('activeWorkout.header.menu', {
+              defaultValue: 'Workout menu',
+            })}
+            className={`${FOCUS_PILL_CLASS} w-11 px-0 active:opacity-70`}
+          >
+            <Icon name="ellipsis-horizontal" size={22} color={textPrimary} />
+          </Pressable>
+        </View>
+        <ActionSheet
+          ref={menuSheetRef}
+          title={name}
+          items={menuItems}
+          layout="cards"
         />
+      </View>
+    );
+  }
 
+  // Side-strip poses: the screen draws back and menu in the strip, so the
+  // header is only the compact title block.
+  return (
+    <View
+      className="px-3 pb-2 border-b border-border-subtle bg-background"
+      style={inStatusRow ? { paddingTop: STATUS_ROW_TOP_PAD } : undefined}
+    >
+      <View
+        className="flex-row items-center"
+        style={inStatusRow ? { marginRight: clusterReserve } : undefined}
+      >
         <View className="flex-1 items-center">
           <Text
             numberOfLines={1}
@@ -281,12 +585,8 @@ function ActiveWorkoutHeader({
           </Text>
           <View className="flex-row items-center gap-2">
             <ElapsedTime startedAt={startedAt} />
-            {progressInSubtitle && (
-              <>
-                <Text className="text-xs text-text-secondary">·</Text>
-                {progressText}
-              </>
-            )}
+            <Text className="text-xs text-text-secondary">·</Text>
+            {progressText}
             {location ? (
               <Pressable
                 onPress={onEditLocation}
@@ -305,58 +605,14 @@ function ActiveWorkoutHeader({
             ) : null}
           </View>
         </View>
-
-        {/* Glass chrome is monochrome (see resolveHeaderActionColors), so the
-            kebab takes the primary tint on that path. */}
-        <HeaderIconButton
-          icon="ellipsis-horizontal"
-          color={usesGlass ? textPrimary : textMuted}
-          usesGlass={usesGlass}
-          chromeBorder={chromeBorder}
-          onPress={openMenu}
-          accessibilityLabel={t('activeWorkout.header.menu', {
-            defaultValue: 'Workout menu',
-          })}
-        />
       </View>
 
-      {!progressInSubtitle && (
-        <View className="flex-row items-center gap-3 px-2 mt-1">
-          <View className="flex-1 flex-row gap-1">
-            {progress.map((p) => {
-              const isDone = p.totalSets > 0 && p.completedSets >= p.totalSets;
-              const fillPct =
-                p.totalSets > 0
-                  ? Math.min(1, p.completedSets / p.totalSets)
-                  : 0;
-              return (
-                <View
-                  key={p.entryId}
-                  testID={isDone ? 'header-segment-done' : 'header-segment'}
-                  className="flex-1 h-[5px] rounded-full overflow-hidden"
-                  style={{
-                    backgroundColor: isDone ? successColor : trackColor,
-                  }}
-                >
-                  {!isDone && fillPct > 0 && (
-                    <View
-                      testID="header-segment-fill"
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${fillPct * 100}%`,
-                        backgroundColor: accentPrimary,
-                      }}
-                    />
-                  )}
-                </View>
-              );
-            })}
-          </View>
-          {progressText}
-        </View>
-      )}
-
-      <ActionSheet ref={menuSheetRef} title={name} items={menuItems} />
+      <ActionSheet
+        ref={menuSheetRef}
+        title={name}
+        items={menuItems}
+        layout="cards"
+      />
     </View>
   );
 }

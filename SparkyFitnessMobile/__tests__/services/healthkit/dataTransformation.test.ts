@@ -586,6 +586,28 @@ describe('transformHealthRecords', () => {
       expect(result).toHaveLength(0);
     });
 
+    test('skips a workout exercise write-back saved from the diary', () => {
+      // #1750: the diary session it came from is already in Sparky.
+      const records = [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T08:30:00Z',
+          activityType: 52,
+          duration: 1800,
+          metadata: {
+            SparkyExerciseWriteback: 'sparky-exercise-individual-e1',
+          },
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'Workout',
+        unit: '',
+        type: 'workout',
+      });
+
+      expect(result).toHaveLength(0);
+    });
+
     test('titles a walk recorded on the watch alone by place', () => {
       setOwnBundleId('com.sparky.app');
       try {
@@ -1308,6 +1330,27 @@ describe('own-app exclusion (writeback feedback-loop guard)', () => {
     });
     expect(result).toHaveLength(1);
   });
+
+  test('transforms deleted Hydration records to deletion entries', () => {
+    const records = [
+      {
+        deleted: true,
+        uuid: 'sample-deleted-uuid-1',
+      },
+    ];
+    const result = transformHealthRecords(records, {
+      recordType: 'Hydration',
+      unit: 'ml',
+      type: 'water',
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({
+      type: 'water',
+      deleted: true,
+      source_id: 'sample-deleted-uuid-1',
+      source: 'HealthKit',
+    });
+  });
 });
 
 describe('mapDietarySample (dietary reverse mapper)', () => {
@@ -1666,6 +1709,71 @@ describe('MindfulnessSession records', () => {
         metric
       );
       expect(result).toHaveLength(0);
+    } finally {
+      setOwnBundleId(null);
+    }
+  });
+});
+
+describe('Toothbrushing records', () => {
+  const metric = {
+    recordType: 'Toothbrushing',
+    unit: 'min',
+    type: 'toothbrushing',
+  };
+  const base = {
+    uuid: 'hk-brush-1',
+    startTime: '2024-01-15T08:00:00Z',
+    endTime: '2024-01-15T08:02:10Z',
+    metadata: { HKTimeZone: 'America/New_York' },
+  };
+
+  test('maps a brush to Toothbrushing keyed by its uuid, with the duration from its times', () => {
+    const [brush] = transformHealthRecords([base], metric) as unknown as {
+      type: string;
+      source_id: string;
+      duration_seconds: number;
+      startTime: string;
+      endTime: string;
+    }[];
+    expect(brush).toMatchObject({
+      type: 'Toothbrushing',
+      source: 'HealthKit',
+      source_id: 'hk-brush-1',
+      startTime: '2024-01-15T08:00:00.000Z',
+      endTime: '2024-01-15T08:02:10.000Z',
+      duration_seconds: 130,
+    });
+  });
+
+  test('synthesizes a deterministic source_id when uuid is missing and skips when end is before start', () => {
+    expect(
+      transformHealthRecords([{ ...base, uuid: undefined }], metric)
+    ).toMatchObject([
+      {
+        type: 'Toothbrushing',
+        source: 'HealthKit',
+        source_id: 'hk-toothbrushing-2024-01-15T08:00:00.000Z',
+        duration_seconds: 130,
+      },
+    ]);
+    expect(
+      transformHealthRecords(
+        [{ ...base, endTime: '2024-01-15T07:59:00Z' }],
+        metric
+      )
+    ).toEqual([]);
+  });
+
+  test('skips brushes this app wrote to Apple Health', () => {
+    setOwnBundleId('com.sparky.app');
+    try {
+      expect(
+        transformHealthRecords(
+          [{ ...base, sourceBundleId: 'com.sparky.app' }],
+          metric
+        )
+      ).toEqual([]);
     } finally {
       setOwnBundleId(null);
     }

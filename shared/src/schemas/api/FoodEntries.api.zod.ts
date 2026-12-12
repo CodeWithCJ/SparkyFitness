@@ -1,4 +1,25 @@
 import { z } from 'zod';
+import { isDayString } from '../../utils/timezone.ts';
+
+const diaryDaySchema = z.string().refine(isDayString, 'Expected YYYY-MM-DD');
+const entryIdsSchema = z
+  .array(z.uuid().transform((id) => id.toLowerCase()))
+  .transform((ids) => [...new Set(ids)])
+  .default([]);
+
+export const moveDiaryEntriesBodySchema = z
+  .strictObject({
+    sourceDate: diaryDaySchema,
+    targetDate: diaryDaySchema,
+    targetMealTypeId: z.uuid(),
+    foodEntryIds: entryIdsSchema,
+    loggedMealIds: entryIdsSchema,
+  })
+  .refine((body) => body.foodEntryIds.length + body.loggedMealIds.length > 0, {
+    message: 'Select at least one entry to move.',
+  });
+
+export type MoveDiaryEntriesBody = z.infer<typeof moveDiaryEntriesBodySchema>;
 
 export const foodEntryResponseSchema = z.object({
   id: z.string(),
@@ -50,6 +71,34 @@ export const foodEntryResponseSchema = z.object({
   // Per-occurrence markdown note. Never derived from the parent food's notes,
   // and not selected by every food-entry query, so keep it optional.
   notes: z.string().nullish(),
+  // Cooked weight eaten, in the same unit as `quantity` (which stays the raw
+  // weight). NULL when the entry was not weighed cooked. Not selected by
+  // every food-entry query, so optional.
+  cooked_quantity: z.number().nullish(),
 });
 
 export type FoodEntryResponse = z.infer<typeof foodEntryResponseSchema>;
+
+// GET /api/food-entries/last-cooked (#3534): the person's most recent entry of
+// a food that was weighed cooked, so the form can pre-fill the batch yield.
+export const lastCookedFoodEntryQuerySchema = z.object({
+  food_id: z.uuid(),
+  userId: z.uuid().optional(),
+});
+
+export const lastCookedFoodEntrySchema = z.object({
+  id: z.string(),
+  entry_date: z.string(),
+  quantity: z.number(),
+  unit: z.string().nullable(),
+  cooked_quantity: z.number(),
+});
+
+export const lastCookedFoodEntryResponseSchema = z.object({
+  entry: lastCookedFoodEntrySchema.nullable(),
+});
+
+export type LastCookedFoodEntry = z.infer<typeof lastCookedFoodEntrySchema>;
+export type LastCookedFoodEntryResponse = z.infer<
+  typeof lastCookedFoodEntryResponseSchema
+>;

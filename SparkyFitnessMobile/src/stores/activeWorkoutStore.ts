@@ -13,7 +13,9 @@ import {
   type ExerciseSnapshotResponse,
   type IntervalEngineStep,
   type IntervalPhase,
+  type PresetExerciseMachine,
   type PresetSessionResponse,
+  type UpdatePresetSessionRequest,
   type WorkoutFormat,
   type DropSetWeightUnit,
   buildIntervalPhases,
@@ -28,6 +30,7 @@ import type { Exercise } from '../types/exercise';
 import {
   captureResumedDurations,
   describeActiveSetAssumed,
+  effectiveSetDurationSec,
   formatDurationSeconds,
   getDefaultRestSec,
   getSupersetRuns,
@@ -43,12 +46,13 @@ import {
   resolveLiveAssumedSetValues,
   resolveSnapshotModality,
   seedPrFromSession,
+  sessionStoresSetStart,
   supersetSessionExercises,
   ungroupSessionExercise,
 } from '../utils/workoutSession';
 import type {
-  AssumedSetValues,
   LiveExerciseConfig,
+  PlannedSetValues,
   PrBaselineEntry,
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
@@ -68,6 +72,57 @@ import { addLog } from '../services/LogService';
 import WatchConnectivity from '../../modules/watch-connectivity';
 
 const STORAGE_KEY = '@SparkyFitness/active-workout';
+
+let activeWorkoutPersistChain: Promise<void> = Promise.resolve();
+let inFlightPersistCount = 0;
+let lastActiveWorkoutPersistSucceeded = true;
+let activeWorkoutPersistDirty = false;
+
+const serializedActiveWorkoutStorage = {
+  getItem: (name: string) => AsyncStorage.getItem(name),
+  setItem: (name: string, value: string): Promise<void> => {
+    const runWrite = async (): Promise<void> => {
+      try {
+        await AsyncStorage.setItem(name, value);
+        lastActiveWorkoutPersistSucceeded = true;
+        activeWorkoutPersistDirty = false;
+      } catch {
+        lastActiveWorkoutPersistSucceeded = false;
+        activeWorkoutPersistDirty = true;
+      } finally {
+        inFlightPersistCount -= 1;
+      }
+    };
+    const wasIdle = inFlightPersistCount === 0;
+    inFlightPersistCount += 1;
+    // Start immediately when idle so synchronous test callers that write
+    // directly to AsyncStorage after `setState` aren't overwritten by a
+    // deferred microtask, while still serializing overlapping writes.
+    const next = wasIdle
+      ? runWrite()
+      : activeWorkoutPersistChain.then(runWrite);
+    activeWorkoutPersistChain = next;
+    return next;
+  },
+  removeItem: (name: string): Promise<void> => {
+    const runRemove = async (): Promise<void> => {
+      try {
+        await AsyncStorage.removeItem(name);
+      } catch {
+        // Ignore remove errors during reset.
+      } finally {
+        inFlightPersistCount -= 1;
+      }
+    };
+    const wasIdle = inFlightPersistCount === 0;
+    inFlightPersistCount += 1;
+    const next = wasIdle
+      ? runRemove()
+      : activeWorkoutPersistChain.then(runRemove);
+    activeWorkoutPersistChain = next;
+    return next;
+  },
+};
 
 /**
  * Freezes the watch cap while the phone interval is paused. Owned by the
@@ -103,8 +158,30 @@ export function syncWatchIntervalTiming(timing: {
   });
 }
 
+/**
+ * What creating a session on the server needs beyond the session the store
+ * already holds (its id, name, exercises and sets).
+ */
+export interface PendingSessionCreate {
+  /** Calendar day (YYYY-MM-DD) the workout was started on. */
+  entryDate: string;
+  workoutPresetId: number | null;
+  workoutPlanAssignmentId: number | null;
+}
+
+const CLIENT_ENTRY_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Monotonic counter used to reject stale async schedule resolutions. */
 let restInstanceCounter = 0;
+
+/** Monotonic counter for live-workout run identifiers (never consumes `newUuid`). */
+let workoutRunCounter = 0;
+
+function nextWorkoutRunId(startedMs: number): string {
+  workoutRunCounter += 1;
+  return `run-${startedMs}-${workoutRunCounter}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /** Sessions the user threw away, until the watch bridge has been told. */
 const discardedWorkoutIds = new Set<string>();
@@ -141,6 +218,12 @@ export type CompletedSetMap = Record<string, number>;
 export type PrSetMap = Record<string, true>;
 
 /**
+ * Set ids → epoch ms the set was started, or `null` to clear a stored start
+ * on the next save. See `setStartedAt`.
+ */
+export type SetStartedMap = Record<string, number | null>;
+
+/**
  * Rest-timer state for the currently-active workout. The rest always
  * represents "the rest period before `activeSetId`" — i.e., when the user
  * completes a set, `activeSetId` immediately advances to the next set and
@@ -170,8 +253,187 @@ const READY_REST: Rest = {
   instanceToken: 0,
 };
 
+/**
+ * Deferred completion marker persisted when a watch stamps `finished_at` on
+ * the server while mid-stamp phone edits keep the live workout open.
+ */
+interface PendingWatchPostStampFinish {
+  sessionId: string;
+  runId?: string | null;
+  startedAt: number | null;
+  finishedAt: string | null;
+}
+
+/**
+ * Persisted proof that a watch finish stamp already committed on the server
+ * for this run while post-stamp active-config verification was temporarily
+ * unavailable. Persisted atomically alongside the stamped revision and
+ * `finished_at` so a cold restart verifies the owner/run/stop binding and
+ * finishes the local clear without re-stamping or opening a false conflict.
+ */
+export interface ConfirmedWatchStampHandoff {
+  sessionId: string;
+  runId?: string | null;
+  startedAt: number | null;
+  ownerId: string | null;
+  stopOpId: string | null;
+  fromRevision: number | null;
+  stampedRevision: number | null;
+  finishedAt: string | null;
+}
+
+/**
+ * Watch workout-stop identity persisted atomically alongside `clearWorkout()`
+ * to bridge the crash window before detached rev-chain settlement proof finishes
+ * writing. Survives `startWorkout` (e.g. Resume Workout) until detached proof is
+ * durable, and is scoped by `ownerId` so account switches ignore it.
+ */
+export interface PendingSettledWatchStop {
+  ownerId: string;
+  sessionId: string;
+  stopOpId: string;
+}
+
+export type ActiveWorkoutRunKey = string | number | null;
+
+export interface PersistedUnacknowledgedAutosave {
+  /** Unique client token for this attempt so a definitively rejected 409 removes only itself. */
+  attemptId?: string;
+  /** Server-recorded mutation receipt ID proving this exact PUT committed. */
+  mutationId?: string;
+  /** True when the PUT presented `revision` (guarded); false for an unguarded first PUT. */
+  guardedPut?: boolean;
+  sessionId: string;
+  runKey: ActiveWorkoutRunKey;
+  baseRevision: number;
+  body: UpdatePresetSessionRequest;
+  sentEntryIds: string[];
+  sentSetIds: string[][];
+  sentEntrySwapGenerations?: Record<string, number>;
+  priorMeta: {
+    notes: string | null;
+    description: string | null;
+    entry_date: string | undefined;
+    finished_at: string | null;
+    activity_details: PresetSessionResponse['activity_details'];
+  };
+}
+
+/**
+ * Resolves an incoming set ID (e.g. from an asynchronous watch event) against
+ * the live session, following any temporary-to-server set ID alias adopted
+ * during this run (`adoptedTempSetIds`) and confirming the target set still
+ * exists in `state.session`. Does NOT fall back to `setRenderKeys` (which is
+ * purely local UI / focus-hold identity), so a replaced exercise can keep a
+ * local hold alive across remapping while stale watch aliases stay invalid.
+ */
+export function resolveLiveSetId(
+  state: Pick<ActiveWorkoutState, 'session' | 'adoptedTempSetIds'>,
+  incomingSetId: string
+): string | null {
+  const session = state.session;
+  if (!session) return null;
+  const exists = (id: string): boolean =>
+    session.exercises.some((e) => e.sets.some((s) => String(s.id) === id));
+  if (exists(incomingSetId)) return incomingSetId;
+  const aliased = state.adoptedTempSetIds?.[incomingSetId];
+  if (aliased != null && exists(aliased)) return aliased;
+  return null;
+}
+
+/**
+ * Stable identity for a live workout run, preferring the immutable `runId`
+ * over `startedAt` (which `setWorkoutDurationMinutes` can rebase) while
+ * remaining compatible with legacy persisted runs that predate `runId`.
+ */
+function validPositiveRevision(raw: unknown): number | null {
+  if (raw == null) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function maxPositiveRevision(...values: readonly unknown[]): number | null {
+  let max: number | null = null;
+  for (const value of values) {
+    const rev = validPositiveRevision(value);
+    if (rev != null && (max == null || rev > max)) {
+      max = rev;
+    }
+  }
+  return max;
+}
+
+export function activeWorkoutRunKey(state: {
+  runId?: string | null;
+  startedAt: number | null;
+}): ActiveWorkoutRunKey {
+  return state.runId ?? state.startedAt;
+}
+
+export function hasMatchingPendingPostStampFinish(
+  state: Pick<
+    ActiveWorkoutState,
+    'sessionId' | 'runId' | 'startedAt' | 'pendingWatchPostStampFinish'
+  >
+): boolean {
+  const pending = state.pendingWatchPostStampFinish;
+  if (
+    pending == null ||
+    typeof pending !== 'object' ||
+    typeof pending.sessionId !== 'string' ||
+    state.sessionId == null ||
+    pending.sessionId !== state.sessionId
+  ) {
+    return false;
+  }
+  if (pending.runId != null || state.runId != null) {
+    if (pending.runId != null && state.runId != null) {
+      return pending.runId === state.runId;
+    }
+    // Only a legacy marker without `runId` may fall back to `startedAt`.
+    if (pending.runId != null) {
+      return false;
+    }
+  }
+  return (pending.startedAt ?? null) === (state.startedAt ?? null);
+}
+
+export function hasMatchingConfirmedWatchStampHandoff(
+  state: Pick<
+    ActiveWorkoutState,
+    'sessionId' | 'runId' | 'startedAt' | 'confirmedWatchStampHandoff'
+  >
+): boolean {
+  const handoff = state.confirmedWatchStampHandoff;
+  if (
+    handoff == null ||
+    typeof handoff !== 'object' ||
+    typeof handoff.sessionId !== 'string' ||
+    state.sessionId == null ||
+    handoff.sessionId !== state.sessionId
+  ) {
+    return false;
+  }
+  if (handoff.runId != null || state.runId != null) {
+    if (handoff.runId != null && state.runId != null) {
+      return handoff.runId === state.runId;
+    }
+    if (handoff.runId != null) {
+      return false;
+    }
+  }
+  return (handoff.startedAt ?? null) === (state.startedAt ?? null);
+}
+
 export interface ActiveWorkoutState {
   sessionId: string | null;
+  /**
+   * Immutable identifier minted per live workout run (`startWorkout` /
+   * `startWorkoutAtSet`). Never mutated by `setWorkoutDurationMinutes`, so
+   * autosave response ownership and deferred-finish markers remain bound to
+   * the same run across duration adjustments while rejecting cleared/resumed runs.
+   */
+  runId: string | null;
   /**
    * Full session snapshot for the currently-active workout. Persisted alongside
    * `steps` so the HUD can reopen WorkoutDetail after a cold start or from
@@ -190,6 +452,8 @@ export interface ActiveWorkoutState {
    */
   activeSetId: string | null;
   rest: Rest;
+  /** Set ID whose completion triggered the current rest timer (for watch rest telemetry attribution). */
+  restStartedBySetId: string | null;
   /**
    * Stamped when a rest countdown runs out on its own (not Skip / not
    * dismiss), so the screen can move focus to the next set. Transient.
@@ -214,6 +478,72 @@ export interface ActiveWorkoutState {
    * Persisted so the distinction survives a cold-start resume.
    */
   createdByLiveStart: boolean;
+  /**
+   * Set while the session exists only on this phone (#1983): it was started
+   * with no connection, or its create has not been confirmed. Holds what the
+   * create request needs besides the session itself. The next save sends a
+   * create (carrying the phone-minted session id) instead of an update, and
+   * clears this once the server has the session. Persisted, so a workout
+   * started offline survives a restart still knowing it must be created.
+   */
+  pendingCreate: PendingSessionCreate | null;
+  /**
+   * True once a create for this session has been sent, whatever came of it.
+   * A create whose answer was lost may have reached the server, so a later
+   * create can come back with that older stored copy; the save after it then
+   * sends the phone's current sets instead of taking the answer as current.
+   */
+  createAttempted: boolean;
+  /**
+   * The server revision last seen before this phone lost the connection
+   * while changing a session the server already had. Presented with the
+   * first save once back online, so a change made elsewhere meanwhile is
+   * noticed instead of overwritten. Null when there is nothing to guard.
+   */
+  offlineBaseRevision: number | null;
+  /**
+   * Highest server revision acknowledged during this live run (monotonically
+   * updated on every acknowledged save/graft/recovery and persisted for the
+   * run). Preserves accurate receipt baselines even when an in-flight edit
+   * takes the ID-graft path (`graftServerSessionIds`), which keeps
+   * `session.revision` at the local snapshot's revision.
+   */
+  acknowledgedServerRevision: number | null;
+  /**
+   * Deferred watch-finish completion marker set when the watch stamped
+   * `finished_at` on the server while mid-stamp phone edits kept the workout
+   * live. Persisted so an app restart before those edits save still clears
+   * the finished workout once the edits reach the server (unless reopened).
+   */
+  pendingWatchPostStampFinish: PendingWatchPostStampFinish | null;
+  /**
+   * Persisted proof of a confirmed watch stamp PUT whose post-stamp config
+   * verification was temporarily unavailable. Cleared on start/clear or once
+   * the local handoff completes after config verification recovers.
+   */
+  confirmedWatchStampHandoff: ConfirmedWatchStampHandoff | null;
+  /**
+   * Watch workout-stop identities recorded atomically alongside `clearWorkout()`
+   * while detached rev-chain settlement proofs are still being persisted, keyed
+   * uniquely by `(ownerId, sessionId, stopOpId)`. Never cleared by
+   * `startWorkout` or ordinary clears; each record is removed only once its
+   * matching detached settlement proof commits, and entries whose `ownerId`
+   * does not match the active account are ignored.
+   */
+  pendingSettledWatchStops: PendingSettledWatchStop[];
+  /**
+   * Run-scoped evidence of guarded autosave PUTs that may have committed on the
+   * server before their response was received. Persisted before sending a
+   * guarded PUT so lost-response recovery still works across app restarts.
+   */
+  pendingAutosaveAttempts: PersistedUnacknowledgedAutosave[];
+  /**
+   * Persisted revision baseline at which a guarded watch save/stamp hit a 409
+   * conflict during this run. Survives app restarts so autosave echo recovery
+   * continues enforcing single-step proof (`baseRev + 1`). Cleared on start,
+   * clear, or acknowledged save/stamp settlement.
+   */
+  watchSaveConflictBaseRevision: number | null;
   /**
    * Per-exercise historical best captured once at the start of the session
    * (keyed by `exercise_id`). Key absent = not yet captured; `null` = captured
@@ -250,6 +580,26 @@ export interface ActiveWorkoutState {
    */
   setRenderKeys: Record<string, string>;
   /**
+   * Lowest negative temporary set ID issued during the current live run (0 when
+   * none has been issued yet). Persisted and monotonic so deleting a temp set
+   * and adding a replacement never reuses the deleted set's temporary ID.
+   */
+  lastIssuedTempSetId: number;
+  /**
+   * Retired temporary set ID → adopted server set ID for the current live run
+   * (e.g. `"-1" → "301"`). Persisted for the run and cleared on start/clear so
+   * asynchronous watch messages referencing an adopted temporary ID resolve to
+   * the current server set ID instead of silently missing the step.
+   */
+  adoptedTempSetIds: Record<string, string>;
+  /**
+   * Per-entry swap generation incremented by `replaceExercise`. Persisted for
+   * the live run (cleared on start/clear) so both in-flight save adoption and
+   * cold-start 409 recovery detect even a double swap (`A -> B -> A`) without
+   * false alias suppression or resurrection.
+   */
+  exerciseSwapGenerations: Record<string, number>;
+  /**
    * Epoch ms a timed/hold set's stopwatch was started, by set id. Persisted so
    * a running stopwatch survives the row unmounting, a collapsed card, and a
    * cold start; remapped with the other set-keyed maps when autosave swaps
@@ -257,14 +607,32 @@ export interface ActiveWorkoutState {
    */
   setTimerStartedAt: Record<string, number>;
   /**
+   * When each set was started, by set id (#2840): epoch ms from the optional
+   * start tap or a stopwatch start, seeded from the server's `started_at` on
+   * start. Unlike `setTimerStartedAt` it is never shifted or dropped when a
+   * stopwatch stops. `null` means "clear the stored start" on the next save; a
+   * missing key leaves the server's value alone. Persisted and remapped like
+   * `completedSetIds`.
+   */
+  setStartedAt: SetStartedMap;
+  /**
+   * True once a server reply for this workout carried `started_at` on its
+   * sets, i.e. the server stores a set's start (#2840). Latched for the
+   * workout: a local edit that replaces every returned set (an exercise swap
+   * to another modality) does not change what the server can store. Read it
+   * through `storesSetStart`.
+   */
+  setStartSupported: boolean;
+  /**
    * Planned weight/reps per set id, captured at live start from the preset
    * before the create payload is stripped (see `stripPlannedSetValues`). A
    * placeholder fallback only — never written back to sets except through
    * completion adoption. Keys are birth server ids (live starts create every
    * set server-side), so they survive autosaves. Persisted: the plan can't be
-   * recaptured after a cold start.
+   * recaptured after a cold start. Each value carries `preferOverHistory`
+   * when "Use planned values as placeholders" was on at the start.
    */
-  plannedSetValues: Record<string, AssumedSetValues>;
+  plannedSetValues: Record<string, PlannedSetValues>;
   /**
    * Each exercise's most recent prior-session sets (keyed by `exercise_id`),
    * captured once per exercise from the stats query like `prBaseline`. This is
@@ -273,6 +641,11 @@ export interface ActiveWorkoutState {
    * row renders. Persisted so a cold-start resume keeps resolving.
    */
   previousSessionSets: Record<string, ExerciseRecentSessionSet[]>;
+  /**
+   * The sessions before that one, newest first, captured with it; progression
+   * reads them only to count consecutive failed sessions (#3834).
+   */
+  earlierSessionSets: Record<string, ExerciseRecentSessionSet[][]>;
   /**
    * Preset progression and ramp settings per session exercise id, captured at
    * live start — session entries on the server don't carry them. Persisted
@@ -339,7 +712,9 @@ export interface ActiveWorkoutState {
     session: PresetSessionResponse,
     opts?: {
       createdByLiveStart?: boolean;
-      plannedSetValues?: AssumedSetValues[][];
+      /** Present when the session has not been created on the server yet. */
+      pendingCreate?: PendingSessionCreate;
+      plannedSetValues?: PlannedSetValues[][];
       /** Positional with `session.exercises`, like `plannedSetValues`. */
       exerciseConfigs?: LiveExerciseConfig[];
       sourcePresetId?: number;
@@ -376,7 +751,8 @@ export interface ActiveWorkoutState {
    */
   capturePreviousSessionSets: (
     exerciseId: string | null,
-    sets: ExerciseRecentSessionSet[]
+    sets: ExerciseRecentSessionSet[],
+    earlierSessions?: ExerciseRecentSessionSet[][]
   ) => void;
   /**
    * Record adaptive signals for exercises not captured yet. No-op outside a
@@ -396,7 +772,20 @@ export interface ActiveWorkoutState {
    * finished, which the watch bridge reads (`consumeWorkoutDiscarded`) so the
    * watch drops its workout instead of saving it to Health.
    */
-  clearWorkout: (options?: { discarded?: boolean }) => void;
+  clearWorkout: (options?: {
+    discarded?: boolean;
+    settledWatchStop?: PendingSettledWatchStop;
+  }) => void;
+  /**
+   * Removes the matching entry from `pendingSettledWatchStops` once detached
+   * rev-chain settlement proof for `{ ownerId, sessionId, stopOpId }` is
+   * durably persisted.
+   */
+  clearPendingSettledWatchStop: (
+    ownerId: string,
+    sessionId: string,
+    stopOpId: string
+  ) => void;
   /**
    * Complete any set — not just the cursor — and move the next-up highlight to
    * the set right after it, starting the rest before that set. Sets log in any
@@ -453,6 +842,12 @@ export interface ActiveWorkoutState {
    * the watch already started; omitted, it starts now.
    */
   startSetTimer: (setId: string, startedAt?: number) => void;
+  /**
+   * Record when a set was started (#2840), once per set: later calls for a set
+   * that already has a start are ignored. Starting the active set also ends a
+   * rest still counting down before it. `startedAt` (epoch ms) defaults to now.
+   */
+  startSet: (setId: string, startedAt?: number) => void;
   /** Drop a set's stopwatch without writing a duration. */
   clearSetTimer: (setId: string) => void;
   /**
@@ -524,7 +919,7 @@ export interface ActiveWorkoutState {
    */
   setExerciseNotes: (entryId: string, notes: string | null) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
-  addExercise: (exercise: Exercise) => void;
+  addExercise: (exercise: Exercise, preferredEntryId?: string) => void;
   /**
    * Delete an exercise entry entirely, reconciling steps, completion/PR maps,
    * cursor, rest, and superset grouping (a leftover 1-member group dissolves).
@@ -536,6 +931,15 @@ export interface ActiveWorkoutState {
    * position and superset grouping.
    */
   replaceExercise: (entryId: string, exercise: Exercise) => void;
+  /**
+   * Machine settings edited during the workout (#3990): updates the machine
+   * copy every exercise of this workout carries, so each of them shows the
+   * new settings at once.
+   */
+  updateMachineInConfigs: (
+    machineId: string,
+    patch: Partial<PresetExerciseMachine>
+  ) => void;
   /**
    * Superset `picked` with `current`: create a group of the two, or add
    * `picked` as a member of current's existing group. `picked` moves to sit
@@ -589,7 +993,29 @@ export interface ActiveWorkoutState {
     serverSession: PresetSessionResponse,
     sentRevision: number,
     sentEntryIds: string[],
-    sentSetIds?: string[][]
+    sentSetIds?: string[][],
+    sentEntrySwapGenerations?: Readonly<Record<string, number>>
+  ) => void;
+  /**
+   * Atomically adopt verified server set IDs (and optional recovered
+   * `offlineBaseRevision`) into the live workout store for matching surviving
+   * temporary sets, preserving local values/dirty state and leaving newly
+   * added sets unmapped.
+   */
+  adoptVerifiedServerSetIds: (
+    sessionId: string,
+    runKey: ActiveWorkoutRunKey,
+    verifiedByEntryAndTempSetId: ReadonlyMap<string, number>,
+    options?:
+      | number
+      | {
+          nextOfflineBaseRevision?: number | null;
+          nextAcknowledgedServerRevision?: number | null;
+          nextSessionRevision?: number;
+          nextWatchSaveConflictBaseRevision?: number | null;
+          clearPendingAutosaveAttempts?: boolean;
+          swappedEntryIds?: ReadonlySet<string>;
+        }
   ) => void;
 }
 
@@ -612,23 +1038,40 @@ export type ActiveSetPatch = Partial<
 const initialData: Pick<
   ActiveWorkoutState,
   | 'sessionId'
+  | 'runId'
   | 'session'
   | 'startedAt'
   | 'steps'
   | 'completedSetIds'
   | 'activeSetId'
   | 'rest'
+  | 'restStartedBySetId'
   | 'restExpiredAt'
   | 'sessionRevision'
   | 'hasUnsavedChanges'
   | 'createdByLiveStart'
+  | 'pendingCreate'
+  | 'createAttempted'
+  | 'offlineBaseRevision'
+  | 'acknowledgedServerRevision'
+  | 'pendingWatchPostStampFinish'
+  | 'confirmedWatchStampHandoff'
+  | 'pendingSettledWatchStops'
+  | 'pendingAutosaveAttempts'
+  | 'watchSaveConflictBaseRevision'
   | 'prBaseline'
   | 'prSetIds'
   | 'resumedDurationMinutes'
   | 'setRenderKeys'
+  | 'lastIssuedTempSetId'
+  | 'adoptedTempSetIds'
+  | 'exerciseSwapGenerations'
   | 'setTimerStartedAt'
+  | 'setStartedAt'
+  | 'setStartSupported'
   | 'plannedSetValues'
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'exerciseConfigs'
   | 'coachingSignals'
   | 'declinedAdaptive'
@@ -650,23 +1093,40 @@ const initialData: Pick<
   | 'intervalScalingNotes'
 > = {
   sessionId: null,
+  runId: null,
   session: null,
   startedAt: null,
   steps: [],
   completedSetIds: {},
   activeSetId: null,
   rest: READY_REST,
+  restStartedBySetId: null,
   restExpiredAt: null,
   sessionRevision: 0,
   hasUnsavedChanges: false,
   createdByLiveStart: false,
+  pendingCreate: null,
+  createAttempted: false,
+  offlineBaseRevision: null,
+  acknowledgedServerRevision: null,
+  pendingWatchPostStampFinish: null,
+  confirmedWatchStampHandoff: null,
+  pendingSettledWatchStops: [],
+  pendingAutosaveAttempts: [],
+  watchSaveConflictBaseRevision: null,
   prBaseline: {},
   prSetIds: {},
   resumedDurationMinutes: {},
   setRenderKeys: {},
+  lastIssuedTempSetId: 0,
+  adoptedTempSetIds: {},
+  exerciseSwapGenerations: {},
   setTimerStartedAt: {},
+  setStartedAt: {},
+  setStartSupported: false,
   plannedSetValues: {},
   previousSessionSets: {},
+  earlierSessionSets: {},
   exerciseConfigs: {},
   coachingSignals: {},
   declinedAdaptive: {},
@@ -901,16 +1361,26 @@ export function graftServerSessionIds(
  * `-1` lives on as a rendered row's birth key. Minting `-1` again would give
  * two rows the same React key, so the next id sits below every render key too.
  */
-function nextTempSetId(
-  session: PresetSessionResponse,
-  setRenderKeys: Record<string, string>
+function minTempSetIdInSession(
+  session: PresetSessionResponse | null | undefined,
+  floor = 0
 ): number {
-  let min = 0;
+  let min = Number.isInteger(floor) && floor < 0 ? floor : 0;
+  if (!session) return min;
   for (const exercise of session.exercises) {
     for (const set of exercise.sets) {
-      if (set.id < min) min = set.id;
+      if (Number.isInteger(set.id) && set.id < min) min = set.id;
     }
   }
+  return min;
+}
+
+function nextTempSetId(
+  session: PresetSessionResponse,
+  setRenderKeys: Record<string, string>,
+  lastIssuedTempSetId = 0
+): number {
+  let min = minTempSetIdInSession(session, lastIssuedTempSetId);
   for (const key of Object.values(setRenderKeys)) {
     const n = Number(key);
     if (Number.isInteger(n) && n < min) min = n;
@@ -970,6 +1440,7 @@ function adoptAssumedSetValues(
     ActiveWorkoutState,
     | 'session'
     | 'previousSessionSets'
+    | 'earlierSessionSets'
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'
@@ -1095,6 +1566,41 @@ function restSecBeforeNextSet(
 }
 
 /**
+ * The step after `setId` once it is logged: the first uncompleted step after
+ * it, else the earliest uncompleted hole anywhere, else null when every set is
+ * done. `completedSetIds` is the map with `setId` already in it.
+ */
+function nextStepAfter(
+  steps: WorkoutStep[],
+  completedSetIds: CompletedSetMap,
+  setId: string
+): WorkoutStep | null {
+  const index = steps.findIndex((s) => s.setId === setId);
+  return (
+    steps.slice(index + 1).find((s) => completedSetIds[s.setId] == null) ??
+    steps.find((s) => completedSetIds[s.setId] == null) ??
+    null
+  );
+}
+
+/**
+ * The rest logging `setId` would start: the break before the next-up set, 0
+ * when none is owed (back-to-back superset partners, a drop set next), null
+ * when it is the last set so no rest follows. The one rule `completeSet` and
+ * the focus view's Log set button share.
+ */
+export function restSecAfterLoggingSet(
+  session: PresetSessionResponse,
+  steps: WorkoutStep[],
+  completedSetIds: CompletedSetMap,
+  setId: string
+): number | null {
+  if (!steps.some((s) => s.setId === setId)) return null;
+  const next = nextStepAfter(steps, { ...completedSetIds, [setId]: 0 }, setId);
+  return next == null ? null : restSecBeforeNextSet(session, setId, next.setId);
+}
+
+/**
  * Seed the completion map from server-persisted `completed_at` timestamps so
  * a workout started from a session with prior progress resumes where it left
  * off. Missing or unparseable timestamps count as not completed. Also used by
@@ -1108,6 +1614,24 @@ export function seedCompletionFromSession(
     for (const s of exercise.sets) {
       if (s.completed_at == null) continue;
       const ms = Date.parse(s.completed_at);
+      if (!Number.isNaN(ms)) seeded[String(s.id)] = ms;
+    }
+  }
+  return seeded;
+}
+
+/**
+ * Seed the set-start map from server-persisted `started_at` timestamps, the
+ * same way {@link seedCompletionFromSession} seeds completions.
+ */
+export function seedSetStartsFromSession(
+  session: PresetSessionResponse
+): SetStartedMap {
+  const seeded: SetStartedMap = {};
+  for (const exercise of session.exercises) {
+    for (const s of exercise.sets) {
+      if (s.started_at == null) continue;
+      const ms = Date.parse(s.started_at);
       if (!Number.isNaN(ms)) seeded[String(s.id)] = ms;
     }
   }
@@ -1161,7 +1685,12 @@ function keepIfUnchanged<T extends Record<string, unknown>>(
 function buildSessionEditState(
   state: Pick<
     ActiveWorkoutState,
-    'completedSetIds' | 'prSetIds' | 'activeSetId' | 'rest' | 'sessionRevision'
+    | 'completedSetIds'
+    | 'prSetIds'
+    | 'setStartedAt'
+    | 'activeSetId'
+    | 'rest'
+    | 'sessionRevision'
   >,
   editedSession: PresetSessionResponse
 ): Partial<ActiveWorkoutState> {
@@ -1180,6 +1709,11 @@ function buildSessionEditState(
   const nextPr: PrSetMap = {};
   for (const id of Object.keys(state.prSetIds)) {
     if (newSetIds.has(id)) nextPr[id] = true;
+  }
+  // Same for set starts: a deleted set's start goes with its row.
+  const nextStarted: SetStartedMap = {};
+  for (const id of Object.keys(state.setStartedAt)) {
+    if (newSetIds.has(id)) nextStarted[id] = state.setStartedAt[id];
   }
 
   // If the cursor's set was deleted (or the workout was finished and a new
@@ -1201,6 +1735,7 @@ function buildSessionEditState(
     steps: newSteps,
     completedSetIds: keepIfUnchanged(state.completedSetIds, nextCompleted),
     prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+    setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
     activeSetId: nextActiveSetId,
     rest: nextRest,
     sessionRevision: state.sessionRevision + 1,
@@ -1400,7 +1935,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // Key the live-start plan (positional, from the stripped create
         // payload) to the created session's set ids — same exercise and set
         // order by construction.
-        const plannedSetValues: Record<string, AssumedSetValues> = {};
+        const plannedSetValues: Record<string, PlannedSetValues> = {};
         opts?.plannedSetValues?.forEach((plannedSets, exerciseIndex) => {
           session.exercises[exerciseIndex]?.sets.forEach((s, setIndex) => {
             const planned = plannedSets[setIndex];
@@ -1431,24 +1966,51 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (workoutFormat === 'tabata' || workoutFormat === 'emom') {
             engineSteps = session.exercises.map((ex) => {
               const firstSet = ex.sets[0];
+              // A live start strips planned values from the created session,
+              // so read them back from the planned snapshot.
+              const planned =
+                firstSet != null
+                  ? plannedSetValues[String(firstSet.id)]
+                  : undefined;
+              // Legacy `duration`-modality rows keep their seconds in reps.
+              const plannedDurationSec = effectiveSetDurationSec(
+                {
+                  duration: firstSet?.duration ?? planned?.duration,
+                  reps: firstSet?.reps ?? planned?.reps,
+                },
+                resolveSnapshotModality(ex.exercise_snapshot)
+              );
               return {
                 exerciseName: ex.exercise_snapshot?.name || 'Exercise',
                 durationSec:
-                  firstSet?.duration ??
+                  plannedDurationSec ??
                   (workoutFormat === 'tabata' ? 20 : null),
                 restSec:
                   firstSet?.rest_time ??
                   (workoutFormat === 'tabata' ? 10 : null),
-                reps: firstSet?.reps ?? null,
+                reps: firstSet?.reps ?? planned?.reps ?? null,
               };
             });
           } else {
             engineSteps = steps.map((s) => {
               const loc = locateSet(session, s.setId);
+              const planned = plannedSetValues[s.setId];
+              // Created sessions carry null durations/reps on a live start
+              // (planned values are stripped), so fall back to the plan.
+              const sessionSet = loc?.exercise.sets[loc.setIndex];
+              const reps = sessionSet?.reps ?? planned?.reps ?? null;
+              // Legacy `duration`-modality rows keep their seconds in reps.
               const durationSec =
-                loc?.exercise.sets[loc.setIndex]?.duration ?? null;
+                loc != null
+                  ? effectiveSetDurationSec(
+                      {
+                        duration: sessionSet?.duration ?? planned?.duration,
+                        reps,
+                      },
+                      resolveSnapshotModality(loc.exercise.exercise_snapshot)
+                    )
+                  : (planned?.duration ?? null);
               const restSec = s.restSec;
-              const reps = loc?.exercise.sets[loc.setIndex]?.reps ?? null;
               return {
                 exerciseName: s.exerciseName,
                 durationSec,
@@ -1469,6 +2031,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         set({
           sessionId: session.id,
+          runId: nextWorkoutRunId(startedMs),
           session,
           startedAt: startedMs,
           steps,
@@ -1484,17 +2047,33 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: 0,
           hasUnsavedChanges: false,
           createdByLiveStart: opts?.createdByLiveStart ?? false,
+          pendingCreate: opts?.pendingCreate ?? null,
+          createAttempted: false,
+          offlineBaseRevision: null,
+          acknowledgedServerRevision: null,
+          pendingWatchPostStampFinish: null,
+          confirmedWatchStampHandoff: null,
+          pendingAutosaveAttempts: [],
+          watchSaveConflictBaseRevision: null,
+          // A session the server does not have yet is unsaved by definition.
+          ...(opts?.pendingCreate ? { hasUnsavedChanges: true } : {}),
           // Baseline is captured lazily per exercise by the live card; stamps
           // resume from the server.
           prBaseline: {},
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
+          lastIssuedTempSetId: minTempSetIdInSession(session),
+          adoptedTempSetIds: {},
+          exerciseSwapGenerations: {},
           setTimerStartedAt: {},
+          setStartedAt: seedSetStartsFromSession(session),
+          setStartSupported: sessionStoresSetStart(session),
           plannedSetValues,
           // Previous-session sets are captured lazily per exercise by the
           // live card, like the PR baseline.
           previousSessionSets: {},
+          earlierSessionSets: {},
           exerciseConfigs,
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
@@ -1543,6 +2122,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         set({
           sessionId: session.id,
+          runId: nextWorkoutRunId(startedMs),
           session,
           startedAt: startedMs,
           steps,
@@ -1557,17 +2137,31 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: addedPriors ? 1 : 0,
           hasUnsavedChanges: addedPriors,
           createdByLiveStart: false,
+          pendingCreate: null,
+          createAttempted: false,
+          offlineBaseRevision: null,
+          acknowledgedServerRevision: null,
+          pendingWatchPostStampFinish: null,
+          confirmedWatchStampHandoff: null,
+          pendingAutosaveAttempts: [],
+          watchSaveConflictBaseRevision: null,
           // Backfilled priors are never PRs (detection lives only in
           // completeActiveSet); stamps resume from the server.
           prBaseline: {},
           prSetIds: seedPrFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
+          lastIssuedTempSetId: minTempSetIdInSession(session),
+          adoptedTempSetIds: {},
+          exerciseSwapGenerations: {},
           setTimerStartedAt: {},
+          setStartedAt: seedSetStartsFromSession(session),
+          setStartSupported: sessionStoresSetStart(session),
           // A resumed diary workout has no live-start plan; its set values
           // are real. Previous-session sets re-capture lazily.
           plannedSetValues: {},
           previousSessionSets: {},
+          earlierSessionSets: {},
           // Nor its preset progression/ramp settings — same as the plan.
           exerciseConfigs: {},
           coachingSignals: {},
@@ -1608,6 +2202,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exercises: session.exercises,
         };
 
+        let lastIssuedTempSetId = state.lastIssuedTempSetId;
         const updatedExercises = session.exercises.map((exercise) => {
           const roundSetsCount = Math.max(
             1,
@@ -1623,7 +2218,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
           const newSets: ExerciseEntrySetResponse[] = sources.map(
             (set, idx) => {
-              const tempId = nextTempSetId(runningSession, renderKeys);
+              const tempId = nextTempSetId(
+                runningSession,
+                renderKeys,
+                lastIssuedTempSetId
+              );
+              lastIssuedTempSetId = tempId;
               // Update runningSession so nextTempSetId advances
               runningSession = {
                 ...runningSession,
@@ -1668,6 +2268,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({
           ...sessionEditState,
           intervalRoundsCompleted: nextRounds,
+          lastIssuedTempSetId,
         });
       },
 
@@ -1773,7 +2374,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({ prBaseline: { ...state.prBaseline, [exerciseId]: baseline } });
       },
 
-      capturePreviousSessionSets: (exerciseId, sets) => {
+      capturePreviousSessionSets: (exerciseId, sets, earlierSessions = []) => {
         const state = get();
         // Same gating as capturePrBaseline: live workout only, once per
         // exercise, not a session edit.
@@ -1785,6 +2386,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           previousSessionSets: {
             ...state.previousSessionSets,
             [exerciseId]: sets,
+          },
+          earlierSessionSets: {
+            ...state.earlierSessionSets,
+            [exerciseId]: earlierSessions,
           },
         });
       },
@@ -1823,8 +2428,43 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           discardedWorkoutIds.add(endingSessionId);
         }
         cancelCurrentRestNotification(get().rest);
+        const existingStops = get().pendingSettledWatchStops;
+        const incomingStop = options?.settledWatchStop;
+        const nextPendingStops =
+          incomingStop != null
+            ? existingStops.some(
+                (item) =>
+                  item.ownerId === incomingStop.ownerId &&
+                  item.sessionId === incomingStop.sessionId &&
+                  item.stopOpId === incomingStop.stopOpId
+              )
+              ? existingStops
+              : [...existingStops, incomingStop]
+            : existingStops;
         // The unit is a preference, not workout state; keep it across clears.
-        set({ ...initialData, weightUnit: get().weightUnit });
+        // Retain all pending settled watch stops across clears until each
+        // matching detached rev-chain settlement proof commits.
+        set({
+          ...initialData,
+          weightUnit: get().weightUnit,
+          pendingSettledWatchStops: nextPendingStops,
+        });
+      },
+
+      clearPendingSettledWatchStop: (ownerId, sessionId, stopOpId) => {
+        const existing = get().pendingSettledWatchStops;
+        if (existing.length === 0) return;
+        const filtered = existing.filter(
+          (item) =>
+            !(
+              item.ownerId === ownerId &&
+              item.sessionId === sessionId &&
+              item.stopOpId === stopOpId
+            )
+        );
+        if (filtered.length !== existing.length) {
+          set({ pendingSettledWatchStops: filtered });
+        }
       },
 
       completeSet: (setId, completedAtMs) => {
@@ -1871,12 +2511,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // it (its "next set"), else the earliest uncompleted hole anywhere (so
         // logging the last set with earlier holes circles back to them), else
         // null when every set is done.
-        const nextStep =
-          state.steps
-            .slice(targetIndex + 1)
-            .find((s) => completedSetIds[s.setId] == null) ??
-          state.steps.find((s) => completedSetIds[s.setId] == null) ??
-          null;
+        const nextStep = nextStepAfter(state.steps, completedSetIds, setId);
 
         if (!nextStep) {
           // No uncompleted step remains: workout is done. No final rest timer.
@@ -1901,6 +2536,17 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             ? restSecBeforeNextSet(session, setId, nextStep.setId)
             : nextStep.restSec;
 
+        const nextRest =
+          restSec > 0 && state.workoutFormat === 'standard'
+            ? startRestForStep(
+                state.steps,
+                nextStep.setId,
+                session,
+                restSec,
+                completedSetIds[setId]
+              )
+            : READY_REST;
+
         set({
           session,
           completedSetIds,
@@ -1908,16 +2554,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           activeSetId: nextStep.setId,
           // Zero rest (back-to-back superset partners, or an explicit rest_time
           // of 0) advances straight to ready — no timer flash.
-          rest:
-            restSec > 0
-              ? startRestForStep(
-                  state.steps,
-                  nextStep.setId,
-                  session,
-                  restSec,
-                  completedSetIds[setId]
-                )
-              : READY_REST,
+          // Interval formats own their timing (the HUD's work/rest phases), so
+          // no second rest timer runs alongside it.
+          rest: nextRest,
+          restStartedBySetId: nextRest.state === 'resting' ? setId : null,
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
@@ -2170,6 +2810,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         for (const id of Object.keys(state.setRenderKeys)) {
           if (newSetIds.has(id)) nextRenderKeys[id] = state.setRenderKeys[id];
         }
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          if (newSetIds.has(id)) nextStarted[id] = state.setStartedAt[id];
+        }
 
         // If the cursor points at a set that no longer exists, fall back to
         // the first uncompleted step. If every remaining step is already
@@ -2197,6 +2841,13 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          setStartSupported:
+            state.setStartSupported || sessionStoresSetStart(session),
+          lastIssuedTempSetId: minTempSetIdInSession(
+            session,
+            state.lastIssuedTempSetId
+          ),
           activeSetId: nextActiveSetId,
           rest: nextRest,
           // Reconcile is the second session writer (WorkoutDetail edit-save).
@@ -2210,11 +2861,35 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       startSetTimer: (setId, startedAt) => {
         const { setTimerStartedAt } = get();
         if (setTimerStartedAt[setId] != null) return;
+        const at = startedAt ?? Date.now();
         set({
           setTimerStartedAt: {
             ...setTimerStartedAt,
-            [setId]: startedAt ?? Date.now(),
+            [setId]: at,
           },
+        });
+        // Starting the stopwatch is the set's start (#2840).
+        get().startSet(setId, at);
+      },
+
+      startSet: (setId, startedAt) => {
+        const state = get();
+        if (state.setStartedAt[setId] != null) return;
+        if (!state.steps.some((s) => s.setId === setId)) return;
+        const at =
+          startedAt != null && Number.isFinite(startedAt)
+            ? startedAt
+            : Date.now();
+        // The rest is the break before the active set, so starting that set
+        // ends it; a rest before another set is left alone.
+        const endsRest =
+          setId === state.activeSetId && state.rest.state !== 'ready';
+        if (endsRest) cancelCurrentRestNotification(state.rest);
+        set({
+          setStartedAt: { ...state.setStartedAt, [setId]: at },
+          ...(endsRest ? { rest: READY_REST } : {}),
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
         });
       },
 
@@ -2284,7 +2959,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const exercise = session.exercises.find((e) => e.id === entryId);
         if (!exercise) return;
 
-        const tempId = nextTempSetId(session, state.setRenderKeys);
+        const tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const lastSet = exercise.sets[exercise.sets.length - 1];
         // Clone the last set's structure (rest/type) but not its
         // weight/reps — a new set starts empty and shows the row above's
@@ -2322,7 +3001,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             e.id === entryId ? { ...e, sets: [...e.sets, newSet] } : e
           ),
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId,
+        });
       },
 
       addDropSetsToExercise: (entryId, baseWeightKg, unit) => {
@@ -2337,7 +3019,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
         // Mint ids against the whole session so they can't collide with
         // unsaved temp sets in other exercises; count down from there.
-        let tempId = nextTempSetId(session, state.setRenderKeys);
+        let tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const lastSet = exercise.sets[exercise.sets.length - 1];
         const newSets = [...exercise.sets];
         for (const dropWeight of dropWeights) {
@@ -2365,7 +3051,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             e.id === entryId ? { ...e, sets: newSets } : e
           ),
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId + 1,
+        });
       },
 
       addWarmupSetsToExercise: (entryId, workingWeightKg, unit, options) => {
@@ -2391,7 +3080,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           (s) => !isWarmupSetType(s.set_type)
         );
 
-        let tempId = nextTempSetId(session, state.setRenderKeys);
+        let tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const warmupSets: ExerciseEntrySetResponse[] = warmups.map((w) => {
           const created: ExerciseEntrySetResponse = {
             id: tempId,
@@ -2438,7 +3131,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           edited.activeSetId = String(warmupSets[0].id);
           edited.rest = READY_REST;
         }
-        set(edited);
+        set({
+          ...edited,
+          lastIssuedTempSetId: tempId + 1,
+        });
       },
 
       deleteSet: (setId) => {
@@ -2510,9 +3206,28 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (ms > lastCompletedMs) lastCompletedMs = ms;
         }
         if (lastCompletedMs <= state.startedAt) return;
+        const nextStartedAt =
+          lastCompletedMs - Math.max(1, Math.round(minutes)) * 60_000;
         set({
-          startedAt:
-            lastCompletedMs - Math.max(1, Math.round(minutes)) * 60_000,
+          startedAt: nextStartedAt,
+          ...(hasMatchingPendingPostStampFinish(state) &&
+          state.pendingWatchPostStampFinish != null
+            ? {
+                pendingWatchPostStampFinish: {
+                  ...state.pendingWatchPostStampFinish,
+                  startedAt: nextStartedAt,
+                },
+              }
+            : {}),
+          ...(hasMatchingConfirmedWatchStampHandoff(state) &&
+          state.confirmedWatchStampHandoff != null
+            ? {
+                confirmedWatchStampHandoff: {
+                  ...state.confirmedWatchStampHandoff,
+                  startedAt: nextStartedAt,
+                },
+              }
+            : {}),
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
@@ -2548,7 +3263,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         );
       },
 
-      addExercise: (exercise) => {
+      addExercise: (exercise, preferredEntryId) => {
         const state = get();
         const session = state.session;
         if (!session) return;
@@ -2569,11 +3284,23 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           calories_per_hour: exercise.calories_per_hour ?? null,
         };
 
+        const normalizedPreferredId =
+          typeof preferredEntryId === 'string'
+            ? preferredEntryId.trim().toLowerCase()
+            : '';
+        const entryId =
+          CLIENT_ENTRY_UUID_RE.test(normalizedPreferredId) &&
+          !session.exercises.some(
+            (e) => e.id.toLowerCase() === normalizedPreferredId
+          )
+            ? normalizedPreferredId
+            : newUuid();
+
         const entry: ExerciseEntryResponse = {
           // A client-minted uuid gives the entry a stable identity from birth:
           // the server adopts it via reconcile-create instead of reassigning
           // ids, so the card never collapses on the first autosave after an add.
-          id: newUuid(),
+          id: entryId,
           exercise_id: exercise.id,
           duration_minutes: 0,
           calories_burned: 0,
@@ -2587,7 +3314,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           activity_details: [],
           sets: [
             makeDefaultSet(
-              nextTempSetId(session, state.setRenderKeys),
+              nextTempSetId(
+                session,
+                state.setRenderKeys,
+                state.lastIssuedTempSetId
+              ),
               1,
               resolveSnapshotModality(snapshot)
             ),
@@ -2598,7 +3329,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...session,
           exercises: [...session.exercises, entry],
         };
-        set(buildSessionEditState(state, next));
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: entry.sets[0]!.id,
+        });
       },
 
       removeExercise: (entryId) => {
@@ -2651,6 +3385,13 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const preservedIds = new Set(
           preserveSets ? replaced.sets.map((s) => String(s.id)) : []
         );
+        const replacementTempId = preserveSets
+          ? null
+          : nextTempSetId(
+              session,
+              state.setRenderKeys,
+              state.lastIssuedTempSetId
+            );
         const sets: ExerciseEntrySetResponse[] = preserveSets
           ? replaced.sets.map((s) => ({
               ...s,
@@ -2660,13 +3401,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               completed_at: null,
               is_pr: false,
             }))
-          : [
-              makeDefaultSet(
-                nextTempSetId(session, state.setRenderKeys),
-                1,
-                newModality
-              ),
-            ];
+          : [makeDefaultSet(replacementTempId!, 1, newModality)];
         const next: PresetSessionResponse = {
           ...session,
           exercises: session.exercises.map((e) =>
@@ -2687,6 +3422,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // A running set timer was started on the old exercise; keeping it
         // would write that time as the new exercise's duration on stop.
         const setTimerStartedAt = { ...state.setTimerStartedAt };
+        // A start recorded for the old exercise is cleared on the server too,
+        // since the preserved set keeps its id (an omitted start is kept).
+        const setStartedAt = { ...state.setStartedAt };
         let clearedCompletion = false;
         for (const id of replaced?.sets.map((s) => String(s.id)) ?? []) {
           delete setTimerStartedAt[id];
@@ -2695,6 +3433,22 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (completedSetIds[id] != null) clearedCompletion = true;
           delete completedSetIds[id];
           delete prSetIds[id];
+          if (setStartedAt[id] != null) setStartedAt[id] = null;
+        }
+        const replacedSetIds = new Set(
+          replaced?.sets.map((s) => String(s.id)) ?? []
+        );
+        const setRenderKeys = { ...state.setRenderKeys };
+        for (const id of replacedSetIds) {
+          delete setRenderKeys[id];
+        }
+        const adoptedTempSetIds: Record<string, string> = {};
+        for (const [tempId, serverId] of Object.entries(
+          state.adoptedTempSetIds
+        )) {
+          if (!replacedSetIds.has(tempId) && !replacedSetIds.has(serverId)) {
+            adoptedTempSetIds[tempId] = serverId;
+          }
         }
         // The entry keeps its id, so drop the replaced exercise's preset
         // progression/ramp settings rather than applying them to the new one.
@@ -2710,16 +3464,47 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               ...state,
               completedSetIds,
               prSetIds,
+              setStartedAt,
               // Un-logged sets are due again, so send the cursor back to the
               // first one still to do.
               activeSetId: clearedCompletion ? null : state.activeSetId,
             },
             next
           ),
+          setRenderKeys: keepIfUnchanged(state.setRenderKeys, setRenderKeys),
+          adoptedTempSetIds: keepIfUnchanged(
+            state.adoptedTempSetIds,
+            adoptedTempSetIds
+          ),
+          exerciseSwapGenerations: {
+            ...state.exerciseSwapGenerations,
+            [entryId]: (state.exerciseSwapGenerations[entryId] ?? 0) + 1,
+          },
           exerciseConfigs,
           declinedAdaptive,
           setTimerStartedAt,
+          ...(replacementTempId != null
+            ? { lastIssuedTempSetId: replacementTempId }
+            : {}),
         });
+      },
+
+      updateMachineInConfigs: (machineId, patch) => {
+        const configs = get().exerciseConfigs;
+        let changed = false;
+        const next: Record<string, LiveExerciseConfig> = {};
+        for (const [entryId, config] of Object.entries(configs)) {
+          if (config.machine?.id === machineId) {
+            changed = true;
+            next[entryId] = {
+              ...config,
+              machine: { ...config.machine, ...patch },
+            };
+          } else {
+            next[entryId] = config;
+          }
+        }
+        if (changed) set({ exerciseConfigs: next });
       },
 
       supersetWith: (currentEntryId, pickedEntryId) => {
@@ -2775,23 +3560,66 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const items = buildExerciseReorderItems(session.exercises);
         const from = items.findIndex((i) => i.entryIds.includes(entryId));
         const to = items.findIndex((i) => i.entryIds.includes(currentEntryId));
-        if (from < 0 || to < 0 || from <= to) return;
+        // The exercise is the current one (or its superset partner): nothing
+        // to move in front of.
+        if (from < 0 || to < 0 || from === to) return;
+        // A finished exercise has nothing left to do.
+        const todo = session.exercises
+          .find((e) => e.id === entryId)
+          ?.sets.some((x) => state.completedSetIds[String(x.id)] == null);
+        if (!todo) return;
+        // One before the current exercise in the order goes just in front of
+        // it (removing it first shifts the current one up a place); one after
+        // it moves up into its place. One already right in front stays put.
+        const target = from < to ? to - 1 : to;
         const edit = buildSessionEditState(state, {
           ...session,
-          exercises: moveSessionExerciseItem(session.exercises, from, to),
+          exercises:
+            from === target
+              ? session.exercises
+              : moveSessionExerciseItem(session.exercises, from, target),
         });
         const picked = edit.session?.exercises.find((e) => e.id === entryId);
         const firstToDo = picked?.sets
           .map((s) => String(s.id))
           .find((id) => edit.completedSetIds?.[id] == null);
+        let restartSeconds: number | null = null;
+        let restartToken = 0;
         if (firstToDo != null && firstToDo !== edit.activeSetId) {
-          // The rest was the break before the set that was due; the picked
-          // exercise starts fresh.
-          cancelCurrentRestNotification(state.rest);
           edit.activeSetId = firstToDo;
-          edit.rest = READY_REST;
+          // The rest belongs to the set just done, not to the one that comes
+          // next (#3989): when a machine is taken and another exercise is
+          // pulled forward, the countdown keeps running. Only its alert is
+          // scheduled again, so it names the exercise now up next.
+          const { rest } = state;
+          if (
+            rest.state === 'resting' &&
+            rest.endsAt != null &&
+            rest.endsAt > Date.now()
+          ) {
+            cancelCurrentRestNotification(rest);
+            restartToken = ++restInstanceCounter;
+            edit.rest = {
+              ...rest,
+              scheduledNotificationId: null,
+              instanceToken: restartToken,
+            };
+            restartSeconds = Math.max(
+              1,
+              Math.ceil((rest.endsAt - Date.now()) / 1000)
+            );
+          } else if (rest.state === 'paused') {
+            edit.rest = rest;
+          } else {
+            cancelCurrentRestNotification(rest);
+            edit.rest = READY_REST;
+          }
         }
         set(edit);
+        if (restartSeconds != null) {
+          const next = get();
+          scheduleActiveSetRestNotification(next, restartSeconds, restartToken);
+        }
       },
 
       setSessionLocation: (location) => {
@@ -2810,7 +3638,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         serverSession,
         sentRevision,
         sentEntryIds,
-        sentSetIds
+        sentSetIds,
+        sentEntrySwapGenerations
       ) => {
         const state = get();
         // The workout may have been cleared or replaced while the save was in
@@ -2885,21 +3714,56 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           for (const id of Object.keys(state.setTimerStartedAt)) {
             nextTimers[setIdMap.get(id) ?? id] = state.setTimerStartedAt[id];
           }
+          const nextStarted: SetStartedMap = {};
+          for (const id of Object.keys(state.setStartedAt)) {
+            nextStarted[setIdMap.get(id) ?? id] = state.setStartedAt[id];
+          }
 
+          const swappedExerciseOldSetIds = new Set<string>();
+          const pairCount = Math.min(
+            local.exercises.length,
+            serverSession.exercises.length
+          );
+          for (let i = 0; i < pairCount; i++) {
+            const entryId = local.exercises[i].id;
+            const generationChanged =
+              sentEntrySwapGenerations != null &&
+              (state.exerciseSwapGenerations[entryId] ?? 0) !==
+                (sentEntrySwapGenerations[entryId] ?? 0);
+            if (
+              local.exercises[i].exercise_id !==
+                serverSession.exercises[i].exercise_id ||
+              generationChanged
+            ) {
+              for (const s of local.exercises[i].sets) {
+                swappedExerciseOldSetIds.add(String(s.id));
+              }
+            }
+          }
           // Carry render keys across the graft: re-key each entry to its
           // server id, and give a churned set with no prior entry its birth
           // (pre-churn local) id as its stable key — that keeps the just-added
-          // set's focused row keyed identically before and after the save, so
-          // its TextInput instance (keyboard + draft) survives. Building fresh
-          // from the original map keeps this order-independent, like
-          // nextCompleted; the graft keeps the local session, so no prune.
+          // set's focused row and any replacement exercise's active focus hold
+          // keyed identically before and after the save. Only watch aliases
+          // (`adoptedTempSetIds`) are suppressed for swapped exercises so stale
+          // watch events for the old exercise remain rejected.
           const nextRenderKeys: Record<string, string> = {};
           for (const id of Object.keys(state.setRenderKeys)) {
             nextRenderKeys[setIdMap.get(id) ?? id] = state.setRenderKeys[id];
           }
+          const nextAdoptedTempSetIds: Record<string, string> = {
+            ...state.adoptedTempSetIds,
+          };
           for (const [oldId, newId] of setIdMap) {
             if (oldId !== newId && !(newId in nextRenderKeys)) {
               nextRenderKeys[newId] = oldId;
+            }
+            if (
+              !swappedExerciseOldSetIds.has(oldId) &&
+              Number(oldId) < 0 &&
+              oldId !== newId
+            ) {
+              nextAdoptedTempSetIds[oldId] = newId;
             }
           }
 
@@ -2907,6 +3771,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             state.activeSetId == null
               ? null
               : (setIdMap.get(state.activeSetId) ?? state.activeSetId);
+          const nextRestStartedBySetId =
+            state.restStartedBySetId == null
+              ? null
+              : (setIdMap.get(state.restStartedBySetId) ??
+                state.restStartedBySetId);
 
           set({
             session: grafted,
@@ -2917,8 +3786,20 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             ),
             prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
             setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+            adoptedTempSetIds: keepIfUnchanged(
+              state.adoptedTempSetIds,
+              nextAdoptedTempSetIds
+            ),
             setTimerStartedAt: nextTimers,
+            setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+            setStartSupported:
+              state.setStartSupported || sessionStoresSetStart(serverSession),
             activeSetId: nextActiveSetId,
+            restStartedBySetId: nextRestStartedBySetId,
+            acknowledgedServerRevision: maxPositiveRevision(
+              state.acknowledgedServerRevision,
+              serverSession.revision
+            ),
             // hasUnsavedChanges stays true — the newer edits still need a save.
           });
           return;
@@ -2946,6 +3827,36 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (newSetIds.has(mapped))
             nextTimers[mapped] = state.setTimerStartedAt[id];
         }
+        // The server now holds what was sent, so a sent clear (`null`) has
+        // done its job and drops out; a start stays for the next payload.
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          const mapped = setIdMap.get(id) ?? id;
+          const value = state.setStartedAt[id];
+          if (newSetIds.has(mapped) && value != null)
+            nextStarted[mapped] = value;
+        }
+        // A start this phone holds that the reply does not carry was never
+        // sent: the save was built before support was known (the first save
+        // of a workout created offline). Stay dirty so the next save sends it.
+        const replyStoresStart = sessionStoresSetStart(serverSession);
+        let startUnsent = false;
+        if (replyStoresStart) {
+          const stored = new Map<string, string | null | undefined>();
+          for (const exercise of serverSession.exercises) {
+            for (const s of exercise.sets)
+              stored.set(String(s.id), s.started_at);
+          }
+          startUnsent = Object.entries(nextStarted).some(([id, ms]) => {
+            const value = stored.get(id);
+            // Compared at the precision the payload sends: toISOString()
+            // drops fractions of a millisecond (watch starts carry them).
+            return (
+              value == null ||
+              Date.parse(value) !== (ms == null ? null : new Date(ms).getTime())
+            );
+          });
+        }
 
         // Carry render keys, pruned to the adopted session's set ids so the
         // map can't grow unboundedly: re-key each surviving entry to its
@@ -2956,6 +3867,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (newSetIds.has(mapped))
             nextRenderKeys[mapped] = state.setRenderKeys[id];
         }
+        const nextAdoptedTempSetIds: Record<string, string> = {
+          ...state.adoptedTempSetIds,
+        };
         for (const [oldId, newId] of setIdMap) {
           if (
             oldId !== newId &&
@@ -2963,6 +3877,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             !(newId in nextRenderKeys)
           ) {
             nextRenderKeys[newId] = oldId;
+          }
+          if (Number(oldId) < 0 && oldId !== newId && newSetIds.has(newId)) {
+            nextAdoptedTempSetIds[oldId] = newId;
           }
         }
 
@@ -2975,11 +3892,23 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             ? null
             : (setIdMap.get(state.activeSetId) ?? state.activeSetId);
         let nextRest = state.rest;
+        let nextRestStartedBySetId =
+          state.restStartedBySetId == null
+            ? null
+            : (setIdMap.get(state.restStartedBySetId) ??
+              state.restStartedBySetId);
+        if (
+          nextRestStartedBySetId != null &&
+          !newSetIds.has(nextRestStartedBySetId)
+        ) {
+          nextRestStartedBySetId = null;
+        }
         if (nextActiveSetId != null && !newSetIds.has(nextActiveSetId)) {
           const fallback = newSteps.find((s) => !nextCompleted[s.setId]);
           nextActiveSetId = fallback?.setId ?? null;
           cancelCurrentRestNotification(state.rest);
           nextRest = READY_REST;
+          nextRestStartedBySetId = null;
         }
 
         set({
@@ -2991,31 +3920,283 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+          adoptedTempSetIds: keepIfUnchanged(
+            state.adoptedTempSetIds,
+            nextAdoptedTempSetIds
+          ),
           setTimerStartedAt: nextTimers,
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          setStartSupported: state.setStartSupported || replyStoresStart,
           activeSetId: nextActiveSetId,
+          restStartedBySetId: nextRestStartedBySetId,
           rest: nextRest,
-          hasUnsavedChanges: false,
+          hasUnsavedChanges: startUnsent,
+          acknowledgedServerRevision: maxPositiveRevision(
+            state.acknowledgedServerRevision,
+            serverSession.revision
+          ),
+        });
+      },
+
+      adoptVerifiedServerSetIds: (
+        sessionId,
+        runKey,
+        verifiedByEntryAndTempSetId,
+        options
+      ) => {
+        const state = get();
+        const local = state.session;
+        if (
+          !local ||
+          state.sessionId !== sessionId ||
+          activeWorkoutRunKey(state) !== runKey
+        ) {
+          return;
+        }
+        const nextOfflineBaseRevision =
+          typeof options === 'number'
+            ? options
+            : options?.nextOfflineBaseRevision;
+        const nextAcknowledgedServerRevision =
+          typeof options === 'object'
+            ? options?.nextAcknowledgedServerRevision
+            : undefined;
+        const nextSessionRevision =
+          typeof options === 'object'
+            ? validPositiveRevision(options?.nextSessionRevision)
+            : null;
+        const currentLocalRev = validPositiveRevision(local.revision);
+        const shouldUpdateSessionRevision =
+          nextSessionRevision != null &&
+          (currentLocalRev == null || nextSessionRevision > currentLocalRev);
+        const validNextOfflineBaseRevision =
+          typeof nextOfflineBaseRevision === 'number'
+            ? validPositiveRevision(nextOfflineBaseRevision)
+            : null;
+        const resolvedOfflineBaseRevision =
+          nextOfflineBaseRevision === undefined
+            ? undefined
+            : nextOfflineBaseRevision === null
+              ? null
+              : validNextOfflineBaseRevision != null
+                ? maxPositiveRevision(
+                    state.offlineBaseRevision,
+                    currentLocalRev,
+                    state.acknowledgedServerRevision,
+                    validNextOfflineBaseRevision
+                  )
+                : undefined;
+        const nextWatchSaveConflictBaseRevision =
+          typeof options === 'object'
+            ? options?.nextWatchSaveConflictBaseRevision
+            : undefined;
+        const clearPendingAutosaveAttempts =
+          typeof options === 'object' &&
+          options?.clearPendingAutosaveAttempts === true;
+        const swappedEntryIds =
+          typeof options === 'object' ? options?.swappedEntryIds : undefined;
+        const existingPositiveIds = new Set<number>();
+        for (const exercise of local.exercises) {
+          for (const set of exercise.sets) {
+            if (set.id > 0) existingPositiveIds.add(set.id);
+          }
+        }
+        const setIdMap = new Map<string, string>();
+        const swappedOldSetIds = new Set<string>();
+        const claimedIds = new Set<number>(existingPositiveIds);
+        let changedAnySet = false;
+        const nextExercises = local.exercises.map((exercise) => {
+          const entrySwapped =
+            swappedEntryIds?.has(String(exercise.id)) === true;
+          let exerciseChanged = false;
+          const nextSets = exercise.sets.map((set) => {
+            if (set.id >= 0) return set;
+            const mapped = verifiedByEntryAndTempSetId.get(
+              `${exercise.id}:${String(set.id)}`
+            );
+            if (
+              mapped == null ||
+              !Number.isInteger(mapped) ||
+              mapped <= 0 ||
+              claimedIds.has(mapped)
+            ) {
+              return set;
+            }
+            claimedIds.add(mapped);
+            setIdMap.set(String(set.id), String(mapped));
+            if (entrySwapped) {
+              swappedOldSetIds.add(String(set.id));
+            }
+            exerciseChanged = true;
+            changedAnySet = true;
+            return { ...set, id: mapped };
+          });
+          return exerciseChanged ? { ...exercise, sets: nextSets } : exercise;
+        });
+
+        const mergedAcknowledgedServerRevision = maxPositiveRevision(
+          state.acknowledgedServerRevision,
+          nextAcknowledgedServerRevision
+        );
+        const auxUpdate: Partial<ActiveWorkoutState> = {
+          ...(resolvedOfflineBaseRevision !== undefined &&
+          state.offlineBaseRevision !== resolvedOfflineBaseRevision
+            ? { offlineBaseRevision: resolvedOfflineBaseRevision }
+            : {}),
+          ...(nextAcknowledgedServerRevision !== undefined &&
+          mergedAcknowledgedServerRevision !== state.acknowledgedServerRevision
+            ? { acknowledgedServerRevision: mergedAcknowledgedServerRevision }
+            : {}),
+          ...(nextWatchSaveConflictBaseRevision !== undefined &&
+          state.watchSaveConflictBaseRevision !==
+            nextWatchSaveConflictBaseRevision
+            ? {
+                watchSaveConflictBaseRevision:
+                  nextWatchSaveConflictBaseRevision,
+              }
+            : {}),
+          ...(clearPendingAutosaveAttempts &&
+          state.pendingAutosaveAttempts.length > 0
+            ? { pendingAutosaveAttempts: [] }
+            : {}),
+        };
+
+        if (!changedAnySet) {
+          const patch: Partial<ActiveWorkoutState> = {
+            ...auxUpdate,
+            ...(shouldUpdateSessionRevision && nextSessionRevision != null
+              ? {
+                  session: {
+                    ...local,
+                    revision: nextSessionRevision,
+                  },
+                }
+              : {}),
+          };
+          if (Object.keys(patch).length > 0) {
+            set(patch);
+          }
+          return;
+        }
+
+        const remappedSession: PresetSessionResponse = {
+          ...local,
+          ...(shouldUpdateSessionRevision && nextSessionRevision != null
+            ? { revision: nextSessionRevision }
+            : {}),
+          exercises: nextExercises,
+        };
+        const newSteps = buildStepsFromSession(remappedSession);
+        const remapKey = (id: string): string => setIdMap.get(id) ?? id;
+
+        const nextCompleted: CompletedSetMap = {};
+        for (const id of Object.keys(state.completedSetIds)) {
+          nextCompleted[remapKey(id)] = state.completedSetIds[id];
+        }
+        const nextPr: PrSetMap = {};
+        for (const id of Object.keys(state.prSetIds)) {
+          nextPr[remapKey(id)] = true;
+        }
+        const nextTimers: Record<string, number> = {};
+        for (const id of Object.keys(state.setTimerStartedAt)) {
+          nextTimers[remapKey(id)] = state.setTimerStartedAt[id];
+        }
+        const nextStarted: SetStartedMap = {};
+        for (const id of Object.keys(state.setStartedAt)) {
+          nextStarted[remapKey(id)] = state.setStartedAt[id];
+        }
+        const nextPlanned: Record<string, PlannedSetValues> = {};
+        for (const id of Object.keys(state.plannedSetValues)) {
+          nextPlanned[remapKey(id)] = state.plannedSetValues[id];
+        }
+        const nextRenderKeys: Record<string, string> = {};
+        for (const id of Object.keys(state.setRenderKeys)) {
+          nextRenderKeys[remapKey(id)] = state.setRenderKeys[id];
+        }
+        const nextAdoptedTempSetIds: Record<string, string> = {
+          ...state.adoptedTempSetIds,
+        };
+        for (const [oldId, newId] of setIdMap) {
+          if (oldId !== newId && !(newId in nextRenderKeys)) {
+            nextRenderKeys[newId] = oldId;
+          }
+          if (
+            !swappedOldSetIds.has(oldId) &&
+            Number(oldId) < 0 &&
+            oldId !== newId
+          ) {
+            nextAdoptedTempSetIds[oldId] = newId;
+          }
+        }
+        const nextActiveSetId =
+          state.activeSetId == null ? null : remapKey(state.activeSetId);
+        const nextRestStartedBySetId =
+          state.restStartedBySetId == null
+            ? null
+            : remapKey(state.restStartedBySetId);
+
+        set({
+          session: remappedSession,
+          steps: newSteps,
+          completedSetIds: keepIfUnchanged(
+            state.completedSetIds,
+            nextCompleted
+          ),
+          prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+          setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
+          adoptedTempSetIds: keepIfUnchanged(
+            state.adoptedTempSetIds,
+            nextAdoptedTempSetIds
+          ),
+          setTimerStartedAt: keepIfUnchanged(
+            state.setTimerStartedAt,
+            nextTimers
+          ),
+          setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
+          plannedSetValues: keepIfUnchanged(
+            state.plannedSetValues,
+            nextPlanned
+          ),
+          activeSetId: nextActiveSetId,
+          restStartedBySetId: nextRestStartedBySetId,
+          ...auxUpdate,
         });
       },
     }),
     {
       name: STORAGE_KEY,
       version: 5,
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => serializedActiveWorkoutStorage),
       partialize: (state) => ({
         sessionId: state.sessionId,
+        runId: state.runId,
         session: state.session,
         startedAt: state.startedAt,
         steps: state.steps,
         completedSetIds: state.completedSetIds,
         activeSetId: state.activeSetId,
         rest: state.rest,
+        restStartedBySetId: state.restStartedBySetId,
         // A running set stopwatch survives a cold start.
         setTimerStartedAt: state.setTimerStartedAt,
+        setStartedAt: state.setStartedAt,
+        setStartSupported: state.setStartSupported,
         // Persisted so edits made just before a cold exit are flushed on the
         // next launch. sessionRevision is deliberately transient.
         hasUnsavedChanges: state.hasUnsavedChanges,
         createdByLiveStart: state.createdByLiveStart,
+        pendingCreate: state.pendingCreate,
+        createAttempted: state.createAttempted,
+        offlineBaseRevision: state.offlineBaseRevision,
+        acknowledgedServerRevision: state.acknowledgedServerRevision,
+        pendingWatchPostStampFinish: state.pendingWatchPostStampFinish,
+        confirmedWatchStampHandoff: state.confirmedWatchStampHandoff,
+        pendingSettledWatchStops: state.pendingSettledWatchStops,
+        pendingAutosaveAttempts: state.pendingAutosaveAttempts,
+        watchSaveConflictBaseRevision: state.watchSaveConflictBaseRevision,
+        lastIssuedTempSetId: state.lastIssuedTempSetId,
+        adoptedTempSetIds: state.adoptedTempSetIds,
+        exerciseSwapGenerations: state.exerciseSwapGenerations,
         // Baseline and stamps survive a cold-start resume.
         prBaseline: state.prBaseline,
         prSetIds: state.prSetIds,
@@ -3025,6 +4206,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // may adopt before any card remounts to re-capture history.
         plannedSetValues: state.plannedSetValues,
         previousSessionSets: state.previousSessionSets,
+        earlierSessionSets: state.earlierSessionSets,
         exerciseConfigs: state.exerciseConfigs,
         coachingSignals: state.coachingSignals,
         declinedAdaptive: state.declinedAdaptive,
@@ -3077,6 +4259,158 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           r.endsAt < Date.now()
         ) {
           merged.rest = { ...READY_REST };
+        }
+        const restActiveOnRestore =
+          merged.rest?.state === 'resting' || merged.rest?.state === 'paused';
+        if (
+          !restActiveOnRestore ||
+          typeof merged.restStartedBySetId !== 'string' ||
+          merged.restStartedBySetId.length === 0 ||
+          !merged.steps.some((step) => step.setId === merged.restStartedBySetId)
+        ) {
+          merged.restStartedBySetId = null;
+        }
+        const preHydrateRunKey = activeWorkoutRunKey(merged);
+        const markerMatched =
+          merged.pendingWatchPostStampFinish != null &&
+          hasMatchingPendingPostStampFinish(merged);
+        const confirmedStampMatched =
+          merged.confirmedWatchStampHandoff != null &&
+          hasMatchingConfirmedWatchStampHandoff(merged);
+        if (merged.sessionId != null && !merged.runId) {
+          merged.runId = nextWorkoutRunId(merged.startedAt ?? Date.now());
+        }
+        if (merged.pendingWatchPostStampFinish != null) {
+          if (!markerMatched) {
+            merged.pendingWatchPostStampFinish = null;
+          } else if (
+            merged.runId != null &&
+            merged.pendingWatchPostStampFinish.runId == null
+          ) {
+            merged.pendingWatchPostStampFinish = {
+              ...merged.pendingWatchPostStampFinish,
+              runId: merged.runId,
+            };
+          }
+        }
+        if (merged.confirmedWatchStampHandoff != null) {
+          if (!confirmedStampMatched) {
+            merged.confirmedWatchStampHandoff = null;
+          } else if (
+            merged.runId != null &&
+            merged.confirmedWatchStampHandoff.runId == null
+          ) {
+            merged.confirmedWatchStampHandoff = {
+              ...merged.confirmedWatchStampHandoff,
+              runId: merged.runId,
+            };
+          }
+        }
+        const hydratedRunKey = activeWorkoutRunKey(merged);
+        if (Array.isArray(merged.pendingAutosaveAttempts)) {
+          merged.pendingAutosaveAttempts = merged.pendingAutosaveAttempts
+            .filter(
+              (attempt) =>
+                attempt != null &&
+                typeof attempt === 'object' &&
+                merged.sessionId != null &&
+                attempt.sessionId === merged.sessionId &&
+                (attempt.runKey === hydratedRunKey ||
+                  (preHydrateRunKey != null &&
+                    attempt.runKey === preHydrateRunKey))
+            )
+            .map((attempt) =>
+              attempt.runKey !== hydratedRunKey
+                ? { ...attempt, runKey: hydratedRunKey }
+                : attempt
+            );
+        } else {
+          merged.pendingAutosaveAttempts = [];
+        }
+        if (
+          merged.sessionId == null ||
+          merged.offlineBaseRevision == null ||
+          typeof merged.watchSaveConflictBaseRevision !== 'number'
+        ) {
+          merged.watchSaveConflictBaseRevision = null;
+        }
+        merged.acknowledgedServerRevision =
+          merged.sessionId != null
+            ? validPositiveRevision(merged.acknowledgedServerRevision)
+            : null;
+        const persistedStops = (
+          persisted as { pendingSettledWatchStops?: unknown } | null
+        )?.pendingSettledWatchStops;
+        const rawPendingStops: unknown[] = Array.isArray(persistedStops)
+          ? persistedStops
+          : [];
+        const legacySingleStop = (
+          persisted as { pendingSettledWatchStop?: unknown } | null
+        )?.pendingSettledWatchStop;
+        const combinedStops =
+          legacySingleStop != null
+            ? [...rawPendingStops, legacySingleStop]
+            : rawPendingStops;
+        const dedupedStops: PendingSettledWatchStop[] = [];
+        const seenStopKeys = new Set<string>();
+        for (const item of combinedStops) {
+          if (
+            item != null &&
+            typeof item === 'object' &&
+            typeof (item as PendingSettledWatchStop).ownerId === 'string' &&
+            (item as PendingSettledWatchStop).ownerId.trim().length > 0 &&
+            typeof (item as PendingSettledWatchStop).sessionId === 'string' &&
+            (item as PendingSettledWatchStop).sessionId.trim().length > 0 &&
+            typeof (item as PendingSettledWatchStop).stopOpId === 'string' &&
+            (item as PendingSettledWatchStop).stopOpId.trim().length > 0
+          ) {
+            const valid = item as PendingSettledWatchStop;
+            const key = JSON.stringify([
+              valid.ownerId,
+              valid.sessionId,
+              valid.stopOpId,
+            ]);
+            if (!seenStopKeys.has(key)) {
+              seenStopKeys.add(key);
+              dedupedStops.push({
+                ownerId: valid.ownerId,
+                sessionId: valid.sessionId,
+                stopOpId: valid.stopOpId,
+              });
+            }
+          }
+        }
+        merged.pendingSettledWatchStops = dedupedStops;
+        if (
+          merged.adoptedTempSetIds == null ||
+          typeof merged.adoptedTempSetIds !== 'object'
+        ) {
+          merged.adoptedTempSetIds = {};
+        }
+        const persistedSwapGens = (
+          persisted as { exerciseSwapGenerations?: unknown } | null
+        )?.exerciseSwapGenerations;
+        const sanitizedSwapGens: Record<string, number> = {};
+        if (
+          merged.sessionId != null &&
+          persistedSwapGens != null &&
+          typeof persistedSwapGens === 'object' &&
+          !Array.isArray(persistedSwapGens)
+        ) {
+          for (const [entryId, gen] of Object.entries(
+            persistedSwapGens as Record<string, unknown>
+          )) {
+            if (typeof gen === 'number' && Number.isInteger(gen) && gen > 0) {
+              sanitizedSwapGens[entryId] = gen;
+            }
+          }
+        }
+        merged.exerciseSwapGenerations = sanitizedSwapGens;
+        if (merged.session != null) {
+          merged.lastIssuedTempSetId = minTempSetIdInSession(
+            merged.session,
+            merged.lastIssuedTempSetId
+          );
         }
         return merged;
       },
@@ -3191,11 +4525,49 @@ export function initWorkoutNotificationActions(): void {
 }
 
 /**
+ * Waits for in-flight active-workout AsyncStorage persistence to commit, and
+ * optionally re-writes the current partialized snapshot when a prior write
+ * failed (`retryIfDirty`, default `true`). Returns `true` only once the latest
+ * state is durably committed to AsyncStorage.
+ */
+export async function persistActiveWorkoutStoreNow(options?: {
+  retryIfDirty?: boolean;
+}): Promise<boolean> {
+  const retryIfDirty = options?.retryIfDirty ?? true;
+  while (inFlightPersistCount > 0) {
+    await activeWorkoutPersistChain;
+  }
+  if (!activeWorkoutPersistDirty && lastActiveWorkoutPersistSucceeded) {
+    return true;
+  }
+  if (!retryIfDirty) {
+    return lastActiveWorkoutPersistSucceeded;
+  }
+  const persistOptions = useActiveWorkoutStore.persist.getOptions();
+  const state = useActiveWorkoutStore.getState();
+  const partialized = persistOptions.partialize
+    ? persistOptions.partialize(state)
+    : state;
+  const payload = JSON.stringify({
+    state: partialized,
+    version: persistOptions.version ?? 5,
+  });
+  await serializedActiveWorkoutStorage.setItem(STORAGE_KEY, payload);
+  while (inFlightPersistCount > 0) {
+    await activeWorkoutPersistChain;
+  }
+  return lastActiveWorkoutPersistSucceeded;
+}
+
+/**
  * Test-only helper — resets store state to initial data while preserving
  * action references, and clears the persisted AsyncStorage entry.
  */
 export function __resetActiveWorkoutStoreForTests(): void {
   restInstanceCounter = 0;
+  workoutRunCounter = 0;
+  lastActiveWorkoutPersistSucceeded = true;
+  activeWorkoutPersistDirty = false;
   notificationActionsSubscription?.remove();
   notificationActionsSubscription = null;
   useActiveWorkoutStore.setState({ ...initialData });

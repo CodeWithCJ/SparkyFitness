@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -45,7 +46,12 @@ import {
   activityDetailsOptions as fetchActivityDetailsOptions,
   useActivityDetailsQuery,
 } from '@/hooks/Exercises/useExercises';
-import { useUpdateExerciseEntryMutation } from '@/hooks/Exercises/useExerciseEntries';
+import {
+  useSetVo2EstimateMutation,
+  useUpdateExerciseEntryMutation,
+} from '@/hooks/Exercises/useExerciseEntries';
+import { exerciseEntrySport } from '@workspace/shared';
+import { Switch } from '@/components/ui/switch';
 import {
   DndContext,
   closestCenter,
@@ -78,7 +84,9 @@ import {
   toSetTableModality,
 } from '@/constants/exercises';
 import { CardioLog } from '../Exercises/CardioLog';
+import { BikeSelect } from '@/components/Bikes/BikeSelect';
 import { ShoeSelect } from '@/components/Shoes/ShoeSelect';
+import { useAssignBikeMutation } from '@/hooks/Bikes/useBikes';
 import { useAssignShoeMutation } from '@/hooks/Shoes/useShoes';
 import { cn } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
@@ -88,6 +96,8 @@ import {
   toHourMinute,
   userHourMinute,
 } from '@workspace/shared';
+import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
+import { shouldRederiveDurationFromSets } from '@/utils/exerciseDuration';
 interface EditExerciseEntryDialogProps {
   entry: ExerciseEntry;
   open: boolean;
@@ -280,14 +290,33 @@ const EditExerciseEntryDialog = ({
   onSave,
 }: EditExerciseEntryDialogProps) => {
   const { t } = useTranslation();
-  const { loggingLevel, weightUnit, distanceUnit, convertDistance, timezone } =
-    usePreferences();
+  const {
+    loggingLevel,
+    weightUnit,
+    distanceUnit,
+    convertDistance,
+    timezone,
+    energyUnit,
+    getEnergyUnitString,
+  } = usePreferences();
+  // Energy fields keep kcal in state and show the account's unit
+  // (`shownEnergyInput` / `kcalFromEnergyInput`).
+  const energyLabel = getEnergyUnitString(energyUnit);
 
   const modality = resolveExerciseModality(
     entry.exercise_snapshot?.modality,
     entry.exercise_snapshot?.category
   );
   const isCardio = modality === 'duration_distance';
+  // A ride is given a bike instead of a pair of shoes.
+  // An entry already linked to a bike keeps the bike control, even if its
+  // name or notes no longer read as cycling.
+  const isRide = !!entry.bike_id || exerciseEntrySport(entry) === 'cycling';
+  // A ride keeps the shoe control only to change or clear a shoe it already has.
+  const showShoeControl = isCardio && (!isRide || !!entry.shoe_id);
+  // The server's reading of the sport, from the same provider data as the
+  // VO2 max report; the diary's own copy of that data is stripped.
+  const isRun = exerciseEntrySport(entry) === 'running';
 
   // Laps/GPS only exist for cardio (duration_distance) entries; skip the request
   // entirely for strength-set edits instead of firing two calls that always come back
@@ -336,6 +365,7 @@ const EditExerciseEntryDialog = ({
     seedDistanceInput(entry, (km) => convertDistance(km, 'km', distanceUnit))
   );
   const [shoeId, setShoeId] = useState<string | null>(entry.shoe_id ?? null);
+  const [bikeId, setBikeId] = useState<string | null>(entry.bike_id ?? null);
   // Only the fields the calorie estimate and the duration are derived from;
   // notes, RPE and the like must not count as a change to the sets.
   const setsSignature = (rows: readonly SortableSet[]) =>
@@ -517,89 +547,96 @@ const EditExerciseEntryDialog = ({
   // the dialog stays open; without this guard, that refetch re-runs the
   // whole seeding block below and overwrites any field the user has already
   // typed into but not yet saved.
-  const hasSeededRef = useRef(false);
-  useEffect(() => {
-    if (!open) {
-      hasSeededRef.current = false;
-      return;
-    }
-  }, [open]);
+  const [hasSeeded, setHasSeeded] = useState(false);
+  useOnChange([open], () => {
+    if (!open) setHasSeeded(false);
+  });
 
-  useEffect(() => {
-    if (!open || hasSeededRef.current || !activityDataFetched) return;
-    hasSeededRef.current = true;
-    const extracted = extractTelemetry(entry, activityData);
-    if (extracted.maxHeartRate !== '')
-      setMaxHeartRateInput(extracted.maxHeartRate);
-    if (extracted.avgRespiration !== '')
-      setAvgRespirationInput(extracted.avgRespiration);
-    if (extracted.maxRespiration !== '')
-      setMaxRespirationInput(extracted.maxRespiration);
-    if (extracted.avgSpeedMps !== '')
-      setAvgSpeedMpsInput(extracted.avgSpeedMps);
-    if (extracted.maxSpeedMps !== '')
-      setMaxSpeedMpsInput(extracted.maxSpeedMps);
-    if (extracted.avgCadence !== '') setAvgCadenceInput(extracted.avgCadence);
-    if (extracted.maxCadence !== '') setMaxCadenceInput(extracted.maxCadence);
-    if (extracted.avgPowerWatts !== '')
-      setAvgPowerWattsInput(extracted.avgPowerWatts);
-    if (extracted.maxPowerWatts !== '')
-      setMaxPowerWattsInput(extracted.maxPowerWatts);
-    if (extracted.elevationGain !== '')
-      setElevationGainInput(extracted.elevationGain);
-    if (extracted.elevationLoss !== '')
-      setElevationLossInput(extracted.elevationLoss);
-    if (extracted.floorsClimbed !== '')
-      setFloorsClimbedInput(extracted.floorsClimbed);
-    if (extracted.strokeCount !== '')
-      setStrokeCountInput(extracted.strokeCount);
-    if (extracted.trainingLoad !== '')
-      setTrainingLoadInput(extracted.trainingLoad);
-    if (extracted.aerobicEffect !== '')
-      setAerobicEffectInput(extracted.aerobicEffect);
-    if (extracted.anaerobicEffect !== '')
-      setAnaerobicEffectInput(extracted.anaerobicEffect);
-    if (extracted.vo2Max !== '') setVo2MaxInput(extracted.vo2Max);
-    if (extracted.avgTemp !== '') setTempCelsiusInput(extracted.avgTemp);
-    if (extracted.weatherCondition)
-      setWeatherCondInput(extracted.weatherCondition);
-    if (extracted.gearName) setGearNameInput(extracted.gearName);
-    if (extracted.steps !== '') setStepsInput(extracted.steps);
-    if (extracted.waterEstimated !== '')
-      setWaterEstimatedInput(extracted.waterEstimated);
-    if (extracted.movingTime !== '') setMovingTimeInput(extracted.movingTime);
-    if (extracted.elapsedTime !== '')
-      setElapsedTimeInput(extracted.elapsedTime);
-    if (extracted.activeCalories !== '')
-      setActiveCaloriesInput(extracted.activeCalories);
-    if (extracted.restingCalories !== '')
-      setRestingCaloriesInput(extracted.restingCalories);
-    if (extracted.groundContact !== '')
-      setGroundContactInput(extracted.groundContact);
-    if (extracted.verticalOscillation !== '')
-      setVerticalOscillationInput(extracted.verticalOscillation);
-    if (extracted.strideLength !== '')
-      setStrideLengthInput(extracted.strideLength);
-    if (extracted.normPower !== '') setNormPowerInput(extracted.normPower);
-    if (extracted.tss !== '') setTssInput(extracted.tss);
-    if (extracted.minElevation !== '')
-      setMinElevationInput(extracted.minElevation);
-    if (extracted.maxElevation !== '')
-      setMaxElevationInput(extracted.maxElevation);
-    if (extracted.avgMovingSpeed !== '')
-      setAvgMovingSpeedInput(extracted.avgMovingSpeed);
-    if (extracted.weatherTemp !== '')
-      setWeatherTempInput(extracted.weatherTemp);
-    if (extracted.windSpeed !== '') setWindSpeedInput(extracted.windSpeed);
-    if (extracted.humidity !== '') setHumidityInput(extracted.humidity);
-    if (entry.duration_minutes != null && entry.duration_minutes > 0) {
-      setDurationInput(seedDurationInput(entry));
+  useOnChange(
+    [open, hasSeeded, entry, activityData, activityDataFetched],
+    () => {
+      if (!open || hasSeeded || !activityDataFetched) return;
+      setHasSeeded(true);
+      const extracted = extractTelemetry(entry, activityData);
+      if (extracted.maxHeartRate !== '')
+        setMaxHeartRateInput(extracted.maxHeartRate);
+      if (extracted.avgRespiration !== '')
+        setAvgRespirationInput(extracted.avgRespiration);
+      if (extracted.maxRespiration !== '')
+        setMaxRespirationInput(extracted.maxRespiration);
+      if (extracted.avgSpeedMps !== '')
+        setAvgSpeedMpsInput(extracted.avgSpeedMps);
+      if (extracted.maxSpeedMps !== '')
+        setMaxSpeedMpsInput(extracted.maxSpeedMps);
+      if (extracted.avgCadence !== '') setAvgCadenceInput(extracted.avgCadence);
+      if (extracted.maxCadence !== '') setMaxCadenceInput(extracted.maxCadence);
+      if (extracted.avgPowerWatts !== '')
+        setAvgPowerWattsInput(extracted.avgPowerWatts);
+      if (extracted.maxPowerWatts !== '')
+        setMaxPowerWattsInput(extracted.maxPowerWatts);
+      if (extracted.elevationGain !== '')
+        setElevationGainInput(extracted.elevationGain);
+      if (extracted.elevationLoss !== '')
+        setElevationLossInput(extracted.elevationLoss);
+      if (extracted.floorsClimbed !== '')
+        setFloorsClimbedInput(extracted.floorsClimbed);
+      if (extracted.strokeCount !== '')
+        setStrokeCountInput(extracted.strokeCount);
+      if (extracted.trainingLoad !== '')
+        setTrainingLoadInput(extracted.trainingLoad);
+      if (extracted.aerobicEffect !== '')
+        setAerobicEffectInput(extracted.aerobicEffect);
+      if (extracted.anaerobicEffect !== '')
+        setAnaerobicEffectInput(extracted.anaerobicEffect);
+      if (extracted.vo2Max !== '') setVo2MaxInput(extracted.vo2Max);
+      if (extracted.avgTemp !== '') setTempCelsiusInput(extracted.avgTemp);
+      if (extracted.weatherCondition)
+        setWeatherCondInput(extracted.weatherCondition);
+      if (extracted.gearName) setGearNameInput(extracted.gearName);
+      if (extracted.steps !== '') setStepsInput(extracted.steps);
+      if (extracted.waterEstimated !== '')
+        setWaterEstimatedInput(extracted.waterEstimated);
+      if (extracted.movingTime !== '') setMovingTimeInput(extracted.movingTime);
+      if (extracted.elapsedTime !== '')
+        setElapsedTimeInput(extracted.elapsedTime);
+      if (extracted.activeCalories !== '')
+        setActiveCaloriesInput(extracted.activeCalories);
+      if (extracted.restingCalories !== '')
+        setRestingCaloriesInput(extracted.restingCalories);
+      if (extracted.groundContact !== '')
+        setGroundContactInput(extracted.groundContact);
+      if (extracted.verticalOscillation !== '')
+        setVerticalOscillationInput(extracted.verticalOscillation);
+      if (extracted.strideLength !== '')
+        setStrideLengthInput(extracted.strideLength);
+      if (extracted.normPower !== '') setNormPowerInput(extracted.normPower);
+      if (extracted.tss !== '') setTssInput(extracted.tss);
+      if (extracted.minElevation !== '')
+        setMinElevationInput(extracted.minElevation);
+      if (extracted.maxElevation !== '')
+        setMaxElevationInput(extracted.maxElevation);
+      if (extracted.avgMovingSpeed !== '')
+        setAvgMovingSpeedInput(extracted.avgMovingSpeed);
+      if (extracted.weatherTemp !== '')
+        setWeatherTempInput(extracted.weatherTemp);
+      if (extracted.windSpeed !== '') setWindSpeedInput(extracted.windSpeed);
+      if (extracted.humidity !== '') setHumidityInput(extracted.humidity);
+      if (entry.duration_minutes != null && entry.duration_minutes > 0) {
+        setDurationInput(seedDurationInput(entry));
+      }
     }
-  }, [open, entry, activityData, activityDataFetched]);
+  );
 
-  const { mutateAsync: updateExerciseEntry, isPending: loading } =
-    useUpdateExerciseEntryMutation();
+  const { mutateAsync: updateExerciseEntry } = useUpdateExerciseEntryMutation();
+  // Covers the entry update and the shoe/bike assignment that follows it.
+  const [loading, setLoading] = useState(false);
   const { mutateAsync: assignShoe } = useAssignShoeMutation();
+  const { mutateAsync: assignBike } = useAssignBikeMutation();
+  const { mutate: setVo2Estimate, isPending: vo2EstimatePending } =
+    useSetVo2EstimateMutation();
+  const [excludeFromVo2, setExcludeFromVo2] = useState(
+    entry.exclude_from_vo2_estimate === true
+  );
   const queryClient = useQueryClient();
 
   const handleCopyRawData = async () => {
@@ -660,6 +697,9 @@ const EditExerciseEntryDialog = ({
     setSets((prev) => {
       const lastSet = prev[prev.length - 1] ?? {
         ...defaultSetForModality(modality),
+        notes: null,
+        is_pr: false,
+        completed_at: null,
         _dndId: uuidv4(),
       };
       return [
@@ -716,6 +756,8 @@ const EditExerciseEntryDialog = ({
   };
 
   const handleSave = async () => {
+    if (loading) return;
+    setLoading(true);
     info(loggingLevel, 'EditExerciseEntryDialog: saving entry:', entry.id);
     try {
       // Adding or changing sets makes the stored duration and calorie figures
@@ -726,12 +768,17 @@ const EditExerciseEntryDialog = ({
       const durationEdited =
         durationInput !== '' && durationInput !== seedDurationInput(entry);
 
-      // Untimed strength sets derive 0 minutes; that is no information, so
-      // keep the stored duration unless every set was removed.
-      const usesDerivedDuration =
-        setsChanged &&
-        !durationEdited &&
-        (derivedSetsDuration > 0 || sets.length === 0);
+      // Keep an independently recorded workout duration (e.g. elapsed session
+      // time or external synced workout) when editing rep-based sets that only
+      // carry rest timers.
+      const usesDerivedDuration = shouldRederiveDurationFromSets({
+        initialDurationMinutes: entry.duration_minutes,
+        initialSets: entry.sets,
+        nextSets: sets,
+        setsChanged,
+        durationEdited,
+        source: entry.source,
+      });
 
       const totalDuration = usesDerivedDuration
         ? derivedSetsDuration
@@ -814,6 +861,12 @@ const EditExerciseEntryDialog = ({
           sets: sets.map(({ _dndId, ...set }) => ({
             ...set,
             weight: set.weight ?? null,
+            reps: set.reps ?? null,
+            rest_time: set.rest_time ?? null,
+            duration: set.duration ?? null,
+            rpe: set.rpe ?? null,
+            rir: set.rir ?? null,
+            distance: set.distance ?? null,
             ...(cardioSetValues ?? {}),
           })),
           imageFile,
@@ -914,8 +967,11 @@ const EditExerciseEntryDialog = ({
         },
       });
 
-      if (isCardio && shoeId !== (entry.shoe_id ?? null)) {
+      if (showShoeControl && shoeId !== (entry.shoe_id ?? null)) {
         await assignShoe({ exerciseEntryId: entry.id, shoeId });
+      }
+      if (isRide && bikeId !== (entry.bike_id ?? null)) {
+        await assignBike({ exerciseEntryId: entry.id, bikeId });
       }
 
       info(
@@ -927,6 +983,8 @@ const EditExerciseEntryDialog = ({
       onSave();
     } catch (err) {
       error(loggingLevel, 'EditExerciseEntryDialog: error saving:', err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -991,7 +1049,19 @@ const EditExerciseEntryDialog = ({
             />
           </div>
 
-          {isCardio && (
+          {isRide && (
+            <div className="space-y-2">
+              <Label htmlFor="exercise-entry-bike">
+                {t('bikes.bike', 'Bike')}
+              </Label>
+              <BikeSelect
+                id="exercise-entry-bike"
+                value={bikeId}
+                onChange={setBikeId}
+              />
+            </div>
+          )}
+          {showShoeControl && (
             <div className="space-y-2">
               <Label htmlFor="exercise-entry-shoe">
                 {t('shoes.shoe', 'Shoe')}
@@ -1000,6 +1070,34 @@ const EditExerciseEntryDialog = ({
                 id="exercise-entry-shoe"
                 value={shoeId}
                 onChange={setShoeId}
+              />
+            </div>
+          )}
+
+          {isCardio && isRun && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="exercise-entry-vo2-estimate">
+                  {t('exercise.vo2Estimate.include', 'Use in VO₂ max estimate')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'exercise.vo2Estimate.hint',
+                    'Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="exercise-entry-vo2-estimate"
+                checked={!excludeFromVo2}
+                disabled={vo2EstimatePending}
+                onCheckedChange={(include) => {
+                  setExcludeFromVo2(!include);
+                  setVo2Estimate(
+                    { entryId: entry.id, excluded: !include },
+                    { onError: () => setExcludeFromVo2(include) }
+                  );
+                }}
               />
             </div>
           )}
@@ -1176,18 +1274,22 @@ const EditExerciseEntryDialog = ({
                 <div className="space-y-1.5">
                   <Label htmlFor="calories-burned" className="text-sm">
                     {t(
-                      'exercise.editExerciseEntryDialog.caloriesBurnedOptionalLabel',
-                      'Calories burned (optional)'
+                      'exercise.editExerciseEntryDialog.caloriesBurnedOptionalWithUnit',
+                      'Calories burned ({{unit}}, optional)',
+                      { unit: energyLabel }
                     )}
                   </Label>
                   <div className="relative">
                     <Input
                       id="calories-burned"
                       type="number"
-                      value={caloriesBurnedInput}
+                      value={shownEnergyInput(caloriesBurnedInput, energyUnit)}
                       onChange={(e) =>
                         setCaloriesBurnedInput(
-                          e.target.value === '' ? '' : Number(e.target.value)
+                          kcalFromEnergyInput(
+                            e.target.value === '' ? '' : Number(e.target.value),
+                            energyUnit
+                          )
                         )
                       }
                       placeholder={t(
@@ -1217,8 +1319,9 @@ const EditExerciseEntryDialog = ({
               <div className="space-y-1.5">
                 <Label htmlFor="calories-applied" className="text-sm">
                   {t(
-                    'exercise.editExerciseEntryDialog.caloriesAppliedLabel',
-                    'Calories counted in daily total (optional)'
+                    'exercise.editExerciseEntryDialog.caloriesAppliedWithUnit',
+                    'Calories counted in daily total ({{unit}}, optional)',
+                    { unit: energyLabel }
                   )}
                 </Label>
                 <div className="relative">
@@ -1226,11 +1329,14 @@ const EditExerciseEntryDialog = ({
                     id="calories-applied"
                     type="number"
                     min={0}
-                    value={caloriesAppliedInput}
+                    value={shownEnergyInput(caloriesAppliedInput, energyUnit)}
                     disabled={Boolean(entry.calorie_link_id)}
                     onChange={(e) =>
                       setCaloriesAppliedInput(
-                        e.target.value === '' ? '' : Number(e.target.value)
+                        kcalFromEnergyInput(
+                          e.target.value === '' ? '' : Number(e.target.value),
+                          energyUnit
+                        )
                       )
                     }
                     placeholder={t(
@@ -1888,16 +1994,25 @@ const EditExerciseEntryDialog = ({
                     <div>
                       <Label className="text-xs">
                         {t(
-                          'diary.editExerciseEntryDialog.activeCaloriesKcal',
-                          'Active Calories (kcal)'
+                          'diary.editExerciseEntryDialog.activeCaloriesWithUnit',
+                          'Active Calories ({{unit}})',
+                          { unit: energyLabel }
                         )}
                       </Label>
                       <Input
                         type="number"
-                        value={activeCaloriesInput}
+                        value={shownEnergyInput(
+                          activeCaloriesInput,
+                          energyUnit
+                        )}
                         onChange={(e) =>
                           setActiveCaloriesInput(
-                            e.target.value === '' ? '' : Number(e.target.value)
+                            kcalFromEnergyInput(
+                              e.target.value === ''
+                                ? ''
+                                : Number(e.target.value),
+                              energyUnit
+                            )
                           )
                         }
                         placeholder="e.g. 350"
@@ -1907,16 +2022,25 @@ const EditExerciseEntryDialog = ({
                     <div>
                       <Label className="text-xs">
                         {t(
-                          'diary.editExerciseEntryDialog.restingCaloriesKcal',
-                          'Resting Calories (kcal)'
+                          'diary.editExerciseEntryDialog.restingCaloriesWithUnit',
+                          'Resting Calories ({{unit}})',
+                          { unit: energyLabel }
                         )}
                       </Label>
                       <Input
                         type="number"
-                        value={restingCaloriesInput}
+                        value={shownEnergyInput(
+                          restingCaloriesInput,
+                          energyUnit
+                        )}
                         onChange={(e) =>
                           setRestingCaloriesInput(
-                            e.target.value === '' ? '' : Number(e.target.value)
+                            kcalFromEnergyInput(
+                              e.target.value === ''
+                                ? ''
+                                : Number(e.target.value),
+                              energyUnit
+                            )
                           )
                         }
                         placeholder="e.g. 45"

@@ -33,6 +33,35 @@ function runSchema(schemaName: any, payload: any) {
 describe('Exercise entry API schemas', () => {
   const exerciseId = '11111111-1111-4111-8111-111111111111';
 
+  const entryBody = {
+    exercise_id: '123e4567-e89b-42d3-a456-426614174000',
+    entry_date: '2026-11-21',
+    entry_time: '10:56',
+    duration_minutes: 25,
+  };
+
+  it('accepts the zone an entry time was read in', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      record_timezone: 'America/Los_Angeles',
+    });
+    expect(result.success).toBe(true);
+    expect(result.data.record_timezone).toBe('America/Los_Angeles');
+  });
+
+  it('keeps accepting an entry with no zone', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', entryBody);
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a zone that does not exist', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      record_timezone: 'Mars/Olympus',
+    });
+    expect(result.success).toBe(false);
+  });
+
   it('accepts preset-based create payloads', () => {
     const result = runSchema('createPresetSessionRequestSchema', {
       workout_preset_id: 42,
@@ -326,7 +355,7 @@ describe('Exercise entry API schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects more than 3 recent sessions', () => {
+  it('accepts up to 6 recent sessions and rejects more', () => {
     const session = {
       entryDate: '2026-05-19',
       sets: [{ setNumber: 1, setType: null, weight: 100, reps: 5 }],
@@ -334,9 +363,47 @@ describe('Exercise entry API schemas', () => {
     const result = runSchema('exerciseStatsResponseSchema', {
       bestSet: null,
       lastSet: null,
-      recentSessions: [session, session, session, session],
+      recentSessions: Array.from({ length: 7 }, () => session),
     });
     expect(result.success).toBe(false);
+    const six = runSchema('exerciseStatsResponseSchema', {
+      bestSet: null,
+      lastSet: null,
+      recentSessions: Array.from({ length: 6 }, () => session),
+    });
+    expect(six.success).toBe(true);
+  });
+
+  it('keeps workout_format on progress rows', () => {
+    const row = {
+      exercise_entry_id: 'e1',
+      entry_date: '2026-11-21',
+      notes: null,
+      image_url: null,
+      distance: null,
+      avg_heart_rate: null,
+      provider_name: null,
+      sets: [],
+    };
+    const result = runSchema('exerciseProgressResponseSchema', {
+      ...row,
+      workout_format: 'amrap',
+    });
+    if (!result.success) throw new Error(JSON.stringify(result.issues));
+    expect(result.data.workout_format).toBe('amrap');
+    expect(
+      runSchema('exerciseProgressResponseSchema', {
+        ...row,
+        workout_format: null,
+      }).success
+    ).toBe(true);
+    expect(runSchema('exerciseProgressResponseSchema', row).success).toBe(true);
+    expect(
+      runSchema('exerciseProgressResponseSchema', {
+        ...row,
+        workout_format: 5,
+      }).success
+    ).toBe(false);
   });
 
   describe('exercise snapshot modality', () => {

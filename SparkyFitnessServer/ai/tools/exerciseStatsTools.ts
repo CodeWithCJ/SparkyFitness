@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import {
   kgInUnit,
   type RunReview,
+  type StrengthVolume,
   type TrainingLoad,
   type TrainingReview,
 } from '@workspace/shared';
@@ -14,17 +15,30 @@ import type {
 import { log } from '../../config/logging.js';
 import exerciseStatsService from '../../services/exerciseStatsService.js';
 import preferenceService from '../../services/preferenceService.js';
+import reportService from '../../services/reportService.js';
 import runReviewService from '../../services/runReviewService.js';
 import trainingReviewService from '../../services/trainingReviewService.js';
-import { ERRORS, formatZodError } from './errors.js';
+import vo2MaxReviewService, {
+  type Vo2MaxReview,
+} from '../../services/vo2MaxReviewService.js';
+import { ERRORS } from './errors.js';
+import {
+  changedKeys,
+  dropTodayDates,
+  formatActionZodError,
+  rangeToWindow,
+  windowToRange,
+} from './crossActionKeys.js';
 import { formatList } from './formatting.js';
 import {
   EXERCISE_STATS_ACTIONS,
+  REVIEW_WINDOW_DAYS,
   exerciseStatsSchema,
   exerciseStatsInput,
   type ExerciseStatsInput,
 } from './schemas/exerciseStats.js';
 import { normalizeActionArgs } from './dates.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 const VALID_ACTIONS = [...EXERCISE_STATS_ACTIONS];
 
@@ -130,6 +144,55 @@ function formatPace(secPerKm: number, unit: 'km' | 'miles'): string {
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} /${unit === 'miles' ? 'mi' : 'km'}`;
 }
 
+function formatVo2MaxReview(review: Vo2MaxReview): string {
+  const { window } = review;
+  const lines = [
+    `# VO2 Max Review (${window.from} → ${window.to}, ${window.days} days)`,
+    '',
+  ];
+  if (!review.latest) {
+    lines.push(
+      'No VO2 max readings from a watch or health source in this window. Do not guess a value.'
+    );
+  } else {
+    lines.push(
+      `- Latest reading: ${review.latest.value} ml/kg/min on ${review.latest.day} (${review.readings.length} days with a reading)`
+    );
+    if (review.change !== null && review.direction) {
+      lines.push(
+        `- Change over the window: ${review.change > 0 ? '+' : ''}${review.change} ml/kg/min (${review.direction}); VO2 max moves slowly, so treat a small change as steady.`
+      );
+    }
+    if (review.rating) {
+      lines.push(
+        `- Rating for a ${review.sex} aged ${review.age}: ${review.rating} (Cooper Institute norms; a rough comparison with the general population, not medical advice).`
+      );
+    } else {
+      lines.push(
+        '- No rating: it needs the profile date of birth and sex (male or female), and an age from 20 to 79.'
+      );
+    }
+    if (review.fitnessAge) {
+      const limit =
+        review.fitnessAge.limit === 'younger'
+          ? ' or younger'
+          : review.fitnessAge.limit === 'older'
+            ? ' or older'
+            : '';
+      lines.push(
+        `- Fitness age from the same norms: ${review.fitnessAge.age}${limit}. This is an estimate, not the figure a watch maker shows.`
+      );
+    }
+  }
+  if (review.runEstimate) {
+    lines.push(
+      '',
+      `- Run-based estimate: ${review.runEstimate.value} ml/kg/min from ${review.runEstimate.runs} recent runs. A model estimate from pace and heart rate, never a measurement; say so and do not mix it with the readings above.`
+    );
+  }
+  return lines.join('\n');
+}
+
 function formatRunReview(
   review: RunReview,
   load: TrainingLoad,
@@ -198,11 +261,84 @@ function formatRunReview(
   return lines.join('\n');
 }
 
+/**
+ * The flat input schema lists start_date, end_date and window_days for every
+ * action, but the reviews take a trailing window and the summaries a date
+ * range (#3713). The two are converted where they mean the same thing: a range
+ * ending today is a window, and a window is a range ending today. A value that
+ * would change the answer is left for validation to reject with the accepted
+ * keys.
+ */
+function reconcileCrossActionKeys(args: Record<string, unknown>, tz: string) {
+  const before = { ...args };
+  switch (args.action) {
+    case 'training_review':
+    case 'run_review':
+      rangeToWindow(args, tz, REVIEW_WINDOW_DAYS);
+      break;
+    case 'stats_summary':
+    case 'query_activities':
+      windowToRange(args, tz);
+      break;
+    case 'personal_records':
+    case 'matched_courses':
+      // All-time results: a range ending today is the same as no range.
+      if (!('start_date' in args)) dropTodayDates(args, ['end_date'], tz);
+      break;
+  }
+  const changed = changedKeys(before, args);
+  if (changed.length > 0) {
+    log(
+      'info',
+      `[exerciseStatsTools] Reconciled cross-action keys for ${String(args.action)}: ${changed.join(', ')}`
+    );
+  }
+}
+
+function formatStrengthVolume(volume: StrengthVolume): string {
+  const { range, deload } = volume;
+  const lines = [
+    `# Weekly hard sets per muscle (target ${range.min}-${range.max}; week of ${volume.thisWeekStart} vs ${volume.lastWeekStart})`,
+    '',
+  ];
+  if (volume.muscles.length === 0) {
+    lines.push('No hard sets logged in the last few weeks.');
+  }
+  for (const row of volume.muscles) {
+    lines.push(
+      `- ${row.muscle}: ${row.thisWeek} this week (${row.thisWeekStatus}), ${row.lastWeek} last week (${row.lastWeekStatus})`
+    );
+  }
+  lines.push('', '## Deload');
+  if (deload.status === 'suggest' && deload.plan) {
+    lines.push(
+      `Suggested: a lighter week starting ${deload.plan.weekStart} at ${deload.plan.setsPercent.min}-${deload.plan.setsPercent.max}% of sets and ${deload.plan.loadPercent.min}-${deload.plan.loadPercent.max}% of working loads.`,
+      'Reasons:'
+    );
+    for (const reason of deload.reasons) {
+      const items = reason.items.length ? ` (${reason.items.join(', ')})` : '';
+      lines.push(`- ${reason.code}${items}`);
+    }
+    if (deload.plan.muscleTargets.length > 0) {
+      lines.push('Hard sets per muscle for that week:');
+      for (const target of deload.plan.muscleTargets) {
+        lines.push(`- ${target.muscle}: ${target.from}-${target.to}`);
+      }
+    }
+    lines.push(
+      'This is advice only; do not change a plan or program without the user confirming.'
+    );
+  } else {
+    lines.push(`No deload suggested (${deload.status}).`);
+  }
+  return lines.join('\n');
+}
+
 export function buildExerciseStatsTools(userId: string, tz: string) {
   return {
     sparky_get_exercise_stats: tool({
       description:
-        'Read exercise analytics: aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28). Read-only.',
+        'Read exercise analytics: aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90), and weekly hard sets per muscle for this and last week against a 10-20 range plus a deload suggestion (strength_volume). Read-only: a deload suggestion never changes a plan.',
       inputSchema: exerciseStatsInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -212,9 +348,15 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
           inferAction
         );
 
+        reconcileCrossActionKeys(normalized as Record<string, unknown>, tz);
         const parsed = exerciseStatsSchema.safeParse(normalized);
         if (!parsed.success) {
-          return formatZodError(parsed.error);
+          return formatActionZodError(
+            parsed.error,
+            exerciseStatsSchema,
+            (normalized as Record<string, unknown>).action,
+            tz
+          );
         }
         const args: ExerciseStatsInput = parsed.data;
 
@@ -283,7 +425,10 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
                   userId,
                   args.window_days
                 ),
-                preferenceService.getUserPreferences(userId, userId),
+                preferenceService.getUserPreferences(
+                  actorUserIdFor(userId),
+                  userId
+                ),
               ]);
               return formatTrainingReview(
                 review,
@@ -293,13 +438,30 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
             case 'run_review': {
               const [{ review, load }, prefs] = await Promise.all([
                 runReviewService.getRunReview(userId, args.window_days),
-                preferenceService.getUserPreferences(userId, userId),
+                preferenceService.getUserPreferences(
+                  actorUserIdFor(userId),
+                  userId
+                ),
               ]);
               return formatRunReview(
                 review,
                 load,
                 prefs.default_distance_unit === 'miles' ? 'miles' : 'km'
               );
+            }
+            case 'vo2_max_review': {
+              const review = await vo2MaxReviewService.getVo2MaxReview(
+                userId,
+                args.window_days
+              );
+              return formatVo2MaxReview(review);
+            }
+            case 'strength_volume': {
+              const volume = await reportService.getStrengthVolume(
+                userId,
+                userId
+              );
+              return formatStrengthVolume(volume);
             }
             case 'matched_courses': {
               const result: MatchedCoursesResponse =

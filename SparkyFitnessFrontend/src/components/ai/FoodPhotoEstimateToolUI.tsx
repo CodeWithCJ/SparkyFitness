@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Camera,
@@ -11,7 +11,17 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useAuiState } from '@assistant-ui/react';
 import type { ToolCallMessagePartComponent } from '@assistant-ui/react';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  useSetFoodEntryImagesMutation,
+  useSetFoodEntryMealImagesMutation,
+} from '@/hooks/Diary/useFoodEntries';
+import {
+  imageSourceToFile,
+  lastUserImageSources,
+} from '@/utils/chatPhotoAttachment';
 import {
   toPer100g,
   toFoodNutritionFields,
@@ -125,7 +135,8 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
   EstimateToolResult | string
 > = ({ args, result, status }) => {
   const { t } = useTranslation();
-  const { timezone } = usePreferences();
+  const { timezone, energyUnit, convertEnergy, getEnergyUnitString } =
+    usePreferences();
   const { data: allMealTypes = [] } = useMealTypes();
   const mealTypes = useMemo(
     () => allMealTypes.filter((mealType) => mealType.is_visible !== false),
@@ -136,6 +147,44 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
   const [isExpanded, setIsExpanded] = useState(true);
   const [showMealBuilderModal, setShowMealBuilderModal] = useState(false);
   const [saveMode, setSaveMode] = useState<SaveMode>('ingredients_and_meal');
+  // The photo that was sent in the chat, offered for the diary entry too.
+  // Taken from the messages before this estimate's own message, never from a
+  // later one in the thread.
+  const messages = useAuiState((s) => s.thread.messages);
+  const ownMessageId = useAuiState((s) => s.message.id);
+  const photoSources = useMemo(() => {
+    const own = messages.findIndex((m) => m.id === ownMessageId);
+    return own < 0 ? [] : lastUserImageSources(messages.slice(0, own));
+  }, [messages, ownMessageId]);
+  const attachId = useId();
+  const [attachPhoto, setAttachPhoto] = useState(true);
+  const { mutateAsync: setEntryImages } = useSetFoodEntryImagesMutation();
+  const { mutateAsync: setMealImages } = useSetFoodEntryMealImagesMutation();
+  const attachChatPhoto = useCallback(
+    async (target: { mealId?: string | null; entryId?: string }) => {
+      if (!attachPhoto || photoSources.length === 0) return;
+      const files = (
+        await Promise.all(
+          photoSources.map((src, i) => imageSourceToFile(src, i))
+        )
+      ).filter((file): file is File => file !== null);
+      if (files.length === 0) return;
+      const upload = {
+        images: files.map((_, i) => `__new__${i}`),
+        newFiles: files,
+      };
+      try {
+        if (target.mealId) {
+          await setMealImages({ entryId: target.mealId, ...upload });
+        } else if (target.entryId) {
+          await setEntryImages({ entryId: target.entryId, ...upload });
+        }
+      } catch {
+        // Reported through the mutation's error toast.
+      }
+    },
+    [attachPhoto, photoSources, setEntryImages, setMealImages]
+  );
 
   const detectedMealType = useMemo(() => {
     if (args?.meal_type) return args.meal_type;
@@ -362,8 +411,16 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
         : {}),
     };
 
-    await logEstimate(payload);
+    const logResult = await logEstimate(payload);
+
+    // The estimate is already logged; a photo that cannot be saved is reported
+    // by the mutation and never undoes it.
+    await attachChatPhoto({
+      mealId: logResult.food_entry_meal_id,
+      entryId: logResult.food_entry_ids[0],
+    });
   }, [
+    attachChatPhoto,
     estimate,
     logged,
     isLogging,
@@ -516,7 +573,10 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
                 {t('foodPhoto.columns.calories', { defaultValue: 'Calories' })}
               </div>
               <div className="text-sm font-bold text-foreground">
-                {Math.round(totals.calories_kcal)} kcal
+                {Math.round(
+                  convertEnergy(totals.calories_kcal, 'kcal', energyUnit)
+                )}{' '}
+                {getEnergyUnitString(energyUnit)}
               </div>
             </div>
             <div>
@@ -601,10 +661,17 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
                       </div>
                       <div className="text-xs text-muted-foreground mt-0.5">
                         {t(
-                          'foodPhoto.kcalPGCG',
-                          '{{calories_kcal}} kcal · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g',
+                          'foodPhoto.energyPGCG',
+                          '{{calories_kcal}} {{unit}} · P: {{protein_g}}g · C: {{carbs_g}}g · F: {{fat_g}}g',
                           {
-                            calories_kcal: Math.round(row.macros.calories_kcal),
+                            calories_kcal: Math.round(
+                              convertEnergy(
+                                row.macros.calories_kcal,
+                                'kcal',
+                                energyUnit
+                              )
+                            ),
+                            unit: getEnergyUnitString(energyUnit),
                             protein_g:
                               Math.round(row.macros.protein_g * 10) / 10,
                             carbs_g: Math.round(row.macros.carbs_g * 10) / 10,
@@ -652,6 +719,22 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
               )}
             </div>
           </div>
+
+          {photoSources.length > 0 && (
+            <div className="flex items-center gap-2 pt-1">
+              <Checkbox
+                id={attachId}
+                checked={attachPhoto}
+                onCheckedChange={(v) => setAttachPhoto(v === true)}
+                disabled={logged}
+              />
+              <Label htmlFor={attachId} className="text-xs text-foreground">
+                {t('foodPhoto.attachPhoto', {
+                  defaultValue: 'Attach this photo to the diary entry',
+                })}
+              </Label>
+            </div>
+          )}
 
           {/* Save Mode Selector */}
           <div className="space-y-1.5 pt-1">
@@ -809,7 +892,8 @@ export const FoodPhotoEstimateToolUI: ToolCallMessagePartComponent<
             foodEntryDate={entryDate}
             foodEntryMealType={mealType}
             onCancel={() => setShowMealBuilderModal(false)}
-            onSave={() => {
+            onSave={(loggedMealId) => {
+              void attachChatPhoto({ mealId: loggedMealId });
               invalidateDiary();
               setShowMealBuilderModal(false);
               setLogged(true);

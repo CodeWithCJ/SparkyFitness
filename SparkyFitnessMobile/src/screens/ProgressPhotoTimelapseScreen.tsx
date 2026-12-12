@@ -1,10 +1,5 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { createCell } from '../utils/mutableCell';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -12,8 +7,9 @@ import {
   Text,
   TouchableOpacity,
   View,
+  ScrollView,
+  useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { useCSSVariable } from 'uniwind';
@@ -29,14 +25,14 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCheckInPhotoGallery } from '../hooks/useCheckInPhotos';
 import { useCheckInPhotoSource } from '../hooks/useCheckInPhotoSource';
 import { usePreferences } from '../hooks/usePreferences';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import {
   framesForAngle,
   framesInRange,
   type CustomRange,
   type TimelapseRange,
 } from '@workspace/shared';
-import { formatShortDate, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatShortDate } from '../utils/dateUtils';
 import { type WeightDisplayMode } from '../utils/unitConversions';
 import type { PhotoType } from '../types/checkInPhotos';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -74,8 +70,6 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   route,
 }) => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const [accentPrimary, mutedColor] = useCSSVariable([
     '--color-accent-primary',
@@ -92,7 +86,9 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
 
   const [range, setRange] = useState<TimelapseRange>('3m');
   const [custom, setCustom] = useState<CustomRange | null>(null);
-  const rangeSheetRef = useRef<DateRangeSheetRef>(null);
+  const [rangeSheet] = useState(() =>
+    createCell<DateRangeSheetRef | null>(null)
+  );
 
   // Oldest → newest: the whole point is watching the change accumulate.
   const allFrames = useMemo(() => framesForAngle(days, angle), [days, angle]);
@@ -106,7 +102,7 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   // to all time, a custom range never widening) live in @workspace/shared and
   // are the web player's too. Memoized so the identity only changes with the
   // frame set: the prefetch effect below lists `frames` as a dependency.
-  const today = getTodayDate();
+  const today = useToday();
   const { frames, widened } = useMemo(
     () => framesInRange(allFrames, range, today, custom),
     [allFrames, range, today, custom]
@@ -169,7 +165,7 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
               selected: range === window,
               onPress: () =>
                 window === 'custom'
-                  ? rangeSheetRef.current?.present()
+                  ? rangeSheet.get()?.present()
                   : setRange(window),
             })
           ),
@@ -260,6 +256,8 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   const current = frames[index];
   const currentPhoto = current?.photos[angle];
 
+  const { height: windowHeight } = useWindowDimensions();
+
   const body = () => {
     if (isLoading) {
       return (
@@ -292,8 +290,15 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
             duration of its exit animation, so the two overlap into a real
             cross-fade rather than a cut. */}
         <View
-          className="bg-surface rounded-xl overflow-hidden mx-4"
-          style={{ aspectRatio: 3 / 4 }}
+          className="bg-surface rounded-xl overflow-hidden"
+          // The photo never takes the whole of a short (landscape) window, so
+          // the controls under it stay in reach.
+          style={{
+            aspectRatio: 3 / 4,
+            width: '100%',
+            maxWidth: windowHeight * 0.65 * (3 / 4),
+            alignSelf: 'center',
+          }}
         >
           <Animated.View
             key={currentPhoto.id}
@@ -389,15 +394,17 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <View className="pt-2">{body()}</View>
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="pt-2 pb-safe-or-4"
+      >
+        {body()}
+      </ScrollView>
 
       <DateRangeSheet
-        ref={rangeSheetRef}
+        ref={(node) => rangeSheet.set(node)}
         // The days that have this angle, so a range can be drawn around the
         // photos rather than guessed at - the same dots the gallery's picker
         // shows.

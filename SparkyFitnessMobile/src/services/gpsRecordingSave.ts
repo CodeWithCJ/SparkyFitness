@@ -26,7 +26,7 @@ import { assignShoeToExerciseEntry, fetchShoes } from './api/shoesApi';
 import { findShoeThatReachedLimit } from './shoeWear';
 import type { ShoeResponse } from '@workspace/shared';
 import { buildActivitySetsPayload } from '../utils/workoutSession';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import {
   computeLaps,
   computeSplits,
@@ -39,6 +39,9 @@ import {
   type RecordingActivity,
   type DiaryActivity,
 } from '../utils/gpsRecording';
+
+/** The fewest points the server takes as a route (`points` is `.min(2)`). */
+const MIN_ROUTE_POINTS = 2;
 
 /** Library names the three activities are logged under. */
 const EXERCISE_NAMES: Record<DiaryActivity, string> = {
@@ -57,13 +60,10 @@ const FALLBACK_CALORIES_PER_HOUR: Record<DiaryActivity, number> = {
   jumpRope: 700,
 };
 
-/**
- * Finds the library exercise a recording is logged against, creating a cardio
- * one when the library has none of that name.
- */
-export async function resolveRecordingExercise(
+/** The library exercise a recording of `activity` is logged against, if there is one. */
+async function findRecordingExercise(
   activity: DiaryActivity
-): Promise<Exercise> {
+): Promise<Exercise | undefined> {
   const name = EXERCISE_NAMES[activity];
   // Jump rope covers no distance - it is duration-only.
   const modality = activity === 'jumpRope' ? 'duration' : 'duration_distance';
@@ -73,17 +73,47 @@ export async function resolveRecordingExercise(
   // A jump rope must be duration-only. Falling back to any other "Jump Rope"
   // would snapshot its modality onto the entry, and a duration_distance one
   // gives a distance-less workout a route card and distance fields.
-  const best =
+  return (
     matches.find((exercise) => exercise.modality === modality) ??
-    (activity === 'jumpRope' ? undefined : matches[0]);
+    (activity === 'jumpRope' ? undefined : matches[0])
+  );
+}
+
+/**
+ * Finds the library exercise a recording is logged against, creating a cardio
+ * one when the library has none of that name.
+ */
+export async function resolveRecordingExercise(
+  activity: DiaryActivity
+): Promise<Exercise> {
+  const best = await findRecordingExercise(activity);
   if (best) return best;
   return createExercise({
-    name,
+    name: EXERCISE_NAMES[activity],
     category: 'cardio',
-    modality,
+    modality: activity === 'jumpRope' ? 'duration' : 'duration_distance',
     calories_per_hour: FALLBACK_CALORIES_PER_HOUR[activity],
     description: null,
   });
+}
+
+/**
+ * Calories per hour the server will apply to a recording of `activity`: a
+ * saved entry with no calories of its own is worth the logged exercise's
+ * `calories_per_hour` times its minutes. That holds for a cardio exercise
+ * with a rate; for any other the server works from body weight, age and
+ * sex, which the phone does not have, so this returns null. With no
+ * exercise yet, the one created at save carries the fallback rate.
+ */
+export async function recordingCaloriesPerHour(
+  activity: DiaryActivity
+): Promise<number | null> {
+  const exercise = await findRecordingExercise(activity);
+  if (!exercise) return FALLBACK_CALORIES_PER_HOUR[activity];
+  const cardio = exercise.category?.toLowerCase() === 'cardio';
+  return cardio && exercise.calories_per_hour > 0
+    ? exercise.calories_per_hour
+    : null;
 }
 
 /**
@@ -157,6 +187,11 @@ export interface SavedRecording {
  * session, so retrying only re-sends the track (the server replaces it) and
  * never logs the activity twice.
  *
+ * An outdoor session stopped before the phone had a GPS fix has fewer than the
+ * two points a route needs: it is saved with its time and no distance or route
+ * rather than sending a track the server rejects, which used to leave the
+ * entry behind and every retry failing the same way (#3470).
+ *
  * An indoor session has no route: its distance is whatever the person read off
  * the machine (`indoorDistanceKm`, null to leave it out), and there is no
  * track to send. `indoorEstimate` is the step-based distance it was prefilled
@@ -175,13 +210,21 @@ export async function saveRecordedActivity(
 ): Promise<SavedRecording> {
   const indoor = session.indoor === true;
   const started = new Date(session.startedAt);
+  // Date, time and zone are read together, before any await: a zone change
+  // during the save must not pair one zone's day with another's time.
   const entryDate = toLocalDateString(started);
+  const entryTime = `${pad(started.getHours())}:${pad(started.getMinutes())}`;
+  const recordTimezone = getDeviceTimezone();
   const durationSeconds = Math.max(1, Math.round(elapsedSeconds(session)));
+  const trackPoints = indoor ? [] : toWorkoutGpsPoints(points);
+  const hasRoute = trackPoints.length >= MIN_ROUTE_POINTS;
   const distanceKm: number | null = indoor
     ? indoorDistanceKm != null && indoorDistanceKm > 0
       ? Math.round(indoorDistanceKm * 1000) / 1000
       : null
-    : Math.round(summarizeRecording(points).distanceMeters) / METERS_PER_KM;
+    : hasRoute
+      ? Math.round(summarizeRecording(points).distanceMeters) / METERS_PER_KM
+      : null;
 
   let entryId = session.savedEntryId;
   let wornOutShoe: ShoeResponse | null = null;
@@ -203,7 +246,9 @@ export async function saveRecordedActivity(
         : exercise.name,
       duration_minutes: Math.round((durationSeconds / 60) * 100) / 100,
       entry_date: entryDate,
-      entry_time: `${pad(started.getHours())}:${pad(started.getMinutes())}`,
+      entry_time: entryTime,
+      // The time above is read on this phone, which may not be in the profile's zone.
+      record_timezone: recordTimezone,
       distance: distanceKm,
       ...(form && {
         avg_cadence: form.avgCadence,
@@ -217,7 +262,7 @@ export async function saveRecordedActivity(
       }),
     });
     entryId = created.id;
-    await markRecordingSaved(entryId, form);
+    await markRecordingSaved(session.id, entryId, form);
     // Once, with the entry: a retry of a failed track upload must not teach
     // the same session twice. Best effort, never part of the save failing.
     try {
@@ -229,7 +274,8 @@ export async function saveRecordedActivity(
             ? indoorEstimate.distanceKm
             : indoorDistanceKm
         );
-      } else if (session.finishedAt != null) {
+      } else if (hasRoute && session.finishedAt != null) {
+        // No route means no distance to learn a stride from.
         await learnFromOutdoorRecording(
           {
             activity: session.activity,
@@ -253,11 +299,11 @@ export async function saveRecordedActivity(
     }
   }
 
-  if (!indoor) {
+  if (hasRoute) {
     const unitMeters =
       distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
     await attachExerciseEntryGpsTrack(entryId, {
-      points: toWorkoutGpsPoints(points),
+      points: trackPoints,
       // Laps the person marked replace the automatic splits: they are the
       // intervals they meant to compare.
       laps: splitsToLapWindows(

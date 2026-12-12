@@ -7,15 +7,39 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
+  CreatePresetSessionRequest,
+  GetPlateInventoryResponse,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
   WorkoutFormat,
 } from '@workspace/shared';
-import { useCreateWorkout } from './useExerciseMutations';
+import { createWorkout } from '../services/api/exerciseApi';
+import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchPreferences } from '../services/api/preferencesApi';
+import { ApiError } from '../services/api/errors';
+import { invalidateExerciseCache } from './invalidateExerciseCache';
+import { isServerKnownUnreachable } from '../offline/connection';
+import { buildOfflineStartSession } from '../offline/startOffline';
+import type { PendingSessionCreate } from '../stores/activeWorkoutStore';
+import { newUuid } from '../utils/ids';
+import { serverMayBeDown } from '../utils/serverErrors';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
-import { serverConnectionQueryKey } from './queryKeys';
+import {
+  plateInventoryQueryKey,
+  preferencesQueryKey,
+  serverConnectionQueryKey,
+} from './queryKeys';
+import { queryClient } from './queryClient';
+import {
+  buildWatchPlateConfig,
+  watchEquipmentLabel,
+} from '../utils/watchPlates';
 import { defaultWorkoutName } from './useWorkoutForm';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import {
+  getDefaultRestSec,
+  useAppPreferencesStore,
+} from '../stores/appPreferencesStore';
 import { resolveWatchSetTargets } from './useWatchSetTargetsSync';
 import WatchConnectivity, {
   type WatchWorkoutStartPayload,
@@ -26,7 +50,13 @@ import {
 } from '../services/notifications';
 import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
-import { isBodyweightModality } from '@workspace/shared';
+import { watchDemoFields } from '../utils/watchExerciseImages';
+import {
+  inventoryConfigFrom,
+  isBodyweightModality,
+  workoutWeightUnit,
+} from '@workspace/shared';
+import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   extractPlannedSetValues,
   isDurationModality,
@@ -38,6 +68,30 @@ import {
 import type { LiveExerciseConfig } from '../utils/workoutSession';
 import { getSupersetRuns } from '../utils/workoutSupersets';
 import type { RootStackParamList } from '../types/navigation';
+
+/**
+ * Creates the session for a start. A server from before client-made session
+ * ids refuses the `id` field (its schema is strict), so a 400 is retried
+ * once without it; the server then assigns the id as it always did.
+ */
+async function createSessionForStart(
+  body: CreatePresetSessionRequest
+): Promise<PresetSessionResponse> {
+  // A server that answers slowly or not at all should not keep the person
+  // waiting: past this the workout starts on the phone instead, and a create
+  // that arrives late is harmless because it carries the same session id.
+  const options = { timeoutMs: START_CREATE_TIMEOUT_MS };
+  try {
+    return await createWorkout(body, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.statusCode !== 400) throw error;
+    const { id: _clientId, ...withoutId } = body;
+    return createWorkout(withoutId, options);
+  }
+}
+
+/** How long a live start waits for the server before starting offline. */
+const START_CREATE_TIMEOUT_MS = 5_000;
 
 /** One start at a time, across screens and the watch. */
 let liveWorkoutStartInFlight = false;
@@ -75,6 +129,120 @@ export interface StartLiveWorkoutArgs {
   timeCapSeconds?: number | null;
 }
 
+/** The saved plate inventory in the query cache; null until one loads. */
+function cachedPlateInventory() {
+  return (
+    queryClient.getQueryData<GetPlateInventoryResponse>(plateInventoryQueryKey)
+      ?.inventory ?? null
+  );
+}
+
+/**
+ * The saved plate inventory for a live start, read when the cache has none
+ * yet. A barbell exercise's warm-ups are floored at the bar fixed into its
+ * live config at start (and "Update preset?" saves them against it), so it
+ * must be the person's own bar, not the standard set a cold cache gives.
+ * `fetchPlateInventory` falls back to the phone's offline copy; null when
+ * nothing is saved or it cannot be read, and the standard set applies.
+ */
+async function loadPlateInventoryForStart() {
+  try {
+    const response = await queryClient.ensureQueryData({
+      queryKey: plateInventoryQueryKey,
+      queryFn: fetchPlateInventory,
+    });
+    return response.inventory ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The display unit for an account's `default_weight_unit` (kg until known). */
+function weightUnitOf(
+  preferences: { default_weight_unit?: string | null } | null | undefined
+): 'kg' | 'lbs' {
+  return workoutWeightUnit(preferences?.default_weight_unit);
+}
+
+/** The account's weight unit from the cached preferences (kg until known). */
+function cachedWeightUnit(): 'kg' | 'lbs' {
+  return weightUnitOf(
+    queryClient.getQueryData<{ default_weight_unit?: string }>(
+      preferencesQueryKey
+    )
+  );
+}
+
+/**
+ * The account's weight unit for a live start, read when the cache has none
+ * yet (as `loadPlateInventoryForStart` reads the inventory). Each exercise's
+ * warm-up step is fixed into its live config at start in this unit, so a
+ * start before any screen has loaded preferences (from the watch, say) must
+ * not take the kg step for a lifter who uses pounds. `fetchPreferences` falls
+ * back to the phone's offline copy; kg when they cannot be read at all.
+ */
+async function loadWeightUnitForStart(): Promise<'kg' | 'lbs'> {
+  try {
+    return weightUnitOf(
+      await queryClient.ensureQueryData({
+        queryKey: preferencesQueryKey,
+        queryFn: fetchPreferences,
+      })
+    );
+  } catch {
+    return cachedWeightUnit();
+  }
+}
+
+/**
+ * Each exercise's live config with how its planned warm-ups follow the
+ * working weight (#3835): the lifter's warm-up rounding step and, for a
+ * barbell exercise, the bar from `stored` (the standard set when none is
+ * saved). Positional with `session.exercises`.
+ */
+function withWarmupScaling(
+  configs: LiveExerciseConfig[] | undefined,
+  session: PresetSessionResponse,
+  stored: GetPlateInventoryResponse['inventory'],
+  unit: 'kg' | 'lbs'
+): LiveExerciseConfig[] | undefined {
+  if (configs == null) return configs;
+  const inventory = inventoryConfigFrom(stored, unit);
+  const preferences = useAppPreferencesStore.getState();
+  return configs.map((config, index) => {
+    const options = resolveWarmupOptions(
+      preferences,
+      unit,
+      session.exercises[index]?.exercise_snapshot?.equipment,
+      inventory
+    );
+    return {
+      ...config,
+      warmup_increment: options.increment ?? null,
+      warmup_bar_kg: options.barWeightKg ?? null,
+    };
+  });
+}
+
+/**
+ * The equipment line and, for a bar exercise, the plate data the watch's
+ * Plates tile needs. The plate inventory comes from the query cache (the
+ * standard set when none is saved or loaded yet); `useWatchPlanSync` resends
+ * the plan when it arrives.
+ */
+function watchPlateFields(equipment: readonly string[] | null | undefined) {
+  const label = watchEquipmentLabel(equipment);
+  const plates = buildWatchPlateConfig(
+    equipment,
+    cachedPlateInventory(),
+    cachedWeightUnit()
+  );
+  return {
+    ...(label ? { equipment: label } : {}),
+    ...(plates ? { plates } : {}),
+  };
+}
+
 /**
  * Builds the plan a paired Apple Watch's Workout tab is armed with, from the
  * session and derived state `startWorkout` just committed to the store —
@@ -110,6 +278,7 @@ export function buildWatchWorkoutStartPayload(
     workoutName: session.name,
     exercises: session.exercises.map((exercise) => ({
       exerciseEntryId: exercise.id,
+      ...(exercise.exercise_id ? { exerciseId: exercise.exercise_id } : {}),
       name:
         exercise.exercise_snapshot?.name ??
         t('workout.exercise', { defaultValue: 'Exercise' }),
@@ -117,6 +286,8 @@ export function buildWatchWorkoutStartPayload(
       bodyweight: isBodyweightModality(
         resolveSnapshotModality(exercise.exercise_snapshot)
       ),
+      ...watchPlateFields(exercise.exercise_snapshot?.equipment),
+      ...watchDemoFields(exercise.exercise_snapshot),
       sets: exercise.sets.map((set) => {
         const setId = String(set.id);
         const target = targets.get(setId);
@@ -135,6 +306,7 @@ export function buildWatchWorkoutStartPayload(
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
           targetDistanceKm: target?.distanceKm ?? null,
           restSeconds: restSecBySetId.get(setId) ?? 0,
+          restAfterSeconds: set.rest_time ?? getDefaultRestSec(),
           setType: set.set_type ?? null,
         };
       }),
@@ -146,6 +318,7 @@ export function buildWatchWorkoutStartPayload(
     armedAt: new Date(armedAtMs).toISOString(),
     capEndsAt: capEndsAtMs != null ? new Date(capEndsAtMs).toISOString() : null,
     ...(state.sourcePresetId != null ? { fromPreset: true } : {}),
+    watchAddEntryId: true,
   };
 }
 
@@ -234,7 +407,6 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
 } {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { createSession, invalidateCache } = useCreateWorkout();
   const inFlightRef = useRef(false);
   const [isStarting, setIsStarting] = useState(false);
 
@@ -267,6 +439,10 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       inFlightRef.current = true;
       liveWorkoutStartInFlight = true;
       setIsStarting(true);
+      // Read alongside the create, and awaited before the live configs are
+      // built from them (warm-up bar floor and step, #3835).
+      const plateInventoryLoad = loadPlateInventoryForStart();
+      const weightUnitLoad = loadWeightUnitForStart();
 
       const entryDate = getTodayDate();
       try {
@@ -324,10 +500,20 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
 
         // Hevy-style start: sets are created with empty weight/reps — the
         // plan renders as gray placeholders and is only recorded when a set
-        // is completed or typed over.
-        const plannedSetValues = extractPlannedSetValues(resolvedExercises);
-        const session = await createSession({
-          name: name ?? defaultWorkoutName(entryDate),
+        // is completed or typed over. "Use planned values as placeholders"
+        // is read once here, so the whole workout resolves one way even if
+        // the setting changes mid-workout.
+        const plannedSetValues = extractPlannedSetValues(resolvedExercises, {
+          preferOverHistory:
+            useAppPreferencesStore.getState().plannedValuesAsPlaceholders,
+        });
+        // The session id is made here, not by the server, so a workout
+        // started with no connection keeps it once uploaded, and a create
+        // that is sent twice cannot make two workouts (#1983).
+        const sessionName = name ?? defaultWorkoutName(entryDate);
+        const createBody: CreatePresetSessionRequest = {
+          id: newUuid(),
+          name: sessionName,
           entry_date: entryDate,
           source: 'sparky',
           exercises: stripPlannedSetValues(resolvedExercises),
@@ -337,8 +523,72 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           // fields are present instead of substituting the preset's own.
           workout_preset_id: sourcePresetId,
           workoutPlanAssignmentId,
-        });
-        invalidateCache(entryDate);
+        };
+        let session: PresetSessionResponse | null = null;
+        let pendingCreate: PendingSessionCreate | undefined;
+        const serverReachable =
+          queryClient.getQueryData(serverConnectionQueryKey) === true &&
+          !isServerKnownUnreachable();
+        if (serverReachable) {
+          try {
+            session = await createSessionForStart(createBody);
+            invalidateExerciseCache(queryClient, entryDate);
+          } catch (error) {
+            if (!serverMayBeDown(error)) {
+              Toast.show({
+                type: 'error',
+                text1: t('exerciseMutations.errors.saveWorkout', {
+                  defaultValue: 'Failed to save workout',
+                }),
+                text2: t('common.tryAgain', {
+                  defaultValue: 'Please try again.',
+                }),
+              });
+              throw error;
+            }
+            // The server went away while starting: start on this phone.
+          }
+        }
+        if (session == null) {
+          const offline = await buildOfflineStartSession({
+            id: createBody.id!,
+            name: sessionName,
+            entryDate,
+            workoutPresetId: sourcePresetId ?? null,
+            workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+            exercises: createBody.exercises ?? [],
+          });
+          if (!offline.ok) {
+            Alert.alert(
+              t('offline.notReadyTitle', {
+                defaultValue: 'Not ready for offline workouts yet',
+              }),
+              t('offline.notReadyMessage', {
+                defaultValue:
+                  'Connect to your server once so this phone can save what a workout needs.',
+              })
+            );
+            throw new Error(`offline start refused: ${offline.reason}`);
+          }
+          session = offline.session;
+          pendingCreate = {
+            entryDate,
+            workoutPresetId: sourcePresetId ?? null,
+            workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+          };
+          Toast.show({
+            type: 'info',
+            text1: t('offline.startedTitle', {
+              defaultValue: 'Started offline',
+            }),
+            text2: t('offline.startedMessage', {
+              defaultValue:
+                'This workout is kept on this phone and uploads when your server can be reached.',
+            }),
+          });
+        }
+        const storedPlates = await plateInventoryLoad;
+        const startWeightUnit = await weightUnitLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>
@@ -346,8 +596,14 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         );
         useActiveWorkoutStore.getState().startWorkout(session, {
           createdByLiveStart: true,
+          pendingCreate,
           plannedSetValues,
-          exerciseConfigs,
+          exerciseConfigs: withWarmupScaling(
+            exerciseConfigs,
+            session,
+            storedPlates,
+            startWeightUnit
+          ),
           sourcePresetId,
           sourceServerConfigId,
           workoutFormat,
@@ -369,18 +625,24 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           setIsStarting(false);
         }
       } catch {
-        // useCrudMutation already showed the failure toast; re-enable the UI.
+        // The failure was already shown (toast or alert); re-enable the UI.
         inFlightRef.current = false;
         liveWorkoutStartInFlight = false;
         setIsStarting(false);
       }
     },
-    [createSession, invalidateCache, navigation, t]
+    [navigation, queryClient, t]
   );
 
   const startLiveWorkout = useCallback(
     async (args: StartLiveWorkoutArgs) => {
-      if (!queryClient.getQueryData(serverConnectionQueryKey)) {
+      // A server that is set up but not answering does not stop a start:
+      // the workout then begins on this phone (#1983). Only having no
+      // server at all does.
+      if (
+        !queryClient.getQueryData(serverConnectionQueryKey) &&
+        (await getActiveServerConfig()) == null
+      ) {
         Alert.alert(
           t('liveWorkout.noServerTitle', {
             defaultValue: 'No Server Connected',

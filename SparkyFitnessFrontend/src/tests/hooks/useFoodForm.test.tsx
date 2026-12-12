@@ -6,13 +6,26 @@ import type { Food, FoodVariant } from '@/types/food';
 const mockToast = jest.fn();
 const mockFetchQuery = jest.fn();
 const mockSaveFood = jest.fn();
-const mockCustomNutrients: [] = [];
+let mockCustomNutrients: never[] = [];
 const mockQueryClient = {
   fetchQuery: mockFetchQuery,
 };
 
 let mockAutoScaleOnlineImports = false;
+let mockShareFoodsPublic = false;
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     user: { id: 'user-1', activeUserId: 'profile-1' },
@@ -124,6 +137,7 @@ describe('useCustomFoodForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockAutoScaleOnlineImports = false;
+    mockShareFoodsPublic = false;
     mockSaveFood.mockResolvedValue({
       id: 'saved-food',
       name: 'Saved Food',
@@ -171,6 +185,48 @@ describe('useCustomFoodForm', () => {
       })
     );
     mockFetchQuery.mockReset();
+  });
+
+  it('starts a new food shared publicly when that is the default (#2435)', async () => {
+    mockShareFoodsPublic = true;
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.formData.shared_with_public).toBe(true)
+    );
+  });
+
+  it('starts a new food private when sharing is not the default', async () => {
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.variants.length).toBeGreaterThan(0)
+    );
+    expect(result.current.formData.shared_with_public).toBe(false);
+  });
+
+  it('keeps what was typed when the custom nutrient list refetches', async () => {
+    const initialVariants = [createVariant({ is_default: true })];
+    const { result, rerender } = renderHook(() =>
+      useCustomFoodForm({ initialVariants, onSave: jest.fn() })
+    );
+    await waitFor(() => expect(result.current.variants).toHaveLength(1));
+    act(() => {
+      result.current.updateField('name', 'Typed yogurt');
+      result.current.updateField('barcode', '1234567890123');
+    });
+
+    // A refetch hands back a new list; the variants are rebuilt, but the
+    // food's own fields are not re-seeded.
+    mockCustomNutrients = [];
+    rerender();
+
+    expect(result.current.formData.name).toBe('Typed yogurt');
+    expect(result.current.formData.barcode).toBe('1234567890123');
   });
 
   it('uses the signed-in account when confirming a manual barcode conflict', async () => {

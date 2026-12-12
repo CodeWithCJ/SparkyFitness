@@ -20,6 +20,7 @@ export interface ExternalFoodVariant {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  custom_nutrients?: Record<string, string | number>;
 }
 
 export interface ExternalFoodSearchPagination {
@@ -35,6 +36,11 @@ export interface PaginatedExternalFoodSearchResult {
 }
 
 export interface ExternalFoodItem {
+  recipe_has_nutrition?: boolean;
+  recipe_servings?: number | null;
+  recipe_provider_id?: string;
+  has_core_nutrition?: boolean;
+  has_calories?: boolean;
   id: string;
   name: string;
   brand: string | null;
@@ -60,6 +66,7 @@ export interface ExternalFoodItem {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  custom_nutrients?: Record<string, string | number>;
   allergens?: string[] | null;
   traces?: string[] | null;
   serving_size: number;

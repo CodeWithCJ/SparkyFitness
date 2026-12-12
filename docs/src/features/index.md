@@ -9,11 +9,13 @@ SparkyFitness tracks the parts of your life that move your body and your health:
 
 - [Daily Diary](/features/diary/meals): meals and food entries, with meal plans and meal presets
 - [Water Intake](/features/diary/water-intake): hydration card with containers and quick-add drinks
+- [Estimated Blood Alcohol](/features/diary/blood-alcohol): a rough estimate curve from logged drinks (not for judging fitness to drive)
 - [NFC Tags](/features/nfc-tags): tap a tag on a bottle to log a drink
 - [Nutrition Summary](/features/diary/nutrition-summary): your daily totals against your goals, plus 14-day trends
 - [Daily Calorie Goal](/features/diary/daily-calorie-goal): the energy goal card: eaten, burned, and how you're tracking
 - [Exercise Diary](/features/diary/exercise): log workouts, cardio, and strength sets
-- [Check-In](/features/check-in): measurements, fasting & mood, mindfulness, sleep, progress photos, and symptoms
+- [Check-In](/features/check-in): measurements, fasting & mood, mindfulness, oral care, sleep, progress photos, and symptoms
+- [Oral Care](/features/oral-care): brushing, flossing and the rest, with a daily goal, a streak and a brushing timer
 - [Symptom & Episode Tracking](/features/symptom-tracking): track migraines, pain, flare-ups, and other episodes
 
 ## Set your goals
@@ -28,6 +30,7 @@ SparkyFitness tracks the parts of your life that move your body and your health:
 - [Measurements](/features/measurements): log body metrics and custom categories, then watch the trends
 - [Lab Results](/features/lab-results): keep lab results, import a report and track each marker against its range
 - [Training Consistency](/features/exercises/training-consistency): how regularly you train
+- [Weekly Muscle Volume & Deload](/features/exercises/weekly-muscle-volume): hard sets per muscle against a target range, and when a lighter week helps
 - [Cycle Hub](/features/cycle-hub/): cycle tracking, trying-to-conceive, and pregnancy modes
 
 ## Manage your food & exercise library
@@ -52,6 +55,7 @@ SparkyFitness tracks the parts of your life that move your body and your health:
 ## Connect & share
 
 - [Family & Friends Sharing](/features/family-friends-sharing): invite family and friends with granular permissions
+- [Challenges](/features/challenges): compete or work towards a group goal with friends on your server
 - [Sharing](/features/sharing): export your data, create API keys, and connect external apps
 - [MCP Server](/features/mcp-server): let AI assistants read and write your data
 - [AI Nutrition Assistant](/features/ai-assistant): Sparky Buddy for photo logging and questions

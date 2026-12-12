@@ -1,5 +1,7 @@
 import { renderHook } from '@testing-library/react-native';
 import {
+  compatibleConvertibleUnits,
+  convertQuantityToUnit,
   resolveAutoConversionSource,
   useUnitConversion,
 } from '../../src/hooks/useUnitConversion';
@@ -340,5 +342,46 @@ describe('useUnitConversion', () => {
     expect(result.current.convertibleUnits).not.toContain('g');
     expect(result.current.convertibleUnits).not.toContain('oz');
     expect(result.current.convertibleUnits).toContain('kg');
+  });
+});
+
+describe('compatibleConvertibleUnits', () => {
+  it('offers the units a weight converts to, without the ones it has', () => {
+    const grams = createVariant({ id: 'g', serving_unit: 'g' });
+    const units = compatibleConvertibleUnits([grams], grams);
+    expect(units).toEqual(expect.arrayContaining(['oz', 'lb', 'kg']));
+    expect(units).not.toContain('g');
+    expect(units).not.toContain('cup');
+    expect(units).not.toContain('ml');
+  });
+
+  it('treats a plural as the unit the food already has', () => {
+    const cup = createVariant({ id: 'cup', serving_unit: 'cup' });
+    const lbs = createVariant({ id: 'lbs', serving_unit: 'lbs' });
+    expect(compatibleConvertibleUnits([cup], cup)).not.toContain('cups');
+    expect(compatibleConvertibleUnits([lbs], lbs)).not.toContain('lb');
+  });
+
+  it('offers nothing for a serving that does not convert or is an AI estimate', () => {
+    const piece = createVariant({ id: 'p', serving_unit: 'piece' });
+    const ai = createVariant({
+      id: 'a',
+      serving_unit: 'g',
+      source: 'ai_estimate',
+    });
+    expect(compatibleConvertibleUnits([piece], piece)).toEqual([]);
+    expect(compatibleConvertibleUnits([ai], ai)).toEqual([]);
+    expect(compatibleConvertibleUnits([], null)).toEqual([]);
+  });
+});
+
+describe('convertQuantityToUnit', () => {
+  it('converts an amount between compatible units', () => {
+    expect(convertQuantityToUnit(16, 'tbsp', 'cup')).toBeCloseTo(1, 3);
+    expect(convertQuantityToUnit(1000, 'g', 'kg')).toBeCloseTo(1, 5);
+  });
+
+  it('returns undefined between units that do not convert', () => {
+    expect(convertQuantityToUnit(1, 'piece', 'g')).toBeUndefined();
   });
 });

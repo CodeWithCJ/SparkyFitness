@@ -1,4 +1,5 @@
-import type { RecordZone } from '@workspace/shared';
+import { sleepScoreOf, type RecordZone } from '@workspace/shared';
+import { sleepScoreCaption } from '../utils/sleepScoreCaption';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -80,13 +81,13 @@ const SleepDetailHeader: React.FC<SleepDetailHeaderProps> = ({
             {formatSleepDuration(durationSeconds, t)}
           </Text>
         </View>
-        {entry.sleep_score != null ? (
+        {sleepScoreOf(entry) != null ? (
           <View testID="sleep-score" className="items-end">
             <Text className="text-sm text-text-muted">
-              {t('sleep.score', { defaultValue: 'Score' })}
+              {sleepScoreCaption(entry, t)}
             </Text>
             <Text className="text-3xl font-bold text-text-primary">
-              {Math.round(entry.sleep_score)}
+              {Math.round(sleepScoreOf(entry) ?? 0)}
             </Text>
           </View>
         ) : null}
@@ -216,10 +217,7 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {renderContent()}
     </View>

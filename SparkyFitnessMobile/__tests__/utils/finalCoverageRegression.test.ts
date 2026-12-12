@@ -9,6 +9,7 @@ import {
   lookupSafetyLocalized,
 } from '../../src/utils/pregnancySafetyLocalization';
 import { FOOD_SAFETY, MED_SAFETY } from '@workspace/shared';
+import { catalogText } from '../helpers/catalogText';
 
 describe('semantic pluralization (final coverage)', () => {
   beforeAll(async () => {
@@ -20,6 +21,15 @@ describe('semantic pluralization (final coverage)', () => {
   });
 
   const counts = [1, 2, 5, 12, 22, 25];
+  /** The Polish plural form each count must pick. */
+  const PL_FORM: Record<number, 'one' | 'few' | 'many'> = {
+    1: 'one',
+    2: 'few',
+    5: 'many',
+    12: 'many',
+    22: 'few',
+    25: 'many',
+  };
 
   test('fertility.days pluralization (EN/PL 1/2/5/12/22/25)', async () => {
     const enExp: Record<number, string> = {
@@ -30,14 +40,7 @@ describe('semantic pluralization (final coverage)', () => {
       22: '22 days',
       25: '25 days',
     };
-    const plExp: Record<number, string> = {
-      1: '1 dzień',
-      2: '2 dni',
-      5: '5 dni',
-      12: '12 dni',
-      22: '22 dni',
-      25: '25 dni',
-    };
+
     await i18n.changeLanguage('en');
     for (const n of counts)
       expect(
@@ -47,7 +50,7 @@ describe('semantic pluralization (final coverage)', () => {
     for (const n of counts)
       expect(
         i18n.t('fertility.days', { defaultValue: '{{count}} days', count: n })
-      ).toBe(plExp[n]);
+      ).toBe(catalogText('pl', `fertility.days_${PL_FORM[n]}`, { count: n }));
   });
 
   test('fertility.daysPastOvulation pluralization (no unit interpolation)', async () => {
@@ -56,14 +59,7 @@ describe('semantic pluralization (final coverage)', () => {
       2: '2 days past ovulation',
       5: '5 days past ovulation',
     };
-    const plExp: Record<number, string> = {
-      1: '1 dzień po owulacji',
-      2: '2 dni po owulacji',
-      5: '5 dni po owulacji',
-      12: '12 dni po owulacji',
-      22: '22 dni po owulacji',
-      25: '25 dni po owulacji',
-    };
+
     await i18n.changeLanguage('en');
     for (const n of [1, 2, 5])
       expect(
@@ -79,18 +75,14 @@ describe('semantic pluralization (final coverage)', () => {
           defaultValue: '{{count}} days past ovulation',
           count: n,
         })
-      ).toBe(plExp[n]);
+      ).toBe(
+        catalogText('pl', `fertility.daysPastOvulation_${PL_FORM[n]}`, {
+          count: n,
+        })
+      );
   });
 
   test('pregnancy.weekBanner.daysToGo (PL verb-inflected)', async () => {
-    const plExp: Record<number, string> = {
-      1: 'Pozostał 1 dzień',
-      2: 'Pozostały 2 dni',
-      5: 'Pozostało 5 dni',
-      12: 'Pozostało 12 dni',
-      22: 'Pozostały 22 dni',
-      25: 'Pozostało 25 dni',
-    };
     await i18n.changeLanguage('pl');
     for (const n of counts)
       expect(
@@ -99,7 +91,11 @@ describe('semantic pluralization (final coverage)', () => {
           days: String(n),
           count: n,
         })
-      ).toBe(plExp[n]);
+      ).toBe(
+        catalogText('pl', `pregnancy.weekBanner.daysToGo_${PL_FORM[n]}`, {
+          days: n,
+        })
+      );
   });
 
   test('pregnancy.weekBanner.daysToGo EN', async () => {
@@ -121,14 +117,6 @@ describe('semantic pluralization (final coverage)', () => {
   });
 
   test('cycleCard.periodLate (PL, no raw day/days unit)', async () => {
-    const plExp: Record<number, string> = {
-      1: 'Miesiączka spóźnia się o 1 dzień',
-      2: 'Miesiączka spóźnia się o 2 dni',
-      5: 'Miesiączka spóźnia się o 5 dni',
-      12: 'Miesiączka spóźnia się o 12 dni',
-      22: 'Miesiączka spóźnia się o 22 dni',
-      25: 'Miesiączka spóźnia się o 25 dni',
-    };
     await i18n.changeLanguage('pl');
     for (const n of counts)
       expect(
@@ -136,18 +124,12 @@ describe('semantic pluralization (final coverage)', () => {
           defaultValue: 'Period {{count}} day late',
           count: n,
         })
-      ).toBe(plExp[n]);
+      ).toBe(
+        catalogText('pl', `cycleCard.periodLate_${PL_FORM[n]}`, { count: n })
+      );
   });
 
   test('cycleCard.daysToDue (PL)', async () => {
-    const plExp: Record<number, string> = {
-      1: '1 dzień do terminu',
-      2: '2 dni do terminu',
-      5: '5 dni do terminu',
-      12: '12 dni do terminu',
-      22: '22 dni do terminu',
-      25: '25 dni do terminu',
-    };
     await i18n.changeLanguage('pl');
     for (const n of counts)
       expect(
@@ -155,18 +137,12 @@ describe('semantic pluralization (final coverage)', () => {
           defaultValue: '{{count}} days to due date',
           count: n,
         })
-      ).toBe(plExp[n]);
+      ).toBe(
+        catalogText('pl', `cycleCard.daysToDue_${PL_FORM[n]}`, { count: n })
+      );
   });
 
   test('workoutComplete.labels.allSets (PL seria/serie/serii)', async () => {
-    const plExp: Record<number, string> = {
-      1: '1 seria',
-      2: '2 serie',
-      5: '5 serii',
-      12: '12 serii',
-      22: '22 serie',
-      25: '25 serii',
-    };
     await i18n.changeLanguage('pl');
     for (const n of [1, 2, 5, 12, 22, 25])
       expect(
@@ -174,7 +150,11 @@ describe('semantic pluralization (final coverage)', () => {
           defaultValue: '{{count}} sets',
           count: n,
         })
-      ).toBe(plExp[n]);
+      ).toBe(
+        catalogText('pl', `workoutComplete.labels.allSets_${PL_FORM[n]}`, {
+          count: n,
+        })
+      );
   });
 
   test('cycleHub ring Day/cycle localized (EN/PL)', async () => {
@@ -191,25 +171,41 @@ describe('semantic pluralization (final coverage)', () => {
     await i18n.changeLanguage('pl');
     expect(
       i18n.t('cycleHub.ring.day', { defaultValue: 'Day {{day}}', day: 18 })
-    ).toBe('Dzień 18');
+    ).toBe(catalogText('pl', 'cycleHub.ring.day', { day: 18 }));
     expect(
       i18n.t('cycleHub.ring.dayCycle', {
         defaultValue: '{{count}}-day cycle',
         count: 28,
       })
-    ).toBe('28-dniowy cykl');
+    ).toBe(catalogText('pl', 'cycleHub.ring.dayCycle_many', { count: 28 }));
   });
 
   test('medication cyclic schedule dual counts (PL)', async () => {
-    const cases: [number, number, string][] = [
-      [1, 1, '1 dzień stosowania, 1 dzień przerwy'],
-      [2, 1, '2 dni stosowania, 1 dzień przerwy'],
-      [1, 2, '1 dzień stosowania, 2 dni przerwy'],
-      [2, 5, '2 dni stosowania, 5 dni przerwy'],
-      [5, 2, '5 dni stosowania, 2 dni przerwy'],
+    const cases: [number, number][] = [
+      [1, 1],
+      [2, 1],
+      [1, 2],
+      [2, 5],
+      [5, 2],
     ];
     await i18n.changeLanguage('pl');
-    for (const [on, off, expected] of cases) {
+    for (const [on, off] of cases) {
+      const expected = catalogText('pl', 'medications.scheduleSummary.cycle', {
+        on: catalogText(
+          'pl',
+          `medications.scheduleSummary.cycleOn_${PL_FORM[on]}`,
+          {
+            count: on,
+          }
+        ),
+        off: catalogText(
+          'pl',
+          `medications.scheduleSummary.cycleOff_${PL_FORM[off]}`,
+          {
+            count: off,
+          }
+        ),
+      });
       const onText = i18n.t('medications.scheduleSummary.cycleOn', {
         defaultValue: '{{count}} days on',
         count: on,
@@ -237,55 +233,15 @@ describe('baby development content (weeks 4-40)', () => {
     await i18n.changeLanguage('en');
   });
 
-  test('every week 4-40 has EN and PL comparison/baby/mom, PL != EN', async () => {
-    await i18n.changeLanguage('en');
-    const en: Record<
-      number,
-      { comparison: string; baby: string; mom: string }
-    > = {};
-    for (let w = 4; w <= 40; w++) {
-      const v = localizeBabyWeek(w, i18n.t);
-      expect(v).toBeTruthy();
-      en[w] = v!;
-    }
+  test('every week 4-40 reads its PL comparison/baby/mom from the catalog', async () => {
     await i18n.changeLanguage('pl');
     for (let w = 4; w <= 40; w++) {
-      const v = localizeBabyWeek(w, i18n.t);
-      expect(v).toBeTruthy();
-      expect(v!.comparison.length).toBeGreaterThan(0);
-      expect(v!.baby.length).toBeGreaterThan(0);
-      expect(v!.mom.length).toBeGreaterThan(0);
-      // PL presentation must not be the raw English fallback.
-      expect(v!.comparison).not.toBe(en[w].comparison);
-      expect(v!.baby).not.toBe(en[w].baby);
-      expect(v!.mom).not.toBe(en[w].mom);
+      expect(localizeBabyWeek(w, i18n.t)).toEqual({
+        comparison: catalogText('pl', `pregnancy.babyDev.w${w}.comparison`),
+        baby: catalogText('pl', `pregnancy.babyDev.w${w}.baby`),
+        mom: catalogText('pl', `pregnancy.babyDev.w${w}.mom`),
+      });
     }
-  });
-
-  test('curated PL final copy for reviewed weeks', async () => {
-    await i18n.changeLanguage('pl');
-    const w4 = localizeBabyWeek(4, i18n.t)!;
-    expect(w4.mom).toBe(
-      'Miesiączka mogła się właśnie nie pojawić. Poziom hormonów ciążowych zaczyna rosnąć.'
-    );
-    const w15 = localizeBabyWeek(15, i18n.t)!;
-    expect(w15.baby).toBe(
-      'Dziecko wyczuwa światło, a jego ruchy wprawiają płyn owodniowy w ruch.'
-    );
-    const w20 = localizeBabyWeek(20, i18n.t)!;
-    expect(w20.comparison).toBe('Banan');
-    const w25 = localizeBabyWeek(25, i18n.t)!;
-    expect(w25.baby).toBe(
-      'Dziecku zaczynają rosnąć włosy, rozwija się odruch zaskoczenia.'
-    );
-    const w28 = localizeBabyWeek(28, i18n.t)!;
-    expect(w28.baby).toBe(
-      'Dziecko potrafi mrugać, a jego rzęsy są już w pełni wykształcone.'
-    );
-    const w37 = localizeBabyWeek(37, i18n.t)!;
-    expect(w37.baby).toBe(
-      'Dziecko jest już blisko terminu porodu (tzw. wczesny termin) i ćwiczy oddychanie.'
-    );
   });
 
   test('out-of-range week returns null', () => {

@@ -4,6 +4,7 @@ import {
   loadUserPreferences,
   loadChatHistory,
   clearChatHistory,
+  deleteChatMessage,
 } from '@/api/Chatbot/sparkyChatService';
 import { chatbotKeys } from '@/api/keys/ai';
 
@@ -24,13 +25,14 @@ export const useChatPreferencesQuery = () => {
 
 export const useChatHistoryQuery = (
   autoClearSetting: string,
-  enabled: boolean
+  enabled: boolean,
+  coachId: string | null = null
 ) => {
   const { t } = useTranslation();
 
   return useQuery({
-    queryKey: chatbotKeys.history(autoClearSetting),
-    queryFn: () => loadChatHistory(autoClearSetting),
+    queryKey: chatbotKeys.history(autoClearSetting, coachId),
+    queryFn: () => loadChatHistory(autoClearSetting, coachId),
     enabled,
     meta: {
       errorMessage: t(
@@ -61,4 +63,16 @@ export const useClearChatHistoryMutation = () => {
       ),
     },
   });
+};
+
+export const useDeleteChatMessage = () => {
+  const queryClient = useQueryClient();
+  return async (id: string) => {
+    await deleteChatMessage(id);
+    const queryKey = [...chatbotKeys.all, 'history'];
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueriesData<Array<{ id: string }>>({ queryKey }, (entries) =>
+      entries?.filter((entry) => entry.id !== id)
+    );
+  };
 };

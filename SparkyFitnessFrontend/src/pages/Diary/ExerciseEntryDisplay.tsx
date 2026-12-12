@@ -20,7 +20,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   carryDistanceFromKm,
   carryDistanceUnitLabel,
-  isAppLoggedWorkoutSource,
+  isCalorieLinkWorkoutSource,
 } from '@workspace/shared';
 import { formatMinutesToHHMM } from '@/utils/timeFormatters';
 import { ExerciseEntry, Exercise } from '@/types/exercises';
@@ -37,8 +37,8 @@ import { useTranslation } from 'react-i18next';
 import {
   entryCaloriesCounted,
   resolveExerciseModality,
-  setsDurationMinutes,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
@@ -133,12 +133,8 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
   // A bodyweight set's weight is added (+) or assisting (−).
   const isBodyweight = entryModality === 'bodyweight_reps';
 
-  const setsDuration = setsDurationMinutes(exerciseEntry.sets);
-  // Sets carry their own timers (planks, holds, rest). When those sum to 0
-  // (e.g. pure rep-based sets synced from Hevy), fall back to the entry-level
-  // duration_minutes so the workout's session time still surfaces.
   const durationDisplay = formatMinutesToHHMM(
-    setsDuration > 0 ? setsDuration : exerciseEntry.duration_minutes || 0
+    entryDurationMinutes(exerciseEntry)
   );
 
   const caloriesDisplay = `${Math.round(convertEnergy(entryCaloriesCounted(exerciseEntry), 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`;
@@ -428,7 +424,7 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
           />
         )}
         {onLink &&
-          isAppLoggedWorkoutSource(exerciseEntry.source) &&
+          isCalorieLinkWorkoutSource(exerciseEntry.source) &&
           !exerciseEntry.exercise_preset_entry_id &&
           !isActiveCalories && (
             <ActionButton

@@ -24,7 +24,9 @@ import {
   entryCaloriesCounted,
 } from '@workspace/shared';
 import { CustomCategoriesResponse } from '@workspace/shared';
+import { formatHeight, formatWeight } from './unitConversions';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
+import { toCsvLine } from './csvLine';
 
 /**
  * The day's real calorie budget from a server-computed balance row.
@@ -51,11 +53,6 @@ export const effectiveCalorieGoal = (
   eatenCalories?: number
 ): number | undefined =>
   balance ? (eatenCalories ?? balance.eaten) + balance.remaining : undefined;
-
-interface StressDataPoint {
-  time: string;
-  stress_level: number;
-}
 
 interface NutrientTotals {
   calories?: number;
@@ -564,9 +561,7 @@ export const exportFoodDiary = async ({
         ]);
       });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -607,6 +602,8 @@ export const exportExerciseEntries = async ({
   endDate,
   formatDateInUserTimezone,
   convertEnergy,
+  defaultWeightUnit,
+  convertWeight,
 }: {
   loggingLevel: LoggingLevel;
   energyUnit: EnergyUnit;
@@ -619,6 +616,8 @@ export const exportExerciseEntries = async ({
     fromUnit: EnergyUnit,
     toUnit: EnergyUnit
   ) => number;
+  defaultWeightUnit: WeightUnit;
+  convertWeight: (value: number, from: WeightUnit, to: WeightUnit) => number;
 }) => {
   info(loggingLevel, 'Reports: Attempting to export exercise entries.');
   try {
@@ -652,7 +651,11 @@ export const exportExerciseEntries = async ({
       ),
       i18n.t('reports.exerciseEntriesExportHeaders.sets', 'Sets'),
       i18n.t('reports.exerciseEntriesExportHeaders.reps', 'Reps'),
-      i18n.t('reports.exerciseEntriesExportHeaders.weight', 'Weight'),
+      i18n.t(
+        'reports.exerciseEntriesExportHeaders.weight',
+        'Weight ({{unit}})',
+        { unit: defaultWeightUnit }
+      ),
       i18n.t('reports.exerciseEntriesExportHeaders.notes', 'Notes'),
       i18n.t('reports.exerciseEntriesExportHeaders.category', 'Category'),
       i18n.t('reports.exerciseEntriesExportHeaders.equipment', 'Equipment'),
@@ -666,6 +669,15 @@ export const exportExerciseEntries = async ({
       ),
     ];
 
+    // Set weights are stored in kg; write them in the user's unit, as the app shows them.
+    const formatSetWeight = (value: number | null) => {
+      if (value === null || value === undefined) return '';
+      if (defaultWeightUnit === 'st_lbs') return formatWeight(value, 'st_lbs');
+      return String(
+        Number(convertWeight(value, 'kg', defaultWeightUnit).toFixed(2))
+      );
+    };
+
     const csvRows = exerciseEntries.map((entry) => [
       formatDateInUserTimezone(entry.entry_date, 'MMM dd, yyyy'),
       entry.exercises.name,
@@ -675,7 +687,7 @@ export const exportExerciseEntries = async ({
       ).toString(),
       entry.sets.map((set) => set.set_number).join('; ') || '', // Display set numbers
       entry.sets.map((set) => set.reps).join('; ') || '', // Display reps for each set
-      entry.sets.map((set) => set.weight).join('; ') || '', // Display weight for each set
+      entry.sets.map((set) => formatSetWeight(set.weight)).join('; ') || '', // Display weight for each set
       entry.notes || '',
       entry.exercises.category,
       entry.exercises.equipment?.join(', ') || '',
@@ -683,9 +695,7 @@ export const exportExerciseEntries = async ({
       entry.exercises.secondary_muscles?.join(', ') || '',
     ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -726,6 +736,8 @@ export const exportBodyMeasurements = async ({
   defaultWeightUnit,
   defaultMeasurementUnit,
   formatDateInUserTimezone,
+  convertWeight,
+  convertMeasurement,
 }: {
   loggingLevel: LoggingLevel;
   startDate: string | null;
@@ -734,6 +746,12 @@ export const exportBodyMeasurements = async ({
   defaultWeightUnit: WeightUnit;
   defaultMeasurementUnit: MeasurementUnit;
   formatDateInUserTimezone: (date: string | Date, formatStr?: string) => string;
+  convertWeight: (value: number, from: WeightUnit, to: WeightUnit) => number;
+  convertMeasurement: (
+    value: number,
+    from: MeasurementUnit,
+    to: MeasurementUnit
+  ) => number;
 }) => {
   info(loggingLevel, 'Reports: Attempting to export body measurements.');
   try {
@@ -759,34 +777,58 @@ export const exportBodyMeasurements = async ({
       `Reports: Fetched ${measurements.length} body measurement entries for export.`
     );
 
+    // As in the Reports table: ft_in applies to height only, so the other
+    // lengths stay in cm.
+    const circumferenceUnit =
+      defaultMeasurementUnit === 'ft_in' ? 'cm' : defaultMeasurementUnit;
+
     const csvHeaders = [
       i18n.t('reports.bodyMeasurementsExportHeaders.date', 'Date'),
       i18n.t(
         'reports.bodyMeasurementsExportHeaders.weight',
-        `Weight(${defaultWeightUnit})`
+        'Weight ({{unit}})',
+        { unit: defaultWeightUnit }
       ),
-      i18n.t(
-        'reports.bodyMeasurementsExportHeaders.neck',
-        `Neck(${defaultMeasurementUnit})`
-      ),
+      i18n.t('reports.bodyMeasurementsExportHeaders.neck', 'Neck ({{unit}})', {
+        unit: circumferenceUnit,
+      }),
       i18n.t(
         'reports.bodyMeasurementsExportHeaders.waist',
-        `Waist(${defaultMeasurementUnit})`
+        'Waist ({{unit}})',
+        { unit: circumferenceUnit }
       ),
-      i18n.t(
-        'reports.bodyMeasurementsExportHeaders.hips',
-        `Hips(${defaultMeasurementUnit})`
-      ),
+      i18n.t('reports.bodyMeasurementsExportHeaders.hips', 'Hips ({{unit}})', {
+        unit: circumferenceUnit,
+      }),
       i18n.t('reports.bodyMeasurementsExportHeaders.steps', 'Steps'),
       i18n.t(
         'reports.bodyMeasurementsExportHeaders.height',
-        `Height(${defaultMeasurementUnit})`
+        'Height ({{unit}})',
+        { unit: defaultMeasurementUnit }
       ),
       i18n.t(
         'reports.bodyMeasurementsExportHeaders.bodyFatPercentage',
         'Body Fat %'
       ),
     ];
+
+    // Stored in kg and cm; the headers name the user's units.
+    const formatLength = (value?: number | null) =>
+      value
+        ? convertMeasurement(value, 'cm', circumferenceUnit).toFixed(1)
+        : '';
+    // Stones and pounds, and feet and inches, are written as the table shows them.
+    const formatBodyWeight = (value?: number | null) => {
+      if (!value) return '';
+      if (defaultWeightUnit === 'st_lbs') return formatWeight(value, 'st_lbs');
+      return convertWeight(value, 'kg', defaultWeightUnit).toFixed(1);
+    };
+    const formatBodyHeight = (value?: number | null) => {
+      if (!value) return '';
+      if (defaultMeasurementUnit === 'ft_in')
+        return formatHeight(value, 'ft_in');
+      return formatLength(value);
+    };
 
     const csvRows = measurements
       .filter(
@@ -801,20 +843,18 @@ export const exportBodyMeasurements = async ({
       )
       .map((measurement) => [
         formatDateInUserTimezone(measurement.entry_date, 'MMM dd, yyyy'), // Format date for display
-        measurement.weight ? measurement.weight.toFixed(1) : '',
-        measurement.neck ? measurement.neck.toFixed(1) : '',
-        measurement.waist ? measurement.waist.toFixed(1) : '',
-        measurement.hips ? measurement.hips.toFixed(1) : '',
+        formatBodyWeight(measurement.weight),
+        formatLength(measurement.neck),
+        formatLength(measurement.waist),
+        formatLength(measurement.hips),
         measurement.steps || '',
-        measurement.height ? measurement.height.toFixed(1) : '',
+        formatBodyHeight(measurement.height),
         measurement.body_fat_percentage
           ? measurement.body_fat_percentage.toFixed(1)
           : '',
       ]);
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -925,9 +965,7 @@ export const exportCustomMeasurement = async ({
       ];
     });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -1057,50 +1095,6 @@ export const formatCustomChartData = (
         notes: d.notes,
       };
     });
-  }
-};
-
-export const parseStressMeasurement = (
-  value: string | number
-): StressDataPoint[] => {
-  if (typeof value !== 'string') return [];
-
-  let cleaned = value.trim();
-
-  if (cleaned.startsWith('{"{') || cleaned.startsWith('{"{\\"')) {
-    cleaned = `[${cleaned.substring(1, cleaned.length - 1)}]`;
-  }
-
-  cleaned = cleaned.replace(/\\"/g, '"');
-
-  cleaned = cleaned.replace(/"(\{.*?\})"/g, '$1');
-
-  if (cleaned.match(/\}\s*\{/)) {
-    cleaned = `[${cleaned.replace(/\}\s*\{/g, '},{')}]`;
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-
-    if (Array.isArray(parsed)) {
-      const result: StressDataPoint[] = [];
-      parsed.forEach((val) => {
-        if (Array.isArray(val)) {
-          result.push(...(val as StressDataPoint[]));
-        } else if (typeof val === 'object' && val !== null) {
-          result.push(val as StressDataPoint);
-        }
-      });
-      return result;
-    }
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      return [parsed as StressDataPoint];
-    }
-
-    return [];
-  } catch (error) {
-    return [];
   }
 };
 

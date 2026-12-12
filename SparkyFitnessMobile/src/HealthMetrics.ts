@@ -207,6 +207,25 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     rollingLookbackDays: 2,
   },
   {
+    // iOS only: Health Connect has no toothbrushing record. Smart brushes
+    // (Oral-B, Philips, Colgate) write HKCategoryTypeIdentifierToothbrushingEvent;
+    // each brush is sent as Toothbrushing and upserted by its uuid into
+    // oral_care_sessions (#1862).
+    id: 'toothbrushing',
+    labelKey: 'healthMetrics.toothbrushing',
+    defaultLabel: 'Toothbrushing',
+    stateKey: 'isToothbrushingSyncEnabled',
+    preferenceKey: 'syncToothbrushingEnabled',
+    recordType: 'Toothbrushing',
+    unit: 'min',
+    icon: require('../assets/icons/health-metrics/stress.png'),
+    permissions: [{ accessType: 'read', recordType: 'Toothbrushing' }],
+    type: 'toothbrushing',
+    platforms: ['ios'],
+    category: 'Hygiene',
+    rollingLookbackDays: 2,
+  },
+  {
     id: 'basalBodyTemperature',
     labelKey: 'healthMetrics.basalBodyTemperature',
     defaultLabel: 'Basal Body Temperature',
@@ -485,7 +504,7 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     stateKey: 'isVo2MaxSyncEnabled',
     preferenceKey: 'syncVo2MaxEnabled',
     recordType: 'Vo2Max',
-    unit: 'ml/min/kg',
+    unit: 'ml/kg/min',
     icon: require('../assets/icons/health-metrics/vo2_max.png'),
     permissions: [{ accessType: 'read', recordType: 'Vo2Max' }],
     type: 'vo2_max',
@@ -1152,6 +1171,7 @@ export const CATEGORY_ORDER = [
   'Nutrition',
   'Reproductive',
   'Mobility',
+  'Hygiene',
   'Running',
   'Cycling',
   'Environment',
@@ -1189,6 +1209,13 @@ export function getHealthMetricLabel(
       return t('healthMetrics.stress', { defaultValue: 'Stress' });
     case 'mindfulness':
       return t('healthMetrics.mindfulness', { defaultValue: 'Mindfulness' });
+    case 'toothbrushing':
+      return t('healthMetrics.toothbrushing', {
+        defaultValue: 'Toothbrushing',
+      });
+    case 'exercise':
+      // The exercise write-back metric (#1750); the read side is `exerciseSession`.
+      return t('healthMetrics.exercise', { defaultValue: 'Exercise' });
     case 'basalBodyTemperature':
       return t('healthMetrics.basalBodyTemperature', {
         defaultValue: 'Basal Body Temperature',
@@ -1259,6 +1286,10 @@ export function getHealthMetricLabel(
       });
     case 'boneMass':
       return t('healthMetrics.boneMass', { defaultValue: 'Bone Mass' });
+    case 'waistCircumference':
+      return t('healthMetrics.waistCircumference', {
+        defaultValue: 'Waist Circumference',
+      });
     case 'bodyWaterMass':
       return t('healthMetrics.bodyWaterMass', {
         defaultValue: 'Body Water Mass',
@@ -1407,6 +1438,10 @@ export function getHealthCategoryLabel(
       return t('healthCategories.Environment', { defaultValue: 'Environment' });
     case 'Apple':
       return t('healthCategories.Apple', { defaultValue: 'Apple' });
+    case 'Hygiene':
+      return t('healthCategories.Hygiene', { defaultValue: 'Hygiene' });
+    case 'Exercise':
+      return t('healthCategories.Exercise', { defaultValue: 'Exercise' });
     default:
       return t('healthCategories.unknown', { defaultValue: 'Other' });
   }

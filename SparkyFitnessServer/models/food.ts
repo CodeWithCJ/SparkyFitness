@@ -2,9 +2,10 @@ import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { normalizeBarcode } from '../utils/foodUtils.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   buildSqlSearch,
-  buildSqlExactMatchOrder,
+  buildSqlRelevanceOrder,
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
@@ -37,6 +38,8 @@ type BooleanLike = boolean | string | number | null | undefined;
  */
 export interface FoodInput extends NutrientFields {
   id?: string;
+  /** Replay key from the mobile offline queue (see `idx_foods_user_client_id`). */
+  client_id?: string | null;
   name: string;
   user_id: string;
   brand?: string | null;
@@ -203,10 +206,15 @@ async function searchFoods(
         queryParams.push(...searchParams);
         paramIndex = nextParamIndex;
 
-        const exactMatchParamIndex = paramIndex;
-        queryParams.push(`%${name}%`);
-        paramIndex++;
-        orderByClause = ` ORDER BY ${buildSqlExactMatchOrder("CONCAT(f.brand, ' ', f.name)", exactMatchParamIndex)}, f.name ASC`;
+        const relevance = buildSqlRelevanceOrder(
+          'f.name',
+          "CONCAT(f.brand, ' ', f.name)",
+          name as string,
+          paramIndex
+        );
+        queryParams.push(...relevance.queryParams);
+        paramIndex = relevance.nextParamIndex;
+        orderByClause = ` ORDER BY ${relevance.orderClause}, f.name ASC`;
       }
     } else if (checkCustom) {
       query += ` AND f.name = $${paramIndex++}`;
@@ -245,8 +253,8 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
   // 1. Create the food entry
   const foodResult = await client.query(
     `INSERT INTO foods (
-        name, is_custom, user_id, brand, barcode, provider_external_id, shared_with_public, provider_type, provider_verified, is_quick_food, images, notes, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, now(), now()) RETURNING id, name, brand, is_custom, user_id, shared_with_public, is_quick_food, provider_external_id, provider_type, provider_verified, images, notes`,
+        name, is_custom, user_id, brand, barcode, provider_external_id, shared_with_public, provider_type, provider_verified, is_quick_food, images, notes, client_id, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, now(), now()) RETURNING id, name, brand, is_custom, user_id, shared_with_public, is_quick_food, provider_external_id, provider_type, provider_verified, images, notes`,
     [
       foodData.name,
       sanitizeBoolean(foodData.is_custom) ?? true,
@@ -260,6 +268,7 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
       sanitizeBoolean(foodData.is_quick_food) ?? false,
       JSON.stringify(resolveImageInput(foodData)),
       sanitizeNotes(foodData.notes) ?? null,
+      foodData.client_id ?? null,
     ]
   );
   const newFood = foodResult.rows[0];
@@ -354,55 +363,75 @@ function buildDefaultVariantEcho(
   };
 }
 
+/**
+ * Downloads a food's provider-hosted images to local storage and writes the
+ * localized paths back, after the row is already committed and the caller
+ * has returned its response.
+ *
+ * A slow or unreachable provider CDN must never hold up the create/update
+ * response (#3532): the food is durable as soon as it's committed, so image
+ * mirroring is a best-effort follow-up, not something the client should wait
+ * on. Failures are logged and leave the remote URL in place.
+ *
+ * The download has no overall deadline, so a pooled connection is acquired
+ * only for the brief write-back afterward, not held for the whole download.
+ */
+async function localizeFoodImagesInBackground(
+  foodId: string,
+  images: unknown,
+  userId: string
+): Promise<void> {
+  try {
+    const localizedImages = await localizeImages(images, foodId, 'foods');
+    if (!localizedImages) {
+      return;
+    }
+    const client = await getClient(userId);
+    try {
+      // Guarded: an edit can land while these downloads run. Don't clobber a
+      // newer value with a stale localized copy of the old one.
+      const localizeWrite = await client.query(
+        'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          foodId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      if (localizeWrite.rowCount === 0) {
+        log(
+          'debug',
+          `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
+        );
+      }
+    } finally {
+      client.release();
+    }
+  } catch (imageError) {
+    const message =
+      imageError instanceof Error ? imageError.message : String(imageError);
+    log('warn', `[food] Image localization failed for ${foodId}: ${message}`);
+  }
+}
+
 async function createFood(foodData: FoodInput) {
   const client = await getClient(foodData.user_id); // User-specific operation
   try {
     await client.query('BEGIN'); // Start transaction
     const created = await createFoodWithClient(client, foodData);
-    const newFood = created;
     await client.query('COMMIT'); // Commit transaction
 
-    // Localize provider-hosted images after COMMIT so network latency never
-    // holds the transaction open. Every food-creation path funnels through
-    // here, so provider imports get local copies without each caller opting in.
-    try {
-      const localizedImages = await localizeImages(
-        newFood.images,
-        newFood.id,
-        'foods'
-      );
-      if (localizedImages) {
-        // Guarded like updateFood: the food is already committed, so an edit
-        // can land while these downloads run. Don't clobber a newer value.
-        const localizeWrite = await client.query(
-          'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-          [
-            JSON.stringify(localizedImages),
-            newFood.id,
-            JSON.stringify(toImageArray(newFood.images)),
-          ]
-        );
-        if (localizeWrite.rowCount === 0) {
-          log(
-            'debug',
-            `[food.createFood] Images for ${newFood.id} changed during localization; keeping the newer value`
-          );
-        } else {
-          newFood.images = localizedImages;
-        }
-      }
-    } catch (imageError) {
-      // The food itself is already committed; keep it and leave the remote URLs.
-      const message =
-        imageError instanceof Error ? imageError.message : String(imageError);
-      log(
-        'warn',
-        `[food] Image localization failed for ${newFood.id}: ${message}`
-      );
-    }
+    // Localize provider-hosted images in the background, after responding.
+    // Every food-creation path funnels through here, so provider imports
+    // still get local copies without each caller opting in.
+    trackBackgroundWork(
+      localizeFoodImagesInBackground(
+        created.id,
+        created.images,
+        foodData.user_id
+      )
+    );
 
-    // `created` already carries the default_variant echo; localization above
-    // mutates `newFood.images` in place, which is the same object.
     return created;
   } catch (error) {
     await client.query('ROLLBACK'); // Rollback transaction on error
@@ -523,8 +552,51 @@ async function findFoodMatchCandidates(
     client.release();
   }
 }
-async function findFoodByBarcode(barcode: string, userId: string) {
+async function findFoodByBarcode(
+  barcode: string,
+  userId: string,
+  { includeFamily = true }: { includeFamily?: boolean } = {}
+) {
   barcode = normalizeBarcode(barcode);
+  const client = await getClient(userId);
+  try {
+    const familyClause = includeFamily
+      ? `OR f.user_id IN (
+            SELECT fa.owner_user_id
+            FROM family_access fa
+            WHERE fa.family_user_id = $2
+              AND fa.is_active = TRUE
+              AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
+              AND (
+                (fa.access_permissions->>'can_view_food_library')::boolean = TRUE
+                OR (fa.access_permissions->>'food_list')::boolean = TRUE
+                OR (fa.access_permissions->>'can_manage_diary')::boolean = TRUE
+              )
+          )`
+      : '';
+    const result = await client.query(
+      `SELECT
+        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        ${DEFAULT_VARIANT_JSON_SQL}
+      FROM foods f
+      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+      WHERE f.barcode = $1
+        AND f.is_quick_food = FALSE
+        AND (
+          f.user_id = $2
+          ${familyClause}
+        )
+      ORDER BY (f.user_id = $2) DESC, f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
+      LIMIT 1`,
+      [barcode, userId]
+    );
+    return result.rows[0] || null;
+  } finally {
+    client.release();
+  }
+}
+/** The food an earlier request with this key already created, if any. */
+async function findFoodByClientId(userId: string, clientId: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
@@ -533,12 +605,10 @@ async function findFoodByBarcode(barcode: string, userId: string) {
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
       ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
-      WHERE f.barcode = $1 AND f.user_id = $2 AND f.is_quick_food = FALSE
-      ORDER BY f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
-      LIMIT 1`,
-      [barcode, userId]
+      WHERE f.user_id = $1 AND f.client_id = $2`,
+      [userId, clientId]
     );
-    return result.rows[0] || null;
+    return result.rows[0] ?? null;
   } finally {
     client.release();
   }
@@ -637,44 +707,12 @@ async function updateFood(id: string, userId: string, foodData: FoodUpdate) {
 
     // Mirror createFood: a caller that sets a provider-hosted URL here (e.g.
     // backfilling the photo onto an already-imported food) gets a local copy
-    // too, rather than leaving the row permanently hotlinked.
+    // too, rather than leaving the row permanently hotlinked. Runs in the
+    // background, after responding (#3532).
     if (updated && foodData.images !== undefined) {
-      try {
-        const localizedImages = await localizeImages(
-          updated.images,
-          updated.id,
-          'foods'
-        );
-        if (localizedImages) {
-          // Downloads happen outside the transaction, so another request can
-          // have replaced `images` in the meantime. Only write the localized
-          // result back if the row still holds exactly what we localized;
-          // otherwise the newer value wins and this stale write is skipped.
-          const localizeWrite = await client.query(
-            'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-            [
-              JSON.stringify(localizedImages),
-              updated.id,
-              JSON.stringify(toImageArray(updated.images)),
-            ]
-          );
-          if (localizeWrite.rowCount === 0) {
-            log(
-              'debug',
-              `[food.updateFood] Images for ${updated.id} changed during localization; keeping the newer value`
-            );
-          } else {
-            updated.images = localizedImages;
-          }
-        }
-      } catch (imageError) {
-        // Non-fatal, as in createFood: keep the row and its remote URLs.
-        log(
-          'warn',
-          `[food.updateFood] Image localization failed for ${updated.id}; keeping remote URLs:`,
-          imageError
-        );
-      }
+      trackBackgroundWork(
+        localizeFoodImagesInBackground(updated.id, updated.images, userId)
+      );
     }
     return updated;
   } finally {
@@ -796,10 +834,15 @@ async function getFoodsWithPagination(
     const selectQueryParams = [...queryParams];
     let selectParamIndex = paramIndex;
     if (searchTerm) {
-      const exactMatchParamIndex = selectParamIndex;
-      selectQueryParams.push(`%${searchTerm}%`);
-      selectParamIndex++;
-      orderByClause = `${buildSqlExactMatchOrder("CONCAT(f.brand, ' ', f.name)", exactMatchParamIndex)}, ${orderByClause}`;
+      const relevance = buildSqlRelevanceOrder(
+        'f.name',
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        selectParamIndex
+      );
+      selectQueryParams.push(...relevance.queryParams);
+      selectParamIndex = relevance.nextParamIndex;
+      orderByClause = `${relevance.orderClause}, ${orderByClause}`;
     }
     query += ` ORDER BY ${orderByClause}`;
     query += ` LIMIT $${selectParamIndex} OFFSET $${selectParamIndex + 1}`;
@@ -857,6 +900,171 @@ async function countFoods(
     client.release();
   }
 }
+
+export type FoodUsageSort =
+  'auto' | 'relevance' | 'most_used' | 'recent' | 'name';
+
+export interface FoodUsageSearchOptions {
+  searchTerm?: string | null;
+  // Match the food name exactly (ignoring case) instead of by words.
+  exactName?: boolean;
+  // First and last day (YYYY-MM-DD, inclusive) of the usage window, taken
+  // from the profile's own "today" by the caller.
+  sinceDate: string;
+  untilDate: string;
+  sort: FoodUsageSort;
+  usedOnly: boolean;
+  limit: number;
+  offset: number;
+}
+
+// One food from searchFoodsWithUsage: the catalog columns, the default
+// serving as JSON (its fields are null when the food has none) and usage.
+export interface FoodUsageRow {
+  id: string;
+  name: string;
+  brand: string | null;
+  barcode: string | null;
+  is_custom: boolean;
+  user_id: string | null;
+  shared_with_public: boolean;
+  provider_external_id: string | null;
+  provider_type: string | null;
+  provider_verified: boolean;
+  images: unknown;
+  notes: string | null;
+  times_used: number;
+  last_used: string | null;
+  default_variant: ({ id: string | null } & Record<string, unknown>) | null;
+}
+
+export interface FoodUsageSearchResult {
+  rows: FoodUsageRow[];
+  totalCount: number;
+  // How many of the matching foods were logged in the window.
+  usedCount: number;
+}
+
+// The profile's own diary entries per food in the window. $1 = user id,
+// $2/$3 = first/last day.
+const FOOD_USAGE_SUBQUERY_SQL = `
+  SELECT fe.food_id, COUNT(*)::int AS times_used, MAX(fe.entry_date) AS last_used
+  FROM food_entries fe
+  WHERE fe.user_id = $1
+    AND fe.entry_date BETWEEN $2::date AND $3::date
+    AND fe.food_id IS NOT NULL
+  GROUP BY fe.food_id
+`;
+
+/**
+ * Food search with the profile's own usage attached: times_used and
+ * last_used over the window, 0/null for foods not logged in it. Opt-in for
+ * the AI tools; the app's food list keeps getFoodsWithPagination.
+ *
+ * Sort `auto` puts close name matches (exact, prefix, whole word) first and,
+ * among those, the ones logged in the window, most used first; then the
+ * remaining matches. Without a search term it is usage first.
+ */
+async function searchFoodsWithUsage(
+  userId: string,
+  options: FoodUsageSearchOptions
+): Promise<FoodUsageSearchResult> {
+  const { sinceDate, untilDate, sort, usedOnly, limit, offset } = options;
+  const searchTerm = options.searchTerm?.trim() || null;
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const params: SqlParam[] = [userId, sinceDate, untilDate];
+    const whereClauses = ['f.is_quick_food = FALSE'];
+    if (options.exactName) {
+      // A blank exact name matches nothing, not every food.
+      if (searchTerm) {
+        params.push(searchTerm);
+        whereClauses.push(`LOWER(f.name) = LOWER($${params.length}::text)`);
+      } else {
+        // Not even a food saved with an empty name.
+        whereClauses.push('FALSE');
+      }
+    } else {
+      const search = buildSqlSearch(
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        params.length + 1
+      );
+      whereClauses.push(...search.whereClauses);
+      params.push(...search.queryParams);
+    }
+    const usageJoin = `${usedOnly ? 'JOIN' : 'LEFT JOIN'} (${FOOD_USAGE_SUBQUERY_SQL}) u ON u.food_id = f.id`;
+    const whereSql = `WHERE ${whereClauses.join(' AND ')}`;
+
+    const countResult = await client.query(
+      `SELECT COUNT(*)::int AS total, COUNT(u.food_id)::int AS used
+       FROM foods f ${usageJoin} ${whereSql}`,
+      params
+    );
+
+    const selectParams = [...params];
+    let tier: string | null = null;
+    // Bind the relevance terms only when the ORDER BY uses them: Postgres
+    // rejects a statement with parameters it cannot type.
+    if (searchTerm && sort !== 'name') {
+      const relevance = buildSqlRelevanceOrder(
+        'f.name',
+        "CONCAT(f.brand, ' ', f.name)",
+        searchTerm,
+        selectParams.length + 1
+      );
+      selectParams.push(...relevance.queryParams);
+      tier = relevance.orderClause;
+    }
+    const byUsage = 'u.times_used DESC NULLS LAST, u.last_used DESC NULLS LAST';
+    const byRecent =
+      'u.last_used DESC NULLS LAST, u.times_used DESC NULLS LAST';
+    const tail = [tier, 'f.name ASC', 'f.id ASC'].filter(Boolean).join(', ');
+    let orderBy: string;
+    switch (sort) {
+      case 'name':
+        orderBy = 'f.name ASC, f.id ASC';
+        break;
+      case 'relevance':
+        orderBy = tail;
+        break;
+      case 'most_used':
+        orderBy = `${byUsage}, ${tail}`;
+        break;
+      case 'recent':
+        orderBy = `${byRecent}, ${tail}`;
+        break;
+      case 'auto':
+      default:
+        orderBy = tier
+          ? `(${tier} > 2), (u.food_id IS NULL), ${byUsage}, ${tail}`
+          : `(u.food_id IS NULL), ${byUsage}, ${tail}`;
+    }
+    selectParams.push(limit, offset);
+    const rowsResult = await client.query(
+      `SELECT
+        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        COALESCE(u.times_used, 0) AS times_used,
+        u.last_used,
+        ${DEFAULT_VARIANT_JSON_SQL}
+      FROM foods f
+      ${usageJoin}
+      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+      ${whereSql}
+      ORDER BY ${orderBy}
+      LIMIT $${selectParams.length - 1} OFFSET $${selectParams.length}`,
+      selectParams
+    );
+    return {
+      rows: rowsResult.rows,
+      totalCount: countResult.rows[0].total,
+      usedCount: countResult.rows[0].used,
+    };
+  } finally {
+    client.release();
+  }
+}
+
 async function getFoodDeletionImpact(
   foodId: string,
   authenticatedUserId: string
@@ -917,6 +1125,10 @@ async function getFoodDeletionImpact(
       otherUserMealFoodsResult,
       otherUserMealPlansResult,
       otherUserTemplatesResult,
+      otherUserActionTagsResult,
+      otherUserFavoritesResult,
+      otherUserRecipeMappingsResult,
+      otherUserWaterContainersResult,
     ] = await Promise.all([
       client.query(
         'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
@@ -942,6 +1154,33 @@ async function getFoodDeletionImpact(
         'SELECT COUNT(*) FROM meal_plan_template_assignments mpta JOIN meal_plan_templates mpt ON mpta.template_id = mpt.id WHERE mpta.food_id = $1 AND mpt.user_id != $2',
         [foodId, authenticatedUserId]
       ),
+      // An action tag stores the food id in JSON, with no foreign key, so a
+      // delete would leave another account's tag pointing at nothing.
+      systemClient.query(
+        `SELECT COUNT(*) FROM action_tags
+         WHERE action->>'type' = 'food' AND lower(action->>'food_id') = lower($1)
+           AND user_id != $2`,
+        [foodId, authenticatedUserId]
+      ),
+      // These three also point at the library row from other accounts: favorites
+      // and recipe mappings cascade away with it, water containers lose their
+      // linked food. Not shown as separate counts, but they must make the food
+      // "used by others" so deleteFood hides it instead.
+      systemClient.query(
+        'SELECT COUNT(*) FROM food_favorites WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        'SELECT COUNT(*) FROM recipe_food_mappings WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        `SELECT COUNT(*) FROM user_water_containers
+         WHERE (linked_food_id = $1
+                OR linked_variant_id IN (SELECT id FROM food_variants WHERE food_id = $1))
+           AND user_id != $2`,
+        [foodId, authenticatedUserId]
+      ),
     ]);
 
     const mealFoodsCount =
@@ -965,7 +1204,11 @@ async function getFoodDeletionImpact(
       otherUserFoodEntriesCount +
       parseInt(otherUserMealFoodsResult.rows[0].count, 10) +
       parseInt(otherUserMealPlansResult.rows[0].count, 10) +
-      parseInt(otherUserTemplatesResult.rows[0].count, 10);
+      parseInt(otherUserTemplatesResult.rows[0].count, 10) +
+      parseInt(otherUserActionTagsResult.rows[0].count, 10) +
+      parseInt(otherUserFavoritesResult.rows[0].count, 10) +
+      parseInt(otherUserRecipeMappingsResult.rows[0].count, 10) +
+      parseInt(otherUserWaterContainersResult.rows[0].count, 10);
 
     let familySharedUsers: string[] = [];
     if (foodOwnerId === authenticatedUserId) {
@@ -1806,11 +2049,13 @@ export { findVisibleFoodByName };
 export { findFoodByProviderExternalId };
 export { updateFoodVariantNutrition };
 export { getFoodById };
+export { findFoodByClientId };
 export { getFoodOwnerId };
 export { updateFood };
 export { deleteFood };
 export { getFoodsWithPagination };
 export { countFoods };
+export { searchFoodsWithUsage };
 export { getFoodDeletionImpact };
 export { createFoodsInBulk };
 export { createFoodWithClient };
@@ -1833,11 +2078,13 @@ export default {
   findFoodByProviderExternalId,
   updateFoodVariantNutrition,
   getFoodById,
+  findFoodByClientId,
   getFoodOwnerId,
   updateFood,
   deleteFood,
   getFoodsWithPagination,
   countFoods,
+  searchFoodsWithUsage,
   getFoodDeletionImpact,
   createFoodsInBulk,
   getFoodsNeedingReview,

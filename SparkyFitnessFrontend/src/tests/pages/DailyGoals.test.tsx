@@ -10,6 +10,8 @@ jest.mock('@/hooks/useAuth', () => ({
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     energyUnit: 'kcal',
+    weightUnit: 'kg',
+    convertWeight: (val: number) => val,
     convertEnergy: (val: number) => val,
     getEnergyUnitString: () => 'kcal',
   }),
@@ -28,6 +30,11 @@ jest.mock('@/hooks/Goals/useGoals', () => ({
     mutateAsync: jest.fn(),
     isPending: false,
   }),
+}));
+
+jest.mock('@/hooks/Diary/useDailyProgress', () => ({
+  useDailySummary: () => ({ data: undefined }),
+  useMostRecentWeightQuery: () => ({ data: undefined }),
 }));
 
 jest.mock('@/hooks/Goals/useNutrientAutoCalculate', () => ({

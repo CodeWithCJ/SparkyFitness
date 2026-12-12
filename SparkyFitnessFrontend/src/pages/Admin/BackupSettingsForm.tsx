@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Loader2, Save, Play, Upload, Download } from 'lucide-react';
+import { Loader2, Save, Play, Upload, Archive } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { TimeInput } from '@/components/ui/TimeInput';
 import { Switch } from '@/components/ui/switch';
@@ -16,9 +16,11 @@ interface BackupSettingsFormProps {
   onSave: (settings: BackupSettingsMutator) => void;
   onManualBackup: () => void;
   onRestore: (file: File) => void;
+  onRestoreStoredBackup: (fileName: string) => void;
   isSaving: boolean;
   isRunningBackup: boolean;
   isRestoring: boolean;
+  restoringFileName?: string;
   backupLocation: string;
 }
 
@@ -27,9 +29,11 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
   onSave,
   onManualBackup,
   onRestore,
+  onRestoreStoredBackup,
   isSaving,
   isRunningBackup,
   isRestoring,
+  restoringFileName,
   backupLocation,
 }) => {
   const { t } = useTranslation();
@@ -118,10 +122,6 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
       onRestore(e.target.files[0]);
       e.target.value = '';
     }
-  };
-
-  const handleDownloadBackup = () => {
-    setIsBackupListOpen(true);
   };
 
   return (
@@ -242,17 +242,20 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
           {t('admin.backupSettings.runManualBackup', 'Run Manual Backup Now')}
         </Button>
         <Button
-          onClick={handleDownloadBackup}
+          onClick={() => setIsBackupListOpen(true)}
           className="flex items-center gap-2"
         >
-          <Download className="h-4 w-4" />
-          {t('admin.backupSettings.downloadBackup', 'Download Backup')}
+          <Archive className="h-4 w-4" />
+          {t('admin.backupSettings.availableBackups', 'Available Backups')}
         </Button>
       </div>
 
       <BackupListDialog
         open={isBackupListOpen}
         onOpenChange={setIsBackupListOpen}
+        onRestore={onRestoreStoredBackup}
+        isRestoring={isRestoring}
+        restoringFileName={restoringFileName}
       />
 
       {/* Restore Section */}
@@ -277,7 +280,7 @@ export const BackupSettingsForm: React.FC<BackupSettingsFormProps> = ({
           )}
         </p>
         <div className="relative">
-          {isRestoring && (
+          {isRestoring && !restoringFileName && (
             <div className="absolute inset-0 bg-background/50 z-10 flex items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
             </div>

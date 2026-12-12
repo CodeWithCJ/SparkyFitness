@@ -42,14 +42,8 @@ beforeEach(() => {
 });
 
 describe('coachRepository', () => {
-  it('getNutritionAggregates scopes by user and date range and returns the aggregate row', async () => {
-    const row = {
-      total_calories: '2100',
-      avg_protein: '80.1',
-      avg_carbs: '210.5',
-      avg_fat: '70.2',
-      entry_count: 12,
-    };
+  it('getNutritionAggregates scopes by user and date range and returns the entry count', async () => {
+    const row = { entry_count: 12 };
     mockClient.query.mockResolvedValue({ rows: [row] });
 
     const result = await coachRepository.getNutritionAggregates(
@@ -61,10 +55,28 @@ describe('coachRepository', () => {
     expect(result).toBe(row);
     const [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).toContain('FROM food_entries');
-    expect(sql).toContain('NULLIF(serving_size, 0)');
+    expect(sql).toContain('COUNT(*)::int AS entry_count');
     expect(params).toEqual(['user-1', '2026-06-01', '2026-06-07']);
     expect(mockClient.release).toHaveBeenCalled();
+    // Averages moved to the per-day nutrition totals; no per-entry AVG is left.
+    expect(sql).not.toContain('AVG(');
   });
+
+  it.each([
+    ['getExerciseAggregates', ['user-1', '2026-06-01', '2026-06-07']],
+    ['get30DayExerciseAggregates', ['user-1', '2026-06-07']],
+  ] as const)(
+    '%s does not count Active Calories rows as workouts',
+    async (fn, args) => {
+      mockClient.query.mockResolvedValue({ rows: [{}] });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (coachRepository as any)[fn](...args);
+      const [sql] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        "FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
+      );
+    }
+  );
 
   it('getLatestWeightInRange returns null when no weight is logged', async () => {
     const result = await coachRepository.getLatestWeightInRange(
@@ -389,6 +401,11 @@ describe('exerciseEntry range/usage queries', () => {
     expect(sql).toContain('GROUP BY entry_date');
     expect(sql).toContain('entry_date BETWEEN $2 AND $3');
     expect(params).toEqual(['user-1', '2026-06-01', '2026-06-11']);
+    // Workouts only, and the bigint steps sum cast so node-pg returns a number.
+    expect(sql).toContain(
+      "COUNT(*) FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
+    );
+    expect(sql).toContain('SUM(COALESCE(steps, 0))::float8 AS steps');
   });
 
   it('getRecentExerciseEntries joins the exercise catalog', async () => {
@@ -450,6 +467,105 @@ describe('exerciseEntry range/usage queries', () => {
     const [setsSql, setsParams] = mockClient.query.mock.calls[1];
     expect(setsSql).toContain('exercise_entry_id = ANY($1)');
     expect(setsParams).toEqual([['ee-1', 'ee-2']]);
+  });
+
+  it('getExerciseDiaryPage pages the entries and leaves out daily Active Calories', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ total: 7 }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'ee-3' }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      });
+
+    const result = await exerciseEntryRepository.getExerciseDiaryPage(
+      'user-1',
+      '2026-06-01',
+      '2026-06-11',
+      { limit: 2, offset: 2 }
+    );
+
+    expect(result).toEqual({
+      entries: [{ id: 'ee-3' }],
+      sets: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      totalCount: 7,
+    });
+    const calls = mockClient.query.mock.calls;
+    // One read-only snapshot, so total_count matches the page.
+    expect(calls[0][0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    expect(calls[calls.length - 1][0]).toBe('COMMIT');
+    const [countSql, countParams] = calls[1];
+    expect(countSql).toContain(
+      "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
+    );
+    expect(countParams).toEqual(['user-1', '2026-06-01', '2026-06-11']);
+    // A logged workout's exercise named Active Calories is kept.
+    expect(countSql).toContain('OR ee.exercise_preset_entry_id IS NOT NULL');
+    const [entriesSql, entriesParams] = calls[2];
+    expect(entriesSql).toContain(
+      "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
+    );
+    expect(entriesSql).toContain(
+      'ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC'
+    );
+    expect(entriesSql).toContain('LIMIT $4 OFFSET $5');
+    expect(entriesParams).toEqual(['user-1', '2026-06-01', '2026-06-11', 2, 2]);
+    expect(calls[3][1]).toEqual([['ee-3']]);
+  });
+
+  it('getExerciseDiaryPage keeps Active Calories when asked', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ total: 0 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const result = await exerciseEntryRepository.getExerciseDiaryPage(
+      'user-1',
+      '2026-06-01',
+      '2026-06-11',
+      { limit: 20, offset: 0, includeDailyEnergy: true }
+    );
+
+    expect(result).toEqual({ entries: [], sets: [], totalCount: 0 });
+    // BEGIN, count, entries, COMMIT: no sets query for an empty page.
+    expect(mockClient.query).toHaveBeenCalledTimes(4);
+    for (const [sql] of mockClient.query.mock.calls) {
+      expect(sql).not.toContain('Active Calories');
+    }
+  });
+
+  it('getExerciseDiaryPage rolls back when a read fails', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'));
+
+    await expect(
+      exerciseEntryRepository.getExerciseDiaryPage(
+        'user-1',
+        '2026-06-01',
+        '2026-06-11',
+        { limit: 20, offset: 0 }
+      )
+    ).rejects.toThrow('boom');
+    expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('getExerciseDiaryPage discards a connection that cannot roll back', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(
+      exerciseEntryRepository.getExerciseDiaryPage(
+        'user-1',
+        '2026-06-01',
+        '2026-06-11',
+        { limit: 20, offset: 0 }
+      )
+    ).rejects.toThrow('boom');
+    expect(mockClient.release).toHaveBeenCalledWith(true);
   });
 
   it('getExerciseDiaryRange skips the sets query when there are no entries', async () => {
@@ -568,7 +684,17 @@ describe('foodEntry recent/usage queries', () => {
 
 describe('goalRepository.getGoalTimeline', () => {
   it('returns the compact goal history newest first', async () => {
-    const rows = [{ id: 'goal-1', goal_date: '2026-06-01', calories: 2200 }];
+    const rows = [
+      {
+        id: 'goal-1',
+        goal_date: '2026-06-01',
+        calories: 2200,
+        protein: null,
+        carbs: null,
+        fat: null,
+        water_goal_ml: null,
+      },
+    ];
     mockClient.query.mockResolvedValue({ rows });
 
     const result = await goalRepository.getGoalTimeline('user-1');

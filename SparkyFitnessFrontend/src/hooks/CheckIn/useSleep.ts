@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { sleepKeys } from '@/api/keys/checkin';
+import { reportKeys } from '@/api/keys/reports';
 import {
   deleteSleepEntry,
   getSleepEntries,
@@ -29,7 +30,11 @@ export const useSaveSleepEntryMutation = () => {
   return useMutation({
     mutationFn: saveSleepEntry,
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: sleepKeys.all });
+      // Recovery and the Sleep ring are worked out from the night.
+      queryClient.invalidateQueries({ queryKey: reportKeys.dailyScoresAll });
+      queryClient.invalidateQueries({ queryKey: reportKeys.fitnessFatigueAll });
     },
     meta: {
       successMessage: t(
@@ -51,7 +56,11 @@ export const useUpdateSleepEntryMutation = () => {
     mutationFn: ({ id, data }: { id: string; data: Partial<SleepEntry> }) =>
       updateSleepEntry(id, data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: sleepKeys.all });
+      // Recovery and the Sleep ring are worked out from the night.
+      queryClient.invalidateQueries({ queryKey: reportKeys.dailyScoresAll });
+      queryClient.invalidateQueries({ queryKey: reportKeys.fitnessFatigueAll });
     },
     meta: {
       successMessage: t(
@@ -72,7 +81,11 @@ export const useDeleteSleepEntryMutation = () => {
   return useMutation({
     mutationFn: deleteSleepEntry,
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: sleepKeys.all });
+      // Recovery and the Sleep ring are worked out from the night.
+      queryClient.invalidateQueries({ queryKey: reportKeys.dailyScoresAll });
+      queryClient.invalidateQueries({ queryKey: reportKeys.fitnessFatigueAll });
     },
     meta: {
       successMessage: t(

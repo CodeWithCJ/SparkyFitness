@@ -15,6 +15,10 @@ import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { createUploadMiddleware } from '../middleware/uploadMiddleware.js';
 import {
+  entryImageUrlFor,
+  removeUnusedEntryImage,
+} from '../services/exerciseEntryImageService.js';
+import {
   demoGuard,
   demoUploadGuard,
 } from '../middleware/demoGuardMiddleware.js';
@@ -27,8 +31,10 @@ import {
   attachExerciseEntryDistanceSeriesRequestSchema,
   setExerciseEntryDistanceRequestSchema,
   setExerciseEntryEffortRequestSchema,
+  setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
   isEntryTimeString,
+  isValidTimeZone,
 } from '@workspace/shared';
 import exerciseCalorieLinkService, {
   CalorieLinkError,
@@ -66,6 +72,29 @@ const exerciseEntryStorage = multer.diskStorage({
   },
 });
 const upload = createUploadMiddleware(exerciseEntryStorage);
+/**
+ * multer has stored the image before the handler runs, so a request that is
+ * refused or fails would otherwise leave a file no entry points at.
+ */
+const discardUploadOnFailure = (
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) => {
+  const uploadedPath = (req as express.Request & { file?: { path?: string } })
+    .file?.path;
+  if (uploadedPath) {
+    res.once('finish', () => {
+      if (res.statusCode < 400) return;
+      // An entry saved before a later step failed still points at the file,
+      // and removeUnusedEntryImage keeps it.
+      const imageUrl = entryImageUrlFor(uploadedPath);
+      if (imageUrl) void removeUnusedEntryImage(imageUrl);
+      else fs.promises.unlink(uploadedPath).catch(() => {});
+    });
+  }
+  next();
+};
 // Apply diary permission check to all exercise entry routes
 router.use(checkPermissionMiddleware('diary'));
 /**
@@ -300,6 +329,7 @@ router.post(
   authenticate,
   demoUploadGuard,
   upload.single('image'),
+  discardUploadOnFailure,
   async (req, res, next) => {
     try {
       let entryData;
@@ -346,6 +376,19 @@ router.post(
           error: 'entry_time must be in HH:MM (24h) format.',
         });
       }
+      // The zone `entry_time` was read in, when it is not the profile's.
+      const record_timezone =
+        entryData.record_timezone === '' ? null : entryData.record_timezone;
+      if (
+        record_timezone !== null &&
+        record_timezone !== undefined &&
+        (typeof record_timezone !== 'string' ||
+          !isValidTimeZone(record_timezone))
+      ) {
+        return res.status(400).json({
+          error: 'record_timezone must be an IANA time zone.',
+        });
+      }
       if (activity_details && typeof activity_details === 'string') {
         try {
           entryData.activity_details = JSON.parse(activity_details);
@@ -363,13 +406,13 @@ router.post(
           .status(400)
           .json({ error: 'Exercise ID must be a valid UUID.' });
       }
-      let imageUrl = entryData.image_url || null;
+      // Only the server's own upload sets the image: the stored path is later
+      // deleted from disk, so it must never come from the request body.
+      let imageUrl = null;
       // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
       if (req.file) {
-        // Construct the URL path for the image
-        const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
-        imageUrl = `/uploads/exercise_entries/${today}/${req.file.filename}`;
+        imageUrl = entryImageUrlFor(req.file.path);
       }
 
       const targetUserId = req.body.user_id || req.userId;
@@ -408,6 +451,10 @@ router.post(
           calories_applied: caloriesApplied,
           entry_date,
           entry_time,
+          // Omitted stays undefined: an assigned-workout retry updates the
+          // stored row, and null there would erase its zone. The insert path
+          // defaults to null itself.
+          record_timezone,
           notes,
           sets,
           reps,
@@ -539,7 +586,6 @@ router.post('/from-plan', authenticate, async (req, res, next) => {
           reps: exerciseData.reps,
           weight: exerciseData.weight,
           workout_plan_assignment_id,
-          image_url: exerciseData.image_url,
         }
       );
       loggedEntries.push(newEntry);
@@ -748,6 +794,7 @@ router.put(
   authenticate,
   demoUploadGuard,
   upload.single('image'),
+  discardUploadOnFailure,
   async (req, res, next) => {
     const { id } = req.params;
     let updateData;
@@ -833,11 +880,14 @@ router.put(
         .status(400)
         .json({ error: 'Exercise ID must be a valid UUID.' });
     }
+    // A client may clear the image with null, but only the server's own
+    // upload sets one, since the replaced path is deleted from disk. A string
+    // sent back unchanged is ignored like any other.
+    if (updateData.image_url !== null) delete updateData.image_url;
     // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{ ... Remove this comment to see the full error message
     if (req.file) {
-      const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{ ... Remove this comment to see the full error message
-      updateData.image_url = `/uploads/exercise_entries/${today}/${req.file.filename}`;
+      updateData.image_url = entryImageUrlFor(req.file.path);
     }
     // Add new fields to updateData
     updateData.distance = distance;
@@ -912,6 +962,10 @@ router.put(
  *                 type: number
  *                 nullable: true
  *                 description: Stride length in cm; null clears it. Changes nothing else on the entry.
+ *               avgCadence:
+ *                 type: number
+ *                 nullable: true
+ *                 description: Average cadence in steps per minute; null clears it. Changes nothing else on the entry.
  *     responses:
  *       204:
  *         description: Telemetry attached.
@@ -946,7 +1000,8 @@ router.post('/:id/watch-telemetry', authenticate, async (req, res, next) => {
       parsed.data.activeEnergyKcal,
       parsed.data.durationMinutes,
       parsed.data.appleZones,
-      parsed.data.strideLengthCm
+      parsed.data.strideLengthCm,
+      parsed.data.avgCadence
     );
     res.status(204).send();
   } catch (error) {
@@ -1401,6 +1456,73 @@ router.post('/:id/effort', authenticate, demoGuard, async (req, res, next) => {
     next(error);
   }
 });
+/**
+ * @swagger
+ * /exercise-entries/{id}/vo2-estimate:
+ *   post:
+ *     summary: Leave a run out of the estimated VO2 max, or put it back
+ *     tags: [Fitness & Workouts]
+ *     description: >
+ *       Every qualifying run in the last six weeks counts toward the estimated
+ *       VO2 max. `excluded: true` leaves this run out (a race, a trail run or a
+ *       run with a bad heart rate strap); `false` puts it back. Only this entry
+ *       changes, running power and distance totals still count it, and later
+ *       syncs or edits of the entry keep the choice.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [excluded]
+ *             properties:
+ *               excluded: { type: boolean }
+ *     responses:
+ *       204:
+ *         description: Saved.
+ *       400:
+ *         description: Invalid request body or exercise entry ID.
+ *       404:
+ *         description: Exercise entry not found.
+ */
+router.post(
+  '/:id/vo2-estimate',
+  authenticate,
+  demoGuard,
+  async (req, res, next) => {
+    const { id } = req.params;
+    if (!id || typeof id !== 'string' || !isValidUuid(id)) {
+      return res.status(400).json({
+        error: 'Exercise Entry ID is required and must be a valid UUID.',
+      });
+    }
+    const parsed = setExerciseEntryVo2EstimateRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.message });
+    }
+    try {
+      await exerciseEntryService.setExerciseEntryVo2Estimate(
+        req.userId,
+        req.originalUserId || req.userId,
+        id,
+        parsed.data
+      );
+      res.status(204).send();
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      const message = error instanceof Error ? error.message : '';
+      if (status === 404 || message.startsWith('Exercise entry not found')) {
+        return res.status(404).json({ error: message });
+      }
+      next(error);
+    }
+  }
+);
 /**
  * @swagger
  * /exercise-entries/{id}/calorie-link/suggestions:

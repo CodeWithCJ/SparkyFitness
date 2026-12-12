@@ -4,6 +4,8 @@ import EditExerciseEntryDialog from '@/pages/Diary/EditExerciseEntryDialog';
 import type { ExerciseEntry } from '@/types/exercises';
 
 const mockUpdateExerciseEntry = jest.fn();
+const mockAssignBike = jest.fn();
+const mockSetVo2Estimate = jest.fn();
 
 // The published uuid build is ESM-only and ts-jest doesn't transform
 // node_modules; the dialogs only need unique dnd keys.
@@ -35,6 +37,8 @@ jest.mock('@/contexts/PreferencesContext', () => ({
           ? value / KM_PER_MILE
           : value * KM_PER_MILE,
     timezone: 'UTC',
+    energyUnit: 'kcal',
+    getEnergyUnitString: (unit: string) => unit,
   }),
 }));
 
@@ -48,6 +52,10 @@ jest.mock('@/utils/logging', () => ({
 jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useUpdateExerciseEntryMutation: () => ({
     mutateAsync: mockUpdateExerciseEntry,
+    isPending: false,
+  }),
+  useSetVo2EstimateMutation: () => ({
+    mutate: mockSetVo2Estimate,
     isPending: false,
   }),
   exerciseDetailsOptions: (exerciseId: string) => ({
@@ -75,6 +83,16 @@ jest.mock('@/components/ExerciseActivityDetailsEditor', () => ({
 
 jest.mock('@/hooks/Shoes/useShoes', () => ({
   useAssignShoeMutation: () => ({ mutateAsync: jest.fn() }),
+}));
+
+jest.mock('@/hooks/Bikes/useBikes', () => ({
+  useAssignBikeMutation: () => ({ mutateAsync: mockAssignBike }),
+}));
+
+jest.mock('@/components/Bikes/BikeSelect', () => ({
+  BikeSelect: ({ onChange }: { onChange: (id: string | null) => void }) => (
+    <button data-testid="bike-select" onClick={() => onChange('bike-9')} />
+  ),
 }));
 
 jest.mock('@/components/Shoes/ShoeSelect', () => ({
@@ -132,6 +150,7 @@ const saveEntry = async () => {
       calories_applied: number | null;
       steps: number | null;
       sets: Array<{
+        weight?: number | null;
         duration?: number | null;
         distance?: number | null;
         rest_time?: number | null;
@@ -227,6 +246,35 @@ describe('EditExerciseEntryDialog cardio set write', () => {
     // No cardio override lands on a strength set: rest survives, distance
     // stays absent on the set.
     expect(data.sets[0]).toMatchObject({ rest_time: 90, distance: null });
+  });
+  describe('bike or shoe on cardio entries', () => {
+    it('offers a bike, not a shoe, on a ride and links the chosen bike on save', async () => {
+      renderDialog(
+        makeEntry({
+          exercise_snapshot: {
+            id: 'ex-2',
+            name: 'Cycling',
+            category: 'Cardio',
+            modality: 'duration_distance',
+          },
+        } as unknown as Partial<ExerciseEntry>)
+      );
+      expect(screen.queryByTestId('shoe-select')).toBeNull();
+      fireEvent.click(screen.getByTestId('bike-select'));
+      await saveEntry();
+      await waitFor(() =>
+        expect(mockAssignBike).toHaveBeenCalledWith({
+          exerciseEntryId: 'entry-1',
+          bikeId: 'bike-9',
+        })
+      );
+    });
+
+    it('offers a shoe, not a bike, on a run', () => {
+      renderDialog(makeEntry());
+      expect(screen.getByTestId('shoe-select')).toBeTruthy();
+      expect(screen.queryByTestId('bike-select')).toBeNull();
+    });
   });
 });
 
@@ -406,6 +454,33 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBeUndefined();
   });
 
+  it('clears deleted-set metadata when a new set is added after removing every set', async () => {
+    const entry = strengthEntry();
+    const { container } = renderDialog({
+      ...entry,
+      sets: entry.sets!.map((set) => ({
+        ...set,
+        notes: 'Deleted personal record',
+        is_pr: true,
+        completed_at: '2026-11-01T17:00:00Z',
+      })),
+    });
+    fireEvent.click(
+      container.ownerDocument
+        .querySelector('svg.lucide-trash-2')!
+        .closest('button')!
+    );
+    fireEvent.click(screen.getByText('Add Set'));
+
+    const { data } = await saveEntry();
+    expect(data.sets).toHaveLength(1);
+    expect(data.sets[0]).toMatchObject({
+      notes: null,
+      is_pr: false,
+      completed_at: null,
+    });
+  });
+
   it('recalculates the total when a two-set cardio entry drops to one set', async () => {
     const { container } = renderDialog(
       makeEntry({
@@ -460,6 +535,35 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     expect(data.calories_burned).toBe(0);
   });
 
+  it('sends an explicitly cleared rep field as null over JSON', async () => {
+    renderDialog(
+      makeEntry({
+        sets: [
+          {
+            ...cardioSet,
+            weight: 40,
+            reps: 8,
+            duration: null,
+            distance: null,
+            rest_time: 120,
+          },
+        ],
+        exercise_snapshot: {
+          id: 'ex-1',
+          name: 'Bench Press',
+          category: 'Strength',
+          modality: 'weight_reps',
+        },
+      } as unknown as Partial<ExerciseEntry>)
+    );
+    fireEvent.change(screen.getByDisplayValue('8'), { target: { value: '' } });
+    const { data } = await saveEntry();
+    expect(JSON.parse(JSON.stringify(data)).sets[0]).toHaveProperty(
+      'reps',
+      null
+    );
+  });
+
   it('keeps the stored duration when added strength sets carry no timing', async () => {
     renderDialog(
       makeEntry({
@@ -479,5 +583,274 @@ describe('EditExerciseEntryDialog calories after changing sets', () => {
     const { data } = await saveEntry();
     expect(data.duration_minutes).toBe(45);
     expect(data.calories_burned).toBeUndefined();
+  });
+
+  const strengthRestEntry = (overrides?: Partial<ExerciseEntry>) =>
+    makeEntry({
+      duration_minutes: 5.4,
+      calories_burned: 29,
+      distance: null,
+      sets: [
+        {
+          ...cardioSet,
+          id: 7,
+          set_number: 1,
+          reps: 12,
+          weight: 40,
+          duration: null,
+          distance: null,
+          rest_time: 75,
+        },
+        {
+          ...cardioSet,
+          id: 8,
+          set_number: 2,
+          reps: 12,
+          weight: 45,
+          duration: null,
+          distance: null,
+          rest_time: 75,
+        },
+        {
+          ...cardioSet,
+          id: 9,
+          set_number: 3,
+          reps: 12,
+          weight: 45,
+          duration: null,
+          distance: null,
+          rest_time: 75,
+        },
+      ],
+      exercise_snapshot: {
+        id: 'ex-1',
+        name: 'Leg Extension',
+        category: 'Strength',
+        modality: 'weight_reps',
+      },
+      ...overrides,
+    } as unknown as Partial<ExerciseEntry>);
+
+  it('keeps an independently recorded strength duration when editing a set weight with rest timers', async () => {
+    renderDialog(strengthRestEntry());
+
+    const weightInput = screen.getByDisplayValue('40');
+    fireEvent.change(weightInput, { target: { value: '50' } });
+    fireEvent.blur(weightInput);
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets[0]).toMatchObject({ weight: 50 });
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('keeps an independently recorded strength duration when adding a rep-based set with rest timers', async () => {
+    renderDialog(strengthRestEntry());
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('keeps a diverged live-session preset duration when adding a set', async () => {
+    const liveSets = strengthRestEntry().sets!.map((set, index) => ({
+      ...set,
+      completed_at: `2026-12-10T14:0${index}:00Z`,
+    }));
+    renderDialog(
+      strengthRestEntry({
+        exercise_preset_entry_id: 'preset-session-1',
+        source: 'Sparky',
+        avg_heart_rate: 138,
+        sets: liveSets, // 3 * 75s = 3.75 min vs 5.4 min recorded
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('re-derives duration when adding a set on a web-logged preset entry whose rest timers equal recorded duration', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        exercise_preset_entry_id: 'preset-session-1',
+        source: 'Workout Preset',
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(7.2);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('re-derives duration when adding a set on a manual entry with typed avg heart rate whose rest timers equal recorded duration', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Manual',
+        avg_heart_rate: 138,
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(7.2);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('re-derives set-derived duration when adding a set on a Workout Plan entry', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Workout Plan',
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(7.2);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('preserves recorded duration when adding a set on an external synced entry even when rest timers equal duration', async () => {
+    const matchingRestSets = strengthRestEntry().sets!.map((set) => ({
+      ...set,
+      rest_time: 108, // 3 * 108s = 5.4 min, equal to initial duration_minutes
+    }));
+    renderDialog(
+      strengthRestEntry({
+        source: 'Health Connect',
+        sets: matchingRestSets,
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.click(screen.getByText('Add Set'));
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(5.4);
+    expect(data.sets).toHaveLength(4);
+    expect(data.calories_burned).toBeUndefined();
+  });
+
+  it('keeps an independently recorded manual duration when only rest_time changes on a timed set', async () => {
+    renderDialog(
+      makeEntry({
+        duration_minutes: 10,
+        calories_burned: 45,
+        distance: null,
+        sets: [
+          {
+            ...cardioSet,
+            id: 7,
+            set_number: 1,
+            reps: null,
+            weight: null,
+            duration: 60,
+            distance: null,
+            rest_time: 90,
+          },
+        ],
+        exercise_snapshot: {
+          id: 'ex-1',
+          name: 'Plank',
+          category: 'Strength',
+          modality: 'duration',
+        },
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    fireEvent.change(screen.getByDisplayValue('90'), {
+      target: { value: '120' },
+    });
+    const { data } = await saveEntry();
+    expect(data.duration_minutes).toBe(10);
+    expect(data.sets[0]).toMatchObject({ rest_time: 120 });
+    expect(data.calories_burned).toBeUndefined();
+  });
+});
+
+describe('EditExerciseEntryDialog VO2 max estimate switch', () => {
+  const renderEntry = (overrides?: Partial<ExerciseEntry>) =>
+    render(
+      <EditExerciseEntryDialog
+        entry={makeEntry(overrides)}
+        open
+        onOpenChange={() => {}}
+        onSave={() => {}}
+      />
+    );
+
+  beforeEach(() => {
+    mockSetVo2Estimate.mockClear();
+  });
+
+  it('is on for a run and leaves it out when switched off', () => {
+    renderEntry();
+    const toggle = screen.getByRole('switch', {
+      name: 'Use in VO₂ max estimate',
+    });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetVo2Estimate).toHaveBeenCalledWith(
+      { entryId: 'entry-1', excluded: true },
+      expect.any(Object)
+    );
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('shows a run that was left out as off', () => {
+    renderEntry({ exclude_from_vo2_estimate: true });
+    expect(
+      screen.getByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).not.toBeChecked();
+  });
+
+  it('is not shown for a ride', () => {
+    renderEntry({
+      exercise_snapshot: {
+        id: 'ex-2',
+        name: 'Road Cycling',
+        category: 'Cardio',
+        modality: 'duration_distance',
+      },
+    } as Partial<ExerciseEntry>);
+    expect(
+      screen.queryByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).not.toBeInTheDocument();
+  });
+
+  it("follows the server's sport when the name does not say run", () => {
+    renderEntry({
+      exercise_snapshot: {
+        id: 'ex-3',
+        name: 'Morning activity',
+        category: 'Cardio',
+        modality: 'duration_distance',
+      },
+      activity_sport: 'running',
+    } as Partial<ExerciseEntry>);
+    expect(
+      screen.getByRole('switch', { name: 'Use in VO₂ max estimate' })
+    ).toBeInTheDocument();
   });
 });

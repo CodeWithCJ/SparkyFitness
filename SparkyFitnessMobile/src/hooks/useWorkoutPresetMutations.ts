@@ -21,6 +21,7 @@ const isAuthzError = (error: unknown): boolean => {
   return error.message.includes('403') || error.message.includes('404');
 };
 
+/** Every cache that holds presets: lists, counts, library pages and search. */
 export function invalidateWorkoutPresetCaches(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: workoutPresetsQueryKey });
   void qc.invalidateQueries({ queryKey: ['workoutPresets', 'count'] });

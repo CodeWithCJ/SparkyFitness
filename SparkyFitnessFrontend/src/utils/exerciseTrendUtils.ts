@@ -1,6 +1,7 @@
 import {
   effectiveLoadKg,
-  epleyOneRepMaxKg,
+  countedTrendSets,
+  exerciseTrendEntryValueKg,
   resolveExerciseModality,
   type ExerciseProgressResponse,
 } from '@workspace/shared';
@@ -18,20 +19,22 @@ const setLoad = (entry: ExerciseProgressResponse, set: ProgressSet): number =>
     entry.body_weight_kg
   );
 
+// Per-entry values come from the shared rule the mobile exercise card uses
+// too: warm-ups, sets without reps and untouched workout-plan rows never count.
+// A day with only warm-ups or an untouched plan row has no point, rather
+// than a point at 0. Dates come from the primary series alone, as they always
+// have here, so a comparison value shows only beside a counted primary point.
+const hasCountedSets = (entry: ExerciseProgressResponse): boolean =>
+  countedTrendSets(entry).length > 0;
+
 const entryVolume = (entry: ExerciseProgressResponse): number =>
-  entry.sets.reduce(
-    (sum, set) => sum + (set.reps ?? 0) * setLoad(entry, set),
-    0
-  );
+  exerciseTrendEntryValueKg(entry, 'volume');
 
 const entryMaxLoad = (entry: ExerciseProgressResponse): number =>
-  Math.max(...entry.sets.map((set) => setLoad(entry, set)), 0);
+  exerciseTrendEntryValueKg(entry, 'maxLoad');
 
 const entryMaxEstimated1RM = (entry: ExerciseProgressResponse): number =>
-  Math.max(
-    ...entry.sets.map((set) => epleyOneRepMaxKg(setLoad(entry, set), set.reps)),
-    0
-  );
+  exerciseTrendEntryValueKg(entry, 'estimated1RM');
 
 /**
  * Returns the Monday (week start) of the week containing the given date.
@@ -63,10 +66,18 @@ const getTrendDateFormat = (aggregationLevel?: string) => {
 /**
  * Given an entry date and aggregation level, returns the Date to use as the bucket key.
  * For weekly aggregation this snaps to the Monday of that week.
+ * For monthly aggregation this uses the first day of the month.
+ * For yearly aggregation this uses January 1 of the year.
  */
 const getBucketDate = (date: Date, aggregationLevel: string): Date => {
   if (aggregationLevel === 'weekly' || aggregationLevel === 'week') {
     return getWeekStart(date);
+  }
+  if (aggregationLevel === 'monthly' || aggregationLevel === 'month') {
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  }
+  if (aggregationLevel === 'yearly' || aggregationLevel === 'year') {
+    return new Date(date.getFullYear(), 0, 1);
   }
   return date;
 };
@@ -81,16 +92,19 @@ export const calculateVolumeTrendData = (
   const formatStr = getTrendDateFormat(aggregationLevel);
   return Object.values(exerciseProgressData)
     .flat()
+    .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, volume: 0, comparisonVolume: 0 };
+          existingEntry = { date, bucketDate, volume: 0, comparisonVolume: 0 };
           acc.push(existingEntry);
         }
 
@@ -105,9 +119,14 @@ export const calculateVolumeTrendData = (
         }
         return acc;
       },
-      [] as { date: string; volume: number; comparisonVolume: number }[]
+      [] as {
+        date: string;
+        bucketDate: string;
+        volume: number;
+        comparisonVolume: number;
+      }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateMaxWeightTrendData = (
@@ -120,16 +139,24 @@ export const calculateMaxWeightTrendData = (
   const formatStr = getTrendDateFormat(aggregationLevel);
   return Object.values(exerciseProgressData)
     .flat()
+    .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, maxWeight: 0, comparisonMaxWeight: 0 };
+          existingEntry = {
+            date,
+            bucketDate,
+            maxWeight: 0,
+            comparisonMaxWeight: 0,
+          };
           acc.push(existingEntry);
         }
 
@@ -150,9 +177,14 @@ export const calculateMaxWeightTrendData = (
         }
         return acc;
       },
-      [] as { date: string; maxWeight: number; comparisonMaxWeight: number }[]
+      [] as {
+        date: string;
+        bucketDate: string;
+        maxWeight: number;
+        comparisonMaxWeight: number;
+      }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateEstimated1RMTrendData = (
@@ -165,16 +197,24 @@ export const calculateEstimated1RMTrendData = (
   const formatStr = getTrendDateFormat(aggregationLevel);
   return Object.values(exerciseProgressData)
     .flat()
+    .filter(hasCountedSets)
     .reduce(
       (acc, entry) => {
-        const date = formatDateInUserTimezone(
-          getBucketDate(parseISO(entry.entry_date), aggregationLevel),
-          formatStr
+        const bucket = getBucketDate(
+          parseISO(entry.entry_date),
+          aggregationLevel
         );
+        const date = formatDateInUserTimezone(bucket, formatStr);
+        const bucketDate = formatDateInUserTimezone(bucket, 'yyyy-MM-dd');
         let existingEntry = acc.find((item) => item.date === date);
 
         if (!existingEntry) {
-          existingEntry = { date, estimated1RM: 0, comparisonEstimated1RM: 0 };
+          existingEntry = {
+            date,
+            bucketDate,
+            estimated1RM: 0,
+            comparisonEstimated1RM: 0,
+          };
           acc.push(existingEntry);
         }
 
@@ -197,11 +237,12 @@ export const calculateEstimated1RMTrendData = (
       },
       [] as {
         date: string;
+        bucketDate: string;
         estimated1RM: number;
         comparisonEstimated1RM: number;
       }[]
     )
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
 
 export const calculateRepsVsWeightScatterData = (
@@ -214,7 +255,10 @@ export const calculateRepsVsWeightScatterData = (
 
   exerciseData
     .flatMap((entry) =>
-      entry.sets.map((set) => ({ reps: set.reps, weight: setLoad(entry, set) }))
+      countedTrendSets(entry).map((set) => ({
+        reps: set.reps,
+        weight: setLoad(entry, set),
+      }))
     )
     .forEach((item) => {
       if (repWeightMap.has(item.reps ?? 0)) {
@@ -256,59 +300,19 @@ export const extractTelemetryActivityEntries = (
   parseISO: (dateString: string) => Date
 ) => {
   const allTelemetryActivityEntries: ExerciseProgressResponse[] = [];
-  const seenPresetIds = new Set<string>();
+  const seenCardIds = new Set<string>();
 
-  // Every provider listed here now writes relational telemetry (laps at minimum) on
-  // sync/import — see garminActivityProcessor.ts, fitImportService.ts,
-  // stravaDataProcessor.ts, and the workout handler in healthDataHandlers.ts —
-  // so the activity detail view has real data to show for all of them.
-  //
-  // Matched case-insensitively: provider_name casing is not consistent across
-  // the ingest paths (Strava writes 'Strava', Garmin writes 'garmin', mobile
-  // writes 'HealthKit'/'Health Connect'), and an exact-match set silently hides
-  // a provider's activities the moment one side changes case.
-  const TELEMETRY_PROVIDERS = new Set([
-    'garmin',
-    'garmin_fit',
-    'strava',
-    'coros_mcp',
-    'healthkit',
-    'health connect',
-  ]);
-
-  // Mobile sync writes a row for every workout the phone knows about, including
-  // strength sessions and entries that predate telemetry capture, so source
-  // alone would render an empty activity card (~5 queries) for each of them.
-  // Garmin and Strava sync only ever writes activities that carry telemetry, so
-  // they stay gated on source and keep working against a server too old to send
-  // has_telemetry — which is also why this compares to true explicitly: an
-  // absent flag must fail closed here rather than pass as truthy.
-  const REQUIRES_TELEMETRY_FLAG = new Set(['healthkit', 'health connect']);
-
+  // The server sets has_telemetry from the data the card draws (route, laps,
+  // time in zone), whatever the source, so a new provider needs no change
+  // here. An absent flag (an older server) shows nothing rather than an empty
+  // card for every workout.
   const processEntry = (entry: ExerciseProgressResponse) => {
-    const source = entry.provider_name?.toLowerCase();
-    if (
-      source &&
-      TELEMETRY_PROVIDERS.has(source) &&
-      entry.exercise_entry_id &&
-      (!REQUIRES_TELEMETRY_FLAG.has(source) || entry.has_telemetry === true)
-    ) {
-      const presetId = (entry as Record<string, unknown>)[
-        'exercise_preset_entry_id'
-      ] as string | undefined;
-
-      if (presetId) {
-        if (!seenPresetIds.has(presetId)) {
-          seenPresetIds.add(presetId);
-          allTelemetryActivityEntries.push(entry);
-        }
-      } else {
-        if (!seenPresetIds.has(entry.exercise_entry_id)) {
-          seenPresetIds.add(entry.exercise_entry_id);
-          allTelemetryActivityEntries.push(entry);
-        }
-      }
-    }
+    if (!entry.exercise_entry_id || entry.has_telemetry !== true) return;
+    // One card per grouped workout: its entries share the session's data.
+    const cardId = entry.exercise_preset_entry_id ?? entry.exercise_entry_id;
+    if (seenCardIds.has(cardId)) return;
+    seenCardIds.add(cardId);
+    allTelemetryActivityEntries.push(entry);
   };
 
   if (selectedExercise === 'All') {

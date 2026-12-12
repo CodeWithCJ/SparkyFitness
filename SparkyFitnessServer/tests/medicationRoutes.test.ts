@@ -7,6 +7,7 @@ import medicationPenRepository from '../models/medicationPenRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../models/medicationDisplayPreferenceRepository.js';
 import glp1Service from '../services/glp1Service.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
@@ -18,6 +19,7 @@ import {
 import { extractSupplementLabel } from '../services/supplementLabelScanService.js';
 import { lookupSupplementInOpenFoodFacts } from '../services/supplementOpenFoodFactsService.js';
 import { getActiveProvidersByTypes } from '../models/externalProviderRepository.js';
+import type { MedicationDetail } from '@workspace/shared';
 
 vi.mock('../models/medicationRepository.js');
 vi.mock('../models/medicationPenRepository.js');
@@ -148,6 +150,116 @@ describe('Medication Routes V2', () => {
         });
       expect(res.statusCode).toBe(201);
       expect(res.body).toEqual(created);
+    });
+
+    it('creates a medication with initial schedules', async () => {
+      const created: MedicationDetail = {
+        id: UID,
+        user_id: 'user-1',
+        name: 'Amoxicillin',
+        display_name: null,
+        type_id: null,
+        route_id: null,
+        strength_value: null,
+        strength_unit: null,
+        dose_amount: 500,
+        dose_unit: 'mg',
+        rxnorm_rxcui: null,
+        ndc: null,
+        prescriber: null,
+        pharmacy: null,
+        rx_number: null,
+        reason_text: null,
+        effectiveness_rating: null,
+        color: null,
+        icon: null,
+        photo_path: null,
+        is_active: true,
+        is_quick: false,
+        is_glp1: false,
+        is_supplement: false,
+        nutrients: {},
+        notes: null,
+        source: 'manual',
+        custom_fields: {},
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+        schedules: [
+          {
+            id: 'sched-1',
+            medication_id: UID,
+            schedule_type_id: 'daily',
+            time_of_day: '08:00',
+            dose_amount: null,
+            days_of_week: null,
+            interval_days: null,
+            day_of_month: null,
+            cycle_on_days: null,
+            cycle_off_days: null,
+            with_meal: null,
+            prn_reason: null,
+            prn_max_per_day: null,
+            start_date: null,
+            end_date: null,
+            active: true,
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'sched-2',
+            medication_id: UID,
+            schedule_type_id: 'daily',
+            time_of_day: '20:00',
+            dose_amount: null,
+            days_of_week: null,
+            interval_days: null,
+            day_of_month: null,
+            cycle_on_days: null,
+            cycle_off_days: null,
+            with_meal: null,
+            prn_reason: null,
+            prn_max_per_day: null,
+            start_date: null,
+            end_date: null,
+            active: true,
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      };
+      vi.mocked(medicationRepository.createMedication).mockResolvedValue(
+        created
+      );
+      const res = await request(app)
+        .post('/api/v2/medications')
+        .set('Cookie', cookie)
+        .send({
+          name: 'Amoxicillin',
+          dose_amount: 500,
+          dose_unit: 'mg',
+          schedules: [
+            { schedule_type_id: 'daily', time_of_day: '08:00' },
+            { schedule_type_id: 'daily', time_of_day: '20:00' },
+          ],
+        });
+      expect(res.statusCode).toBe(201);
+      expect(res.body).toEqual(created);
+      expect(medicationRepository.createMedication).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          name: 'Amoxicillin',
+          schedules: [
+            expect.objectContaining({
+              schedule_type_id: 'daily',
+              time_of_day: '08:00',
+            }),
+            expect.objectContaining({
+              schedule_type_id: 'daily',
+              time_of_day: '20:00',
+            }),
+          ],
+        })
+      );
     });
 
     it('returns 400 when name is missing', async () => {
@@ -1159,6 +1271,40 @@ describe('Medication Routes V2', () => {
         });
       expect(res.statusCode).toBe(201);
       expect(res.body).toEqual(entry);
+    });
+
+    it("returns 404 when the medication is not the caller's", async () => {
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('medication_not_found')
+      );
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, status: 'taken' });
+      expect(res.statusCode).toBe(404);
+      expect(res.body).toEqual({ error: 'Medication not found' });
+    });
+
+    it("returns 400 when the schedule is not the medication's", async () => {
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('schedule_mismatch')
+      );
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, schedule_id: UID, status: 'taken' });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('returns 400 when an update names a schedule of another medication', async () => {
+      vi.mocked(medicationEntryRepository.updateEntry).mockRejectedValue(
+        new MedicationEntryReferenceError('schedule_mismatch')
+      );
+      const res = await request(app)
+        .put(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie)
+        .send({ schedule_id: UID });
+      expect(res.statusCode).toBe(400);
     });
 
     it('returns 400 when creating with invalid status', async () => {

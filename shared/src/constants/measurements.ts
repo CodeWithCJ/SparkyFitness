@@ -62,3 +62,15 @@ export const getPrecision = (type: MeasurementType, unit: string): number => {
 
   return 0;
 };
+
+/**
+ * Custom measurement categories every source stores blood pressure in: one
+ * numeric category per value. The phone sends these as the `blood_pressure`
+ * health type with `_systolic` / `_diastolic` appended, the CSV import uses the
+ * same names, and the Withings and Garmin syncs write into them too, so a
+ * person sees one systolic and one diastolic series whatever the device.
+ */
+export const BLOOD_PRESSURE_CATEGORIES = {
+  systolic: 'blood_pressure_systolic',
+  diastolic: 'blood_pressure_diastolic',
+} as const;

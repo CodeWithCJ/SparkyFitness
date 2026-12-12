@@ -10,8 +10,11 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { startGuidedCheckIn } from '../hooks/useGuidedCheckIn';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
+import { useNfcSupport } from '../hooks/useNfcSupport';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { getTodayDate } from '../utils/dateUtils';
 import { canUseLiquidGlass } from '../utils/liquidGlass';
+import { isClientCertificateSupported } from '../services/clientCertificate';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type WhatsNewScreenProps = RootStackScreenProps<'WhatsNew'>;
@@ -674,6 +677,82 @@ const WeeklyGoalMockup: React.FC = () => {
   );
 };
 
+const LabResultsMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-cat-blue"
+      icon="document-text"
+      title={t('whatsNewPage.mockup.vitaminD', { defaultValue: 'Vitamin D' })}
+      badge={t('whatsNewPage.mockup.labLow', { defaultValue: 'Low' })}
+      left={t('whatsNewPage.mockup.labValue', { defaultValue: '18 ng/mL' })}
+      right={t('whatsNewPage.mockup.labRange', {
+        defaultValue: 'Range 30–100',
+      })}
+    />
+  );
+};
+
+const NfcTagMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-hydration"
+      icon="nfc"
+      title={t('whatsNewPage.mockup.deskTag', { defaultValue: 'Desk tag' })}
+      badge={t('whatsNewPage.mockup.tapped', { defaultValue: 'Tapped' })}
+      left={t('whatsNewPage.mockup.tagWater', {
+        defaultValue: 'Water • 500 mL',
+      })}
+      right={t('whatsNewPage.mockup.logged', { defaultValue: 'Logged' })}
+    />
+  );
+};
+
+const OfflineManagementMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-hydration"
+      icon="cloud-offline"
+      title={t('whatsNewPage.mockup.offlineWaiting', {
+        defaultValue: 'Waiting to upload',
+      })}
+      badge={t('whatsNewPage.mockup.offlineBadge', {
+        defaultValue: 'Offline',
+      })}
+      left={t('whatsNewPage.mockup.offlineQueueItems', {
+        defaultValue: '1 workout, 2 foods, 1 drink',
+      })}
+      right={t('whatsNewPage.mockup.offlineQueueAction', {
+        defaultValue: 'Upload now',
+      })}
+    />
+  );
+};
+
+const ClientCertificateMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-accent-primary"
+      icon="lock-closed"
+      title={t('whatsNewPage.mockup.certificateTitle', {
+        defaultValue: 'Client certificate',
+      })}
+      badge={t('whatsNewPage.mockup.certificateBadge', {
+        defaultValue: 'Experimental',
+      })}
+      left={t('whatsNewPage.mockup.certificateInstalled', {
+        defaultValue: 'Certificate installed',
+      })}
+      right={t('whatsNewPage.mockup.certificateExpires', {
+        defaultValue: 'Expires in 2028',
+      })}
+    />
+  );
+};
+
 const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -691,9 +770,104 @@ const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
     useWatchConnectivity();
   const hasPairedWatch = watchSupported && watchPaired;
 
+  // Settings lists NFC tags only on a phone with NFC, so the button follows it.
+  const { supported: nfcSupported } = useNfcSupport();
+
+  // A feature turned off in Settings → Features keeps its card, without a
+  // button to open it.
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+
   // Added or changed a card below? Bump WHATS_NEW_CONTENT_VERSION in
   // services/whatsNewBanner.ts so the banner re-appears for existing users.
   const features: Feature[] = [
+    {
+      eyebrow: t('whatsNewPage.features.offlineWorkouts.eyebrow', {
+        defaultValue: 'OFFLINE',
+      }),
+      headline: t('whatsNewPage.features.offlineWorkouts.headline', {
+        defaultValue: 'Workouts, food and water work offline',
+      }),
+      body: t('whatsNewPage.features.offlineWorkouts.body', {
+        defaultValue:
+          'Start, log and finish a workout, or log food and drinks, even when your server cannot be reached. Everything is kept on your phone and uploads by itself once you are back online. Settings → Offline shows what is still waiting, lets you upload now or choose a version when something changed elsewhere, and manages the data saved on this phone. Long-press exercises in your library to keep their pictures offline too.',
+      }),
+      hero: <OfflineManagementMockup />,
+      cta: {
+        label: t('whatsNewPage.features.offlineWorkouts.cta', {
+          defaultValue: 'Offline settings',
+        }),
+        onPress: () => navigation.navigate('OfflineSettings'),
+      },
+    },
+    {
+      eyebrow: t('whatsNewPage.features.clientCertificate.eyebrow', {
+        defaultValue: 'CLIENT CERTIFICATES',
+      }),
+      headline: t('whatsNewPage.features.clientCertificate.headline', {
+        defaultValue: 'Lock your server to your own devices',
+      }),
+      body: t('whatsNewPage.features.clientCertificate.body', {
+        defaultValue:
+          'If your reverse proxy requires a client certificate (mTLS), import your .p12 file under Server settings → Advanced options and the app presents it when it connects. This is experimental, so remove the certificate if something stops working.',
+      }),
+      hero: <ClientCertificateMockup />,
+      ...(isClientCertificateSupported()
+        ? {
+            cta: {
+              label: t('whatsNewPage.features.clientCertificate.cta', {
+                defaultValue: 'Server settings',
+              }),
+              onPress: () => navigation.navigate('ServerSettings'),
+            },
+          }
+        : {}),
+    },
+    {
+      eyebrow: t('whatsNewPage.features.labResults.eyebrow', {
+        defaultValue: 'LAB RESULTS',
+      }),
+      headline: t('whatsNewPage.features.labResults.headline', {
+        defaultValue: 'Keep your lab results in one place',
+      }),
+      body: t('whatsNewPage.features.labResults.body', {
+        defaultValue:
+          'Add blood test results by hand or import a lab report from a PDF or photo. See each marker against its reference range, chart it over time, and spot what is out of range from the dashboard.',
+      }),
+      hero: <LabResultsMockup />,
+      ...(isFeatureOn('labResults')
+        ? {
+            cta: {
+              label: t('whatsNewPage.features.labResults.cta', {
+                defaultValue: 'Open lab results',
+              }),
+              onPress: () => navigation.navigate('LabResults'),
+            },
+          }
+        : {}),
+    },
+    {
+      eyebrow: t('whatsNewPage.features.nfcTags.eyebrow', {
+        defaultValue: 'NFC TAGS',
+      }),
+      headline: t('whatsNewPage.features.nfcTags.headline', {
+        defaultValue: 'Log with a tap',
+      }),
+      body: t('whatsNewPage.features.nfcTags.body', {
+        defaultValue:
+          'Stick an NFC tag on your water bottle, desk or kitchen cupboard and set it to log a drink, a food or a saved meal. Tap your phone on it to log, with Undo if you did not mean to.',
+      }),
+      hero: <NfcTagMockup />,
+      ...(nfcSupported
+        ? {
+            cta: {
+              label: t('whatsNewPage.features.nfcTags.cta', {
+                defaultValue: 'Set up NFC tags',
+              }),
+              onPress: () => navigation.navigate('ActionTags'),
+            },
+          }
+        : {}),
+    },
     {
       eyebrow: t('whatsNewPage.features.running.eyebrow', {
         defaultValue: 'RUNNING',
@@ -869,12 +1043,16 @@ const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
           'Add your medications, set dose schedules, log each dose from the dashboard with optional reminders, and review adherence with a calendar and dose log.',
       }),
       hero: <MedicationsMockup />,
-      cta: {
-        label: t('whatsNewPage.features.medications.cta', {
-          defaultValue: 'Set up medications',
-        }),
-        onPress: () => navigation.navigate('MedicationsList'),
-      },
+      ...(isFeatureOn('medications')
+        ? {
+            cta: {
+              label: t('whatsNewPage.features.medications.cta', {
+                defaultValue: 'Set up medications',
+              }),
+              onPress: () => navigation.navigate('MedicationsList'),
+            },
+          }
+        : {}),
     },
     {
       eyebrow: t('whatsNewPage.features.cycle.eyebrow', {
@@ -988,10 +1166,7 @@ const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{

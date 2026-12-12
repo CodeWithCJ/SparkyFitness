@@ -225,6 +225,37 @@ struct StepsSnapshot: Codable, Equatable {
     var isToday: Bool { day == CheckInDate.today() }
 }
 
+/// Last night's sleep as the phone reports it (`sleep` in the context). Only
+/// the custom complications read it. Every figure but the total is optional
+/// because a tracker may not provide it; durations are seconds.
+struct SleepSnapshot: Codable, Equatable {
+    let day: String
+    let totalSeconds: Double
+    let timeInBedSeconds: Double
+    let sleepScore: Double?
+    let deepSeconds: Double?
+    let remSeconds: Double?
+    let lightSeconds: Double?
+    let restingHeartRate: Double?
+    let hrvMs: Double?
+    let spo2: Double?
+
+    var isToday: Bool { day == CheckInDate.today() }
+}
+
+/// Today's exercise as the phone reports it (`exerciseSummary` in the context).
+/// Only the custom complications read it.
+struct ExerciseSummarySnapshot: Codable, Equatable {
+    let day: String
+    let minutes: Double
+    let minutesGoal: Double
+    let calories: Double
+    let caloriesGoal: Double
+    let sessionCount: Int
+
+    var isToday: Bool { day == CheckInDate.today() }
+}
+
 /// A dose the wearer ticked but the phone hasn't confirmed.
 ///
 /// Lives in `CheckInStore` for the same reason `PendingWaterTap` does: the tap
@@ -492,6 +523,10 @@ struct WatchContext: Codable, Equatable {
     /// The phone's distance unit (`km` or `miles`). Decides whether a weighted
     /// carry's distance is shown in metres or yards. Nil reads as metres.
     var distanceUnit: String? = nil
+    /// The phone's energy unit (`kcal` or `kJ`). Every energy number the phone
+    /// and HealthKit hand the watch is kcal; this only says how to show it.
+    /// Nil (a context from an older phone app) reads as kcal.
+    var energyUnit: String? = nil
     /// The phone's Settings → Apple Watch → Double-tap switch. Defaulted so the
     /// existing initializer calls need not pass it; nil reads as on.
     var doubleTapEnabled: Bool? = nil
@@ -513,12 +548,20 @@ struct WatchContext: Codable, Equatable {
     var setScreenMetrics: Bool? = nil
     /// The Up Next page after the set screen (`upNextPage`). Nil means off.
     var upNextPage: Bool? = nil
-    /// The larger-text Goals and Water pages (`largerText`). Nil means
-    /// off, the original layout.
+    /// The larger text and layouts on every watch page (`largerText`). Nil
+    /// means off, the original look. Independent of `newWorkout`.
     var largerText: Bool? = nil
-    /// Keep the original workout page while larger text is on
-    /// (`classicWorkout`). Nil means off.
-    var classicWorkout: Bool? = nil
+    /// The new workout view (`newWorkout`). Nil means off, the original page.
+    var newWorkout: Bool? = nil
+    /// Seconds of audible countdown before a rest or hold ends
+    /// (`workoutCountdown`): 3 or 5. Nil, from an older phone, means 3; 0 means off.
+    var workoutCountdown: Int? = nil
+    /// A 3-2-1 Get ready screen before a timed hold starts
+    /// (`holdCountdown`). Nil, from an older phone, means on.
+    var holdCountdown: Bool? = nil
+    /// What the new workout view's top line shows first (`workoutTopLine`):
+    /// "time" or "metrics". Nil means time.
+    var workoutTopLine: String? = nil
     /// The fast running now. Nil with `fastSynced` true means "not fasting".
     var fast: WatchFast? = nil
     /// True once the phone has said anything about fasting, so "not fasting"
@@ -528,6 +571,11 @@ struct WatchContext: Codable, Equatable {
     var steps: StepsSnapshot? = nil
     /// Daily step goal from the phone. Nil reads as 10,000.
     var stepGoal: Int? = nil
+    /// Last night's sleep. Nil when the phone has none for the day.
+    var sleep: SleepSnapshot? = nil
+    /// Today's exercise minutes and calories against their goals. Nil when the
+    /// phone has not sent them.
+    var exerciseSummary: ExerciseSummarySnapshot? = nil
     /// The phone's "Voice cues" switch: a wrist-only run speaks each completed km or mile.
     var runVoiceCues: Bool? = nil
     /// The app's language (BCP 47), for speaking cue text the phone wrote when
@@ -548,6 +596,19 @@ struct WatchContext: Codable, Equatable {
     /// Learned correction for the watch's indoor distance. Nil until the
     /// phone has learned one, which reads as no correction.
     var indoorDistanceScale: IndoorDistanceScale? = nil
+    /// The lowest bpm of heart rate zones 1 to 5, from the person's own
+    /// zones on the phone; the new workout view colours the live heart rate by
+    /// the zone it is in. Nil (an older phone build, or zones not loaded) keeps
+    /// the plain heart colour.
+    var heartRateZoneFloors: [Double]? = nil
+    /// Optional features turned off in the phone app (`offFeatures`, such as
+    /// `medications`): their pages leave the watch. Nil, from an older phone
+    /// or before the phone knows its choices, reads as none off.
+    var offFeatures: [String]? = nil
+    /// The phone's "At zero" choice for a timed hold: `log` ends the hold and
+    /// logs the set at the plan; anything else (nil from an older phone)
+    /// keeps counting, up to twice the plan.
+    var holdAtZero: String? = nil
 
     static let empty = WatchContext(
         today: nil,
@@ -599,16 +660,29 @@ struct WatchContext: Codable, Equatable {
         setInputStyle.flatMap(SetInputStyle.init(rawValue:)) ?? .crown
     }
 
+    var logsHoldAtZero: Bool { holdAtZero == "log" }
+
     /// The pages to swipe between, in order — see `WatchPage.visible`.
     func visiblePages(workoutActive: Bool) -> [WatchPage] {
-        WatchPage.visible(order: pageOrder, hidden: hiddenPages, workoutActive: workoutActive)
+        WatchPage.visible(
+            order: pageOrder,
+            hidden: hiddenPages,
+            offFeatures: offFeatures,
+            workoutActive: workoutActive
+        )
     }
 
     var hasSeed: Bool { todayWeightKg != nil || lastWeightKg != nil }
 
     /// `weightUnit`, defaulted to kg — the same fallback used everywhere else
     /// (a fresh watch install before first phone sync, or an unrecognized value).
-    var effectiveWeightUnit: WeightUnit { weightUnit ?? .kg }
+    var effectiveWeightUnit: WeightUnit {
+        #if DEBUG
+        // A paired phone's own context replaces the seeded one; `lbs` still wins.
+        if ScreenshotSeed.isEnabled, ScreenshotSeed.has("lbs") { return .lbs }
+        #endif
+        return weightUnit ?? .kg
+    }
 
     /// The unit a weighted carry's distance is shown in: metres, or yards when
     /// the phone's distance unit is miles.
@@ -633,11 +707,10 @@ struct WatchContext: Codable, Equatable {
     var effectiveSetScreenMetrics: Bool { setScreenMetrics ?? true }
     var effectiveUpNextPage: Bool { upNextPage ?? false }
     var effectiveLargerText: Bool { largerText ?? false }
-    var effectiveClassicWorkout: Bool { classicWorkout ?? false }
-
-    /// The original workout page: always with larger text off, and with it on
-    /// when the wearer asked to keep it.
-    var usesClassicWorkout: Bool { !effectiveLargerText || effectiveClassicWorkout }
+    var effectiveNewWorkout: Bool { newWorkout ?? false }
+    var effectiveWorkoutTopLineIsMetrics: Bool { workoutTopLine == "metrics" }
+    var effectiveHoldCountdown: Bool { effectiveNewWorkout && (holdCountdown ?? true) }
+    var effectiveWorkoutCountdown: Int { effectiveNewWorkout ? max(0, workoutCountdown ?? 3) : 0 }
 
     /// Stale seeds are worse than no seed: every morning would start from a lie
     /// and the delta line would reassure falsely.
@@ -686,11 +759,17 @@ enum WeightUnit: String, Codable {
     case kg
     case lbs
 
-    private static let kgPerLb = 0.45359237
+    private static let kgPerLb = WeightRounding.kgPerLb
 
-    /// kg (the one source of truth) → this unit, for display.
+    /// kg (the one source of truth) → this unit, unrounded: for charts and sums.
     func fromKg(_ kg: Double) -> Double {
         self == .lbs ? kg / Self.kgPerLb : kg
+    }
+
+    /// kg → this unit rounded for display and editing (105 lb stored as
+    /// 47.63 kg reads 105, not 105.011).
+    func displayedFromKg(_ kg: Double) -> Double {
+        WeightRounding.displayed(kg: kg, lbs: self == .lbs)
     }
 
     /// A value in this unit → kg, for storage and WatchConnectivity.
@@ -765,4 +844,21 @@ enum SetInputStyle: String {
     case keypad
     /// The Digital Crown, turned in plate steps (Hevy-style).
     case crown
+}
+
+extension WatchContext {
+    /// True when the phone shows energy in kilojoules.
+    var usesKilojoules: Bool { energyUnit == "kJ" }
+
+    /// A kcal value in the phone's energy unit.
+    func energyFromKcal(_ kcal: Double) -> Double {
+        usesKilojoules ? kcal * 4.184 : kcal
+    }
+
+    /// The short unit label for energy numbers ("kcal" or "kJ").
+    var energyUnitLabel: String {
+        usesKilojoules
+            ? String(localized: "watch.unit.kj", defaultValue: "kJ")
+            : String(localized: "watch.unit.kcal", defaultValue: "kcal")
+    }
 }

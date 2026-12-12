@@ -2,17 +2,19 @@ import { useTranslation } from 'react-i18next';
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import Button from './ui/Button';
-import { useSheetBackdrop } from './ui/sheetChrome';
 import {
-  BottomSheetModal,
-  BottomSheetView,
-  BottomSheetTextInput,
-} from '@gorhom/bottom-sheet';
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import StepperInput from './StepperInput';
 import { useUpdateFoodEntry } from '../hooks/useUpdateFoodEntry';
 import type { FoodEntry } from '../types/foodEntries';
 import { formatServingUnit } from '../utils/foodDetails';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 
 export interface ServingAdjustSheetRef {
@@ -29,7 +31,9 @@ const ServingAdjustSheet = forwardRef<
   ServingAdjustSheetProps
 >(({ onViewEntry }, ref) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [entry, setEntry] = useState<FoodEntry | null>(null);
   const [quantityText, setQuantityText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
@@ -40,13 +44,18 @@ const ServingAdjustSheet = forwardRef<
   const quantity = parseDecimalInput(quantityText) || 0;
   const totalCalories =
     entry && entry.serving_size > 0
-      ? Math.round((entry.calories * quantity) / entry.serving_size)
+      ? (entry.calories * quantity) / entry.serving_size
       : 0;
 
   const { updateEntry, isPending, invalidateCache } = useUpdateFoodEntry({
     entryId: entry?.id ?? '',
     entryDate: entry?.entry_date ?? '',
     onSuccess: () => {
+      invalidateCache();
+      bottomSheetRef.current?.dismiss();
+    },
+    // Kept on the phone: the day is re-read with the new amount on it.
+    onKeptOnPhone: () => {
       invalidateCache();
       bottomSheetRef.current?.dismiss();
     },
@@ -106,6 +115,7 @@ const ServingAdjustSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
@@ -114,7 +124,7 @@ const ServingAdjustSheet = forwardRef<
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
     >
-      <BottomSheetView className="px-6 pb-safe-or-8">
+      <SheetScrollBody className="px-6 pb-safe-or-8">
         {entry && (
           <>
             {/* Header */}
@@ -128,8 +138,8 @@ const ServingAdjustSheet = forwardRef<
               </Text>
               <Text className="text-text-secondary text-sm mt-1">
                 {entry.serving_size} {formatServingUnit(entry.unit)} ={' '}
-                {entry.calories}{' '}
-                {t('nutrition.caloriesUnit', { defaultValue: 'Cal' })}
+                {roundedEnergy(entry.calories, energyUnit)}{' '}
+                {energyUnitLabel(energyUnit, t)}
               </Text>
             </View>
 
@@ -153,8 +163,8 @@ const ServingAdjustSheet = forwardRef<
             {/* Calories */}
             <View className="items-center mb-6">
               <Text className="text-text-primary text-2xl font-semibold">
-                {totalCalories}{' '}
-                {t('nutrition.caloriesUnit', { defaultValue: 'Cal' })}
+                {roundedEnergy(totalCalories, energyUnit)}{' '}
+                {energyUnitLabel(energyUnit, t)}
               </Text>
             </View>
 
@@ -184,7 +194,7 @@ const ServingAdjustSheet = forwardRef<
             </Button>
           </>
         )}
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });

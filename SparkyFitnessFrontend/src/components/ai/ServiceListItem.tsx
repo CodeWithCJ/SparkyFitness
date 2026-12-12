@@ -65,6 +65,14 @@ export const ServiceListItem = ({
       custom_model_name: editData.custom_model_name ?? service.model_name ?? '',
       chat_tool_profile:
         editData.chat_tool_profile ?? service.chat_tool_profile ?? 'full',
+      request_timeout_seconds:
+        editData.request_timeout_seconds !== undefined
+          ? editData.request_timeout_seconds
+          : (service.request_timeout_seconds ?? null),
+      supports_audio_input:
+        editData.supports_audio_input ?? service.supports_audio_input ?? false,
+      reasoning_effort:
+        editData.reasoning_effort ?? service.reasoning_effort ?? 'medium',
     };
 
     return (

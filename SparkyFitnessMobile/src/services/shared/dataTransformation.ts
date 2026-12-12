@@ -23,7 +23,7 @@ import { toLocalDateString } from '../../utils/dateUtils';
 // mg/dL per mmol/L for blood glucose (molar mass of glucose ≈ 180.18 g/mol). Shared by
 // both platforms' glucose transformers and the HealthKit day-statistics read so every
 // path converts identically.
-export const BLOOD_GLUCOSE_MG_DL_PER_MMOL_L = 18.018;
+export { BLOOD_GLUCOSE_MG_DL_PER_MMOL_L } from '@workspace/shared';
 
 // HC stores every nutrient as Mass (grams), but Sparky's food columns expect a
 // specific unit per nutrient — matching how OpenFoodFacts/Garmin populate them:
@@ -188,6 +188,12 @@ export const createBloodPressureTransformer =
 
     const systolic = rec.systolic as Record<string, number> | undefined;
     const diastolic = rec.diastolic as Record<string, number> | undefined;
+    // The reading's own instant lets the server join the two halves into one
+    // reading; a time that does not parse is left out and the day alone is sent.
+    const takenAt = new Date(rec.time as string);
+    const timestamp = Number.isNaN(takenAt.getTime())
+      ? undefined
+      : takenAt.toISOString();
 
     if (systolic?.inMillimetersOfMercury) {
       output.push({
@@ -196,6 +202,7 @@ export const createBloodPressureTransformer =
         date,
         type: `${type}_systolic`,
         source,
+        ...(timestamp ? { timestamp } : {}),
       });
     }
     if (diastolic?.inMillimetersOfMercury) {
@@ -205,6 +212,7 @@ export const createBloodPressureTransformer =
         date,
         type: `${type}_diastolic`,
         source,
+        ...(timestamp ? { timestamp } : {}),
       });
     }
   };
@@ -272,6 +280,25 @@ export const createTransformHealthRecords =
     records.forEach((record: unknown, index: number) => {
       try {
         const rec = record as Record<string, unknown>;
+
+        // Handle deletion entries (e.g. from HKAnchoredObjectQuery or HC getChanges)
+        if (rec.deleted === true) {
+          const sourceId =
+            (rec.source_id as string) ||
+            (rec.uuid as string) ||
+            (rec.id as string) ||
+            (rec.metadata as { id?: string } | undefined)?.id;
+          if (sourceId) {
+            transformedData.push({
+              type,
+              deleted: true,
+              source_id: sourceId,
+              source,
+            } as TransformOutput);
+            successCount++;
+          }
+          return;
+        }
 
         // Handle pre-aggregated records (from deduplicating aggregation functions)
         // These have value and date at top level — raw platform records never do

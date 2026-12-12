@@ -13,6 +13,7 @@ import {
   resolveLiveAssumedSetValues,
   resolveSnapshotModality,
 } from '../utils/workoutSession';
+import { timedTargetForSet } from './useFocusHold';
 
 type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 
@@ -20,6 +21,7 @@ type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 type TargetSources = Pick<
   ActiveWorkoutState,
   | 'previousSessionSets'
+  | 'earlierSessionSets'
   | 'plannedSetValues'
   | 'exerciseConfigs'
   | 'coachingSignals'
@@ -81,11 +83,17 @@ export function resolveWatchSetTargets(
             modality
           )
         : null;
-      // Only a length typed on the phone makes the watch count down. The gray
-      // value from last time is a hint, not a target: the phone runs a
+      // Only a length typed on the phone or planned makes the watch count
+      // down, the same target the phone's focus view counts down
+      // (`timedTargetForSet`: holds only, planned length until edited). The
+      // gray value from last time is a hint, not a target: the phone runs a
       // stopwatch from zero for it, so the watch must too.
-      const durationSec =
-        ownDuration != null && ownDuration > 0 ? ownDuration : null;
+      const target =
+        ownDuration ??
+        timedTargetForSet(exercise, String(set.id), sources.plannedSetValues)
+          ?.targetSec ??
+        null;
+      const durationSec = target != null && target > 0 ? target : null;
       // Last time's length, shown in gray on the idle stopwatch like the
       // phone's gray value. Only when no length was typed for this set.
       const previousDurationSec =
@@ -170,12 +178,22 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       const prSetIds = Object.keys(state.prSetIds)
         .filter((id) => state.completedSetIds[id] != null)
         .sort();
+      const restStartedStep =
+        state.rest.state === 'resting' && state.restStartedBySetId != null
+          ? state.steps.find((s) => s.setId === state.restStartedBySetId)
+          : undefined;
       const rest =
         state.rest.state === 'resting' && state.rest.endsAt != null
           ? {
               restState: 'resting' as const,
               restEndsAt: state.rest.endsAt,
               restDurationSeconds: state.rest.durationSec,
+              ...(state.restStartedBySetId != null
+                ? { restSetId: state.restStartedBySetId }
+                : {}),
+              ...(restStartedStep?.exerciseId != null
+                ? { restExerciseEntryId: restStartedStep.exerciseId }
+                : {}),
             }
           : {
               restState:
@@ -217,6 +235,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.prSetIds === prev.prSetIds &&
         state.watchArmedAt === prev.watchArmedAt &&
         state.rest === prev.rest &&
+        state.restStartedBySetId === prev.restStartedBySetId &&
         state.previousSessionSets === prev.previousSessionSets &&
         state.plannedSetValues === prev.plannedSetValues &&
         state.exerciseConfigs === prev.exerciseConfigs &&

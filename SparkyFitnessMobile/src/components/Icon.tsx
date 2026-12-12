@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SymbolView, SymbolViewProps } from 'expo-symbols';
 import React from 'react';
 import { Platform, StyleProp, ViewStyle } from 'react-native';
@@ -18,6 +18,14 @@ const ICON_MAP = {
 
   // Actions
   expand: { sf: 'arrow.up.left.and.arrow.down.right', ion: 'expand-outline' },
+  contract: {
+    sf: 'arrow.down.right.and.arrow.up.left',
+    ion: 'contract-outline',
+  },
+  move: {
+    sf: 'arrow.up.and.down.and.arrow.left.and.right',
+    ion: 'move-outline',
+  },
   copy: { sf: 'doc.on.doc', ion: 'copy-outline' },
   trash: { sf: 'trash', ion: 'trash-outline' },
   paste: { sf: 'doc.on.clipboard', ion: 'clipboard-outline' },
@@ -76,6 +84,10 @@ const ICON_MAP = {
     ion: 'swap-horizontal-outline',
   },
   'arrow-undo': { sf: 'arrow.uturn.backward', ion: 'arrow-undo-outline' },
+  'thumbs-up': { sf: 'hand.thumbsup', ion: 'thumbs-up-outline' },
+  'thumbs-up-fill': { sf: 'hand.thumbsup.fill', ion: 'thumbs-up' },
+  'thumbs-down': { sf: 'hand.thumbsdown', ion: 'thumbs-down-outline' },
+  'thumbs-down-fill': { sf: 'hand.thumbsdown.fill', ion: 'thumbs-down' },
 
   // Status
   'shield-checkmark': {
@@ -96,6 +108,8 @@ const ICON_MAP = {
 
   // Food
   food: { sf: 'fork.knife', ion: 'restaurant' },
+  coffee: { sf: 'cup.and.saucer', ion: 'cafe-outline' },
+  wine: { sf: 'wineglass', ion: 'wine-outline' },
 
   // Meals
   meal: { sf: 'square.stack.3d.up.fill', ion: 'layers' },
@@ -123,6 +137,9 @@ const ICON_MAP = {
     ion: 'barbell-outline',
   },
   'exercise-yoga': { sf: 'figure.yoga', ion: 'body-outline' },
+  // Neither SF Symbols nor Ionicons draw a tooth, so both platforms use the
+  // Material Community glyph (`mci`); `sf`/`ion` stay for the type's shape.
+  'oral-care': { sf: 'mouth', ion: 'happy-outline', mci: 'tooth-outline' },
   'exercise-tennis': { sf: 'figure.tennis', ion: 'tennisball-outline' },
   'exercise-basketball': { sf: 'figure.basketball', ion: 'basketball-outline' },
   'exercise-soccer': { sf: 'figure.soccer', ion: 'football-outline' },
@@ -157,8 +174,18 @@ const ICON_MAP = {
   'diary-settings': { sf: 'book', ion: 'book-outline' },
   'measurements-settings': { sf: 'ruler', ion: 'speedometer-outline' },
   'workout-settings': { sf: 'dumbbell', ion: 'barbell-outline' },
+  // Calorie cycling: a training day and a rest day.
+  'cycling-training': { sf: 'dumbbell', ion: 'barbell-outline' },
+  'cycling-rest': { sf: 'moon', ion: 'moon-outline' },
   'watch-settings': { sf: 'applewatch', ion: 'watch-outline' },
   'app-settings': { sf: 'slider.horizontal.3', ion: 'options-outline' },
+  'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
+  'lab-results': { sf: 'flask', ion: 'flask-outline' },
+  immunizations: { sf: 'syringe', ion: 'medkit-outline' },
+  'blood-pressure': {
+    sf: 'gauge.with.dots.needle.bottom.50percent',
+    ion: 'speedometer-outline',
+  },
   logs: { sf: 'doc.plaintext', ion: 'document-text-outline' },
   about: { sf: 'info.circle', ion: 'information-circle-outline' },
   'whats-new': { sf: 'gift', ion: 'gift-outline' },
@@ -214,7 +241,8 @@ interface IconProps {
 
 /**
  * Cross-platform icon component.
- * Uses SF Symbols on iOS and Ionicons on Android.
+ * Uses SF Symbols on iOS and Ionicons on Android; an entry with `mci` uses
+ * that Material Community glyph on both.
  */
 const Icon: React.FC<IconProps> = ({
   name,
@@ -231,6 +259,21 @@ const Icon: React.FC<IconProps> = ({
       console.warn(`[Icon] Unknown icon name: "${String(name)}"`);
     }
     return null;
+  }
+
+  if ('mci' in mapping) {
+    return (
+      <MaterialCommunityIcons
+        name={
+          (mapping as { mci: string })
+            .mci as keyof typeof MaterialCommunityIcons.glyphMap
+        }
+        size={size}
+        color={color}
+        style={style}
+        accessibilityLabel={accessibilityLabel}
+      />
+    );
   }
 
   const useIoniconOnIOS =

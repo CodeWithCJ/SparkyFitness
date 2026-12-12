@@ -1,9 +1,12 @@
 import { instantToDay, isValidTimeZone } from '@workspace/shared';
 import { addLog } from '../LogService';
+import { BODY_WRITEBACK_METADATA_KEY } from '../shared/bodyWriteback';
+import { VO2_WRITEBACK_METADATA_KEY } from '../shared/vo2Writeback';
 import { attachWorkoutTelemetry } from '../shared/workoutTelemetryPayload';
 import {
   TransformedExerciseSession,
   TransformedMindfulnessSession,
+  TransformedToothbrushingSession,
   TransformedNutritionEntry,
   SparkyMealType,
   AggregatedSleepSession,
@@ -69,6 +72,47 @@ export const isOwnWatchWorkout = (rec: Record<string, unknown>): boolean => {
   const metadata = rec.metadata as Record<string, unknown> | undefined;
   return metadata?.[WATCH_SESSION_METADATA_KEY] !== undefined;
 };
+
+/**
+ * Metadata key exercise write-back (#1750) stamps on every workout and sample
+ * it saves, valued with the diary session's write key. Matched by key rather
+ * than by this app's bundle id, because the dev seed tool also saves workouts
+ * from this app and those must still be imported.
+ */
+export const EXERCISE_WRITEBACK_METADATA_KEY = 'SparkyExerciseWriteback';
+
+/**
+ * True for a workout exercise write-back saved from the diary. Importing it
+ * would file the session it came from a second time.
+ */
+export const isOwnWrittenWorkout = (rec: Record<string, unknown>): boolean => {
+  const metadata = rec.metadata as Record<string, unknown> | undefined;
+  return metadata?.[EXERCISE_WRITEBACK_METADATA_KEY] !== undefined;
+};
+
+/**
+ * True for a sample body measurement write-back (#2465) saved, by its metadata
+ * key; matched by key rather than bundle id for the same reason as workouts.
+ */
+export const isOwnWrittenBodySample = (sample: {
+  metadata?: unknown;
+}): boolean =>
+  (sample.metadata as Record<string, unknown> | undefined)?.[
+    BODY_WRITEBACK_METADATA_KEY
+  ] !== undefined;
+
+/**
+ * True for a sample estimated VO2 max write-back saved, by its metadata key. The
+ * read side skips these: the value is a model estimate, never a device reading,
+ * and would otherwise return as one. Matched by key rather than bundle id for
+ * the same reason as body samples.
+ */
+export const isOwnWrittenVo2Sample = (sample: {
+  metadata?: unknown;
+}): boolean =>
+  (sample.metadata as Record<string, unknown> | undefined)?.[
+    VO2_WRITEBACK_METADATA_KEY
+  ] !== undefined;
 
 /**
  * True for a workout recorded by this app's watch target on its own (the
@@ -643,6 +687,36 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     output.push(session);
   },
 
+  // ToothbrushingEvent: the brush's start and end give its duration. A brush
+  // Sparky wrote back (writeback) is skipped so it never comes back in.
+  Toothbrushing: (rec, _record, _metricConfig, output) => {
+    if (isOwnRecord(rec)) return;
+
+    if (!rec.startTime) return;
+    const start = new Date(rec.startTime as string).getTime();
+    const end = rec.endTime ? new Date(rec.endTime as string).getTime() : start;
+    if (isNaN(start) || isNaN(end) || end < start) return;
+    const durationSeconds = Math.round((end - start) / 1000);
+    const uuid =
+      (rec.uuid as string | undefined) ||
+      `hk-toothbrushing-${new Date(start).toISOString()}`;
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(end).toISOString();
+
+    const brush: TransformedToothbrushingSession = {
+      type: 'Toothbrushing',
+      source: HEALTHKIT_SOURCE,
+      source_id: uuid,
+      timestamp: startIso,
+      startTime: startIso,
+      endTime: endIso,
+      duration_seconds: durationSeconds,
+      value: durationSeconds / 60,
+      ...extractTimezoneMetadata(rec),
+    };
+    output.push(brush);
+  },
+
   BloodPressure: createBloodPressureTransformer(
     HEALTHKIT_SOURCE,
     getDateString
@@ -685,6 +759,8 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     // Written by our own watch app during a live Sparky workout, whose sets
     // are already in the diary. See `isOwnWatchWorkout`.
     if (isOwnWatchWorkout(rec)) return;
+    // Written from the diary by exercise write-back; already in the diary.
+    if (isOwnWrittenWorkout(rec)) return;
 
     const activityType = rec.activityType as number | undefined;
     const baseActivityName = activityType

@@ -39,7 +39,7 @@ A phone can't measure treadmill distance exactly, so treat the estimate as a sta
 - **Change it to match your treadmill.** When you correct the distance, the app works out your stride from it and uses that next time. It learns walking and running separately, and the estimate gets closer over a few sessions. If you leave the estimate as it is, nothing is learned.
 - **Outdoor recordings help too.** A saved outdoor walk or run, whose GPS distance is known, also teaches the app your stride if you've already allowed Motion & Fitness access. It never asks for access just to learn.
 
-Your stride is kept on your phone only. If you don't allow access, or an Android phone restarts during the session, the field starts empty and you type the distance. There's no step estimate for a ride.
+To see the stride the app has learned, set it by hand, or tell the app that your treadmill reads long or short, see [Treadmill Runs](/features/exercises/treadmill-runs). Your stride is kept on your phone only. If you don't allow access, or an Android phone restarts during the session, the field starts empty and you type the distance. There's no step estimate for a ride.
 
 The saved activity is logged as **Indoor Walking**, **Indoor Running** or **Indoor Cycling**, and has no route or splits.
 
@@ -62,6 +62,8 @@ Pick **3 s**, **5 s** or **10 s** under **Start countdown** and tapping **Start*
 While recording, tap **Lap** to mark a lap, for example at the end of a hard interval or at each lap of a track. It's available while the recording is running, not while paused, and a second tap within three seconds is ignored. With voice cues on, the phone says the lap number, distance and time.
 
 When you finish, the summary lists your laps and your splits per kilometer or mile. Each row has a bar, longer for a faster one, and the fastest is labelled, so a fading last kilometer or a strong negative split is easy to see. A short final stretch is shown but never counted as your fastest.
+
+**While you record**, the screen shows a **Calories (est.)** tile next to distance and pace. It uses the same figure the saved activity will get: the calories per hour of your Walking, Running or Cycling exercise in the library, over your active time. Change that exercise's calories per hour and both change. The tile is hidden if that exercise is not a cardio exercise, because the server then works the calories out from your weight, age and sex. A run recorded on an Apple Watch uses the watch's own measured calories instead.
 
 **After you save**, a summary screen shows what the activity came to: distance, time, average pace, elevation gain and average heart rate (when you have them), the route on a map, and each split (or your laps) with its bar. For a training-program workout it also shows how far through the program you are and when the next workout falls, with a link to the program. Tap **Done** to close it.
 
@@ -267,7 +269,7 @@ If you have run a [fitness test](/features/exercises/fitness-tests), the zones a
 
 ## Maps on Android
 
-The route map uses Apple Maps on iOS. On Android it uses OpenStreetMap (drawn natively with MapLibre) unless the build was made with a Google Maps API key, in which case it keeps Google Maps. The OpenStreetMap path needs no key, billing account or Google Play Services; see [Environment Variables](/install/environment-variables) for `GOOGLE_MAPS_ANDROID_API_KEY`. Its tiles come from OpenFreeMap and need a network connection; when they cannot load, the map area stays blank while the rest of the screen works normally.
+The route map uses Apple Maps on iOS. On Android it uses OpenStreetMap (drawn natively with MapLibre) unless the build was made with a Google Maps API key, in which case the route editors keep Google Maps. The still route preview on a finished activity or saved route always uses OpenStreetMap on Android, because Google Maps shows a blank map rather than an error when its key is refused. The OpenStreetMap path needs no key, billing account or Google Play Services; see [Environment Variables](/install/environment-variables) for `GOOGLE_MAPS_ANDROID_API_KEY`. Its tiles come from OpenFreeMap and need a network connection; when they cannot load, the route preview falls back to the plain route line.
 
 ## Weather
 
@@ -280,6 +282,8 @@ Once you have a provider, the server looks the weather up after the route is sav
 ## VO2 max trend
 
 If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. The graph only appears once a reading has synced; hide it or move it in Dashboard Settings → Health Trends.
+
+If you have no readings, SparkyFitness can estimate VO2 max from your runs instead (pace, heart rate and climb, from at least two runs in the last six weeks). It is a model, not a measurement. To keep one run out of it, such as a race, a trail run or a run with a bad heart rate reading, open the run and turn off **Use in VO₂ max estimate**. The run still counts as a run everywhere else.
 
 ---
 
@@ -305,11 +309,15 @@ For a run, the app also works out your **cadence** (steps per minute while you w
 
 A record is the time for exactly that distance. For an activity with a GPS track (or the distance series of an indoor run), SparkyFitness finds the fastest stretch of that distance inside it, so your fastest 5 km within a 10 km run counts as a 5 km record. An activity with no track only counts when its distance is within about 2% under to 5% over the standard, and its time is scaled to the exact distance by its average pace. A 5.8 km run with no track is not a 5 km record.
 
-When a run you just saved set one or more of them, the summary screen shows a **New personal record** card with the distance and time, and a link to the full list. A run recorded on the watch shows it too.
+A time faster than the sport allows never counts, because the activity's time or distance must be wrong: for example a test stopped after a few seconds but saved with its full distance, or an import with a bad value. The limit is 12 metres a second for running (so no 5 km under about 7 minutes), 7 for walking and hiking, 30 for cycling and 5 for swimming; a treadmill run counts as running and an exercise bike as cycling. Other sports, such as rowing, ellipticals, stair climbers or skiing, hold no distance records, so they have no limit. If the fastest stretch of a distance inside a GPS track or distance series is over the limit (a jump in the recorded distance), that track or series gives no time for that distance at all, not even from its slower stretches; the activity's own pace can still count when its distance nearly matches the standard. If an activity's own time or distance is wrong, correct it and it can count again. Correcting an indoor run's distance (see [Correcting a treadmill distance](#correcting-a-treadmill-distance)) also rescales its distance series, which can bring a refused stretch under the limit, although the jump itself stays; a GPS track cannot be corrected this way.
+
+When none of your activities holds a record yet, the list shows a single **Best Effort** card with your longest activity over 0.5 km instead, passing over any that is faster than its sport allows.
+
+When a run you just saved set one or more records, or became your Best Effort, the summary screen shows a **New personal record** card with the distance and time, and a link to the full list. A run recorded on the watch shows it too.
 
 ## Correcting a treadmill distance
 
-A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way.
+A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way. If your treadmill display reads long or short, set a [treadmill correction](/features/exercises/treadmill-runs) once and the figure you enter is corrected before it is saved.
 
 ## Following a watch run on the phone
 
