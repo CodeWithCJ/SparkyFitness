@@ -16,7 +16,9 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 jest.mock('@/components/ui/calendar', () => ({
-  Calendar: () => <div>Calendar</div>,
+  Calendar: ({ yearsRange }: { yearsRange?: number }) => (
+    <div>Calendar {yearsRange ?? 'default'}</div>
+  ),
 }));
 
 it.each([
@@ -62,6 +64,18 @@ describe('All time', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All time' }));
     expect(onStartDateChange).toHaveBeenCalledWith('2011-06-15');
     expect(onEndDateChange).toHaveBeenCalledWith('2028-02-29');
+  });
+
+  it('keeps the calendar reachable back to an older first day', () => {
+    renderPicker('2011-06-15');
+    expect(
+      screen.getByText(`Calendar ${new Date().getFullYear() - 2011}`)
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the default calendar reach for a recent first day', () => {
+    renderPicker('2024-03-01');
+    expect(screen.getByText('Calendar 10')).toBeInTheDocument();
   });
 
   it('is not offered until the first day is known', () => {
