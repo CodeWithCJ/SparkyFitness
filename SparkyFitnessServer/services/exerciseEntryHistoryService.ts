@@ -14,6 +14,7 @@ import {
   type ExerciseModality,
   type ExerciseSessionResponse,
   type CalorieLinkResolution,
+  isExerciseLoadConvention,
 } from '@workspace/shared';
 
 import { getClient } from '../db/poolManager.js';
@@ -128,7 +129,7 @@ const SETS_SUBQUERY = `COALESCE(
   (SELECT json_agg(set_data ORDER BY set_data.set_number)
    FROM (
      SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight,
-            ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir,
+            ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side,
             to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at,
             to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at,
             ees.is_pr, ees.distance
@@ -163,6 +164,10 @@ function _buildExerciseEntryWithSnapshot(
     exercise_name,
     category,
     modality,
+    // How weight and reps count (total, per hand, per side): decides whether a
+    // client offers left and right sides. Kept out of the entry fields so it
+    // travels in the snapshot with the rest of the exercise's settings.
+    load_convention,
     source,
     images,
     primary_muscles,
@@ -236,6 +241,7 @@ function _buildExerciseEntryWithSnapshot(
       name: exercise_name as string,
       category: (category as string) ?? null,
       modality: (modality as ExerciseModality) ?? null,
+      ...(isExerciseLoadConvention(load_convention) ? { load_convention } : {}),
       images: _parseJsonArray(images),
       primary_muscles: _parseJsonArray(primary_muscles),
       secondary_muscles: _parseJsonArray(secondary_muscles),

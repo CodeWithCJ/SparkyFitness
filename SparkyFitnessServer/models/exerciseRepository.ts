@@ -39,6 +39,8 @@ interface ExerciseEntrySnapshotUpdate {
   calories_per_hour: number | null;
   modality: string | null;
   health_activity_type: string | null;
+  /** Omitted or null keeps each entry's stored convention. */
+  load_convention?: string | null;
 }
 async function updateExerciseEntriesSnapshot(
   userId: string,
@@ -47,13 +49,31 @@ async function updateExerciseEntriesSnapshot(
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    await client.query('BEGIN');
+    // The caller read the exercise's volume counting a moment ago and another
+    // request may have changed it since. Take the exercise's lock first, as
+    // updateExercise does, and take the value from the locked row, so the
+    // refresh can never put an older one back on the entries.
+    let loadConvention = newSnapshotData.load_convention ?? null;
+    if (loadConvention !== null) {
+      await client.query(
+        'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
+        [`exercise-load-convention:${exerciseId}`]
+      );
+      const current = await client.query(
+        'SELECT load_convention FROM exercises WHERE id = $1',
+        [exerciseId]
+      );
+      loadConvention = current.rows[0]?.load_convention ?? loadConvention;
+    }
     const result = await client.query(
       `UPDATE exercise_entries
        SET
           exercise_name = $1,
           calories_per_hour = $2,
           modality = $3,
-          health_activity_type = $6
+          health_activity_type = $6,
+          load_convention = COALESCE($7, load_convention)
        WHERE user_id = $4 AND exercise_id = $5
        RETURNING id`,
       [
@@ -63,9 +83,14 @@ async function updateExerciseEntriesSnapshot(
         userId,
         exerciseId,
         newSnapshotData.health_activity_type ?? null,
+        loadConvention,
       ]
     );
+    await client.query('COMMIT');
     return result.rowCount;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

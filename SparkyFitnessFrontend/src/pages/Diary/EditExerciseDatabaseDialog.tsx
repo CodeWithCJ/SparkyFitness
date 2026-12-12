@@ -31,7 +31,9 @@ import {
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
+  isExerciseLoadConvention,
   isExerciseModality,
+  loadConventionForModality,
   resolveExerciseModality,
   CANONICAL_MUSCLES,
   CANONICAL_EQUIPMENT,
@@ -41,6 +43,7 @@ import {
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
+import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
 import { TagInput } from '@/components/ui/TagInput';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
@@ -87,6 +90,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
       health_activity_type: healthActivityTypeSelectValue(
         exerciseToEdit.health_activity_type
       ),
+      load_convention: exerciseToEdit.load_convention ?? 'total',
       calories_per_hour: exerciseToEdit.calories_per_hour || 0,
       description: exerciseToEdit.description || '',
       level: exerciseToEdit.level?.toLowerCase() || '',
@@ -116,7 +120,19 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
     try {
       const data = new FormData();
 
-      data.append('exerciseData', JSON.stringify(formData));
+      // The volume counting the picker shows: per hand is not offered to a
+      // bodyweight exercise, so a choice made before the tracking type changed
+      // is not saved.
+      const savedConvention = isExerciseLoadConvention(formData.load_convention)
+        ? loadConventionForModality(
+            formData.load_convention,
+            resolveExerciseModality(formData.modality, formData.category)
+          )
+        : formData.load_convention;
+      data.append(
+        'exerciseData',
+        JSON.stringify({ ...formData, load_convention: savedConvention })
+      );
       imageFiles.forEach((file) => data.append('images', file));
 
       await updateExercise({ id: exerciseToEdit.id, payload: data });
@@ -248,6 +264,15 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               </p>
             </div>
           </div>
+          <ExerciseLoadConventionField
+            id="diary-load-convention"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={formData.load_convention ?? 'total'}
+            onChange={(val) => handleFieldChange('load_convention', val)}
+          />
 
           {/* Calories */}
           <div className="grid grid-cols-4 items-center gap-4">

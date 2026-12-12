@@ -2552,6 +2552,14 @@ private struct SetDetailRow: View {
                 color: step.supersetRun.map { SetSupersetPalette.tint(for: $0).color } ?? WatchStyle.grey,
                 height: WatchStyle.m(18)
             )
+            // Outside the caption so a long partner name or equipment line
+            // can truncate without hiding which side this set is.
+            if captionCarriesSideSeparately, !sideLetter.isEmpty {
+                Text(verbatim: sideLetter)
+                    .font(.system(size: WatchStyle.m(15), weight: .bold))
+                    .foregroundStyle(step.supersetRun.map { SetSupersetPalette.tint(for: $0).color } ?? WatchStyle.grey)
+                    .fixedSize()
+            }
             SetProgressRow(step: step, onSelect: onSelect)
                 .fixedSize()
         }
@@ -2559,12 +2567,25 @@ private struct SetDetailRow: View {
         .frame(height: WatchStyle.m(18))
     }
 
+    /// A superset or equipment caption can be cut short, so its side is drawn
+    /// apart from it; the plain set title is short and carries its own.
+    private var captionCarriesSideSeparately: Bool {
+        step.supersetWith != nil || step.equipment != nil
+    }
+
+    private var sideLetter: String {
+        step.sideSuffix.replacingOccurrences(of: " · ", with: "")
+    }
+
     private var captionText: String {
         let base: String
         if let partner = step.supersetWith {
             base = String(localized: "watch.workout.superset", defaultValue: "Superset · \(partner)")
+        } else if let equipment = step.equipment {
+            base = equipment
         } else {
-            base = step.equipment ?? SetProgressRow.title(for: step)
+            // The title already carries the side.
+            base = SetProgressRow.title(for: step)
         }
         return store.isCompleted(step)
             ? base + " · " + String(localized: "watch.workout.logged", defaultValue: "logged")
@@ -2660,8 +2681,13 @@ private struct SetProgressRow: View {
         }
     }
 
-    /// "Set 2 of 3", "Warm-up 1 of 2"…
+    /// "Set 2 of 3", "Warm-up 1 of 2"…, with " · L" or " · R" for a set done
+    /// on one side.
     static func title(for step: WorkoutStep) -> String {
+        typeTitle(for: step) + step.sideSuffix
+    }
+
+    private static func typeTitle(for step: WorkoutStep) -> String {
         let n = step.setNumber, count = step.setCount
         switch step.plannedSet.setType?.lowercased() {
         case "warmup":

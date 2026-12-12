@@ -49,6 +49,8 @@ import {
   sessionStoresSetStart,
   supersetSessionExercises,
   ungroupSessionExercise,
+  SIDE_SWITCH_REST_SEC,
+  isSideSwitchAfter,
 } from '../utils/workoutSession';
 import type {
   LiveExerciseConfig,
@@ -866,6 +868,13 @@ export interface ActiveWorkoutState {
    */
   addSetToExercise: (entryId: string) => void;
   /**
+   * Insert a copy of a set right after it for the other side (left <-> right).
+   * A set with no side becomes left and the copy right. The copy keeps the
+   * set's weight/reps/rest/type but none of what describes a performed set
+   * (notes/rpe/completed_at/is_pr). No-op when the set is unknown.
+   */
+  addOtherSideSet: (setId: string) => void;
+  /**
    * Append drop sets (3 × -20% by default) stepping down from the base working
    * weight, rounded in the lifter's display unit. The new sets stay editable.
    */
@@ -918,6 +927,17 @@ export interface ActiveWorkoutState {
    * `null`. Marks the session dirty so autosave persists the note.
    */
   setExerciseNotes: (entryId: string, notes: string | null) => void;
+  /**
+   * An exercise's library settings were edited while a workout is running: the
+   * workout copied them when the exercise was added, so refresh the copy.
+   * Today that is how weight and reps count (`load_convention`), which also
+   * decides whether the set menu offers left and right sides. A server that
+   * does not send the setting (undefined) leaves the workout as it is.
+   */
+  refreshExerciseSettings: (
+    exercise: Pick<Exercise, 'id' | 'load_convention'>,
+    options?: { onlyIfMissing?: boolean }
+  ) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
   addExercise: (exercise: Exercise, preferredEntryId?: string) => void;
   /**
@@ -1029,6 +1049,7 @@ export type ActiveSetPatch = Partial<
     | 'distance'
     | 'rpe'
     | 'rir'
+    | 'side'
     | 'set_type'
     | 'notes'
     | 'rest_time'
@@ -1194,9 +1215,13 @@ export function buildStepsFromSession(
 
     const run = runByFirstEntryId.get(exercise.id);
     if (!run) {
-      for (const set of exercise.sets) {
-        pushStep(exercise, set, set.rest_time ?? getDefaultRestSec());
-      }
+      exercise.sets.forEach((set, index) => {
+        // The second side of a pair starts without a rest.
+        const rest = isSideSwitchAfter(exercise.sets, index - 1)
+          ? SIDE_SWITCH_REST_SEC
+          : (set.rest_time ?? getDefaultRestSec());
+        pushStep(exercise, set, rest);
+      });
       continue;
     }
 
@@ -1562,6 +1587,15 @@ function restSecBeforeNextSet(
   ) {
     return 0;
   }
+  // Left then right (or right then left) of the same set: no rest between the
+  // two sides, the full rest comes after the second one.
+  if (
+    from.exercise.id === to.exercise.id &&
+    to.setIndex === from.setIndex + 1 &&
+    isSideSwitchAfter(from.exercise.sets, from.setIndex)
+  ) {
+    return SIDE_SWITCH_REST_SEC;
+  }
   return from.exercise.sets[from.setIndex]?.rest_time ?? getDefaultRestSec();
 }
 
@@ -1682,6 +1716,21 @@ function keepIfUnchanged<T extends Record<string, unknown>>(
  * `reconcileWithSession`), bump the revision, and mark unsaved changes.
  * Returns the partial state for the caller to `set()`.
  */
+/**
+ * Moves each set's planned values to the id the server gave the set, so a copy
+ * made with a temporary id (Add other side) keeps its plan after autosave.
+ */
+function remapPlannedSetValues(
+  planned: Record<string, PlannedSetValues>,
+  setIdMap: ReadonlyMap<string, string>
+): Record<string, PlannedSetValues> {
+  const next: Record<string, PlannedSetValues> = {};
+  for (const id of Object.keys(planned)) {
+    next[setIdMap.get(id) ?? id] = planned[id];
+  }
+  return next;
+}
+
 function buildSessionEditState(
   state: Pick<
     ActiveWorkoutState,
@@ -3007,6 +3056,66 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         });
       },
 
+      addOtherSideSet: (setId) => {
+        const state = get();
+        const session = state.session;
+        if (!session) return;
+        const exercise = session.exercises.find((e) =>
+          e.sets.some((s) => String(s.id) === setId)
+        );
+        if (!exercise) return;
+        const index = exercise.sets.findIndex((s) => String(s.id) === setId);
+        const source = exercise.sets[index];
+
+        const sourceSide: 'left' | 'right' =
+          source.side === 'right' ? 'right' : 'left';
+        const otherSide: 'left' | 'right' =
+          sourceSide === 'left' ? 'right' : 'left';
+        const tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
+        const copy: ExerciseEntrySetResponse = {
+          ...source,
+          id: tempId,
+          side: otherSide,
+          notes: null,
+          rpe: null,
+          rir: null,
+          completed_at: null,
+          is_pr: false,
+        };
+
+        const sets = [
+          ...exercise.sets.slice(0, index),
+          { ...source, side: sourceSide },
+          copy,
+          ...exercise.sets.slice(index + 1),
+        ].map((s, i) => ({ ...s, set_number: i + 1 }));
+        const next: PresetSessionResponse = {
+          ...session,
+          exercises: session.exercises.map((e) =>
+            e.id === exercise.id ? { ...e, sets } : e
+          ),
+        };
+        // The copy starts from what the source was planned at, so it is not
+        // given the next set's history in its place.
+        const sourcePlan = state.plannedSetValues[setId];
+        set({
+          ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId,
+          ...(sourcePlan
+            ? {
+                plannedSetValues: {
+                  ...state.plannedSetValues,
+                  [String(tempId)]: sourcePlan,
+                },
+              }
+            : {}),
+        });
+      },
+
       addDropSetsToExercise: (entryId, baseWeightKg, unit) => {
         const state = get();
         const session = state.session;
@@ -3242,6 +3351,38 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set(buildSessionEditState(state, { ...session, name: trimmed }));
       },
 
+      refreshExerciseSettings: (exercise, options) => {
+        const state = get();
+        const session = state.session;
+        if (!session || exercise.load_convention === undefined) return;
+        let changed = false;
+        const exercises = session.exercises.map((e) => {
+          const snapshot = e.exercise_snapshot;
+          if (
+            snapshot?.id !== exercise.id ||
+            snapshot.load_convention === exercise.load_convention ||
+            // A late answer to a fetch only fills a gap: a value the workout
+            // got meanwhile (the exercise was edited) is newer.
+            (options?.onlyIfMissing === true &&
+              snapshot.load_convention !== undefined)
+          ) {
+            return e;
+          }
+          changed = true;
+          return {
+            ...e,
+            exercise_snapshot: {
+              ...snapshot,
+              load_convention: exercise.load_convention,
+            },
+          };
+        });
+        // No workout exercise uses it, or it already matches: skip the
+        // revision bump.
+        if (!changed) return;
+        set(buildSessionEditState(state, { ...session, exercises }));
+      },
+
       setExerciseNotes: (entryId, notes) => {
         const state = get();
         const session = state.session;
@@ -3273,6 +3414,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           name: exercise.name,
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
+          load_convention: exercise.load_convention,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,
@@ -3358,6 +3500,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           name: exercise.name,
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
+          load_convention: exercise.load_convention,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,
@@ -3791,6 +3934,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               nextAdoptedTempSetIds
             ),
             setTimerStartedAt: nextTimers,
+            plannedSetValues: remapPlannedSetValues(
+              state.plannedSetValues,
+              setIdMap
+            ),
             setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
             setStartSupported:
               state.setStartSupported || sessionStoresSetStart(serverSession),
@@ -3925,6 +4072,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextAdoptedTempSetIds
           ),
           setTimerStartedAt: nextTimers,
+          plannedSetValues: remapPlannedSetValues(
+            state.plannedSetValues,
+            setIdMap
+          ),
           setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
           setStartSupported: state.setStartSupported || replyStoresStart,
           activeSetId: nextActiveSetId,

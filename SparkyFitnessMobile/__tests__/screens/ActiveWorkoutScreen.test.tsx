@@ -2346,6 +2346,56 @@ describe('ActiveWorkoutScreen focus view', () => {
       expect(getByTestId('plate-sheet')).toBeTruthy();
     });
 
+    it('offers left and right sides on a reps-per-side exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_side';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Left side')).toBeTruthy();
+      expect(getByText('Right side')).toBeTruthy();
+      expect(getByText('Add other side')).toBeTruthy();
+    });
+
+    it('offers no sides on a weight-per-hand exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_hand';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText, queryByText } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Warm-up')).toBeTruthy();
+      expect(queryByText('Left side')).toBeNull();
+      expect(queryByText('Add other side')).toBeNull();
+    });
+
+    it('offers sides once the running workout learns the exercise is per side', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_hand';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText, queryByText } = renderScreen();
+
+      // Edited to Reps per side from the library while the workout runs.
+      act(() => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: session.exercises[0].exercise_snapshot!.id as string,
+          load_convention: 'per_side',
+        });
+      });
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Left side')).toBeTruthy();
+      expect(getByText('Add other side')).toBeTruthy();
+      expect(queryByText('Weight per hand')).toBeNull();
+    });
+
     it('offers the plate calculator from the set-type menu on a barbell exercise', () => {
       __resetActiveWorkoutStoreForTests();
       const session = makeSession();

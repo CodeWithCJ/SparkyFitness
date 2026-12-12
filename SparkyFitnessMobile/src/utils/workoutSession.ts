@@ -41,6 +41,7 @@ import {
   isWeightRampActive,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
+  volumeMultiplier,
   setsDurationMinutes,
   scaleSavedWarmupKg,
   sourceDisplayName,
@@ -337,8 +338,12 @@ export function buildSessionSubtitle(
         continue;
       }
       totalSets += ex.sets.length;
+      const convention = ex.exercise_snapshot?.load_convention;
       for (const set of ex.sets)
-        totalVolumeKg += (set.weight ?? 0) * (set.reps ?? 0);
+        totalVolumeKg +=
+          (set.weight ?? 0) *
+          (set.reps ?? 0) *
+          volumeMultiplier(convention, set.side);
     }
 
     const parts: string[] = [];
@@ -450,8 +455,13 @@ export function buildSessionSubtitle(
   );
   if (!cardio && session.sets.length > 0) {
     const totalSets = session.sets.length;
+    const convention = session.exercise_snapshot?.load_convention;
     const totalVolumeKg = session.sets.reduce(
-      (sum, set) => sum + (set.weight ?? 0) * (set.reps ?? 0),
+      (sum, set) =>
+        sum +
+        (set.weight ?? 0) *
+          (set.reps ?? 0) *
+          volumeMultiplier(convention, set.side),
       0
     );
     const parts: string[] = [];
@@ -549,6 +559,7 @@ export function buildExercisesPayload(
         notes: set.notes ?? null,
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
+        side: set.side ?? null,
         completed_at: set.completedAt ?? null,
         is_pr: set.isPr ?? false,
       };
@@ -620,11 +631,12 @@ export function estimateRepMaxKg(
  * body weight too — the same rule the server's reports use.
  */
 export function setVolumeKg(
-  set: Pick<ExerciseEntrySetResponse, 'weight' | 'reps'>,
+  set: Pick<ExerciseEntrySetResponse, 'weight' | 'reps' | 'side'>,
   modality: ExerciseModality = 'weight_reps',
-  bodyWeightKg: number | null = null
+  bodyWeightKg: number | null = null,
+  loadConvention?: string | null
 ): number {
-  return sharedSetVolumeKg(set, modality, bodyWeightKg);
+  return sharedSetVolumeKg(set, modality, bodyWeightKg, loadConvention);
 }
 
 /**
@@ -648,18 +660,62 @@ export function getExerciseVolumeKg(
     exercise_snapshot?: {
       modality?: string | null;
       category?: string | null;
+      load_convention?: string | null;
     } | null;
   },
   bodyWeightKg: number | null = null
 ): number {
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
+  const loadConvention = exercise.exercise_snapshot?.load_convention;
   return exercise.sets.reduce(
     (total, set) =>
       isWarmupSetType(set.set_type)
         ? total
-        : total + setVolumeKg(set, modality, bodyWeightKg),
+        : total + setVolumeKg(set, modality, bodyWeightKg, loadConvention),
     0
   );
+}
+
+/**
+ * Whether a set's menu offers the side rows: the exercise counts reps per
+ * side, or one of its sets already has a side.
+ */
+export function exerciseOffersSides(exercise: {
+  sets: readonly { side?: 'left' | 'right' | null }[];
+  exercise_snapshot?: { load_convention?: string | null } | null;
+}): boolean {
+  return (
+    exercise.exercise_snapshot?.load_convention === 'per_side' ||
+    exercise.sets.some((set) => set.side)
+  );
+}
+
+/**
+ * Rest between the two sides of one set (left then right, or right then left):
+ * you switch arms and go on, and the full rest comes after the second side.
+ */
+export const SIDE_SWITCH_REST_SEC = 0;
+
+/**
+ * Whether the move from the set at `index` to the next one is a switch between
+ * the two sides of one pair. Adjacent sets on opposite sides pair up from the
+ * start (the "Add other side" copy sits right after its set), so in
+ * Left, Right, Left, Right only the move out of the 1st and 3rd sets is a
+ * switch; the move out of the 2nd starts a new round and rests as usual.
+ */
+export function isSideSwitchAfter(
+  sets: readonly { side?: 'left' | 'right' | null }[],
+  index: number
+): boolean {
+  for (let i = 0; i < sets.length - 1; i++) {
+    const side = sets[i]?.side;
+    const next = sets[i + 1]?.side;
+    if (side && next && side !== next) {
+      if (i === index) return true;
+      i++;
+    }
+  }
+  return false;
 }
 
 /** Whether any exercise in the list is a bodyweight one (needs body weight). */
@@ -838,6 +894,7 @@ export interface WorkoutCardSet {
   reps: number | null;
   rpe?: number | null;
   rir?: number | null;
+  side?: 'left' | 'right' | null;
   rest_time?: number | null;
   notes?: string | null;
   duration?: number | null;
@@ -876,6 +933,8 @@ export interface WorkoutCardExercise {
     name?: string | null;
     category?: string | null;
     modality?: string | null;
+    /** How logged weight and reps count toward volume (`total` when absent). */
+    load_convention?: string | null;
     images?: string[] | null;
     mechanic?: string | null;
     /** Used to round dumbbell warm-ups to dumbbell steps. */
@@ -952,6 +1011,7 @@ export function draftExerciseToCardExercise(
         reps: isNaN(reps) ? null : reps,
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
+        side: set.side ?? null,
         rest_time: set.restTime ?? null,
         notes: set.notes ?? null,
         duration: set.duration ?? null,
@@ -1933,6 +1993,20 @@ export function sessionStoresSetStart(
  * the server returned (an exercise swap to another modality makes a new
  * default set) while the server stays the same.
  */
+/**
+ * Whether the server stores a set's side: it returns `side` on every set,
+ * `null` included, and an older one leaves the key out and rejects it in a
+ * request (its set schema is strict). A set with a side already proves it.
+ */
+export function sessionStoresSetSide(
+  session: PresetSessionResponse | null
+): boolean {
+  if (session == null) return false;
+  return session.exercises.some((exercise) =>
+    exercise.sets.some((set) => Object.hasOwn(set, 'side'))
+  );
+}
+
 export function storesSetStart(state: {
   setStartSupported?: boolean;
   session: PresetSessionResponse | null;
@@ -1966,6 +2040,10 @@ export function buildSessionExercisesPayload(
   // `storesSetStart`); a set without one is omitted, so the server keeps its
   // value.
   const starts = setStartedAt ?? {};
+  // A server that does not store sides rejects the key, so it is sent only to
+  // one that does (an explicit null there clears a stored side) or for a set
+  // that has one.
+  const storesSide = sessionStoresSetSide(session);
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
@@ -1997,6 +2075,7 @@ export function buildSessionExercisesPayload(
         notes: set.notes ?? null,
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
+        ...(storesSide || set.side != null ? { side: set.side ?? null } : {}),
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
         ...(startedMs !== undefined
@@ -2453,7 +2532,12 @@ export function buildWorkoutCompletionSummary(
         });
       }
       if (isWarmupSetType(set.set_type)) continue;
-      exerciseVolumeKg += setVolumeKg(set, modality, bodyWeightKg);
+      exerciseVolumeKg += setVolumeKg(
+        set,
+        modality,
+        bodyWeightKg,
+        exercise.exercise_snapshot?.load_convention
+      );
       // Carry distances stay out of the workout's distance total: that tile
       // reads as running/cycling distance.
       if (set.distance != null && !isWeightDistanceModality(modality)) {

@@ -144,6 +144,15 @@
 "watch.common.delete" = "Delete";
 "watch.workout.deleteExercise" = "Delete Exercise";
 "watch.workout.setType" = "Set Type";
+"watch.workout.side" = "Side";
+"watch.workout.sideBoth" = "Both sides";
+"watch.workout.sideLeft" = "Left";
+"watch.workout.sideRight" = "Right";
+"watch.workout.addOtherSide" = "Add Other Side";
+"watch.workout.moreSide" = "Side";
+"watch.workout.moreSideBoth" = "Both";
+"watch.workout.setLabel.sideLeftSuffix" = " · L";
+"watch.workout.setLabel.sideRightSuffix" = " · R";
 "watch.workout.lastSetRemovesExercise" = "An exercise's last set removes the exercise.";
 "watch.workout.deleteSet" = "Delete Set";
 "watch.workout.addSet" = "Add Set";

@@ -114,12 +114,13 @@ export function weightMetricText(
   set: WorkoutCardSet,
   modality: ExerciseModality,
   bodyWeightKg: number | null,
-  weightUnit: 'kg' | 'lbs'
+  weightUnit: 'kg' | 'lbs',
+  loadConvention?: string | null
 ): string {
   switch (column) {
     case 'volume':
       return formatMetricWeight(
-        setVolumeKg(set, modality, bodyWeightKg),
+        setVolumeKg(set, modality, bodyWeightKg, loadConvention),
         weightUnit
       );
     case 'e1rm':
@@ -177,6 +178,8 @@ interface ActiveWorkoutSetRowProps {
    * `duration_distance` view rows).
    */
   modality?: ExerciseModality;
+  /** The owning exercise's volume counting (`total`, `per_hand`, `per_side`); absent counts once. */
+  loadConvention?: string | null;
   /**
    * The lifter's body weight (kg), for a bodyweight exercise's volume and
    * estimated maxes. Null when unknown: only the added weight counts then.
@@ -327,6 +330,7 @@ function ActiveWorkoutSetRow({
   set,
   reLogAllowed = false,
   modality = 'weight_reps',
+  loadConvention,
   bodyWeightKg = null,
   distanceUnit = 'km',
   renderKey,
@@ -1015,13 +1019,20 @@ function ActiveWorkoutSetRow({
             set,
             modality,
             bodyWeightKg,
-            weightUnit
+            weightUnit,
+            loadConvention
           ),
         };
     }
   })();
 
-  const setLabel = setTypeLetter(set.set_type) ?? String(displayNumber);
+  const sideLetter =
+    set.side === 'left'
+      ? t('workout.sideLeftShort', { defaultValue: 'L' })
+      : set.side === 'right'
+        ? t('workout.sideRightShort', { defaultValue: 'R' })
+        : '';
+  const setLabel = `${setTypeLetter(set.set_type) ?? String(displayNumber)}${sideLetter}`;
 
   const setIndicator = (
     <Text
