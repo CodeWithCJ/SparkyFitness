@@ -62,9 +62,10 @@ describe('importWorkoutSplit', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     getBySource.mockResolvedValue(undefined);
-    addExercise.mockImplementation(async (_user, exerciseId) => ({
-      id: libraryIdFor(exerciseId),
-    }));
+    addExercise.mockImplementation(async (_user, exerciseId, onCreated) => {
+      onCreated?.(libraryIdFor(exerciseId));
+      return { id: libraryIdFor(exerciseId) };
+    });
     let presetId = 100;
     createPreset.mockImplementation(async () => ({ id: ++presetId }));
     createPlan.mockResolvedValue({ id: 7 });
@@ -119,7 +120,11 @@ describe('importWorkoutSplit', () => {
 
     const total = workoutSplitExerciseIds(split).length;
     expect(addExercise).toHaveBeenCalledTimes(total - 1);
-    expect(addExercise).not.toHaveBeenCalledWith(USER_ID, 'Barbell_Squat');
+    expect(addExercise).not.toHaveBeenCalledWith(
+      USER_ID,
+      'Barbell_Squat',
+      expect.any(Function)
+    );
     expect(result.addedExerciseCount).toBe(total - 1);
     const firstPreset = createPreset.mock.calls[0][1];
     expect(firstPreset.exercises[0].exercise_id).toBe('already-there');

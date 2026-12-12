@@ -289,7 +289,10 @@ describe('exportWorkoutPlan', () => {
 describe('importWorkoutProgram', () => {
   it('adds exercises, private presets and the plan', async () => {
     getBySource.mockResolvedValue(undefined);
-    addFromDb.mockResolvedValue({ id: 'lib-squat' });
+    addFromDb.mockImplementation(async (_user, _id, onCreated) => {
+      onCreated?.('lib-squat');
+      return { id: 'lib-squat' };
+    });
     findByName.mockResolvedValue(undefined);
     createExercise.mockResolvedValue({ id: 'lib-band' });
 
@@ -303,7 +306,11 @@ describe('importWorkoutProgram', () => {
       presetIds: { p1: 201 },
       addedExerciseCount: 2,
     });
-    expect(addFromDb).toHaveBeenCalledWith(USER_ID, 'Barbell_Squat');
+    expect(addFromDb).toHaveBeenCalledWith(
+      USER_ID,
+      'Barbell_Squat',
+      expect.any(Function)
+    );
     expect(createExercise).toHaveBeenCalledWith(
       expect.objectContaining({
         user_id: USER_ID,
