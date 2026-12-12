@@ -123,6 +123,17 @@ const ExerciseSessionList: React.FC<ExerciseSessionListProps> = (props) => {
                   ? 'border-b border-border-subtle'
                   : ''
               }`;
+              const headline =
+                props.kind === 'cardio'
+                  ? headlineText(t, session, props.distanceUnit, energyUnit)
+                  : session.durationMinutes > 0
+                    ? t('exerciseStatistics.mobility.duration', {
+                        defaultValue: '{{value}} min',
+                        value: formatLocalizedNumber(session.durationMinutes, {
+                          maximumFractionDigits: 2,
+                        }),
+                      })
+                    : null;
               const content = (
                 <>
                   <View className="flex-1 mr-3">
@@ -132,24 +143,11 @@ const ExerciseSessionList: React.FC<ExerciseSessionListProps> = (props) => {
                     >
                       {session.exerciseName}
                     </Text>
-                    <Text className="text-text-primary text-lg font-semibold">
-                      {props.kind === 'cardio'
-                        ? headlineText(
-                            t,
-                            session,
-                            props.distanceUnit,
-                            energyUnit
-                          )
-                        : t('exerciseStatistics.mobility.duration', {
-                            defaultValue: '{{value}} min',
-                            value: formatLocalizedNumber(
-                              session.durationMinutes,
-                              {
-                                maximumFractionDigits: 2,
-                              }
-                            ),
-                          })}
-                    </Text>
+                    {headline ? (
+                      <Text className="text-text-primary text-lg font-semibold">
+                        {headline}
+                      </Text>
+                    ) : null}
                   </View>
                   <Text className="text-text-secondary text-sm">
                     {dayLabel(t, session.entryDate, today, locale)}

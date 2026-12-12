@@ -110,14 +110,18 @@ it('merges individually paginated mobility categories newest first', async () =>
     expect(url.searchParams.get('endDate')).toBe(bounds.endDate);
     expect(url.searchParams.get('sortBy')).toBe('entry_date');
     expect(url.searchParams.get('sortOrder')).toBe('desc');
-    return [url.searchParams.get('category'), url.searchParams.get('page')];
+    return [
+      url.searchParams.get('category'),
+      url.searchParams.get('page'),
+      url.searchParams.get('includeSyncedMobility'),
+    ];
   });
   expect(requests).toEqual([
-    ['mobility', '1'],
-    ['stretching', '1'],
-    ['flexibility', '1'],
-    ['mobility', '2'],
-    ['stretching', '2'],
+    ['mobility', '1', 'true'],
+    ['stretching', '1', null],
+    ['flexibility', '1', null],
+    ['mobility', '2', 'true'],
+    ['stretching', '2', null],
   ]);
   expect(
     mockApiFetch.mock.calls.every(([request]) => request.signal === signal)

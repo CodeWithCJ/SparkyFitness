@@ -646,6 +646,17 @@ describe('ExerciseStatisticsScreen', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps Mobility entries visible when no duration was logged', () => {
+    mockUseMobilitySessions.mockReturnValue(
+      mobilityResult({ sessions: [{ ...STRETCH, durationMinutes: 0 }] })
+    );
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByRole('tab', { name: 'Mobility' }));
+    expect(screen.getByText('Rear shoulder stretch')).toBeTruthy();
+    expect(screen.queryByText('0 min')).toBeNull();
+    expect(screen.queryByText('4 kcal')).toBeNull();
+  });
+
   it('shows an empty state when the range has no workouts', () => {
     mockUseExerciseDashboard.mockReturnValue(
       dashboardResult({

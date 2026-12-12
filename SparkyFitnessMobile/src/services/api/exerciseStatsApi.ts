@@ -41,6 +41,7 @@ const fetchActivitySessionsPage = ({
     sortOrder: 'desc',
   });
   if (category) params.set('category', category);
+  if (category === 'mobility') params.set('includeSyncedMobility', 'true');
   return apiFetch<ExerciseActivityQueryResponse>({
     endpoint: `/api/exercise-stats/query?${params.toString()}`,
     serviceName: SERVICE,
