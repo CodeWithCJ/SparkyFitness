@@ -21,6 +21,7 @@ import type {
   RaceDistance,
   SharedPregnancy,
   WorkoutFormat,
+  WorkoutProgramFile,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -138,6 +139,10 @@ export type RootStackParamList = {
     | undefined;
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
+  WorkoutSplits: undefined;
+  WorkoutSplitImport: { splitId: string };
+  /** A shared workout file, already checked against the shared schema. */
+  WorkoutProgramImport: { program: WorkoutProgramFile };
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
