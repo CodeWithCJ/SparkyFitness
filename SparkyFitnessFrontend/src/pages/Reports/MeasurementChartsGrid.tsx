@@ -568,11 +568,17 @@ export function useMeasurementChartWidgets({
         icon: Flame,
         showHeaderIcon: false,
         formatValue: (val: number) =>
-          `${val} ${getEnergyUnitString(energyUnit)}`,
+          `${Math.round(convertEnergy(val, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`,
         axisTickFormat: (value: number) => value.toFixed(0),
       },
     ],
-    [weightUnit, measurementUnit, energyUnit, getEnergyUnitString]
+    [
+      weightUnit,
+      measurementUnit,
+      energyUnit,
+      convertEnergy,
+      getEnergyUnitString,
+    ]
   );
 
   // Each chart's own rows: only days with that measurement, so its line joins
