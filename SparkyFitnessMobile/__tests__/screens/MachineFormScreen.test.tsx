@@ -335,6 +335,34 @@ describe('MachineFormScreen (#3990)', () => {
     );
   });
 
+  it('keeps the unit of a range typed before the preferences arrive', async () => {
+    mockPreferences = undefined;
+    const view = renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '100');
+    // The account turns out to be in lbs: the typed kg must stay kg.
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: {} },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          weight_stack: expect.objectContaining({ unit: 'kg' }),
+        })
+      )
+    );
+  });
+
   it('asks before deleting', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     renderScreen('machine-1');

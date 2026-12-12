@@ -75,22 +75,22 @@ const MachineForm: React.FC<{
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
   );
   // The weight stack (#3990), as typed; a new one starts in the lifter's
-  // unit. Until the unit is picked by hand, it follows the preference, which
-  // can arrive after the form opened; a saved stack keeps its own unit.
+  // unit. Until the stack is edited, it follows the preference, which can
+  // arrive after the form opened; once anything is typed or picked, the unit
+  // stays as shown, so typed numbers never change meaning. A saved stack
+  // keeps its own unit.
   const { preferences } = usePreferences();
   const preferredUnit: MachineStackDraft['unit'] =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   const [typedStackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
     machineStackToDraft(machine?.weight_stack, preferredUnit)
   );
-  const [stackUnitChosen, setStackUnitChosen] = useState(
-    machine?.weight_stack != null
-  );
-  const stackDraft = stackUnitChosen
+  const [stackEdited, setStackEdited] = useState(machine?.weight_stack != null);
+  const stackDraft = stackEdited
     ? typedStackDraft
     : { ...typedStackDraft, unit: preferredUnit };
   const handleStackChange = (next: MachineStackDraft) => {
-    if (next.unit !== stackDraft.unit) setStackUnitChosen(true);
+    setStackEdited(true);
     setStackDraft(next);
   };
   const {
