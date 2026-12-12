@@ -48,6 +48,19 @@ describe('estimateCaloriesBurnedPerHour', () => {
     expect(result).toBe(600);
   });
 
+  it('returns calories_per_hour directly for stretching exercises that define it', async () => {
+    // Imports store the source workout's own measured rate on the exercise
+    // (#3998): a Flexibility workout imported at 150 kcal over 30 minutes
+    // stores 300 kcal/hour, and a later entry reusing it must keep that
+    // rate instead of the generic stretching MET (2.5 -> 184 kcal/h).
+    const result = await estimateCaloriesBurnedPerHour(
+      { category: 'stretching', calories_per_hour: 300 },
+      USER_ID,
+      []
+    );
+    expect(result).toBe(300);
+  });
+
   it('rates straight working sets by their per-set Brzycki intensity', async () => {
     // 3x8 at 100kg: per-set 1RM = 100 / (1.0278 - 0.0278 * 8) ~= 124.2,
     // intensity ~= 0.81 -> MET 5.5. Feeding the 24 total reps into Brzycki

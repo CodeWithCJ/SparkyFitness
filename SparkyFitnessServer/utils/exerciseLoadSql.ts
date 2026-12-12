@@ -41,19 +41,37 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * Word boundaries, not substrings: "crunch" contains "run" and was showing up
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
- * sets. Past those exclusions, any positive distance counts: a synced paddle
- * can reuse a "General" reps-only custom exercise and still carry a route.
+ * sets. Mobility, stretching and flexibility are out too: a timed stretch is
+ * not cardio just because its modality is duration (#3998). The name check
+ * covers rows synced before the mapping gave them the 'stretching'
+ * category, the same way strength is covered for old rows stored as
+ * Cardio — but only when the row looks like a legacy stretch session:
+ * a bare activity label ('Flexibility' and the like), or no distance at
+ * all. A run titled 'Home stretch' keeps its distance-based cardio,
+ * because the title is not the activity. Categories are
+ * compared trimmed, so a stored ' Mobility ' still counts as mobility (the
+ * shared category normalization trims too). Past those exclusions, any
+ * positive distance counts: a synced paddle can reuse a "General" reps-only
+ * custom exercise and still carry a route.
  */
 export function cardioPredicateSql(entryAlias?: string): string {
   const c = (column: string) =>
     entryAlias ? `${entryAlias}.${column}` : column;
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
-        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman')
+        AND LOWER(TRIM(COALESCE(${c('category')}, ''))) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman', 'mobility', 'stretching', 'flexibility')
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
+          LOWER(${c('exercise_name')}) !~* '\\m(flexibility|mobility|stretch(ing|es|ed)?)\\M'
+          OR (
+            ${c('exercise_name')} IS NOT NULL
+            AND LOWER(TRIM(${c('exercise_name')})) NOT IN ('flexibility', 'mobility', 'stretch', 'stretching', 'stretches', 'stretched')
+            AND COALESCE(${c('distance')}, 0) > 0
+          )
+        )
+        AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')
-          OR LOWER(COALESCE(${c('category')}, '')) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')
+          OR LOWER(TRIM(COALESCE(${c('category')}, ''))) IN ('cardio', 'running', 'cycling', 'walking', 'swimming', 'endurance', 'garmin')
           OR LOWER(${c('exercise_name')}) ~* '\\m(run(ning|s)?|walk(ing|s)?|cycl(e|ing)|bike|biking|swim(ming)?|hik(e|ing)|treadmill|elliptical|rower|rowing|cardio|stairs?)\\M'
           OR COALESCE(${c('distance')}, 0) > 0
         )

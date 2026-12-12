@@ -67,12 +67,19 @@ async function prepareCalorieEstimator(
   userId: string
 ): Promise<PreparedCalorieEstimator> {
   // If exercise has a pre-defined calories_per_hour, use it directly for cardio
+  // and stretching: imports store the source workout's own measured rate on the
+  // exercise (#3998), so a later entry reusing it keeps that rate instead of
+  // falling back to the generic MET table. The Cardio statistics exclusion is
+  // untouched — this only decides where the estimate comes from.
   const categoryName =
     exercise.category && typeof exercise.category === 'object'
       ? exercise.category.name
       : exercise.category;
   const category = categoryName ? categoryName.toLowerCase() : 'default';
-  if (category === 'cardio' && exercise.calories_per_hour) {
+  if (
+    (category === 'cardio' || category === 'stretching') &&
+    exercise.calories_per_hour
+  ) {
     const caloriesPerHour = Number(exercise.calories_per_hour);
     return () => caloriesPerHour;
   }
