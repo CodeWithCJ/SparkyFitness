@@ -1,5 +1,4 @@
 import { apiCall } from '@/api/api';
-import { toast } from '@/hooks/use-toast';
 import i18n from 'i18next';
 import { ExerciseCSVData } from '@/pages/Exercises/ExerciseImportCSV';
 import {
@@ -289,7 +288,8 @@ export const importExercisesFromJson = async (
   // request.
   // An exercise over the per-exercise image limit would be refused only with
   // its own request, after earlier requests were saved; check it first so
-  // nothing is saved from a file the server would refuse.
+  // nothing is saved from a file the server would refuse. The mutation's
+  // error handler shows the message.
   const tooManyImages = exercises.find(
     (exercise) =>
       exerciseImportImageUrls(exercise['images']).length >
@@ -305,14 +305,6 @@ export const importExercisesFromJson = async (
         max: EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
       }
     );
-    toast({
-      title: i18n.t(
-        'exercise.addExerciseDialog.importTooManyImagesTitle',
-        'Import Failed: Too Many Images'
-      ),
-      description,
-      variant: 'destructive',
-    });
     throw new Error(description);
   }
   let conflict: ExerciseImportConflict | null = null;
