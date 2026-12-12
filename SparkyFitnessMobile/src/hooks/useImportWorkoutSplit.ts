@@ -3,6 +3,7 @@ import Toast from 'react-native-toast-message';
 import type { ImportWorkoutSplitRequest } from '@workspace/shared';
 import i18n from '../localization/i18n';
 import { importWorkoutSplit } from '../services/api/workoutSplitsApi';
+import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useInvalidateWorkoutPlans } from './useWorkoutPlans';
 
@@ -22,6 +23,7 @@ export function useImportWorkoutSplit() {
     mutationFn: ({ splitId, body }: ImportVariables) =>
       importWorkoutSplit(splitId, body),
     onSuccess: () => {
+      invalidateExerciseLibraryCaches(queryClient);
       invalidateWorkoutPresetCaches(queryClient);
       invalidatePlans();
     },

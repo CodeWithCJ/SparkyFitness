@@ -57,9 +57,7 @@ const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
         defaultValue: 'Workouts added. Find them under your presets and plans.',
       }),
     });
-    navigation.navigate(
-      program.plan ? 'WorkoutPlans' : 'WorkoutPresetsLibrary'
-    );
+    navigation.replace(program.plan ? 'WorkoutPlans' : 'WorkoutPresetsLibrary');
   };
 
   return (

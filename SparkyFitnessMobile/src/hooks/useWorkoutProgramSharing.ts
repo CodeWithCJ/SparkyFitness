@@ -17,6 +17,7 @@ import {
   pickWorkoutProgramFile,
   shareWorkoutProgramFile,
 } from '../services/workoutProgramFiles';
+import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useInvalidateWorkoutPlans } from './useWorkoutPlans';
 
@@ -66,6 +67,7 @@ export function useImportWorkoutProgram() {
     mutationFn: (body: ImportWorkoutProgramRequest) =>
       importWorkoutProgram(body),
     onSuccess: () => {
+      invalidateExerciseLibraryCaches(queryClient);
       invalidateWorkoutPresetCaches(queryClient);
       invalidatePlans();
     },

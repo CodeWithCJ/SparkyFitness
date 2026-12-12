@@ -54,6 +54,9 @@ describe('useImportWorkoutSplit', () => {
     const keys = invalidate.mock.calls.map((call) => call[0]?.queryKey);
     expect(keys).toContainEqual(['workoutPresets']);
     expect(keys).toContainEqual(['workoutPlanTemplates']);
+    expect(keys).toContainEqual(['exercises', 'count']);
+    expect(keys).toContainEqual(['exerciseSearch']);
+    expect(keys).toContainEqual(['suggestedExercises']);
   });
 
   it('shows an error toast and rethrows when the import fails', async () => {
