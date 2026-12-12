@@ -40,7 +40,7 @@ import {
   isWeightDistanceModality,
   isWeightDurationModality,
   isWeightRampActive,
-  nearestOnMachineStackKg,
+  keptWeightOnMachineStackKg,
   progressOnMachineStackKg,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
@@ -1455,11 +1455,16 @@ export function resolveAssumedSetValues(
 
     let weight = adaptedSourceWeight ?? lastEffective[tier].weight;
     // On a machine with a weight stack (#3990), a weight taken over as it is
-    // (planned, or last time's) goes to the nearest one the machine has;
-    // computed ones are already on it, so this leaves them alone.
+    // (planned, or last time's) goes onto the stack: a working set to the
+    // nearest position, a warm-up or drop set only down, so it never rounds
+    // up onto the working weight. Computed ones are already on it.
     if (weight != null && weight > 0) {
       weight =
-        nearestOnMachineStackKg(overrides?.machineStack, weight) ?? weight;
+        keptWeightOnMachineStackKg(
+          overrides?.machineStack,
+          weight,
+          isWarmupOrDropSetType(set.set_type)
+        ) ?? weight;
     }
     const rampStep = rampSteps?.[index] ?? null;
     if (rampStep === 0) {
@@ -3156,6 +3161,8 @@ function withSavedWarmupShares(
   const options = {
     increment: config?.warmup_increment ?? undefined,
     barWeightKg: config?.warmup_bar_kg ?? undefined,
+    // A warm-up saved back stays on the linked machine's stack (#3990).
+    machineStack: config?.machine?.weight_stack ?? undefined,
   };
 
   return sets.map((canonical, index) => {

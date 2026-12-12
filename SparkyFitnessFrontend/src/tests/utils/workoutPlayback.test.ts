@@ -617,6 +617,22 @@ describe('workoutPlayback utils', () => {
       expect(snapDraftExerciseToMachineStack(onStack)).toBe(onStack);
     });
 
+    it('only lowers warm-up and drop sets onto the stack', () => {
+      const draft = latDraft(null, [32, 32, 32]);
+      const withTypes = {
+        ...draft,
+        sets: draft.sets.map((set, i) => ({
+          ...set,
+          set_type: i === 0 ? 'Warm-up' : i === 2 ? 'Drop Set' : set.set_type,
+        })),
+      };
+      // 32 lies between 29 and 34: the working set takes the nearer 34, the
+      // warm-up and the drop set go down to 29.
+      expect(
+        snapDraftExerciseToMachineStack(withTypes).sets.map((s) => s.weight)
+      ).toEqual([29, 34, 29]);
+    });
+
     it('ramps from the snapped first working set along the stack', () => {
       const ramped = applyWeightRampToDraftExercise(
         snapDraftExerciseToMachineStack(latDraft(2.5, [32, 32, 32])),

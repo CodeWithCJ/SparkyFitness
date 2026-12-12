@@ -5144,6 +5144,29 @@ describe('workoutSession', () => {
             expect(result.map((r) => r.weight)).toEqual([34, 29]);
           });
 
+          it('only lowers a planned warm-up or drop set onto the stack', () => {
+            const sets = [
+              makeSet(1, { set_type: 'warmup' }),
+              makeSet(2),
+              makeSet(3, { set_type: 'drop' }),
+            ];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', sets },
+              undefined,
+              {
+                plannedSetValues: {
+                  '1': { weight: 32, reps: 8 },
+                  '2': { weight: 32, reps: 8 },
+                  '3': { weight: 32, reps: 8 },
+                },
+                exerciseConfigs: { 'ex-1': { machine: machine() } },
+                weightUnit: 'kg',
+              }
+            );
+            // The working set takes the nearer 34; the others go down to 29.
+            expect(result.map((r) => r.weight)).toEqual([29, 34, 29]);
+          });
+
           it('ramps from the snapped first working set', () => {
             const sets = [makeSet(1), makeSet(2), makeSet(3)];
             const result = resolveLiveAssumedSetValues(

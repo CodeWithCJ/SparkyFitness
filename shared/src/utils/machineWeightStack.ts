@@ -323,6 +323,23 @@ export function nearestOnMachineStackKg(
 }
 
 /**
+ * A set's weight taken over as it is, put on the stack: a working set goes to
+ * the nearest position ({@link nearestOnMachineStackKg}), while a warm-up or
+ * drop set (`lighterSet`) only ever goes down, so it never rounds up onto the
+ * working weight (a 97 kg drop on 10 kg steps is 90, not 100). A lighter set
+ * under the stack is left as it is. Null when there is no stack.
+ */
+export function keptWeightOnMachineStackKg(
+  stack: MachineWeightStack | null | undefined,
+  weightKg: number,
+  lighterSet: boolean
+): number | null {
+  if (!hasMachineStack(stack) || !Number.isFinite(weightKg)) return null;
+  if (!lighterSet) return nearestOnMachineStackKg(stack, weightKg);
+  return snapToMachineStackKg(stack, weightKg, 'down') ?? weightKg;
+}
+
+/**
  * One position along the stack from a kg weight: the next heavier weight the
  * machine has (`1`) or the next lighter one (`-1`). A weight between two
  * positions moves to the neighbour on that side. Null when there is no stack

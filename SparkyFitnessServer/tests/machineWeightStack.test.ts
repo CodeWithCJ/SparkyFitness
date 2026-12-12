@@ -7,6 +7,7 @@ import {
   evaluateProgression,
   hasMachineStack,
   isMachineStackRangeAligned,
+  keptWeightOnMachineStackKg,
   machineStackFromDraft,
   machineStackOverlap,
   machineStackPositionCount,
@@ -646,5 +647,29 @@ describe('machineStackWeightsKg', () => {
     ]);
     expect(machineStackWeightsKg(legPress).slice(0, 2)).toEqual([10, 20]);
     expect(machineStackWeightsKg(null)).toEqual([]);
+  });
+});
+
+describe('keptWeightOnMachineStackKg', () => {
+  const tens: MachineWeightStack = {
+    unit: 'kg',
+    ranges: [{ from: 10, step: 10, to: 100 }],
+    add_ons: [],
+  };
+
+  it('puts a working set on the nearest position', () => {
+    expect(keptWeightOnMachineStackKg(tens, 97, false)).toBe(100);
+    expect(keptWeightOnMachineStackKg(tens, 93, false)).toBe(90);
+  });
+
+  it('only lowers a warm-up or drop set, so it never reaches the working weight', () => {
+    expect(keptWeightOnMachineStackKg(tens, 97, true)).toBe(90);
+    expect(keptWeightOnMachineStackKg(tens, 100, true)).toBe(100);
+    // Under the stack it is left as it is.
+    expect(keptWeightOnMachineStackKg(tens, 5, true)).toBe(5);
+  });
+
+  it('is null without a stack', () => {
+    expect(keptWeightOnMachineStackKg(null, 97, true)).toBeNull();
   });
 });
