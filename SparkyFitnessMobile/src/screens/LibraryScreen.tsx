@@ -501,7 +501,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
                       total: activeProgram.total,
                       defaultValue: '{{done}} of {{total}} workouts',
                     }),
-                    defaultValue: '{{name}} Â· {{progress}}',
+                    defaultValue: '{{name}} · {{progress}}',
                   })
                 : t('screens.library.runProgramsSubtitle', {
                     defaultValue:

@@ -251,7 +251,8 @@ function fileOf(
   if (!parsed.success) {
     log(
       'warn',
-      `Workout program export is not a valid file: ${parsed.error.issues[0]?.message ?? 'unknown'} (${parsed.error.issues[0]?.path.join('.') ?? ''})`n    );
+      `Workout program export is not a valid file: ${parsed.error.issues[0]?.message ?? 'unknown'} (${parsed.error.issues[0]?.path.join('.') ?? ''})`
+    );
     throw new WorkoutProgramNotShareableError(
       'This workout is too large to share as a file without leaving something out.'
     );
