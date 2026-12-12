@@ -16,8 +16,15 @@ const mockText = jest.fn();
 const mockWrite = jest.fn();
 const mockDelete = jest.fn();
 jest.mock('expo-file-system', () => ({
+  Directory: jest
+    .fn()
+    .mockImplementation((base: { uri: string }, name: string) => ({
+      uri: `${base.uri}${name}/`,
+      create: jest.fn(),
+      delete: (...args: unknown[]) => mockDelete(...args),
+    })),
   File: jest.fn().mockImplementation((dirOrUri: unknown, name?: string) => ({
-    uri: name ? `file:///cache/${name}` : dirOrUri,
+    uri: name ? `${(dirOrUri as { uri: string }).uri}${name}` : dirOrUri,
     exists: false,
     create: jest.fn(),
     write: (...args: unknown[]) => mockWrite(...args),
@@ -67,9 +74,13 @@ describe('shareWorkoutProgramFile', () => {
     );
     expect(JSON.parse(mockWrite.mock.calls[0][0])).toEqual(program);
     expect(share).toHaveBeenCalledWith(
-      'file:///cache/push-day.sparkyfitness.json',
+      expect.stringMatching(
+        /^file:\/\/\/cache\/workout-share-[^/]+\/push-day\.sparkyfitness\.json$/
+      ),
       expect.objectContaining({ mimeType: 'application/json' })
     );
+    // The share's own folder is removed once the sheet closes.
+    expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 
   it('resolves to false when the sheet is dismissed', async () => {

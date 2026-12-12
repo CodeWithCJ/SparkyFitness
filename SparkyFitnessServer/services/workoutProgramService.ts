@@ -416,8 +416,9 @@ async function resolveLibraryExercises(
   const libraryIds = new Map<string, string>();
   const missing: string[] = [];
   let addedCount = 0;
-  // Exercise database exercises this call added, so a failed built-in import
-  // can take them out again (reused library exercises are never in here).
+  // Exercise database exercises this call inserted, so a failed built-in
+  // import can take them out again (an existing copy another request saved
+  // meanwhile is never in here).
   const addedFromDatabase: string[] = [];
 
   for (const exercise of exercises) {
@@ -435,10 +436,10 @@ async function resolveLibraryExercises(
         }
         const added = (await addFreeExerciseDBExerciseToUserExercises(
           userId,
-          exercise.sourceId
+          exercise.sourceId,
+          (insertedId) => addedFromDatabase.push(insertedId)
         )) as LibraryExercise;
         libraryIds.set(exercise.key, added.id);
-        addedFromDatabase.push(added.id);
         addedCount += 1;
         continue;
       } catch (error) {

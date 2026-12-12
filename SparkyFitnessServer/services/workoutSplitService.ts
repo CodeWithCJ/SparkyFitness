@@ -49,7 +49,7 @@ function presetExercise(
   const timed = exercise.durationSeconds !== undefined;
   // The progression engine compares the SUM of reps with a rep goal, but a
   // catalog range (3 x 8-12) or a fixed prescription (5 x 5) is met per set.
-  // ixed mode judges every set against the goal, so those go there with the
+  // fixed mode judges every set against the goal, so those go there with the
   // top of the range (or the prescribed reps) as the per-set goal.
   const perSet =
     !timed &&

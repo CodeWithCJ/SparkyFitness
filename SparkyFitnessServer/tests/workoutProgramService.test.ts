@@ -576,10 +576,13 @@ describe('import weights and failures', () => {
     getBySource.mockImplementation(async (_source: string, id: string) =>
       id === 'Bench' ? { id: 'lib-bench' } : undefined
     );
-    addFromDb.mockImplementation(async (_user: string, id: string) => {
-      if (id === 'Row') throw new Error('provider down');
-      return { id: `lib-${id}` };
-    });
+    addFromDb.mockImplementation(
+      async (_user: string, id: string, onCreated?: (id: string) => void) => {
+        if (id === 'Row') throw new Error('provider down');
+        onCreated?.(`lib-${id}`);
+        return { id: `lib-${id}` };
+      }
+    );
 
     await expect(
       importWorkoutProgram(USER_ID, file, {

@@ -1,5 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import {
   workoutProgramFileSchema,
@@ -36,8 +36,15 @@ export async function shareWorkoutProgramFile(
   program: WorkoutProgramFile,
   name: string
 ): Promise<boolean> {
-  const file = new File(Paths.cache, workoutProgramFileName(name));
-  if (file.exists) file.delete();
+  // Each share gets its own folder, so two shares of programs whose names
+  // make the same file name never write over each other's file, while the
+  // recipient still sees the readable name.
+  const folder = new Directory(
+    Paths.cache,
+    `workout-share-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  );
+  folder.create();
+  const file = new File(folder, workoutProgramFileName(name));
   file.create();
   file.write(JSON.stringify(program, null, 2));
   try {
@@ -52,6 +59,12 @@ export async function shareWorkoutProgramFile(
       return false;
     }
     throw error;
+  } finally {
+    try {
+      folder.delete();
+    } catch {
+      // Already gone.
+    }
   }
 }
 
