@@ -14,6 +14,29 @@ Keep a list of the machines at your gym, with the number printed on each machine
    - **Settings & notes** is free text for your settings, for example _Seat 4, back pad 2, low grip_.
    - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout. Machine photos are stored like food photos: anyone who has the exact link can open the picture without logging in, so photograph the machine and keep other people out of the shot.
 
+## Weight stack
+
+Most machines can only be set to the weights on their stack, for example 4 kg steps from 4 to 24 kg and then 5 kg steps up to 109 kg. Enter that stack on the machine, and suggestions for exercises linked to it use only weights the machine has.
+
+- **Unit:** kg or lb, as printed on the machine. It can differ from the unit you log in.
+- **Ranges:** one row per part of the stack, each with **From**, **Step** and **To** (for example _4, 4, 24_ and _29, 5, 109_). A range has to end on one of its steps (start plus whole steps); otherwise the form names the two ends that would fit, so a typing error shows at once. For weights beyond the last step, such as an odd top plate, add another range. Ranges may not overlap: each one has to start above the end of the one below it. They can be entered in any order and are saved lightest first. A range of one weight needs no step. A stack can have up to 6 ranges and 200 positions.
+- **Add-on weights:** small weights you can put on top of any position, such as a 2.5 kg plate on a magnet. Up to 3; every combination counts.
+
+Under the fields the form lists the first weights, the heaviest one and how many weights there are, so a typing error shows at once. The machine list shows each stack's lightest and heaviest weight ("Stack 4–109 kg"), so machines still missing one stand out. Leave the stack empty to keep the plate steps as before.
+
+What changes for an exercise linked to a machine with a stack:
+
+|                                                                | Without a stack               | With a stack                                                                                |
+| -------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| A weight kept as it is (planned in the preset, or last time's) | Shown as it is                | The nearest weight the machine has, the lighter one on a tie (32 on 29/34 becomes 34)       |
+| Progression (last weight plus the increment)                   | 40 + 2.5 = 42.5               | Raised to the next weight the machine has: 45                                               |
+| Deload and lighter days                                        | Rounded down to 2.5 kg / 5 lb | Lowered to a weight the machine has, at least one position lighter                          |
+| Warm-up calculator and saved warm-ups                          | Rounded to your warm-up step  | Lowered to a weight the machine has, always under the working weight                        |
+| **−** / **+** in the mobile focus view                         | One warm-up step              | One position along the stack                                                                |
+| Per-set ramp (each set heavier or lighter)                     | 44, 46.5, 49                  | Each set on a weight the machine has, at least one position past the set before: 44, 49, 54 |
+
+Rounding up for progression is deliberate: with coarse steps, rounding to the nearest weight could keep a lift from ever going up. At the top of the stack the top weight is suggested; a weight above the stack (extra plates) is left as it is. Weights you type yourself during the workout are never changed, and neither is the preset.
+
 ## Linking a machine to an exercise
 
 Open a workout preset for editing and pick the machine for an exercise:

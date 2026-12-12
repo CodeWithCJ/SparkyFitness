@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Cog, Edit, MoreHorizontal, Trash2 } from 'lucide-react';
-import type { GymMachineResponse } from '@workspace/shared';
+import { machineStackSpan, type GymMachineResponse } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/DataTable';
 import type { DataTableFeatures } from '@/components/ui/dataTableFeatures';
@@ -60,7 +60,7 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
   editing,
   onEdit,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data: machines, isLoading, isError } = useGymMachines();
   const createMachine = useCreateGymMachineMutation();
   const updateMachine = useUpdateGymMachineMutation();
@@ -139,6 +139,31 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
         meta: { hideOnMobile: true },
       },
       {
+        id: 'weight_stack',
+        header: t('machines.stack.title', 'Weight stack'),
+        enableSorting: false,
+        // The stack's span (#3990), so machines still missing one show.
+        cell: ({ row }) => {
+          const span = machineStackSpan(row.original.weight_stack);
+          if (span == null) return '–';
+          const format = new Intl.NumberFormat(i18n.language, {
+            maximumFractionDigits: 3,
+          });
+          return t(
+            'machines.stack.span',
+            '{{lightest}}–{{heaviest}} {{unit}}',
+            {
+              lightest: format.format(span.lightest),
+              heaviest: format.format(span.heaviest),
+              unit:
+                span.unit === 'kg'
+                  ? t('machines.stack.unitKg', 'kg')
+                  : t('machines.stack.unitLb', 'lb'),
+            }
+          );
+        },
+      },
+      {
         accessorKey: 'notes',
         header: t('machines.notes', 'Settings & notes'),
         enableSorting: false,
@@ -194,7 +219,7 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
           ]
         : []),
     ],
-    [t, canWrite, onEdit]
+    [t, i18n.language, canWrite, onEdit]
   );
 
   return (

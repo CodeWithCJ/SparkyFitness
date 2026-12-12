@@ -328,6 +328,8 @@ export * from './utils/calorieTargetReview.ts';
 export * from './utils/planProposals.ts';
 export * from './utils/warmupSets.ts';
 export * from './utils/plateCalculator.ts';
+export * from './utils/machineWeightStack.ts';
+export * from './utils/machineWeightStackDraft.ts';
 export * from './utils/textLinks.ts';
 export * from './utils/workoutText.ts';
 export * from './utils/muscleBodyMap.ts';

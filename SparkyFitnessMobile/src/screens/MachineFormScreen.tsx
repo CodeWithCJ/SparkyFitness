@@ -8,15 +8,20 @@ import {
   GYM_MACHINE_LABEL_MAX,
   GYM_MACHINE_NAME_MAX,
   GYM_MACHINE_NOTES_MAX,
+  machineStackFromDraft,
+  machineStackToDraft,
   type CreateGymMachineBody,
   type GymMachineResponse,
+  type MachineStackDraft,
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
 import FoodImagePicker from '../components/FoodImagePicker';
+import MachineWeightStackEditor from '../components/MachineWeightStackEditor';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   useGymMachineMutations,
@@ -69,6 +74,31 @@ const MachineForm: React.FC<{
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
   );
+  // The weight stack (#3990), as typed; a new one starts in the lifter's
+  // unit. Until the stack is edited, it follows the preference, which can
+  // arrive after the form opened; once anything is typed or picked, the unit
+  // stays as shown, so typed numbers never change meaning. A saved stack
+  // keeps its own unit.
+  const { preferences } = usePreferences();
+  const preferredUnit: MachineStackDraft['unit'] =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
+  const [typedStackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
+    machineStackToDraft(machine?.weight_stack, preferredUnit)
+  );
+  const [stackEdited, setStackEdited] = useState(machine?.weight_stack != null);
+  const stackDraft = stackEdited
+    ? typedStackDraft
+    : { ...typedStackDraft, unit: preferredUnit };
+  const handleStackChange = (next: MachineStackDraft) => {
+    setStackEdited(true);
+    setStackDraft(next);
+  };
+  const {
+    stack,
+    issue: stackIssue,
+    rangeEnd: stackRangeEnd,
+    rangeOverlap: stackRangeOverlap,
+  } = machineStackFromDraft(stackDraft);
 
   const nameMissing = name.trim() === '';
   const isSaving =
@@ -101,12 +131,13 @@ const MachineForm: React.FC<{
   };
 
   const handleSave = async () => {
-    if (nameMissing || isBusy) return;
+    if (nameMissing || stackIssue != null || isBusy) return;
     const data: CreateGymMachineBody = {
       name: name.trim(),
       label: optionalText(label),
       brand: optionalText(brand),
       notes: optionalText(notes),
+      weight_stack: stack,
     };
     let savedId: string;
     try {
@@ -238,11 +269,20 @@ const MachineForm: React.FC<{
         </View>
       </View>
 
+      <MachineWeightStackEditor
+        draft={stackDraft}
+        onChange={handleStackChange}
+        stack={stack}
+        issue={stackIssue}
+        rangeEnd={stackRangeEnd}
+        rangeOverlap={stackRangeOverlap}
+      />
+
       <Button
         variant="primary"
         onPress={() => void handleSave()}
         loading={isSaving}
-        disabled={nameMissing || isBusy}
+        disabled={nameMissing || stackIssue != null || isBusy}
       >
         {t('common.save', { defaultValue: 'Save' })}
       </Button>

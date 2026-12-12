@@ -219,6 +219,12 @@ interface StepperFieldOptions {
   /** Assumed value in display units, shown grey and stepped from while empty. */
   assumed: number | null;
   step: number;
+  /**
+   * Steps along a fixed list of values instead of by `step` (the weights of
+   * a machine's weight stack, #3990): the next value from `base` in display
+   * units, or null to keep the value where it is (past either end).
+   */
+  stepFrom?: (base: number, direction: 1 | -1) => number | null;
   min: number;
   /** Upper bound for +/- (RPE and RIR stop at 10). */
   max?: number;
@@ -242,6 +248,7 @@ export function useStepperField({
   value,
   assumed,
   step,
+  stepFrom,
   min,
   max = Infinity,
   format,
@@ -281,12 +288,10 @@ export function useStepperField({
     const base = Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
     setDraft(null);
     // Round to cents so 0.1 + 0.2 style float residue never reaches the store.
-    onCommit(
-      Math.min(
-        max,
-        Math.max(min, Math.round((base + direction * step) * 100) / 100)
-      )
-    );
+    const next = stepFrom
+      ? (stepFrom(base, direction) ?? base)
+      : Math.round((base + direction * step) * 100) / 100;
+    onCommit(Math.min(max, Math.max(min, next)));
   };
 
   return {

@@ -3,9 +3,10 @@ import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-format'
 import format from 'pg-format';
 import type { PoolClient } from 'pg';
-import type {
-  WorkoutPresetCreateRequest,
-  WorkoutPresetSetRequest,
+import {
+  parseMachineWeightStack,
+  type WorkoutPresetCreateRequest,
+  type WorkoutPresetSetRequest,
 } from '@workspace/shared';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
 import { ValidationError } from '../utils/errors.js';
@@ -15,15 +16,30 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { parseJsonArrayField } from '../utils/exerciseJsonFields.js';
 
-/** exercises.equipment is JSON text. Warm-up rounding needs a string array. */
+/**
+ * exercises.equipment is JSON text. Warm-up rounding needs a string array.
+ * The linked machine's weight stack (#3990) is read back through the shared
+ * schema, as the machine reads do, so a stored value that no longer parses
+ * reaches the apps as no stack instead of an unchecked object.
+ */
 function parsePresetExerciseEquipment<
-  T extends { exercises?: { equipment?: unknown }[] },
+  T extends {
+    exercises?: {
+      equipment?: unknown;
+      machine?: { weight_stack?: unknown } | null;
+    }[];
+  },
 >(row: T | undefined): T | undefined {
   if (!row?.exercises) return row;
   for (const exercise of row.exercises) {
     exercise.equipment = parseJsonArrayField(
       typeof exercise.equipment === 'string' ? exercise.equipment : null
     ).filter((item: unknown): item is string => typeof item === 'string');
+    if (exercise.machine) {
+      exercise.machine.weight_stack = parseMachineWeightStack(
+        exercise.machine.weight_stack
+      );
+    }
   }
   return row;
 }
@@ -280,7 +296,7 @@ async function getWorkoutPresetByName(
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,
@@ -358,7 +374,7 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                    FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
@@ -429,7 +445,7 @@ async function getWorkoutPresetById(
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                    FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
@@ -792,7 +808,7 @@ async function searchWorkoutPresets(
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,

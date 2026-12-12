@@ -57,6 +57,12 @@ jest.mock('../../src/components/FoodImagePicker', () => {
     ),
   };
 });
+let mockPreferences: { default_weight_unit: string } | undefined = {
+  default_weight_unit: 'kg',
+};
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: mockPreferences }),
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -97,6 +103,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPreferences = { default_weight_unit: 'kg' };
   mockCreate.mockResolvedValue({ id: 'machine-new' });
   mockUpdate.mockResolvedValue({ id: 'machine-1' });
   mockSetImage.mockResolvedValue({});
@@ -121,6 +128,7 @@ describe('MachineFormScreen (#3990)', () => {
         label: 'B02',
         brand: null,
         notes: null,
+        weight_stack: null,
       })
     );
     expect(mockSetImage).not.toHaveBeenCalled();
@@ -147,6 +155,7 @@ describe('MachineFormScreen (#3990)', () => {
           label: 'R04',
           brand: null,
           notes: 'Seat 5',
+          weight_stack: null,
         },
       })
     );
@@ -220,6 +229,138 @@ describe('MachineFormScreen (#3990)', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
     expect(mockSetImage).not.toHaveBeenCalled();
     expect(mockRemoveImage).not.toHaveBeenCalled();
+  });
+
+  it('saves a weight stack and previews its weights (#3990)', async () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '24');
+    fireEvent.press(screen.getByText('+ Add add-on weight'));
+    fireEvent.changeText(screen.getByLabelText('Add-on weight 1'), '2,5');
+    expect(screen.getByTestId('machine-stack-preview')).toHaveTextContent(
+      /^4 · 6\.5 · 8 · 10\.5 · 12 · 14\.5 … 26\.5 kg · 12 weights$/
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Lat pulldown',
+          weight_stack: {
+            unit: 'kg',
+            ranges: [{ from: 4, step: 4, to: 24 }],
+            add_ons: [2.5],
+          },
+        })
+      )
+    );
+  });
+
+  it('does not save a range whose end its steps miss (#3990)', () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Chest press');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '99');
+    expect(
+      screen.getByText(
+        'Range 1 does not end on one of its steps. End it at 96 or 100 kg. For weights beyond that, add another range.'
+      )
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not save overlapping ranges (#3990)', () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Chest press');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '20');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '5');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '100');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 2: From'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 2: Step'), '4');
+    fireEvent.changeText(screen.getByLabelText('Range 2: To'), '24');
+    expect(
+      screen.getByText(
+        'Ranges 1 and 2 overlap. Each range has to start above the end of the one below it.'
+      )
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not save a weight stack with a range left half filled', () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '4');
+    expect(
+      screen.getByText(
+        'Fill in from, step and to for each range (a single weight needs no step).'
+      )
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('starts a new stack in the account unit once the preferences arrive', async () => {
+    mockPreferences = undefined;
+    const view = renderScreen();
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: {} },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '200');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          weight_stack: expect.objectContaining({ unit: 'lbs' }),
+        })
+      )
+    );
+  });
+
+  it('keeps the unit of a range typed before the preferences arrive', async () => {
+    mockPreferences = undefined;
+    const view = renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Lat pulldown');
+    fireEvent.press(screen.getByText('+ Add range'));
+    fireEvent.changeText(screen.getByLabelText('Range 1: From'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: Step'), '10');
+    fireEvent.changeText(screen.getByLabelText('Range 1: To'), '100');
+    // The account turns out to be in lbs: the typed kg must stay kg.
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: {} },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          weight_stack: expect.objectContaining({ unit: 'kg' }),
+        })
+      )
+    );
   });
 
   it('asks before deleting', () => {

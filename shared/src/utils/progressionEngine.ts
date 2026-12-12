@@ -12,6 +12,12 @@ import {
   type AdaptiveAdjustment,
 } from './adaptiveCoaching.ts';
 import { isWarmupOrDropSetType } from './dropSetCalculator.ts';
+import {
+  nearestOnMachineStackKg,
+  progressOnMachineStackKg,
+  reduceOnMachineStackKg,
+  type MachineWeightStack,
+} from './machineWeightStack.ts';
 
 /**
  * Two decimals: enough for any plate step in kg or lb, and it keeps float
@@ -79,6 +85,55 @@ function sessionMeetsGoal(
 
 const KG_PER_LB = 0.45359237;
 
+/** A weight in the lifter's unit, in kg. */
+function unitToKg(weight: number, unit: 'kg' | 'lbs'): number {
+  return unit === 'kg' ? weight : weight * KG_PER_LB;
+}
+
+/** A kg weight in the lifter's unit, two decimals as the engine suggests. */
+function kgToUnit(weightKg: number, unit: 'kg' | 'lbs'): number {
+  return roundSuggestedWeight(unit === 'kg' ? weightKg : weightKg / KG_PER_LB);
+}
+
+/**
+ * The weight an increase suggests: last weight plus the increment, raised to
+ * the next weight the linked machine has when it has a weight stack (#3990).
+ */
+function increasedWeight(
+  config: ExerciseProgressionConfig,
+  baseWeight: number,
+  increment: number
+): number {
+  const raised = roundSuggestedWeight(baseWeight + increment);
+  const unit = config.weightUnit ?? 'kg';
+  const onStack = progressOnMachineStackKg(
+    config.machineStack,
+    unitToKg(raised, unit),
+    unitToKg(baseWeight, unit)
+  );
+  return onStack == null ? raised : kgToUnit(onStack, unit);
+}
+
+/**
+ * {@link applyDeloadFactor}, or on a machine with a weight stack (#3990) the
+ * deload lowered to a weight the machine has.
+ */
+function deloadedWeight(
+  weight: number,
+  loadFactor: number,
+  unit: 'kg' | 'lbs',
+  machineStack: MachineWeightStack | null | undefined
+): number {
+  const onStack = reduceOnMachineStackKg(
+    machineStack,
+    unitToKg(weight, unit),
+    loadFactor
+  );
+  if (onStack == null) return applyDeloadFactor(weight, loadFactor, unit);
+  const deloaded = kgToUnit(onStack, unit);
+  return deloaded < weight ? deloaded : weight;
+}
+
 /**
  * A deload of a weight in the lifter's unit: the weight times the factor,
  * rounded down to a loadable step (2.5 kg / 5 lb). A weight the deload
@@ -102,13 +157,17 @@ export function applyDeloadFactor(
 
 /**
  * {@link applyDeloadFactor} for a stored kg weight: rounded in the lifter's
- * unit, returned in kg.
+ * unit, returned in kg. With a machine weight stack (#3990) the deload lands
+ * on a weight the machine has instead (`reduceOnMachineStackKg`).
  */
 export function applyDeloadFactorKg(
   weightKg: number,
   loadFactor: number,
-  unit: 'kg' | 'lbs'
+  unit: 'kg' | 'lbs',
+  machineStack?: MachineWeightStack | null
 ): number {
+  const onStack = reduceOnMachineStackKg(machineStack, weightKg, loadFactor);
+  if (onStack != null) return onStack;
   if (unit === 'kg') return applyDeloadFactor(weightKg, loadFactor, 'kg');
   // Stored kg has two decimals, so 120 lb reads back as 119.9976 lb; rounded
   // to the 0.1 lb it is shown in, the deload starts from 120 lb as the
@@ -176,10 +235,11 @@ function failureOutcome(
   if (failures > config.failuresAllowed) {
     const percent = config.deloadPercent ?? DEFAULT_DELOAD_PERCENT;
     const loadFactor = 1 - percent / 100;
-    const deloaded = applyDeloadFactor(
+    const deloaded = deloadedWeight(
       lastPerformance.baseWeight,
       loadFactor,
-      config.weightUnit ?? 'kg'
+      config.weightUnit ?? 'kg',
+      config.machineStack
     );
     // A weight too light to drop a loadable step stays where it is.
     if (deloaded < lastPerformance.baseWeight) {
@@ -201,7 +261,47 @@ function failureOutcome(
   };
 }
 
+/**
+ * Statuses whose suggested weight the engine works out itself (and already
+ * puts on a machine's stack); every other status suggests the last weight
+ * taken over as it is.
+ */
+const COMPUTED_WEIGHT_STATUSES: ReadonlySet<string> = new Set([
+  'PROGRESSION_WEIGHT_INCREASE',
+  'PROGRESSION_BONUS_INCREASE',
+  'DELOAD',
+  'FIRST_SESSION',
+]);
+
+/**
+ * The next session's suggestion from the last one. On a machine with a
+ * weight stack (#3990) the suggested weight is always one the machine has: an
+ * increase goes up to it, a deload comes down to it, and a weight kept as it
+ * was goes to the nearest one (`nearestOnMachineStackKg`).
+ */
 export function evaluateProgression(
+  config: ExerciseProgressionConfig,
+  lastPerformance?: LastExercisePerformance | null
+): ProgressionEvaluationResult {
+  const result = evaluateProgressionOnPlates(config, lastPerformance);
+  if (
+    config.machineStack == null ||
+    COMPUTED_WEIGHT_STATUSES.has(result.status) ||
+    !(result.suggestedWeight > 0)
+  ) {
+    return result;
+  }
+  const unit = config.weightUnit ?? 'kg';
+  const onStack = nearestOnMachineStackKg(
+    config.machineStack,
+    unitToKg(result.suggestedWeight, unit)
+  );
+  return onStack == null
+    ? result
+    : { ...result, suggestedWeight: kgToUnit(onStack, unit) };
+}
+
+function evaluateProgressionOnPlates(
   config: ExerciseProgressionConfig,
   lastPerformance?: LastExercisePerformance | null
 ): ProgressionEvaluationResult {
@@ -250,8 +350,10 @@ export function evaluateProgression(
     if (goalAchieved) {
       if (config.incrementType === 'weight') {
         const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
-        const newWeight = roundSuggestedWeight(
-          lastPerformance.baseWeight + config.incrementValue * multiplier
+        const newWeight = increasedWeight(
+          config,
+          lastPerformance.baseWeight,
+          config.incrementValue * multiplier
         );
         return {
           goalAchieved: true,
@@ -321,8 +423,10 @@ export function evaluateProgression(
     // Mode: rep_goal with weight increment
     if (config.incrementType === 'weight') {
       const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
-      const newWeight = roundSuggestedWeight(
-        lastPerformance.baseWeight + config.incrementValue * multiplier
+      const newWeight = increasedWeight(
+        config,
+        lastPerformance.baseWeight,
+        config.incrementValue * multiplier
       );
       return {
         goalAchieved: true,
