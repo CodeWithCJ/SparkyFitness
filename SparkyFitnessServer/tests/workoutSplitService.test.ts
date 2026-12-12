@@ -13,7 +13,10 @@ import { ValidationError } from '../utils/errors.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseRepository.js', () => ({
-  default: { getExerciseBySourceAndSourceId: vi.fn() },
+  default: {
+    getExerciseBySourceAndSourceId: vi.fn(),
+    deleteExercise: vi.fn(),
+  },
 }));
 vi.mock('../services/exerciseService.js', () => ({
   addFreeExerciseDBExerciseToUserExercises: vi.fn(),
@@ -22,7 +25,10 @@ vi.mock('../services/workoutPresetService.js', () => ({
   default: { createWorkoutPreset: vi.fn(), deleteWorkoutPreset: vi.fn() },
 }));
 vi.mock('../services/workoutPlanTemplateService.js', () => ({
-  default: { createWorkoutPlanTemplate: vi.fn() },
+  default: {
+    createWorkoutPlanTemplate: vi.fn(),
+    getWorkoutPlanTemplatesByUserId: vi.fn(),
+  },
 }));
 
 const USER_ID = '99999999-9999-4999-8999-999999999999';
@@ -34,6 +40,10 @@ const getBySource = vi.mocked(
 const addExercise = vi.mocked(addFreeExerciseDBExerciseToUserExercises);
 const createPreset = vi.mocked(workoutPresetService.createWorkoutPreset);
 const deletePreset = vi.mocked(workoutPresetService.deleteWorkoutPreset);
+const deleteExercise = vi.mocked(exerciseRepository.deleteExercise);
+const listPlans = vi.mocked(
+  workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId
+);
 const createPlan = vi.mocked(
   workoutPlanTemplateService.createWorkoutPlanTemplate
 );
@@ -59,6 +69,7 @@ describe('importWorkoutSplit', () => {
     let presetId = 100;
     createPreset.mockImplementation(async () => ({ id: ++presetId }));
     createPlan.mockResolvedValue({ id: 7 });
+    listPlans.mockResolvedValue([]);
   });
 
   it('rejects an unknown split', async () => {
@@ -154,6 +165,7 @@ describe('importWorkoutSplit', () => {
     expect(squat).toMatchObject({
       exercise_id: libraryIdFor('Barbell_Squat'),
       progression_mode: 'fixed',
+      rep_goal: 5,
       increment_type: 'weight',
       increment_value: 5,
     });
@@ -164,6 +176,19 @@ describe('importWorkoutSplit', () => {
       reps: 5,
       weight: null,
     });
+  });
+
+  it('judges a rep range on every set by its top', async () => {
+    await importWorkoutSplit(USER_ID, 'full_body_3', {
+      planName: 'Gym',
+      sessionNames: { full_body_a: 'A', full_body_b: 'B' },
+      activate: false,
+    });
+
+    const ranged = createPreset.mock.calls[0][1].exercises.find(
+      (e: { rep_goal: number | null }) => e.rep_goal === 12
+    );
+    expect(ranged).toMatchObject({ progression_mode: 'fixed', rep_goal: 12 });
   });
 
   it('stores a hold as seconds, with no reps or weight step', async () => {

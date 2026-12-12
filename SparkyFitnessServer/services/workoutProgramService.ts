@@ -6,10 +6,12 @@ import {
   type WorkoutProgramFile,
   type WorkoutProgramPreset,
   type WorkoutProgramSet,
+  workoutProgramFileSchema,
 } from '@workspace/shared';
 import exerciseRepository from '../models/exerciseRepository.js';
 import { log } from '../config/logging.js';
 import { describeError } from '../utils/errors.js';
+import { assertSetWeightSign } from '../utils/setWeightSign.js';
 import { addFreeExerciseDBExerciseToUserExercises } from './exerciseService.js';
 import workoutPlanTemplateService from './workoutPlanTemplateService.js';
 import workoutPresetService from './workoutPresetService.js';
@@ -31,6 +33,14 @@ export class WorkoutProgramExercisesUnavailableError extends Error {
     );
     this.name = 'WorkoutProgramExercisesUnavailableError';
     this.missingExerciseIds = missingExerciseIds;
+  }
+}
+
+/** A preset or plan holds more than the shareable file can carry. */
+export class WorkoutProgramNotShareableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkoutProgramNotShareableError';
   }
 }
 
@@ -227,7 +237,7 @@ function fileOf(
   presets: WorkoutProgramPreset[],
   plan: WorkoutProgramFile['plan']
 ): WorkoutProgramFile {
-  return {
+  const file = {
     format: WORKOUT_PROGRAM_FILE_FORMAT,
     version: WORKOUT_PROGRAM_FILE_VERSION,
     exportedAt: new Date().toISOString(),
@@ -235,6 +245,18 @@ function fileOf(
     presets,
     plan,
   };
+  // Never hand out a file the importer would refuse (for example a preset with
+  // more sets than the file format allows), and never drop data to fit.
+  const parsed = workoutProgramFileSchema.safeParse(file);
+  if (!parsed.success) {
+    log(
+      'warn',
+      `Workout program export is not a valid file: ${parsed.error.issues[0]?.message ?? 'unknown'} (${parsed.error.issues[0]?.path.join('.') ?? ''})`n    );
+    throw new WorkoutProgramNotShareableError(
+      'This workout is too large to share as a file without leaving something out.'
+    );
+  }
+  return file;
 }
 
 /** A preset someone can see (their own, public or family-shared) as a file. */
@@ -278,7 +300,9 @@ export async function exportWorkoutPlan(
   for (const assignment of plan.assignments ?? []) {
     const slot = {
       dayOfWeek: isWeekly ? (assignment.day_of_week ?? null) : null,
-      sessionIndex: isWeekly ? null : (assignment.session_index ?? null),
+      // A sequential assignment with no stored index runs as session 1, as the
+      // plan itself reads it, so sessions that share it stay one session.
+      sessionIndex: isWeekly ? null : (assignment.session_index ?? 1),
       sessionName: assignment.session_name ?? null,
     };
     if (
@@ -361,6 +385,22 @@ async function createCustomExercise(
   })) as LibraryExercise;
 }
 
+async function removeAddedExercises(
+  userId: string,
+  exerciseIds: string[]
+): Promise<void> {
+  for (const exerciseId of exerciseIds) {
+    try {
+      await exerciseRepository.deleteExercise(exerciseId, userId);
+    } catch (error) {
+      log(
+        'error',
+        `Workout program import: could not remove exercise ${exerciseId} after a failure: ${describeError(error)}`
+      );
+    }
+  }
+}
+
 /**
  * The person's library exercise for each exercise in the file. An exercise
  * database exercise is reused or added from there; anything else is matched
@@ -375,6 +415,9 @@ async function resolveLibraryExercises(
   const libraryIds = new Map<string, string>();
   const missing: string[] = [];
   let addedCount = 0;
+  // Exercise database exercises this call added, so a failed built-in import
+  // can take them out again (reused library exercises are never in here).
+  const addedFromDatabase: string[] = [];
 
   for (const exercise of exercises) {
     if (exercise.source === FREE_EXERCISE_DB && exercise.sourceId) {
@@ -394,6 +437,7 @@ async function resolveLibraryExercises(
           exercise.sourceId
         )) as LibraryExercise;
         libraryIds.set(exercise.key, added.id);
+        addedFromDatabase.push(added.id);
         addedCount += 1;
         continue;
       } catch (error) {
@@ -432,9 +476,47 @@ async function resolveLibraryExercises(
   }
 
   if (missing.length > 0) {
+    // A built-in import promises that nothing was added when it fails; file
+    // imports keep the exercises they added, as adding them again is harmless.
+    if (!allowCustomExercises) {
+      await removeAddedExercises(userId, addedFromDatabase);
+    }
     throw new WorkoutProgramExercisesUnavailableError(missing);
   }
   return { libraryIds, addedCount };
+}
+
+/**
+ * A negative weight is assistance on a bodyweight exercise and nothing else.
+ * Checked against the modality of the exercise each set will run on, before
+ * anything is written, so a bad file creates nothing.
+ */
+async function assertWeightSigns(
+  userId: string,
+  program: WorkoutProgramFile,
+  libraryIds: Map<string, string>
+): Promise<void> {
+  const setsByExercise = new Map<string, WorkoutProgramSet[]>();
+  const add = (key: string | undefined, sets: WorkoutProgramSet[] | undefined) => {
+    if (!key || !sets) return;
+    setsByExercise.set(key, [...(setsByExercise.get(key) ?? []), ...sets]);
+  };
+  for (const preset of program.presets) {
+    for (const exercise of preset.exercises) add(exercise.exercise, exercise.sets);
+  }
+  for (const session of program.plan?.sessions ?? []) {
+    add(session.exercise, session.sets);
+  }
+  for (const [key, sets] of setsByExercise) {
+    if (!sets.some((set) => (set.weight ?? 0) < 0)) continue;
+    const libraryId = libraryIds.get(key);
+    const row = libraryId
+      ? ((await exerciseRepository.getExerciseById(libraryId, userId)) as
+          | { modality?: string | null }
+          | undefined)
+      : undefined;
+    assertSetWeightSign(sets, row?.modality);
+  }
 }
 
 function setPayload(set: WorkoutProgramSet) {
@@ -474,6 +556,42 @@ function presetPayload(
   };
 }
 
+/**
+ * The id of a plan of this person that already runs one of these presets (so
+ * the plan call committed before it failed), null when there is none, or
+ * 'unknown' when that cannot be told.
+ */
+async function findCommittedPlan(
+  userId: string,
+  presetIds: number[]
+): Promise<number | null | 'unknown'> {
+  if (presetIds.length === 0) return null;
+  try {
+    const wanted = new Set(presetIds.map(String));
+    const plans = (await workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId(
+      userId
+    )) as {
+      id: number;
+      assignments?: { workout_preset_id?: number | string | null }[] | null;
+    }[];
+    const found = plans.find((plan) =>
+      (plan.assignments ?? []).some(
+        (assignment) =>
+          assignment.workout_preset_id !== null &&
+          assignment.workout_preset_id !== undefined &&
+          wanted.has(String(assignment.workout_preset_id))
+      )
+    );
+    return found ? found.id : null;
+  } catch (lookupError) {
+    log(
+      'error',
+      `Workout program import: could not check whether the plan was saved: ${describeError(lookupError)}`
+    );
+    return 'unknown';
+  }
+}
+
 async function removeCreatedPresets(
   userId: string,
   presetIds: number[]
@@ -508,6 +626,8 @@ export async function importWorkoutProgram(
     program.exercises,
     options.allowCustomExercises
   );
+
+  await assertWeightSigns(userId, program, libraryIds);
 
   const presetIds: Record<string, number> = {};
   try {
@@ -554,6 +674,24 @@ export async function importWorkoutProgram(
 
     return { planId, presetIds, addedExerciseCount: addedCount };
   } catch (error) {
+    // The plan call can fail after its transaction committed (for example while
+    // filling the diary of an active weekly plan). Deleting the presets then
+    // would cascade away the plan's sessions, so look first.
+    const committedPlanId = program.plan
+      ? await findCommittedPlan(userId, Object.values(presetIds))
+      : null;
+    if (committedPlanId === 'unknown') throw error;
+    if (committedPlanId !== null) {
+      log(
+        'warn',
+        `Workout program import: plan ${committedPlanId} was saved but a later step failed: ${describeError(error)}`
+      );
+      return {
+        planId: committedPlanId,
+        presetIds,
+        addedExerciseCount: addedCount,
+      };
+    }
     await removeCreatedPresets(userId, Object.values(presetIds));
     throw error;
   }

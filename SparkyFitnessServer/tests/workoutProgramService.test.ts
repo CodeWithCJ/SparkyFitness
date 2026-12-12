@@ -15,6 +15,7 @@ import {
   importWorkoutProgram,
   WorkoutProgramExercisesUnavailableError,
   WorkoutProgramNotFoundError,
+  WorkoutProgramNotShareableError,
 } from '../services/workoutProgramService.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -24,6 +25,7 @@ vi.mock('../models/exerciseRepository.js', () => ({
     getExerciseBySourceAndSourceId: vi.fn(),
     findExerciseByNameAndUserId: vi.fn(),
     createExercise: vi.fn(),
+    deleteExercise: vi.fn(),
   },
 }));
 vi.mock('../services/exerciseService.js', () => ({
@@ -40,6 +42,7 @@ vi.mock('../services/workoutPlanTemplateService.js', () => ({
   default: {
     getWorkoutPlanTemplateById: vi.fn(),
     createWorkoutPlanTemplate: vi.fn(),
+    getWorkoutPlanTemplatesByUserId: vi.fn(),
   },
 }));
 
@@ -52,6 +55,10 @@ const getBySource = vi.mocked(
 );
 const findByName = vi.mocked(exerciseRepository.findExerciseByNameAndUserId);
 const createExercise = vi.mocked(exerciseRepository.createExercise);
+const deleteExercise = vi.mocked(exerciseRepository.deleteExercise);
+const listPlans = vi.mocked(
+  workoutPlanTemplateService.getWorkoutPlanTemplatesByUserId
+);
 const addFromDb = vi.mocked(addFreeExerciseDBExerciseToUserExercises);
 const getPreset = vi.mocked(workoutPresetService.getWorkoutPresetById);
 const createPreset = vi.mocked(workoutPresetService.createWorkoutPreset);
@@ -183,6 +190,7 @@ beforeEach(() => {
   let presetId = 200;
   createPreset.mockImplementation(async () => ({ id: ++presetId }));
   createPlan.mockResolvedValue({ id: 9 });
+  listPlans.mockResolvedValue([]);
 });
 
 describe('exportWorkoutPreset', () => {
@@ -450,5 +458,141 @@ describe('workoutProgramFileSchema', () => {
       workoutProgramFileSchema.safeParse({ ...minimalFile(), format: 'x' })
         .success
     ).toBe(false);
+  });
+});
+
+describe('export limits and session indices', () => {
+  it('refuses a preset the file format cannot carry instead of dropping sets', async () => {
+    getPreset.mockResolvedValue({
+      ...presetRow,
+      exercises: [
+        {
+          ...presetRow.exercises[0],
+          sets: Array.from({ length: 51 }, (_, index) => ({
+            set_number: index + 1,
+            set_type: 'Working Set',
+            reps: 5,
+            weight: '20.00',
+          })),
+        },
+      ],
+    });
+
+    await expect(exportWorkoutPreset(USER_ID, 11)).rejects.toBeInstanceOf(
+      WorkoutProgramNotShareableError
+    );
+  });
+
+  it('exports an unset session index of a sequential plan as session 1', async () => {
+    getPlan.mockResolvedValue({
+      id: 4,
+      plan_name: 'Rotation',
+      schedule_type: 'sequential',
+      entry_mode: 'prompt',
+      assignments: [
+        { id: 1, session_index: null, workout_preset_id: 11 },
+        { id: 2, session_index: null, exercise_id: 'uuid-band', sets: [] },
+        { id: 3, session_index: 2, workout_preset_id: 11 },
+      ],
+    });
+
+    const file = await exportWorkoutPlan(USER_ID, 4);
+
+    expect(file.plan?.sessions.map((session) => session.sessionIndex)).toEqual([
+      1, 1, 2,
+    ]);
+  });
+});
+
+describe('import weights and failures', () => {
+  function assistedFile(): WorkoutProgramFile {
+    return {
+      format: WORKOUT_PROGRAM_FILE_FORMAT,
+      version: WORKOUT_PROGRAM_FILE_VERSION,
+      exercises: [{ key: 'e1', name: 'Pull Up', source: 'custom' }],
+      presets: [
+        {
+          key: 'p1',
+          name: 'Pull day',
+          workoutFormat: 'standard',
+          exercises: [
+            {
+              exercise: 'e1',
+              sets: [{ setNumber: 1, reps: 5, weight: -20 }],
+            },
+          ],
+        },
+      ],
+      plan: null,
+    };
+  }
+
+  it('accepts assistance on a bodyweight exercise', async () => {
+    findByName.mockResolvedValue({ id: 'my-pullup', user_id: USER_ID });
+    getExercise.mockResolvedValue({ id: 'my-pullup', modality: 'bodyweight_reps' });
+
+    await importWorkoutProgram(USER_ID, assistedFile(), {
+      activate: false,
+      allowCustomExercises: true,
+    });
+
+    expect(createPreset.mock.calls[0][1].exercises[0].sets[0].weight).toBe(-20);
+  });
+
+  it('refuses a negative weight on a loaded lift before writing anything', async () => {
+    findByName.mockResolvedValue({ id: 'my-pullup', user_id: USER_ID });
+    getExercise.mockResolvedValue({ id: 'my-pullup', modality: 'weight_reps' });
+
+    await expect(
+      importWorkoutProgram(USER_ID, assistedFile(), {
+        activate: false,
+        allowCustomExercises: true,
+      })
+    ).rejects.toThrow('Negative weight');
+    expect(createPreset).not.toHaveBeenCalled();
+  });
+
+  it('removes only the exercises a failed built-in import added', async () => {
+    const file = minimalFile({ plan: null });
+    file.exercises = [
+      { key: 'e1', name: 'Squat', source: 'free-exercise-db', sourceId: 'Squat' },
+      { key: 'e2', name: 'Bench', source: 'free-exercise-db', sourceId: 'Bench' },
+      { key: 'e3', name: 'Row', source: 'free-exercise-db', sourceId: 'Row' },
+    ];
+    file.presets = [];
+    getBySource.mockImplementation(async (_source: string, id: string) =>
+      id === 'Bench' ? { id: 'lib-bench' } : undefined
+    );
+    addFromDb.mockImplementation(async (_user: string, id: string) => {
+      if (id === 'Row') throw new Error('provider down');
+      return { id: `lib-${id}` };
+    });
+
+    await expect(
+      importWorkoutProgram(USER_ID, file, {
+        activate: false,
+        allowCustomExercises: false,
+      })
+    ).rejects.toBeInstanceOf(WorkoutProgramExercisesUnavailableError);
+
+    expect(deleteExercise).toHaveBeenCalledTimes(1);
+    expect(deleteExercise).toHaveBeenCalledWith('lib-Squat', USER_ID);
+  });
+
+  it('keeps the presets and answers with the plan when it was saved before a later step failed', async () => {
+    getBySource.mockResolvedValue({ id: 'lib-squat' });
+    findByName.mockResolvedValue({ id: 'my-band', user_id: USER_ID });
+    createPlan.mockRejectedValue(new Error('prefill failed'));
+    listPlans.mockResolvedValue([
+      { id: 9, assignments: [{ workout_preset_id: 201 }] },
+    ]);
+
+    const result = await importWorkoutProgram(USER_ID, minimalFile(), {
+      activate: true,
+      allowCustomExercises: true,
+    });
+
+    expect(result.planId).toBe(9);
+    expect(deletePreset).not.toHaveBeenCalled();
   });
 });

@@ -7,6 +7,7 @@ import {
   importWorkoutProgram,
   WorkoutProgramExercisesUnavailableError,
   WorkoutProgramNotFoundError,
+  WorkoutProgramNotShareableError,
 } from '../../services/workoutProgramService.js';
 
 /**
@@ -66,6 +67,9 @@ router.get('/presets/:presetId/export', async (req, res, next) => {
     if (error instanceof WorkoutProgramNotFoundError) {
       return res.status(404).json({ error: error.message });
     }
+    if (error instanceof WorkoutProgramNotShareableError) {
+      return res.status(422).json({ error: error.message });
+    }
     next(error);
   }
 });
@@ -98,6 +102,9 @@ router.get('/plans/:planId/export', async (req, res, next) => {
   } catch (error) {
     if (error instanceof WorkoutProgramNotFoundError) {
       return res.status(404).json({ error: error.message });
+    }
+    if (error instanceof WorkoutProgramNotShareableError) {
+      return res.status(422).json({ error: error.message });
     }
     next(error);
   }

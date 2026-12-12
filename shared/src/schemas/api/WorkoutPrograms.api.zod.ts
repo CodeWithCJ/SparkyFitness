@@ -60,8 +60,8 @@ export const workoutProgramSetSchema = z.object({
   setNumber: z.number().int().positive().max(1000),
   setType: shortText.nullable().optional(),
   reps: z.number().min(0).max(10000).nullable().optional(),
-  /** kg. */
-  weight: z.number().min(0).max(10000).nullable().optional(),
+  /** kg. Negative is assistance, valid on a bodyweight exercise only (checked on import). */
+  weight: z.number().min(-10000).max(10000).nullable().optional(),
   /** Seconds. */
   duration: z.number().int().min(0).max(86400).nullable().optional(),
   /** km. */
