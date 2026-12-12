@@ -244,7 +244,9 @@ export const useImportExercisesJsonMutation = () => {
 
   return useMutation({
     mutationFn: importExercisesFromJson,
-    onSuccess: () => {
+    // Settled, not success: a large file goes in several requests, and rows
+    // from earlier ones are saved even when a later one fails.
+    onSettled: () => {
       return queryClient.invalidateQueries({ queryKey: exerciseKeys.lists() });
     },
     meta: {

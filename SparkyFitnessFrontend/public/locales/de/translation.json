@@ -12682,7 +12682,8 @@
     "failedToDelete": "Gerät konnte nicht gelöscht werden.",
     "search": "Geräte durchsuchen...",
     "presets": "Vorlagen",
-    "openMenu": "Menü öffnen"
+    "openMenu": "Menü öffnen",
+    "photo": "Foto"
   },
   "dailyScores": {
     "title": "Tageswerte",

@@ -50,6 +50,35 @@ import {
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  EXERCISE_IMPORT_MAX_IMAGES,
+  EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+  EXERCISE_IMPORT_MAX_ROWS,
+  exerciseImportImageUrls,
+} from '@workspace/shared';
+
+/**
+ * Refuses an import whose rows list more images than one request may fetch,
+ * before anything is saved or downloaded, so no row silently loses images.
+ */
+function assertImportImageLimits(rows: readonly { images?: unknown }[]): void {
+  let total = 0;
+  rows.forEach((row, index) => {
+    const count = exerciseImportImageUrls(row.images).length;
+    if (count > EXERCISE_IMPORT_MAX_IMAGES_PER_ROW) {
+      throw new ValidationError(
+        `Row ${index + 1} lists ${count} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES_PER_ROW} per exercise).`
+      );
+    }
+    total += count;
+  });
+  if (total > EXERCISE_IMPORT_MAX_IMAGES) {
+    throw new ValidationError(
+      `This import lists ${total} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES} per import). Split it into smaller files.`
+    );
+  }
+}
 
 async function getExercisesWithPagination(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1747,6 +1776,12 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
       log('error', 'CSV parsing error:', fatal);
       throw new Error(fatal.message);
     }
+    if (data.length > EXERCISE_IMPORT_MAX_ROWS) {
+      throw new ValidationError(
+        `Too many exercises in one file (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+      );
+    }
+    assertImportImageLimits(data);
     const warningRowIndices = new Set<number>();
     if (warnings.length > 0) {
       log('warn', 'CSV parsing warnings:', warnings);
@@ -1815,8 +1850,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
         };
         // Handle images: download and store local paths
         if (row.images) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const imageUrls = row.images.split(',').map((url: any) => url.trim());
+          const imageUrls = exerciseImportImageUrls(row.images);
           const localImagePaths = [];
           const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
           for (const imageUrl of imageUrls) {
@@ -2811,6 +2845,7 @@ async function importExercisesFromJson(
   let failedCount = 0;
   const failedRows = [];
   const duplicates = [];
+  assertImportImageLimits(exercisesArray);
   for (const exerciseData of exercisesArray) {
     try {
       const exerciseName = exerciseData.name ? exerciseData.name.trim() : null;
@@ -2872,10 +2907,7 @@ async function importExercisesFromJson(
       };
       // Handle images: download and store local paths
       if (exerciseData.images) {
-        const imageUrls = exerciseData.images
-          .split(',')
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          .map((url: any) => url.trim());
+        const imageUrls = exerciseImportImageUrls(exerciseData.images);
         const localImagePaths = [];
         const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
         for (const imageUrl of imageUrls) {
