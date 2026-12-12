@@ -538,7 +538,8 @@ describe('import weights and failures', () => {
       allowCustomExercises: true,
     });
 
-    expect(createPreset.mock.calls[0][1].exercises[0].sets[0].weight).toBe(-20);
+    const [, saved] = createPreset.mock.calls[0];
+    expect(saved.exercises[0].sets[0].weight).toBe(-20);
   });
 
   it('refuses a negative weight on a loaded lift before writing anything', async () => {

@@ -523,10 +523,8 @@ async function assertWeightSigns(
     const libraryId = libraryIds.get(key);
     let row: ModalityRow | undefined;
     if (libraryId) {
-      row = (await exerciseRepository.getExerciseById(
-        libraryId,
-        userId
-      )) as ModalityRow | undefined;
+      const found = await exerciseRepository.getExerciseById(libraryId, userId);
+      row = found as ModalityRow | undefined;
     }
     assertSetWeightSign(sets, row?.modality);
   }
