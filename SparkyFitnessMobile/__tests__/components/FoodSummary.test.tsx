@@ -13,9 +13,17 @@ jest.mock('../../src/components/Icon', () => {
   };
 });
 
+const mockSwipeableFoodRow = jest.fn();
+
 jest.mock('../../src/components/SwipeableFoodRow', () => {
   const { View } = require('react-native');
-  return { __esModule: true, default: () => <View testID="food-row" /> };
+  return {
+    __esModule: true,
+    default: (props: Record<string, unknown>) => {
+      mockSwipeableFoodRow(props);
+      return <View testID="food-row" />;
+    },
+  };
 });
 
 jest.mock('../../src/hooks/usePreferences', () => ({
@@ -78,6 +86,10 @@ const entry = (
 ): FoodEntry => ({ id, meal_type_id, meal_type }) as FoodEntry;
 
 describe('FoodSummary', () => {
+  beforeEach(() => {
+    mockSwipeableFoodRow.mockClear();
+  });
+
   it('renders custom meal types as their own sections (not merged into Other)', () => {
     const view = render(
       <FoodSummary
@@ -245,5 +257,59 @@ describe('FoodSummary', () => {
       />
     );
     expect(getByText('from 07:30')).toBeTruthy();
+  });
+
+  it('reserves thumbnail space only for meals that have at least one entry with an image', () => {
+    render(
+      <FoodSummary
+        foodEntries={[
+          {
+            ...entry('b1', 'sys-b', 'breakfast'),
+            food_images: ['/uploads/foods/1/a.jpg'],
+          },
+          entry('b2', 'sys-b', 'breakfast'),
+          entry('l1', 'sys-l', 'lunch'),
+          entry('l2', 'sys-l', 'lunch'),
+        ]}
+        mealTypes={mealTypes}
+      />
+    );
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+
+    expect(byId.get('b1')).toBe(true);
+    expect(byId.get('b2')).toBe(true);
+    expect(byId.get('l1')).toBe(false);
+    expect(byId.get('l2')).toBe(false);
+  });
+
+  it('treats entry-level image overrides as images when deciding thumbnail alignment', () => {
+    render(
+      <FoodSummary
+        foodEntries={[
+          {
+            ...entry('b1', 'sys-b', 'breakfast'),
+            images: ['/uploads/entries/1/override.jpg'],
+          },
+          entry('b2', 'sys-b', 'breakfast'),
+        ]}
+        mealTypes={mealTypes}
+      />
+    );
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+
+    expect(byId.get('b1')).toBe(true);
+    expect(byId.get('b2')).toBe(true);
   });
 });
