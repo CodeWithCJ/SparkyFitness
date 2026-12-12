@@ -3172,6 +3172,18 @@ function withSavedWarmupShares(
     const placeholderKg = assumed?.[index]?.weight ?? null;
     const asScaled =
       set.weight == null || sameLoggedValue(set.weight, placeholderKg);
+    // An untouched warm-up against an unchanged working weight keeps the
+    // plan as saved: snapping it onto a machine's stack is for the live
+    // suggestion, not for rewriting the preset's share.
+    if (
+      asScaled &&
+      plannedKg != null &&
+      plannedWorkingKg != null &&
+      savedWorkingKg != null &&
+      sameLoggedValue(plannedWorkingKg, savedWorkingKg)
+    ) {
+      return { ...canonical, weight: canonicalDecimal(plannedKg) };
+    }
     const weight =
       asScaled && plannedKg != null
         ? scaleSavedWarmupKg(

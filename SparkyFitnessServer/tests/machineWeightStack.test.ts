@@ -665,8 +665,9 @@ describe('keptWeightOnMachineStackKg', () => {
   it('only lowers a warm-up or drop set, so it never reaches the working weight', () => {
     expect(keptWeightOnMachineStackKg(tens, 97, true)).toBe(90);
     expect(keptWeightOnMachineStackKg(tens, 100, true)).toBe(100);
-    // Under the stack it is left as it is.
+    // Outside the stack it is left as it is.
     expect(keptWeightOnMachineStackKg(tens, 5, true)).toBe(5);
+    expect(keptWeightOnMachineStackKg(tens, 120, true)).toBe(120);
   });
 
   it('is null without a stack', () => {
