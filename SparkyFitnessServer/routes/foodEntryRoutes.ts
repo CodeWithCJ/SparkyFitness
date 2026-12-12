@@ -18,6 +18,7 @@ import {
   lastCookedFoodEntryQuerySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
+  FOOD_DIARY_IMPORT_MAX_ROWS,
 } from '@workspace/shared';
 import {
   uploadImages,
@@ -163,6 +164,7 @@ router.get(
  *             properties:
  *               entries:
  *                 type: array
+ *                 maxItems: 5000
  *                 items:
  *                   type: object
  *               scope:
@@ -176,7 +178,7 @@ router.get(
  *       200:
  *         description: Per-row import results (processed/errors/skipped).
  *       400:
- *         description: Entries are required.
+ *         description: Entries are required, or more than 5000 were sent.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
@@ -185,9 +187,9 @@ router.post('/import-from-csv', authenticate, async (req, res, next) => {
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
-  if (entries.length > 5000) {
+  if (entries.length > FOOD_DIARY_IMPORT_MAX_ROWS) {
     return res.status(400).json({
-      error: 'Too many entries in one request (maximum 5000).',
+      error: `Too many entries in one request (maximum ${FOOD_DIARY_IMPORT_MAX_ROWS}).`,
     });
   }
   const normalizedBasis =

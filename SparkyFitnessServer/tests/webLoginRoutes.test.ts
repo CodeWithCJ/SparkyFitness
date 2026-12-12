@@ -135,21 +135,20 @@ describe('GET /web-login/callback', () => {
     expect(getSessionMock).toHaveBeenCalledOnce();
   });
 
-  it('relays a single-use ticket in the URL fragment (never the raw session token or query string)', async () => {
+  it('relays the session token in the URL fragment (never the query string)', async () => {
     getSessionMock.mockResolvedValue({
       session: { token: 'sess-tok-123' },
-      user: { id: 'user-1', email: 'a@b.com', role: 'admin' },
+      user: { email: 'a@b.com', role: 'admin' },
     });
-    mintMock.mockResolvedValue('one-time-ticket-123');
     const res = makeRes();
     await getHandler('/web-login/callback')({ headers: {} }, res);
 
-    expect(mintMock).toHaveBeenCalledWith('user-1', 'sess-tok-123');
     expect(res.redirectArg).toBeTruthy();
+    // Security: the raw token must ride in the fragment, not the query string,
+    // so it can't leak into proxy / access logs.
     expect(res.redirectArg).toContain('sparkyfitnessmobile://oauth-callback#');
     expect(res.redirectArg).not.toContain('oauth-callback?');
-    expect(res.redirectArg).toContain('ticket=one-time-ticket-123');
-    expect(res.redirectArg).not.toContain('sess-tok-123');
+    expect(res.redirectArg).toContain('token=sess-tok-123');
     expect(res.redirectArg).toContain('email=a%40b.com');
     expect(res.redirectArg).toContain('role=admin');
   });

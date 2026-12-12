@@ -228,6 +228,11 @@ router.post(
           userId,
           result.tokens
         );
+        if (!provider) {
+          return res.status(409).json({
+            error: 'Garmin connection was removed. Please try again.',
+          });
+        }
         return res.status(200).json({ status: 'success', provider });
       }
       res.status(200).json(result);

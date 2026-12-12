@@ -37,6 +37,7 @@ import {
   getConversionFactor,
   resolveExerciseCalories,
   SPREADSHEET_FORMULA,
+  foodDiaryImportMealKey,
 } from '@workspace/shared';
 import customNutrientService from './customNutrientService.js';
 import { removeOrphanedImages } from '../middleware/imageUpload.js';
@@ -747,11 +748,13 @@ async function importFoodDiaryEntriesInBulk(
 
   rows.forEach((row, index) => {
     const mealName = (row.meal_name || '').trim();
-    if (!mealName) {
+    // The same key splits a large import into requests on the web, so one
+    // meal is never cut across two requests.
+    const key = foodDiaryImportMealKey(row);
+    if (key === null) {
       singleRows.push({ row, index });
       return;
     }
-    const key = `${row.date}|${row.meal_type}|${mealName.toLowerCase()}`;
     const existing = mealGroups.get(key);
     if (existing) {
       existing.rows.push({ row, index });

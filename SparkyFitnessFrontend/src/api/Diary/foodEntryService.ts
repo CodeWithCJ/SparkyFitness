@@ -5,6 +5,7 @@ import type {
   LastCookedFoodEntry,
   LastCookedFoodEntryResponse,
 } from '@workspace/shared';
+import { batchFoodDiaryImportRows } from '@workspace/shared';
 import { apiCall } from '../api';
 import { buildImageFormData } from '../imageRequest';
 import type { MealFood } from '@/types/meal';
@@ -111,11 +112,42 @@ export const importFoodDiaryEntriesFromCsv = async (
   overrideNutrition: boolean,
   nutritionBasis: 'per_portion' | 'per_serving' = 'per_portion'
 ): Promise<FoodDiaryImportResult> => {
-  const response = await apiCall('/food-entries/import-from-csv', {
-    method: 'POST',
-    body: { entries, scope, overrideNutrition, nutritionBasis },
-  });
-  return response as FoodDiaryImportResult;
+  // The server takes a limited number of rows per request, so a large file
+  // goes in several requests. A meal's rows always stay in one request.
+  const batches = batchFoodDiaryImportRows(entries);
+  const combined: FoodDiaryImportResult = {
+    message: '',
+    processed: [],
+    errors: [],
+    skipped: [],
+  };
+  for (const positions of batches) {
+    const response = (await apiCall('/food-entries/import-from-csv', {
+      method: 'POST',
+      body: {
+        entries: positions.map((position) => entries[position]),
+        scope,
+        overrideNutrition,
+        nutritionBasis,
+      },
+    })) as FoodDiaryImportResult;
+    // Row indexes in each answer count from the start of its request; point
+    // them back at the row's place in the whole file.
+    const toFileIndex = <T>(item: T): T => {
+      if (item && typeof item === 'object' && 'index' in item) {
+        const index = (item as { index?: unknown }).index;
+        if (typeof index === 'number' && positions[index] !== undefined) {
+          return { ...item, index: positions[index] };
+        }
+      }
+      return item;
+    };
+    combined.message = response.message;
+    combined.processed.push(...response.processed.map(toFileIndex));
+    combined.errors.push(...response.errors.map(toFileIndex));
+    combined.skipped.push(...response.skipped.map(toFileIndex));
+  }
+  return combined;
 };
 
 export const removeFoodEntry = async (id: string): Promise<void> => {

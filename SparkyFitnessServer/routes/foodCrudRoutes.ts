@@ -453,6 +453,7 @@ router.get('/food-variants', authenticate, async (req, res, next) => {
  *         application/json:
  *           schema:
  *             type: array
+ *             maxItems: 500
  *             items:
  *               $ref: '#/components/schemas/FoodVariant'
  *     responses:
@@ -464,6 +465,8 @@ router.get('/food-variants', authenticate, async (req, res, next) => {
  *               type: array
  *               items:
  *                 $ref: '#/components/schemas/FoodVariant'
+ *       400:
+ *         description: The body is not an array, or has more than 500 variants.
  *       403:
  *         description: User does not have permission to create food variants.
  */

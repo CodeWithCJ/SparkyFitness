@@ -7,7 +7,10 @@ import {
   ExerciseOwnershipFilter,
   HistoryImportEntry,
 } from '@/types/exercises';
-import { exerciseSnapshotResponseSchema } from '@workspace/shared';
+import {
+  EXERCISE_IMPORT_MAX_ROWS,
+  exerciseSnapshotResponseSchema,
+} from '@workspace/shared';
 import type { BodyFigure, ImportFitResponse } from '@workspace/shared';
 import z from 'zod';
 
@@ -231,13 +234,51 @@ export const getExerciseById = async (id: string): Promise<Exercise> => {
   };
 };
 
+interface ExerciseImportConflict {
+  status?: number;
+  data?: { duplicates?: { name: string }[] };
+}
+
+const isExerciseImportConflict = (
+  error: unknown
+): error is ExerciseImportConflict =>
+  !!error &&
+  typeof error === 'object' &&
+  (error as ExerciseImportConflict).status === 409 &&
+  Array.isArray((error as ExerciseImportConflict).data?.duplicates);
+
 export const importExercisesFromJson = async (
   exercises: Omit<ExerciseCSVData, 'id'>[]
 ): Promise<unknown> => {
-  return apiCall('/exercises/import-json', {
-    method: 'POST',
-    body: { exercises },
-  });
+  // The server takes a limited number of exercises per request, so a large
+  // file goes in several requests. Duplicates are reported per request; they
+  // are gathered and reported once at the end, as for a single request.
+  let conflict: ExerciseImportConflict | null = null;
+  const duplicates: { name: string }[] = [];
+  let lastResult: unknown = null;
+  for (
+    let start = 0;
+    start === 0 || start < exercises.length;
+    start += EXERCISE_IMPORT_MAX_ROWS
+  ) {
+    try {
+      lastResult = await apiCall('/exercises/import-json', {
+        method: 'POST',
+        body: {
+          exercises: exercises.slice(start, start + EXERCISE_IMPORT_MAX_ROWS),
+        },
+      });
+    } catch (error) {
+      if (!isExerciseImportConflict(error)) throw error;
+      conflict ??= error;
+      duplicates.push(...(error.data?.duplicates ?? []));
+    }
+  }
+  if (conflict) {
+    conflict.data = { ...conflict.data, duplicates };
+    throw conflict;
+  }
+  return lastResult;
 };
 export const importExerciseHistory = async (
   entries: HistoryImportEntry[]
