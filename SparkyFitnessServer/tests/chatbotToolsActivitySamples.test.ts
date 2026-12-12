@@ -234,6 +234,38 @@ describe('sparky_get_activity_samples', () => {
     expect(out).toContain('595 | 120 | 120 | 9.0 | 5');
   });
 
+  it('shortens a very long entry name and keeps every row', async () => {
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'R'.repeat(9_000)),
+      user_id: USER,
+    });
+    gpsRow.mockResolvedValue(
+      track([point(0, 120, SPEED), point(60, 122, SPEED)])
+    );
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out.length).toBeLessThanOrEqual(CHARACTER_LIMIT);
+    expect(out).toContain('… (truncated)');
+    expect(out).not.toContain('Rows widened');
+    expect(out).toContain('1 | 122 | 122 | 9.0 | 1');
+  });
+
+  it('cuts trailing rows that do not fit even at the widest interval', async () => {
+    // One sample an hour for 400 hours: 400 rows at any interval.
+    gpsRow.mockResolvedValue(
+      track(Array.from({ length: 400 }, (_, i) => point(i * 3600, 120, SPEED)))
+    );
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out.length).toBeLessThanOrEqual(CHARACTER_LIMIT);
+    expect(out).toContain('Rows widened from 1 to 60 minutes');
+    expect(out).toContain('0 | 120 | 120 | 9.0 | 1');
+    expect(out).not.toContain('23940 | 120');
+    expect(out).toContain('Later rows were left out');
+  });
+
   it("refuses another user's entry", async () => {
     entryById.mockResolvedValue({
       ...header(ENTRY_A, 'Running'),
