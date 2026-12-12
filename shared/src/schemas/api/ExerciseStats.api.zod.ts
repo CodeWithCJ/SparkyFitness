@@ -109,6 +109,10 @@ export type ExerciseStatsSummaryResponse = z.infer<
 export const exerciseActivityQueryRequestSchema = z.object({
   userId: z.string().uuid().optional(),
   category: z.string().optional(), // e.g. 'running', 'cycling', 'swimming', 'walking'
+  /** Include older HealthKit and Health Connect imports when category is mobility. */
+  includeSyncedMobility: z
+    .union([z.boolean(), z.stringbool({ truthy: ['true'], falsy: ['false'] })])
+    .optional(),
   distanceMinMeters: z.number().optional(),
   distanceMaxMeters: z.number().optional(),
   distanceStandard: z

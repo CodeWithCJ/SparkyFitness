@@ -44,6 +44,7 @@ import {
   cardioPredicateSql,
   setLoadSql,
 } from '../utils/exerciseLoadSql.js';
+import { syncedMobilityPredicateSql } from '../utils/mobilityActivities.js';
 
 interface SqlRow {
   [key: string]: unknown;
@@ -610,8 +611,14 @@ async function queryExerciseActivities(
     const params: (string | number)[] = [targetUserId];
 
     if (request.category) {
-      params.push(request.category.toLowerCase());
-      whereClauses.push(`LOWER(category) = $${params.length}`);
+      const category = request.category.toLowerCase();
+      params.push(category);
+      const exactCategory = `LOWER(category) = $${params.length}`;
+      whereClauses.push(
+        category === 'mobility' && request.includeSyncedMobility
+          ? `(${exactCategory} OR ${syncedMobilityPredicateSql()})`
+          : exactCategory
+      );
     }
 
     let minKm =

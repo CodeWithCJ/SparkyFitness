@@ -1,3 +1,5 @@
+import { syncedMobilityPredicateSql } from './mobilityActivities.js';
+
 /**
  * SQL mirror of `effectiveLoadKg` / `bodyWeightOnDay` in @workspace/shared,
  * for volume sums done in the database. Keep the two in step: a bodyweight
@@ -41,7 +43,8 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * Word boundaries, not substrings: "crunch" contains "run" and was showing up
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
- * sets. Mobility, stretching and flexibility stay out even when timed. Past
+ * sets. Mobility, stretching and flexibility stay out even when timed or
+ * when an older device import stored them as Cardio. Past
  * those exclusions, any positive distance counts: a synced paddle can reuse
  * a "General" reps-only custom exercise and still carry a route.
  */
@@ -54,6 +57,7 @@ export function cardioPredicateSql(entryAlias?: string): string {
           'strength', 'powerlifting', 'olympic weightlifting', 'strongman',
           'mobility', 'stretching', 'flexibility'
         )
+        AND NOT ${syncedMobilityPredicateSql(entryAlias)}
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')

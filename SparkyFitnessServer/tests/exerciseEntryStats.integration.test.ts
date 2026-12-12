@@ -347,12 +347,18 @@ describe.runIf(RUN)('exercise stats SQL', () => {
 
       await sys.query(
         `INSERT INTO public.exercise_entries
-           (user_id, exercise_name, category, modality, duration_minutes, distance, calories_burned, entry_date)
+           (user_id, exercise_name, category, modality, duration_minutes, distance, calories_burned, entry_date, source, notes)
          VALUES
-           ($1, 'Rear shoulder stretch', 'Mobility', 'duration', 5, 0, 10, $2),
-           ($1, 'Doorway chest stretch', 'sTrEtChInG', 'duration', 5, 0, 10, $2),
-           ($1, 'Hamstring stretch', 'Flexibility', 'duration', 5, 0, 10, $2),
-           ($1, 'Stationary bike', 'Cardio', 'duration', 20, 0, 100, $2)`,
+           ($1, 'Rear shoulder stretch', 'Mobility', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Doorway chest stretch', 'sTrEtChInG', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Hamstring stretch', 'Flexibility', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Stationary bike', 'Cardio', 'duration', 20, 0, 100, $2, 'Health Connect', NULL),
+           ($1, 'Renamed Apple Health session', 'Cardio', 'duration', 11, 0, 10, $2, 'HealthKit',
+             'Source: HealthKit, Activity Type: Flexibility'),
+           ($1, 'Stretching', 'Cardio', 'duration', 12, 0, 10, $2, 'Health Connect', NULL),
+           ($1, 'Yoga', 'Strength', 'weight_reps', 13, 0, 10, $2, 'HealthKit',
+             'Source: HealthKit, Activity Type: Yoga'),
+           ($1, 'Cooldown', 'Cardio', 'duration', 15, 0, 10, $2, 'manual', NULL)`,
         [U, CARDIO_TEST_DAY]
       );
     } finally {
@@ -385,25 +391,33 @@ describe.runIf(RUN)('exercise stats SQL', () => {
     await endPool();
   });
 
+  const cardioTestQuery = {
+    startDate: CARDIO_TEST_DAY,
+    endDate: CARDIO_TEST_DAY,
+    page: 1,
+    pageSize: 20,
+    sortBy: 'entry_date',
+    sortOrder: 'desc',
+    unitSystem: 'metric',
+  } as const;
+
   it('keeps timed stretches in history and indoor cycling in Cardio', async () => {
-    const cardio = await exerciseStatsService.queryExerciseActivities(U, {
-      startDate: CARDIO_TEST_DAY,
-      endDate: CARDIO_TEST_DAY,
-      page: 1,
-      pageSize: 20,
-      sortBy: 'entry_date',
-      sortOrder: 'desc',
-      unitSystem: 'metric',
-    });
-    expect(cardio.totalCount).toBe(1);
-    expect(cardio.items).toMatchObject([
-      {
+    const cardio = await exerciseStatsService.queryExerciseActivities(
+      U,
+      cardioTestQuery
+    );
+    expect(cardio.totalCount).toBe(2);
+    expect(cardio.items.map(({ exerciseName }) => exerciseName).sort()).toEqual(
+      ['Cooldown', 'Stationary bike']
+    );
+    expect(cardio.items).toContainEqual(
+      expect.objectContaining({
         exerciseName: 'Stationary bike',
         durationMinutes: 20,
         distanceMeters: null,
         hasGpsTrack: false,
-      },
-    ]);
+      })
+    );
 
     const history = await getExerciseEntryHistory(U, 1, 20);
     expect(history.sessions).toContainEqual(
@@ -413,6 +427,27 @@ describe.runIf(RUN)('exercise stats SQL', () => {
         duration_minutes: 5,
       })
     );
+  });
+
+  it('includes existing synced stretches only when the Mobility query opts in', async () => {
+    const query = { ...cardioTestQuery, category: 'mobility' };
+    const exact = await exerciseStatsService.queryExerciseActivities(U, query);
+    expect(exact.items.map(({ exerciseName }) => exerciseName)).toEqual([
+      'Rear shoulder stretch',
+    ]);
+
+    const mobility = await exerciseStatsService.queryExerciseActivities(U, {
+      ...query,
+      includeSyncedMobility: true,
+    });
+    expect(mobility.totalCount).toBe(3);
+    expect(
+      mobility.items.map(({ exerciseName }) => exerciseName).sort()
+    ).toEqual([
+      'Rear shoulder stretch',
+      'Renamed Apple Health session',
+      'Stretching',
+    ]);
   });
 
   it('excludes every warmup variant from the best set', async () => {
