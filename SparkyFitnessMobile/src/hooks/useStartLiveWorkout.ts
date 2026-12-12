@@ -305,6 +305,10 @@ export function buildWatchWorkoutStartPayload(
       sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
         const target = targets.get(setId);
+        const nextSetId = String(exercise.sets[setIndex + 1]?.id);
+        const switchesSide =
+          isSideSwitchAfter(exercise.sets, setIndex) &&
+          nextStepSetId.get(setId) === nextSetId;
         const modality = resolveSnapshotModality(exercise.exercise_snapshot);
         const timed =
           isDurationModality(modality) || isWeightDurationModality(modality);
@@ -322,12 +326,9 @@ export function buildWatchWorkoutStartPayload(
           restSeconds: restSecBySetId.get(setId) ?? 0,
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds:
-            isSideSwitchAfter(exercise.sets, setIndex) &&
-            nextStepSetId.get(setId) ===
-              String(exercise.sets[setIndex + 1]?.id)
-              ? SIDE_SWITCH_REST_SEC
-              : (set.rest_time ?? getDefaultRestSec()),
+          restAfterSeconds: switchesSide
+            ? SIDE_SWITCH_REST_SEC
+            : (set.rest_time ?? getDefaultRestSec()),
           setType: set.set_type ?? null,
           side: set.side ?? null,
         };

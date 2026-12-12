@@ -901,9 +901,7 @@ const buildEditPayload = (
   ) {
     payload.health_activity_type = nextHealthActivityType;
   }
-  if (
-    effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')
-  ) {
+  if (effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')) {
     payload.load_convention = effectiveLoadConvention(state);
   }
 
