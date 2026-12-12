@@ -8,7 +8,9 @@ import LinkSyncedWorkoutSheet, {
   type LinkSyncedWorkoutSheetRef,
 } from '../components/LinkSyncedWorkoutSheet';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
+import { fetchExerciseEntry } from '../services/api/exerciseStatsApi';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
@@ -17,6 +19,7 @@ import Button from '../components/ui/Button';
 import SafeImage from '../components/SafeImage';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
+import BikePickerCard from '../components/BikePickerCard';
 import ShoePickerCard from '../components/ShoePickerCard';
 import WorkoutNotesCard from '../components/WorkoutNotesCard';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -37,6 +40,7 @@ import {
   setDistanceFromKm,
   setDistanceUnitLabel,
   resolveSnapshotModality,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import {
   useDeleteExerciseEntry,
@@ -98,7 +102,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
-  const weightUnit = (preferences?.default_weight_unit as 'kg' | 'lbs') ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
 
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
   const linkSheetRef = useRef<LinkSyncedWorkoutSheetRef>(null);
@@ -124,6 +128,26 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // Only a run feeds the estimated VO2 max, so only a run offers the switch.
   const isRun = exerciseEntrySport(session) === 'running';
+
+  // A ride is picked a bike instead of a pair of shoes. An entry that already
+  // has a bike keeps the bike picker after a rename. The query shares its key
+  // and fetcher with `BikePickerCard`, so it is one request.
+  const linkedBikeQuery = useQuery({
+    queryKey: cardioSessionDetailQueryKey('entry', session.id),
+    queryFn: () => fetchExerciseEntry(session.id),
+  });
+  const readsAsRide =
+    !!linkedBikeQuery.data?.bike_id ||
+    exerciseEntrySport(session) === 'cycling';
+  // Once a ride, always a ride on this screen: clearing the bike must not
+  // swap the picker for the shoe picker.
+  const [wasRide, setWasRide] = useState(false);
+  if (readsAsRide && !wasRide) setWasRide(true);
+  const isRide = wasRide || readsAsRide;
+  // A ride's shoe picker stays once shown, so clearing the shoe doesn't hide
+  // the picker before another can be chosen.
+  const [hadShoe, setHadShoe] = useState(false);
+  if (linkedBikeQuery.data?.shoe_id && !hadShoe) setHadShoe(true);
 
   const firstImage = session.exercise_snapshot?.images?.[0];
   const firstImageSource = firstImage ? getImageSource(firstImage) : null;
@@ -831,11 +855,44 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </TouchableOpacity>
         )}
 
-        {!isEditing && isCardioModality(modality) && (
-          <View className="mt-4">
-            <ShoePickerCard exerciseEntryId={session.id} />
-          </View>
-        )}
+        {!isEditing &&
+          (isCardioModality(modality) || isRide || modality === 'duration') &&
+          linkedBikeQuery.isError && (
+            // Without the entry read the linked bike is unknown, so show no
+            // picker rather than a shoe picker for a ride that has a bike.
+            <View className="mt-4 bg-surface rounded-xl p-4 shadow-sm">
+              <Text className="text-sm text-text-secondary mb-3">
+                {t('bikes.activityLoadFailed', {
+                  defaultValue: 'Could not load this activity.',
+                })}
+              </Text>
+              <Button
+                variant="ghost"
+                onPress={() => void linkedBikeQuery.refetch()}
+              >
+                {t('common.retry', { defaultValue: 'Retry' })}
+              </Button>
+            </View>
+          )}
+
+        {!isEditing &&
+          (isCardioModality(modality) || isRide) &&
+          !linkedBikeQuery.isLoading &&
+          !linkedBikeQuery.isError && (
+            <View className="mt-4">
+              {isRide ? (
+                <>
+                  <BikePickerCard exerciseEntryId={session.id} />
+                  {/* Only to change or clear a shoe the ride already has. */}
+                  {hadShoe || linkedBikeQuery.data?.shoe_id ? (
+                    <ShoePickerCard exerciseEntryId={session.id} />
+                  ) : null}
+                </>
+              ) : (
+                <ShoePickerCard exerciseEntryId={session.id} />
+              )}
+            </View>
+          )}
 
         {!isEditing && isCardioModality(modality) && isRun && (
           <Vo2EstimateCard

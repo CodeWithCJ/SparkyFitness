@@ -1137,6 +1137,8 @@ function ActiveWorkoutFocusView({
                     onRegisterAccessoryHandle={
                       setEditorProps.onRegisterAccessoryHandle
                     }
+                    metricColumn={setEditorProps.metricColumn}
+                    onActivateRpe={setEditorProps.onActivateRpe}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}

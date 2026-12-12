@@ -346,6 +346,9 @@
     <string name="workout_skip_exercise">Skip Exercise</string>
     <string name="workout_finish_btn">Finish Workout</string>
     <string name="workout_discard_btn">Discard</string>
+    <string name="workout_saving_finish">Saving workout…</string>
+    <string name="workout_save_failed_title">Couldn\'t save workout</string>
+    <string name="workout_save_failed_msg">Storage write failed. Retry saving or discard.</string>
 
     <string name="workout_complete_title">Workout Complete!</string>
     <plurals name="workout_summary_sets_duration">

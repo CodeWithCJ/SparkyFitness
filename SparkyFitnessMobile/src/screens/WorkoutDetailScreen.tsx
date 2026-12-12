@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { isServerKnownUnreachable } from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
@@ -48,6 +48,8 @@ import {
   summarizeWorkoutEffort,
   summarizeWorkoutHeartRate,
   getWorkoutSessionStatusLabel,
+  normalizeWeightUnit,
+  formatDurationSeconds,
 } from '../utils/workoutSession';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -82,6 +84,7 @@ import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
+import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
   seedCompletionFromSession,
@@ -110,6 +113,7 @@ import {
   canEditGroupedWorkout,
   effectiveLoadKg,
   entryCaloriesCounted,
+  formatWorkoutAsText,
   isCalorieLinkWorkoutSource,
   isBodyweightModality,
   resolveExerciseModality,
@@ -148,7 +152,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { preferences } = usePreferences();
-  const weightUnit = preferences?.default_weight_unit ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
 
@@ -287,12 +291,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       : hasBodyweightExercise(session.exercises)
   );
   const submission = useMemo(
-    () =>
-      getWorkoutDraftSubmission(
-        formState,
-        weightUnit as 'kg' | 'lbs',
-        distanceUnit
-      ),
+    () => getWorkoutDraftSubmission(formState, weightUnit, distanceUnit),
     [formState, weightUnit, distanceUnit]
   );
   const hasEditedExercisesWithSets = submission.canSave;
@@ -357,7 +356,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 
   const startEditing = useCallback(() => {
-    populate(session, weightUnit as 'kg' | 'lbs', distanceUnit);
+    populate(session, weightUnit, distanceUnit);
     setEditNotes(session.notes ?? '');
     setEligibleIds(new Set());
     setIsEditing(true);
@@ -748,7 +747,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             completedSetIds={completedSetIds}
             activeSetId={null}
             metricColumn={metricColumn}
-            weightUnit={weightUnit as 'kg' | 'lbs'}
+            weightUnit={weightUnit}
             entryDate={normalizedDate || null}
             distanceUnit={distanceUnit}
             getImageSource={getImageSource}
@@ -851,7 +850,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 ),
                 bodyWeightKg == null
                   ? null
-                  : weightFromKg(bodyWeightKg, weightUnit as 'kg' | 'lbs')
+                  : weightFromKg(bodyWeightKg, weightUnit)
               );
               return s + load * r;
             }, sum),
@@ -1037,6 +1036,46 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }),
     identifier: 'workout-detail-reorder',
   };
+  // #3693: the workout as plain text for the system share sheet (copy,
+  // messages, notes), in the person's units.
+  const handleShareAsText = () => {
+    const message = formatWorkoutAsText(session, {
+      subtitle: entryDate ? formatDate(entryDate, getAppLocale()) : undefined,
+      weightUnit,
+      distanceUnit,
+      locale: getAppLocale(),
+      labels: {
+        set: (number) =>
+          t('workoutDetail.share.set', {
+            defaultValue: 'Set {{number}}',
+            number,
+          }),
+        warmup: t('workoutDetail.share.warmup', { defaultValue: 'Warm-up' }),
+        reps: (count) =>
+          t('workoutDetail.share.reps', {
+            defaultValue: '{{count}} reps',
+            count,
+          }),
+        weightUnit,
+        distanceUnit: distanceUnit === 'miles' ? 'mi' : 'km',
+      },
+      formatDurationSeconds,
+    });
+    Share.share({ message, title: name }).catch((error) => {
+      addLog('Failed to share workout text', 'WARNING', [String(error)]);
+    });
+  };
+  const shareHeaderItem: HeaderItem = {
+    kind: 'icon',
+    sfSymbol: 'square.and.arrow.up',
+    ionicon: 'share-outline',
+    role: 'secondary',
+    onPress: handleShareAsText,
+    accessibilityLabel: t('workoutDetail.accessibility.shareAsText', {
+      defaultValue: 'Share workout as text',
+    }),
+    identifier: 'workout-detail-share',
+  };
   const saveAsPresetHeaderItem: HeaderItem = {
     kind: 'icon',
     sfSymbol: 'bookmark',
@@ -1080,6 +1119,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         : saveHeaderItem
       : canEdit
         ? [
+            shareHeaderItem,
             saveAsPresetHeaderItem,
             {
               kind: 'text',
@@ -1092,7 +1132,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               identifier: 'workout-detail-edit',
             },
           ]
-        : saveAsPresetHeaderItem,
+        : [shareHeaderItem, saveAsPresetHeaderItem],
   });
 
   // Native-header mode: the glass header (above) replaces the custom header,
@@ -1244,7 +1284,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             <WorkoutFormExerciseList
               ref={exerciseListRef}
               exercises={formState.exercises}
-              weightUnit={weightUnit as 'kg' | 'lbs'}
+              weightUnit={weightUnit}
               distanceUnit={distanceUnit}
               getImageSource={getImageSource}
               excludePresetEntryId={session.id}

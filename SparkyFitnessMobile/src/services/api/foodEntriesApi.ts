@@ -248,7 +248,9 @@ export interface CopyFoodEntriesPayload {
  * entries are left untouched.
  */
 export const copyFoodEntries = async (
-  payload: CopyFoodEntriesPayload
+  payload: CopyFoodEntriesPayload,
+  /** Pins the account a multi-day copy started for (#2920). */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   await apiFetch<unknown>({
     endpoint: '/api/food-entries/copy',
@@ -256,6 +258,7 @@ export const copyFoodEntries = async (
     operation: 'copy food entries',
     method: 'POST',
     body: payload,
+    serverConfig,
   });
 };
 

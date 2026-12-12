@@ -36,6 +36,8 @@ SparkyFitness 是一个自托管的健身追踪平台，由以下部分组成：
 
 它在你掌控的基础设施上存储和管理健康数据，无需依赖第三方服务。
 
+**在线演示：** 无需安装，即可在 [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) 试用 SparkyFitness。
+
 ## Home Assistant
 
 在 [Home Assistant](https://www.home-assistant.io/) 中显示今日的热量、宏量营养素、运动等数据，并通过自动化记录饮水、用药、刷牙和体重。需要一个正在运行的 SparkyFitness 服务器和一个 API 密钥。请参阅[设置指南](https://codewithcj.github.io/SparkyFitness/features/home-assistant)。

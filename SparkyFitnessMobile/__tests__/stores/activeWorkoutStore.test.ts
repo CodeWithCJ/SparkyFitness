@@ -5767,4 +5767,129 @@ describe('activeWorkoutStore', () => {
       ).toBeNull();
     });
   });
+
+  describe('restStartedBySetId adoption/persistence and correlated watch addExercise', () => {
+    it('remaps restStartedBySetId in adoptVerifiedServerSetIds and preserves unremapped IDs', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      useActiveWorkoutStore.setState({
+        rest: {
+          state: 'resting',
+          durationSec: 60,
+          endsAt: Date.now() + 60_000,
+          notificationId: null,
+        },
+        restStartedBySetId: '-1',
+      });
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(
+          session.id,
+          runKey,
+          new Map([['ex-uuid-1:-1', 301]])
+        );
+      expect(useActiveWorkoutStore.getState().restStartedBySetId).toBe('301');
+
+      // Unremapped restStartedBySetId stays unchanged.
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-2');
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(
+          session.id,
+          runKey,
+          new Map([['ex-uuid-2:-2', 402]])
+        );
+      expect(useActiveWorkoutStore.getState().restStartedBySetId).toBe('301');
+    });
+
+    it('persists restStartedBySetId with active rest, clears when expired or missing, and stays compatible with legacy snapshots', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const futureEndsAt = Date.now() + 60_000;
+      useActiveWorkoutStore.setState({
+        rest: {
+          state: 'resting',
+          durationSec: 60,
+          endsAt: futureEndsAt,
+          notificationId: null,
+        },
+        restStartedBySetId: '101',
+      });
+
+      const opts = useActiveWorkoutStore.persist.getOptions();
+      const persisted = opts.partialize!(
+        useActiveWorkoutStore.getState()
+      ) as Record<string, unknown>;
+      expect(persisted.restStartedBySetId).toBe('101');
+
+      const baseCurrent = useActiveWorkoutStore.getState();
+      const restoredValid = opts.merge!(persisted, baseCurrent) as ReturnType<
+        typeof useActiveWorkoutStore.getState
+      >;
+      expect(restoredValid.restStartedBySetId).toBe('101');
+
+      // Expired rest clears restStartedBySetId.
+      const restoredExpired = opts.merge!(
+        {
+          ...persisted,
+          rest: {
+            state: 'resting',
+            durationSec: 60,
+            endsAt: Date.now() - 5_000,
+            notificationId: null,
+          },
+        },
+        baseCurrent
+      ) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredExpired.rest.state).toBe('ready');
+      expect(restoredExpired.restStartedBySetId).toBeNull();
+
+      // Missing triggering set clears restStartedBySetId.
+      const restoredMissingSet = opts.merge!(
+        {
+          ...persisted,
+          restStartedBySetId: '99999',
+        },
+        baseCurrent
+      ) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredMissingSet.restStartedBySetId).toBeNull();
+
+      // Legacy snapshot without restStartedBySetId remains valid with null origin.
+      const legacySnapshot = { ...persisted };
+      delete legacySnapshot.restStartedBySetId;
+      const restoredLegacy = opts.merge!(legacySnapshot, {
+        ...baseCurrent,
+        restStartedBySetId: null,
+      }) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredLegacy.rest.state).toBe('resting');
+      expect(restoredLegacy.restStartedBySetId).toBeNull();
+    });
+
+    it('uses a valid unique preferredEntryId in addExercise and falls back on invalid or colliding IDs', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const preferredId = '55555555-5555-4555-8555-555555555555';
+      const exercise = {
+        id: 'lib-row',
+        name: 'Barbell Row',
+        category: 'strength',
+      } as Exercise;
+
+      useActiveWorkoutStore.getState().addExercise(exercise, preferredId);
+      let exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).toBe(preferredId);
+
+      // Duplicate preferred ID falls back to a freshly minted UUID.
+      useActiveWorkoutStore.getState().addExercise(exercise, preferredId);
+      exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).not.toBe(preferredId);
+
+      // Invalid preferred ID falls back to a freshly minted UUID.
+      useActiveWorkoutStore.getState().addExercise(exercise, 'not-a-uuid');
+      exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).not.toBe('not-a-uuid');
+    });
+  });
 });

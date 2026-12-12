@@ -163,10 +163,22 @@ const AnchoredMenu: React.FC<Props> = ({
     minWidth,
   });
   const isLeftHalf = placement.anchorsLeft;
+  // The menu takes the width of its longest label, up to the screen edge
+  // on its open side, so a long label stays on one line and no row is cut.
   const menuStyle =
     'left' in placement
-      ? { top, left: placement.left, minWidth }
-      : { top, right: placement.right, minWidth };
+      ? {
+          top,
+          left: placement.left,
+          minWidth,
+          maxWidth: screenWidth - placement.left - insets.right - 8,
+        }
+      : {
+          top,
+          right: placement.right,
+          minWidth,
+          maxWidth: screenWidth - placement.right - insets.left - 8,
+        };
 
   return (
     <Modal
@@ -245,8 +257,10 @@ const AnchoredMenu: React.FC<Props> = ({
                     {item.icon ? (
                       <Icon name={item.icon} size={20} color={accentColor} />
                     ) : null}
+                    {/* grow + shrink, not flex-1: flex-1's zero basis
+                        sized the menu to minWidth and wrapped long labels. */}
                     <Text
-                      className="text-base font-medium flex-1"
+                      className="text-base font-medium grow shrink"
                       style={{ color: textPrimary }}
                     >
                       {item.label}

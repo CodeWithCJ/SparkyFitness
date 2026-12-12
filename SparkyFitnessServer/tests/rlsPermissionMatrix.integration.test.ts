@@ -233,6 +233,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
+    bikes: 'diary',
+    bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',
     user_custom_nutrients: 'diary',
@@ -1105,6 +1107,61 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         }),
         touchColumn: 'preset_name',
         rowId: () => id,
+      });
+    });
+
+    // -- bikes and their components (diary): the owner's rows are visible to a
+    // delegate with the diary permission, read-only for reports, and hidden
+    // from a delegate with neither.
+    describe('bikes and bike_components (diary)', () => {
+      let bikeId = '';
+      let componentId = '';
+      beforeAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          const bike = await sys.query(
+            "INSERT INTO public.bikes (user_id, name) VALUES ($1, 'rls-matrix') RETURNING id",
+            [OWNER]
+          );
+          bikeId = bike.rows[0].id;
+          const component = await sys.query(
+            "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix', '2026-01-01', 4000) RETURNING id",
+            [OWNER, bikeId]
+          );
+          componentId = component.rows[0].id;
+        } finally {
+          sys.release();
+        }
+      });
+      afterAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          await sys.query('DELETE FROM public.bikes WHERE id = $1', [bikeId]);
+        } finally {
+          sys.release();
+        }
+      });
+      crudSuite({
+        table: 'bikes',
+        read: ['diary', 'reports'],
+        write: ['diary'],
+        insert: () => ({
+          sql: "INSERT INTO public.bikes (user_id, name) VALUES ($1, 'rls-matrix-w')",
+          params: [OWNER],
+        }),
+        touchColumn: 'name',
+        rowId: () => bikeId,
+      });
+      crudSuite({
+        table: 'bike_components',
+        read: ['diary', 'reports'],
+        write: ['diary'],
+        insert: () => ({
+          sql: "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix-w', '2026-01-01', 4000)",
+          params: [OWNER, bikeId],
+        }),
+        touchColumn: 'name',
+        rowId: () => componentId,
       });
     });
 

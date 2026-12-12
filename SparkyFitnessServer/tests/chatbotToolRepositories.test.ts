@@ -469,6 +469,105 @@ describe('exerciseEntry range/usage queries', () => {
     expect(setsParams).toEqual([['ee-1', 'ee-2']]);
   });
 
+  it('getExerciseDiaryPage pages the entries and leaves out daily Active Calories', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ total: 7 }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'ee-3' }] })
+      .mockResolvedValueOnce({
+        rows: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      });
+
+    const result = await exerciseEntryRepository.getExerciseDiaryPage(
+      'user-1',
+      '2026-06-01',
+      '2026-06-11',
+      { limit: 2, offset: 2 }
+    );
+
+    expect(result).toEqual({
+      entries: [{ id: 'ee-3' }],
+      sets: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      totalCount: 7,
+    });
+    const calls = mockClient.query.mock.calls;
+    // One read-only snapshot, so total_count matches the page.
+    expect(calls[0][0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    expect(calls[calls.length - 1][0]).toBe('COMMIT');
+    const [countSql, countParams] = calls[1];
+    expect(countSql).toContain(
+      "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
+    );
+    expect(countParams).toEqual(['user-1', '2026-06-01', '2026-06-11']);
+    // A logged workout's exercise named Active Calories is kept.
+    expect(countSql).toContain('OR ee.exercise_preset_entry_id IS NOT NULL');
+    const [entriesSql, entriesParams] = calls[2];
+    expect(entriesSql).toContain(
+      "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
+    );
+    expect(entriesSql).toContain(
+      'ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC'
+    );
+    expect(entriesSql).toContain('LIMIT $4 OFFSET $5');
+    expect(entriesParams).toEqual(['user-1', '2026-06-01', '2026-06-11', 2, 2]);
+    expect(calls[3][1]).toEqual([['ee-3']]);
+  });
+
+  it('getExerciseDiaryPage keeps Active Calories when asked', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ total: 0 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const result = await exerciseEntryRepository.getExerciseDiaryPage(
+      'user-1',
+      '2026-06-01',
+      '2026-06-11',
+      { limit: 20, offset: 0, includeDailyEnergy: true }
+    );
+
+    expect(result).toEqual({ entries: [], sets: [], totalCount: 0 });
+    // BEGIN, count, entries, COMMIT: no sets query for an empty page.
+    expect(mockClient.query).toHaveBeenCalledTimes(4);
+    for (const [sql] of mockClient.query.mock.calls) {
+      expect(sql).not.toContain('Active Calories');
+    }
+  });
+
+  it('getExerciseDiaryPage rolls back when a read fails', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'));
+
+    await expect(
+      exerciseEntryRepository.getExerciseDiaryPage(
+        'user-1',
+        '2026-06-01',
+        '2026-06-11',
+        { limit: 20, offset: 0 }
+      )
+    ).rejects.toThrow('boom');
+    expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('getExerciseDiaryPage discards a connection that cannot roll back', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(
+      exerciseEntryRepository.getExerciseDiaryPage(
+        'user-1',
+        '2026-06-01',
+        '2026-06-11',
+        { limit: 20, offset: 0 }
+      )
+    ).rejects.toThrow('boom');
+    expect(mockClient.release).toHaveBeenCalledWith(true);
+  });
+
   it('getExerciseDiaryRange skips the sets query when there are no entries', async () => {
     const result = await exerciseEntryRepository.getExerciseDiaryRange(
       'user-1',

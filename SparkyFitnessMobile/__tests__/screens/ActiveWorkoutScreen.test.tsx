@@ -86,6 +86,14 @@ const mockUpdateWorkout = updateWorkout as jest.MockedFunction<
   typeof updateWorkout
 >;
 
+const mockQueueActiveWorkoutForUpload = jest.fn(
+  async (_args: { finishedAt: string | null }): Promise<string | null> => null
+);
+jest.mock('../../src/offline/workoutHandOver', () => ({
+  queueActiveWorkoutForUpload: (args: { finishedAt: string | null }) =>
+    mockQueueActiveWorkoutForUpload(args),
+}));
+
 jest.mock('../../src/hooks/useSelectedExercise', () => ({
   useSelectedExercise: jest.fn(),
 }));
@@ -1360,6 +1368,21 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     expect(navigation.goBack).toHaveBeenCalled();
   });
 
+  it('keeps the workout on this phone for the upload queue when chosen (#4070)', async () => {
+    const { getByText } = renderScreen();
+    await endWorkoutIntoFailedSaveAlert(getByText);
+    mockQueueActiveWorkoutForUpload.mockResolvedValueOnce('row-1');
+
+    await act(async () => {
+      lastAlertButton('Keep on this phone').onPress?.();
+    });
+
+    expect(mockQueueActiveWorkoutForUpload).toHaveBeenLastCalledWith({
+      finishedAt: expect.any(String),
+    });
+    expect(useActiveWorkoutStore.getState().session).toBeNull();
+  });
+
   it('keeps the workout when the second confirmation is cancelled', async () => {
     const { getByText } = renderScreen();
     await endWorkoutIntoFailedSaveAlert(getByText);
@@ -2001,6 +2024,22 @@ describe('ActiveWorkoutScreen focus view', () => {
       act(() => mockEffortSheet.props.onSkip());
       expect(mockPrCard.props.exerciseName).toBe('Deadlift');
       act(() => mockPrCard.props.onClose());
+    });
+
+    it('keeps the record but skips the PR card when Celebrate records is off', () => {
+      useAppPreferencesStore.setState({ focusCelebrateRecords: false });
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      useActiveWorkoutStore
+        .getState()
+        .capturePrBaseline('x-ex-c', { weight: 50, reps: 8 });
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(useActiveWorkoutStore.getState().prSetIds).toEqual({
+        '301': true,
+      });
+      act(() => mockEffortSheet.props.onSave(9));
+      expect(mockPrCard.props).toBeNull();
+      useAppPreferencesStore.setState({ focusCelebrateRecords: true });
     });
   });
 

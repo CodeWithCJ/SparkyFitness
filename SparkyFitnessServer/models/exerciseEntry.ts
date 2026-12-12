@@ -26,6 +26,7 @@ import {
   plannedSessionJsonSql,
 } from '../utils/plannedEntrySql.js';
 import { getDefaultShoeForRunWithClient } from './shoeRepository.js';
+import { getDefaultBikeForRideWithClient } from './bikeRepository.js';
 import {
   mergeManualFields,
   storedManualFields,
@@ -1205,6 +1206,8 @@ interface ExerciseEntryCreateInput {
   record_timezone?: string | null;
   /** A pair the caller chose; left out, a new run gets the default pair. */
   shoe_id?: string | null;
+  /** A bike the caller chose; left out, a new outdoor ride gets the default bike. */
+  bike_id?: string | null;
   sets?: ExerciseEntrySetInput[] | null;
 }
 
@@ -1232,6 +1235,34 @@ async function shoeForNewEntryWithClient(
   });
   if (sport !== 'running') return null;
   return getDefaultShoeForRunWithClient(client, userId, entryData.entry_date);
+}
+
+/**
+ * The bike a newly created ride starts with: the one the caller set, else the
+ * user's default bike when the entry reads as a ride with a distance (an
+ * indoor session with none is left for the person to assign). Applies to every
+ * source, like the default shoe, so synced rides count toward component wear.
+ */
+async function bikeForNewEntryWithClient(
+  client: PoolClient,
+  userId: string,
+  entryData: ExerciseEntryCreateInput,
+  snapshot: { name?: string | null; category?: string | null }
+): Promise<string | null> {
+  if (entryData.bike_id !== undefined) {
+    return typeof entryData.bike_id === 'string' ? entryData.bike_id : null;
+  }
+  if (!((entryData.distance ?? 0) > 0)) return null;
+  // The app records an indoor ride under its own name; a trainer session is
+  // not on any bike's mileage unless the person assigns it.
+  if (/\bindoor\b/i.test(entryData.exercise_name ?? '')) return null;
+  const { sport } = classifyActivitySport({
+    exerciseName: entryData.exercise_name || snapshot.name,
+    category: snapshot.category,
+    notes: entryData.notes,
+  });
+  if (sport !== 'cycling') return null;
+  return getDefaultBikeForRideWithClient(client, userId, entryData.entry_date);
 }
 
 async function _createExerciseEntryWithClient(
@@ -1424,6 +1455,7 @@ async function _createExerciseEntryWithClient(
         entryData.record_timezone ?? null,
         snapshot.health_activity_type ?? null,
         await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
+        await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1435,7 +1467,7 @@ async function _createExerciseEntryWithClient(
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
         'superset_group, entry_time, modality';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id${idColumn}`;
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');
@@ -2718,6 +2750,74 @@ async function getExerciseDiaryRange(
   }
 }
 
+// One page of a date range's exercise entries, with catalog name/category,
+// the sets of those entries and the range's total entry count. A device's
+// daily "Active Calories" row is left out unless includeDailyEnergy is set;
+// a logged workout's exercise with that name (a preset child) stays, as in
+// getDailyExerciseCalorieSplitRange. Within one call the three reads share a
+// snapshot, so total_count matches the page.
+// Backs the chatbot sparky_get_exercise_diary tool.
+async function getExerciseDiaryPage(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  {
+    limit,
+    offset,
+    includeDailyEnergy = false,
+  }: { limit: number; offset: number; includeDailyEnergy?: boolean }
+) {
+  const client = await getClient(userId);
+  let rollbackFailed = false;
+  try {
+    const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
+      includeDailyEnergy
+        ? ''
+        : ` AND (${workoutEntryPredicateSql('ee')} OR ee.exercise_preset_entry_id IS NOT NULL)`
+    }`;
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const countResult = await client.query(
+      `SELECT COUNT(*)::int AS total FROM exercise_entries ee WHERE ${where}`,
+      [userId, startDate, endDate]
+    );
+    const entriesResult = await client.query(
+      `SELECT ee.*, e.name AS exercise_name_from_catalog, e.category AS exercise_category_from_catalog
+       FROM exercise_entries ee
+       LEFT JOIN exercises e ON e.id = ee.exercise_id
+       WHERE ${where}
+       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC
+       LIMIT $4 OFFSET $5`,
+      [userId, startDate, endDate, limit, offset]
+    );
+    const entryIds = entriesResult.rows.map((row: { id: string }) => row.id);
+    let sets: Record<string, unknown>[] = [];
+    if (entryIds.length > 0) {
+      const setsResult = await client.query(
+        `SELECT * FROM exercise_entry_sets
+         WHERE exercise_entry_id = ANY($1)
+         ORDER BY exercise_entry_id, set_number ASC`,
+        [entryIds]
+      );
+      sets = setsResult.rows;
+    }
+    await client.query('COMMIT');
+    return {
+      entries: entriesResult.rows,
+      sets,
+      totalCount: countResult.rows[0].total as number,
+    };
+  } catch (error) {
+    // A connection that cannot roll back is not given back to the pool.
+    rollbackFailed = await client.query('ROLLBACK').then(
+      () => false,
+      () => true
+    );
+    throw error;
+  } finally {
+    client.release(rollbackFailed || undefined);
+  }
+}
+
 // Most recent exercise entries with catalog name/category. Backs the chatbot
 // sparky_get_recent_exercise_entries tool.
 async function getRecentExerciseEntries(userId: string, limit: number) {
@@ -2867,6 +2967,7 @@ export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
 export { getExerciseDiaryRange };
+export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
@@ -2903,6 +3004,7 @@ export default {
   getDailyExerciseTotalsRange,
   getWorkoutDayCounts,
   getExerciseDiaryRange,
+  getExerciseDiaryPage,
   getRecentExerciseEntries,
   getExerciseUsage,
   getWaterEstimatedSumForDate,

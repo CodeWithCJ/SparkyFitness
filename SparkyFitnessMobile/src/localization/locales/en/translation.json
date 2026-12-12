@@ -814,7 +814,7 @@
       },
       "settings": {
         "title": "Workout settings",
-        "askEffortSubtitle": "Shows the effort sheet after Log set here and on the watch (the same setting as Watch settings). Rest still starts at Log set. The metric column is chosen in the set table.",
+        "askEffortSubtitle": "Shows the effort sheet after Log set when the set has no effort yet, here and on the watch (the same setting as Watch settings). You can also type it next to Log set. Rest still starts at Log set. The metric column is chosen in the set table.",
         "restTimer": "Rest timer",
         "restTimerSubtitle": "Default length. ±15 s buttons on the rest bar.",
         "restShorter": "Shorter default rest",
@@ -829,6 +829,8 @@
         "holdLog": "Log at zero",
         "previousValues": "Previous values",
         "previousValuesSubtitle": "Shown once per row in the table.",
+        "celebrateRecords": "Celebrate records",
+        "celebrateRecordsSubtitle": "Shows the full-screen New PR card when a logged set beats your best. Records are still saved and shown on the workout summary when this is off.",
         "footnote": "One exercise per screen. The strip on top moves between exercises."
       }
     }
@@ -2825,7 +2827,8 @@
     "healthActivityTypeHintHealthConnect": "Used when your workouts are written to Health Connect.",
     "healthActivityTypeCommon": "Common",
     "healthActivityTypeAll": "All activities",
-    "healthActivityTypeSearch": "Search activities"
+    "healthActivityTypeSearch": "Search activities",
+    "keepOnPhone": "Keep on this phone"
   },
   "cycleCard": {
     "mode": {
@@ -4841,6 +4844,7 @@
     },
     "accessibility": {
       "mealForAll": "Meal for all items: {{meal}}",
+      "timeForAll": "Time for all items: {{time}}",
       "mealForRow": "Meal for {{food}}: {{meal}}",
       "increaseQuantity": "Increase quantity",
       "decreaseQuantity": "Decrease quantity",
@@ -5110,7 +5114,8 @@
       "save": "Save",
       "reorder": "Reorder exercises",
       "saveAsPreset": "Save as preset",
-      "editWorkout": "Edit workout"
+      "editWorkout": "Edit workout",
+      "shareAsText": "Share workout as text"
     },
     "title": {
       "edit": "Edit Workout"
@@ -5118,6 +5123,12 @@
     "actions": {
       "startHere": "Start workout here",
       "deleteWorkout": "Delete Workout"
+    },
+    "share": {
+      "set": "Set {{number}}",
+      "warmup": "Warm-up",
+      "reps_one": "{{count}} rep",
+      "reps_other": "{{count}} reps"
     }
   },
   "vo2Estimate": {
@@ -6469,7 +6480,11 @@
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
-    "duplicateMessage": "Duplicate meal-type names cannot currently be used for Copy Meal."
+    "duplicateMessage": "Duplicate meal-type names cannot currently be used for Copy Meal.",
+    "severalDays": "Several days",
+    "targetDays": "Target days (up to {{max}})",
+    "copyToDays_one": "Copy to {{count}} day",
+    "copyToDays_other": "Copy to {{count}} days"
   },
   "ingredientRow": {
     "lastWarning": "This is the last ingredient. Add another before you can save, or use Delete Meal to remove the whole meal.",
@@ -6554,7 +6569,11 @@
     "success": "Meal copied",
     "failed": "Failed to copy meal",
     "foodSuccess": "Food copied",
-    "foodFailed": "Failed to copy food"
+    "foodFailed": "Failed to copy food",
+    "successDays_one": "Meal copied to {{count}} day",
+    "successDays_other": "Meal copied to {{count}} days",
+    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
     "title": "Copy from yesterday",
@@ -8359,6 +8378,25 @@
         "raceTimesHint": "Estimates scale your best efforts to each distance. They run optimistic for distances you have not trained for.",
         "efficiencyHint": "Efficiency is distance per heartbeat on runs of 20 minutes or more, earlier weeks against recent ones. Higher means fitter at the same effort."
       },
+      "bestEfforts": {
+        "title": "Best efforts",
+        "subtitle": "Your fastest stretch of each distance, found inside any run.",
+        "empty": "Record or sync a run with a GPS route of at least 1 km to see your best efforts.",
+        "emptyMiles": "Record or sync a run with a GPS route of at least 1 mile to see your best efforts.",
+        "loadFailed": "Failed to load best efforts",
+        "hint_one": "Searched {{formattedCount}} run with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.",
+        "hint_other": "Searched {{formattedCount}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.",
+        "truncated_one": "Searched your {{formattedCount}} most recent run with a route.",
+        "truncated_other": "Searched your {{formattedCount}} most recent runs with a route.",
+        "d1k": "1 km",
+        "d1mi": "1 mile",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Half marathon",
+        "runTitle": "Fastest stretches in this run",
+        "fastest": "Fastest {{distance}}",
+        "bestEver": "Your best ever"
+      },
       "kilometersAxis": "Kilometers from start",
       "milesAxis": "Miles from start",
       "splits": "Splits",
@@ -8652,6 +8690,7 @@
   "equipmentHub": {
     "title": "Equipment",
     "shoesSubtitle": "Running shoes and their mileage",
+    "bikesSubtitle": "Bikes, their distance and component wear",
     "platesSubtitle": "The bars and plates you own, for the plate calculator",
     "machinesSubtitle": "Gym machines and your settings"
   },
@@ -8764,6 +8803,84 @@
     "saveFailed": "Failed to save shoe",
     "deleteTitle": "Delete this shoe?",
     "deleteDescription": "Runs logged with this pair stay in your diary, but they will no longer be linked to a shoe."
+  },
+  "bikes": {
+    "title": "Bikes",
+    "bike": "Bike",
+    "noBike": "No bike",
+    "add": "Add",
+    "edit": "Edit",
+    "addBike": "Add bike",
+    "editBike": "Edit bike",
+    "loadFailed": "Could not load your bikes.",
+    "notFound": "Bike not found.",
+    "assignFailed": "Failed to assign bike",
+    "empty": "No bikes yet",
+    "emptyHint": "Add a bike, then pick it on a ride to count its distance and track component wear.",
+    "name": "Name",
+    "nameRequired": "Enter a name.",
+    "brand": "Brand",
+    "model": "Model",
+    "startingDistance": "Starting distance ({{unit}})",
+    "startingInvalid": "Enter 0 or more.",
+    "useAsDefault": "Use as my default bike",
+    "useAsDefaultHint": "New rides recorded in the app are logged with your default bike.",
+    "retire": "Retire",
+    "reactivate": "Reactivate",
+    "retired": "Retired",
+    "retiredSection": "Retired",
+    "rideCount_one": "{{count}} ride",
+    "rideCount_other": "{{count}} rides",
+    "lastUsed": "last used {{date}}",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "entryLoadFailed": "Could not load this ride's bike.",
+    "activityLoadFailed": "Could not load this activity.",
+    "preferencesLoadFailed": "Could not load your distance unit.",
+    "componentsDueNow_one": "{{count}} part due now",
+    "componentsDueNow_other": "{{count}} parts due now",
+    "componentsDueSoon_one": "{{count}} part due soon",
+    "componentsDueSoon_other": "{{count}} parts due soon",
+    "updateFailed": "Failed to update bike",
+    "saveFailed": "Failed to save bike",
+    "deleteTitle": "Delete this bike?",
+    "deleteDescription": "Its components are deleted. Rides logged with this bike stay in your diary, but they will no longer be linked to a bike.",
+    "components": "Components",
+    "addComponent": "Add component",
+    "editComponent": "Edit component",
+    "noComponents": "No components yet. Add a chain, tires or brake pads to track their wear.",
+    "componentHistory": "History",
+    "componentNotFound": "Component not found.",
+    "componentFailed": "Failed to update component",
+    "componentUsage": "{{distance}} {{unit}} · {{time}} since {{date}}",
+    "historyUsage": "{{distance}} {{unit}} · {{from}} to {{to}}",
+    "expectedLife": "Expected life: {{limits}}",
+    "wearPercent": "{{percent}}% worn",
+    "dueSoon": "Due soon",
+    "dueNow": "Due now",
+    "replace": "Replace",
+    "retireComponent": "Retire",
+    "replaceTitle": "Replace {{name}}?",
+    "replaceMessage": "The old part is kept in the history and the new one starts counting from today.",
+    "retireTitle": "Retire {{name}}?",
+    "retireMessage": "It stops counting and moves to the history. Add a new part when you fit one.",
+    "deleteComponentTitle": "Delete this component?",
+    "deleteComponentDescription": "Its wear is lost. To keep it in the history, retire it instead.",
+    "componentTypeLabel": "Type",
+    "installedOn": "Installed on",
+    "lifeDistance": "Expected life ({{unit}})",
+    "lifeHours": "Expected life (hours)",
+    "lifeInvalid": "Enter a number above 0.",
+    "lifeRequired": "Set a distance, hours or both.",
+    "lifeHint": "With both set, the part is due when either is reached.",
+    "componentType": {
+      "chain": "Chain",
+      "cassette": "Cassette",
+      "tires": "Tires",
+      "brakePads": "Brake pads",
+      "cables": "Cables",
+      "barTape": "Bar tape",
+      "custom": "Custom"
+    }
   },
   "fastingSettings": {
     "title": "Fasting Settings",
@@ -12073,7 +12190,8 @@
     "mealsKeptValue_other": "{{count}} meals",
     "diaryDaysKeptTitle": "Diary days",
     "diaryDaysKeptValue_one": "{{count}} day of food",
-    "diaryDaysKeptValue_other": "{{count}} days of food"
+    "diaryDaysKeptValue_other": "{{count}} days of food",
+    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one."
   },
   "challenges": {
     "card": {

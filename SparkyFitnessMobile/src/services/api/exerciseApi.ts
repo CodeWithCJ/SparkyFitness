@@ -840,7 +840,9 @@ export const attachExerciseEntryWatchTelemetry = async (
     strideLengthCm?: number | null;
     /** Average cadence in steps per minute; null clears it. */
     avgCadence?: number | null;
-  }
+  },
+  /** Pins a telemetry upload to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/watch-telemetry`,
@@ -848,6 +850,7 @@ export const attachExerciseEntryWatchTelemetry = async (
     operation: 'attach exercise entry watch telemetry',
     method: 'POST',
     body: telemetry,
+    serverConfig,
   });
 };
 

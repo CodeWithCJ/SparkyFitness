@@ -553,6 +553,7 @@ object ContextPayloadMapper {
         PlannedExercise(
           exerciseEntryId = exerciseEntryId,
           name = name,
+          exerciseId = rawEx.optStringOrNull("exerciseId")?.trim()?.takeIf { it.isNotEmpty() },
           supersetRun = rawEx.optIntOrNull("supersetRun"),
           bodyweight = rawEx.optBooleanOrNull("bodyweight"),
           equipment = rawEx.optStringOrNull("equipment")?.takeIf { it.isNotBlank() },
@@ -579,7 +580,8 @@ object ContextPayloadMapper {
       pausedAtMs = parseIsoMs(obj.optStringOrNull("pausedAt")),
       excludedPauseSeconds = obj.optIntOrNull("excludedPauseSeconds") ?: 0,
       prSetIds = obj.optStringList("prSetIds").toSet(),
-      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false)
+      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false),
+      supportsWatchAddEntryId = obj.optBoolean("watchAddEntryId", false)
     )
   }
 
@@ -658,11 +660,27 @@ object ContextPayloadMapper {
     val completed = obj.optStringList("completedSetIds").toSet()
     val prSetIds = obj.optStringList("prSetIds").toSet()
     val endsAt = obj.optDoubleOrNull("restEndsAt")?.toLong()
+    val restSetId = obj.optStringOrNull("restSetId")?.trim()?.takeIf { it.isNotEmpty() }
+    val restExerciseEntryId = obj.optStringOrNull("restExerciseEntryId")?.trim()?.takeIf { it.isNotEmpty() }
     val rest: PhoneRest? = when (obj.optStringOrNull("restState")) {
-      "resting" -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      "resting" -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
       "paused" -> PhoneRest.Paused
       "ready" -> PhoneRest.Ready
-      else -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      else -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
     }
     val timers = mutableMapOf<String, Long>()
     val timersObj = obj.optJSONObject("setTimers")
@@ -887,6 +905,9 @@ object OutboundPayloads {
         is WorkoutEditAction.AddExercise -> {
           put("action", "addExercise")
           put("exerciseId", action.exerciseId)
+          action.exerciseEntryId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseEntryId", it)
+          }
         }
         is WorkoutEditAction.DeleteExercise -> {
           put("action", "deleteExercise")
@@ -1002,9 +1023,11 @@ object OutboundPayloads {
     ownerId: String? = null,
     allowDetachedSync: Boolean = false,
     finishedAtMs: Long? = null,
-    elapsedSeconds: Int? = null
+    elapsedSeconds: Int? = null,
+    clientId: String? = null
   ): JSONObject = JSONObject().apply {
     put("type", "workoutStop")
+    clientId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("clientId", it) }
     put("sessionId", sessionId)
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
     if (allowDetachedSync) put("allowDetachedSync", true)
@@ -1053,6 +1076,17 @@ object OutboundPayloads {
     put("samples", arr)
     batch.activeEnergyKcal?.let { put("activeEnergyKcal", it) }
     batch.durationMinutes?.takeIf { it > 0 }?.let { put("durationMinutes", it) }
+    if (batch.allowDetachedSync) put("allowDetachedSync", true)
+    batch.ownerId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ownerId", it) }
+    batch.chunkGroupId?.trim()?.takeIf { it.isNotEmpty() }?.let { groupId ->
+      val count = batch.chunkCount
+      val index = batch.chunkIndex
+      if (count != null && count > 1 && index != null && index in 0 until count) {
+        put("chunkGroupId", groupId)
+        put("chunkIndex", index)
+        put("chunkCount", count)
+      }
+    }
   }
 
   fun recordingControl(sessionId: String, action: String, atMs: Long = System.currentTimeMillis()): JSONObject =

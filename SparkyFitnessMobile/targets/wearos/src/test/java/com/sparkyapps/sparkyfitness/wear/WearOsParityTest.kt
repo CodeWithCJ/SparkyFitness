@@ -8836,4 +8836,3732 @@ class WearOsParityTest {
         assertEquals("7", formatWorkoutLocaleDecimal(7.0, fractionDigits = 0, locale = Locale.GERMANY))
         assertEquals("7.5", formatWorkoutLocaleDecimal(7.5, fractionDigits = 1, locale = Locale.US))
     }
+
+    @Test
+    fun directWatchTelemetryAccumulationSerializationAndFallbackParity() {
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        val ex2 = "22222222-2222-4222-8222-222222222222"
+
+        // 1. WatchTelemetryPayloadBuilder UUID validation, dedup, min/max sample bounds, and null-empty handling
+        assertTrue(WatchTelemetryPayloadBuilder.isValidUuid(ex1))
+        assertFalse(WatchTelemetryPayloadBuilder.isValidUuid("workout"))
+        assertFalse(WatchTelemetryPayloadBuilder.isValidUuid("not-a-uuid"))
+        assertNull(WatchTelemetryPayloadBuilder.buildRequestBody(emptyList(), null, null))
+        assertNull(
+            WatchTelemetryPayloadBuilder.buildRequestBody(
+                samples = listOf(HeartRateSample("2026-12-10T14:00:00.000Z", 105.0)),
+                activeEnergyKcal = null,
+                durationMinutes = null
+            )
+        )
+        // Single HR sample is omitted (<2), but positive kcal/duration still produces a valid body
+        val kcalOnly = WatchTelemetryPayloadBuilder.buildRequestBody(
+            samples = listOf(HeartRateSample("2026-12-10T14:00:00.000Z", 105.0)),
+            activeEnergyKcal = 12.346,
+            durationMinutes = 4.256
+        )
+        assertNotNull(kcalOnly)
+        assertFalse(kcalOnly!!.has("hrSamples"))
+        assertEquals(12.35, kcalOnly.getDouble("activeEnergyKcal"), 0.001)
+        assertEquals(4.26, kcalOnly.getDouble("durationMinutes"), 0.001)
+
+        // Dedupes identical timestamps and filters invalid BPM readings
+        val fullBody = WatchTelemetryPayloadBuilder.buildRequestBody(
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:00:00.000Z", 100.0),
+                HeartRateSample("2026-12-10T14:00:00.000Z", 102.0),
+                HeartRateSample("2026-12-10T14:00:05.000Z", 0.0),
+                HeartRateSample("2026-12-10T14:00:10.000Z", 112.0)
+            ),
+            activeEnergyKcal = 15.0,
+            durationMinutes = 5.0
+        )!!
+        assertEquals(2, fullBody.getJSONArray("hrSamples").length())
+        assertEquals(100.0, fullBody.getJSONArray("hrSamples").getJSONObject(0).getDouble("bpm"), 0.001)
+        assertEquals(112.0, fullBody.getJSONArray("hrSamples").getJSONObject(1).getDouble("bpm"), 0.001)
+
+        // 2. WatchExerciseTelemetryAccumulator tracks per-exercise HR, kcal, and pause-excluding wall-clock duration
+        val acc = WatchExerciseTelemetryAccumulator()
+        val t0 = 1_765_375_200_000L
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = ex1, startedAtMs = t0, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = ex1,
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:00:01.000Z", 98.0),
+                HeartRateSample("2026-12-10T14:00:06.000Z", 104.0)
+            ),
+            activeEnergyKcal = 6.5
+        )
+        // Non-UUID fallback id ("workout") is ignored
+        acc.recordBatch(
+            exerciseEntryId = "workout",
+            samples = listOf(HeartRateSample("2026-12-10T14:00:10.000Z", 110.0)),
+            activeEnergyKcal = 3.0
+        )
+        // 3 minutes active on ex1, then pause for 2 minutes (even if Doze delayed tick after pauseAt), then resume and switch to ex2 for 2 minutes
+        acc.onActiveExerciseObserved(exerciseEntryId = ex1, nowMs = t0 + 120_000L, isPaused = false)
+        acc.onActiveExerciseObserved(
+            exerciseEntryId = ex1,
+            nowMs = t0 + 210_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 180_000L
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = ex1, nowMs = t0 + 300_000L, isPaused = true)
+        acc.onActiveExerciseObserved(exerciseEntryId = ex2, nowMs = t0 + 300_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = ex2,
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:05:05.000Z", 115.0),
+                HeartRateSample("2026-12-10T14:05:15.000Z", 121.0)
+            ),
+            activeEnergyKcal = 8.25
+        )
+        val summaries = acc.buildSummaries(nowMs = t0 + 420_000L, isPaused = false)
+        assertEquals(2, summaries.size)
+        assertEquals(ex1, summaries[0].exerciseEntryId)
+        assertEquals(2, summaries[0].samples.size)
+        assertEquals(6.5, summaries[0].activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(3.0, summaries[0].durationMinutes ?: 0.0, 0.01)
+        assertTrue(summaries[0].allowDetachedSync)
+        assertEquals(ex2, summaries[1].exerciseEntryId)
+        assertEquals(2, summaries[1].samples.size)
+        assertEquals(8.25, summaries[1].activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(2.0, summaries[1].durationMinutes ?: 0.0, 0.01)
+        assertTrue(summaries[1].allowDetachedSync)
+
+        // Discarding clears accumulator so nothing leaks
+        acc.clear()
+        assertTrue(acc.buildSummaries(nowMs = t0 + 500_000L).isEmpty())
+
+        // 3. WatchSensorsController merges per-exercise accrued calories independently of HR sample presence
+        val slices = WatchSensorsController.mergeTelemetryByExercise(
+            samples = listOf(
+                ex2 to HeartRateSample("2026-12-10T14:00:04.000Z", 110.0),
+                ex2 to HeartRateSample("2026-12-10T14:00:05.000Z", 114.0)
+            ),
+            energyByExercise = linkedMapOf(
+                ex1 to 3.0,
+                ex2 to 1.0
+            )
+        )
+        assertEquals(2, slices.size)
+        assertEquals(ex1, slices[0].first)
+        assertTrue(slices[0].second.isEmpty())
+        assertEquals(3.0, slices[0].third ?: 0.0, 0.001)
+        assertEquals(ex2, slices[1].first)
+        assertEquals(2, slices[1].second.size)
+        assertEquals(1.0, slices[1].third ?: 0.0, 0.001)
+
+        // 4. WearDirectApiClient status classification & startedDirectOnWatch flag
+        assertEquals(DirectWatchTelemetryOutcome.Applied, WearDirectApiClient.classifyWatchTelemetryStatus(204))
+        assertEquals(DirectWatchTelemetryOutcome.Rejected(400), WearDirectApiClient.classifyWatchTelemetryStatus(400))
+        assertEquals(DirectWatchTelemetryOutcome.Rejected(404), WearDirectApiClient.classifyWatchTelemetryStatus(404))
+        assertEquals(DirectWatchTelemetryOutcome.Rejected(422), WearDirectApiClient.classifyWatchTelemetryStatus(422))
+        assertEquals(DirectWatchTelemetryOutcome.FallbackToPhone, WearDirectApiClient.classifyWatchTelemetryStatus(401))
+        assertEquals(DirectWatchTelemetryOutcome.FallbackToPhone, WearDirectApiClient.classifyWatchTelemetryStatus(403))
+        assertEquals(DirectWatchTelemetryOutcome.FallbackToPhone, WearDirectApiClient.classifyWatchTelemetryStatus(302))
+        assertEquals(DirectWatchTelemetryOutcome.TransientRetry, WearDirectApiClient.classifyWatchTelemetryStatus(408))
+        assertEquals(DirectWatchTelemetryOutcome.TransientRetry, WearDirectApiClient.classifyWatchTelemetryStatus(429))
+        assertEquals(DirectWatchTelemetryOutcome.TransientRetry, WearDirectApiClient.classifyWatchTelemetryStatus(503))
+        assertEquals(DirectWatchTelemetryOutcome.TransientRetry, WearDirectApiClient.classifyWatchTelemetryStatus(-1))
+
+        val sessionBody = JSONObject()
+            .put("id", sessionId)
+            .put("name", "Gym B")
+            .put(
+                "exercises",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", ex1)
+                        .put("exercise_name", "Chest Press")
+                        .put(
+                            "sets",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("id", 101)
+                                    .put("set_number", 1)
+                                    .put("reps", 10)
+                                    .put("weight", 45.0)
+                            )
+                        )
+                )
+            )
+            .toString()
+        val directPlan = WearDirectApiClient.buildWorkoutPlanFromSessionAndOptionalPreset(
+            sessionBody = sessionBody,
+            presetBody = null,
+            fallbackSessionId = sessionId
+        )
+        assertNotNull(directPlan)
+        assertTrue(directPlan!!.startedDirectOnWatch)
+
+        // 5. OutboundPayloads.heartRateBatch preserves allowDetachedSync only when true
+        val normalBatchPayload = OutboundPayloads.heartRateBatch(
+            HeartRateBatch(
+                clientId = "c-normal",
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = listOf(HeartRateSample("2026-12-10T14:00:01.000Z", 100.0))
+            )
+        )
+        assertFalse(normalBatchPayload.has("allowDetachedSync"))
+        val detachedBatchPayload = OutboundPayloads.heartRateBatch(summaries[0])
+        assertTrue(detachedBatchPayload.getBoolean("allowDetachedSync"))
+
+        // 6. Durable direct telemetry queue serialization, capping, retirement pruning, backoff, and chunking
+        assertFalse(WearSessionManager.DIRECT_HTTP_TYPES.contains("heartRateBatch"))
+        assertEquals(5_000L, WearSessionManager.directTelemetryBackoffDelayMs(0))
+        assertEquals(300_000L, WearSessionManager.directTelemetryBackoffDelayMs(4))
+        assertNull(WearSessionManager.directTelemetryBackoffDelayMs(5))
+
+        val op1 = WearSessionManager.PendingDirectTelemetryOp(
+            opId = "op-1",
+            ownerId = "srv-1",
+            accountGen = 2L,
+            attempts = 1,
+            nextAttemptAtMs = 123456L,
+            batch = summaries[0]
+        )
+        val op2 = WearSessionManager.PendingDirectTelemetryOp(
+            opId = "op-2",
+            ownerId = "srv-1",
+            accountGen = 3L,
+            attempts = 0,
+            nextAttemptAtMs = 0L,
+            batch = summaries[1]
+        )
+        val roundTripped = WearSessionManager.deserializeDirectTelemetryOps(
+            WearSessionManager.serializeDirectTelemetryOps(listOf(op1, op2))
+        )
+        assertEquals(2, roundTripped.size)
+        assertEquals("op-1", roundTripped[0].opId)
+        assertEquals(1, roundTripped[0].attempts)
+        assertEquals(123456L, roundTripped[0].nextAttemptAtMs)
+        assertEquals(ex1, roundTripped[0].batch.exerciseEntryId)
+        assertTrue(roundTripped[0].batch.allowDetachedSync)
+        assertEquals(6.5, roundTripped[0].batch.activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(3.0, roundTripped[0].batch.durationMinutes ?: 0.0, 0.01)
+
+        val pruned = WearSessionManager.pruneRetiredDirectTelemetryOps(roundTripped, retiredThroughGeneration = 2L)
+        assertEquals(1, pruned.size)
+        assertEquals("op-2", pruned[0].opId)
+
+        val capped = WearSessionManager.recordDirectTelemetryOps(
+            existing = listOf(op1),
+            additions = listOf(op2),
+            maxOps = 1
+        )
+        assertEquals(1, capped.size)
+        assertEquals("op-2", capped[0].opId)
+
+        val bigSamples = (1..5).map { idx ->
+            HeartRateSample("2026-12-10T14:00:0$idx.000Z", 100.0 + idx)
+        }
+        val chunked = WearSessionManager.chunkBatchForPhoneBridge(
+            batch = HeartRateBatch(
+                clientId = "big-op",
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = bigSamples,
+                activeEnergyKcal = 42.0,
+                durationMinutes = 12.5,
+                allowDetachedSync = false
+            ),
+            maxSamplesPerChunk = 2
+        )
+        assertEquals(3, chunked.size)
+        assertEquals("big-op_chunk_0", chunked[0].clientId)
+        assertEquals("big-op", chunked[0].chunkGroupId)
+        assertEquals(0, chunked[0].chunkIndex)
+        assertEquals(3, chunked[0].chunkCount)
+        assertEquals(2, chunked[0].samples.size)
+        assertEquals(42.0, chunked[0].activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(12.5, chunked[0].durationMinutes ?: 0.0, 0.001)
+        assertTrue(chunked[0].allowDetachedSync)
+        assertEquals("big-op_chunk_1", chunked[1].clientId)
+        assertEquals("big-op", chunked[1].chunkGroupId)
+        assertEquals(1, chunked[1].chunkIndex)
+        assertEquals(3, chunked[1].chunkCount)
+        assertNull(chunked[1].activeEnergyKcal)
+        assertNull(chunked[1].durationMinutes)
+        assertTrue(chunked[1].allowDetachedSync)
+        assertEquals("big-op_chunk_2", chunked[2].clientId)
+        assertEquals("big-op", chunked[2].chunkGroupId)
+        assertEquals(2, chunked[2].chunkIndex)
+        assertEquals(3, chunked[2].chunkCount)
+        assertEquals(1, chunked[2].samples.size)
+        assertNull(chunked[2].activeEnergyKcal)
+        assertTrue(chunked[2].allowDetachedSync)
+
+        // URI-path-safe key sanitization removes fragments, slashes, queries, and whitespace
+        assertEquals("op_1_chunk_0_a_b", WearSessionManager.sanitizeDataItemKey("op#1/chunk?0 a%b"))
+
+        // Unchunked batch omits chunk metadata on wire
+        val unchunked = WearSessionManager.chunkBatchForPhoneBridge(
+            batch = HeartRateBatch(
+                clientId = "small-op",
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = bigSamples.take(2),
+                activeEnergyKcal = 10.0,
+                durationMinutes = 3.0,
+                allowDetachedSync = true,
+                ownerId = "srv-owner-a"
+            ),
+            maxSamplesPerChunk = 5
+        )
+        assertEquals(1, unchunked.size)
+        assertNull(unchunked[0].chunkGroupId)
+        assertNull(unchunked[0].chunkCount)
+        val unchunkedWire = OutboundPayloads.heartRateBatch(unchunked[0])
+        assertFalse(unchunkedWire.has("chunkGroupId"))
+        assertFalse(unchunkedWire.has("chunkCount"))
+
+        // 7. Watch-added local exercise buckets reconcile cleanly to server UUIDs, route delayed sensor flushes via session alias map, and trim delayed pauses across switches
+        val accLocal = WatchExerciseTelemetryAccumulator()
+        val watchLocalId = "watch_ex_temp_123"
+        val watchLocalDelayed = "watch_ex_temp_456"
+        val ex3 = "33333333-3333-4333-8333-333333333333"
+        val ex4 = "44444444-4444-4444-8444-444444444444"
+        accLocal.startSession(sessionId = sessionId, activeExerciseEntryId = watchLocalId, startedAtMs = t0, isPaused = false)
+        accLocal.recordBatch(
+            exerciseEntryId = watchLocalId,
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:10:01.000Z", 105.0),
+                HeartRateSample("2026-12-10T14:10:15.000Z", 112.0)
+            ),
+            activeEnergyKcal = 9.5
+        )
+        accLocal.reconcileExerciseEntryId(watchLocalId, ex3)
+        // Reconcile watchLocalDelayed BEFORE any batch arrives; a 5s-delayed flush still tagged with watchLocalDelayed must land in ex4
+        accLocal.reconcileExerciseEntryId(watchLocalDelayed, ex4)
+        accLocal.recordBatch(
+            exerciseEntryId = watchLocalId,
+            samples = listOf(HeartRateSample("2026-12-10T14:10:20.000Z", 118.0)),
+            activeEnergyKcal = 1.5
+        )
+        accLocal.recordBatch(
+            exerciseEntryId = watchLocalDelayed,
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:11:01.000Z", 122.0),
+                HeartRateSample("2026-12-10T14:11:06.000Z", 124.0)
+            ),
+            activeEnergyKcal = 4.0
+        )
+        // Finish while paused before ticker observed pause: finish at t0+180s with pausedAtMs=t0+150s credits [t0, pausedAtMs] (2.5m)
+        val localSummaries = accLocal.buildSummaries(
+            nowMs = t0 + 180_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 150_000L
+        )
+        assertEquals(2, localSummaries.size)
+        assertEquals(ex3, localSummaries[0].exerciseEntryId)
+        assertEquals(3, localSummaries[0].samples.size)
+        assertEquals(11.0, localSummaries[0].activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(2.5, localSummaries[0].durationMinutes ?: 0.0, 0.01)
+        assertEquals(ex4, localSummaries[1].exerciseEntryId)
+        assertEquals(2, localSummaries[1].samples.size)
+        assertEquals(4.0, localSummaries[1].activeEnergyKcal ?: 0.0, 0.001)
+
+        // Delayed pause (pausedAtMs < lastObservedMs) trims over-credited intervals across exercise switches,
+        // and an earlier pause-cutoff correction while ALREADY paused trims further while unchanged pause updates stay no-ops.
+        val accTrim = WatchExerciseTelemetryAccumulator()
+        accTrim.startSession(sessionId = sessionId, activeExerciseEntryId = ex1, startedAtMs = t0, isPaused = false)
+        accTrim.onActiveExerciseObserved(exerciseEntryId = ex1, nowMs = t0 + 60_000L, isPaused = false)
+        accTrim.onActiveExerciseObserved(exerciseEntryId = ex2, nowMs = t0 + 90_000L, isPaused = false)
+        accTrim.onActiveExerciseObserved(exerciseEntryId = ex2, nowMs = t0 + 120_000L, isPaused = false)
+        // Initial pause observed at t0 + 125s with pausedAtMs = t0 + 100s -> ex1 keeps 1.5m (90s), ex2 keeps 10s
+        accTrim.onActiveExerciseObserved(
+            exerciseEntryId = ex2,
+            nowMs = t0 + 125_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 100_000L
+        )
+        // Unchanged pause update while already paused is a no-op (does not credit time)
+        accTrim.onActiveExerciseObserved(
+            exerciseEntryId = ex2,
+            nowMs = t0 + 135_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 100_000L
+        )
+        // Earlier pause correction moves pausedAtMs back to t0 + 75s while ALREADY paused -> trims ex2 completely and ex1 to 1.25m
+        accTrim.onActiveExerciseObserved(
+            exerciseEntryId = ex2,
+            nowMs = t0 + 140_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 75_000L
+        )
+        val trimmedSummaries = accTrim.buildSummaries(
+            nowMs = t0 + 180_000L,
+            isPaused = true,
+            pausedAtMs = t0 + 75_000L
+        )
+        assertEquals(1, trimmedSummaries.size)
+        assertEquals(ex1, trimmedSummaries[0].exerciseEntryId)
+        assertEquals(1.25, trimmedSummaries[0].durationMinutes ?: 0.0, 0.01)
+
+        // Two-pass watch-added exercise matching prevents earlier unmatched local entry from stealing exact name match,
+        // and reconcileRemovedWatchExercises NEVER reconciles a watch_ex_* entry still present in nextPlan.
+        val partialMatches = matchReconciledWatchExercises(
+            prevLocal = listOf("watch_ex_1" to "Row", "watch_ex_2" to "Squat"),
+            newlyAddedServer = listOf(ex4 to "Squat")
+        )
+        assertEquals(listOf("watch_ex_2" to ex4), partialMatches)
+
+        // Identity-confirmed matching: exact exerciseId matches even if renamed, while concurrent
+        // mismatched adds (watch adds Row, phone adds Curl) NEVER pair via positional fallback.
+        val idRenamedMatches = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_1", name = "Cable Row", exerciseId = "lib-cable-row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_2", name = "Squat", exerciseId = "lib-squat", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex3, name = "Seated Cable Row", exerciseId = "lib-cable-row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Squat", exerciseId = "lib-squat", sets = emptyList())
+            )
+        )
+        assertEquals(listOf("watch_ex_1" to ex3, "watch_ex_2" to ex4), idRenamedMatches)
+
+        val concurrentMismatchWithIds = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_row", name = "Row", exerciseId = "lib-row", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex3, name = "Curl", exerciseId = "lib-curl", sets = emptyList())
+            )
+        )
+        assertTrue(concurrentMismatchWithIds.isEmpty())
+
+        val concurrentMismatchLegacyNoIds = matchReconciledWatchExercises(
+            prevLocal = listOf("watch_ex_row" to "Row"),
+            newlyAddedServer = listOf(ex3 to "Curl")
+        )
+        assertTrue(concurrentMismatchLegacyNoIds.isEmpty())
+
+        val stillPresentMatches = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_still", name = "Row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_gone", name = "Squat", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = "watch_ex_still", name = "Row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex3, name = "Row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Squat", sets = emptyList())
+            )
+        )
+        assertEquals(listOf("watch_ex_gone" to ex4), stillPresentMatches)
+
+        // Unresolved watch_ex_* buckets at finish are retained by sessionId until a late plan update resolves their UUIDs
+        val accUnresolved = WatchExerciseTelemetryAccumulator()
+        accUnresolved.startSession(sessionId = sessionId, activeExerciseEntryId = ex1, startedAtMs = t0, isPaused = false)
+        accUnresolved.recordBatch(
+            exerciseEntryId = ex1,
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:20:01.000Z", 110.0),
+                HeartRateSample("2026-12-10T14:20:15.000Z", 116.0)
+            ),
+            activeEnergyKcal = 8.0
+        )
+        accUnresolved.onActiveExerciseObserved(exerciseEntryId = "watch_ex_late", nowMs = t0 + 60_000L, isPaused = false)
+        accUnresolved.recordBatch(
+            exerciseEntryId = "watch_ex_late",
+            samples = listOf(
+                HeartRateSample("2026-12-10T14:21:01.000Z", 130.0),
+                HeartRateSample("2026-12-10T14:21:20.000Z", 136.0)
+            ),
+            activeEnergyKcal = 14.5
+        )
+        val (resolvedNow, unresolvedAtFinish) = accUnresolved.buildSummariesWithUnresolved(nowMs = t0 + 180_000L, isPaused = false)
+        assertEquals(listOf(ex1), resolvedNow.map { it.exerciseEntryId })
+        assertEquals(1, unresolvedAtFinish.size)
+        assertEquals("watch_ex_late", unresolvedAtFinish[0].localExerciseEntryId)
+        assertEquals(2.0, unresolvedAtFinish[0].durationMinutes ?: 0.0, 0.01)
+
+        val deferredStore = DeferredWatchTelemetryStore()
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList())
+            ),
+            unresolved = unresolvedAtFinish
+        )
+        assertTrue(deferredStore.hasPending(sessionId))
+        // If late plan update still contains watch_ex_late, do not emit prematurely
+        assertTrue(
+            deferredStore.resolveFromPlanUpdate(
+                sessionId = sessionId,
+                nextExercises = listOf(
+                    PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList())
+                )
+            ).isEmpty()
+        )
+        // Once late plan replaces watch_ex_late with server UUID ex4, emit its retained telemetry
+        val lateResolved = deferredStore.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            )
+        )
+        assertEquals(1, lateResolved.size)
+        assertEquals(ex4, lateResolved[0].exerciseEntryId)
+        assertEquals(2, lateResolved[0].samples.size)
+        assertEquals(14.5, lateResolved[0].activeEnergyKcal ?: 0.0, 0.001)
+        assertEquals(2.0, lateResolved[0].durationMinutes ?: 0.0, 0.01)
+        assertFalse(deferredStore.hasPending(sessionId))
+
+        // Discard / account clear drops retained deferred telemetry
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList())),
+            unresolved = unresolvedAtFinish
+        )
+        deferredStore.removeSession(sessionId)
+        assertFalse(deferredStore.hasPending(sessionId))
+
+        // Overlap state at finish: plan already contains BOTH watch_ex_late AND its newly created server UUID ex4.
+        // Because baselineServerIdsByLocal captured only pre-existing ex1 when watch_ex_late was added,
+        // ex4 remains eligible once the next plan removes watch_ex_late, while pre-existing ex1 stays excluded.
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            ),
+            unresolved = unresolvedAtFinish,
+            baselineServerIdsByLocal = mapOf("watch_ex_late" to setOf(ex1))
+        )
+        // Still overlapping -> wait until watch_ex_late is removed
+        assertTrue(
+            deferredStore.resolveFromPlanUpdate(
+                sessionId = sessionId,
+                nextExercises = listOf(
+                    PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+                )
+            ).isEmpty()
+        )
+        // Once watch_ex_late disappears, ex4 resolves cleanly
+        val overlapResolved = deferredStore.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            )
+        )
+        assertEquals(listOf(ex4), overlapResolved.map { it.exerciseEntryId })
+        assertFalse(deferredStore.hasPending(sessionId))
+
+        // Already-matched server UUIDs are excluded across both active plan updates AND finish retention
+        // so two identically-named watch_ex_* entries sharing a baseline never double-map to the same UUID,
+        // while an unconsumed overlap replacement UUID remains eligible.
+        val dupBaseline = mapOf(
+            "watch_ex_dup_1" to setOf(ex1),
+            "watch_ex_dup_2" to setOf(ex1)
+        )
+        val alreadyReconciled = HashSet<String>()
+        val firstDupMatches = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_1", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            baselineServerIdsByLocal = dupBaseline,
+            alreadyMatchedServerIds = alreadyReconciled
+        )
+        assertEquals(listOf("watch_ex_dup_1" to ex4), firstDupMatches)
+        alreadyReconciled.add(ex4)
+        // Second identical watch_ex_dup_2 disappears before its own UUID arrives -> must NOT reuse ex4
+        val secondDupBlocked = reconcileRemovedWatchExercises(
+            prevExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_dup_2", name = "Pull-Up", sets = emptyList())
+            ),
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList())
+            ),
+            baselineServerIdsByLocal = dupBaseline,
+            alreadyMatchedServerIds = alreadyReconciled
+        )
+        assertTrue(secondDupBlocked.isEmpty())
+        // Same protection when retained at finish: ex4 is already matched, unconsumed overlap ex3 stays eligible
+        deferredStore.retain(
+            sessionId = sessionId,
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_late", name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex3, name = "Pull-Up", sets = emptyList())
+            ),
+            unresolved = unresolvedAtFinish,
+            baselineServerIdsByLocal = mapOf("watch_ex_late" to setOf(ex1)),
+            alreadyMatchedServerIds = setOf(ex4)
+        )
+        val lateNoReuse = deferredStore.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex4, name = "Pull-Up", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = ex3, name = "Pull-Up", sets = emptyList())
+            )
+        )
+        assertEquals(listOf(ex3), lateNoReuse.map { it.exerciseEntryId })
+        assertFalse(deferredStore.hasPending(sessionId))
+
+        // Active-elapsed-time calorie accrual: 5s tick == kcalPerMin/12; resume 1s before tick credits 1s;
+        // mid-interval exercise switch splits accurately; backward timestamp is a safe no-op;
+        // same-exercise BPM jump settles elapsed seconds under previous BPM before replacing BPM.
+        val kcalTracker = ActiveCalorieAccrualTracker()
+        val hr = 140.0
+        val expectedKcalPerMin = ((hr - 60.0).coerceAtLeast(25.0)) * 0.085
+        kcalTracker.reset(nowMs = t0, isPaused = false, exerciseEntryId = ex1)
+        // Uninterrupted 5s tick
+        val (tickEx, tickKcal) = kcalTracker.settle(nowMs = t0 + 5_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex1)
+        assertEquals(ex1, tickEx)
+        assertEquals(expectedKcalPerMin / 12.0, tickKcal, 1e-6)
+        // Backward/out-of-order timestamp (both non-null HR and null HR) must NOT move clock backward or overwrite exercise
+        val (backEx1, backKcal1) = kcalTracker.settle(nowMs = t0 + 3_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertNull(backEx1)
+        assertEquals(0.0, backKcal1, 1e-9)
+        assertEquals(t0 + 5_000L, kcalTracker.lastAccrualMs)
+        assertEquals(ex1, kcalTracker.lastExerciseEntryId)
+        val (backEx2, backKcal2) = kcalTracker.settle(nowMs = t0 + 2_000L, hrBpm = null, isPaused = false, currentExerciseEntryId = ex2)
+        assertNull(backEx2)
+        assertEquals(0.0, backKcal2, 1e-9)
+        assertEquals(t0 + 5_000L, kcalTracker.lastAccrualMs)
+        assertEquals(ex1, kcalTracker.lastExerciseEntryId)
+        // Equal timestamp updates lastExerciseEntryId with 0.0 credit
+        val (eqEx, eqKcal) = kcalTracker.settle(nowMs = t0 + 5_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex1)
+        assertEquals(ex1, eqEx)
+        assertEquals(0.0, eqKcal, 1e-9)
+        // Mid-interval exercise transition 2s after tick -> credits 2s to ex1, then 3s at next tick to ex2
+        val (transEx, transKcal) = kcalTracker.settle(nowMs = t0 + 7_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertEquals(ex1, transEx)
+        assertEquals(expectedKcalPerMin * (2.0 / 60.0), transKcal, 1e-6)
+        val (afterTransEx, afterTransKcal) = kcalTracker.settle(nowMs = t0 + 10_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertEquals(ex2, afterTransEx)
+        assertEquals(expectedKcalPerMin * (3.0 / 60.0), afterTransKcal, 1e-6)
+        // Pause 2s later -> settles 2s, pause lasts 8s (0 kcal), resume 1s before next tick -> credits ONLY 1s
+        val (pauseEx, pauseKcal) = kcalTracker.onPause(nowMs = t0 + 12_000L, hrBpm = hr, currentExerciseEntryId = ex2)
+        assertEquals(ex2, pauseEx)
+        assertEquals(expectedKcalPerMin * (2.0 / 60.0), pauseKcal, 1e-6)
+        kcalTracker.onResume(nowMs = t0 + 20_000L, currentExerciseEntryId = ex2)
+        val (resumeTickEx, resumeTickKcal) = kcalTracker.settle(nowMs = t0 + 21_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertEquals(ex2, resumeTickEx)
+        assertEquals(expectedKcalPerMin * (1.0 / 60.0), resumeTickKcal, 1e-6)
+        // Same-exercise BPM jump (100 BPM for 4s, then jumps to 160 BPM for 1s) settles 4s at 100 and 1s at 160
+        val hrLow = 100.0
+        val hrHigh = 160.0
+        val kcalPerMinLow = ((hrLow - 60.0).coerceAtLeast(25.0)) * 0.085
+        val kcalPerMinHigh = ((hrHigh - 60.0).coerceAtLeast(25.0)) * 0.085
+        kcalTracker.reset(nowMs = t0 + 30_000L, isPaused = false, exerciseEntryId = ex1)
+        val (_, lowPart) = kcalTracker.settle(nowMs = t0 + 34_000L, hrBpm = hrLow, isPaused = false, currentExerciseEntryId = ex1)
+        val (_, highPart) = kcalTracker.settle(nowMs = t0 + 35_000L, hrBpm = hrHigh, isPaused = false, currentExerciseEntryId = ex1)
+        assertEquals(kcalPerMinLow * (4.0 / 60.0), lowPart, 1e-6)
+        assertEquals(kcalPerMinHigh * (1.0 / 60.0), highPart, 1e-6)
+
+        // 8. Queue eviction, chunk wire metadata, and DirectTelemetryQueueStore failure/race/cap hardening
+        val (keptPair, evictedPair) = WearSessionManager.recordDirectTelemetryOpsWithEviction(
+            existing = listOf(op1),
+            additions = listOf(op2),
+            maxOps = 1
+        )
+        assertEquals(1, keptPair.size)
+        assertEquals("op-2", keptPair[0].opId)
+        assertEquals(1, evictedPair.size)
+        assertEquals("op-1", evictedPair[0].opId)
+
+        val handoffOp = op1.copy(pendingPhoneHandoff = true, batch = op1.batch.copy(ownerId = "srv-1"))
+        val rtHandoff = WearSessionManager.deserializeDirectTelemetryOps(
+            WearSessionManager.serializeDirectTelemetryOps(listOf(handoffOp))
+        )
+        assertEquals(1, rtHandoff.size)
+        assertTrue(rtHandoff[0].pendingPhoneHandoff)
+        assertEquals("srv-1", rtHandoff[0].batch.ownerId)
+
+        val ownerChunks = WearSessionManager.chunkBatchForPhoneBridge(
+            batch = HeartRateBatch(
+                clientId = "owned-big",
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = bigSamples,
+                activeEnergyKcal = 30.0,
+                durationMinutes = 8.0,
+                allowDetachedSync = true,
+                ownerId = "srv-owner-a"
+            ),
+            maxSamplesPerChunk = 2
+        )
+        assertTrue(ownerChunks.all { it.ownerId == "srv-owner-a" && it.allowDetachedSync })
+        val chunkWire = OutboundPayloads.heartRateBatch(ownerChunks[0])
+        assertEquals("srv-owner-a", chunkWire.getString("ownerId"))
+        assertTrue(chunkWire.getBoolean("allowDetachedSync"))
+        assertEquals("owned-big", chunkWire.getString("chunkGroupId"))
+        assertEquals(0, chunkWire.getInt("chunkIndex"))
+        assertEquals(3, chunkWire.getInt("chunkCount"))
+
+        // 9. DirectTelemetryQueueStore: settled-removal failure skips op & retries cleanup; double update failure never regresses attempts; generation-safe pruning; claim exclusion; hard cap; durable spill & sticky pendingPhoneHandoff
+        var fakeDisk = listOf(
+            op1.copy(opId = "q-1", accountGen = 3L, attempts = 0, nextAttemptAtMs = 0L),
+            op2.copy(opId = "q-2", accountGen = 3L, attempts = 0, nextAttemptAtMs = 0L)
+        )
+        var fakeSpill = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        var allowDiskCommit = false
+        val qStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                if (allowDiskCommit) {
+                    fakeDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                if (allowDiskCommit) {
+                    fakeSpill = next
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        // Double update failure on q-1 must advance attempts 0 -> 1 -> 2 (never regressing to 1)
+        assertFalse(qStore.updateOp("q-1") { it.copy(attempts = it.attempts + 1) })
+        assertFalse(qStore.updateOp("q-1") { it.copy(attempts = it.attempts + 1) })
+        assertEquals(2, qStore.effectiveOps().first { it.opId == "q-1" }.attempts)
+        allowDiskCommit = true
+        assertTrue(qStore.updateOp("q-1") { it.copy(attempts = it.attempts + 1) })
+        assertEquals(3, fakeDisk.first { it.opId == "q-1" }.attempts)
+
+        // Settled-op removal failure: q-1 stays settled in memory, drain skips q-1 and selects q-2, and retries removal after backoff
+        val op3 = op2.copy(opId = "q-3", accountGen = 3L, attempts = 0, nextAttemptAtMs = 0L)
+        fakeDisk = fakeDisk + op3
+        allowDiskCommit = false
+        assertFalse(qStore.removeOp("q-1", nowMs = 1_000L))
+        assertTrue(qStore.hasPendingSettledRemovals())
+        // Effective queue is now at full maxOps=2 ([q-2, q-3]) while q-1 sits settled on disk
+        assertEquals(listOf("q-2", "q-3"), qStore.effectiveOps().map { it.opId })
+        val sel1 = qStore.selectNextReadyAndClaim(currentGen = 3L, activeOwner = "srv-1", nowMs = 2_000L)
+        assertEquals("q-2", sel1.nextReady?.opId)
+        assertTrue(qStore.isClaimed("q-2"))
+        // At full maxOps=2 with q-2 claimed by drain, overflow MUST skip q-2 and claim only unclaimed q-3
+        val op4 = op2.copy(opId = "q-4", accountGen = 3L, attempts = 0, nextAttemptAtMs = 0L)
+        val overflowAtCap = qStore.claimUnclaimedOverflow(listOf(op4))
+        assertEquals(listOf("q-3"), overflowAtCap.map { it.opId })
+        assertTrue(qStore.isClaimed("q-3"))
+        // With ALL maxOps=2 effective rows claimed (q-2 + q-3), further overflow returns empty
+        val op5 = op2.copy(opId = "q-5", accountGen = 3L, attempts = 0, nextAttemptAtMs = 0L)
+        assertTrue(qStore.claimUnclaimedOverflow(listOf(op5)).isEmpty())
+        qStore.releaseClaims(listOf("q-2", "q-3"))
+        // Once disk recovers and backoff elapses, settled removal commits cleanly
+        allowDiskCommit = true
+        val sel2 = qStore.selectNextReadyAndClaim(currentGen = 3L, activeOwner = "srv-1", nowMs = 12_000L)
+        assertFalse(qStore.hasPendingSettledRemovals())
+        assertEquals(listOf("q-2", "q-3"), fakeDisk.map { it.opId })
+        assertEquals("q-2", sel2.nextReady?.opId)
+        qStore.releaseClaim("q-2")
+
+        // Generation-safe pruning: newer-generation op (gen 4, srv-2) is NEVER pruned by stale gen 3 / srv-1 snapshot
+        val opNewerGen = op2.copy(opId = "q-newer", ownerId = "srv-2", accountGen = 4L, nextAttemptAtMs = 0L)
+        fakeDisk = listOf(opNewerGen)
+        val selStale = qStore.selectNextReadyAndClaim(currentGen = 3L, activeOwner = "srv-1", nowMs = 20_000L)
+        assertNull(selStale.nextReady)
+        assertEquals(1, fakeDisk.size)
+        assertEquals("q-newer", fakeDisk[0].opId)
+
+        // Hard cap enforcement + retryable deferredExcessOps spillover when both overflow and direct excess handoff fail
+        fakeDisk = listOf(
+            op1.copy(opId = "cap-1", accountGen = 4L, ownerId = "srv-1"),
+            op2.copy(opId = "cap-2", accountGen = 4L, ownerId = "srv-1")
+        )
+        val capAdd = op2.copy(opId = "cap-3", accountGen = 4L, ownerId = "srv-1")
+        val overflowCandidates = qStore.claimUnclaimedOverflow(listOf(capAdd))
+        assertEquals(listOf("cap-1"), overflowCandidates.map { it.opId })
+        val capFailRes = qStore.commitAdditionsAfterOverflow(
+            additions = listOf(capAdd),
+            succeededEvictionIds = emptySet(),
+            failedEvictionIds = setOf("cap-1"),
+            nowMs = 30_000L
+        )
+        qStore.releaseClaims(overflowCandidates.map { it.opId })
+        assertTrue(capFailRes.committed)
+        assertEquals(2, fakeDisk.size)
+        assertTrue(fakeDisk.first { it.opId == "cap-1" }.pendingPhoneHandoff)
+        assertEquals(listOf("cap-3"), capFailRes.excessAdditions.map { it.opId })
+
+        // Retaining an excess op that began phone handoff (pendingPhoneHandoff=true) persists durably to the spill store,
+        // keeps primary disk strictly <= maxOps (2), survives process restart, and preserves pendingPhoneHandoff=true on promotion.
+        val pinnedCapAdd = capAdd.copy(pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            qStore.deferExcessOp(pinnedCapAdd, nowMs = 30_000L)
+        )
+        assertEquals(2, fakeDisk.size)
+        assertEquals(listOf("cap-3"), fakeSpill.map { it.opId })
+        assertTrue(fakeSpill[0].pendingPhoneHandoff)
+        assertEquals(listOf("cap-3"), qStore.deferredExcessOpsSnapshot().map { it.opId })
+        assertTrue(qStore.deferredExcessOpsSnapshot()[0].pendingPhoneHandoff)
+
+        // Simulate watch process restart: a fresh store instance hydrates deferredExcessOps from the durable spill key
+        var fakeSettledSpill = emptySet<String>()
+        var allowSpillWrite = true
+        var allowPrimaryWrite = true
+        val restartedStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                if (allowPrimaryWrite) {
+                    fakeDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    fakeSpill = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeSettledSpill },
+            saveSettledSpillIds = { next ->
+                fakeSettledSpill = next
+                true
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        assertEquals(listOf("cap-3"), restartedStore.deferredExcessOpsSnapshot().map { it.opId })
+        // Before backoff elapses, deferred op is not prematurely selected (and cap-1 is also backed off)
+        fakeDisk = fakeDisk.map { it.copy(nextAttemptAtMs = 100_000L) }
+        val selBeforeBackoff = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 40_000L)
+        assertNull(selBeforeBackoff.nextReady)
+        assertEquals(60_000L, selBeforeBackoff.nextRetryAtMs)
+        // Once backoff elapses, drain claims deferred cap-3 for phone handoff retry
+        val selDeferred = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 60_000L)
+        assertEquals("cap-3", selDeferred.nextReady?.opId)
+        assertTrue(selDeferred.nextReady?.pendingPhoneHandoff == true)
+        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-3", nowMs = 60_000L))
+        restartedStore.releaseClaim("cap-3")
+        // When a queue slot frees (cap-1 completes), drain promotes deferred cap-3 into the freed persisted slot
+        // AND preserves pendingPhoneHandoff=true so a partial chunk-0 handoff always finishes on the phone route!
+        assertTrue(restartedStore.removeOp("cap-1", nowMs = 61_000L))
+        val selPromoted = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 62_000L)
+        assertEquals("cap-3", selPromoted.nextReady?.opId)
+        assertTrue(selPromoted.nextReady?.pendingPhoneHandoff == true)
+        assertTrue(restartedStore.deferredExcessOpsSnapshot().isEmpty())
+        assertTrue(fakeSpill.isEmpty())
+        assertEquals(listOf("cap-2", "cap-3"), fakeDisk.map { it.opId })
+        restartedStore.releaseClaim("cap-3")
+
+        // Brand-new deferred op that NEVER started phone handoff (pendingPhoneHandoff=false)
+        // preserves false AND its retry deadline on promotion into a freed primary slot.
+        val freshExcess = op2.copy(opId = "cap-fresh", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = false)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            restartedStore.deferExcessOp(freshExcess, nowMs = 62_500L)
+        )
+        assertFalse(fakeSpill.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
+        assertTrue(restartedStore.removeOp("cap-3", nowMs = 62_600L))
+        val selBeforeFreshDeadline = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 62_700L)
+        assertNull(selBeforeFreshDeadline.nextReady)
+        assertEquals(92_500L, selBeforeFreshDeadline.nextRetryAtMs)
+        assertTrue(fakeSpill.isEmpty())
+        assertFalse(fakeDisk.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
+        val selFreshPromoted = restartedStore.selectNextReadyAndClaim(currentGen = 4L, activeOwner = "srv-1", nowMs = 92_500L)
+        assertEquals("cap-fresh", selFreshPromoted.nextReady?.opId)
+        assertFalse(selFreshPromoted.nextReady?.pendingPhoneHandoff == true)
+        restartedStore.releaseClaim("cap-fresh")
+
+        // Durable pin verification & PERSISTENCE_FAILED + independent spill retry backoff + crash-safe settled spill marker
+        // 1) ensureDurablePhoneHandoffPin returns false when primary write fails and true once write succeeds
+        allowPrimaryWrite = false
+        assertFalse(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 92_550L))
+        allowPrimaryWrite = true
+        assertTrue(restartedStore.ensureDurablePhoneHandoffPin("cap-fresh", nowMs = 92_560L))
+        assertTrue(fakeDisk.first { it.opId == "cap-fresh" }.pendingPhoneHandoff)
+
+        // 2) deferExcessOp returns PERSISTENCE_FAILED when spill write fails (and advances independent spill retry deadline)
+        allowSpillWrite = false
+        val failedSpillOp = op2.copy(opId = "cap-spill-fail", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.PERSISTENCE_FAILED,
+            restartedStore.deferExcessOp(failedSpillOp, nowMs = 100_000L)
+        )
+        // Retrying while spill still fails at t=110s advances spillRetryNextAttemptAtMs to 120s (never spinning at expired 110s)
+        assertFalse(restartedStore.retrySettledRemovalsIfDue(nowMs = 110_000L))
+        assertFalse(restartedStore.retrySettledRemovalsIfDue(nowMs = 115_000L))
+        allowSpillWrite = true
+        assertTrue(restartedStore.retrySettledRemovalsIfDue(nowMs = 120_000L))
+        assertEquals(listOf("cap-spill-fail"), fakeSpill.map { it.opId })
+
+        // 3) Crash-safe spill completion marker: removeOp when saveSpill fails records settledSpillId so restart skips it
+        allowSpillWrite = false
+        assertFalse(restartedStore.removeOp("cap-spill-fail", nowMs = 125_000L))
+        assertEquals(setOf("cap-spill-fail"), fakeSettledSpill)
+        assertEquals(listOf("cap-spill-fail"), fakeSpill.map { it.opId }) // stale on spill disk
+        allowSpillWrite = true
+        val afterCrashStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                fakeDisk = next
+                true
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                fakeSpill = next
+                true
+            },
+            loadSettledSpillIds = { fakeSettledSpill },
+            saveSettledSpillIds = { next ->
+                fakeSettledSpill = next
+                true
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        // On restart, cap-spill-fail is skipped (never replayed) and first drain rewrites spill & clears marker
+        assertTrue(afterCrashStore.deferredExcessOpsSnapshot().isEmpty())
+        assertTrue(afterCrashStore.hasPendingSettledRemovals())
+        assertTrue(afterCrashStore.retrySettledRemovalsIfDue(nowMs = 126_000L))
+        assertTrue(fakeSpill.isEmpty())
+        assertTrue(fakeSettledSpill.isEmpty())
+        assertFalse(afterCrashStore.hasPendingSettledRemovals())
+
+        // 4) Settled-spill marker retry when saveSettledSpillIds initially fails AND separate durability reporting:
+        //    spilling batch B returns SPILLED_DURABLE when saveSpill commits even if clearing older marker A fails,
+        //    while re-deferring A itself while its marker fails to clear returns PERSISTENCE_FAILED.
+        var allowSpillWrite4 = true
+        var allowMarkerWrite4 = true
+        var fakeSpill4 = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        var fakeMarkers4 = emptySet<String>()
+        val markerStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakeDisk },
+            savePersisted = { next ->
+                fakeDisk = next
+                true
+            },
+            loadSpill = { fakeSpill4 },
+            saveSpill = { next ->
+                if (allowSpillWrite4) {
+                    fakeSpill4 = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeMarkers4 },
+            saveSettledSpillIds = { next ->
+                if (allowMarkerWrite4) {
+                    fakeMarkers4 = next
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+        val spillOpA = op2.copy(opId = "spill-a", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            markerStore.deferExcessOp(spillOpA, nowMs = 200_000L)
+        )
+        // Both saveSpill and saveSettledSpillIds fail on removeOp(spill-a) -> marker write retries once marker storage recovers
+        allowSpillWrite4 = false
+        allowMarkerWrite4 = false
+        assertFalse(markerStore.removeOp("spill-a", nowMs = 205_000L))
+        assertTrue(fakeMarkers4.isEmpty())
+        // Marker storage recovers while spill write still fails -> next retry writes settled marker for spill-a
+        allowMarkerWrite4 = true
+        assertFalse(markerStore.retrySettledRemovalsIfDue(nowMs = 215_000L))
+        assertEquals(setOf("spill-a"), fakeMarkers4)
+        // Now spill write recovers for batch B while clearing old marker A fails -> batch B is SPILLED_DURABLE, cleanup stays dirty
+        allowSpillWrite4 = true
+        allowMarkerWrite4 = false
+        val spillOpB = op2.copy(opId = "spill-b", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            markerStore.deferExcessOp(spillOpB, nowMs = 220_000L)
+        )
+        assertTrue(markerStore.hasPendingSettledRemovals())
+        assertEquals(listOf("spill-b"), fakeSpill4.map { it.opId })
+        assertTrue(markerStore.ensureDurablePhoneHandoffPin("spill-b", nowMs = 220_500L))
+        // Re-deferring spill-a itself while its marker fails to clear must still return PERSISTENCE_FAILED
+        assertEquals(
+            WearSessionManager.DeferExcessResult.PERSISTENCE_FAILED,
+            markerStore.deferExcessOp(spillOpA, nowMs = 221_000L)
+        )
+        // Once marker storage recovers and retry backoff elapses, marker clears cleanly
+        allowMarkerWrite4 = true
+        assertTrue(markerStore.retrySettledRemovalsIfDue(nowMs = 231_000L))
+        assertTrue(fakeMarkers4.isEmpty())
+        assertFalse(markerStore.hasPendingSettledRemovals())
+
+        // Account retirement prunes deferred excess ops cleanly from both memory and spill persistence
+        val capExcess2 = op2.copy(opId = "cap-4", accountGen = 4L, ownerId = "srv-1", pendingPhoneHandoff = true)
+        assertEquals(
+            WearSessionManager.DeferExcessResult.SPILLED_DURABLE,
+            afterCrashStore.deferExcessOp(capExcess2, nowMs = 130_000L)
+        )
+        assertEquals(1, afterCrashStore.deferredExcessOpsSnapshot().size)
+        assertEquals(1, fakeSpill.size)
+        val (prunedAny, emptyAfter) = afterCrashStore.pruneRetired(retiredThroughGeneration = 4L, nowMs = 131_000L)
+        assertTrue(prunedAny)
+        assertTrue(emptyAfter)
+        assertTrue(afterCrashStore.deferredExcessOpsSnapshot().isEmpty())
+        assertTrue(fakeSpill.isEmpty())
+
+        // When overflow handoff succeeds, evicted op is removed and new op is admitted within cap
+        fakeDisk = listOf(
+            op1.copy(opId = "cap-1", accountGen = 5L, ownerId = "srv-1"),
+            op2.copy(opId = "cap-2", accountGen = 5L, ownerId = "srv-1")
+        )
+        val capAdd5 = op2.copy(opId = "cap-3", accountGen = 5L, ownerId = "srv-1")
+        val overflowCandidates2 = qStore.claimUnclaimedOverflow(listOf(capAdd5))
+        assertEquals(listOf("cap-1"), overflowCandidates2.map { it.opId })
+        val capOkRes = qStore.commitAdditionsAfterOverflow(
+            additions = listOf(capAdd5),
+            succeededEvictionIds = setOf("cap-1"),
+            failedEvictionIds = emptySet(),
+            nowMs = 70_000L
+        )
+        qStore.releaseClaims(overflowCandidates2.map { it.opId })
+        assertTrue(capOkRes.committed)
+        assertEquals(listOf("cap-2", "cap-3"), fakeDisk.map { it.opId })
+        assertTrue(capOkRes.excessAdditions.isEmpty())
+    }
+
+    @Test
+    fun directWatchTelemetryRestAttributionAndMonotonicClock() {
+        val exA = "11111111-1111-4111-8111-111111111111"
+        val exB = "22222222-2222-4222-8222-222222222222"
+
+        // Thread #5: while resting after completing exercise A's last set (currentStep already B),
+        // telemetry remains attributed to A until rest ends or is skipped.
+        assertEquals(
+            exA,
+            resolveActiveTelemetryExerciseEntryId(
+                isResting = true,
+                restExerciseEntryId = exA,
+                currentStepExerciseEntryId = exB,
+                lastLoggedExerciseEntryId = exA,
+                fallbackExerciseEntryId = exB
+            )
+        )
+        assertEquals(
+            exB,
+            resolveActiveTelemetryExerciseEntryId(
+                isResting = false,
+                restExerciseEntryId = exA,
+                currentStepExerciseEntryId = exB,
+                lastLoggedExerciseEntryId = exA,
+                fallbackExerciseEntryId = exB
+            )
+        )
+        assertEquals(
+            exB,
+            resolveActiveTelemetryExerciseEntryId(
+                isResting = true,
+                restExerciseEntryId = null,
+                currentStepExerciseEntryId = exB,
+                lastLoggedExerciseEntryId = exA,
+                fallbackExerciseEntryId = exB
+            )
+        )
+
+        // Thread #9: boundary translation from wall-clock pause to monotonic cutoff clamps future
+        // skew and underflow, and monotonic elapsed durations ignore wall-clock NTP jumps.
+        val monoNow = 500_000L
+        val wallNow = 1_700_000_060_000L
+        assertEquals(
+            485_000L,
+            wallTimeToMonotonicCutoff(
+                wallPausedAtMs = wallNow - 15_000L,
+                wallNowMs = wallNow,
+                monoNowMs = monoNow
+            )
+        )
+        assertEquals(
+            monoNow,
+            wallTimeToMonotonicCutoff(
+                wallPausedAtMs = wallNow + 30_000L,
+                wallNowMs = wallNow,
+                monoNowMs = monoNow
+            )
+        )
+        assertEquals(
+            0L,
+            wallTimeToMonotonicCutoff(
+                wallPausedAtMs = wallNow - 900_000L,
+                wallNowMs = wallNow,
+                monoNowMs = monoNow
+            )
+        )
+
+        // Wall-clock drift guard (`resolveMonotonicPauseCutoff`): aligned clock translates & latches
+        // (clamped >= sessionStartMonoMs); NTP jump (> 5s drift) falls back conservatively to monoNowMs
+        // without trimming known active time or latching an uncertain cutoff.
+        val startMono = 400_000L
+        val startWall = wallNow - (monoNow - startMono)
+        val anchorOffset = startWall - startMono
+        val alignedPause = resolveMonotonicPauseCutoff(
+            wallPausedAtMs = wallNow - 15_000L,
+            wallNowMs = wallNow + 1_000L, // 1s drift within 5s tolerance
+            monoNowMs = monoNow,
+            sessionWallMinusMonoMs = anchorOffset,
+            sessionStartMonoMs = startMono
+        )
+        assertTrue(alignedPause.shouldLatch)
+        assertEquals(484_000L, alignedPause.monotonicCutoffMs)
+
+        // Translating a pause earlier than sessionStartMonoMs clamps safely to sessionStartMonoMs.
+        val beforeStartPause = resolveMonotonicPauseCutoff(
+            wallPausedAtMs = startWall - 60_000L,
+            wallNowMs = wallNow,
+            monoNowMs = monoNow,
+            sessionWallMinusMonoMs = anchorOffset,
+            sessionStartMonoMs = startMono
+        )
+        assertTrue(beforeStartPause.shouldLatch)
+        assertEquals(startMono, beforeStartPause.monotonicCutoffMs)
+
+        // Wall-clock jumped +10 minutes mid-workout -> drift exceeds 5s tolerance: fall back to monoNow
+        // without latching or trimming prior active seconds.
+        val jumpedPause = resolveMonotonicPauseCutoff(
+            wallPausedAtMs = wallNow - 15_000L,
+            wallNowMs = wallNow + 600_000L,
+            monoNowMs = monoNow,
+            sessionWallMinusMonoMs = anchorOffset,
+            sessionStartMonoMs = startMono
+        )
+        assertFalse(jumpedPause.shouldLatch)
+        assertEquals(monoNow, jumpedPause.monotonicCutoffMs)
+
+        val acc = WatchExerciseTelemetryAccumulator()
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = exA, startedAtMs = 100_000L, isPaused = false)
+        // Simulate 60s active on A (despite any wall-clock jump), then 30s rest still attributed to A,
+        // then rest finishes and B runs for 60s.
+        acc.onActiveExerciseObserved(exerciseEntryId = exA, nowMs = 160_000L, isPaused = false)
+        acc.onActiveExerciseObserved(exerciseEntryId = exB, nowMs = 190_000L, isPaused = false)
+        val summaries = acc.buildSummaries(nowMs = 250_000L, isPaused = false)
+        val byEx = summaries.associateBy { it.exerciseEntryId }
+        assertEquals(1.5, byEx[exA]?.durationMinutes ?: 0.0, 0.01)
+        assertEquals(1.0, byEx[exB]?.durationMinutes ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun deferredWatchTelemetryDurabilityAndAccountScoping() {
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        val exServer1 = "44444444-4444-4444-8444-444444444444"
+        val exServer2 = "55555555-5555-4555-8555-555555555555"
+        var persistedRaw: String? = null
+        var allowPersist = false
+        val unresolved = listOf(
+            WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = "watch_ex_persisted_1",
+                samples = listOf(
+                    HeartRateSample("2026-12-10T14:21:01.000Z", 128.0),
+                    HeartRateSample("2026-12-10T14:21:31.000Z", 134.0)
+                ),
+                activeEnergyKcal = 12.25,
+                durationMinutes = 1.75,
+                clientId = "stable-deferred-1"
+            ),
+            WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = "watch_ex_persisted_2",
+                samples = listOf(
+                    HeartRateSample("2026-12-10T14:23:01.000Z", 132.0),
+                    HeartRateSample("2026-12-10T14:23:31.000Z", 138.0)
+                ),
+                activeEnergyKcal = 9.5,
+                durationMinutes = 1.25,
+                clientId = "stable-deferred-2"
+            )
+        )
+
+        val store1 = DeferredWatchTelemetryStore(
+            loadPersisted = { persistedRaw },
+            savePersisted = { raw ->
+                if (allowPersist) {
+                    persistedRaw = raw
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = false
+        )
+        val initialPlan = listOf(
+            PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_persisted_1", name = "Pull-Up", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_persisted_2", name = "Dips", sets = emptyList())
+        )
+        // Atomic retain failure: savePersisted=false must leave in-memory store empty (no ghost state).
+        assertFalse(
+            store1.retain(
+                sessionId = sessionId,
+                planExercises = initialPlan,
+                unresolved = unresolved,
+                baselineServerIdsByLocal = mapOf(
+                    "watch_ex_persisted_1" to setOf(ex1),
+                    "watch_ex_persisted_2" to setOf(ex1)
+                ),
+                ownerId = "srv-a",
+                accountGen = 7L
+            )
+        )
+        assertFalse(store1.hasPending(sessionId))
+        assertNull(persistedRaw)
+
+        // Once disk recovers, retain persists both entries along with their stable clientIds.
+        allowPersist = true
+        assertTrue(
+            store1.retain(
+                sessionId = sessionId,
+                planExercises = initialPlan,
+                unresolved = unresolved,
+                baselineServerIdsByLocal = mapOf(
+                    "watch_ex_persisted_1" to setOf(ex1),
+                    "watch_ex_persisted_2" to setOf(ex1)
+                ),
+                ownerId = "srv-a",
+                accountGen = 7L
+            )
+        )
+        assertTrue(!persistedRaw.isNullOrBlank())
+
+        // Simulate watch restart: fresh instance hydrates durable unresolved telemetry with stable clientIds.
+        val store2 = DeferredWatchTelemetryStore(
+            loadPersisted = { persistedRaw },
+            savePersisted = { raw ->
+                if (allowPersist) {
+                    persistedRaw = raw
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = false
+        )
+        assertTrue(store2.hasPending(sessionId))
+
+        val resolvedPlan = listOf(
+            PlannedExercise(exerciseEntryId = ex1, name = "Bench Press", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = exServer1, name = "Pull-Up", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = exServer2, name = "Dips", sets = emptyList())
+        )
+        // Wrong owner on same generation must NOT emit and prunes stale entry.
+        val wrongOwnerStore = DeferredWatchTelemetryStore(
+            loadPersisted = { persistedRaw },
+            savePersisted = { true }
+        )
+        assertTrue(
+            wrongOwnerStore.resolveFromPlanUpdate(
+                sessionId = sessionId,
+                nextExercises = resolvedPlan,
+                ownerId = "srv-b",
+                accountGen = 7L
+            ).isEmpty()
+        )
+        assertFalse(wrongOwnerStore.hasPending(sessionId))
+
+        // Partial acceptance: downstream accepts ONLY stable-deferred-1; stable-deferred-2 stays
+        // retained on disk with its exact original stable clientId across retries.
+        val seenFirstTryIds = mutableListOf<String>()
+        val partialAccepted = store2.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = resolvedPlan,
+            ownerId = "srv-a",
+            accountGen = 7L,
+            acceptResolved = { batches ->
+                seenFirstTryIds.addAll(batches.map { it.clientId })
+                setOf("stable-deferred-1")
+            }
+        )
+        assertEquals(listOf("stable-deferred-1", "stable-deferred-2"), seenFirstTryIds)
+        assertEquals(listOf("stable-deferred-1"), partialAccepted.map { it.clientId })
+        assertEquals(exServer1, partialAccepted[0].exerciseEntryId)
+        assertTrue(store2.hasPending(sessionId))
+
+        // Retry after partial acceptance reuses exact stable clientId `stable-deferred-2`.
+        // Also simulate cleanup commit failing -> `hasDirtyPersistence()` stays true until retry succeeds.
+        allowPersist = false
+        val secondAccepted = store2.resolveFromPlanUpdate(
+            sessionId = sessionId,
+            nextExercises = resolvedPlan,
+            ownerId = "srv-a",
+            accountGen = 7L,
+            acceptResolved = { batches -> batches.mapTo(HashSet()) { it.clientId } }
+        )
+        assertEquals(listOf("stable-deferred-2"), secondAccepted.map { it.clientId })
+        assertEquals(exServer2, secondAccepted[0].exerciseEntryId)
+        assertEquals("srv-a", secondAccepted[0].ownerId)
+        assertFalse(store2.hasPending(sessionId))
+        assertTrue(store2.hasDirtyPersistence())
+        assertTrue(!persistedRaw.isNullOrBlank())
+
+        allowPersist = true
+        assertTrue(store2.retryPersistence())
+        assertFalse(store2.hasDirtyPersistence())
+        assertNull(persistedRaw)
+
+        // PendingFinishTelemetryStore: retains recoverable summaries & unresolved snapshots across
+        // partial acceptance and retain failures, then clears cleanly once all items settle.
+        val pendingFinish = PendingFinishTelemetryStore()
+        val sum1 = HeartRateBatch("sum-1", sessionId, ex1, emptyList(), activeEnergyKcal = 10.0, allowDetachedSync = true)
+        val sum2 = HeartRateBatch("sum-2", sessionId, exServer1, emptyList(), activeEnergyKcal = 15.0, allowDetachedSync = true)
+        val snap = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-1",
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = 7L,
+            remainingSummaries = listOf(sum1, sum2),
+            unresolved = unresolved,
+            planExercises = initialPlan,
+            baselineServerIdsByLocal = mapOf("watch_ex_persisted_1" to setOf(ex1)),
+            alreadyMatchedServerIds = emptySet()
+        )
+        pendingFinish.enqueue(snap)
+        pendingFinish.markSummariesAccepted("snap-1", setOf("sum-1"))
+        assertEquals(listOf("sum-2"), pendingFinish.listAll()[0].remainingSummaries.map { it.clientId })
+        pendingFinish.markSummariesAccepted("snap-1", setOf("sum-2"))
+        // Still kept because unresolvedRetained is false.
+        assertFalse(pendingFinish.isEmpty())
+        pendingFinish.markUnresolvedRetained("snap-1")
+        assertTrue(pendingFinish.isEmpty())
+    }
+
+    @Test
+    fun directTelemetryIntakePersistsBeforeOverflowAndPromotes() {
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        fun makeOp(id: String) = WearSessionManager.PendingDirectTelemetryOp(
+            opId = id,
+            ownerId = "srv-1",
+            accountGen = 5L,
+            attempts = 0,
+            nextAttemptAtMs = 0L,
+            pendingPhoneHandoff = false,
+            batch = HeartRateBatch(
+                clientId = id,
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = listOf(
+                    HeartRateSample("2026-12-10T14:00:00.000Z", 110.0),
+                    HeartRateSample("2026-12-10T14:00:30.000Z", 118.0)
+                ),
+                activeEnergyKcal = 10.0,
+                durationMinutes = 2.0,
+                allowDetachedSync = true,
+                ownerId = "srv-1"
+            )
+        )
+
+        var fakePrimary = listOf(makeOp("old-1"), makeOp("old-2"))
+        var fakeSpill = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        var fakeMarkers = emptySet<String>()
+        var allowSpillWrite = true
+        fun buildStore() = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakePrimary },
+            savePersisted = { next ->
+                fakePrimary = next
+                true
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    fakeSpill = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeMarkers },
+            saveSettledSpillIds = { next ->
+                fakeMarkers = next
+                true
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+
+        val store = buildStore()
+        // Queue is already at maxOps=2; intakeAdditions must synchronously persist new-1 & new-2
+        // to the durable spill store BEFORE any overflow handoff runs.
+        val intake = store.intakeAdditions(listOf(makeOp("new-1"), makeOp("new-2")), nowMs = 1_000L)
+        assertTrue(intake.allDurablyPersisted)
+        assertTrue(intake.admittedPrimaryOps.isEmpty())
+        assertEquals(listOf("new-1", "new-2"), intake.spilledOps.map { it.opId })
+        assertEquals(2, intake.overflowNeededCount)
+        assertEquals(listOf("old-1", "old-2"), fakePrimary.map { it.opId })
+        assertEquals(listOf("new-1", "new-2"), fakeSpill.map { it.opId })
+        assertTrue(fakeSpill.all { !it.pendingPhoneHandoff && it.nextAttemptAtMs == 0L })
+
+        // Simulate process kill before overflow handoff finishes: fresh store still has both new ops.
+        val afterCrash = buildStore()
+        assertEquals(listOf("new-1", "new-2"), afterCrash.deferredExcessOpsSnapshot().map { it.opId })
+
+        // Claim oldest primary ops for overflow handoff, remove them on completion, and verify
+        // drain promotes new-1 & new-2 into primary preserving pendingPhoneHandoff=false.
+        val overflow = afterCrash.claimOldestUnclaimedPrimaryForOverflow(
+            count = 2,
+            excludeIds = setOf("new-1", "new-2")
+        )
+        assertEquals(listOf("old-1", "old-2"), overflow.map { it.opId })
+        assertTrue(afterCrash.removeOp("old-1", nowMs = 2_000L))
+        assertTrue(afterCrash.removeOp("old-2", nowMs = 2_000L))
+        afterCrash.releaseClaims(listOf("old-1", "old-2"))
+
+        val sel = afterCrash.selectNextReadyAndClaim(currentGen = 5L, activeOwner = "srv-1", nowMs = 3_000L)
+        assertEquals("new-1", sel.nextReady?.opId)
+        assertFalse(sel.nextReady?.pendingPhoneHandoff == true)
+        assertEquals(listOf("new-1", "new-2"), fakePrimary.map { it.opId })
+        assertTrue(fakeSpill.isEmpty())
+        afterCrash.releaseClaim("new-1")
+
+        // When spill write fails, intakeAdditions reports partial acceptance: primary-admitted
+        // ops are accepted while failed spill ops stay in uncommittedOps (not in acceptedOpIds).
+        assertTrue(afterCrash.removeOp("new-2", nowMs = 3_500L)) // 1 primary slot open (only new-1 in primary)
+        allowSpillWrite = false
+        val partialIntake = afterCrash.intakeAdditions(
+            listOf(makeOp("new-primary"), makeOp("new-spill")),
+            nowMs = 4_000L
+        )
+        assertFalse(partialIntake.allDurablyPersisted)
+        assertEquals(setOf("new-primary"), partialIntake.acceptedOpIds)
+        assertEquals(listOf("new-spill"), partialIntake.uncommittedOps.map { it.opId })
+
+        // Idempotency: re-submitting already-present primary op (`new-primary`) AND already-settled
+        // op (in `settledOpIds` after failed disk removal) returns both in `acceptedOpIds` without
+        // re-enqueuing or duplicating them.
+        allowSpillWrite = true
+        val idempotentRetry = afterCrash.intakeAdditions(
+            listOf(makeOp("new-primary"), makeOp("new-spill")),
+            nowMs = 4_500L
+        )
+        assertTrue(idempotentRetry.allDurablyPersisted)
+        assertEquals(setOf("new-primary", "new-spill"), idempotentRetry.acceptedOpIds)
+        assertEquals(listOf("new-1", "new-primary"), fakePrimary.map { it.opId })
+        assertEquals(listOf("new-spill"), fakeSpill.map { it.opId })
+
+        // Verify already-settled marker (`settledSpillOpIds`) is also accepted idempotently.
+        allowSpillWrite = false
+        assertFalse(afterCrash.removeOp("new-spill", nowMs = 5_000L))
+        assertEquals(setOf("new-spill"), fakeMarkers)
+        val settledResubmit = afterCrash.intakeAdditions(listOf(makeOp("new-spill")), nowMs = 5_100L)
+        assertTrue(settledResubmit.allDurablyPersisted)
+        assertEquals(setOf("new-spill"), settledResubmit.acceptedOpIds)
+        assertTrue(afterCrash.deferredExcessOpsSnapshot().isEmpty())
+    }
+
+    @Test
+    fun activeCalorieAccrualPauseCutoffAndTrimming() {
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        val ex2 = "22222222-2222-4222-8222-222222222222"
+        val hr = 140.0
+        val kcalPerSec = (((hr - 60.0).coerceAtLeast(25.0)) * 0.085) / 60.0
+        val tracker = ActiveCalorieAccrualTracker()
+        val t0 = 100_000L
+
+        // Case 1: pause cutoff lies between lastAccrualMs and nowMs -> only credit up to cutoff.
+        tracker.reset(nowMs = t0, isPaused = false, exerciseEntryId = ex1)
+        val midSettlement = tracker.onPause(
+            nowMs = t0 + 10_000L,
+            hrBpm = hr,
+            currentExerciseEntryId = ex1,
+            pauseCutoffMs = t0 + 4_000L
+        )
+        assertEquals(ex1, midSettlement.creditExerciseId)
+        assertEquals(kcalPerSec * 4.0, midSettlement.creditKcal, 1e-6)
+        assertEquals(0.0, midSettlement.totalTrimmedKcal, 1e-9)
+
+        // Case 2: delayed phone pause arrives AFTER ticks already settled intervals across ex1 & ex2.
+        tracker.reset(nowMs = t0, isPaused = false, exerciseEntryId = ex1)
+        val (_, k1) = tracker.settle(nowMs = t0 + 10_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex1)
+        val (_, k2) = tracker.settle(nowMs = t0 + 20_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        val (_, k3) = tracker.settle(nowMs = t0 + 30_000L, hrBpm = hr, isPaused = false, currentExerciseEntryId = ex2)
+        assertEquals(kcalPerSec * 10.0, k1, 1e-6)
+        assertEquals(kcalPerSec * 10.0, k2, 1e-6)
+        assertEquals(kcalPerSec * 10.0, k3, 1e-6)
+
+        // Delayed pause arrived at t0 + 35s with actual pauseCutoff at t0 + 14s:
+        // must trim 0 new credit, remove all 10s of ex2 (t0+20..30) AND 6s of ex1 (t0+14..20).
+        val lateSettlement = tracker.onPause(
+            nowMs = t0 + 35_000L,
+            hrBpm = hr,
+            currentExerciseEntryId = ex2,
+            pauseCutoffMs = t0 + 14_000L
+        )
+        assertEquals(0.0, lateSettlement.creditKcal, 1e-9)
+        assertEquals(kcalPerSec * 6.0, lateSettlement.trimmedByExercise[ex1] ?: 0.0, 1e-6)
+        assertEquals(kcalPerSec * 10.0, lateSettlement.trimmedByExercise[ex2] ?: 0.0, 1e-6)
+        assertEquals(kcalPerSec * 16.0, lateSettlement.totalTrimmedKcal, 1e-6)
+
+        // Repeating same/later cutoff while already paused is a no-op; earlier cutoff trims further.
+        val dupPause = tracker.onPause(
+            nowMs = t0 + 40_000L,
+            hrBpm = hr,
+            currentExerciseEntryId = ex2,
+            pauseCutoffMs = t0 + 14_000L
+        )
+        assertEquals(0.0, dupPause.totalTrimmedKcal, 1e-9)
+
+        val earlierPause = tracker.onPause(
+            nowMs = t0 + 42_000L,
+            hrBpm = hr,
+            currentExerciseEntryId = ex2,
+            pauseCutoffMs = t0 + 10_000L
+        )
+        assertEquals(kcalPerSec * 4.0, earlierPause.trimmedByExercise[ex1] ?: 0.0, 1e-6)
+        assertEquals(kcalPerSec * 4.0, earlierPause.totalTrimmedKcal, 1e-6)
+
+        // WatchExerciseTelemetryAccumulator.trimActiveEnergy follows reconciled watch_ex_* aliases
+        // and floors at 0.0.
+        val acc = WatchExerciseTelemetryAccumulator()
+        acc.startSession(
+            sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad",
+            activeExerciseEntryId = "watch_ex_trim",
+            startedAtMs = t0,
+            isPaused = false
+        )
+        acc.recordBatch("watch_ex_trim", emptyList(), activeEnergyKcal = 12.0)
+        acc.reconcileExerciseEntryId("watch_ex_trim", ex1)
+        acc.trimActiveEnergy("watch_ex_trim", 3.5)
+        val trimmedSummary = acc.buildSummaries(nowMs = t0 + 60_000L, isPaused = false)
+        assertEquals(1, trimmedSummary.size)
+        assertEquals(ex1, trimmedSummary[0].exerciseEntryId)
+        assertEquals(8.5, trimmedSummary[0].activeEnergyKcal ?: 0.0, 0.01)
+
+        // Preemption preservation: freezing for preemption keeps settledIntervals intact so a
+        // delayed pause arriving while preempted trims pre-preemption intervals with 0.0 new credit,
+        // and resuming while preempted + later regaining hardware sensors excludes preemption time.
+        val preemptTracker = ActiveCalorieAccrualTracker()
+        preemptTracker.reset(nowMs = t0, isPaused = false, exerciseEntryId = ex1)
+        val (_, preKcal) = preemptTracker.settle(
+            nowMs = t0 + 20_000L,
+            hrBpm = hr,
+            isPaused = false,
+            currentExerciseEntryId = ex1
+        )
+        assertEquals(kcalPerSec * 20.0, preKcal, 1e-6)
+        preemptTracker.freezeForPreemption()
+        assertEquals(0L, preemptTracker.lastAccrualMs)
+
+        // While another owner holds hardware sensors at t0 + 40s, a delayed pause at t0 + 12s arrives:
+        // must trim 8s of ex1 and credit 0.0 during the preemption gap.
+        val preemptedPause = preemptTracker.onPause(
+            nowMs = t0 + 40_000L,
+            hrBpm = null,
+            currentExerciseEntryId = ex1,
+            pauseCutoffMs = t0 + 12_000L
+        )
+        assertEquals(0.0, preemptedPause.creditKcal, 1e-9)
+        assertEquals(kcalPerSec * 8.0, preemptedPause.trimmedByExercise[ex1] ?: 0.0, 1e-6)
+        assertEquals(kcalPerSec * 8.0, preemptedPause.totalTrimmedKcal, 1e-6)
+
+        // Resume while still preempted -> still does not accrue until re-activated at t0 + 60s.
+        preemptTracker.markResumedWhilePreempted()
+        assertEquals(0L, preemptTracker.lastAccrualMs)
+        preemptTracker.onResume(nowMs = t0 + 60_000L, currentExerciseEntryId = ex1)
+        val (_, postResumeKcal) = preemptTracker.settle(
+            nowMs = t0 + 65_000L,
+            hrBpm = hr,
+            isPaused = false,
+            currentExerciseEntryId = ex1
+        )
+        assertEquals(kcalPerSec * 5.0, postResumeKcal, 1e-6)
+    }
+
+    @Test
+    fun directTelemetryIntakeRollbackAndCurrentOverflowClaim() {
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        fun makeOp(id: String) = WearSessionManager.PendingDirectTelemetryOp(
+            opId = id,
+            ownerId = "srv-1",
+            accountGen = 9L,
+            attempts = 0,
+            nextAttemptAtMs = 0L,
+            pendingPhoneHandoff = false,
+            batch = HeartRateBatch(
+                clientId = id,
+                sessionId = sessionId,
+                exerciseEntryId = ex1,
+                samples = listOf(HeartRateSample("2026-12-10T15:00:00.000Z", 122.0)),
+                activeEnergyKcal = 8.0,
+                durationMinutes = 1.5,
+                allowDetachedSync = true,
+                ownerId = "srv-1"
+            )
+        )
+
+        var fakePrimary = listOf(makeOp("p-1"))
+        var fakeSpill = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        var fakeMarkers = emptySet<String>()
+        var allowPrimaryWrite = false
+        var allowSpillWrite = false
+        val store = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { fakePrimary },
+            savePersisted = { next ->
+                if (allowPrimaryWrite) {
+                    fakePrimary = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { fakeSpill },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    fakeSpill = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { fakeMarkers },
+            saveSettledSpillIds = { next ->
+                fakeMarkers = next
+                true
+            },
+            maxOps = 2,
+            settledRemovalRetryDelayMs = 10_000L,
+            phoneHandoffRetryDelayMs = 30_000L
+        )
+
+        // Primary write fails AND spill write fails -> neither unpersistedOps nor deferredExcessOps
+        // retains unaccepted additions (producer remains sole owner for retry).
+        val failedIntake = store.intakeAdditions(
+            listOf(makeOp("fail-primary"), makeOp("fail-spill")),
+            nowMs = 1_000L
+        )
+        assertFalse(failedIntake.allDurablyPersisted)
+        assertTrue(failedIntake.acceptedOpIds.isEmpty())
+        assertEquals(listOf("fail-primary", "fail-spill"), failedIntake.uncommittedOps.map { it.opId })
+        assertEquals(listOf("p-1"), store.effectiveOps().map { it.opId })
+        assertTrue(store.deferredExcessOpsSnapshot().isEmpty())
+        assertFalse(store.hasPendingSettledRemovals())
+
+        // Now allow primary + spill writes: p-2 fills primary (2/2), s-1 & s-2 land in spill.
+        allowPrimaryWrite = true
+        allowSpillWrite = true
+        val okIntake = store.intakeAdditions(
+            listOf(makeOp("p-2"), makeOp("s-1"), makeOp("s-2")),
+            nowMs = 2_000L
+        )
+        assertTrue(okIntake.allDurablyPersisted)
+        assertEquals(setOf("p-2", "s-1", "s-2"), okIntake.acceptedOpIds)
+        assertEquals(listOf("p-1", "p-2"), store.effectiveOps().map { it.opId })
+        assertEquals(listOf("s-1", "s-2"), store.deferredExcessOpsSnapshot().map { it.opId })
+
+        // Dynamic overflow calculation: 2 unpromoted spill ops and 0 free primary slots -> claim
+        // only non-excluded primary op ("p-1").
+        val claimedFull = store.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = setOf("p-2", "s-1", "s-2")
+        )
+        assertEquals(listOf("p-1"), claimedFull.map { it.opId })
+        store.releaseClaims(claimedFull.map { it.opId })
+
+        // Free 1 primary slot (remove p-1): 2 spill ops - 1 free slot = only 1 eviction needed.
+        assertTrue(store.removeOp("p-1", nowMs = 2_500L))
+        val claimedOne = store.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertEquals(listOf("p-2"), claimedOne.map { it.opId })
+        store.releaseClaims(claimedOne.map { it.opId })
+
+        // Free p-2 as well -> 2 free primary slots >= 2 spill ops -> 0 evictions needed!
+        assertTrue(store.removeOp("p-2", nowMs = 3_000L))
+        val claimedNone = store.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertTrue(claimedNone.isEmpty())
+    }
+
+    @Test
+    fun deferredWatchTelemetryCapacityAndEmptyRetainFailure() {
+        val exServerExisting = "11111111-1111-4111-8111-111111111111"
+        val exServerNew = "22222222-2222-4222-8222-222222222222"
+        val basePlan = listOf(
+            PlannedExercise(exerciseEntryId = exServerExisting, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_cap", name = "Row", sets = emptyList())
+        )
+        fun makeUnresolved(cid: String) = listOf(
+            WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = "watch_ex_cap",
+                samples = listOf(HeartRateSample("2026-12-10T16:00:00.000Z", 125.0)),
+                activeEnergyKcal = 9.0,
+                durationMinutes = 2.0,
+                clientId = cid
+            )
+        )
+
+        var persistedRaw: String? = null
+        var allowPersist = true
+        val store = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { persistedRaw },
+            savePersisted = { raw ->
+                if (allowPersist) {
+                    persistedRaw = raw
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = false
+        )
+
+        assertTrue(store.retain("sess-1", basePlan, makeUnresolved("cid-1"), ownerId = "srv-a", accountGen = 4L))
+        assertTrue(store.retain("sess-2", basePlan, makeUnresolved("cid-2"), ownerId = "srv-a", accountGen = 4L))
+        val snapshotBeforeFull = persistedRaw
+
+        // Store is full (2/2): retaining a 3rd distinct session must return false WITHOUT evicting
+        // sess-1 or mutating persisted disk state.
+        assertFalse(store.retain("sess-3", basePlan, makeUnresolved("cid-3"), ownerId = "srv-a", accountGen = 4L))
+        assertTrue(store.hasPending("sess-1"))
+        assertTrue(store.hasPending("sess-2"))
+        assertFalse(store.hasPending("sess-3"))
+        assertEquals(snapshotBeforeFull, persistedRaw)
+
+        // PlannedResolution exposes the exact captured ownerId & accountGen for downstream checks.
+        val planned = store.planResolution(
+            sessionId = "sess-1",
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = exServerExisting, name = "Bench", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = exServerNew, name = "Row", sets = emptyList())
+            ),
+            ownerId = "srv-a",
+            accountGen = 4L
+        )
+        assertEquals("srv-a", planned.ownerId)
+        assertEquals(4L, planned.accountGen)
+        assertEquals(listOf("cid-1"), planned.batches.map { it.clientId })
+        val snapshotAfterPlan = persistedRaw
+
+        // Empty-list retain when persistence fails must return false and leave sess-1 intact.
+        allowPersist = false
+        assertFalse(store.retain("sess-1", basePlan, emptyList(), ownerId = "srv-a", accountGen = 4L))
+        assertTrue(store.hasPending("sess-1"))
+        assertEquals(snapshotAfterPlan, persistedRaw)
+
+        // Once persistence recovers, empty-list retain removes sess-1 and allows sess-3 in.
+        allowPersist = true
+        assertTrue(store.retain("sess-1", basePlan, emptyList(), ownerId = "srv-a", accountGen = 4L))
+        assertFalse(store.hasPending("sess-1"))
+        assertTrue(store.retain("sess-3", basePlan, makeUnresolved("cid-3"), ownerId = "srv-a", accountGen = 4L))
+        assertTrue(store.hasPending("sess-3"))
+    }
+
+    @Test
+    fun pendingFinishTelemetryPersistenceAndSessionScopedClear() {
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        var persistedRaw: String? = null
+        var loadCalls = 0
+        var saveCalls = 0
+        fun makeStore() = PendingFinishTelemetryStore(
+            loadPersisted = {
+                loadCalls += 1
+                persistedRaw
+            },
+            savePersisted = { raw ->
+                saveCalls += 1
+                persistedRaw = raw
+                true
+            },
+            hydrateOnInit = false
+        )
+
+        val store1 = makeStore()
+        val snap1 = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-persist-1",
+            sessionId = "sess-p1",
+            ownerId = "srv-a",
+            accountGen = 3L,
+            remainingSummaries = listOf(
+                HeartRateBatch(
+                    clientId = "sum-client-1",
+                    sessionId = "sess-p1",
+                    exerciseEntryId = ex1,
+                    samples = listOf(HeartRateSample("2026-12-10T17:00:00.000Z", 130.0)),
+                    activeEnergyKcal = 14.5,
+                    durationMinutes = 3.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-a"
+                )
+            ),
+            unresolved = listOf(
+                WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                    localExerciseEntryId = "watch_ex_p1",
+                    samples = listOf(HeartRateSample("2026-12-10T17:01:00.000Z", 136.0)),
+                    activeEnergyKcal = 6.2,
+                    durationMinutes = 1.5,
+                    clientId = "unres-client-1"
+                )
+            ),
+            planExercises = listOf(
+                PlannedExercise(exerciseEntryId = ex1, name = "Squat", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = "watch_ex_p1", name = "Curl", sets = emptyList())
+            ),
+            baselineServerIdsByLocal = mapOf("watch_ex_p1" to setOf(ex1)),
+            alreadyMatchedServerIds = setOf(ex1)
+        )
+
+        // enqueueInMemory must NOT touch disk synchronously on the main thread.
+        store1.enqueueInMemory(snap1)
+        assertEquals(0, loadCalls)
+        assertEquals(0, saveCalls)
+        assertTrue(store1.hasDirtyPersistence())
+
+        // Persisting on IO writes full JSON; simulated process restart hydrates identical data.
+        assertTrue(store1.persistNow())
+        assertFalse(store1.hasDirtyPersistence())
+        assertTrue(!persistedRaw.isNullOrBlank())
+
+        val restarted = makeStore()
+        val restored = restarted.listAll()
+        assertEquals(1, restored.size)
+        assertEquals("snap-persist-1", restored[0].snapshotId)
+        assertEquals("sess-p1", restored[0].sessionId)
+        assertEquals("srv-a", restored[0].ownerId)
+        assertEquals(3L, restored[0].accountGen)
+        assertEquals("sum-client-1", restored[0].remainingSummaries[0].clientId)
+        assertEquals("srv-a", restored[0].remainingSummaries[0].ownerId)
+        assertEquals("unres-client-1", restored[0].unresolved[0].clientId)
+        assertEquals(setOf(ex1), restored[0].baselineServerIdsByLocal["watch_ex_p1"])
+        assertEquals(setOf(ex1), restored[0].alreadyMatchedServerIds)
+
+        // Pre-hydration tombstone: removeSessionInMemory before cold hydration prevents resurrecting
+        // discarded disk snapshots and persists the deletion cleanly on retryPersistence().
+        val coldDiscard = makeStore()
+        coldDiscard.removeSessionInMemory("sess-p1")
+        assertTrue(coldDiscard.listAll().isEmpty())
+        assertTrue(coldDiscard.hasDirtyPersistence())
+        assertTrue(coldDiscard.retryPersistence())
+        assertNull(persistedRaw)
+
+        // Pre-hydration clearInMemory + subsequent post-clear enqueueInMemory preserves ONLY the
+        // new post-clear snapshot without resurrecting old persisted snapshots.
+        assertTrue(store1.persistNow()) // re-seed snap-persist-1 on disk
+        val coldClearThenEnqueue = makeStore()
+        coldClearThenEnqueue.clearInMemory()
+        val snap2 = snap1.copy(snapshotId = "snap-persist-2", sessionId = "sess-p2", accountGen = 4L)
+        coldClearThenEnqueue.enqueueInMemory(snap2)
+        assertTrue(coldClearThenEnqueue.retryPersistence())
+        assertEquals(listOf("snap-persist-2"), makeStore().listAll().map { it.snapshotId })
+
+        // WatchExerciseTelemetryAccumulator.clearIfCaptureToken only clears the exact capture
+        // token so a delayed post-finish clear cannot wipe a replacement capture even if it
+        // reuses the same sessionId.
+        val acc = WatchExerciseTelemetryAccumulator()
+        val firstToken = acc.startSession("sess-reused", ex1, startedAtMs = 1_000L, isPaused = false)
+        acc.recordBatch(ex1, listOf(HeartRateSample("2026-12-10T17:05:00.000Z", 128.0)), 11.0)
+        val replacementToken = acc.startSession("sess-reused", ex1, startedAtMs = 70_000L, isPaused = false)
+        assertTrue(replacementToken > firstToken)
+        acc.recordBatch(ex1, listOf(HeartRateSample("2026-12-10T17:06:00.000Z", 132.0)), 14.0)
+        assertFalse(acc.clearIfCaptureToken(firstToken))
+        assertEquals(1, acc.buildSummaries(nowMs = 130_000L, isPaused = false).size)
+        assertTrue(acc.clearIfCaptureToken(replacementToken))
+        assertTrue(acc.buildSummaries(nowMs = 131_000L, isPaused = false).isEmpty())
+    }
+
+    @Test
+    fun pendingFinishTelemetryAtomicUnboundedAndLockFreeConcurrency() {
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        fun makeSnap(id: String, sessionId: String, gen: Long = 5L) = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = id,
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = gen,
+            remainingSummaries = listOf(
+                HeartRateBatch(
+                    clientId = "cid-$id",
+                    sessionId = sessionId,
+                    exerciseEntryId = ex1,
+                    samples = listOf(HeartRateSample("2026-12-10T18:00:00.000Z", 126.0)),
+                    activeEnergyKcal = 10.0,
+                    durationMinutes = 2.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-a"
+                )
+            ),
+            unresolved = emptyList(),
+            planExercises = listOf(PlannedExercise(exerciseEntryId = ex1, name = "Bench", sets = emptyList())),
+            baselineServerIdsByLocal = emptyMap(),
+            alreadyMatchedServerIds = emptySet()
+        )
+
+        var persistedSingle: String? = null
+        var allowSave = true
+        fun makeStore(hydrateOnInit: Boolean = false) = PendingFinishTelemetryStore(
+            loadPersisted = { persistedSingle },
+            savePersisted = { raw ->
+                if (allowSave) {
+                    persistedSingle = raw
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = hydrateOnInit
+        )
+
+        val store = makeStore()
+        // Enqueue 20 snapshots (>16) into the atomic single-file store: ZERO snapshots are
+        // evicted, and all 20 survive a simulated process restart atomically.
+        for (i in 1..20) {
+            assertTrue(store.enqueue(makeSnap("s$i", "sess-$i")))
+        }
+        assertEquals(20, store.listAll().size)
+        assertTrue(store.hasSession("sess-1"))
+        assertTrue(store.hasSession("sess-20"))
+
+        val restarted = makeStore(hydrateOnInit = true)
+        assertEquals((1..20).map { "s$it" }, restarted.listAll().map { it.snapshotId })
+
+        // Failed commit on settlement keeps dirty flag true until retryPersistence succeeds.
+        allowSave = false
+        assertFalse(restarted.markSummariesAccepted("s1", setOf("cid-s1")))
+        assertTrue(restarted.hasDirtyPersistence())
+        allowSave = true
+        assertTrue(restarted.retryPersistence())
+        assertFalse(restarted.hasDirtyPersistence())
+        val afterRestart = makeStore(hydrateOnInit = true)
+        assertEquals((2..20).map { "s$it" }, afterRestart.listAll().map { it.snapshotId })
+
+        // Lock-free disk I/O: concurrent main-thread enqueueInMemory while savePersisted is blocked
+        // on IO must complete immediately without blocking on the disk commit, and the concurrent
+        // mutation must be persisted cleanly without losing dirty tracking.
+        val enteredSave = java.util.concurrent.CountDownLatch(1)
+        val allowSaveFinish = java.util.concurrent.CountDownLatch(1)
+        var concurrentRaw: String? = null
+        var blockFirstSave = true
+        val concurrentStore = PendingFinishTelemetryStore(
+            loadPersisted = { concurrentRaw },
+            savePersisted = { raw ->
+                if (blockFirstSave) {
+                    blockFirstSave = false
+                    enteredSave.countDown()
+                    assertTrue(allowSaveFinish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                concurrentRaw = raw
+                true
+            },
+            hydrateOnInit = false
+        )
+        concurrentStore.enqueueInMemory(makeSnap("c1", "sess-c1"))
+        val ioResult = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ioThread = Thread {
+            ioResult.set(concurrentStore.persistNow())
+        }
+        ioThread.start()
+        assertTrue(enteredSave.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // While IO thread is inside savePersisted, main-thread enqueueInMemory returns immediately!
+        concurrentStore.enqueueInMemory(makeSnap("c2", "sess-c2"))
+        allowSaveFinish.countDown()
+        ioThread.join(5_000L)
+        assertTrue(ioResult.get())
+        assertFalse(concurrentStore.hasDirtyPersistence())
+        val verifiedAfterConcurrent = PendingFinishTelemetryStore(
+            loadPersisted = { concurrentRaw },
+            savePersisted = { true },
+            hydrateOnInit = true
+        )
+        assertEquals(listOf("c1", "c2"), verifiedAfterConcurrent.listAll().map { it.snapshotId })
+    }
+
+    @Test
+    fun deferredRetainMergeAndOverflowReservationsAndIntakeRetryPreservation() {
+        val exServer1 = "11111111-1111-4111-8111-111111111111"
+        val exServer2 = "22222222-2222-4222-8222-222222222222"
+        val exServer3 = "33333333-3333-4333-8333-333333333333"
+        var rawDeferred: String? = null
+        val deferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = false
+        )
+        val plan1 = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_a", name = "Row", sets = emptyList())
+        )
+        val plan2 = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_a", name = "Row", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_b", name = "Curl", sets = emptyList())
+        )
+        val itemA = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_a",
+            samples = listOf(HeartRateSample("2026-12-10T18:20:00.000Z", 125.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 1.5,
+            clientId = "cid-a"
+        )
+        val itemB = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_b",
+            samples = listOf(HeartRateSample("2026-12-10T18:22:00.000Z", 132.0)),
+            activeEnergyKcal = 9.0,
+            durationMinutes = 2.0,
+            clientId = "cid-b"
+        )
+        assertTrue(deferred.retain("sess-merge", plan1, listOf(itemA), ownerId = "srv-a", accountGen = 6L))
+        // Retaining a second capture for the same (sessionId, ownerId, accountGen) merges instead
+        // of replacing `watch_ex_a`, and deduplicates retries with the same clientId.
+        assertTrue(deferred.retain("sess-merge", plan2, listOf(itemA, itemB), ownerId = "srv-a", accountGen = 6L))
+        val planned = deferred.planResolution(
+            sessionId = "sess-merge",
+            nextExercises = listOf(
+                PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = exServer2, name = "Row", sets = emptyList()),
+                PlannedExercise(exerciseEntryId = exServer3, name = "Curl", sets = emptyList())
+            ),
+            ownerId = "srv-a",
+            accountGen = 6L
+        )
+        assertEquals(listOf("cid-a", "cid-b"), planned.batches.map { it.clientId })
+        assertEquals(listOf(8.0, 9.0), planned.batches.map { it.activeEnergyKcal })
+
+        // Concurrent overflow reservations: active overflow claims subtract from `needed` so a
+        // concurrent spill call does not over-claim additional primary ops.
+        fun makeOp(id: String, attempts: Int = 0, nextAttemptAtMs: Long = 0L) =
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = id,
+                ownerId = "srv-1",
+                accountGen = 9L,
+                attempts = attempts,
+                nextAttemptAtMs = nextAttemptAtMs,
+                pendingPhoneHandoff = false,
+                batch = HeartRateBatch(
+                    clientId = id,
+                    sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad",
+                    exerciseEntryId = exServer1,
+                    samples = listOf(HeartRateSample("2026-12-10T18:30:00.000Z", 128.0)),
+                    activeEnergyKcal = 7.0,
+                    durationMinutes = 1.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-1"
+                )
+            )
+        var primaryOps = listOf(makeOp("p-1"), makeOp("p-2"))
+        var spillOps = listOf(makeOp("s-1"))
+        var allowPrimarySave = true
+        val queue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryOps },
+            savePersisted = { next ->
+                if (allowPrimarySave) {
+                    primaryOps = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { spillOps },
+            saveSpill = { next ->
+                spillOps = next
+                true
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 2
+        )
+        val firstClaim = queue.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertEquals(listOf("p-1"), firstClaim.map { it.opId })
+        // Second concurrent call sees 1 unpromoted spill - 0 free slots - 1 active overflow
+        // reservation = 0 needed -> does NOT over-claim p-2!
+        val secondClaim = queue.claimCurrentOverflowForSpill(
+            currentGen = 9L,
+            activeOwner = "srv-1",
+            excludeIds = emptySet()
+        )
+        assertTrue(secondClaim.isEmpty())
+        queue.releaseClaims(firstClaim.map { it.opId })
+
+        // intakeAdditions must preserve existing effective retry/backoff state (`attempts`,
+        // `nextAttemptAtMs`) when an op already lives in `unpersistedOps` overlay.
+        allowPrimarySave = false
+        assertFalse(
+            queue.updateOp("p-2") { existing ->
+                existing.copy(attempts = 3, nextAttemptAtMs = 99_000L, pendingPhoneHandoff = true)
+            }
+        )
+        allowPrimarySave = true
+        val retryIntake = queue.intakeAdditions(
+            listOf(makeOp("p-2", attempts = 0, nextAttemptAtMs = 0L)),
+            nowMs = 5_000L
+        )
+        assertTrue(retryIntake.allDurablyPersisted)
+        val persistedP2 = primaryOps.first { it.opId == "p-2" }
+        assertEquals(3, persistedP2.attempts)
+        assertEquals(99_000L, persistedP2.nextAttemptAtMs)
+        assertTrue(persistedP2.pendingPhoneHandoff)
+    }
+
+    @Test
+    fun deferredTelemetryPruneStaleAndOverflowGenGuardAndPhoneRestOwner() {
+        val ex1 = "11111111-1111-4111-8111-111111111111"
+        val ex2 = "22222222-2222-4222-8222-222222222222"
+        val basePlan = listOf(
+            PlannedExercise(exerciseEntryId = ex1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_stale", name = "Fly", sets = emptyList())
+        )
+        fun makeUnresolved(cid: String) = listOf(
+            WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                localExerciseEntryId = "watch_ex_stale",
+                samples = listOf(HeartRateSample("2026-12-10T18:10:00.000Z", 120.0)),
+                activeEnergyKcal = 7.0,
+                durationMinutes = 1.5,
+                clientId = cid
+            )
+        )
+
+        // DeferredWatchTelemetryStore.pruneStaleForActiveAccount frees slots occupied by retired
+        // generations (< currentGen) or wrong-owner same-generation entries while preserving
+        // active/newer generations.
+        var rawDeferred: String? = null
+        val deferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = false
+        )
+        assertTrue(deferred.retain("old-gen", basePlan, makeUnresolved("c-old"), ownerId = "srv-a", accountGen = 3L))
+        assertTrue(deferred.retain("same-gen-other-owner", basePlan, makeUnresolved("c-other"), ownerId = "srv-a", accountGen = 5L))
+        // Store is full (2/2) for active account ("srv-b", gen 5) before pruning.
+        assertFalse(deferred.retain("active-sess", basePlan, makeUnresolved("c-active"), ownerId = "srv-b", accountGen = 5L))
+        assertTrue(deferred.pruneStaleForActiveAccount(currentGen = 5L, activeOwner = "srv-b"))
+        assertFalse(deferred.hasPending("old-gen"))
+        assertFalse(deferred.hasPending("same-gen-other-owner"))
+        assertTrue(deferred.retain("active-sess", basePlan, makeUnresolved("c-active"), ownerId = "srv-b", accountGen = 5L))
+        assertTrue(deferred.hasPending("active-sess"))
+
+        // DirectTelemetryQueueStore.claimCurrentOverflowForSpill must never claim/evict primary
+        // entries belonging to a newer generation or different owner.
+        fun makeOp(id: String, owner: String, gen: Long) = WearSessionManager.PendingDirectTelemetryOp(
+            opId = id,
+            ownerId = owner,
+            accountGen = gen,
+            attempts = 0,
+            nextAttemptAtMs = 0L,
+            pendingPhoneHandoff = false,
+            batch = HeartRateBatch(
+                clientId = id,
+                sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad",
+                exerciseEntryId = ex1,
+                samples = listOf(HeartRateSample("2026-12-10T18:15:00.000Z", 124.0)),
+                activeEnergyKcal = 6.0,
+                durationMinutes = 1.0,
+                allowDetachedSync = true,
+                ownerId = owner
+            )
+        )
+        var primaryOps = listOf(makeOp("newer-gen-op", "srv-1", 10L), makeOp("other-owner-op", "srv-2", 9L))
+        var spillOps = listOf(makeOp("spill-gen9", "srv-1", 9L))
+        val queue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryOps },
+            savePersisted = { next ->
+                primaryOps = next
+                true
+            },
+            loadSpill = { spillOps },
+            saveSpill = { next ->
+                spillOps = next
+                true
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 2
+        )
+        assertTrue(
+            queue.claimCurrentOverflowForSpill(
+                currentGen = 9L,
+                activeOwner = "srv-1",
+                excludeIds = emptySet()
+            ).isEmpty()
+        )
+
+        // resolvePhoneRestTelemetryOwner: explicit or deferred phone completion overrides an
+        // earlier rest owner; extending the same rest (within 2s start delta) preserves owner;
+        // starting a new rest without explicit phone completion falls back to last logged exercise.
+        assertEquals(
+            ex2,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 130_000L,
+                completedOnPhoneExerciseId = ex2,
+                pendingPhoneCompletedExerciseId = null,
+                lastLoggedExerciseEntryId = ex1,
+                currentStepBeforeExerciseEntryId = ex1
+            )
+        )
+        assertEquals(
+            ex2,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 130_000L,
+                completedOnPhoneExerciseId = null,
+                pendingPhoneCompletedExerciseId = ex2,
+                lastLoggedExerciseEntryId = ex1,
+                currentStepBeforeExerciseEntryId = ex1
+            )
+        )
+        assertEquals(
+            ex1,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 101_000L,
+                completedOnPhoneExerciseId = null,
+                pendingPhoneCompletedExerciseId = null,
+                lastLoggedExerciseEntryId = ex2,
+                currentStepBeforeExerciseEntryId = ex2
+            )
+        )
+        // Extending the same rest (within 2s) without a fresh phone completion keeps the
+        // active rest owner even if a deferred phone completion is still pending.
+        assertEquals(
+            ex1,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 101_000L,
+                completedOnPhoneExerciseId = null,
+                pendingPhoneCompletedExerciseId = ex2,
+                lastLoggedExerciseEntryId = ex2,
+                currentStepBeforeExerciseEntryId = ex2
+            )
+        )
+        assertEquals(
+            ex2,
+            resolvePhoneRestTelemetryOwner(
+                currentRestOwnerId = ex1,
+                activeRestStartedAtMs = 100_000L,
+                incomingRestStartedAtMs = 140_000L,
+                completedOnPhoneExerciseId = null,
+                pendingPhoneCompletedExerciseId = null,
+                lastLoggedExerciseEntryId = ex2,
+                currentStepBeforeExerciseEntryId = ex1
+            )
+        )
+    }
+
+    @Test
+    fun deferredClientIdKeyedCommitAndSpillRetryPreservationAndStopIntentPersistence() {
+        val exServer1 = "11111111-1111-4111-8111-111111111111"
+        val exServer2 = "22222222-2222-4222-8222-222222222222"
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+
+        // 1. DeferredWatchTelemetryStore keyed by immutable clientId:
+        //    - Distinct captures for the same localId combine without mutating existing rows
+        //    - Retrying an already-retained clientId does not double-count kcal/duration
+        //    - Concurrent retain during unlocked acceptance is NOT erased by commitResolution,
+        //      and reuses resolvedLocalToServer on the follow-up planResolution!
+        var rawDeferred: String? = null
+        val deferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = false
+        )
+        val planBefore = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = "watch_ex_dup", name = "Row", sets = emptyList())
+        )
+        val planAfter = listOf(
+            PlannedExercise(exerciseEntryId = exServer1, name = "Bench", sets = emptyList()),
+            PlannedExercise(exerciseEntryId = exServer2, name = "Row", sets = emptyList())
+        )
+        val cap1 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:00:00.000Z", 120.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 1.5,
+            clientId = "cap-1"
+        )
+        val cap2 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:02:00.000Z", 126.0)),
+            activeEnergyKcal = 5.0,
+            durationMinutes = 1.0,
+            clientId = "cap-2"
+        )
+        val cap3 = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_dup",
+            samples = listOf(HeartRateSample("2026-12-10T19:04:00.000Z", 132.0)),
+            activeEnergyKcal = 4.0,
+            durationMinutes = 0.75,
+            clientId = "cap-3"
+        )
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap1), ownerId = "srv-a", accountGen = 8L))
+        // Retry with same clientId cap-1 plus new cap-2 -> cap-1 must NOT double-count!
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap1, cap2), ownerId = "srv-a", accountGen = 8L))
+
+        val planned1 = deferred.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 8L)
+        assertEquals(1, planned1.entries.size)
+        assertEquals(setOf("cap-1", "cap-2"), planned1.entries[0].contributingClientIds)
+        assertEquals(13.0, planned1.entries[0].batch.activeEnergyKcal ?: 0.0, 1e-6)
+        assertEquals(2.5, planned1.entries[0].batch.durationMinutes ?: 0.0, 1e-6)
+        assertEquals(2, planned1.entries[0].batch.samples.size)
+
+        // Simulate cap-3 retained concurrently BEFORE commitResolution runs for planned1.
+        assertTrue(deferred.retain(sessionId, planBefore, listOf(cap3), ownerId = "srv-a", accountGen = 8L))
+        assertTrue(
+            deferred.commitResolution(
+                sessionId = sessionId,
+                planned = planned1,
+                acceptedClientIds = setOf(planned1.entries[0].batch.clientId)
+            )
+        )
+        // cap-3 MUST still be pending and survive restart with resolvedLocalToServer persisted!
+        assertTrue(deferred.hasPending(sessionId))
+        val restartedDeferred = DeferredWatchTelemetryStore(
+            maxSessions = 2,
+            loadPersisted = { rawDeferred },
+            savePersisted = { next ->
+                rawDeferred = next
+                true
+            },
+            hydrateOnInit = true
+        )
+        val planned2 = restartedDeferred.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 8L)
+        assertEquals(1, planned2.entries.size)
+        assertEquals(exServer2, planned2.entries[0].serverExerciseEntryId)
+        assertEquals("cap-3", planned2.entries[0].batch.clientId)
+        assertEquals(4.0, planned2.entries[0].batch.activeEnergyKcal ?: 0.0, 1e-6)
+        assertTrue(
+            restartedDeferred.commitResolution(
+                sessionId = sessionId,
+                planned = planned2,
+                acceptedClientIds = setOf("cap-3")
+            )
+        )
+        assertFalse(restartedDeferred.hasPending(sessionId))
+
+        // 2. DirectTelemetryQueueStore.intakeAdditions preserves existing spill retry/backoff state.
+        fun makeOp(id: String, attempts: Int = 0, nextAttemptAtMs: Long = 0L) =
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = id,
+                ownerId = "srv-a",
+                accountGen = 8L,
+                attempts = attempts,
+                nextAttemptAtMs = nextAttemptAtMs,
+                pendingPhoneHandoff = false,
+                batch = HeartRateBatch(
+                    clientId = id,
+                    sessionId = sessionId,
+                    exerciseEntryId = exServer1,
+                    samples = listOf(HeartRateSample("2026-12-10T19:10:00.000Z", 122.0)),
+                    activeEnergyKcal = 6.0,
+                    durationMinutes = 1.0,
+                    allowDetachedSync = true,
+                    ownerId = "srv-a"
+                )
+            )
+        var primaryOps = listOf(makeOp("p-1"))
+        var spillOps = listOf(makeOp("s-1", attempts = 2, nextAttemptAtMs = 77_000L))
+        var allowSpillWrite = false
+        val queue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryOps },
+            savePersisted = { next ->
+                primaryOps = next
+                true
+            },
+            loadSpill = { spillOps },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    spillOps = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 1
+        )
+        // Mark s-1 dirty in spill (e.g. failed updateOp write) so intakeAdditions re-attempts spill save.
+        assertFalse(
+            queue.updateOp("s-1") { existing ->
+                existing.copy(attempts = 4, nextAttemptAtMs = 88_000L, pendingPhoneHandoff = true)
+            }
+        )
+        allowSpillWrite = true
+        val spillRetry = queue.intakeAdditions(
+            listOf(makeOp("s-1", attempts = 0, nextAttemptAtMs = 0L)),
+            nowMs = 10_000L
+        )
+        assertTrue(spillRetry.allDurablyPersisted)
+        val persistedS1 = spillOps.first { it.opId == "s-1" }
+        assertEquals(4, persistedS1.attempts)
+        assertEquals(88_000L, persistedS1.nextAttemptAtMs)
+        assertTrue(persistedS1.pendingPhoneHandoff)
+
+        // 3. PendingFinishTelemetryStore.PendingStopIntent round-trip & lifecycle:
+        //    snapshot stays retained after summaries/unresolved settle until markStopDispatched.
+        var rawFinish: String? = null
+        fun makeFinishStore(hydrate: Boolean = false) = PendingFinishTelemetryStore(
+            loadPersisted = { rawFinish },
+            savePersisted = { next ->
+                rawFinish = next
+                true
+            },
+            hydrateOnInit = hydrate
+        )
+        val finishStore = makeFinishStore()
+        val stopIntent = PendingFinishTelemetryStore.PendingStopIntent(
+            stopClientId = "workoutStop-cid-1",
+            completedSets = listOf(
+                CompletedSet(
+                    clientId = "set-cid-1",
+                    sessionId = sessionId,
+                    setId = "101",
+                    weightKg = 60.0,
+                    reps = 10.0,
+                    duration = null,
+                    distanceKm = null,
+                    rpe = 8.0,
+                    rpeOnly = false,
+                    completedAtMs = 1_765_400_000_000L
+                )
+            ),
+            finishedAtMs = 1_765_400_120_000L,
+            elapsedSeconds = 120,
+            sendPresetWaiting = true
+        )
+        val finishSnap = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-stop-1",
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = 8L,
+            remainingSummaries = listOf(
+                HeartRateBatch("sum-stop-1", sessionId, exServer1, emptyList(), activeEnergyKcal = 12.0, allowDetachedSync = true, ownerId = "srv-a")
+            ),
+            unresolved = emptyList(),
+            planExercises = planAfter,
+            baselineServerIdsByLocal = emptyMap(),
+            alreadyMatchedServerIds = emptySet(),
+            stopIntent = stopIntent
+        )
+        assertTrue(finishStore.enqueue(finishSnap))
+        assertTrue(finishStore.markSummariesAccepted("snap-stop-1", setOf("sum-stop-1")))
+        // Still persisted because stopIntent has not been dispatched yet!
+        assertFalse(finishStore.isEmpty())
+        val restartedFinish = makeFinishStore(hydrate = true)
+        val restoredSnap = restartedFinish.listAll().single()
+        assertEquals("workoutStop-cid-1", restoredSnap.stopIntent?.stopClientId)
+        assertEquals(120, restoredSnap.stopIntent?.elapsedSeconds)
+        assertEquals(true, restoredSnap.stopIntent?.sendPresetWaiting)
+        assertEquals("set-cid-1", restoredSnap.stopIntent?.completedSets?.single()?.clientId)
+        // OutboundPayloads.workoutStop preserves deterministic clientId.
+        val stopJson = OutboundPayloads.workoutStop(
+            sessionId = sessionId,
+            completedSets = restoredSnap.stopIntent!!.completedSets,
+            ownerId = "srv-a",
+            allowDetachedSync = true,
+            finishedAtMs = restoredSnap.stopIntent!!.finishedAtMs,
+            elapsedSeconds = restoredSnap.stopIntent!!.elapsedSeconds,
+            clientId = restoredSnap.stopIntent!!.stopClientId
+        )
+        assertEquals("workoutStop-cid-1", stopJson.optString("clientId"))
+        // Once markStopDispatched runs, snapshot settles and clears disk.
+        assertTrue(restartedFinish.markStopDispatched("snap-stop-1"))
+        assertTrue(restartedFinish.isEmpty())
+        assertNull(rawFinish)
+    }
+
+    @Test
+    fun directTelemetryReceiptsSpillPromotionDurableListAndFrozenPlannedBatches() {
+        val sessionId = "99999999-1111-4111-8111-999999999999"
+        val exServer1 = "aaaaaaaa-2222-4222-8222-111111111111"
+
+        fun makeOp(
+            id: String,
+            accountGen: Long = 10L,
+            ownerId: String = "srv-a",
+            attempts: Int = 0,
+            nextAttemptAtMs: Long = 0L,
+            pendingPhoneHandoff: Boolean = false
+        ) = WearSessionManager.PendingDirectTelemetryOp(
+            opId = id,
+            ownerId = ownerId,
+            accountGen = accountGen,
+            attempts = attempts,
+            nextAttemptAtMs = nextAttemptAtMs,
+            pendingPhoneHandoff = pendingPhoneHandoff,
+            batch = HeartRateBatch(
+                clientId = id,
+                sessionId = sessionId,
+                exerciseEntryId = exServer1,
+                samples = listOf(HeartRateSample("2026-12-10T20:00:00.000Z", 126.0)),
+                activeEnergyKcal = 9.0,
+                durationMinutes = 1.5,
+                allowDetachedSync = true,
+                ownerId = ownerId
+            )
+        )
+
+        // 1. DirectTelemetryQueueStore.intakeAdditions moving an existing dirty spill op into a
+        //    newly freed primary slot preserves `attempts`, `nextAttemptAtMs`, and sticky handoff.
+        var primary = mutableListOf(makeOp("p-old"))
+        var spill = mutableListOf(makeOp("s-move", attempts = 3, nextAttemptAtMs = 55_000L))
+        var receipts = LinkedHashMap<String, WearSessionManager.AcceptedTelemetryReceipt>()
+        var allowSpillWrite = false
+        fun buildQueue() = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primary.toList() },
+            savePersisted = { next ->
+                primary = next.toMutableList()
+                true
+            },
+            loadSpill = { spill.toList() },
+            saveSpill = { next ->
+                if (allowSpillWrite) {
+                    spill = next.toMutableList()
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(receipts) },
+            saveAcceptedReceipts = { next ->
+                receipts = LinkedHashMap(next)
+                true
+            },
+            maxOps = 1,
+            maxAcceptedReceipts = 4
+        )
+        val q1 = buildQueue()
+        // Mutate s-move in spill while spill write fails -> spillDirty = true with attempts=5.
+        assertFalse(
+            q1.updateOp("s-move") { existing ->
+                existing.copy(attempts = 5, nextAttemptAtMs = 92_000L, pendingPhoneHandoff = true)
+            }
+        )
+        // Free the primary slot, allow spill cleanup, and re-intake s-move with fresh attempts=0.
+        assertTrue(q1.removeOp("p-old", nowMs = 1_000L))
+        allowSpillWrite = true
+        val moved = q1.intakeAdditions(listOf(makeOp("s-move", attempts = 0, nextAttemptAtMs = 0L)), nowMs = 2_000L)
+        assertTrue(moved.allDurablyPersisted)
+        assertEquals(setOf("s-move"), moved.acceptedOpIds)
+        val promoted = primary.single()
+        assertEquals("s-move", promoted.opId)
+        assertEquals(5, promoted.attempts)
+        assertEquals(92_000L, promoted.nextAttemptAtMs)
+        assertTrue(promoted.pendingPhoneHandoff)
+
+        // 2. Durable acceptance receipts recognize already-uploaded & removed ops across restarts
+        //    without re-enqueuing, and prune on account retirement.
+        assertTrue(q1.removeOp("s-move", nowMs = 3_000L))
+        assertTrue(primary.isEmpty())
+        assertTrue(spill.isEmpty())
+        val restartedQ = buildQueue()
+        val duplicateAfterRestart = restartedQ.intakeAdditions(listOf(makeOp("s-move")), nowMs = 4_000L)
+        assertTrue(duplicateAfterRestart.allDurablyPersisted)
+        assertEquals(setOf("s-move"), duplicateAfterRestart.acceptedOpIds)
+        assertTrue(primary.isEmpty())
+        assertTrue(spill.isEmpty())
+        // Prune retired generations clears old receipts cleanly.
+        val (removedRetired, emptyAfterPrune) = restartedQ.pruneRetired(retiredThroughGeneration = 10L, nowMs = 5_000L)
+        assertTrue(removedRetired)
+        assertTrue(emptyAfterPrune)
+        assertTrue(receipts.isEmpty())
+
+        // 3. PendingFinishTelemetryStore.listDurable excludes uncommitted enqueueInMemory snapshots
+        //    until persistNow/persistSnapshot commits to disk.
+        var finishRaw: String? = null
+        var allowFinishSave = true
+        val finishStore = PendingFinishTelemetryStore(
+            loadPersisted = { finishRaw },
+            savePersisted = { next ->
+                if (allowFinishSave) {
+                    finishRaw = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val snapCommitted = PendingFinishTelemetryStore.Snapshot(
+            snapshotId = "snap-durable-1",
+            sessionId = sessionId,
+            ownerId = "srv-a",
+            accountGen = 10L,
+            remainingSummaries = listOf(makeOp("sum-1").batch),
+            unresolved = emptyList(),
+            planExercises = emptyList(),
+            baselineServerIdsByLocal = emptyMap(),
+            alreadyMatchedServerIds = emptySet()
+        )
+        assertTrue(finishStore.enqueue(snapCommitted))
+        assertTrue(finishStore.isDurablyPersisted("snap-durable-1"))
+
+        allowFinishSave = false
+        val snapUncommitted = snapCommitted.copy(
+            snapshotId = "snap-uncommitted-2",
+            remainingSummaries = listOf(makeOp("sum-2").batch)
+        )
+        finishStore.enqueueInMemory(snapUncommitted)
+        assertFalse(finishStore.persistSnapshot("snap-uncommitted-2"))
+        assertFalse(finishStore.isDurablyPersisted("snap-uncommitted-2"))
+        assertEquals(listOf("snap-durable-1"), finishStore.listDurable().map { it.snapshotId })
+        assertEquals(listOf("snap-durable-1", "snap-uncommitted-2"), finishStore.listAll().map { it.snapshotId })
+
+        allowFinishSave = true
+        assertTrue(finishStore.persistSnapshot("snap-uncommitted-2"))
+        assertTrue(finishStore.isDurablyPersisted("snap-uncommitted-2"))
+        assertEquals(listOf("snap-durable-1", "snap-uncommitted-2"), finishStore.listDurable().map { it.snapshotId })
+
+        // 4. DeferredWatchTelemetryStore.planResolution persists frozen planned batch groups
+        //    BEFORE returning; across restart + new capture C on the same local exercise, the
+        //    already-planned group A+B keeps its exact clientId/payload while C plans separately.
+        var deferredRaw: String? = null
+        var allowDeferredSave = true
+        fun buildDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredRaw },
+            savePersisted = { next ->
+                if (allowDeferredSave) {
+                    deferredRaw = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val planBefore = listOf(PlannedExercise(exerciseEntryId = "watch_ex_freeze", name = "Curl", sets = emptyList()))
+        val planAfter = listOf(PlannedExercise(exerciseEntryId = exServer1, name = "Curl", sets = emptyList()))
+        val captureA = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:01:00.000Z", 120.0)),
+            activeEnergyKcal = 10.0,
+            durationMinutes = 1.0,
+            clientId = "cap-A"
+        )
+        val captureB = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:02:00.000Z", 128.0)),
+            activeEnergyKcal = 15.0,
+            durationMinutes = 1.5,
+            clientId = "cap-B"
+        )
+        val captureC = WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+            localExerciseEntryId = "watch_ex_freeze",
+            samples = listOf(HeartRateSample("2026-12-10T20:03:00.000Z", 132.0)),
+            activeEnergyKcal = 8.0,
+            durationMinutes = 0.5,
+            clientId = "cap-C"
+        )
+        val deferred1 = buildDeferred()
+        assertTrue(
+            deferred1.retain(
+                sessionId = sessionId,
+                planExercises = planBefore,
+                unresolved = listOf(captureA, captureB),
+                ownerId = "srv-a",
+                accountGen = 10L
+            )
+        )
+        // If persisting a new planned batch fails, planResolution reports persistenceFailed and
+        // does not emit an unpersisted planned group.
+        allowDeferredSave = false
+        val failedPlan = deferred1.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertTrue(failedPlan.persistenceFailed)
+        assertTrue(failedPlan.batches.isEmpty())
+
+        // Once persistence succeeds, A+B freezes and persists as plannedBatch AB.
+        allowDeferredSave = true
+        val planAB = deferred1.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertFalse(planAB.persistenceFailed)
+        assertEquals(1, planAB.batches.size)
+        val plannedABId = planAB.batches.single().clientId
+        assertEquals(25.0, planAB.batches.single().activeEnergyKcal)
+        assertEquals(setOf("cap-A", "cap-B"), planAB.entries.single().contributingClientIds)
+
+        // Simulate crash/restart before commitResolution persists, then capture C arrives for the
+        // same local exercise.
+        val deferredAfterRestart = buildDeferred()
+        assertTrue(
+            deferredAfterRestart.retain(
+                sessionId = sessionId,
+                planExercises = planBefore,
+                unresolved = listOf(captureC),
+                ownerId = "srv-a",
+                accountGen = 10L
+            )
+        )
+        val retryPlan = deferredAfterRestart.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertFalse(retryPlan.persistenceFailed)
+        assertEquals(2, retryPlan.batches.size)
+        val firstGroup = retryPlan.entries[0]
+        val secondGroup = retryPlan.entries[1]
+        assertEquals(plannedABId, firstGroup.batch.clientId)
+        assertEquals(25.0, firstGroup.batch.activeEnergyKcal)
+        assertEquals(setOf("cap-A", "cap-B"), firstGroup.contributingClientIds)
+        assertEquals("cap-C", secondGroup.batch.clientId)
+        assertEquals(8.0, secondGroup.batch.activeEnergyKcal)
+        assertEquals(setOf("cap-C"), secondGroup.contributingClientIds)
+
+        // Committing only plannedABId retires A+B while keeping C intact; committing C settles session.
+        assertTrue(deferredAfterRestart.commitResolution(sessionId, retryPlan, setOf(plannedABId)))
+        assertTrue(deferredAfterRestart.hasPending(sessionId))
+        val onlyCPlan = deferredAfterRestart.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertEquals(listOf("cap-C"), onlyCPlan.batches.map { it.clientId })
+        assertTrue(deferredAfterRestart.commitResolution(sessionId, onlyCPlan, setOf("cap-C")))
+        assertFalse(deferredAfterRestart.hasPending(sessionId))
+        assertFalse(deferredAfterRestart.hasPersistedPlannedBatches())
+        assertNull(deferredRaw)
+
+        // 5. DirectTelemetryQueueStore refuses dispatch until an op's durable acceptance receipt
+        //    commits on disk, and if removeOp hits a receipt write failure it excludes the op
+        //    from further delivery while keeping the row on disk until the receipt commits.
+        var rPrimary = mutableListOf(makeOp("r-op-1"))
+        var rReceipts = LinkedHashMap<String, WearSessionManager.AcceptedTelemetryReceipt>()
+        var allowReceiptSave = false
+        fun buildReceiptStore() = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { rPrimary.toList() },
+            savePersisted = { next ->
+                rPrimary = next.toMutableList()
+                true
+            },
+            loadSpill = { emptyList() },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(rReceipts) },
+            saveAcceptedReceipts = { next ->
+                if (allowReceiptSave) {
+                    rReceipts = LinkedHashMap(next)
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 2
+        )
+        val rq = buildReceiptStore()
+        // Receipt disk save fails -> selectNextReadyAndClaim MUST NOT dispatch r-op-1 yet!
+        val blockedSel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 1_000L)
+        assertNull(blockedSel.nextReady)
+        assertNotNull(blockedSel.nextRetryAtMs)
+        // Once receipt storage recovers, selectNextReadyAndClaim commits the receipt and dispatches.
+        allowReceiptSave = true
+        val readySel = rq.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 12_000L)
+        assertEquals("r-op-1", readySel.nextReady?.opId)
+        assertTrue(rReceipts.containsKey("r-op-1"))
+        assertTrue(rq.removeOp("r-op-1", nowMs = 12_500L))
+        assertTrue(rPrimary.isEmpty())
+        val restartedRq = buildReceiptStore()
+        val reintake = restartedRq.intakeAdditions(listOf(makeOp("r-op-1")), nowMs = 13_000L)
+        assertEquals(setOf("r-op-1"), reintake.acceptedOpIds)
+        assertTrue(rPrimary.isEmpty())
+
+        // If removeOp is called for a delivered op while receipt persistence fails, it immediately
+        // excludes the op from further delivery while keeping its disk row until receipt commits.
+        rPrimary = mutableListOf(makeOp("r-op-2"))
+        allowReceiptSave = false
+        val rq2 = buildReceiptStore()
+        assertFalse(rq2.removeOp("r-op-2", nowMs = 20_000L))
+        assertEquals(listOf("r-op-2"), rPrimary.map { it.opId })
+        val afterSettledFailSel = rq2.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 21_000L)
+        assertNull(afterSettledFailSel.nextReady)
+        assertNotNull(afterSettledFailSel.nextRetryAtMs)
+        allowReceiptSave = true
+        assertTrue(rq2.retrySettledRemovalsIfDue(nowMs = 35_000L))
+        assertTrue(rPrimary.isEmpty())
+        assertTrue(rReceipts.containsKey("r-op-2"))
+
+        // If an earlier op needs a receipt write during receipt backoff, selectNextReadyAndClaim
+        // skips it without retrying disk I/O and still dispatches a later op with a durable receipt.
+        rPrimary = mutableListOf(makeOp("r-unreceipted"), makeOp("r-durable"))
+        rReceipts = linkedMapOf(
+            "r-durable" to WearSessionManager.AcceptedTelemetryReceipt(
+                accountGen = 10L,
+                ownerId = "srv-a"
+            )
+        )
+        var receiptSaveAttempts = 0
+        val rqSkip = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { rPrimary.toList() },
+            savePersisted = { next ->
+                rPrimary = next.toMutableList()
+                true
+            },
+            loadSpill = { emptyList() },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            loadAcceptedReceipts = { LinkedHashMap(rReceipts) },
+            saveAcceptedReceipts = {
+                receiptSaveAttempts += 1
+                false
+            },
+            maxOps = 4
+        )
+        val skippedSel = rqSkip.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 40_000L)
+        assertEquals("r-durable", skippedSel.nextReady?.opId)
+        assertNotNull(skippedSel.nextRetryAtMs)
+        assertEquals(1, receiptSaveAttempts)
+        // Re-polling within receipt backoff does not hammer saveAcceptedReceipts again.
+        val duringBackoffSel = rqSkip.selectNextReadyAndClaim(currentGen = 10L, activeOwner = "srv-a", nowMs = 41_000L)
+        assertNull(duringBackoffSel.nextReady)
+        assertNotNull(duringBackoffSel.nextRetryAtMs)
+        assertEquals(1, receiptSaveAttempts)
+
+        // 7. claimCurrentOverflowForSpill excludes primary ops with future nextAttemptAtMs.
+        val oPrimary = listOf(
+            makeOp("backed-off", nextAttemptAtMs = 50_000L),
+            makeOp("due-now", nextAttemptAtMs = 5_000L)
+        )
+        val oSpill = listOf(makeOp("spilled-1"))
+        val oQueue = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { oPrimary },
+            savePersisted = { true },
+            loadSpill = { oSpill },
+            saveSpill = { true },
+            loadSettledSpillIds = { emptySet() },
+            saveSettledSpillIds = { true },
+            maxOps = 2
+        )
+        val overflowClaimed = oQueue.claimCurrentOverflowForSpill(
+            currentGen = 10L,
+            activeOwner = "srv-a",
+            excludeIds = emptySet(),
+            nowMs = 10_000L
+        )
+        assertEquals(listOf("due-now"), overflowClaimed.map { it.opId })
+
+        // 6. DeferredWatchTelemetryStore.listPersistedPlannedResolutions exposes frozen planned
+        //    batches after restart even when no fresh plan update is cached in memory.
+        var restartDeferredRaw: String? = null
+        fun buildRestartDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { restartDeferredRaw },
+            savePersisted = { next ->
+                restartDeferredRaw = next
+                true
+            },
+            hydrateOnInit = true
+        )
+        val dInit = buildRestartDeferred()
+        assertTrue(dInit.retain(sessionId, planBefore, listOf(captureA), ownerId = "srv-a", accountGen = 10L))
+        val plannedInit = dInit.planResolution(sessionId, planAfter, ownerId = "srv-a", accountGen = 10L)
+        assertEquals(listOf("cap-A"), plannedInit.batches.map { it.clientId })
+        assertTrue(dInit.hasPersistedPlannedBatches())
+        val dRestart = buildRestartDeferred()
+        assertTrue(dRestart.hasPersistedPlannedBatches())
+        assertTrue(dRestart.listPersistedPlannedResolutions(ownerId = "srv-b", accountGen = 10L).isEmpty())
+        assertTrue(dRestart.listPersistedPlannedResolutions(ownerId = "srv-a", accountGen = 11L).isEmpty())
+        val replayed = dRestart.listPersistedPlannedResolutions(ownerId = "srv-a", accountGen = 10L)
+        assertEquals(setOf(sessionId), replayed.keys)
+        assertEquals(listOf("cap-A"), replayed[sessionId]?.batches?.map { it.clientId })
+        assertTrue(dRestart.commitResolution(sessionId, replayed[sessionId]!!, setOf("cap-A")))
+        assertFalse(dRestart.hasPersistedPlannedBatches())
+        assertNull(restartDeferredRaw)
+    }
+
+    @Test
+    fun pr4086R2ReviewRegressions() {
+        val exA = "11111111-1111-4111-8111-111111111111"
+        val exB = "22222222-2222-4222-8222-222222222222"
+        val sessionId = "0831e684-d126-4d2c-ad6b-42f130c5b4ad"
+
+        // Thread #7: Persisted PendingResolutionPlans survive process restart after a failed
+        // DeferredWatchTelemetryStore.planResolution write and resolve deferred readings cleanly.
+        val savedPlanMap = linkedMapOf(
+            sessionId to WorkoutSessionStore.PendingResolutionPlan(
+                sessionId = sessionId,
+                ownerId = "srv-a",
+                accountGen = 7L,
+                exercises = listOf(
+                    PlannedExercise(exerciseEntryId = exA, name = "Bench Press", exerciseId = "lib-bench", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = exB, name = "Seated Cable Row", exerciseId = "lib-row", sets = emptyList())
+                ),
+                seq = 3L
+            )
+        )
+        val encodedPlans = WorkoutSessionStore.serializePendingResolutionPlans(savedPlanMap)
+        assertNotNull(encodedPlans)
+        val restoredPlans = WorkoutSessionStore.deserializePendingResolutionPlans(encodedPlans)
+        assertEquals(setOf(sessionId), restoredPlans.keys)
+        val restoredPlan = restoredPlans[sessionId]!!
+        assertEquals("srv-a", restoredPlan.ownerId)
+        assertEquals(7L, restoredPlan.accountGen)
+        assertEquals(3L, restoredPlan.seq)
+        assertEquals(0L, WorkoutSessionStore.rebaseHydratedResolutionPlan(restoredPlan).seq)
+        assertEquals(listOf("lib-bench", "lib-row"), restoredPlan.exercises.map { it.exerciseId })
+
+        var deferredDisk: String? = null
+        var allowDeferredWrite = true
+        fun makeDeferred() = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredDisk },
+            savePersisted = { next ->
+                if (allowDeferredWrite) {
+                    deferredDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            hydrateOnInit = true
+        )
+        val beforeRestart = makeDeferred()
+        assertTrue(
+            beforeRestart.retain(
+                sessionId = sessionId,
+                planExercises = listOf(
+                    PlannedExercise(exerciseEntryId = exA, name = "Bench Press", exerciseId = "lib-bench", sets = emptyList()),
+                    PlannedExercise(exerciseEntryId = "watch_ex_row", name = "Cable Row", exerciseId = "lib-row", sets = emptyList())
+                ),
+                unresolved = listOf(
+                    WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                        localExerciseEntryId = "watch_ex_row",
+                        samples = listOf(
+                            HeartRateSample("2026-12-10T18:00:00.000Z", 122.0),
+                            HeartRateSample("2026-12-10T18:00:20.000Z", 128.0)
+                        ),
+                        activeEnergyKcal = 11.0,
+                        durationMinutes = 1.5,
+                        clientId = "deferred-restart-cap"
+                    )
+                ),
+                baselineServerIdsByLocal = mapOf("watch_ex_row" to setOf(exA)),
+                ownerId = "srv-a",
+                accountGen = 7L
+            )
+        )
+        // Simulate disk write failure during planResolution before process kill.
+        allowDeferredWrite = false
+        val failedPlan = beforeRestart.planResolution(
+            sessionId = sessionId,
+            nextExercises = restoredPlan.exercises,
+            ownerId = "srv-a",
+            accountGen = 7L
+        )
+        assertTrue(failedPlan.persistenceFailed)
+        assertTrue(failedPlan.batches.isEmpty())
+        // After restart, storage recovers and the persisted replacement plan resolves the capture.
+        allowDeferredWrite = true
+        val afterRestart = makeDeferred()
+        val recoveredPlan = afterRestart.planResolution(
+            sessionId = sessionId,
+            nextExercises = restoredPlan.exercises,
+            ownerId = "srv-a",
+            accountGen = 7L
+        )
+        assertFalse(recoveredPlan.persistenceFailed)
+        assertEquals(listOf("deferred-restart-cap"), recoveredPlan.batches.map { it.clientId })
+        assertEquals(listOf(exB), recoveredPlan.batches.map { it.exerciseEntryId })
+
+        // Thread #8: Cumulative phone update completing both A and B while B's rest is running
+        // attributes rest telemetry to B via explicit restSetId/restExerciseEntryId (and also
+        // picks B for older senders that omit explicit rest origin fields).
+        val stepA = WorkoutStep(
+            setId = "set-a",
+            exerciseEntryId = exA,
+            exerciseName = "Bench Press",
+            setIndexInExercise = 1,
+            totalSetsInExercise = 1,
+            setType = "normal",
+            supersetRun = null,
+            bodyweight = false,
+            timed = false,
+            carry = false,
+            weighted = false,
+            targetWeightKg = 60.0,
+            targetReps = 10.0,
+            targetDurationSec = null,
+            previousDurationSec = null,
+            targetDistanceKm = null,
+            restSeconds = 90,
+            restAfterSeconds = 90
+        )
+        val stepB = WorkoutStep(
+            setId = "set-b",
+            exerciseEntryId = exB,
+            exerciseName = "Row",
+            setIndexInExercise = 1,
+            totalSetsInExercise = 2,
+            setType = "normal",
+            supersetRun = null,
+            bodyweight = false,
+            timed = false,
+            carry = false,
+            weighted = false,
+            targetWeightKg = 50.0,
+            targetReps = 10.0,
+            targetDurationSec = null,
+            previousDurationSec = null,
+            targetDistanceKm = null,
+            restSeconds = 90,
+            restAfterSeconds = 90
+        )
+        val parsedUpdate = ContextPayloadMapper.parseSetTargets(
+            JSONObject()
+                .put("sessionId", sessionId)
+                .put("revision", 5.0)
+                .put("targets", JSONArray())
+                .put("completedSetIds", JSONArray(listOf("set-a", "set-b")))
+                .put("restState", "resting")
+                .put("restEndsAt", 200_000.0)
+                .put("restDurationSeconds", 90)
+                .put("restSetId", "set-b")
+                .put("restExerciseEntryId", exB)
+        )
+        assertNotNull(parsedUpdate)
+        val parsedRest = parsedUpdate!!.rest as PhoneRest.Resting
+        assertEquals("set-b", parsedRest.setId)
+        assertEquals(exB, parsedRest.exerciseEntryId)
+
+        val explicitAttr = resolvePhoneRestCompletedAttribution(
+            incomingRest = parsedRest,
+            validIncomingPhoneRest = true,
+            updatedSteps = listOf(stepA, stepB),
+            curStepBefore = stepA,
+            newlyPhoneConfirmedIds = setOf("set-a", "set-b")
+        )
+        assertEquals(exB, explicitAttr.exerciseEntryId)
+        assertEquals("set-b", explicitAttr.setId)
+        assertTrue(explicitAttr.fromExplicitRest)
+
+        val legacyCumulativeAttr = resolvePhoneRestCompletedAttribution(
+            incomingRest = PhoneRest.Resting(endsAtMs = 200_000L, durationSeconds = 90),
+            validIncomingPhoneRest = true,
+            updatedSteps = listOf(stepA, stepB),
+            curStepBefore = stepA,
+            newlyPhoneConfirmedIds = setOf("set-a", "set-b")
+        )
+        assertEquals(exB, legacyCumulativeAttr.exerciseEntryId)
+        assertEquals("set-b", legacyCumulativeAttr.setId)
+        assertFalse(legacyCumulativeAttr.fromExplicitRest)
+
+        // Thread #10: DirectWorkoutPersistedState preserves owner-scoped acceptedStopIds across
+        // restarts so finish retries recognize an already-delivered stop without re-enqueueing.
+        val stopStateJson = WearSessionManager.serializeDirectWorkoutState(
+            ops = emptyList(),
+            conflicts = emptyList(),
+            revisions = mapOf(sessionId to 7),
+            ownerId = "srv-a",
+            acceptedStopIds = listOf("workoutStop_${sessionId}_abc")
+        )
+        assertNotNull(stopStateJson)
+        val restoredSameOwner = WearSessionManager.deserializeDirectWorkoutState(
+            raw = stopStateJson,
+            activeOwner = "srv-a",
+            enqueuedGeneration = 5L
+        )
+        assertEquals(listOf("workoutStop_${sessionId}_abc"), restoredSameOwner.acceptedStopIds)
+        val restoredOtherOwner = WearSessionManager.deserializeDirectWorkoutState(
+            raw = stopStateJson,
+            activeOwner = "srv-b",
+            enqueuedGeneration = 5L
+        )
+        assertTrue(restoredOtherOwner.acceptedStopIds.isEmpty())
+
+        // Thread #11: Standalone watch with no connected phone keeps direct HTTP retries with
+        // capped backoff rather than permanently pinning to phone delivery, while connected
+        // phone hands off and already-pinned ops stay pinned.
+        val standaloneAfter5 = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 5,
+            hasConnectedPhoneNode = false,
+            alreadyPinnedToPhone = false
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(
+                WearSessionManager.DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS
+            ),
+            standaloneAfter5
+        )
+        val connectedAfter5 = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 5,
+            hasConnectedPhoneNode = true,
+            alreadyPinnedToPhone = false
+        )
+        assertEquals(WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone, connectedAfter5)
+        val alreadyPinnedNoPhone = WearSessionManager.resolveDirectTelemetryTransientRetry(
+            attempts = 0,
+            hasConnectedPhoneNode = false,
+            alreadyPinnedToPhone = true
+        )
+        assertEquals(WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone, alreadyPinnedNoPhone)
+    }
+
+    @Test
+    fun pr4086Round3HardeningParity() {
+        val sessionId = "66666666-6666-4666-8666-666666666666"
+        val exBase = "11111111-1111-4111-8111-111111111111"
+        val phoneRowUuid = "22222222-2222-4222-8222-222222222222"
+        val watchRowUuid = "33333333-3333-4333-8333-333333333333"
+        val otherRowUuid = "44444444-4444-4444-8444-444444444444"
+
+        // Thread #5: PhoneRest.hasSameTimerAs ignores setId/exerciseEntryId remaps so remapping
+        // a temp rest trigger set ID never restarts an active wrist countdown.
+        val restTempOrigin = PhoneRest.Resting(
+            endsAtMs = 500_000L,
+            durationSeconds = 60,
+            setId = "-1",
+            exerciseEntryId = exBase
+        )
+        val restRemappedOrigin = PhoneRest.Resting(
+            endsAtMs = 500_000L,
+            durationSeconds = 60,
+            setId = "301",
+            exerciseEntryId = exBase
+        )
+        val restExtendedDeadline = PhoneRest.Resting(
+            endsAtMs = 515_000L,
+            durationSeconds = 75,
+            setId = "301",
+            exerciseEntryId = exBase
+        )
+        assertTrue(restRemappedOrigin.hasSameTimerAs(restTempOrigin))
+        assertFalse(restExtendedDeadline.hasSameTimerAs(restRemappedOrigin))
+        assertFalse(PhoneRest.Paused.hasSameTimerAs(restTempOrigin))
+        assertTrue(PhoneRest.Ready.hasSameTimerAs(PhoneRest.Ready))
+
+        // Thread #6 & #11: Shared entry-UUID correlation prevents concurrent phone + watch adds
+        // of the SAME library exercise from stealing watch telemetry, while preserving library ID
+        // matching (including renames) and rejecting same-name conflicting library IDs for legacy phones.
+        val watchLocalId = "watch_ex_$watchRowUuid"
+        assertEquals(watchRowUuid, extractWatchAddedExpectedUuid(watchLocalId))
+        assertNull(extractWatchAddedExpectedUuid("watch_ex_legacy"))
+
+        val editJson = OutboundPayloads.workoutEdit(
+            sessionId = sessionId,
+            clientId = "edit-add-1",
+            action = WorkoutEditAction.AddExercise(
+                exerciseId = "lib-row",
+                exerciseEntryId = watchRowUuid
+            )
+        )
+        assertEquals("addExercise", editJson.getString("action"))
+        assertEquals("lib-row", editJson.getString("exerciseId"))
+        assertEquals(watchRowUuid, editJson.getString("exerciseEntryId"))
+
+        val parsedCorrelatedPlan = ContextPayloadMapper.parseWorkoutPlan(
+            JSONObject()
+                .put("sessionId", sessionId)
+                .put("workoutName", "Upper")
+                .put("watchAddEntryId", true)
+                .put(
+                    "exercises",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("exerciseEntryId", phoneRowUuid)
+                            .put("exerciseId", "lib-row")
+                            .put("name", "Row")
+                            .put("sets", JSONArray().put(JSONObject().put("setId", "s1")))
+                    )
+                )
+        )
+        assertNotNull(parsedCorrelatedPlan)
+        assertTrue(parsedCorrelatedPlan!!.supportsWatchAddEntryId)
+
+        val localRow = PlannedExercise(
+            exerciseEntryId = watchLocalId,
+            name = "Row",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+        val phoneRow = PlannedExercise(
+            exerciseEntryId = phoneRowUuid,
+            name = "Row",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+        val watchRowServer = PlannedExercise(
+            exerciseEntryId = watchRowUuid,
+            name = "Cable Row (Renamed)",
+            exerciseId = "lib-row",
+            sets = emptyList()
+        )
+
+        // With strict correlation (modern phone), phone's concurrent Row MUST NOT steal watch's capture.
+        val strictEarly = reconcileRemovedWatchExercises(
+            prevExercises = listOf(localRow),
+            nextExercises = listOf(phoneRow),
+            baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+            strictWatchAddCorrelation = true
+        )
+        assertTrue(strictEarly.isEmpty())
+
+        // Once the watch's own UUID arrives alongside the phone's Row, exact UUID matches cleanly.
+        val strictArrived = reconcileRemovedWatchExercises(
+            prevExercises = listOf(localRow),
+            nextExercises = listOf(phoneRow, watchRowServer),
+            baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+            strictWatchAddCorrelation = true
+        )
+        assertEquals(listOf(watchLocalId to watchRowUuid), strictArrived)
+
+        // Legacy phone (strictWatchAddCorrelation = false): library ID conflict still rejected even with same name,
+        // while matching library ID resolves even if renamed.
+        val conflictingSameName = matchReconciledWatchExercisesByIdentity(
+            prevLocal = listOf(ReconciliationExerciseCandidate("watch_ex_old", "Row", "lib-row-a")),
+            candidateServer = listOf(ReconciliationExerciseCandidate(otherRowUuid, "Row", "lib-row-b")),
+            baselineServerIdsByLocal = mapOf("watch_ex_old" to setOf(exBase)),
+            strictWatchAddCorrelation = false
+        )
+        assertTrue(conflictingSameName.isEmpty())
+
+        val renamedSameLibraryId = matchReconciledWatchExercisesByIdentity(
+            prevLocal = listOf(ReconciliationExerciseCandidate("watch_ex_old", "Row", "lib-row-a")),
+            candidateServer = listOf(ReconciliationExerciseCandidate(otherRowUuid, "Seated Row", "lib-row-a")),
+            baselineServerIdsByLocal = mapOf("watch_ex_old" to setOf(exBase)),
+            strictWatchAddCorrelation = false
+        )
+        assertEquals(listOf("watch_ex_old" to otherRowUuid), renamedSameLibraryId)
+
+        // Thread #7 & #11: PendingResolutionPlan persists supportsWatchAddEntryId across restarts,
+        // and DeferredWatchTelemetryStore enforces strictWatchAddCorrelation against concurrent phone adds.
+        val serializedPlan = WorkoutSessionStore.serializePendingResolutionPlans(
+            mapOf(
+                sessionId to WorkoutSessionStore.PendingResolutionPlan(
+                    sessionId = sessionId,
+                    ownerId = "srv-a",
+                    accountGen = 2L,
+                    exercises = listOf(phoneRow),
+                    seq = 4L,
+                    supportsWatchAddEntryId = true
+                )
+            )
+        )
+        val restoredPlan = WorkoutSessionStore.deserializePendingResolutionPlans(serializedPlan)[sessionId]
+        assertNotNull(restoredPlan)
+        assertTrue(restoredPlan!!.supportsWatchAddEntryId)
+
+        var deferredDisk: String? = null
+        val deferredStore = DeferredWatchTelemetryStore(
+            loadPersisted = { deferredDisk },
+            savePersisted = { next -> deferredDisk = next; true }
+        )
+        assertTrue(
+            deferredStore.retain(
+                sessionId = sessionId,
+                planExercises = listOf(localRow),
+                unresolved = listOf(
+                    WatchExerciseTelemetryAccumulator.UnresolvedWatchExerciseTelemetry(
+                        localExerciseEntryId = watchLocalId,
+                        samples = listOf(
+                            HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                            HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+                        ),
+                        activeEnergyKcal = 12.0,
+                        durationMinutes = 1.0,
+                        clientId = "deferred-row-1"
+                    )
+                ),
+                baselineServerIdsByLocal = mapOf(watchLocalId to setOf(exBase)),
+                ownerId = "srv-a",
+                accountGen = 2L
+            )
+        )
+        val blockedByPhoneRow = deferredStore.planResolution(
+            sessionId = sessionId,
+            nextExercises = listOf(phoneRow),
+            ownerId = "srv-a",
+            accountGen = 2L,
+            strictWatchAddCorrelation = true
+        )
+        assertTrue(blockedByPhoneRow.entries.isEmpty())
+        val matchedWatchRow = deferredStore.planResolution(
+            sessionId = sessionId,
+            nextExercises = listOf(phoneRow, watchRowServer),
+            ownerId = "srv-a",
+            accountGen = 2L,
+            strictWatchAddCorrelation = true
+        )
+        assertEquals(1, matchedWatchRow.entries.size)
+        assertEquals(watchRowUuid, matchedWatchRow.entries[0].serverExerciseEntryId)
+
+        // Thread #8: Promoting a failed spill operation into a freed primary slot preserves nextAttemptAtMs
+        // instead of resetting it to 0, while newly created spill ops still start at 0.
+        val sampleBatch = HeartRateBatch(
+            clientId = "spill-batch-1",
+            sessionId = sessionId,
+            exerciseEntryId = exBase,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+            ),
+            activeEnergyKcal = 10.0,
+            allowDetachedSync = true,
+            ownerId = "srv-a"
+        )
+        var primaryDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "prim-1",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                batch = sampleBatch.copy(clientId = "prim-1")
+            )
+        )
+        var spillDisk = emptyList<WearSessionManager.PendingDirectTelemetryOp>()
+        val spillStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { primaryDisk },
+            savePersisted = { next -> primaryDisk = next; true },
+            loadSpill = { spillDisk },
+            saveSpill = { next -> spillDisk = next; true },
+            maxOps = 1
+        )
+        val spillIntake = spillStore.intakeAdditions(
+            additions = listOf(
+                WearSessionManager.PendingDirectTelemetryOp(
+                    opId = "spill-1",
+                    ownerId = "srv-a",
+                    accountGen = 1L,
+                    attempts = 0,
+                    nextAttemptAtMs = 0L,
+                    batch = sampleBatch.copy(clientId = "spill-1")
+                )
+            ),
+            nowMs = 1_000L
+        )
+        assertEquals(setOf("spill-1"), spillIntake.acceptedOpIds)
+        assertEquals(0L, spillDisk.single().nextAttemptAtMs)
+        // Simulate HTTP retry backoff recorded on the spill op while primary slot is still occupied.
+        assertTrue(
+            spillStore.updateOp("spill-1", nowMs = 1_000L) { op ->
+                op.copy(attempts = 1, nextAttemptAtMs = 6_000L)
+            }
+        )
+        // Free primary slot, then select at nowMs = 2_000L -> spill-1 promotes to primary
+        // keeping nextAttemptAtMs = 6_000L instead of becoming immediately ready.
+        assertTrue(spillStore.removeOp("prim-1", nowMs = 2_000L))
+        val selectionAfterPromote = spillStore.selectNextReadyAndClaim(
+            currentGen = 1L,
+            activeOwner = "srv-a",
+            nowMs = 2_000L
+        )
+        assertNull(selectionAfterPromote.nextReady)
+        assertEquals(6_000L, selectionAfterPromote.nextRetryAtMs)
+        assertEquals(6_000L, primaryDisk.single { it.opId == "spill-1" }.nextAttemptAtMs)
+
+        // Thread #10: FallbackToPhone checks hasConnectedPhoneNode before creating a new pin;
+        // standalone watch keeps capped direct HTTP retry, connected phone pins & hands off,
+        // and an already-pinned op stays pinned to finish partial transfer on the phone route.
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(5_000L),
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.RetryDirectHttp(
+                WearSessionManager.DIRECT_TELEMETRY_CAPPED_RETRY_DELAY_MS
+            ),
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 5,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone,
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = true,
+                alreadyPinnedToPhone = false
+            )
+        )
+        assertEquals(
+            WearSessionManager.Companion.DirectTelemetryRetryAction.HandoffToPhone,
+            WearSessionManager.resolveDirectTelemetryFallbackAction(
+                attempts = 0,
+                hasConnectedPhoneNode = false,
+                alreadyPinnedToPhone = true
+            )
+        )
+
+        // Failed ensureDurablePhoneHandoffPin on unpinned primary or spill ops must NOT leave
+        // pendingPhoneHandoff=true in the overlay across a subsequent updateOp (while preserving
+        // true once durably pinned).
+        var pinPrimaryDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "pin-prim",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                pendingPhoneHandoff = false,
+                batch = sampleBatch.copy(clientId = "pin-prim")
+            )
+        )
+        var pinSpillDisk = listOf(
+            WearSessionManager.PendingDirectTelemetryOp(
+                opId = "pin-spill",
+                ownerId = "srv-a",
+                accountGen = 1L,
+                attempts = 0,
+                nextAttemptAtMs = 0L,
+                pendingPhoneHandoff = false,
+                batch = sampleBatch.copy(clientId = "pin-spill")
+            )
+        )
+        var allowPinPrimarySave = false
+        var allowPinSpillSave = false
+        val pinStore = WearSessionManager.DirectTelemetryQueueStore(
+            loadPersisted = { pinPrimaryDisk },
+            savePersisted = { next ->
+                if (allowPinPrimarySave) {
+                    pinPrimaryDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            loadSpill = { pinSpillDisk },
+            saveSpill = { next ->
+                if (allowPinSpillSave) {
+                    pinSpillDisk = next
+                    true
+                } else {
+                    false
+                }
+            },
+            maxOps = 1
+        )
+        assertFalse(pinStore.ensureDurablePhoneHandoffPin("pin-prim", nowMs = 1_000L))
+        allowPinPrimarySave = true
+        assertTrue(
+            pinStore.updateOp("pin-prim", nowMs = 1_100L) { existing ->
+                existing.copy(nextAttemptAtMs = 31_100L)
+            }
+        )
+        assertFalse(pinPrimaryDisk.single().pendingPhoneHandoff)
+        assertTrue(pinStore.ensureDurablePhoneHandoffPin("pin-prim", nowMs = 1_200L))
+        assertTrue(pinPrimaryDisk.single().pendingPhoneHandoff)
+
+        assertFalse(pinStore.ensureDurablePhoneHandoffPin("pin-spill", nowMs = 1_300L))
+        allowPinSpillSave = true
+        assertTrue(
+            pinStore.updateOp("pin-spill", nowMs = 1_400L) { existing ->
+                existing.copy(nextAttemptAtMs = 31_400L)
+            }
+        )
+        assertFalse(pinSpillDisk.single().pendingPhoneHandoff)
+        assertTrue(pinStore.ensureDurablePhoneHandoffPin("pin-spill", nowMs = 1_500L))
+        assertTrue(pinSpillDisk.single().pendingPhoneHandoff)
+
+        // PR #4086 R4 Thread #2: Add Exercise is unavailable on standalone direct-started workouts
+        // while remaining available on live phone-started workouts.
+        val directPlan = ActiveWorkoutPlan(
+            sessionId = sessionId,
+            workoutName = "Direct Upper",
+            exercises = listOf(phoneRow),
+            setOrder = emptyList(),
+            startedDirectOnWatch = true
+        )
+        val livePhonePlan = directPlan.copy(startedDirectOnWatch = false)
+        assertFalse(WorkoutSessionStore.isAddExerciseAllowed(directPlan))
+        assertTrue(WorkoutSessionStore.isAddExerciseAllowed(livePhonePlan))
+        assertFalse(WorkoutSessionStore.isAddExerciseAllowed(null))
+
+        // PR #4086 R4 Thread #3: Deleting an unresolved watch exercise retires its telemetry bucket
+        // and drops delayed sensor flushes, while keeping unresolved exercises that are merely
+        // absent from an intermediate phone plan.
+        val acc = WatchExerciseTelemetryAccumulator()
+        val deletedWatchId = "watch_ex_$otherRowUuid"
+        val keptWatchId = "watch_ex_$watchRowUuid"
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:00:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:00:30Z", 135.0)
+            ),
+            activeEnergyKcal = 14.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = keptWatchId, nowMs = 60_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = keptWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:01:00Z", 140.0),
+                HeartRateSample("2026-04-20T09:01:30Z", 145.0)
+            ),
+            activeEnergyKcal = 18.0
+        )
+        // Wearer explicitly deletes `deletedWatchId` (or its final set).
+        acc.retireDeletedExercise(deletedWatchId)
+        // Delayed sensor flush and stale observation for the deleted exercise must be ignored.
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:02:00Z", 150.0),
+                HeartRateSample("2026-04-20T09:02:30Z", 152.0)
+            ),
+            activeEnergyKcal = 9.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = deletedWatchId, nowMs = 120_000L, isPaused = false)
+        val (resolvedAfterDelete, unresolvedAfterDelete) = acc.buildSummariesWithUnresolved(nowMs = 180_000L)
+        assertTrue(resolvedAfterDelete.isEmpty())
+        assertEquals(listOf(keptWatchId), unresolvedAfterDelete.map { it.localExerciseEntryId })
+        // Starting a fresh session clears deletedEntryIds.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:05:00Z", 132.0),
+                HeartRateSample("2026-04-20T09:05:30Z", 136.0)
+            ),
+            activeEnergyKcal = 6.0
+        )
+        val (_, unresolvedNextSession) = acc.buildSummariesWithUnresolved(nowMs = 30_000L)
+        assertEquals(listOf(deletedWatchId), unresolvedNextSession.map { it.localExerciseEntryId })
+
+        // Reconcile-then-delete blocks delayed watch_ex_* flushes, and delete-then-reconcile
+        // propagates retirement to the reconciled server UUID across batches and observations.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.reconcileExerciseEntryId(deletedWatchId, otherRowUuid)
+        acc.retireDeletedExercise(otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = deletedWatchId,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:10:00Z", 130.0),
+                HeartRateSample("2026-04-20T09:10:30Z", 135.0)
+            ),
+            activeEnergyKcal = 8.0
+        )
+        val (resAfterReconDelete, unresAfterReconDelete) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resAfterReconDelete.isEmpty())
+        assertTrue(unresAfterReconDelete.isEmpty())
+
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.retireDeletedExercise(deletedWatchId)
+        acc.reconcileExerciseEntryId(deletedWatchId, otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:12:00Z", 132.0),
+                HeartRateSample("2026-04-20T09:12:30Z", 138.0)
+            ),
+            activeEnergyKcal = 7.0
+        )
+        acc.onActiveExerciseObserved(exerciseEntryId = otherRowUuid, nowMs = 60_000L, isPaused = false)
+        val (resAfterDeleteRecon, unresAfterDeleteRecon) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
+        assertTrue(resAfterDeleteRecon.isEmpty())
+        assertTrue(unresAfterDeleteRecon.isEmpty())
+
+        // PR #4086 R5 Thread #1: Keeping the deleted exercise ID as restTelemetryExerciseEntryId
+        // during an active rest drops rest telemetry instead of transferring it to the next exercise B.
+        val restOwnerWhileDeleted = resolveActiveTelemetryExerciseEntryId(
+            isResting = true,
+            restExerciseEntryId = phoneRowUuid,
+            currentStepExerciseEntryId = exBase,
+            lastLoggedExerciseEntryId = null,
+            fallbackExerciseEntryId = exBase
+        )
+        assertEquals(phoneRowUuid, restOwnerWhileDeleted)
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = phoneRowUuid, startedAtMs = 0L)
+        acc.retireDeletedExercise(phoneRowUuid)
+        acc.onActiveExerciseObserved(exerciseEntryId = restOwnerWhileDeleted, nowMs = 30_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = restOwnerWhileDeleted!!,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:15:00Z", 125.0),
+                HeartRateSample("2026-04-20T09:15:30Z", 122.0)
+            ),
+            activeEnergyKcal = 5.0
+        )
+        val (resRestDeleted, unresRestDeleted) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resRestDeleted.isEmpty())
+        assertTrue(unresRestDeleted.isEmpty())
+
+        // Phone-led bridge sender shares the same retired-exercise decision across regular slices
+        // and trailing-energy flushes, while still forwarding non-retired exercises once rest ends.
+        val restCaptureToken = acc.currentCaptureToken()
+        assertTrue(acc.isExerciseRetired(phoneRowUuid))
+        assertTrue(acc.isExerciseRetiredForCapture(phoneRowUuid, restCaptureToken))
+        assertTrue(acc.isExerciseRetiredForCapture(phoneRowUuid.uppercase(Locale.ROOT), restCaptureToken))
+        assertFalse(acc.isExerciseRetired(exBase))
+        assertFalse(acc.isExerciseRetiredForCapture(exBase, restCaptureToken))
+        assertFalse(acc.isExerciseRetiredForCapture("workout", restCaptureToken))
+
+        val retiredSample = HeartRateSample("2026-04-20T09:16:00Z", 124.0)
+        val activeSample = HeartRateSample("2026-04-20T09:16:30Z", 134.0)
+        val bridgeSlices = WatchSensorsController.mergeTelemetryByExercise(
+            samples = listOf(phoneRowUuid to retiredSample, exBase to activeSample),
+            energyByExercise = mapOf(phoneRowUuid to 3.5, exBase to 4.2)
+        )
+        val filteredRegularBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = bridgeSlices,
+            trailingEnergyKcal = null,
+            trailingExerciseEntryId = null,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-regular" }
+        )
+        assertEquals(1, filteredRegularBatches.size)
+        assertEquals(exBase, filteredRegularBatches.single().exerciseEntryId)
+        assertEquals(listOf(activeSample), filteredRegularBatches.single().samples)
+        assertEquals(4.2, filteredRegularBatches.single().activeEnergyKcal)
+
+        val droppedTrailingBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = emptyList(),
+            trailingEnergyKcal = 1.8,
+            trailingExerciseEntryId = restOwnerWhileDeleted,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-trailing-dropped" }
+        )
+        assertTrue(droppedTrailingBatches.isEmpty())
+
+        val ownerAfterRestEnds = resolveActiveTelemetryExerciseEntryId(
+            isResting = false,
+            restExerciseEntryId = null,
+            currentStepExerciseEntryId = exBase,
+            lastLoggedExerciseEntryId = null,
+            fallbackExerciseEntryId = exBase
+        )
+        assertEquals(exBase, ownerAfterRestEnds)
+        val resumedTrailingBatches = WatchSensorsController.buildPhoneBridgeBatches(
+            sessionId = sessionId,
+            slices = emptyList(),
+            trailingEnergyKcal = 2.1,
+            trailingExerciseEntryId = ownerAfterRestEnds,
+            suppressPhoneBridgeBatches = false,
+            shouldDropExercise = { id -> acc.isExerciseRetiredForCapture(id, restCaptureToken) },
+            idGenerator = { "batch-trailing-resumed" }
+        )
+        assertEquals(1, resumedTrailingBatches.size)
+        assertEquals(exBase, resumedTrailingBatches.single().exerciseEntryId)
+        assertEquals(2.1, resumedTrailingBatches.single().activeEnergyKcal)
+
+        // Direct-started workouts still suppress all phone bridge batches, and stale capture tokens drop batches.
+        assertTrue(
+            WatchSensorsController.buildPhoneBridgeBatches(
+                sessionId = sessionId,
+                slices = bridgeSlices,
+                trailingEnergyKcal = null,
+                trailingExerciseEntryId = null,
+                suppressPhoneBridgeBatches = true,
+                shouldDropExercise = { false }
+            ).isEmpty()
+        )
+        assertTrue(acc.isExerciseRetiredForCapture(exBase, restCaptureToken - 1L))
+
+        // PR #4086 R5 Thread #2: Retiring a UUID-correlated watch_ex_<uuid> before any reconciliation
+        // also retires its embedded server UUID so a later echoed plan/batch cannot revive telemetry,
+        // while retiring a legacy non-UUID watch_ex_* key never guesses or blocks unrelated server UUIDs.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = deletedWatchId, startedAtMs = 0L)
+        acc.retireDeletedExercise(deletedWatchId)
+        acc.onActiveExerciseObserved(exerciseEntryId = otherRowUuid, nowMs = 30_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:20:00Z", 136.0),
+                HeartRateSample("2026-04-20T09:20:30Z", 140.0)
+            ),
+            activeEnergyKcal = 11.0
+        )
+        acc.retireDeletedExercise("watch_ex_legacy")
+        acc.onActiveExerciseObserved(exerciseEntryId = exBase, nowMs = 60_000L, isPaused = false)
+        acc.recordBatch(
+            exerciseEntryId = exBase,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:21:00Z", 142.0),
+                HeartRateSample("2026-04-20T09:21:30Z", 144.0)
+            ),
+            activeEnergyKcal = 9.0
+        )
+        val (resEmbeddedRetire, unresEmbeddedRetire) = acc.buildSummariesWithUnresolved(nowMs = 120_000L)
+        assertEquals(listOf(exBase), resEmbeddedRetire.map { it.exerciseEntryId })
+        assertTrue(unresEmbeddedRetire.isEmpty())
+
+        // Mixed-case alias retirement (watch_ex_temp_123 -> otherRowUuid, retired as watch_ex_TEMP_123)
+        // must ALSO transitively retire an unaliased watch_ex_<otherRowUuid> bucket in the fixed-point
+        // loop, AND direct server UUID retirement must still drop an unaliased watch_ex_<phoneRowUuid> bucket.
+        acc.startSession(sessionId = sessionId, activeExerciseEntryId = "watch_ex_temp_123", startedAtMs = 0L)
+        acc.reconcileExerciseEntryId("watch_ex_temp_123", otherRowUuid)
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$otherRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:24:00Z", 131.0),
+                HeartRateSample("2026-04-20T09:24:30Z", 133.0)
+            ),
+            activeEnergyKcal = 6.0
+        )
+        acc.retireDeletedExercise("watch_ex_TEMP_123")
+        acc.recordBatch(
+            exerciseEntryId = otherRowUuid,
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:25:00Z", 136.0),
+                HeartRateSample("2026-04-20T09:25:30Z", 139.0)
+            ),
+            activeEnergyKcal = 8.0
+        )
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$otherRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:25:45Z", 140.0),
+                HeartRateSample("2026-04-20T09:25:55Z", 141.0)
+            ),
+            activeEnergyKcal = 4.0
+        )
+        acc.recordBatch(
+            exerciseEntryId = "watch_ex_$phoneRowUuid",
+            samples = listOf(
+                HeartRateSample("2026-04-20T09:26:00Z", 134.0),
+                HeartRateSample("2026-04-20T09:26:30Z", 137.0)
+            ),
+            activeEnergyKcal = 7.0
+        )
+        acc.retireDeletedExercise(phoneRowUuid)
+        val (resSymRetire, unresSymRetire) = acc.buildSummariesWithUnresolved(nowMs = 60_000L)
+        assertTrue(resSymRetire.isEmpty())
+        assertTrue(unresSymRetire.isEmpty())
+    }
 }

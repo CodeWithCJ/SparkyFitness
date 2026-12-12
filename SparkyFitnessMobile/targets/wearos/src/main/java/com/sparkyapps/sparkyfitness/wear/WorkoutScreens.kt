@@ -671,13 +671,15 @@ private fun ActiveWorkoutView(
   val heartRate by workoutStore.currentHeartRate.collectAsState()
   val calories by workoutStore.activeCalories.collectAsState()
   val summary by workoutStore.completedSummary.collectAsState()
+  val localFinishStatus by workoutStore.localFinishStatus.collectAsState()
   val watchCtx by checkInStore.watchContext.collectAsState()
 
   var showOptionsSheet by remember { mutableStateOf(false) }
   var showKeypadFor by remember { mutableStateOf<String?>(null) }
 
   val usesNewWorkout = watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)
-  val isModalPhase = phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE ||
+  val isModalPhase = localFinishStatus != WorkoutSessionStore.LocalFinishStatus.NONE ||
+    phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE ||
     phase == WorkoutSessionStore.Phase.COMPLETED
   val classicOverlayOpen = isModalPhase ||
     phase == WorkoutSessionStore.Phase.RPE_PROMPT ||
@@ -691,6 +693,15 @@ private fun ActiveWorkoutView(
   }
   DisposableEffect(Unit) {
     onDispose { onOverlayChanged(false) }
+  }
+
+  if (localFinishStatus != WorkoutSessionStore.LocalFinishStatus.NONE) {
+    LocalFinishStatusView(
+      status = localFinishStatus,
+      onRetry = { workoutStore.retryPendingLocalFinish() },
+      onDiscard = { workoutStore.discardWorkout(notifyPhone = true) }
+    )
+    return
   }
 
   if (phase == WorkoutSessionStore.Phase.ASKING_PRESET_UPDATE) {
@@ -760,6 +771,7 @@ private fun ActiveWorkoutView(
       steps = steps,
       currentIndex = stepIndex,
       suggestedExercises = watchCtx.suggestedExercises.orEmpty(),
+      canAddExercise = WorkoutSessionStore.isAddExerciseAllowed(plan),
       onJumpToStep = { idx ->
         workoutStore.jumpToStep(idx)
         showOptionsSheet = false
@@ -1223,6 +1235,75 @@ private fun localizedSetTypeLabel(rawType: String): String = when (rawType.trim(
 }
 
 @Composable
+private fun LocalFinishStatusView(
+  status: WorkoutSessionStore.LocalFinishStatus,
+  onRetry: () -> Unit,
+  onDiscard: () -> Unit
+) {
+  ScreenScaffold { contentPadding ->
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color.Black)
+        .padding(contentPadding)
+        .padding(horizontal = 14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center
+    ) {
+      if (status == WorkoutSessionStore.LocalFinishStatus.SAVING) {
+        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = stringResource(R.string.workout_saving_finish),
+          style = MaterialTheme.typography.titleSmall,
+          textAlign = TextAlign.Center
+        )
+      } else {
+        Icon(
+          imageVector = Icons.Rounded.ErrorOutline,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+          text = stringResource(R.string.workout_save_failed_title),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = stringResource(R.string.workout_save_failed_msg),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          CompactButton(
+            onClick = onDiscard,
+            colors = ButtonDefaults.filledTonalButtonColors(
+              containerColor = MaterialTheme.colorScheme.errorContainer,
+              contentColor = MaterialTheme.colorScheme.onErrorContainer
+            ),
+            label = { Text(stringResource(R.string.workout_discard_btn)) }
+          )
+          CompactButton(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = SparkyColors.Green,
+              contentColor = Color.Black
+            ),
+            label = { Text(stringResource(R.string.common_retry)) }
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun PresetUpdatePromptView(
   workoutName: String,
   onAnswer: (Boolean) -> Unit
@@ -1462,6 +1543,7 @@ private fun WorkoutOptionsSheet(
   steps: List<WorkoutStep>,
   currentIndex: Int,
   suggestedExercises: List<SuggestedExercise>,
+  canAddExercise: Boolean,
   onJumpToStep: (Int) -> Unit,
   onEditAction: (WorkoutEditAction) -> Unit,
   onSkipExercise: () -> Unit,
@@ -1470,20 +1552,24 @@ private fun WorkoutOptionsSheet(
   onClose: () -> Unit
 ) {
   var showAddExercisePicker by remember { mutableStateOf(false) }
+  LaunchedEffect(canAddExercise) {
+    if (!canAddExercise) showAddExercisePicker = false
+  }
   val columnState = rememberTransformingLazyColumnState()
   val addColumnState = rememberTransformingLazyColumnState()
   val transformationSpec = rememberTransformationSpec()
   val currentStep = steps.getOrNull(currentIndex)
+  val addPickerVisible = showAddExercisePicker && canAddExercise
 
   BackHandler {
-    if (showAddExercisePicker) {
+    if (addPickerVisible) {
       showAddExercisePicker = false
     } else {
       onClose()
     }
   }
 
-  if (showAddExercisePicker) {
+  if (addPickerVisible) {
     SparkyListScaffold(
       columnState = addColumnState,
       edgeButton = {
@@ -1694,7 +1780,7 @@ private fun WorkoutOptionsSheet(
         }
       }
 
-      if (suggestedExercises.isNotEmpty()) {
+      if (canAddExercise && suggestedExercises.isNotEmpty()) {
         item {
           FilledTonalButton(
             onClick = { showAddExercisePicker = true },

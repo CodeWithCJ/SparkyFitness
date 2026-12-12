@@ -22,6 +22,7 @@ import Toast from 'react-native-toast-message';
 import Icon from './Icon';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
@@ -268,56 +269,64 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           on Android, gesture-handler lets taps on background-less views fall
           through to the backdrop's tap-to-close. A background makes this
           container absorb them. */}
-        <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
-          <Text className="text-lg font-semibold text-text-primary text-center mb-1">
-            {t('fastingEdit.endTitle', { defaultValue: 'End fast' })}
-          </Text>
-          <Text className="text-center text-text-secondary mb-4">
-            {t('fastingEdit.fasted', {
-              defaultValue: '{{duration}} fasted',
-              duration: durationLabel,
-            })}
-          </Text>
+        <BottomSheetScrollView contentContainerClassName="bg-surface">
+          <SheetTapGuard>
+            <View className="px-5 pb-safe-or-8">
+              <Text className="text-lg font-semibold text-text-primary text-center mb-1">
+                {t('fastingEdit.endTitle', { defaultValue: 'End fast' })}
+              </Text>
+              <Text className="text-center text-text-secondary mb-4">
+                {t('fastingEdit.fasted', {
+                  defaultValue: '{{duration}} fasted',
+                  duration: durationLabel,
+                })}
+              </Text>
 
-          {renderRow(
-            t('fastingEdit.started', { defaultValue: 'Started' }),
-            formatDateTime(startDate, preferences?.time_format),
-            'start'
-          )}
-          {openPicker === 'start' &&
-            renderInlinePicker(startDate, handleStartChange)}
+              {renderRow(
+                t('fastingEdit.started', { defaultValue: 'Started' }),
+                formatDateTime(startDate, preferences?.time_format),
+                'start'
+              )}
+              {openPicker === 'start' &&
+                renderInlinePicker(startDate, handleStartChange)}
 
-          {renderRow(
-            t('fastingEdit.ended', { defaultValue: 'Ended' }),
-            formatDateTime(endDate, preferences?.time_format),
-            'end'
-          )}
-          {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
+              {renderRow(
+                t('fastingEdit.ended', { defaultValue: 'Ended' }),
+                formatDateTime(endDate, preferences?.time_format),
+                'end'
+              )}
+              {openPicker === 'end' &&
+                renderInlinePicker(endDate, handleEndChange)}
 
-          <FastOutcomeSection value={outcomeForm} onChange={setOutcomeForm} />
+              <FastOutcomeSection
+                value={outcomeForm}
+                onChange={setOutcomeForm}
+              />
 
-          {!isValid && (
-            <Text className="text-text-danger-subtle text-sm mt-3 text-center">
-              {t('fastingEdit.beforeEnd', {
-                defaultValue: 'Start time must be before the end time.',
-              })}
-            </Text>
-          )}
+              {!isValid && (
+                <Text className="text-text-danger-subtle text-sm mt-3 text-center">
+                  {t('fastingEdit.beforeEnd', {
+                    defaultValue: 'Start time must be before the end time.',
+                  })}
+                </Text>
+              )}
 
-          <Pressable
-            onPress={handleEnd}
-            disabled={isPending || !isValid}
-            className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-bg-danger ${
-              isPending || !isValid ? 'opacity-50' : ''
-            }`}
-          >
-            <Icon name="stop" size={15} color="#FFFFFF" />
-            <Text className="text-white text-base font-semibold ml-2">
-              {isPending
-                ? t('fastingEdit.ending', { defaultValue: 'Ending...' })
-                : t('fastingEdit.endAction', { defaultValue: 'End Fast' })}
-            </Text>
-          </Pressable>
+              <Pressable
+                onPress={handleEnd}
+                disabled={isPending || !isValid}
+                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-bg-danger ${
+                  isPending || !isValid ? 'opacity-50' : ''
+                }`}
+              >
+                <Icon name="stop" size={15} color="#FFFFFF" />
+                <Text className="text-white text-base font-semibold ml-2">
+                  {isPending
+                    ? t('fastingEdit.ending', { defaultValue: 'Ending...' })
+                    : t('fastingEdit.endAction', { defaultValue: 'End Fast' })}
+                </Text>
+              </Pressable>
+            </View>
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

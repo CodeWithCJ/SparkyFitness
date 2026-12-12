@@ -1,4 +1,5 @@
 import type {
+  BestEffortsResponse,
   ExerciseActivityQueryItem,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
@@ -115,6 +116,13 @@ export const fetchPersonalRecords = (
     operation: 'fetch personal records',
   });
 
+/** The fastest 1 km, mile, 5 km, 10 km and half marathon found inside any run. */
+export const fetchBestEfforts = (): Promise<BestEffortsResponse> =>
+  apiFetch<BestEffortsResponse>({
+    endpoint: '/api/exercise-stats/best-efforts',
+    serviceName: SERVICE,
+    operation: 'fetch best efforts',
+  });
 const WINDOW_PAGE_SIZE = 100;
 /** A safety stop; a few months of workouts is a few pages at most. */
 const WINDOW_MAX_PAGES = 50;

@@ -59,6 +59,7 @@ import {
   formatRecentSessionSet,
   getRpeTone,
   isDurationModality,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
@@ -640,21 +641,39 @@ const FocusSetRow = React.memo(function FocusSetRow({
             />
           </View>
         </View>
-        <Pressable
-          onPress={handleComplete}
-          disabled={logLocked}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: logLocked }}
-          accessibilityLabel={t('activeWorkout.focus.hero.logSet', {
-            defaultValue: 'Log set',
-          })}
-          className="h-11 items-center justify-center rounded-full bg-accent-primary active:opacity-80"
-          style={logLocked ? { opacity: LOG_LOCKED_OPACITY } : undefined}
-        >
-          <Text className="text-lg font-bold text-on-accent">
-            {t('activeWorkout.focus.hero.logSet', { defaultValue: 'Log set' })}
-          </Text>
-        </Pressable>
+        <View className="flex-row items-center gap-2">
+          {/* The effort goes in with the weight and reps, so one Log set
+              saves all three; the column's label is its placeholder. */}
+          {isEffortColumn && (
+            <View className="w-16">
+              <TableCellInput
+                {...effortInput.inputProps}
+                placeholder={effortLabel}
+                inputRef={effortInputRef}
+                onFocus={() => onActivateRpe(renderKey)}
+                accessibilityLabel={effortInputLabel}
+                textColor={effortColor}
+              />
+            </View>
+          )}
+          <Pressable
+            onPress={handleComplete}
+            disabled={logLocked}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: logLocked }}
+            accessibilityLabel={t('activeWorkout.focus.hero.logSet', {
+              defaultValue: 'Log set',
+            })}
+            className="h-11 flex-1 items-center justify-center rounded-full bg-accent-primary active:opacity-80"
+            style={logLocked ? { opacity: LOG_LOCKED_OPACITY } : undefined}
+          >
+            <Text className="text-lg font-bold text-on-accent">
+              {t('activeWorkout.focus.hero.logSet', {
+                defaultValue: 'Log set',
+              })}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -913,8 +932,7 @@ function ActiveWorkoutFocusSets({
   // Same clamp as the list card: weight-derived columns mean nothing for
   // reps-only tables, so they show RPE there (never written back).
   const clampedToRpe = isMetricClampedToRpe(modality);
-  const effectiveMetricColumn: ActiveWorkoutMetricColumn =
-    clampedToRpe && metricColumn !== 'rir' ? 'rpe' : metricColumn;
+  const effectiveColumn = effectiveMetricColumn(metricColumn, modality);
   // The +/- step is the lifter's own warm-up rounding for this equipment
   // (dumbbell step for dumbbells, plate step for everything else).
   const warmupMethod = useAppPreferencesStore((s) => s.warmupMethod);
@@ -957,7 +975,7 @@ function ActiveWorkoutFocusSets({
         ? String(firstToDo.id)
         : null;
   const effortHeader = (() => {
-    switch (effectiveMetricColumn) {
+    switch (effectiveColumn) {
       case 'rir':
         return t('workout.metricRir', { defaultValue: 'RIR' });
       case 'volume':
@@ -1187,7 +1205,7 @@ function ActiveWorkoutFocusSets({
             previousSet={previousSet}
             state={state}
             reLogAllowed={reLogAllowed}
-            metricColumn={effectiveMetricColumn}
+            metricColumn={effectiveColumn}
             weightUnit={weightUnit}
             weightStep={weightStep}
             weightStepFrom={weightStepFrom}

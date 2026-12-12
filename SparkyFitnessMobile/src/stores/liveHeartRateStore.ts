@@ -116,7 +116,13 @@ export const useLiveWorkoutEnergyStore = create<LiveWorkoutEnergyState>(
           state.energy.startedAt === startedAt
             ? state.energy.kcal
             : 0;
-        return { energy: { sessionId, startedAt, kcal: current + kcal } };
+        return {
+          energy: {
+            sessionId,
+            startedAt,
+            kcal: Math.max(0, Math.round((current + kcal) * 100) / 100),
+          },
+        };
       }),
     reset: () => set({ energy: null }),
   })
