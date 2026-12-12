@@ -2431,7 +2431,6 @@ describe('workoutSession', () => {
         notes: null,
         rpe: null,
         rir: null,
-        side: null,
         completed_at: null,
         is_pr: false,
       });
@@ -2447,7 +2446,6 @@ describe('workoutSession', () => {
         notes: 'felt heavy',
         rpe: 9,
         rir: null,
-        side: null,
         completed_at: null,
         is_pr: false,
       });
@@ -2455,6 +2453,38 @@ describe('workoutSession', () => {
         presetSessionExerciseRequestSchema.parse(payload[0])
       ).not.toThrow();
       expectNoTempIds(payload);
+    });
+
+    it('sends a set side only to a server that stores it, or for a set that has one', () => {
+      const older = makePreset({
+        exercises: [makeExercise({ sets: [makeSet({ id: 101 })] })],
+      });
+      expect(
+        buildSessionExercisesPayload(older, {}, {})[0].sets[0]
+      ).not.toHaveProperty('side');
+
+      const sided = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101, side: 'left' }), makeSet({ id: 102 })],
+          }),
+        ],
+      });
+      const sets = buildSessionExercisesPayload(sided, {}, {})[0].sets;
+      expect(sets[0]).toMatchObject({ side: 'left' });
+      // The server returned a side key, so a cleared side is sent as null.
+      expect(sets[1]).toMatchObject({ side: null });
+
+      const oldWithSide = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101 }), makeSet({ id: -2, side: 'right' })],
+          }),
+        ],
+      });
+      expect(
+        buildSessionExercisesPayload(oldWithSide, {}, {})[0].sets[1]
+      ).toMatchObject({ side: 'right' });
     });
 
     it('reconcile path: omits negative temp set ids so the server inserts them', () => {

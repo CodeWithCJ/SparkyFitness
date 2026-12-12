@@ -3071,7 +3071,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           source.side === 'right' ? 'right' : 'left';
         const otherSide: 'left' | 'right' =
           sourceSide === 'left' ? 'right' : 'left';
-        const tempId = nextTempSetId(session, state.setRenderKeys);
+        const tempId = nextTempSetId(
+          session,
+          state.setRenderKeys,
+          state.lastIssuedTempSetId
+        );
         const copy: ExerciseEntrySetResponse = {
           ...source,
           id: tempId,
@@ -3100,6 +3104,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const sourcePlan = state.plannedSetValues[setId];
         set({
           ...buildSessionEditState(state, next),
+          lastIssuedTempSetId: tempId,
           ...(sourcePlan
             ? {
                 plannedSetValues: {

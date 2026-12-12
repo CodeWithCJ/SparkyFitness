@@ -1993,6 +1993,20 @@ export function sessionStoresSetStart(
  * the server returned (an exercise swap to another modality makes a new
  * default set) while the server stays the same.
  */
+/**
+ * Whether the server stores a set's side: it returns `side` on every set,
+ * `null` included, and an older one leaves the key out and rejects it in a
+ * request (its set schema is strict). A set with a side already proves it.
+ */
+export function sessionStoresSetSide(
+  session: PresetSessionResponse | null
+): boolean {
+  if (session == null) return false;
+  return session.exercises.some((exercise) =>
+    exercise.sets.some((set) => Object.hasOwn(set, 'side'))
+  );
+}
+
 export function storesSetStart(state: {
   setStartSupported?: boolean;
   session: PresetSessionResponse | null;
@@ -2026,6 +2040,10 @@ export function buildSessionExercisesPayload(
   // `storesSetStart`); a set without one is omitted, so the server keeps its
   // value.
   const starts = setStartedAt ?? {};
+  // A server that does not store sides rejects the key, so it is sent only to
+  // one that does (an explicit null there clears a stored side) or for a set
+  // that has one.
+  const storesSide = sessionStoresSetSide(session);
 
   return session.exercises.map((exercise, index) => ({
     id: exercise.id,
@@ -2057,7 +2075,7 @@ export function buildSessionExercisesPayload(
         notes: set.notes ?? null,
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
-        side: set.side ?? null,
+        ...(storesSide || set.side != null ? { side: set.side ?? null } : {}),
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
         ...(startedMs !== undefined
