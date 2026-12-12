@@ -496,6 +496,7 @@ async function fetchHeartData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'heart request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;
@@ -559,6 +560,8 @@ async function fetchSleepData(
     let currentStart = startDate;
     const SECONDS_IN_DAY = 24 * 60 * 60;
     // Withings limit: only 24h of high-frequency data per call
+    // The status is not asserted here: one failed day would drop every day's
+    // stages, and the sleep processor rewrites the whole range from summaries.
     while (currentStart < endDate) {
       const currentEnd = Math.min(currentStart + SECONDS_IN_DAY, endDate);
       const response = await axios.post(
@@ -650,6 +653,7 @@ async function fetchSleepSummaryData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'sleep summary request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;
@@ -714,6 +718,7 @@ async function fetchActivityData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'activity request');
       if (response.data && response.data.body) {
         if (response.data.body.activities) {
           allActivities = allActivities.concat(response.data.body.activities);
@@ -775,6 +780,7 @@ async function fetchWorkoutsData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'workouts request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;
