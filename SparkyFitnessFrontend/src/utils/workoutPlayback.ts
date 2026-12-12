@@ -59,6 +59,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** How logged weight and reps count toward volume (#3157); absent = total. */
+  load_convention?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -490,6 +492,7 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.modality ?? exercise.exercise?.modality,
           exercise.category ?? exercise.exercise?.category
         ),
+        load_convention: exercise.exercise?.load_convention ?? null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -1283,6 +1286,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_id: exercise.id,
     exercise_name: exercise.name,
     modality,
+    load_convention: exercise.load_convention ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,

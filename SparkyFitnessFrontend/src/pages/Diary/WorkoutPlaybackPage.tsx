@@ -73,6 +73,7 @@ import {
   decideAdaptiveAdjustment,
   localDateTimeToUtc,
   shouldSuggestVariation,
+  volumeMultiplier,
 } from '@workspace/shared';
 import {
   fetchWorkoutCoachingSettings,
@@ -781,7 +782,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             set.completed
               ? setSum +
                 weightFromKg(Number(set.weight) || 0, weightUnit) *
-                  (Number(set.reps) || 0)
+                  (Number(set.reps) || 0) *
+                  volumeMultiplier(exercise.load_convention, null)
               : setSum,
           0
         ),

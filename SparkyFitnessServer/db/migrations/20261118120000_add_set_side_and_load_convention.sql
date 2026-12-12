@@ -12,6 +12,11 @@
 --    weight PRs keep the logging convention. Existing rows keep today's
 --    behaviour ('total'). Entries carry a copy, like modality, so a library
 --    delete does not change past volume.
+-- The checks are added NOT VALID so the migration takes no scan of
+-- exercise_entry_sets or exercise_entries while it holds the table lock (as
+-- 20260930190000_add_bodyweight_reps_modality.sql does). They still apply to
+-- every new and updated row; the columns are new and hold only NULL or the
+-- default, so existing rows already satisfy them.
 -- Both parts are safe to run again.
 
 ALTER TABLE public.exercise_entry_sets ADD COLUMN IF NOT EXISTS side text;
@@ -24,7 +29,7 @@ BEGIN
       AND conrelid = 'public.exercise_entry_sets'::regclass
   ) THEN
     ALTER TABLE public.exercise_entry_sets
-      ADD CONSTRAINT exercise_entry_sets_side_check CHECK (side IN ('left', 'right'));
+      ADD CONSTRAINT exercise_entry_sets_side_check CHECK (side IN ('left', 'right')) NOT VALID;
   END IF;
 END $$;
 
@@ -40,12 +45,12 @@ ALTER TABLE public.exercise_entries
 ALTER TABLE public.exercises DROP CONSTRAINT IF EXISTS exercises_load_convention_check;
 ALTER TABLE public.exercises
     ADD CONSTRAINT exercises_load_convention_check
-    CHECK (load_convention IN ('total', 'per_hand', 'per_side'));
+    CHECK (load_convention IN ('total', 'per_hand', 'per_side')) NOT VALID;
 
 ALTER TABLE public.exercise_entries DROP CONSTRAINT IF EXISTS exercise_entries_load_convention_check;
 ALTER TABLE public.exercise_entries
     ADD CONSTRAINT exercise_entries_load_convention_check
-    CHECK (load_convention IN ('total', 'per_hand', 'per_side'));
+    CHECK (load_convention IN ('total', 'per_hand', 'per_side')) NOT VALID;
 
 COMMENT ON COLUMN public.exercises.load_convention IS
   'How logged weight and reps count toward volume: total, per_hand (weight is one of two dumbbells) or per_side (reps are per side).';
