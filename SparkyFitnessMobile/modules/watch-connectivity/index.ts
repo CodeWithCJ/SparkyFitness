@@ -549,6 +549,12 @@ export interface WatchPlannedSetPayload {
   setType?: string | null;
   /** `left` | `right` for a single-arm / single-leg set; absent = both sides. */
   side?: 'left' | 'right' | null;
+  /**
+   * The set id of the other side of this set's pair, when this is the first
+   * side of one. The watch skips the rest only when that set is the one it
+   * moves on to, so a pair logged out of order keeps its rest.
+   */
+  sideSwitchSetId?: string | null;
 }
 
 /**

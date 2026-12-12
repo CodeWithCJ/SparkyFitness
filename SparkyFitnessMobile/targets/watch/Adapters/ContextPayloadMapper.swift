@@ -750,7 +750,8 @@ enum ContextPayloadMapper {
                     carry: rawSet["carry"] as? Bool,
                     targetDistanceKm: doubleValue(rawSet["targetDistanceKm"]),
                     weighted: rawSet["weighted"] as? Bool,
-                    side: rawSet["side"] as? String
+                    side: rawSet["side"] as? String,
+                    sideSwitchSetId: rawSet["sideSwitchSetId"] as? String
                 )
             }
             return PlannedExercise(

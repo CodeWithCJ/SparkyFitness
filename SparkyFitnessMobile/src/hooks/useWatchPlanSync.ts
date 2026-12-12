@@ -39,6 +39,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
         set.restSeconds,
         set.restAfterSeconds,
         set.side ?? null,
+        set.sideSwitchSetId ?? null,
       ]),
     ]),
     plan.setOrder,

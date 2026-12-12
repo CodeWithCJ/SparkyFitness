@@ -45,6 +45,9 @@ struct PlannedSet: Codable, Equatable, Identifiable {
     /// sides together. Optional so an older phone, or a snapshot saved before
     /// this existed, still decodes.
     var side: String? = nil
+    /// The set id of the other side of this set's pair, when this is the first
+    /// side. `RestRule` skips the rest only when the watch moves on to it.
+    var sideSwitchSetId: String? = nil
 
     var id: String { setId }
 }
@@ -413,7 +416,9 @@ extension RestStepFacts {
             setNumber: step.setNumber,
             isDrop: step.plannedSet.setType == "drop",
             ownRestSeconds: step.plannedSet.restAfterSeconds,
-            restBeforeSeconds: step.plannedSet.restSeconds
+            restBeforeSeconds: step.plannedSet.restSeconds,
+            setId: step.plannedSet.setId,
+            sideSwitchSetId: step.plannedSet.sideSwitchSetId
         )
     }
 }

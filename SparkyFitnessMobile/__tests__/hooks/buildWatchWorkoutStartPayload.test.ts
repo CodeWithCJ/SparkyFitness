@@ -64,7 +64,7 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(set).toMatchObject({ restAfterSeconds: 90 });
   });
 
-  it('sends no rest between the two sides of a pair', () => {
+  it('names the other side of a pair and keeps every set\'s own rest', () => {
     const session = sessionWith('weight_reps', { rest_time: 90 });
     const base = (session.exercises[0] as any).sets[0];
     (session.exercises[0] as any).sets = [
@@ -82,9 +82,10 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
       Date.now()
     );
     const sets = payload.exercises[0].sets;
-    // Left: switch sides at once. Right: the full rest. The next round's left
-    // set is rested before as usual.
-    expect(sets.map((s) => s.restAfterSeconds)).toEqual([0, 90, 90]);
+    // The watch skips the rest only when the next set it moves on to is the
+    // named partner, so the configured rest stays on every set.
+    expect(sets.map((s) => s.restAfterSeconds)).toEqual([90, 90, 90]);
+    expect(sets.map((s) => s.sideSwitchSetId)).toEqual(['102', null, null]);
     expect(sets.map((s) => s.restSeconds)).toEqual([90, 0, 90]);
   });
 

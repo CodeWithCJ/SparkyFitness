@@ -64,7 +64,6 @@ import {
   isWeightDistanceModality,
   isWeightDurationModality,
   resolveSnapshotModality,
-  SIDE_SWITCH_REST_SEC,
   stripPlannedSetValues,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
@@ -264,12 +263,6 @@ export function buildWatchWorkoutStartPayload(
   const restSecBySetId = new Map(
     steps.map((step) => [step.setId, step.restSec])
   );
-  // The set that follows each one in the running order. In a superset the
-  // other side of a pair is not next (A left, B left, A right, B right), and
-  // only a side that follows straight on skips the rest, as on the phone.
-  const nextStepSetId = new Map(
-    steps.map((step, index) => [step.setId, steps[index + 1]?.setId])
-  );
   const capEndsAtMs =
     timeCapSeconds != null && intervalPhases.length > 0
       ? Math.max(...intervalPhases.map((phase) => phase.endsAt))
@@ -305,10 +298,11 @@ export function buildWatchWorkoutStartPayload(
       sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
         const target = targets.get(setId);
-        const nextSetId = String(exercise.sets[setIndex + 1]?.id);
-        const switchesSide =
-          isSideSwitchAfter(exercise.sets, setIndex) &&
-          nextStepSetId.get(setId) === nextSetId;
+        // The other side of this set's pair. The watch skips the rest only
+        // when that is the set it moves on to (see `RestRule`).
+        const sideSwitchSetId = isSideSwitchAfter(exercise.sets, setIndex)
+          ? String(exercise.sets[setIndex + 1].id)
+          : null;
         const modality = resolveSnapshotModality(exercise.exercise_snapshot);
         const timed =
           isDurationModality(modality) || isWeightDurationModality(modality);
@@ -326,9 +320,8 @@ export function buildWatchWorkoutStartPayload(
           restSeconds: restSecBySetId.get(setId) ?? 0,
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds: switchesSide
-            ? SIDE_SWITCH_REST_SEC
-            : (set.rest_time ?? getDefaultRestSec()),
+          restAfterSeconds: set.rest_time ?? getDefaultRestSec(),
+          sideSwitchSetId,
           setType: set.set_type ?? null,
           side: set.side ?? null,
         };

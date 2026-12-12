@@ -2552,6 +2552,14 @@ private struct SetDetailRow: View {
                 color: step.supersetRun.map { SetSupersetPalette.tint(for: $0).color } ?? WatchStyle.grey,
                 height: WatchStyle.m(18)
             )
+            // Outside the caption so a long partner name or equipment line
+            // can truncate without hiding which side this set is.
+            if captionCarriesSideSeparately, !sideLetter.isEmpty {
+                Text(verbatim: sideLetter)
+                    .font(.system(size: WatchStyle.m(15), weight: .bold))
+                    .foregroundStyle(step.supersetRun.map { SetSupersetPalette.tint(for: $0).color } ?? WatchStyle.grey)
+                    .fixedSize()
+            }
             SetProgressRow(step: step, onSelect: onSelect)
                 .fixedSize()
         }
@@ -2559,12 +2567,22 @@ private struct SetDetailRow: View {
         .frame(height: WatchStyle.m(18))
     }
 
+    /// A superset or equipment caption can be cut short, so its side is drawn
+    /// apart from it; the plain set title is short and carries its own.
+    private var captionCarriesSideSeparately: Bool {
+        step.supersetWith != nil || step.equipment != nil
+    }
+
+    private var sideLetter: String {
+        step.sideSuffix.replacingOccurrences(of: " · ", with: "")
+    }
+
     private var captionText: String {
         let base: String
         if let partner = step.supersetWith {
-            base = String(localized: "watch.workout.superset", defaultValue: "Superset · \(partner)") + step.sideSuffix
+            base = String(localized: "watch.workout.superset", defaultValue: "Superset · \(partner)")
         } else if let equipment = step.equipment {
-            base = equipment + step.sideSuffix
+            base = equipment
         } else {
             // The title already carries the side.
             base = SetProgressRow.title(for: step)
