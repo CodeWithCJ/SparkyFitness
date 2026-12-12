@@ -183,6 +183,44 @@ async function getActivityDetailsByEntryOrPresetId(
   }
 }
 /**
+ * Read-only: the activity details of an exercise entry that `userId` owns,
+ * whoever wrote them. A diary delegate's FIT import records the delegate as
+ * `created_by_user_id`, so the owner's file would not match that filter.
+ */
+async function getActivityDetailsForOwnedEntry(
+  userId: string,
+  entryId: string
+): Promise<
+  Pick<ExerciseEntryActivityDetails, 'detail_type' | 'detail_data'>[]
+> {
+  const client: PoolClient = await getClient(userId);
+  try {
+    const result = await client.query<
+      Pick<ExerciseEntryActivityDetails, 'detail_type' | 'detail_data'>
+    >(
+      `SELECT eead.detail_type, eead.detail_data
+       FROM exercise_entry_activity_details eead
+       JOIN exercise_entries ee ON ee.id = eead.exercise_entry_id
+       WHERE eead.exercise_entry_id = $1
+         AND ee.user_id = $2`,
+      [entryId, userId]
+    );
+    return result.rows.map((row) => {
+      // Some rows hold double-stringified JSON; see the reader above.
+      while (typeof row.detail_data === 'string') {
+        try {
+          row.detail_data = JSON.parse(row.detail_data);
+        } catch {
+          break;
+        }
+      }
+      return row;
+    });
+  } finally {
+    client.release();
+  }
+}
+/**
  * The activity-details row whose `detail_data` the shared `classifyActivitySport`
  * reads for an entry: a provider's activity data first. A LATERAL subquery over
  * the outer `ee` (exercise_entries) row. The VO2 max report and the diary's
@@ -419,6 +457,7 @@ export { createActivityDetail };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
+export { getActivityDetailsForOwnedEntry };
 export { getActivityDetailsSummaryForEntriesAndPresets };
 export { updateActivityDetail };
 export { deleteActivityDetail };
@@ -429,6 +468,7 @@ export default {
   replaceActivityDetail,
   _createActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
+  getActivityDetailsForOwnedEntry,
   getActivityDetailsSummaryForEntriesAndPresets,
   updateActivityDetail,
   deleteActivityDetail,
