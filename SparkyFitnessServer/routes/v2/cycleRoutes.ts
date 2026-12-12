@@ -17,6 +17,7 @@ import cycleRepository from '../../models/cycleRepository.js';
 import cycleService from '../../services/cycleService.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { todayInZone } from '@workspace/shared';
+import { z } from 'zod/v4';
 
 const router = express.Router();
 
@@ -27,13 +28,17 @@ const UUID_RE =
 // (mounted globally) supplies req.userId; RLS enforces owner-only access.
 
 function badRequest(res: express.Response, error: unknown): void {
+  if (!(error instanceof z.ZodError)) {
+    res.status(400).json({ error: 'Invalid request' });
+    return;
+  }
+  const { formErrors, fieldErrors } = z.flattenError(error);
+  // Errors about the body as a whole (such as the bulk size limit) are form
+  // errors, not field errors, so send them too.
   res.status(400).json({
     error: 'Invalid request',
-    details:
-      error && typeof error === 'object' && 'flatten' in error
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (error as any).flatten().fieldErrors
-        : undefined,
+    details: fieldErrors,
+    ...(formErrors.length > 0 ? { formErrors } : {}),
   });
 }
 

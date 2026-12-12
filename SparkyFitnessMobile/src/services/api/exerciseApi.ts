@@ -24,11 +24,15 @@ import type {
   Exercise,
   SuggestedExercisesResponse,
 } from '../../types/exercise';
-import { isExerciseModality } from '@workspace/shared';
+import {
+  isExerciseLoadConvention,
+  isExerciseModality,
+} from '@workspace/shared';
 import type {
   ExerciseAlternativeMode,
   ExerciseAlternativesResponse,
   ExerciseHistoryResponse,
+  ExerciseLoadConvention,
   ExerciseModality,
   ExerciseStatsResponse,
   ExerciseProgressResponse,
@@ -335,6 +339,8 @@ export interface CreateExercisePayload {
   modality?: ExerciseModality;
   /** Health activity type key (#1750); omitted is Automatic. Older servers drop it. */
   health_activity_type?: string;
+  /** Silently dropped by servers from before volume counting. */
+  load_convention?: ExerciseLoadConvention;
   /** Omit when blank — server defaults missing/falsy values to 0. */
   calories_per_hour?: number;
   description: string | null;
@@ -358,6 +364,8 @@ export interface UpdateExercisePayload {
   modality?: ExerciseModality;
   /** A key sets the override, 'automatic' clears it, omitted preserves it. */
   health_activity_type?: string;
+  /** Sent only when the user changes it; changing it also updates the exercise's logged entries. */
+  load_convention?: ExerciseLoadConvention;
   calories_per_hour?: number;
   /** Empty string clears, omitted/null preserves (server COALESCEs nulls). */
   description?: string | null;
@@ -432,6 +440,10 @@ export const transformExerciseRow = (
     typeof row.health_activity_type === 'string'
       ? row.health_activity_type
       : null,
+  // Older servers omit it, which reads as `total`.
+  ...(isExerciseLoadConvention(row.load_convention)
+    ? { load_convention: row.load_convention }
+    : {}),
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),

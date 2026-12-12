@@ -396,7 +396,6 @@ AS $function$
         AND fa.is_active = true
         AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
         AND (
-          (fa.access_permissions->>'can_view_reports')::boolean = true OR
           EXISTS (
             SELECT 1 FROM unnest(perms) p
             WHERE (fa.access_permissions ->> p)::boolean = true

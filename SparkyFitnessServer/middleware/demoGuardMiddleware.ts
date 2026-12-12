@@ -180,8 +180,10 @@ const DEMO_BLOCKED_PATH_PATTERNS = [
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function matchesPrefix(path: string, prefixes: string[]): boolean {
+  const normalizedPath = path.toLowerCase();
   return prefixes.some(
-    (prefix) => path === prefix || path.startsWith(prefix + '/')
+    (prefix) =>
+      normalizedPath === prefix || normalizedPath.startsWith(prefix + '/')
   );
 }
 
