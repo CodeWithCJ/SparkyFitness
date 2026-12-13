@@ -1172,6 +1172,7 @@ const EnhancedFoodSearch = ({
       isOnline={true}
       providerLabel={opts?.providerLabel ?? result.provider_type.toUpperCase()}
       providerBadgeColor={opts?.badgeColor}
+      providerId={opts?.providerId ?? searchProviderId ?? undefined}
       nutrientConfig={nutrientConfig}
       onEditClick={() => {
         if (result.provider_type === 'nutritionix') {

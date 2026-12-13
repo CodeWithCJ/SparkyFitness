@@ -10477,7 +10477,8 @@
     "foodResultCard": {
       "gi": "GI: {{glycemic_index}}",
       "tapForFullNutrition": "Tap for full nutrition",
-      "tapForNutrition": "Tap for nutrition"
+      "tapForNutrition": "Tap for nutrition",
+      "otherUnits": "Other units: {{units}}"
     },
     "searchingBarcode": "Searching barcode",
     "lookingUp": "Looking up: {{barcode}}...",

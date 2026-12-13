@@ -4968,7 +4968,8 @@
   "foodSearch": {
     "foodResultCard": {
       "tapForFullNutrition": "Tap for full nutrition",
-      "tapForNutrition": "Tap for nutrition"
+      "tapForNutrition": "Tap for nutrition",
+      "otherUnits": "Other units: {{units}}"
     },
     "menu": {
       "newFood": "New Food",

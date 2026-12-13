@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { EnergyUnit } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { formatServingLabel } from '@/utils/foodServing';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import { resolveFoodImageSrc, usableFoodImages } from '@/utils/foodImages';
 import ImageLightbox from '@/components/ImageLightbox';
 import {
@@ -46,6 +47,12 @@ interface FoodResultCardProps {
   // Providers "Top Matches" section to tell sources apart at a glance).
   providerBadgeColor?: string;
   /**
+   * The provider row this result came from. A provider search row carries only
+   * its reference serving, so the row fetches the food's details (cached) to
+   * list the other units it offers.
+   */
+  providerId?: string;
+  /**
    * Explicit image override. Provider search results pass the upstream URL
    * here; local foods and meals fall back to their own stored `images`.
    */
@@ -67,6 +74,7 @@ const FoodResultCard = ({
   isOnline = false,
   providerLabel,
   providerBadgeColor,
+  providerId,
   imageUrl,
   nutrientConfig,
   onCardClick,
@@ -104,6 +112,9 @@ const FoodResultCard = ({
   })();
   const resolvedImageSrc = galleryImages[0] ?? null;
   const mealItem = item as Meal;
+  const defaultServingLabel = foodItem.default_variant
+    ? formatServingLabel(foodItem.default_variant)
+    : '';
   // Hex opacity suffixes are only valid on a full #rrggbb value; other colour
   // formats (CSS vars, named colours, #rgb) are used as-is without a tint.
   const badgeIsHex =
@@ -308,11 +319,14 @@ const FoodResultCard = ({
                 )}
                 <p className="text-xs text-gray-500 mt-1">
                   {t('enhancedFoodSearch.per', 'Per {{default_variant}}', {
-                    default_variant: formatServingLabel(
-                      foodItem.default_variant
-                    ),
+                    default_variant: defaultServingLabel,
                   })}
                 </p>
+                <FoodUnitsLine
+                  food={foodItem}
+                  isOnline={isOnline}
+                  providerId={providerId}
+                />
                 <AllergenBadges
                   allergens={foodItem.default_variant.allergens}
                   traces={foodItem.default_variant.traces}
