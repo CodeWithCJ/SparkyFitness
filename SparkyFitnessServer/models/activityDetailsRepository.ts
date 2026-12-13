@@ -210,6 +210,20 @@ async function replaceActivityDetail(
     client.release();
   }
 }
+/**
+ * Some rows hold double-stringified JSON: parses `detail_data` until it is no
+ * longer a JSON string. A plain string that does not parse is left as it is.
+ */
+function parseDetailData<T extends { detail_data: unknown }>(row: T): T {
+  while (typeof row.detail_data === 'string') {
+    try {
+      row.detail_data = JSON.parse(row.detail_data);
+    } catch {
+      break;
+    }
+  }
+  return row;
+}
 async function getActivityDetailsByEntryOrPresetId(
   userId: string,
   entryId: string | null = null,
@@ -248,19 +262,7 @@ async function getActivityDetailsByEntryOrPresetId(
       query,
       values
     );
-    return result.rows.map((row) => {
-      // Recursively parse detail_data until it's not a JSON string anymore.
-      // This handles cases where data might be double-stringified.
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          // If parsing fails, it's just a plain string, so we break the loop.
-          break;
-        }
-      }
-      return row;
-    });
+    return result.rows.map((row) => parseDetailData(row));
   } catch (error) {
     log(
       'error',
@@ -299,17 +301,7 @@ async function getActivityDetailsForOwnedEntry(
          AND ee.user_id = $2`,
       [entryId, userId]
     );
-    return result.rows.map((row) => {
-      // Some rows hold double-stringified JSON; see the reader above.
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          break;
-        }
-      }
-      return row;
-    });
+    return result.rows.map((row) => parseDetailData(row));
   } finally {
     client.release();
   }
@@ -371,13 +363,7 @@ async function getActivityDetailsSummaryForEntriesAndPresets(
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const row of result.rows as any[]) {
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          break;
-        }
-      }
+      parseDetailData(row);
       if (row.exercise_entry_id) {
         const list = byEntryId.get(row.exercise_entry_id) || [];
         list.push(row);
