@@ -14,7 +14,7 @@ In this mode the cycle numbers give way to fertility ones: when you are likely t
 
 The hub shows **Chance to conceive**, the ovulation estimate and the **two-week wait** card instead of the standard cycle tiles.
 
-**Basal body temperature** is not a field of the Cycle Log. It is the **Basal body temperature** measurement in **Check-in**, and the phone app can sync it. If the measurement does not exist yet, the fertility screen offers **Create & track in Check-in**: press it, then enter the temperature in **Check-in** each morning.
+On the web, **Basal body temperature** is not a field of the Cycle Log. It is the **Basal body temperature** measurement in **Check-in**. If the measurement does not exist yet, the fertility screen offers **Create & track in Check-in**: press it, then enter the temperature in **Check-in** each morning. The phone app has a temperature field in its own TTC Cycle Log, so there you can log it in the cycle screen.
 
 If it does not work, the chance stays **low** for many days. Then check the period start and end date first: with no cycle logged, the hub cannot place ovulation. Then log a few temperatures in **Check-in**.
 
@@ -26,7 +26,7 @@ If it does not work, the chance stays **low** for many days. Then check the peri
 | Cervical position | Height, firmness and openness |
 | OPK or LH test | Negative, low, high, peak |
 | Intercourse | With a protected or unprotected tag |
-| Basal body temperature | Your waking temperature to two decimals. Logged in **Check-in**, not the Cycle Log |
+| Basal body temperature | Your waking temperature to two decimals. On the web it is logged in **Check-in**, not the Cycle Log; the phone app logs it in its Cycle Log |
 | Pregnancy test | Negative, faint, positive |
 
 ## What you get back
