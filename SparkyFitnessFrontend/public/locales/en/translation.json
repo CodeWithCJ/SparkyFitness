@@ -6320,6 +6320,10 @@
       "titleWithExercise": "Set Performance Analysis - {{exerciseName}}"
     },
     "sleepAvg": "Sleep Avg",
+    "sourceMarkers": {
+      "legend": "Sources:",
+      "tooltip": "Source: {{source}}"
+    },
     "stressChartTitle": "Raw Stress Levels",
     "stressTab": "Stress",
     "totalEaten": "Total Eaten",
