@@ -598,6 +598,70 @@ export const syncHealthData = async (
 };
 
 /**
+ * Whether the server stores imported medications and doses.
+ *
+ * An older server creates a custom measurement category for an unknown `type`
+ * and then rejects each record, so the app must know before it sends a
+ * medication record. Checked once per server per app run. A 404 is a definite
+ * "old server"; any other failure assumes support, because dropping the metric
+ * on a transient error would lose the window's doses.
+ */
+let medicationSyncSupport: { serverId: string; supported: boolean } | null =
+  null;
+
+export const serverSupportsMedicationSync = async (
+  refresh = false
+): Promise<boolean> => {
+  const config = await getActiveServerConfig();
+  if (!config?.url) return false;
+  if (!refresh && medicationSyncSupport?.serverId === config.id) {
+    return medicationSyncSupport.supported;
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      `${normalizeUrl(config.url)}/api/health-data/capabilities`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          ...proxyHeadersToRecord(config.proxyHeaders),
+          ...getAuthHeaders(config),
+        },
+      },
+      CONNECTION_CHECK_TIMEOUT_MS
+    );
+    if (!response.ok) {
+      if (response.status === 404) {
+        medicationSyncSupport = { serverId: config.id, supported: false };
+        return false;
+      }
+      addLog(
+        `[API] Medication sync capability check failed: status ${response.status}; assuming support so no dose is skipped`,
+        'WARNING'
+      );
+      return true;
+    }
+    const body = (await response.json()) as { recordTypes?: unknown } | null;
+    const recordTypes = Array.isArray(body?.recordTypes)
+      ? body.recordTypes
+      : [];
+    const supported =
+      recordTypes.includes('Medication') &&
+      recordTypes.includes('MedicationDose');
+    medicationSyncSupport = { serverId: config.id, supported };
+    return supported;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[API] Medication sync capability check failed: ${message}; assuming support so no dose is skipped`,
+      'WARNING'
+    );
+    return true;
+  }
+};
+
+/**
  * Checks the server connection status.
  */
 export const checkServerConnection = async (): Promise<boolean> => {

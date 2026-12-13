@@ -16,6 +16,10 @@ import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
 import * as oralCareRepository from '../models/oralCareRepository.js';
+import medicationRepository, {
+  type SyncedMedicationRow,
+} from '../models/medicationRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import { resolveActivityMapping } from './workoutActivityMapping.js';
 import {
   recordSyncedBloodPressure,
@@ -57,6 +61,10 @@ import {
   MAX_MEASURED_BMR_KCAL,
   resolveRecordZone,
   todayInZone,
+  addDays,
+  SYNCED_MEDICATION_SOURCE,
+  isDuplicateOfSyncedDose,
+  type DoseForDuplicateCheck,
 } from '@workspace/shared';
 
 /**
@@ -3020,6 +3028,342 @@ const bloodPressureHandler: HealthTypeHandler = {
   handleBatch: bloodPressureHandleBatch,
 };
 
+// ── Health-store medications (#2564, Apple Health iOS 26+) ──────────────────
+
+/** Apple's manufactured form → the `medication_types` id Sparky shows. */
+const SYNCED_MEDICATION_FORMS: Record<string, string> = {
+  capsule: 'capsule',
+  cream: 'cream',
+  device: 'other',
+  drops: 'drops',
+  foam: 'cream',
+  gel: 'cream',
+  inhaler: 'inhaler',
+  injection: 'injection',
+  liquid: 'liquid',
+  lotion: 'cream',
+  ointment: 'cream',
+  patch: 'patch',
+  powder: 'powder',
+  spray: 'nasal_spray',
+  suppository: 'suppository',
+  tablet: 'tablet',
+  topical: 'cream',
+  unknown: 'other',
+};
+
+/** Apple's log status → the status Sparky stores. */
+const SYNCED_DOSE_STATUS: Record<string, 'taken' | 'skipped' | 'snoozed'> = {
+  taken: 'taken',
+  skipped: 'skipped',
+  snoozed: 'snoozed',
+};
+
+function syncedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * One medication from a health store.
+ *
+ * The goal is a list the person can use without retyping it, not a second
+ * source of truth: the row is created without schedules (Apple shares no
+ * times and already sends its own reminders), and a later sync only follows
+ * the archive state while keeping every Sparky-side field as the person set
+ * it. See `upsertSyncedMedication`.
+ */
+const syncedMedicationHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const sourceId = syncedString(entry.source_id);
+    const name = syncedString(entry.name);
+    if (!sourceId || !name) {
+      return {
+        status: 'error',
+        error: 'Invalid Medication entry: name and source_id are required.',
+      };
+    }
+    const generalForm = syncedString(entry.general_form) ?? 'unknown';
+    try {
+      const medication = await medicationRepository.upsertSyncedMedication(
+        ctx.userId,
+        {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+          name,
+          display_name: syncedString(entry.nickname),
+          // Only used when the row is created; an existing row keeps its form.
+          type_id: SYNCED_MEDICATION_FORMS[generalForm] ?? 'other',
+          rxnorm_rxcui: syncedString(entry.rxnorm_rxcui),
+          // Apple archives a finished medication; the sync follows that.
+          is_active: entry.is_archived !== true,
+          has_schedule: entry.has_schedule === true,
+        }
+      );
+      return { status: 'success', data: medication };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: 'error',
+        error: `Failed to process Medication entry: ${message}`,
+      };
+    }
+  },
+};
+
+/**
+ * Doses logged in a health store, in one batch.
+ *
+ * The medication is resolved first (the app sends medications before doses),
+ * then the dose is written by its provider record id. A dose the person also
+ * logged by hand within {@link SYNCED_DOSE_MERGE_WINDOW_MINUTES} is the same
+ * intake and is skipped, so a supplement's nutrients are never counted twice.
+ * `not_logged` (Apple's undo) removes the row the earlier sync wrote.
+ */
+const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
+  preparedEntries,
+  ctx
+) => {
+  const outcomes: HandlerOutcome[] = new Array(preparedEntries.length);
+  const medicationCache = new Map<
+    string,
+    Promise<SyncedMedicationRow | null>
+  >();
+  const dayCache = new Map<string, Promise<DoseForDuplicateCheck[]>>();
+
+  const resolveMedication = (
+    conceptId: string,
+    displayName: string | null
+  ): Promise<SyncedMedicationRow | null> => {
+    let pending = medicationCache.get(conceptId);
+    if (!pending) {
+      pending = (async () => {
+        const found = await medicationRepository.findSyncedMedication(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          conceptId
+        );
+        if (found) return found;
+        // A partial sync can deliver a dose before its medication. The event's
+        // own display name is enough to create the row; a later Medication
+        // record links to it by this same concept id.
+        if (!displayName) return null;
+        return medicationRepository.upsertSyncedMedication(ctx.userId, {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: conceptId,
+          name: displayName,
+          display_name: null,
+          type_id: null,
+          rxnorm_rxcui: null,
+          is_active: true,
+          has_schedule: false,
+        });
+      })();
+      medicationCache.set(conceptId, pending);
+    }
+    return pending;
+  };
+
+  const loadNearbyDays = (
+    medicationId: string,
+    entryDate: string
+  ): Promise<DoseForDuplicateCheck[]> => {
+    const key = `${medicationId}|${entryDate}`;
+    let pending = dayCache.get(key);
+    if (!pending) {
+      // A manual dose within ten minutes can sit on the day before or after
+      // the imported dose (midnight, or Apple's scheduled_for on the previous
+      // day). Load the neighbours so the merge rule sees it.
+      pending = medicationEntryRepository
+        .listEntries(ctx.userId, {
+          medicationId,
+          fromDate: addDays(entryDate, -1),
+          toDate: addDays(entryDate, 1),
+        })
+        .then((rows) =>
+          (rows as Array<Record<string, unknown>>).map((row) => ({
+            medication_id: (row.medication_id as string | null) ?? null,
+            status: String(row.status),
+            taken_at: row.taken_at as Date,
+            source: (row.source as string | null) ?? null,
+          }))
+        );
+      dayCache.set(key, pending);
+    }
+    return pending;
+  };
+
+  for (let index = 0; index < preparedEntries.length; index++) {
+    const prepared = preparedEntries[index];
+    const entry = prepared.entry;
+    const sourceId = syncedString(entry.source_id);
+    const conceptId = syncedString(entry.medication_source_id);
+    const rawStatus = syncedString(entry.log_status);
+
+    if (!sourceId || !conceptId || !rawStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error:
+          'Invalid MedicationDose entry: medication_source_id, log_status and source_id are required.',
+      };
+      continue;
+    }
+
+    // A reminder the person never answered, or that the system could not
+    // deliver, is not a dose.
+    if (
+      rawStatus === 'not_interacted' ||
+      rawStatus === 'notification_not_sent'
+    ) {
+      outcomes[index] = {
+        status: 'skipped',
+        reason: `Reminder status '${rawStatus}' is not a logged dose.`,
+      };
+      continue;
+    }
+
+    // The person undid the dose in the health store, so the row goes too.
+    if (rawStatus === 'not_logged') {
+      try {
+        await medicationEntryRepository.deleteSyncedEntry(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          sourceId
+        );
+        outcomes[index] = {
+          status: 'success',
+          data: { deleted: true, source_id: sourceId },
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outcomes[index] = {
+          status: 'error',
+          error: `Failed to remove MedicationDose entry: ${message}`,
+        };
+      }
+      continue;
+    }
+
+    const mappedStatus = SYNCED_DOSE_STATUS[rawStatus];
+    if (!mappedStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error: `Unknown MedicationDose log_status '${rawStatus}'.`,
+      };
+      continue;
+    }
+
+    const takenAtRaw =
+      syncedString(entry.taken_at) ??
+      (prepared.entryTimestamp !== '' ? prepared.entryTimestamp : null);
+    const takenAtMs = takenAtRaw ? Date.parse(takenAtRaw) : Number.NaN;
+    if (!takenAtRaw || !Number.isFinite(takenAtMs)) {
+      outcomes[index] = {
+        status: 'error',
+        error: 'Invalid MedicationDose entry: a valid taken_at is required.',
+      };
+      continue;
+    }
+
+    const scheduledRaw = syncedString(entry.scheduled_for);
+    const scheduledFor =
+      scheduledRaw && Number.isFinite(Date.parse(scheduledRaw))
+        ? scheduledRaw
+        : null;
+    const scheduleType = syncedString(entry.schedule_type) ?? 'scheduled';
+    const status =
+      mappedStatus === 'taken' && scheduleType === 'as_needed'
+        ? 'prn_taken'
+        : mappedStatus;
+
+    try {
+      const medication = await resolveMedication(
+        conceptId,
+        syncedString(entry.medication_name)
+      );
+      if (!medication) {
+        outcomes[index] = {
+          status: 'skipped',
+          reason:
+            'Skipped a dose whose medication is not among the shared Apple Health medications.',
+        };
+        continue;
+      }
+
+      const duplicate = isDuplicateOfSyncedDose(
+        {
+          medication_id: medication.id,
+          status,
+          taken_at: takenAtRaw,
+          source: SYNCED_MEDICATION_SOURCE,
+        },
+        await loadNearbyDays(medication.id, prepared.parsedDate)
+      );
+      if (duplicate) {
+        outcomes[index] = {
+          status: 'skipped',
+          reason: 'Dose already logged in SparkyFitness.',
+        };
+        continue;
+      }
+
+      const quantity = Number(entry.dose_quantity);
+      const doseAmount =
+        Number.isFinite(quantity) && quantity > 0
+          ? quantity
+          : (medication.dose_amount ?? null);
+      const result = await medicationEntryRepository.upsertSyncedEntry(
+        ctx.userId,
+        {
+          medication_id: medication.id,
+          status,
+          taken_at: new Date(takenAtMs).toISOString(),
+          scheduled_for: scheduledFor,
+          entry_date: prepared.parsedDate,
+          med_name_snapshot: medication.display_name || medication.name || null,
+          dose_amount_snapshot: doseAmount,
+          dose_unit_snapshot:
+            syncedString(entry.dose_unit) ?? medication.dose_unit ?? null,
+          // A supplement's payload is per serving, so its imported doses keep
+          // the day's nutrient total correct.
+          nutrients_snapshot: medication.is_supplement
+            ? (medication.nutrients ?? null)
+            : null,
+          notes: null,
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+        }
+      );
+      outcomes[index] = { status: 'success', data: result };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      outcomes[index] = {
+        status: 'error',
+        error: `Failed to process MedicationDose entry: ${message}`,
+      };
+    }
+  }
+
+  return outcomes;
+};
+
+const syncedMedicationDoseHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const [outcome] = await syncedMedicationDoseHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: syncedMedicationDoseHandleBatch,
+};
+
 // ── Registry ────────────────────────────────────────────────────────────────
 
 // Handlers keyed by canonical type name.
@@ -3052,6 +3396,8 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   skin_temperature: skinTemperatureHandler,
   blood_pressure_systolic: bloodPressureHandler,
   blood_pressure_diastolic: bloodPressureHandler,
+  Medication: syncedMedicationHandler,
+  MedicationDose: syncedMedicationDoseHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler

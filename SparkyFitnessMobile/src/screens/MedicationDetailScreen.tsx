@@ -259,6 +259,14 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                 </Text>
               </View>
             )}
+            {med.source_id && (
+              <Text className="text-xs text-text-muted mt-2">
+                {t('medications.detail.importedFromAppleHealth', {
+                  defaultValue:
+                    'Imported from Apple Health. Sync is one-way: changes here do not update Apple Health.',
+                })}
+              </Text>
+            )}
           </View>
 
           {med.is_active && (

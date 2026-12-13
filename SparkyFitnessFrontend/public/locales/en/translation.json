@@ -528,7 +528,9 @@
       "reset": "Reset",
       "custom": "Custom",
       "clear": "Clear",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Imported from Apple Health. Changes here do not update Apple Health."
     },
     "form": {
       "scheduleAndFrequency": "Schedule & Times",

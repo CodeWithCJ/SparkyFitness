@@ -406,6 +406,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Imported medications and doses carry their own fields, never a
+      // scalar `value` (see healthDataHandlers' synced medication handlers).
+      'Medication',
+      'MedicationDose',
     ];
     const isComplexType = complexTypes.includes(type);
     if (

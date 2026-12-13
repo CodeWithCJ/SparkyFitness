@@ -1,5 +1,10 @@
 import { getClient } from '../db/poolManager.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import {
+  isManualDuplicateOfSyncedDose,
+  SYNCED_MEDICATION_SOURCE,
+  type DoseForDuplicateCheck,
+} from '@workspace/shared';
 import type {
   CreateMedicationEntryBody,
   UpdateMedicationEntryBody,
@@ -7,7 +12,7 @@ import type {
 
 const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
   med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields, created_at, updated_at,
-  nutrients_snapshot`;
+  nutrients_snapshot, source_id`;
 
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
   const client = await getClient(userId);
@@ -61,6 +66,52 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       // totals stay immutable even if the medication's nutrients are edited later.
       // Non-supplement entries (incl. GLP-1 injections) leave this NULL.
       nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
+    }
+
+    // A dose logged by hand within ten minutes of an imported one is the same
+    // intake. Update the imported row instead of adding a second one, so a
+    // supplement's nutrients are never counted twice. Imported medications
+    // start without a schedule, so this is the usual way a person logs them.
+    if (data.medication_id && data.source !== SYNCED_MEDICATION_SOURCE) {
+      const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
+      if (Number.isFinite(takenAt.getTime())) {
+        const nearby = await client.query(
+          `SELECT id, medication_id, status, taken_at, source
+             FROM medication_entries
+            WHERE user_id = $1 AND medication_id = $2 AND source = $3
+              AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
+                                AND $4::timestamptz + interval '10 minutes'`,
+          [
+            userId,
+            data.medication_id,
+            SYNCED_MEDICATION_SOURCE,
+            takenAt.toISOString(),
+          ]
+        );
+        const status = data.status ?? 'taken';
+        const duplicate = (
+          nearby.rows as (DoseForDuplicateCheck & { id: string })[]
+        ).find((row) =>
+          isManualDuplicateOfSyncedDose(
+            {
+              medication_id: data.medication_id ?? null,
+              status,
+              taken_at: takenAt,
+              source: data.source ?? 'manual',
+            },
+            [row]
+          )
+        );
+        if (duplicate) {
+          const updated = await client.query(
+            `UPDATE medication_entries SET status = $2, updated_at = NOW()
+              WHERE id = $1 AND user_id = $3
+              RETURNING ${ENTRY_COLS}`,
+            [duplicate.id, status, userId]
+          );
+          return updated.rows[0];
+        }
+      }
     }
 
     const result = await client.query(
@@ -190,7 +241,7 @@ async function listEntriesWithInjections(
               COALESCE(m.display_name, m.name) AS med_name_snapshot,
               i.dose_mg AS dose_amount_snapshot, 'mg'::text AS dose_unit_snapshot,
               i.notes, i.source, i.custom_fields, i.created_at, i.updated_at,
-              NULL::jsonb AS nutrients_snapshot,
+              NULL::jsonb AS nutrients_snapshot, NULL::varchar AS source_id,
               i.site, 'injection'::text AS entry_type
          FROM injection_entries i
          LEFT JOIN medications m ON m.id = i.medication_id
@@ -199,6 +250,109 @@ async function listEntriesWithInjections(
       params
     );
     return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * A dose imported from a health store, written by exact provider record id.
+ *
+ * `source_id` is unique per (user, source), so re-syncing the same sample
+ * updates its row (status corrected later in Apple Health included) instead of
+ * adding a second dose. Separate from `createEntry` on purpose: that path
+ * serves manual logs and derives snapshots from the medication, while this one
+ * carries the health store's own dose and timeframe. `schedule_id` stays NULL:
+ * imported rows are matched to a Sparky slot by time when the person later
+ * adds times, and Apple never shares its schedule.
+ */
+export interface SyncedMedicationEntryInput {
+  medication_id: string;
+  status: string;
+  taken_at: string;
+  scheduled_for: string | null;
+  entry_date: string;
+  med_name_snapshot: string | null;
+  dose_amount_snapshot: number | null;
+  dose_unit_snapshot: string | null;
+  nutrients_snapshot: Record<string, unknown> | null;
+  notes: string | null;
+  source: string;
+  source_id: string;
+}
+
+async function upsertSyncedEntry(
+  userId: string,
+  data: SyncedMedicationEntryInput
+) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `INSERT INTO medication_entries (
+         medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
+         med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields,
+         nutrients_snapshot, source_id)
+       VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+         '{}'::jsonb, $12, $13)
+       ON CONFLICT (user_id, source, source_id)
+         WHERE source IS NOT NULL AND source_id IS NOT NULL
+       DO UPDATE SET
+         medication_id = EXCLUDED.medication_id,
+         status = EXCLUDED.status,
+         taken_at = EXCLUDED.taken_at,
+         scheduled_for = EXCLUDED.scheduled_for,
+         entry_date = EXCLUDED.entry_date,
+         med_name_snapshot = EXCLUDED.med_name_snapshot,
+         dose_amount_snapshot = EXCLUDED.dose_amount_snapshot,
+         dose_unit_snapshot = EXCLUDED.dose_unit_snapshot,
+         nutrients_snapshot = EXCLUDED.nutrients_snapshot,
+         -- The sync never carries notes; keep a note the person added.
+         notes = COALESCE(medication_entries.notes, EXCLUDED.notes),
+         updated_at = NOW()
+       RETURNING ${ENTRY_COLS}`,
+      [
+        data.medication_id,
+        userId,
+        data.status,
+        data.taken_at,
+        data.scheduled_for,
+        data.entry_date,
+        data.med_name_snapshot,
+        data.dose_amount_snapshot,
+        data.dose_unit_snapshot,
+        data.notes,
+        data.source,
+        data.nutrients_snapshot
+          ? JSON.stringify(data.nutrients_snapshot)
+          : null,
+        data.source_id,
+      ]
+    );
+    return result.rows[0];
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Removes an imported dose the health store no longer counts (Apple's
+ * "not logged" status, from undoing a logged dose). Scoped by provider id so
+ * it can never delete a manual row.
+ */
+async function deleteSyncedEntry(
+  userId: string,
+  source: string,
+  sourceId: string
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `DELETE FROM medication_entries
+        WHERE user_id = $1 AND source = $2 AND source_id = $3
+        RETURNING id`,
+      [userId, source, sourceId]
+    );
+    return (result.rowCount ?? 0) > 0;
   } finally {
     client.release();
   }
@@ -302,6 +456,8 @@ export {
   listEntriesWithInjections,
   updateEntry,
   deleteEntry,
+  upsertSyncedEntry,
+  deleteSyncedEntry,
 };
 export default {
   createEntry,
@@ -309,4 +465,6 @@ export default {
   listEntriesWithInjections,
   updateEntry,
   deleteEntry,
+  upsertSyncedEntry,
+  deleteSyncedEntry,
 };

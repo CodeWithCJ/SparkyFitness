@@ -44,6 +44,7 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
           },
         ],
       }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
       .mockResolvedValueOnce({
         rows: [{ id: entryId, nutrients_snapshot: nutrients }],
       }); // INSERT
@@ -85,6 +86,7 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
           },
         ],
       }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
       .mockResolvedValueOnce({ rows: [{ id: entryId }] }); // INSERT
 
     await medicationEntryRepository.createEntry(userId, {
@@ -114,6 +116,7 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
           },
         ],
       }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
       .mockResolvedValueOnce({
         rows: [{ id: entryId, nutrients_snapshot: nutrients }],
       }); // INSERT
@@ -211,6 +214,7 @@ describe('medicationEntryRepository — references must belong to the caller', (
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
       .mockResolvedValueOnce({ rows: [{ id: entryId }] });
 
     const result = await medicationEntryRepository.createEntry(userId, {

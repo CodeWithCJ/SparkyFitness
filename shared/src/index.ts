@@ -247,6 +247,7 @@ export * from './medications/adherence.ts';
 export * from './medications/subtype.ts';
 export * from './medications/format.ts';
 export * from './medications/symptoms.ts';
+export * from './medications/sync.ts';
 export * from './symptoms/index.ts';
 export * from './medications/correlations.ts';
 export * from './cycle/types.ts';

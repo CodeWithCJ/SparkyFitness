@@ -348,12 +348,28 @@ export const collectHealthData = async (
     ? !(await serverSupportsPerRecordWater())
     : false;
 
+  // A server built before medication sync creates a custom measurement category
+  // for an unknown record type and rejects the records, so the medication metric
+  // is sent only when the server says it knows the type. The run's cursor still
+  // advances, so after the server is updated use Import Full History to fill the
+  // gap.
+  let runMetrics = metrics;
+  if (metrics.some((m) => m.recordType === 'MedicationSync')) {
+    if (!(await api.serverSupportsMedicationSync())) {
+      addLog(
+        '[HealthSync] Server does not support imported medications; skipping the medication sync until it is updated.',
+        'WARNING'
+      );
+      runMetrics = metrics.filter((m) => m.recordType !== 'MedicationSync');
+    }
+  }
+
   if (telemetry.interactive && provider.prepareInteractiveRead) {
     await provider.prepareInteractiveRead(metrics, windows, telemetry);
   }
 
   const results = await runTasksInBatches(
-    metrics,
+    runMetrics,
     METRIC_FETCH_CONCURRENCY,
     (metric) =>
       withTimeout(
@@ -374,7 +390,7 @@ export const collectHealthData = async (
   );
 
   const outcomes = results.map((result, index) => {
-    const metric = metrics[index];
+    const metric = runMetrics[index];
 
     if (result.status === 'skipped') {
       return {

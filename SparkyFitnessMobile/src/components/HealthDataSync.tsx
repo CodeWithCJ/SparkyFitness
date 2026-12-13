@@ -29,6 +29,8 @@ interface HealthDataSyncProps {
   handleToggleAllMetrics: () => void;
   healthData?: Record<string, string>;
   isLoadingHealthData?: boolean;
+  /** Metric ids this server cannot store (e.g. medications on an old server). */
+  unavailableMetricIds?: Set<string>;
 }
 
 const groupMetricsByCategory = (
@@ -52,6 +54,7 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   handleToggleAllMetrics,
   healthData,
   isLoadingHealthData,
+  unavailableMetricIds,
 }) => {
   const { t } = useTranslation();
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
@@ -119,6 +122,7 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
 
   const renderMetricItem = (metric: HealthMetric) => {
     const metricLabel = getHealthMetricLabel(t, metric);
+    const unavailable = unavailableMetricIds?.has(metric.id) === true;
     const value = healthData?.[metric.id];
     const displayValue =
       value === NO_DATA_DISPLAY
@@ -134,13 +138,20 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
         <View className="flex-row items-center flex-1 mr-2">
           <Image source={metric.icon} className="w-6 h-6" />
           <Text
-            className="ml-2 text-base text-text-primary flex-shrink"
+            className={`ml-2 text-base flex-shrink ${unavailable ? 'text-text-muted' : 'text-text-primary'}`}
             numberOfLines={1}
             ellipsizeMode="tail"
           >
             {metricLabel}
           </Text>
         </View>
+        {unavailable && (
+          <Text className="text-[10px] text-text-muted mr-2">
+            {t('healthSync.serverUpdateRequired', {
+              defaultValue: 'Update your server',
+            })}
+          </Text>
+        )}
         {showLoading && (
           <ActivityIndicator
             size="small"
@@ -170,7 +181,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
           onValueChange={(newValue) =>
             handleToggleHealthMetric(metric, newValue)
           }
-          value={healthMetricStates[metric.stateKey]}
+          disabled={unavailable}
+          value={unavailable ? false : healthMetricStates[metric.stateKey]}
         />
       </View>
     );

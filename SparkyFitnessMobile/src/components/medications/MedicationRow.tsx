@@ -54,12 +54,23 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
       })}
     >
       <View className="flex-1">
-        <Text
-          className={`text-base ${medication.is_active ? 'text-text-primary' : 'text-text-muted'}`}
-          numberOfLines={1}
-        >
-          {medication.name}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            className={`text-base flex-shrink ${medication.is_active ? 'text-text-primary' : 'text-text-muted'}`}
+            numberOfLines={1}
+          >
+            {medication.name}
+          </Text>
+          {medication.source_id && (
+            <View className="rounded-full border border-border px-1.5 py-0.5">
+              <Text className="text-[10px] text-text-muted">
+                {t('medications.card.fromAppleHealth', {
+                  defaultValue: 'Apple Health',
+                })}
+              </Text>
+            </View>
+          )}
+        </View>
         {summary !== '' && (
           <Text className="text-xs text-text-secondary mt-1" numberOfLines={1}>
             {summary}
