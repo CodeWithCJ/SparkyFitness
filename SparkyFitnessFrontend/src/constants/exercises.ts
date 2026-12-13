@@ -11,7 +11,10 @@ import {
   Expand,
   Pause,
 } from 'lucide-react';
-import type { ExerciseModality } from '@workspace/shared';
+import type {
+  ExerciseLoadConvention,
+  ExerciseModality,
+} from '@workspace/shared';
 import type { WorkoutPresetSet } from '@/types/workout';
 import i18n from 'i18next';
 export const EXERCISE_CATEGORIES = [
@@ -29,6 +32,11 @@ export const EXERCISE_CATEGORIES = [
     value: 'cardio',
     labelKey: 'exercise.addExerciseDialog.categoryCardio',
     defaultLabel: 'Cardio',
+  },
+  {
+    value: 'mobility',
+    labelKey: 'exercise.addExerciseDialog.categoryMobility',
+    defaultLabel: 'Mobility',
   },
   {
     value: 'yoga',
@@ -67,6 +75,15 @@ export const EXERCISE_CATEGORIES = [
   },
 ] as const;
 
+export function exerciseCategorySelectValue(
+  category: string | null | undefined
+) {
+  const match = EXERCISE_CATEGORIES.find(
+    ({ value }) => value === category?.trim().toLowerCase()
+  );
+  return match?.value ?? category ?? undefined;
+}
+
 export type ExerciseCategory = (typeof EXERCISE_CATEGORIES)[number]['value'];
 
 export const EXERCISE_CATEGORY_META: Record<
@@ -87,6 +104,11 @@ export const EXERCISE_CATEGORY_META: Record<
     icon: HeartPulse,
     color: 'text-rose-500',
     bg: 'bg-rose-100 dark:bg-rose-900/40',
+  },
+  mobility: {
+    icon: Expand,
+    color: 'text-teal-500',
+    bg: 'bg-teal-100 dark:bg-teal-900/40',
   },
   yoga: {
     icon: Flower2,
@@ -164,6 +186,38 @@ export const EXERCISE_MODALITY_OPTIONS = [
   value: ExerciseModality;
   labelKey: string;
   defaultLabel: string;
+}[];
+
+export const EXERCISE_LOAD_CONVENTION_OPTIONS = [
+  {
+    value: 'total',
+    labelKey: 'exercise.loadConvention.total',
+    defaultLabel: 'Total load',
+    hintKey: 'exercise.loadConvention.totalHint',
+    defaultHint: 'The logged weight is the whole load.',
+  },
+  {
+    value: 'per_hand',
+    labelKey: 'exercise.loadConvention.perHand',
+    defaultLabel: 'Weight per hand',
+    hintKey: 'exercise.loadConvention.perHandHint',
+    defaultHint:
+      'The logged weight is one dumbbell, so volume counts it twice.',
+  },
+  {
+    value: 'per_side',
+    labelKey: 'exercise.loadConvention.perSide',
+    defaultLabel: 'Reps per side',
+    hintKey: 'exercise.loadConvention.perSideHint',
+    defaultHint:
+      'Reps are for each side. A set with no side counts both sides.',
+  },
+] as const satisfies readonly {
+  value: ExerciseLoadConvention;
+  labelKey: string;
+  defaultLabel: string;
+  hintKey: string;
+  defaultHint: string;
 }[];
 
 /**

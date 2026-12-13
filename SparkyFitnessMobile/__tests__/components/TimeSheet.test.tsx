@@ -15,6 +15,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
       return <View testID="bottom-sheet-modal">{props.children}</View>;
     }),
     BottomSheetView: ({ children }: any) => <View>{children}</View>,
+    BottomSheetScrollView: ({ children }: any) => <View>{children}</View>,
   };
 });
 

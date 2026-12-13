@@ -39,6 +39,8 @@ export interface FoodProviderMetadata {
   needsDetailFetch: boolean;
   supportsBarcode: boolean;
   supportsBulkImport: boolean;
+  supportsRecipeImport?: boolean;
+  supportsRecipeNutritionSync?: boolean;
   pageSizeFromDisplayLimit?: boolean;
   allowsEmptyQuery?: boolean;
   portalUrl?: string;
@@ -116,6 +118,8 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: true,
     allowsEmptyQuery: true,
   },
   tandoor: {
@@ -127,6 +131,9 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: false,
+    allowsEmptyQuery: true,
   },
   yazio: {
     id: 'yazio',
@@ -149,6 +156,9 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: false,
+    allowsEmptyQuery: true,
   },
   swissfood: {
     id: 'swissfood',

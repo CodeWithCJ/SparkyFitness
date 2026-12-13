@@ -34,6 +34,8 @@ interface SleepTimelineEditorProps {
     duration: string;
     timeAsleep?: string;
     sleepScore?: number;
+    /** Says whose score it is, e.g. "Sleep Score (Oura):". */
+    sleepScoreLabel?: string;
     source?: string;
     deepSleepSeconds?: number | null;
     lightSleepSeconds?: number | null;
@@ -364,7 +366,10 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
           )}
           {!!entryDetails.sleepScore && (
             <p>
-              <b>{t('sleepTimelineEditor.sleepScore2', 'Sleep Score:')}</b>{' '}
+              <b>
+                {entryDetails.sleepScoreLabel ??
+                  t('sleepTimelineEditor.sleepScore2', 'Sleep Score:')}
+              </b>{' '}
               {entryDetails.sleepScore}
             </p>
           )}

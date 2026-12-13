@@ -1,5 +1,7 @@
 import express from 'express';
 import {
+  AI_REQUEST_TIMEOUT_MAX_SECONDS,
+  AI_REQUEST_TIMEOUT_MIN_SECONDS,
   aiServiceSettingsMutatorSchema,
   MCP_SERVER_PROVIDER_TYPE,
   mcpServerToolsRequestSchema,
@@ -15,7 +17,12 @@ import {
 } from '../schemas/externalProviderSchemas.js';
 import { log } from '../config/logging.js';
 import { logAdminAction } from '../services/authService.js';
+import {
+  removeSampleDataForUser,
+  seedSampleDataForUser,
+} from '../services/demoSeedService.js';
 import { requiresApiKey } from '../ai/providerDispatch.js';
+import { sampleDataGuard } from '../middleware/demoGuardMiddleware.js';
 import {
   assertOutboundUrlShapeAndLiteralAllowed,
   requiresUserSuppliedAiUrl,
@@ -42,6 +49,18 @@ router.use((req, res, next) => {
     ).success
   ) {
     res.status(400).json({ error: 'Invalid reasoning effort.' });
+    return;
+  }
+  if (
+    req.path.startsWith('/ai-service-settings/global') &&
+    req.body?.request_timeout_seconds !== undefined &&
+    !aiServiceSettingsMutatorSchema.shape.request_timeout_seconds.safeParse(
+      req.body.request_timeout_seconds
+    ).success
+  ) {
+    res.status(400).json({
+      error: `Request timeout must be a whole number of seconds from ${AI_REQUEST_TIMEOUT_MIN_SECONDS} to ${AI_REQUEST_TIMEOUT_MAX_SECONDS}.`,
+    });
     return;
   }
   next();
@@ -150,7 +169,7 @@ router.get('/users', async (req, res, next) => {
  */
 router.delete('/users/:userId', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     const user = await userRepository.findUserById(userId);
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
@@ -236,7 +255,7 @@ router.delete('/users/:userId', async (req, res, next) => {
  */
 router.put('/users/:userId/status', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     const { isActive } = req.body; // Expecting a boolean value
     if (typeof isActive !== 'boolean') {
       return res
@@ -326,7 +345,7 @@ router.put('/users/:userId/status', async (req, res, next) => {
  */
 router.put('/users/:userId/role', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     const { role } = req.body;
     if (!role || (role !== 'user' && role !== 'admin')) {
       return res
@@ -416,17 +435,21 @@ router.put('/users/:userId/role', async (req, res, next) => {
  */
 router.put('/users/:userId/full-name', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     const { fullName } = req.body;
     if (!fullName) {
       return res.status(400).json({ error: 'Full name is required.' });
     }
     const success = await userRepository.updateUserFullName(userId, fullName);
     if (success) {
-      await logAdminAction(req.userId, userId, 'USER_FULL_NAME_UPDATED', {
-        targetUserId: userId,
-        newFullName: fullName,
-      });
+      // The signed-in admin, not a family account they switched into
+      // (req.userId), which isAdmin does not check.
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_FULL_NAME_UPDATED',
+        { targetUserId: userId, newFullName: fullName }
+      );
       res.status(200).json({ message: 'User full name updated successfully.' });
     } else {
       res
@@ -479,7 +502,7 @@ router.put('/users/:userId/full-name', async (req, res, next) => {
  */
 router.post('/users/:userId/reset-password', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     // For password reset via Better Auth, we use their API
     const user = await userRepository.findUserById(userId);
     if (!user) {
@@ -532,7 +555,7 @@ router.post('/users/:userId/reset-password', async (req, res, next) => {
  */
 router.post('/users/:userId/mfa/reset', async (req, res, next) => {
   try {
-    const { userId } = req.params;
+    const userId = String(req.params.userId);
     const user = await userRepository.findUserById(userId);
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
@@ -606,6 +629,11 @@ router.get('/ai-service-settings/global', async (req, res, next) => {
  *               chat_tool_profile:
  *                 type: string
  *                 enum: [full, core]
+ *               request_timeout_seconds:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 30
+ *                 maximum: 1800
  *     responses:
  *       201:
  *         description: Global AI service setting created
@@ -628,6 +656,8 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      request_timeout_seconds,
+      supports_audio_input,
     } = req.body;
     if (!service_name || !service_type) {
       return res
@@ -669,6 +699,8 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile || 'full',
       reasoning_effort: reasoning_effort || 'medium',
+      request_timeout_seconds: request_timeout_seconds ?? null,
+      supports_audio_input: supports_audio_input === true,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
@@ -722,6 +754,11 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
  *               chat_tool_profile:
  *                 type: string
  *                 enum: [full, core]
+ *               request_timeout_seconds:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 30
+ *                 maximum: 1800
  *     responses:
  *       200:
  *         description: Global AI service setting updated
@@ -747,6 +784,8 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name,
       chat_tool_profile,
       reasoning_effort,
+      request_timeout_seconds,
+      supports_audio_input,
     } = req.body;
     // Verify the setting exists and is global
     const existing = await chatRepository.getGlobalAiServiceSettingById(id);
@@ -791,6 +830,11 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
       model_name: model_name || null,
       chat_tool_profile: chat_tool_profile ?? null,
       reasoning_effort: reasoning_effort ?? undefined,
+      request_timeout_seconds,
+      supports_audio_input:
+        typeof supports_audio_input === 'boolean'
+          ? supports_audio_input
+          : undefined,
     };
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
@@ -1354,5 +1398,125 @@ router.delete('/external-data-providers/global/:id', async (req, res, next) => {
     next(error);
   }
 });
+
+/**
+ * @swagger
+ * /admin/users/{userId}/seed-sample-data:
+ *   post:
+ *     summary: Replace a user's records with fresh sample data
+ *     description: >
+ *       Clears the account's records, then writes sample foods, meals, water,
+ *       workouts, sleep, weight, fasting and medication records, and spreads
+ *       the food and water across the past three weeks so trends and reports
+ *       have history. The account, its login and its settings stay. Available
+ *       only in demo mode, because it wipes the target account's records.
+ *     tags: [System & Admin]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *         description: The ID of the user to fill with sample data.
+ *     responses:
+ *       200:
+ *         description: Sample data written.
+ *       404:
+ *         description: User not found.
+ *       403:
+ *         description: The server does not run in demo mode.
+ *       500:
+ *         description: Server error.
+ */
+router.post(
+  '/users/:userId/seed-sample-data',
+  sampleDataGuard,
+  async (req, res, next) => {
+    try {
+      const userId = String(req.params.userId);
+      const user = await userRepository.findUserById(userId);
+      if (!user) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      const result = await seedSampleDataForUser(userId);
+      await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_SEEDED', {
+        targetUserId: userId,
+        email: user.email,
+        ...result,
+      });
+      res.status(200).json({ message: 'Sample data reset.', ...result });
+    } catch (error) {
+      log(
+        'error',
+        `Error seeding sample data for user ${req.params.userId} in adminRoutes:`,
+        error
+      );
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /admin/users/{userId}/sample-data:
+ *   delete:
+ *     summary: Remove a user's sample data
+ *     description: >
+ *       Deletes the account's food, water, workout, sleep, weight, medication,
+ *       cycle, fasting and goal records. It is the undo for the seed button,
+ *       but it cannot tell seeded records from the person's own, so it clears
+ *       all of them. The account, its login and its settings stay.
+ *     tags: [System & Admin]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *         description: The ID of the user to clear.
+ *     responses:
+ *       200:
+ *         description: Records removed.
+ *       404:
+ *         description: User not found.
+ *       403:
+ *         description: The server does not run in demo mode.
+ *       500:
+ *         description: Server error.
+ */
+router.delete(
+  '/users/:userId/sample-data',
+  sampleDataGuard,
+  async (req, res, next) => {
+    try {
+      const userId = String(req.params.userId);
+      const user = await userRepository.findUserById(userId);
+      if (!user) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      await removeSampleDataForUser(userId);
+      await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_REMOVED', {
+        targetUserId: userId,
+        email: user.email,
+      });
+      res.status(200).json({ message: 'Sample data removed.' });
+    } catch (error) {
+      log(
+        'error',
+        `Error removing sample data for user ${req.params.userId} in adminRoutes:`,
+        error
+      );
+      next(error);
+    }
+  }
+);
 
 export default router;

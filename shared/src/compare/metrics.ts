@@ -1,4 +1,8 @@
 import { energyFromKcal, type EnergyUnit } from '../utils/energyUnit.ts';
+import {
+  isShownByFeature,
+  type FeatureKey,
+} from '../features/optionalFeatures.ts';
 // The metrics Compare can pair, and how each one is measured. Apps translate the keys.
 
 export type CompareMetricKind = 'continuous' | 'ordinal' | 'binary';
@@ -48,6 +52,7 @@ export const COMPARE_METRIC_KEYS = [
   'trainingLoad',
   'weightTrend',
   'steps',
+  'vo2Max',
 ] as const;
 
 export type CompareMetricKey = (typeof COMPARE_METRIC_KEYS)[number];
@@ -116,6 +121,9 @@ export const COMPARE_METRICS: Record<CompareMetricKey, CompareMetricDef> = {
   trainingLoad: metric('trainingLoad', 'training', 'points', EVENT),
   weightTrend: metric('weightTrend', 'body', 'kg', { since: false }),
   steps: metric('steps', 'body', 'steps'),
+  // Real device readings only. It drifts over weeks, so the before-and-after
+  // view cannot answer for it (as with the weight trend).
+  vo2Max: metric('vo2Max', 'body', 'ml/kg/min', { since: false }),
 };
 
 /** Whether a metric can be asked in a mode: week needs a weekly form, since needs the `since` flag. */
@@ -126,6 +134,32 @@ export function offeredInMode(
   if (mode === 'week') return COMPARE_METRICS[key].weekly !== null;
   if (mode === 'since') return COMPARE_METRICS[key].since;
   return true;
+}
+
+/**
+ * Compare groups that belong to an optional feature (#3487). While that
+ * feature is off in an app, its metrics leave the metric pickers there, and
+ * so does any suggested or recent question that uses one. The website asks
+ * `useWebFeatures().isShown` (so someone acting on behalf sees them) and the
+ * app `useMobileFeatures().isEnabled`. Stored recents are never rewritten: a
+ * hidden question keeps its place and comes back with the feature, unless
+ * newer questions push it out. The route and the AI compare tool still answer.
+ */
+export const COMPARE_GROUP_FEATURES: Partial<
+  Record<CompareMetricDef['group'], FeatureKey>
+> = {
+  meditation: 'mindfulness',
+};
+
+/** Whether a metric is offered under the app's feature switches (`isShown`, as in `isShownByFeature`). */
+export function isCompareMetricShown(
+  key: CompareMetricKey,
+  isShown: (feature: FeatureKey) => boolean
+): boolean {
+  return isShownByFeature(
+    COMPARE_GROUP_FEATURES[COMPARE_METRICS[key].group],
+    isShown
+  );
 }
 
 /** Sleep metrics are dated by the day the person woke, so a sleep metric's day is the night before it. */

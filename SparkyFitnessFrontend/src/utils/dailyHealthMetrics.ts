@@ -4,20 +4,34 @@ import { DailyHealthMetrics } from '@workspace/shared';
  * Fields the Daily Wearable Health Summary card actually renders as a headline
  * value. A row carrying none of these is an empty shell for that provider.
  */
-const DISPLAYABLE_FIELDS = [
+const NON_LOAD_FIELDS = [
   'body_battery_highest',
   'avg_stress_level',
   'resting_heart_rate',
   'vo2_max',
   'training_readiness_score',
-  'acute_training_load',
-  'weekly_training_load',
-  // The Training Load tile also renders these two, and Polar can report
-  // tolerance/ratio without strain — omitting them here would skip an otherwise
-  // displayable row and hide the card.
-  'chronic_training_load',
-  'acwr_ratio',
 ] as const satisfies readonly (keyof DailyHealthMetrics)[];
+
+/**
+ * Whether a daily_health_metrics row carries real Training Load values.
+ * Polar reports `cardio_load_status: "LOAD_STATUS_NOT_AVAILABLE"` with
+ * `strain: 0`, `tolerance: -1`, and `cardio_load_ratio: -1`; negative chronic
+ * load or ACWR ratio are sentinels for unavailable data, not real readings.
+ */
+export const hasValidTrainingLoad = (row: DailyHealthMetrics): boolean => {
+  if (row.weekly_training_load != null) return true;
+  if (row.chronic_training_load != null && row.chronic_training_load >= 0) {
+    return true;
+  }
+  if (row.acwr_ratio != null && row.acwr_ratio >= 0) return true;
+  if (row.acute_training_load != null) {
+    const hasNegativeSentinel =
+      (row.acwr_ratio != null && row.acwr_ratio < 0) ||
+      (row.chronic_training_load != null && row.chronic_training_load < 0);
+    return !(row.acute_training_load === 0 && hasNegativeSentinel);
+  }
+  return false;
+};
 
 /**
  * Pick the daily_health_metrics row the wearable card should render.
@@ -36,4 +50,7 @@ const DISPLAYABLE_FIELDS = [
 export const selectDisplayableHealthMetrics = (
   metrics: DailyHealthMetrics[] | undefined
 ): DailyHealthMetrics | undefined =>
-  metrics?.find((row) => DISPLAYABLE_FIELDS.some((f) => row[f] != null));
+  metrics?.find(
+    (row) =>
+      NON_LOAD_FIELDS.some((f) => row[f] != null) || hasValidTrainingLoad(row)
+  );

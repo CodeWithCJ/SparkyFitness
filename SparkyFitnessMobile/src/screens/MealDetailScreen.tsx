@@ -29,6 +29,7 @@ import {
 } from '../hooks';
 import { mealToFoodInfo } from '../types/foodInfo';
 import type { FoodDisplayValues } from '../utils/foodDetails';
+import { formatMacroForDisplay } from '../utils/foodDetails';
 import type { Meal, MealFood } from '../types/meals';
 import type { RootStackScreenProps } from '../types/navigation';
 import AddNfcTagRow from '../components/AddNfcTagRow';
@@ -396,9 +397,9 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
           {effectiveFoods.map((food, index) => {
             const scale = ingredientScale(food);
             const calories = roundedEnergy(food.calories * scale, energyUnit);
-            const protein = Math.round(food.protein * scale);
-            const carbs = Math.round(food.carbs * scale);
-            const fat = Math.round(food.fat * scale);
+            const protein = formatMacroForDisplay(food.protein * scale);
+            const carbs = formatMacroForDisplay(food.carbs * scale);
+            const fat = formatMacroForDisplay(food.fat * scale);
             const isLinkedMeal = food.item_type === 'meal';
 
             const row = (

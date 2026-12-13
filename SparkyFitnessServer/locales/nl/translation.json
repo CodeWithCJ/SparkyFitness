@@ -1,1 +1,24 @@
-{}
+{
+  "email": {
+    "passwordReset": {
+      "subject": "Nieuw SparkyFitness wachtwoord aanvragen",
+      "intro": "Je hebt een nieuw wachtwoord aangevraagd voor jouw SparkyFitness account.",
+      "actionPrompt": "Klik op de volgende link om jouw wachtwoord te resetten.",
+      "expiry": "Deze link zal binnen {{expiresInHours}} uur verlopen.",
+      "ignoreNotice": "Als je geen nieuw wachtwoord had aangevraagd, mag je deze e-mail negeren."
+    },
+    "mfaCode": {
+      "subject": "Jouw SparkyFitness tweestapsverificatiecode.",
+      "intro": "Jouw tweestapsverificatiecode is:",
+      "expiry": "Deze code is geldig voor {{expiresInMinutes}} minuten.",
+      "ignoreNotice": "Als je deze code niet had aangevraagd, mag je deze e-mail negeren."
+    },
+    "magicLink": {
+      "subject": "Jouw SparkyFitness link om in te loggen",
+      "intro": "Je hebt 'inloggen zonder wachtwoord' aangevraagd voor jouw SparkyFitness account.",
+      "actionPrompt": "Klik op de volgende link om in te loggen:",
+      "expiry": "Deze link zal verlopen binnen {{expiresInMinutes}} minuten. De code is eenmaal te gebruiken.",
+      "ignoreNotice": "Als je dit niet had aangevraagd, mag je deze e-mail negeren."
+    }
+  }
+}

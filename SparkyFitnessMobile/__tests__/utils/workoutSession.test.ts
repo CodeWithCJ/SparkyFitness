@@ -10,6 +10,8 @@ import {
   getSessionCalories,
   getWorkoutSummary as getWorkoutSummaryWithTranslation,
   buildSessionSubtitle as buildSessionSubtitleWithTranslation,
+  exerciseOffersSides,
+  isSideSwitchAfter,
   calculateExerciseStats,
   calculateCaloriesBurned,
   calculateActiveCalories,
@@ -37,7 +39,9 @@ import {
   evaluateExerciseProgression,
   resolveAssumedSetValues,
   alignPreviousSets,
+  previousSetFillPatch,
   resolveLiveAssumedSetValues,
+  liveExerciseConfigFromPreset,
   extractPlannedSetValues,
   stripPlannedSetValues,
   formatSetLoad,
@@ -71,17 +75,21 @@ import {
   isPrSet,
   setLoadKg,
   upcomingExercises,
+  resolveCurrentSetId,
 } from '../../src/utils/workoutSession';
+import { catalogText } from '../helpers/catalogText';
 import { wodScoreFormat } from '../../src/utils/wodScore';
 import type {
   ExerciseEntryResponse,
   ExerciseSessionResponse,
   ExerciseSnapshotResponse,
+  PresetSessionResponse,
 } from '@workspace/shared';
 import {
   presetSessionExerciseRequestSchema,
   canEditGroupedWorkout,
   workoutPresetExerciseRequestSchema,
+  presetInventory,
 } from '@workspace/shared';
 import { weightFromKg } from '../../src/utils/unitConversions';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
@@ -394,6 +402,21 @@ describe('workoutSession', () => {
 
     it('returns the trimmed source string as-is for unknown sources', () => {
       expect(getSourceLabel('MyFitnessPal')).toBe('MyFitnessPal');
+      expect(getSourceLabel(' Intervals.icu ')).toBe('Intervals.icu');
+    });
+
+    it('uses the brand name where it differs from the tag', () => {
+      expect(getSourceLabel('ZeppBridge')).toBe('Zepp');
+      expect(getSourceLabel('coros_mcp')).toBe('COROS');
+      expect(getSourceLabel('garmin_fit')).toBe('Garmin');
+    });
+
+    it('returns Sparky for a logged workout preset', () => {
+      expect(getSourceLabel('Workout Preset')).toBe('Sparky');
+    });
+
+    it('capitalizes an unknown lowercase tag', () => {
+      expect(getSourceLabel('suunto')).toBe('Suunto');
     });
   });
 
@@ -666,6 +689,35 @@ describe('workoutSession', () => {
   });
 
   describe('buildSessionSubtitle', () => {
+    describe('volume counting', () => {
+      it('counts a preset exercise by its load convention and each set side', () => {
+        const session = makePreset({
+          exercises: [
+            {
+              exercise_id: 'ex-1',
+              exercise_snapshot: { load_convention: 'per_side' } as any,
+              sets: [
+                { weight: 20, reps: 10 },
+                { weight: 20, reps: 10, side: 'left' },
+              ],
+              calories_burned: 0,
+              duration_minutes: 0,
+            } as any,
+          ],
+        });
+        // 20 x 10 for both sides (400) plus a left set counted once (200).
+        expect(buildSessionSubtitle(session, 0, 0)).toContain('600');
+      });
+
+      it('counts an individual session per hand', () => {
+        const session = makeIndividual({
+          exercise_snapshot: { load_convention: 'per_hand' } as any,
+          sets: [{ weight: 20, reps: 10 }] as any,
+        });
+        expect(buildSessionSubtitle(session, 0, 0)).toContain('400 kg');
+      });
+    });
+
     describe('preset sessions', () => {
       it('shows exercise count and sets', () => {
         const session = makePreset({
@@ -887,11 +939,20 @@ describe('workoutSession', () => {
 
       it('localizes Polish strength set counts and restores English afterwards', async () => {
         const cases: [number, string][] = [
-          [1, '1 seria'],
-          [2, '2 serie'],
-          [5, '5 serii'],
-          [22, '22 serie'],
-          [25, '25 serii'],
+          [1, catalogText('pl', 'workout.setCount_one', { formattedCount: 1 })],
+          [2, catalogText('pl', 'workout.setCount_few', { formattedCount: 2 })],
+          [
+            5,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 5 }),
+          ],
+          [
+            22,
+            catalogText('pl', 'workout.setCount_few', { formattedCount: 22 }),
+          ],
+          [
+            25,
+            catalogText('pl', 'workout.setCount_many', { formattedCount: 25 }),
+          ],
         ];
         const englishSetNoun = /\bsets?\b/i;
 
@@ -1379,6 +1440,29 @@ describe('workoutSession', () => {
       expect(payload[0].sets[0]).toMatchObject({ id: 11, rpe: 8, rir: 2 });
     });
 
+    it('round-trips side so an edit-save cannot wipe left/right tracking', () => {
+      const payload = buildExercisesPayload(
+        [
+          makeDraftExercise({
+            sets: [
+              {
+                clientId: 's1',
+                serverId: 11,
+                weight: '20',
+                reps: '10',
+                side: 'left',
+              },
+              { clientId: 's2', serverId: 12, weight: '20', reps: '10' },
+            ],
+          }),
+        ],
+        'kg',
+        'km'
+      );
+      expect(payload[0].sets[0]).toMatchObject({ id: 11, side: 'left' });
+      expect(payload[0].sets[1]).toMatchObject({ id: 12, side: null });
+    });
+
     it('defaults duration_minutes to 0 when the draft has none', () => {
       const payload = buildExercisesPayload([makeDraftExercise()], 'kg', 'km');
       expect(payload[0].duration_minutes).toBe(0);
@@ -1830,6 +1914,20 @@ describe('workoutSession', () => {
 
     it('returns empty array for no exercises', () => {
       expect(buildPresetExercisesPayload([], 'kg')).toEqual([]);
+    });
+
+    it('sends the machine of each exercise, null when none is linked (#3990)', () => {
+      const payload = buildPresetExercisesPayload(
+        [
+          makeDraftExercise({ machineId: 'machine-1' }),
+          makeDraftExercise({ exerciseId: 'ex-2' }),
+        ],
+        'kg'
+      );
+      expect(payload.map((exercise) => exercise.machine_id)).toEqual([
+        'machine-1',
+        null,
+      ]);
     });
 
     it('preserves exercises with zero sets so saving an unrelated edit does not delete them', () => {
@@ -2355,6 +2453,38 @@ describe('workoutSession', () => {
         presetSessionExerciseRequestSchema.parse(payload[0])
       ).not.toThrow();
       expectNoTempIds(payload);
+    });
+
+    it('sends a set side only to a server that stores it, or for a set that has one', () => {
+      const older = makePreset({
+        exercises: [makeExercise({ sets: [makeSet({ id: 101 })] })],
+      });
+      expect(
+        buildSessionExercisesPayload(older, {}, {})[0].sets[0]
+      ).not.toHaveProperty('side');
+
+      const sided = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101, side: 'left' }), makeSet({ id: 102 })],
+          }),
+        ],
+      });
+      const sets = buildSessionExercisesPayload(sided, {}, {})[0].sets;
+      expect(sets[0]).toMatchObject({ side: 'left' });
+      // The server returned a side key, so a cleared side is sent as null.
+      expect(sets[1]).toMatchObject({ side: null });
+
+      const oldWithSide = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101 }), makeSet({ id: -2, side: 'right' })],
+          }),
+        ],
+      });
+      expect(
+        buildSessionExercisesPayload(oldWithSide, {}, {})[0].sets[1]
+      ).toMatchObject({ side: 'right' });
     });
 
     it('reconcile path: omits negative temp set ids so the server inserts them', () => {
@@ -4048,6 +4178,54 @@ describe('workoutSession', () => {
       });
     });
 
+    describe('volume counting (#3157)', () => {
+      const set = (weight: number, reps: number, side?: 'left' | 'right') => ({
+        id: 1,
+        set_number: 1,
+        set_type: 'normal',
+        reps,
+        weight,
+        duration: null,
+        rest_time: null,
+        notes: null,
+        rpe: null,
+        ...(side ? { side } : {}),
+      });
+      const exercise = (
+        loadConvention: string | undefined,
+        sets: ReturnType<typeof set>[]
+      ) =>
+        ({
+          exercise_snapshot: { load_convention: loadConvention },
+          sets,
+        }) as any;
+
+      it('counts both dumbbells of a per-hand exercise', () => {
+        const sets = [set(20, 10), set(20, 10), set(20, 10)];
+        expect(getExerciseVolumeKg(exercise(undefined, sets))).toBe(600);
+        expect(getExerciseVolumeKg(exercise('total', sets))).toBe(600);
+        expect(getExerciseVolumeKg(exercise('per_hand', sets))).toBe(1200);
+      });
+
+      it('counts both sides of a per-side set logged once, but a marked side once', () => {
+        expect(setVolumeKg(set(30, 8), 'weight_reps', null, 'per_side')).toBe(
+          480
+        );
+        expect(
+          setVolumeKg(set(30, 8, 'left'), 'weight_reps', null, 'per_side')
+        ).toBe(240);
+        expect(
+          getExerciseVolumeKg(
+            exercise('per_side', [set(30, 8, 'left'), set(30, 8, 'right')])
+          )
+        ).toBe(480);
+      });
+
+      it('leaves the load alone, so a record keeps the logged weight', () => {
+        expect(setLoadKg(20, 'weight_reps', null)).toBe(20);
+      });
+    });
+
     describe('formatVolume', () => {
       it('rounds and appends the unit, converting for lbs', () => {
         expect(formatVolume(1000, 'kg')).toBe(`${fmt(1000)} kg`);
@@ -4132,20 +4310,24 @@ describe('workoutSession', () => {
         await i18n.changeLanguage('pl');
         try {
           expect(formatRecentSessionSet(recentSet(null, 1), 'kg', i18n.t)).toBe(
-            '1 powtórzenie'
+            catalogText('pl', 'workout.repCount_one', { formattedCount: 1 })
           );
           expect(formatRecentSessionSet(recentSet(null, 2), 'kg', i18n.t)).toBe(
-            '2 powtórzenia'
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 2 })
           );
           expect(formatRecentSessionSet(recentSet(null, 5), 'kg', i18n.t)).toBe(
-            '5 powtórzeń'
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 5 })
           );
           expect(
             formatRecentSessionSet(recentSet(null, 22), 'kg', i18n.t)
-          ).toBe('22 powtórzenia');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_few', { formattedCount: 22 })
+          );
           expect(
             formatRecentSessionSet(recentSet(null, 25), 'kg', i18n.t)
-          ).toBe('25 powtórzeń');
+          ).toBe(
+            catalogText('pl', 'workout.repCount_many', { formattedCount: 25 })
+          );
           expect(
             formatSetLoad({ weightKg: 12.3, reps: null }, 'kg', i18n.t)
           ).toBe('12,3 kg');
@@ -4506,6 +4688,22 @@ describe('workoutSession', () => {
           previous[1],
           previous[2],
         ]);
+      });
+
+      it('pairs drop sets with drop sets, never with a working set (#3834)', () => {
+        const previous = [prev(100, 4), prev(60, 8, 'drop')];
+        // Two working sets today: the second has no working counterpart.
+        expect(alignPreviousSets([makeSet(1), makeSet(2)], previous)).toEqual([
+          previous[0],
+          undefined,
+        ]);
+        // A drop set today takes last time's drop set.
+        expect(
+          alignPreviousSets(
+            [makeSet(1), makeSet(2, { set_type: 'drop' })],
+            previous
+          )
+        ).toEqual([previous[0], previous[1]]);
       });
 
       it('assumes each set from its same-position previous-session set', () => {
@@ -5060,6 +5258,271 @@ describe('workoutSession', () => {
           );
           expect(result.map((r) => r.reps)).toEqual([10, 9, 9]);
           expect(result.map((r) => r.weight)).toEqual([40, 100, 100]);
+        });
+
+        describe('failure deloads and AMRAP bonus (#3834)', () => {
+          // GreySkull LP: a warm-up, then 3 x 5 with the last set AMRAP
+          // (mobile logs it as a "failure" set).
+          const gslp = {
+            id: 'ex-1',
+            exercise_id: 'lib-1',
+            sets: [
+              makeSet(1, { set_type: 'warmup' }),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'failure' }),
+            ],
+          };
+          const session = (weight: number, lastReps: number) => [
+            prev(40, 5, 'warmup'),
+            prev(weight, 5),
+            prev(weight, 5),
+            prev(weight, lastReps, 'failure'),
+          ];
+          const config = (settings: Record<string, number>) => ({
+            'ex-1': {
+              progression_mode: 'fixed' as const,
+              rep_goal: 5,
+              increment_type: 'weight' as const,
+              increment_value: 2.5,
+              ...settings,
+            },
+          });
+
+          it('deloads every working set once the misses exceed the allowance', () => {
+            const sources = {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg' as const,
+              earlierSessionSets: { 'lib-1': [session(62.5, 4)] },
+            };
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              sources
+            );
+            // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up keeps 40.
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('holds the weight while the misses are within the allowance', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(62.5, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              earlierSessionSets: { 'lib-1': [session(60, 9)] },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 62.5, 62.5, 62.5]);
+          });
+
+          it('takes earlier sessions passed in over the captured ones', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 3),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 1 }),
+                weightUnit: 'kg',
+              },
+              [session(62.5, 4)]
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 55, 55, 55]);
+          });
+
+          it('multiplies the increment after a big AMRAP set', () => {
+            const result = resolveLiveAssumedSetValues(
+              gslp,
+              session(62.5, 11),
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ amrap_bonus_reps: 10 }),
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.weight)).toEqual([40, 67.5, 67.5, 67.5]);
+          });
+
+          it('does not stack a pain reduction on a deload', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 0 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: null,
+                  last_pain: 'exercise',
+                  too_easy_streak: 0,
+                  too_hard_streak: 0,
+                  pain_streak: 1,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 90, 90, 90]);
+          });
+
+          it('keeps a "too easy" signal from adding weight during a hold', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(100, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({ failures_allowed: 1 }),
+              weightUnit: 'kg',
+              coachingSignals: {
+                'lib-1': {
+                  exercise_id: 'lib-1',
+                  last_performed_date: '2026-11-27',
+                  days_since_last_performed: 2,
+                  last_difficulty: 'too_easy',
+                  last_pain: null,
+                  too_easy_streak: 2,
+                  too_hard_streak: 0,
+                  pain_streak: 0,
+                  avg_rpe: null,
+                  avg_rir: null,
+                  sessions_in_variation_window: 1,
+                },
+              },
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 100, 100, 100]);
+          });
+
+          it('deloads onto a loadable step for a small percentage', () => {
+            const result = resolveLiveAssumedSetValues(gslp, session(51, 3), {
+              plannedSetValues: {},
+              exerciseConfigs: config({
+                failures_allowed: 0,
+                deload_percent: 1,
+              }),
+              weightUnit: 'kg',
+            });
+            expect(result.map((r) => r.weight)).toEqual([40, 50, 50, 50]);
+          });
+
+          it('does not count a trailing drop set as a target set', () => {
+            const withDrop = {
+              ...gslp,
+              sets: [...gslp.sets, makeSet(5, { set_type: 'drop' })],
+            };
+            const result = resolveLiveAssumedSetValues(
+              withDrop,
+              [...session(100, 5), prev(80, 3, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // 3 x 5 met: the working sets go up, no deload.
+            expect(result.map((r) => r.weight).slice(1, 4)).toEqual([
+              102.5, 102.5, 102.5,
+            ]);
+          });
+
+          it('deloads working sets from working sets, not a drop set', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2)],
+              },
+              [prev(100, 4), prev(60, 8, 'drop')],
+              {
+                // The preset plans 100 kg for both sets: set 2 has no working
+                // set last time, and must not keep its undeloaded plan.
+                plannedSetValues: {
+                  '1': { weight: 100, reps: 5 },
+                  '2': { weight: 100, reps: 5 },
+                },
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 carries set 1's 90 kg, never 60 kg x 0.9 nor the plan's 100.
+            expect(result.map((r) => r.weight)).toEqual([90, 90]);
+          });
+
+          it('keeps a recorded 0 kg working set out of the deload carry', () => {
+            const result = resolveLiveAssumedSetValues(
+              {
+                id: 'ex-1',
+                exercise_id: 'lib-1',
+                sets: [makeSet(1), makeSet(2), makeSet(3)],
+              },
+              [prev(100, 4), prev(0, 5)],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: config({ failures_allowed: 0 }),
+                weightUnit: 'kg',
+              }
+            );
+            // Set 2 keeps its recorded 0; set 3, with no history, carries
+            // set 1's 90 kg, never the 0.
+            expect(result.map((r) => r.weight)).toEqual([90, 0, 90]);
+          });
+
+          it('spreads a rep progression over working sets, not a drop set', () => {
+            const sets = [
+              makeSet(1),
+              makeSet(2),
+              makeSet(3),
+              makeSet(4, { set_type: 'drop' }),
+            ];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', exercise_id: 'lib-1', sets },
+              [prev(60, 5), prev(60, 5), prev(60, 5), prev(40, 8, 'drop')],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: {
+                  'ex-1': {
+                    progression_mode: 'step_load' as const,
+                    rep_goal: 15,
+                    increment_type: 'reps' as const,
+                    increment_value: 2,
+                  },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.reps)).toEqual([6, 6, 5, 8]);
+          });
+
+          it('picks the settings up from a preset exercise', () => {
+            expect(
+              liveExerciseConfigFromPreset({
+                failures_allowed: 1,
+                deload_percent: 12.5,
+                amrap_bonus_reps: 10,
+                amrap_bonus_multiplier: 2,
+              })
+            ).toMatchObject({
+              failures_allowed: 1,
+              deload_percent: 12.5,
+              amrap_bonus_reps: 10,
+              amrap_bonus_multiplier: 2,
+            });
+            expect(liveExerciseConfigFromPreset({})).toMatchObject({
+              failures_allowed: null,
+              amrap_bonus_reps: null,
+            });
+          });
+
+          it('keeps the preset machine for the live workout (#3990)', () => {
+            const machine = {
+              id: 'machine-1',
+              name: 'Chest press',
+              label: 'R04',
+              brand: null,
+              notes: 'Seat 4',
+            };
+            expect(liveExerciseConfigFromPreset({ machine }).machine).toEqual(
+              machine
+            );
+            expect(liveExerciseConfigFromPreset({}).machine).toBeNull();
+          });
         });
 
         describe('adaptive coaching (#1560)', () => {
@@ -5829,6 +6292,21 @@ describe('workoutSession', () => {
 
       it('defaults a missing preference to kg', () => {
         expect(normalizeWeightUnit(undefined)).toBe('kg');
+      });
+
+      it('shows a stray stored value such as lb as lbs (#4069)', () => {
+        expect(normalizeWeightUnit('lb')).toBe('lbs');
+      });
+
+      it('labels volume with the normalized unit', () => {
+        expect(formatVolume(1000, 'lb')).toMatch(/ lbs$/);
+        expect(formatVolume(1000, 'st_lbs')).toMatch(/ lbs$/);
+      });
+
+      it('gives a plate preset for a stray stored value instead of throwing (#4069)', () => {
+        const inventory = presetInventory('lb' as never);
+        expect(inventory.unit).toBe('lbs');
+        expect(inventory.bars.length).toBeGreaterThan(0);
       });
     });
 
@@ -7025,6 +7503,33 @@ describe('workoutSession', () => {
       ).toBeNull();
     });
 
+    it('keeps an untouched fabricated set whose type was changed', () => {
+      const session = makePreset({
+        exercises: [
+          makeSessionExercise({
+            sets: [
+              makeSessionSet({
+                weight: null,
+                reps: null,
+                set_type: 'warmup',
+                rest_time: DEFAULT_REST_SEC,
+              }),
+            ],
+          }),
+        ],
+      });
+      const preset = makeTargetPreset({
+        exercises: [makeTargetPresetExercise({ sets: [] })],
+      });
+      const payload = buildPresetUpdateExercises(session, preset, {
+        completedSetIds: {},
+        plannedSetValues: {},
+      });
+      expect(payload![0].sets).toEqual([
+        expect.objectContaining({ set_type: 'warmup' }),
+      ]);
+    });
+
     it('writes the fabricated set into a zero-set preset exercise once it was actually used', () => {
       const session = makePreset({
         exercises: [
@@ -7268,5 +7773,167 @@ describe('upcomingExercises', () => {
 
   it('is empty without an active set', () => {
     expect(upcomingExercises(session, null, {})).toEqual([]);
+  });
+});
+
+describe('previousSetFillPatch', () => {
+  const previous = (
+    overrides: Partial<ExerciseRecentSessionSet>
+  ): ExerciseRecentSessionSet => ({
+    setNumber: 1,
+    setType: 'normal',
+    weight: null,
+    reps: null,
+    ...overrides,
+  });
+
+  it('fills weight and reps for a weight-reps set', () => {
+    expect(
+      previousSetFillPatch(previous({ weight: 80, reps: 8 }), 'weight_reps')
+    ).toEqual({ weight: 80, reps: 8 });
+  });
+
+  it('leaves out a field the previous set lacks', () => {
+    expect(
+      previousSetFillPatch(previous({ weight: 80 }), 'weight_reps')
+    ).toEqual({ weight: 80 });
+    expect(previousSetFillPatch(previous({}), 'weight_reps')).toEqual({});
+  });
+
+  it('fills reps only for reps-only sets and ignores a stray weight on duration rows', () => {
+    expect(previousSetFillPatch(previous({ reps: 12 }), 'reps_only')).toEqual({
+      reps: 12,
+    });
+    expect(
+      previousSetFillPatch(previous({ weight: 5, duration: 45 }), 'duration')
+    ).toEqual({ duration: 45 });
+  });
+
+  it('fills duration and distance for cardio sets', () => {
+    expect(
+      previousSetFillPatch(
+        previous({ duration: 600, distance: 2 }),
+        'duration_distance'
+      )
+    ).toEqual({ duration: 600, distance: 2 });
+  });
+
+  it('never reads reps as seconds for cardio', () => {
+    expect(
+      previousSetFillPatch(previous({ reps: 10 }), 'duration_distance')
+    ).toEqual({});
+    expect(previousSetFillPatch(previous({ reps: 30 }), 'duration')).toEqual({
+      duration: 30,
+    });
+  });
+
+  it('fills weight with duration or distance for loaded holds and carries', () => {
+    expect(
+      previousSetFillPatch(
+        previous({ weight: 20, duration: 30 }),
+        'weight_duration'
+      )
+    ).toEqual({ weight: 20, duration: 30 });
+    expect(
+      previousSetFillPatch(
+        previous({ weight: 40, distance: 0.05 }),
+        'weight_distance'
+      )
+    ).toEqual({ weight: 40, distance: 0.05 });
+  });
+});
+
+describe('FOCUS_SUPERSET_PALETTE_VARS', () => {
+  it('leads with the lilac superset token, then the category palette from its second color', () => {
+    const { FOCUS_SUPERSET_PALETTE_VARS, SUPERSET_PALETTE_VARS } =
+      jest.requireActual('../../src/utils/workoutSupersets');
+    expect(FOCUS_SUPERSET_PALETTE_VARS[0]).toBe('--color-superset');
+    expect(FOCUS_SUPERSET_PALETTE_VARS.slice(1)).toEqual(
+      SUPERSET_PALETTE_VARS.slice(1)
+    );
+    expect(FOCUS_SUPERSET_PALETTE_VARS).toHaveLength(
+      SUPERSET_PALETTE_VARS.length
+    );
+  });
+});
+
+describe('resolveCurrentSetId', () => {
+  const session = {
+    exercises: [{ id: 'e', sets: [{ id: 42 }, { id: 7 }] }],
+  } as unknown as PresetSessionResponse;
+
+  it('returns the id while the set still has it', () => {
+    expect(resolveCurrentSetId(session, {}, '7')).toBe('7');
+  });
+
+  it('follows a temporary id swapped for the server id', () => {
+    // -1 was replaced by 42; the store keeps -1 as the row's render key.
+    expect(resolveCurrentSetId(session, { '42': '-1' }, '-1')).toBe('42');
+  });
+
+  it('is null for a set that is gone', () => {
+    expect(resolveCurrentSetId(session, {}, '-9')).toBeNull();
+    expect(resolveCurrentSetId(null, {}, '7')).toBeNull();
+  });
+});
+
+describe('exerciseOffersSides', () => {
+  it('is on for per_side exercises and for a set that already has a side', () => {
+    expect(
+      exerciseOffersSides({
+        sets: [{}],
+        exercise_snapshot: { load_convention: 'per_side' },
+      })
+    ).toBe(true);
+    expect(
+      exerciseOffersSides({
+        sets: [{ side: 'left' }],
+        exercise_snapshot: { load_convention: 'total' },
+      })
+    ).toBe(true);
+  });
+
+  it('is off otherwise', () => {
+    expect(
+      exerciseOffersSides({
+        sets: [{ side: null }],
+        exercise_snapshot: { load_convention: 'per_hand' },
+      })
+    ).toBe(false);
+    expect(exerciseOffersSides({ sets: [], exercise_snapshot: null })).toBe(
+      false
+    );
+  });
+});
+
+describe('isSideSwitchAfter', () => {
+  const sides = (...values: ('left' | 'right' | null)[]) =>
+    values.map((side) => ({ side }));
+
+  it('is a switch out of the first side of a pair', () => {
+    const sets = sides('left', 'right');
+    expect(isSideSwitchAfter(sets, 0)).toBe(true);
+    expect(isSideSwitchAfter(sets, 1)).toBe(false);
+  });
+
+  it('pairs from the start: only every other move is a switch', () => {
+    const sets = sides('left', 'right', 'left', 'right');
+    expect([0, 1, 2, 3].map((i) => isSideSwitchAfter(sets, i))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it('works whichever side comes first', () => {
+    expect(isSideSwitchAfter(sides('right', 'left'), 0)).toBe(true);
+  });
+
+  it('is not a switch between sets on the same side or with no side', () => {
+    expect(isSideSwitchAfter(sides('left', 'left'), 0)).toBe(false);
+    expect(isSideSwitchAfter(sides(null, 'right'), 0)).toBe(false);
+    expect(isSideSwitchAfter(sides('left', null), 0)).toBe(false);
+    expect(isSideSwitchAfter([], 0)).toBe(false);
   });
 });

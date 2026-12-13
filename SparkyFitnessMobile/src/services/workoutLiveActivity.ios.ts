@@ -174,6 +174,7 @@ export function computeWorkoutLiveActivityProps(
     | 'activeSetId'
     | 'rest'
     | 'previousSessionSets'
+    | 'earlierSessionSets'
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'

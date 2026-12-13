@@ -36,6 +36,7 @@ import {
 } from '../ai/modelCapabilities.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { TtlCache } from '../utils/ttlCache.js';
+import { getCoachChatContext } from './coachChatContextService.js';
 import {
   assertOutboundUrlShapeAndLiteralAllowed,
   createGuardedFetch,
@@ -110,6 +111,8 @@ import type {
   UIMessageChunk,
   UIMessage,
   Tool,
+  ToolCallPart,
+  ToolResultPart,
 } from 'ai';
 import {
   createChatApprovalGate,
@@ -348,12 +351,14 @@ async function clearOldChatHistory(authenticatedUserId: string) {
 
 async function getSparkyChatHistory(
   authenticatedUserId: string,
-  accountUserId: string
+  accountUserId: string,
+  coachId: string | null = null
 ) {
   try {
     const history = await chatRepository.getChatHistoryByUserId(
       authenticatedUserId,
-      accountUserId
+      accountUserId,
+      coachId
     );
     return history;
   } catch (error) {
@@ -410,26 +415,38 @@ async function updateSparkyChatHistoryEntry(
         'Forbidden: You do not have permission to update this chat history entry.'
       );
     }
-    // Metadata sent here replaces what is stored, so the account the message
-    // was saved in is carried over from the stored entry.
-    const storedAccount = (
-      entry.metadata as { account_user_id?: unknown } | null
-    )?.account_user_id;
+    // Metadata sent here replaces what is stored, so the account and coach the
+    // message was saved in, and a coach's own message details, are carried
+    // over from the stored entry.
+    const stored = (entry.metadata ?? {}) as {
+      account_user_id?: unknown;
+      coach_id?: unknown;
+      custom?: { coach?: unknown };
+    };
     const sent = updateData.metadata;
+    let metadata: unknown = sent;
+    if (sent !== undefined && sent !== null) {
+      const marked = withAccountMarker(sent, {
+        ...(typeof stored.account_user_id === 'string'
+          ? { account_user_id: stored.account_user_id }
+          : {}),
+        ...(typeof stored.coach_id === 'string'
+          ? { coach_id: stored.coach_id }
+          : {}),
+      }) as Record<string, unknown>;
+      if (stored.custom?.coach !== undefined) {
+        const custom =
+          marked.custom && typeof marked.custom === 'object'
+            ? (marked.custom as Record<string, unknown>)
+            : {};
+        marked.custom = { ...custom, coach: stored.custom.coach };
+      }
+      metadata = marked;
+    }
     const updatedEntry = await chatRepository.updateChatHistoryEntry(
       id,
       authenticatedUserId,
-      sent === undefined || sent === null
-        ? updateData
-        : {
-            ...updateData,
-            metadata: withAccountMarker(
-              sent,
-              typeof storedAccount === 'string'
-                ? { account_user_id: storedAccount }
-                : undefined
-            ),
-          }
+      metadata === sent ? updateData : { ...updateData, metadata }
     );
     if (!updatedEntry) {
       throw new Error(
@@ -559,27 +576,40 @@ function familyAccountPrompt(accountName: string | null): string {
 }
 
 // Saved with each message of a chat in a family member's account, so it is
-// restored only there (see chatRepository.getChatHistoryByUserId).
+// restored only there (see chatRepository.getChatHistoryByUserId). A message
+// in a coach's thread also carries that coach's id, so each thread restores
+// on its own.
 function accountHistoryMetadata(
   accountUserId: string,
-  authenticatedUserId: string
-): { account_user_id: string } | undefined {
-  return accountUserId === authenticatedUserId
-    ? undefined
-    : { account_user_id: accountUserId };
+  authenticatedUserId: string,
+  coachId?: string | null
+): { account_user_id?: string; coach_id?: string } | undefined {
+  const marker: { account_user_id?: string; coach_id?: string } = {};
+  if (accountUserId !== authenticatedUserId) {
+    marker.account_user_id = accountUserId;
+  }
+  if (coachId) marker.coach_id = coachId;
+  return Object.keys(marker).length > 0 ? marker : undefined;
 }
 
-// The account a message was saved in comes from the server, never the client:
-// any account_user_id sent in its metadata is replaced by `marker`.
+// The account and coach a message was saved in come from the server, never
+// the client: any account_user_id, coach_id or coach message sent in its
+// metadata is replaced by `marker`.
 function withAccountMarker(
   sent: unknown,
-  marker: { account_user_id: string } | undefined
+  marker: { account_user_id?: string; coach_id?: string } | undefined
 ): unknown {
   const sentObject = !!sent && typeof sent === 'object' && !Array.isArray(sent);
   const metadata: Record<string, unknown> = sentObject
     ? { ...(sent as Record<string, unknown>) }
     : {};
   delete metadata.account_user_id;
+  delete metadata.coach_id;
+  const custom = metadata.custom;
+  if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
+    const { coach: _coach, ...rest } = custom as Record<string, unknown>;
+    metadata.custom = rest;
+  }
   Object.assign(metadata, marker);
   return sentObject || Object.keys(metadata).length > 0 ? metadata : sent;
 }
@@ -1078,7 +1108,7 @@ export function buildChatSystem(serviceType: string, content: string) {
 
 interface LlmMessage {
   role: string;
-  content: string | ProcessedMessagePart[];
+  content: string | (ProcessedMessagePart | ToolCallPart | ToolResultPart)[];
 }
 
 // Vision images are stored as base64 data URLs and re-sent inside the context
@@ -1135,9 +1165,7 @@ const IMAGE_TOKEN_ESTIMATE = 1500;
 const CHARS_PER_TOKEN = 4;
 const PER_MESSAGE_OVERHEAD = 4;
 
-function estimateMessageTokens(
-  content: string | ProcessedMessagePart[]
-): number {
+function estimateMessageTokens(content: LlmMessage['content']): number {
   if (typeof content === 'string') {
     return PER_MESSAGE_OVERHEAD + Math.ceil(content.length / CHARS_PER_TOKEN);
   }
@@ -1146,7 +1174,13 @@ function estimateMessageTokens(
     total +=
       part.type === 'file'
         ? IMAGE_TOKEN_ESTIMATE
-        : Math.ceil((part.text?.length ?? 0) / CHARS_PER_TOKEN);
+        : part.type === 'tool-call' || part.type === 'tool-result'
+          ? Math.ceil(
+              JSON.stringify(
+                part.type === 'tool-call' ? part.input : part.output
+              ).length / CHARS_PER_TOKEN
+            )
+          : Math.ceil((part.text?.length ?? 0) / CHARS_PER_TOKEN);
   }
   return total;
 }
@@ -1882,10 +1916,85 @@ function askUserPartToText(part: ChatMessagePart): string | null {
 // without dragging whole diaries back into every subsequent request.
 const REPLAYED_TOOL_RESULT_CHARS = 600;
 
-// Replays a completed tool call from an earlier turn as plain text.
+function replayedOutput(part: ChatMessagePart): string {
+  const rawOutput =
+    typeof part.output === 'string'
+      ? part.output
+      : part.output === undefined
+        ? ''
+        : JSON.stringify(part.output);
+  return rawOutput.length > REPLAYED_TOOL_RESULT_CHARS
+    ? `${rawOutput.slice(0, REPLAYED_TOOL_RESULT_CHARS)}…[truncated]`
+    : rawOutput;
+}
+
+// A finished call to one of Sparky's own tools goes back to the model as a real
+// call and result. Written as prose inside the model's own earlier reply, a long
+// run of calls taught the model to write that prose instead of calling a tool.
+// Outside results, failed and unfinished calls stay as notes (toolPartToText),
+// and so does a call to a tool not sent this turn: some providers reject a
+// recorded call to a tool the request does not include. A very large input also
+// stays a note, where it is cut short, so it cannot crowd out the rest of the
+// history.
+const REPLAYED_TOOL_INPUT_CHARS = 2000;
+
+function isReplayedAsToolCall(
+  part: ChatMessagePart,
+  sentToolNames: ReadonlySet<string>
+): boolean {
+  return (
+    part.type.startsWith('tool-') &&
+    sentToolNames.has(part.type.slice('tool-'.length)) &&
+    part.type !== ASK_USER_PART_TYPE &&
+    part.state === 'output-available' &&
+    part.input !== undefined &&
+    JSON.stringify(part.input).length <= REPLAYED_TOOL_INPUT_CHARS &&
+    part.output !== undefined &&
+    typeof part.toolCallId === 'string' &&
+    !isMcpServerToolName(part.type.slice('tool-'.length))
+  );
+}
+
+// Each provider writes its own call ids, and Mistral refuses any id that is not
+// nine letters or digits, so a chat that changed provider would fail. Both
+// halves of a replayed pair get the same id made from the saved one.
+function replayedToolCallId(toolCallId: string): string {
+  return createHash('sha256').update(toolCallId).digest('hex').slice(0, 9);
+}
+
+function toReplayedUiParts(
+  parts: ChatMessagePart[],
+  sentToolNames: ReadonlySet<string>
+): UIMessage['parts'] {
+  return parts.flatMap((part): UIMessage['parts'] => {
+    if (part.type === 'step-start') return [{ type: 'step-start' }];
+    // The step-start after each call keeps a result ahead of whatever came next,
+    // even when the client dropped the saved markers (the mobile app does).
+    if (isReplayedAsToolCall(part, sentToolNames)) {
+      return [
+        {
+          type: part.type,
+          toolCallId: replayedToolCallId(part.toolCallId as string),
+          state: 'output-available',
+          input: part.input,
+          output: replayedOutput(part),
+        } as UIMessage['parts'][number],
+        { type: 'step-start' },
+      ];
+    }
+    // Images in earlier replies are dropped by stripHistoricalImages anyway.
+    const mapped = mapMessagePart(part);
+    return mapped.type === 'text' && mapped.text?.trim()
+      ? [{ type: 'text', text: mapped.text }]
+      : [];
+  });
+}
+
+// Replays an earlier tool call as plain text when it does not go back as a real
+// call and result (see isReplayedAsToolCall).
 //
-// Tool parts are stripped from the LLM window (only text and image survive this
-// mapper), which is what keeps an unanswered tool_use from ever reaching a
+// Tool parts are stripped by this mapper (only text and image survive it),
+// which is what keeps an unanswered tool_use from ever reaching a
 // provider. The cost is amnesia: the model could not see what it had already
 // looked up or logged, so on the next turn it would re-ask, re-log, invent a
 // result it never got, or — after the user answered a quick reply — emit a
@@ -1927,16 +2036,7 @@ function toolPartToText(part: ChatMessagePart): string | null {
   if (isMcpServerToolName(toolName)) {
     return `[Earlier this conversation you called ${toolName}(${input}). Its result came from an outside server and is no longer shown; call it again only to read; ask the user before repeating anything that changes data.]`;
   }
-  const rawOutput =
-    typeof part.output === 'string'
-      ? part.output
-      : part.output === undefined
-        ? ''
-        : JSON.stringify(part.output);
-  const output =
-    rawOutput.length > REPLAYED_TOOL_RESULT_CHARS
-      ? `${rawOutput.slice(0, REPLAYED_TOOL_RESULT_CHARS)}…[truncated]`
-      : rawOutput;
+  const output = replayedOutput(part);
 
   if (!input && !output) return null;
   return `[Earlier this conversation you called ${toolName}(${input}) and it returned: ${output || '(no output)'}]`;
@@ -2069,15 +2169,19 @@ function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
   return { type: 'text' as const, text: String(part.text || '') };
 }
 
+function messageParts(msg: ChatMessage): ChatMessagePart[] | null {
+  return Array.isArray(msg.parts)
+    ? msg.parts
+    : Array.isArray(msg.content)
+      ? (msg.content as ChatMessagePart[])
+      : null;
+}
+
 // Maps client chat messages (parts arrays or plain strings) to CoreMessages.
 function toCoreMessages(messages: ChatMessage[]): LlmMessage[] {
   return messages.map((msg) => {
     const role = msg.role === 'assistant' ? 'assistant' : 'user';
-    const partsSource = Array.isArray(msg.parts)
-      ? msg.parts
-      : Array.isArray(msg.content)
-        ? (msg.content as ChatMessagePart[])
-        : null;
+    const partsSource = messageParts(msg);
 
     if (partsSource) {
       const parts = partsSource
@@ -2097,6 +2201,34 @@ function toCoreMessages(messages: ChatMessage[]): LlmMessage[] {
     }
     return { role, content: '' };
   });
+}
+
+// Like toCoreMessages, but an earlier reply holding a finished call to one of
+// Sparky's own tools sent this turn becomes the reply, the call and its result.
+// A provider's own tools (hosted web search) stay notes: the provider may not
+// accept its earlier calls back.
+async function toHistoryMessages(
+  messages: ChatMessage[],
+  tools: Record<string, Tool>,
+  activeToolNames: readonly string[] | undefined
+): Promise<LlmMessage[]> {
+  const sent = new Set(
+    (activeToolNames ?? Object.keys(tools)).filter(
+      (name) => tools[name]?.type !== 'provider'
+    )
+  );
+  const converted = await Promise.all(
+    messages.map((msg) => {
+      const parts = messageParts(msg);
+      return msg.role === 'assistant' &&
+        parts?.some((part) => isReplayedAsToolCall(part, sent))
+        ? (convertToModelMessages([
+            { role: 'assistant', parts: toReplayedUiParts(parts, sent) },
+          ]) as Promise<LlmMessage[]>)
+        : toCoreMessages([msg]);
+    })
+  );
+  return converted.flat();
 }
 
 /**
@@ -2466,7 +2598,8 @@ async function processChatMessage(
   authenticatedUserId: string,
   actorIsAdmin = false,
   toolCategories?: readonly string[],
-  conversationId?: string
+  conversationId?: string,
+  coachId?: string | null
 ) {
   try {
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -2507,10 +2640,19 @@ async function processChatMessage(
 
     // A non-empty toolCategories here is the user's explicit in-chat selection
     // (a strict ceiling); an empty one falls through to auto-classification.
-    const categoriesAreManual = Boolean(
-      toolCategories && toolCategories.length > 0
+    // In a coach's thread the coach's data access is the limit instead.
+    const coachContext = await getCoachChatContext(
+      userId,
+      authenticatedUserId,
+      coachId
     );
-    let activeCategories: readonly string[] | undefined = toolCategories;
+    const effectiveToolCategories =
+      coachContext.toolCategories ?? toolCategories;
+    const categoriesAreManual = Boolean(
+      effectiveToolCategories && effectiveToolCategories.length > 0
+    );
+    let activeCategories: readonly string[] | undefined =
+      effectiveToolCategories;
     if (!process.env.VITEST && !categoriesAreManual) {
       activeCategories = await classifyUserIntent(
         messages,
@@ -2539,7 +2681,9 @@ async function processChatMessage(
       aiService.chat_tool_profile,
       activeCategories,
       categoriesAreManual,
-      aiService.system_prompt,
+      [aiService.system_prompt, coachContext.extraPrompt]
+        .filter((part) => part?.trim())
+        .join('\n\n'),
       latestImageDataUrl,
       aiService.id,
       buildFoodResearchTool(
@@ -2573,7 +2717,11 @@ async function processChatMessage(
 
     // Map conversation history messages to CoreMessage format, then apply the
     // shared context-window controls (image strip, token budget, user-first).
-    const conversationMessages = toCoreMessages(messages);
+    const conversationMessages = await toHistoryMessages(
+      messages,
+      tools,
+      activeToolNames
+    );
     const llmMessages = buildLlmWindow(conversationMessages, toolProfile);
 
     refuseUnrenderableApprovals(tools, messages);
@@ -2663,7 +2811,7 @@ async function processChatMessage(
     await chatRepository
       .saveChatHistory({
         user_id: authenticatedUserId,
-        metadata: accountHistoryMetadata(userId, authenticatedUserId),
+        metadata: accountHistoryMetadata(userId, authenticatedUserId, coachId),
         content: userMessageContent,
         messageType: 'user',
         parts: userMessageParts,
@@ -2689,7 +2837,11 @@ async function processChatMessage(
       await chatRepository
         .saveChatHistory({
           user_id: authenticatedUserId,
-          metadata: accountHistoryMetadata(userId, authenticatedUserId),
+          metadata: accountHistoryMetadata(
+            userId,
+            authenticatedUserId,
+            coachId
+          ),
           content: finalContent,
           messageType: 'assistant',
           parts: [{ type: 'text', text: finalContent }],
@@ -3159,14 +3311,15 @@ export async function claimChatTurn(
   actorId: string,
   accountId: string,
   conversationId?: string,
-  deadlineMs = Date.now() + CHAT_REQUEST_TIMEOUT_MS
+  deadlineMs = Date.now() + CHAT_REQUEST_TIMEOUT_MS,
+  coachId?: string | null
 ) {
   const continuation = prompt.role === 'assistant';
   const { content, parts } = continuation
     ? { content: '', parts: [] }
     : describeUserMessage(toCoreMessages([prompt])[0]);
   return claimChatTurnPrompt(rowId, actorId, content, parts, {
-    ...accountHistoryMetadata(accountId, actorId),
+    ...accountHistoryMetadata(accountId, actorId, coachId),
     ...(conversationId ? { chat_conversation_id: conversationId } : {}),
     turnId,
     turnDeadline: deadlineMs,
@@ -3185,7 +3338,8 @@ async function processChatMessageStream(
   approvals = false,
   turnId?: string,
   producerSignal?: AbortSignal,
-  rowId?: string
+  rowId?: string,
+  coachId?: string | null
 ) {
   let continuation: UIMessage | undefined;
   let continuationContent = '';
@@ -3275,10 +3429,19 @@ async function processChatMessageStream(
 
     // A non-empty toolCategories here is the user's explicit in-chat selection
     // (a strict ceiling); an empty one falls through to auto-classification.
-    const categoriesAreManual = Boolean(
-      toolCategories && toolCategories.length > 0
+    // In a coach's thread the coach's data access is the limit instead.
+    const coachContext = await getCoachChatContext(
+      userId,
+      authenticatedUserId,
+      coachId
     );
-    let activeCategories: readonly string[] | undefined = toolCategories;
+    const effectiveToolCategories =
+      coachContext.toolCategories ?? toolCategories;
+    const categoriesAreManual = Boolean(
+      effectiveToolCategories && effectiveToolCategories.length > 0
+    );
+    let activeCategories: readonly string[] | undefined =
+      effectiveToolCategories;
     if (!process.env.VITEST && !categoriesAreManual) {
       activeCategories = await classifyUserIntent(
         messages,
@@ -3309,7 +3472,9 @@ async function processChatMessageStream(
       aiService.chat_tool_profile,
       activeCategories,
       categoriesAreManual,
-      aiService.system_prompt,
+      [aiService.system_prompt, coachContext.extraPrompt]
+        .filter((part) => part?.trim())
+        .join('\n\n'),
       latestImageDataUrl,
       aiService.id,
       buildFoodResearchTool(
@@ -3476,8 +3641,10 @@ async function processChatMessageStream(
 
     // Map client messages to CoreMessage format, then apply the shared
     // context-window controls (image strip, token budget, user-first).
-    const conversationMessages = toCoreMessages(
-      continuation ? messages.slice(0, -1) : messages
+    const conversationMessages = await toHistoryMessages(
+      continuation ? messages.slice(0, -1) : messages,
+      tools,
+      activeToolNames
     );
     const llmMessages = [
       ...buildLlmWindow(conversationMessages, toolProfile),
@@ -3690,7 +3857,11 @@ async function processChatMessageStream(
               await chatRepository.saveChatHistory({
                 user_id: authenticatedUserId,
                 metadata: {
-                  ...accountHistoryMetadata(userId, authenticatedUserId),
+                  ...accountHistoryMetadata(
+                    userId,
+                    authenticatedUserId,
+                    coachId
+                  ),
                   ...(conversationId
                     ? { chat_conversation_id: conversationId }
                     : {}),
@@ -3746,7 +3917,7 @@ async function processChatMessageStream(
                   outsideSource: outsideSource(),
                   savedMessageId: responseMessage.id,
                 },
-                ...accountHistoryMetadata(userId, authenticatedUserId),
+                ...accountHistoryMetadata(userId, authenticatedUserId, coachId),
                 ...(conversationId
                   ? { chat_conversation_id: conversationId }
                   : {}),

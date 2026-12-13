@@ -14,6 +14,10 @@ import Icon from '../components/Icon';
 import Switch from '../components/ui/Switch';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import { useSymptomDefinitions, useSymptomActions } from '../hooks/useSymptoms';
+import {
+  getSymptomCategoryLabel,
+  getSymptomScaleLabel,
+} from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import type {
@@ -61,6 +65,10 @@ export default function SymptomDefinitionEditorScreen({
   route,
 }: Props) {
   const { t } = useTranslation();
+  const categoryLabel = (cat: SymptomDefinitionCategory) =>
+    getSymptomCategoryLabel(t, cat);
+  const scaleLabel = (scale: SymptomScaleType) =>
+    getSymptomScaleLabel(t, scale);
   const [textMuted, accentPrimary] = useCSSVariable([
     '--color-text-muted',
     '--color-accent-primary',
@@ -103,31 +111,6 @@ export default function SymptomDefinitionEditorScreen({
     }
   }, [existing]);
 
-  const getCategoryLabel = (cat: SymptomDefinitionCategory) => {
-    switch (cat) {
-      case 'general':
-        return t('symptoms.categories.general', { defaultValue: 'General' });
-      case 'head':
-        return t('symptoms.categories.head', {
-          defaultValue: 'Headache / Head',
-        });
-      case 'pain':
-        return t('symptoms.categories.pain', { defaultValue: 'Pain' });
-      case 'gi':
-        return t('symptoms.categories.gi', { defaultValue: 'GI / Digestive' });
-      case 'respiratory':
-        return t('symptoms.categories.respiratory', {
-          defaultValue: 'Respiratory',
-        });
-      case 'skin':
-        return t('symptoms.categories.skin', { defaultValue: 'Skin' });
-      case 'mental':
-        return t('symptoms.categories.mental', { defaultValue: 'Mental' });
-      case 'other':
-        return t('symptoms.categories.other', { defaultValue: 'Other' });
-    }
-  };
-
   const getTemplateLabel = (tmpl: SymptomTemplate) => {
     switch (tmpl) {
       case 'generic':
@@ -150,25 +133,6 @@ export default function SymptomDefinitionEditorScreen({
         return t('symptoms.templates.mental', {
           defaultValue: 'Mental Health',
         });
-    }
-  };
-
-  const getScaleLabel = (scale: SymptomScaleType) => {
-    switch (scale) {
-      case '1-10':
-        return t('symptoms.scales.oneToTen', { defaultValue: '1 - 10 Scale' });
-      case '1-5':
-        return t('symptoms.scales.oneToFive', { defaultValue: '1 - 5 Scale' });
-      case 'none-severe':
-        return t('symptoms.scales.noneToSevere', {
-          defaultValue: 'None - Severe (5 levels)',
-        });
-      case 'count':
-        return t('symptoms.scales.count', {
-          defaultValue: 'Count / Frequency',
-        });
-      case 'text':
-        return t('symptoms.scales.text', { defaultValue: 'Text / Notes Only' });
     }
   };
 
@@ -304,7 +268,7 @@ export default function SymptomDefinitionEditorScreen({
                         : 'text-text-primary'
                     }`}
                   >
-                    {getCategoryLabel(cat)}
+                    {categoryLabel(cat)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -335,7 +299,7 @@ export default function SymptomDefinitionEditorScreen({
                       isSelected ? 'text-accent-primary' : 'text-text-primary'
                     }`}
                   >
-                    {getScaleLabel(sc)}
+                    {scaleLabel(sc)}
                   </Text>
                   {isSelected && (
                     <Icon

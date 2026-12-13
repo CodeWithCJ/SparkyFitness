@@ -5,7 +5,7 @@ import logging
 import math
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
@@ -95,6 +95,80 @@ def project_daily_calorie_metrics(summary_data, current_date, requested_metrics)
         metric: [{"date": current_date, "value": value}]
         for metric, value in normalized.items()
         if metric in requested_metrics
+    }
+
+
+def _garmin_time(summary_data, key):
+    """A Garmin summary timestamp ("2026-12-01T09:46:00.0") as a naive datetime."""
+    raw = summary_data.get(key)
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw[:19])
+    except ValueError:
+        return None
+
+
+def _summary_day_ends_at(summary_data, ended_gmt):
+    """When the summary's day ends, in UTC.
+
+    That's the next local midnight, using the UTC offset at the end of Garmin's
+    data, so a daylight saving change earlier in the day (23 or 25 hour days)
+    is already applied. Falls back to 24 hours after the start without local
+    times.
+    """
+    started_local = _garmin_time(summary_data, "wellnessStartTimeLocal")
+    ended_local = _garmin_time(summary_data, "wellnessEndTimeLocal")
+    if started_local and ended_local:
+        next_midnight = datetime.combine(
+            started_local.date() + timedelta(days=1), datetime.min.time()
+        )
+        return (next_midnight - (ended_local - ended_gmt)).replace(tzinfo=timezone.utc)
+    started_gmt = _garmin_time(summary_data, "wellnessStartTimeGmt")
+    if started_gmt is None:
+        return None
+    return started_gmt.replace(tzinfo=timezone.utc) + timedelta(hours=24)
+
+
+def totals_captured_at(summary_data, fetched_at):
+    """The capture stamp for a day's cumulative totals.
+
+    While a day is still under way, Garmin only has data up to the watch's last
+    upload (wellnessEndTimeGmt), which can be hours before the sync. The server
+    extrapolates today's total_calories from this instant, so stamping the fetch
+    time makes a 5 pm total look like an 11 pm one. Once the day is over (past
+    its local midnight), it keeps the fetch time as before, complete or not, so
+    the server's newest-stamp-wins gate still accepts later syncs of past days
+    whatever older stamps it holds. Falls back to the fetch time when the
+    fields are missing, unparseable or later than the fetch.
+    """
+    summary_data = summary_data or {}
+    ended_gmt = _garmin_time(summary_data, "wellnessEndTimeGmt")
+    if ended_gmt is None:
+        return fetched_at
+    ended_at = ended_gmt.replace(tzinfo=timezone.utc)
+    day_ends_at = _summary_day_ends_at(summary_data, ended_gmt)
+    if day_ends_at is None or fetched_at >= day_ends_at or ended_at > fetched_at:
+        return fetched_at
+    return ended_at
+
+
+def body_composition_record(entry, current_date):
+    """One Garmin weigh-in as a body_composition record for the server.
+
+    Garmin's `date` is an epoch of the *local* clock time, so turning it into a
+    day on a server in another time zone moves evening weigh-ins to the next
+    day. `calendarDate` is already the day it belongs to. Falls back to the day
+    being synced, which is what get_body_composition was asked for.
+    """
+    return {
+        "date": entry.get("calendarDate") or current_date,
+        "weight": safe_convert(entry.get("weight"), grams_to_kg),
+        "body_fat_percentage": entry.get("bodyFat"),
+        "bmi": entry.get("bmi"),
+        "body_water_percentage": entry.get("bodyWater"),
+        "bone_mass": safe_convert(entry.get("boneMass"), grams_to_kg),
+        "muscle_mass": safe_convert(entry.get("muscleMass"), grams_to_kg),
     }
 
 

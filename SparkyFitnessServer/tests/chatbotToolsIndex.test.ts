@@ -1,4 +1,7 @@
-import { isDestructiveToolCall } from '../ai/chatToolApproval.js';
+import {
+  isDestructiveToolCall,
+  DESTRUCTIVE_ACTIONS,
+} from '../ai/chatToolApproval.js';
 import { asSchema } from 'ai';
 import { z } from 'zod';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -41,6 +44,7 @@ const EXPECTED_TOOLS = [
   'sparky_get_daily_exercise_totals',
   'sparky_get_daily_report',
   'sparky_get_dashboard',
+  'sparky_get_day_status',
   'sparky_get_exercise_details',
   'sparky_get_exercise_diary',
   'sparky_get_exercise_progress',
@@ -82,6 +86,7 @@ const EXPECTED_TOOLS = [
   'sparky_scan_label',
   'sparky_search_exercises',
   'sparky_search_foods',
+  'sparky_sync_providers',
 ].sort();
 
 // The 'core' profile (used for Ollama and other small/local models): the
@@ -97,6 +102,7 @@ const EXPECTED_CORE_TOOLS = [
   'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
   'sparky_get_daily_exercise_totals',
+  'sparky_get_day_status',
   'sparky_get_exercise_details',
   'sparky_get_exercise_diary',
   'sparky_get_exercise_progress',
@@ -197,6 +203,7 @@ describe('chat tool actor', () => {
       'sparky_compare_metrics',
       'sparky_food_assistant_state',
       'sparky_get_blood_alcohol',
+      'sparky_sync_providers',
     ];
     const run = vi.mocked(withFixedActor);
     const original = run.getMockImplementation();
@@ -230,6 +237,7 @@ describe('chat tool actor', () => {
     'sparky_compare_metrics',
     'sparky_food_assistant_state',
     'sparky_get_blood_alcohol',
+    'sparky_sync_providers',
   ])("refuses %s in a family member's account", async (name) => {
     vi.mocked(withFixedActor).mockClear();
     const { tools } = buildChatToolSurface('target-4', 'UTC', {
@@ -677,7 +685,9 @@ describe('destructive chat tool coverage', () => {
           if (
             typeof value === 'string' &&
             ((field === 'action' &&
-              /^(delete|remove|clear|reset)/.test(value)) ||
+              /^(delete|remove|clear|reset|cancel|forget|purge|truncate|drop)/.test(
+                value
+              )) ||
               (field === 'mode' && /^delete/.test(value)))
           ) {
             expect(
@@ -697,5 +707,16 @@ describe('destructive chat tool coverage', () => {
       visit(schema);
     }
     expect(checked).toBeGreaterThan(10);
+  });
+
+  it('covers all actions explicitly listed in DESTRUCTIVE_ACTIONS', () => {
+    for (const [toolName, actions] of Object.entries(DESTRUCTIVE_ACTIONS)) {
+      for (const action of actions) {
+        expect(
+          isDestructiveToolCall(toolName, { action }),
+          `Expected ${toolName} action ${action} to be destructive`
+        ).toBe(true);
+      }
+    }
   });
 });

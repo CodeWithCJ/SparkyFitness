@@ -640,7 +640,7 @@ async function processGoogleSleep(
       wake_time: string | null;
       duration_in_seconds: number;
       time_asleep_in_seconds: number;
-      sleep_score: number;
+      sleep_score?: number | null;
       source: string;
       deep_sleep_seconds: number;
       light_sleep_seconds: number;
@@ -693,10 +693,6 @@ async function processGoogleSleep(
       parseInt(summary.minutesInSleepPeriod as string, 10) || 0;
     const minutesToFall =
       parseInt(summary.minutesToFallAsleep as string, 10) || 0;
-    const efficiency =
-      minutesInPeriod > 0
-        ? Math.round((minutesAsleep / minutesInPeriod) * 100)
-        : 0;
 
     let deepSec = 0,
       lightSec = 0,
@@ -744,7 +740,6 @@ async function processGoogleSleep(
         : {}),
       duration_in_seconds: durationSec,
       time_asleep_in_seconds: minutesAsleep * 60,
-      sleep_score: efficiency,
       source: 'Google Health',
       deep_sleep_seconds: deepSec,
       light_sleep_seconds: lightSec,

@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { EnergyUnit } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { formatServingLabel } from '@/utils/foodServing';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import { resolveFoodImageSrc, usableFoodImages } from '@/utils/foodImages';
 import ImageLightbox from '@/components/ImageLightbox';
 import {
@@ -104,6 +105,9 @@ const FoodResultCard = ({
   })();
   const resolvedImageSrc = galleryImages[0] ?? null;
   const mealItem = item as Meal;
+  const defaultServingLabel = foodItem.default_variant
+    ? formatServingLabel(foodItem.default_variant)
+    : '';
   // Hex opacity suffixes are only valid on a full #rrggbb value; other colour
   // formats (CSS vars, named colours, #rgb) are used as-is without a tint.
   const badgeIsHex =
@@ -308,11 +312,10 @@ const FoodResultCard = ({
                 )}
                 <p className="text-xs text-gray-500 mt-1">
                   {t('enhancedFoodSearch.per', 'Per {{default_variant}}', {
-                    default_variant: formatServingLabel(
-                      foodItem.default_variant
-                    ),
+                    default_variant: defaultServingLabel,
                   })}
                 </p>
+                <FoodUnitsLine food={foodItem} isOnline={isOnline} />
                 <AllergenBadges
                   allergens={foodItem.default_variant.allergens}
                   traces={foodItem.default_variant.traces}

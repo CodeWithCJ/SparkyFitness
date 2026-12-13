@@ -23,6 +23,7 @@ import {
   type CompareTimingChoice,
 } from '@workspace/shared';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
+import { setWebFeatureChoices } from '@/tests/mocks/webFeatures';
 import { renderWithClient } from '@/tests/test-utils';
 
 const mockGetCompare = jest.fn();
@@ -79,6 +80,16 @@ jest.mock('@/hooks/useAuth', () => ({
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
 }));
+
+// The real useWebFeatures, fed the choices each test sets.
+jest.mock(
+  '@/hooks/Settings/useFeatureChoices',
+  () => jest.requireActual('@/tests/mocks/webFeatures').featureChoicesModule
+);
+jest.mock(
+  '@/hooks/useCycle',
+  () => jest.requireActual('@/tests/mocks/webFeatures').cycleModule
+);
 
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
@@ -206,6 +217,7 @@ describe('CompareReport', () => {
     mockGetCompareSince.mockReset();
     mockGetCompareSince.mockResolvedValue(SINCE_OK);
     mockToday = null;
+    setWebFeatureChoices({});
   });
 
   const first = SUGGESTED_QUESTIONS[0]!;
@@ -229,6 +241,18 @@ describe('CompareReport', () => {
     expect(screen.getByTestId(suggestionId)).toBeInTheDocument();
     expect(mockGetCompare).not.toHaveBeenCalled();
     expect(screen.queryByTestId('answer-card')).not.toBeInTheDocument();
+  });
+
+  it('leaves out the meditation questions while mindfulness is off on the website (#3487)', () => {
+    setWebFeatureChoices({ mindfulness: false });
+    renderWithClient(<CompareReport />);
+    expect(screen.getAllByTestId(/^compare-suggestion-/)).toHaveLength(
+      SUGGESTED_QUESTIONS.length - 1
+    );
+    expect(
+      screen.queryByTestId('compare-suggestion-meditated-mood-sameDay')
+    ).toBeNull();
+    expect(screen.getByTestId(suggestionId)).toBeInTheDocument();
   });
 
   it('renders the answer column, both charts and both tables for a picked question', async () => {

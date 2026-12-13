@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import type {
   CreateMedicationEntryBody,
   UpdateMedicationEntryBody,
@@ -25,7 +26,8 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       const medResult = await client.query(
         `SELECT m.name, m.display_name,
                 COALESCE(ms.dose_amount, m.dose_amount) AS dose_amount,
-                m.dose_unit, m.is_supplement, m.nutrients
+                m.dose_unit, m.is_supplement, m.nutrients,
+                ms.id AS schedule_found
            FROM medications m
            LEFT JOIN medication_schedules ms
              ON ms.id = $3 AND ms.medication_id = m.id AND ms.user_id = m.user_id
@@ -33,27 +35,32 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         [data.medication_id, userId, data.schedule_id ?? null]
       );
       const med = medResult.rows[0];
-      if (med) {
-        nameSnapshot ||= med.display_name || med.name;
-        // For a supplement the snapshot is what the report multiplies the per-dose payload
-        // by, so it MUST be the authoritative schedule/medication dose count — never a
-        // client-supplied value, which could be stale, zero or negative and skew every
-        // nutrient in the report. Non-supplement entries keep the existing behaviour of
-        // honouring a caller-provided snapshot and falling back to the medication dose.
-        if (med.is_supplement) {
-          doseAmountSnapshot = med.dose_amount;
-        } else if (
-          doseAmountSnapshot === undefined ||
-          doseAmountSnapshot === null
-        ) {
-          doseAmountSnapshot = med.dose_amount;
-        }
-        doseUnitSnapshot ||= med.dose_unit;
-        // Snapshot the per-dose nutrient payload for supplements so historical daily
-        // totals stay immutable even if the medication's nutrients are edited later.
-        // Non-supplement entries (incl. GLP-1 injections) leave this NULL.
-        nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
+      // The medication must be the caller's: RLS only checks the entry's own
+      // user_id and the foreign keys ignore it, so without this an entry could
+      // point at another account's medication.
+      if (!med) throw new MedicationEntryReferenceError('medication_not_found');
+      if (data.schedule_id && !med.schedule_found) {
+        throw new MedicationEntryReferenceError('schedule_mismatch');
       }
+      nameSnapshot ||= med.display_name || med.name;
+      // For a supplement the snapshot is what the report multiplies the per-dose payload
+      // by, so it MUST be the authoritative schedule/medication dose count — never a
+      // client-supplied value, which could be stale, zero or negative and skew every
+      // nutrient in the report. Non-supplement entries keep the existing behaviour of
+      // honouring a caller-provided snapshot and falling back to the medication dose.
+      if (med.is_supplement) {
+        doseAmountSnapshot = med.dose_amount;
+      } else if (
+        doseAmountSnapshot === undefined ||
+        doseAmountSnapshot === null
+      ) {
+        doseAmountSnapshot = med.dose_amount;
+      }
+      doseUnitSnapshot ||= med.dose_unit;
+      // Snapshot the per-dose nutrient payload for supplements so historical daily
+      // totals stay immutable even if the medication's nutrients are edited later.
+      // Non-supplement entries (incl. GLP-1 injections) leave this NULL.
+      nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
     }
 
     const result = await client.query(
@@ -217,6 +224,28 @@ async function updateEntry(
       'notes',
       'custom_fields',
     ];
+
+    // A schedule must belong to the entry's own medication (and the caller):
+    // the foreign key ignores RLS, so it would otherwise accept any schedule id.
+    if (data.schedule_id) {
+      const owned = await client.query(
+        `SELECT 1
+           FROM medication_entries me
+           JOIN medication_schedules ms
+             ON ms.id = $3 AND ms.medication_id = me.medication_id AND ms.user_id = me.user_id
+          WHERE me.id = $1 AND me.user_id = $2`,
+        [id, userId, data.schedule_id]
+      );
+      if ((owned.rowCount ?? 0) === 0) {
+        const exists = await client.query(
+          'SELECT 1 FROM medication_entries WHERE id = $1 AND user_id = $2',
+          [id, userId]
+        );
+        // Unknown entry stays a plain not-found; a known one gets the bad schedule.
+        if ((exists.rowCount ?? 0) === 0) return null;
+        throw new MedicationEntryReferenceError('schedule_mismatch');
+      }
+    }
 
     for (const key of fields) {
       if (data[key] !== undefined) {

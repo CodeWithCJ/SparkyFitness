@@ -199,7 +199,7 @@ async function deleteFoodVariant(id: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      'DELETE FROM food_variants WHERE id = $1 RETURNING id',
+      'DELETE FROM food_variants WHERE id = $1 AND is_default IS NOT TRUE RETURNING id',
       [id]
     );
     return result.rowCount > 0;

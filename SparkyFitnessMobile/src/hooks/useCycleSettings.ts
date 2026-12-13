@@ -13,8 +13,10 @@ import {
   cycleInsightsQueryKey,
   cycleOverviewQueryKey,
   cycleSettingsQueryKey,
+  serverConnectionQueryKey,
 } from './queryKeys';
 import { startedOn } from './queryOwner';
+import { useRefetchOnForeground } from './useRefetchOnForeground';
 import { serverOnScreen } from './serverOnScreen';
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
@@ -43,6 +45,32 @@ const CYCLE_SETTINGS_SCOPE = { id: 'cycle-settings' };
 const startCycleSettingsWrite = (queryClient: QueryClient) =>
   startedOn(queryClient, cycleSettingsQueryKey);
 
+/** The server works these out from the settings (mode, lengths, overrides). */
+const WORKED_OUT_FROM_SETTINGS = [
+  cycleOverviewQueryKey,
+  cycleInsightsQueryKey,
+  cycleFertilityQueryKey,
+] as const;
+
+const reloadWorkedOutFromSettings = (queryClient: QueryClient) =>
+  Promise.all(
+    WORKED_OUT_FROM_SETTINGS.map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey })
+    )
+  );
+
+/** Tries again a reload of these that has not landed: a failed fetch leaves
+ * its query invalidated, and one already on its way is kept. */
+const retryUnfinishedWorkedOutReloads = (queryClient: QueryClient) =>
+  Promise.all(
+    WORKED_OUT_FROM_SETTINGS.map((queryKey) =>
+      queryClient.invalidateQueries(
+        { queryKey, predicate: (query) => query.state.isInvalidated },
+        { cancelRefetch: false }
+      )
+    )
+  );
+
 const showSavedCycleSettings = (
   queryClient: QueryClient,
   data: SharedCycleSettings
@@ -51,10 +79,7 @@ const showSavedCycleSettings = (
     cycleSettingsQueryKey,
     data
   );
-  // The server works these out from the settings (mode, lengths, overrides).
-  queryClient.invalidateQueries({ queryKey: cycleOverviewQueryKey });
-  queryClient.invalidateQueries({ queryKey: cycleInsightsQueryKey });
-  queryClient.invalidateQueries({ queryKey: cycleFertilityQueryKey });
+  void reloadWorkedOutFromSettings(queryClient);
 };
 
 /**
@@ -105,9 +130,56 @@ export function useCycleSettingsQuery() {
   return useQuery({
     queryKey: cycleSettingsQueryKey,
     queryFn: getSettings,
+    // Cycle is one switch for the whole account, and the website or another
+    // phone can change it: returning to the app and the Dashboard's pull
+    // reload it through `refreshCycleSettings`, whatever this says.
     staleTime: 1000 * 60 * 5,
-    refetchOnWindowFocus: true,
   });
+}
+
+/**
+ * Reloads the cycle settings for every reader (#3864), so a change made on
+ * the website or another phone shows here, and when they changed, what the
+ * server works out from them (the open Cycle screens' overview, insights and
+ * fertility); when they did not, only those whose last reload failed.
+ * Skipped while no server is known to answer (the reconnect in
+ * `queryClient.ts` reloads everything anyway, and the app can be on
+ * Onboarding with no server at all) and while a cycle settings write is
+ * queued or on its way, whose answer is newer than any read started now. A
+ * read already on its way is kept. Never rejects.
+ */
+export async function refreshCycleSettings(
+  queryClient: QueryClient
+): Promise<void> {
+  if (queryClient.getQueryData(serverConnectionQueryKey) !== true) return;
+  const saving =
+    queryClient.isMutating({
+      predicate: (mutation) =>
+        mutation.options.scope?.id === CYCLE_SETTINGS_SCOPE.id,
+    }) > 0;
+  if (saving) return;
+  const before = queryClient.getQueryData(cycleSettingsQueryKey);
+  await queryClient.invalidateQueries(
+    { queryKey: cycleSettingsQueryKey, exact: true },
+    { cancelRefetch: false }
+  );
+  // Structural sharing keeps the cached object when the answer is the same,
+  // and a failed read keeps it too. An earlier change whose reload of these
+  // failed would otherwise leave an open Cycle screen on the old settings.
+  if (queryClient.getQueryData(cycleSettingsQueryKey) !== before) {
+    await reloadWorkedOutFromSettings(queryClient);
+  } else {
+    await retryUnfinishedWorkedOutReloads(queryClient);
+  }
+}
+
+/** Reloads the cycle settings each time the app comes back. Mount once, at the app root. */
+export function useCycleSettingsForegroundRefresh(): void {
+  const queryClient = useQueryClient();
+  const refresh = useCallback(() => {
+    void refreshCycleSettings(queryClient);
+  }, [queryClient]);
+  useRefetchOnForeground(refresh);
 }
 
 export function useCycleSettings() {

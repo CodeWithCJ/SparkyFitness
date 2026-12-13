@@ -630,6 +630,19 @@ export async function syncCompletedAutoFasts(
           continue;
         }
 
+        // A fast already covering part of this period (one added by hand, say)
+        // keeps it: a second row would count the same hours twice.
+        if (
+          await fastingRepository.hasOverlappingFast(
+            userId,
+            fastStart.toISOString(),
+            fastEnd.toISOString(),
+            client
+          )
+        ) {
+          continue;
+        }
+
         // No existing fast found, create new completed fast entry
         const targetEndTime = new Date(
           fastStart.getTime() + targetHours * 60 * 60 * 1000

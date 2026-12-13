@@ -14,6 +14,49 @@ import java.util.TimeZone
 object ContextPayloadMapper {
 
   /**
+   * The context JSON kept for a restart, where it is parsed again against an empty context. Keys the
+   * phone leaves out while it does not know them (the page layout, `offFeatures`) are filled in from
+   * the context they were carried forward into, so a restart does not bring back a page the phone hid.
+   */
+  fun persistableContextJson(rawJson: String, ctx: WatchContext): String {
+    val obj = try {
+      JSONObject(rawJson)
+    } catch (_: Throwable) {
+      return rawJson
+    }
+    var changed = false
+    fun carry(key: String, value: List<String>?) {
+      if (!obj.has(key) && value != null) {
+        obj.put(key, JSONArray(value))
+        changed = true
+      }
+    }
+    carry("pageOrder", ctx.pageOrder)
+    carry("hiddenPages", ctx.hiddenPages)
+    carry("offFeatures", ctx.offFeatures)
+    if (obj.optStringOrNull("timeFormat").isNullOrBlank() && !ctx.timeFormat.isNullOrBlank()) {
+      obj.put("timeFormat", ctx.timeFormat)
+      changed = true
+    }
+    if (!obj.has("bodyFatHistory") && ctx.bodyFatHistory.isNotEmpty()) {
+      val bfArr = JSONArray()
+      for (pt in ctx.bodyFatHistory) {
+        val bf = pt.bodyFatPercentage ?: continue
+        val item = JSONObject()
+          .put("day", pt.day)
+          .put("bodyFatPercentage", bf)
+        if (pt.weightKg > 0.0) {
+          item.put("weightKg", pt.weightKg)
+        }
+        bfArr.put(item)
+      }
+      obj.put("bodyFatHistory", bfArr)
+      changed = true
+    }
+    return if (changed) obj.toString() else rawJson
+  }
+
+  /**
    * Parses an incoming phone-to-watch JSON context payload into a [WatchContext],
    * carrying forward sticky preferences from [previous] when omitted.
    */
@@ -25,8 +68,14 @@ object ContextPayloadMapper {
       todayBodyFatPercentage = obj.optDoubleOrNull("todayBodyFatPercentage"),
       lastWeightKg = obj.optDoubleOrNull("lastWeightKg"),
       lastBodyFatPercentage = obj.optDoubleOrNull("lastBodyFatPercentage"),
+      lastBodyFatDate = obj.optStringOrNull("lastBodyFatDate"),
       lastEntryDate = obj.optStringOrNull("lastEntryDate"),
       history = parseHistory(obj.optJSONArray("history")),
+      bodyFatHistory = if (obj.has("bodyFatHistory")) {
+        parseBodyFatHistory(obj.optJSONArray("bodyFatHistory"))
+      } else {
+        previous.bodyFatHistory
+      },
       ackedClientIds = obj.optStringList("ackedClientIds"),
       failedClientIds = obj.optStringList("failedClientIds"),
       updatedAtMs = System.currentTimeMillis(),
@@ -41,6 +90,8 @@ object ContextPayloadMapper {
       restAlertsEnabled = obj.optBooleanOrNull("restAlertsEnabled") ?: previous.restAlertsEnabled,
       pageOrder = if (obj.has("pageOrder")) obj.optStringList("pageOrder") else previous.pageOrder,
       hiddenPages = if (obj.has("hiddenPages")) obj.optStringList("hiddenPages") else previous.hiddenPages,
+      // Carried forward like the page layout: the phone leaves it out while it does not know its choices.
+      offFeatures = if (obj.has("offFeatures")) obj.optStringList("offFeatures") else previous.offFeatures,
       setInputStyle = obj.optStringOrNull("setInputStyle") ?: previous.setInputStyle,
       startableWorkouts = parseStartableWorkouts(obj) ?: previous.startableWorkouts,
       scheduledWorkouts = parseScheduledWorkouts(obj) ?: previous.scheduledWorkouts,
@@ -48,6 +99,11 @@ object ContextPayloadMapper {
       workoutServerId = if (obj.has("workoutServerId")) obj.optStringOrNull("workoutServerId") else previous.workoutServerId,
       distanceUnit = obj.optStringOrNull("distanceUnit") ?: previous.distanceUnit,
       energyUnit = obj.optStringOrNull("energyUnit") ?: previous.energyUnit,
+      timeFormat = if (obj.has("timeFormat")) {
+        obj.optStringOrNull("timeFormat")?.takeIf { it.isNotBlank() }
+      } else {
+        previous.timeFormat
+      },
       doubleTapEnabled = obj.optBooleanOrNull("doubleTapEnabled") ?: previous.doubleTapEnabled,
       rpeEnabled = obj.optBooleanOrNull("rpeEnabled") ?: previous.rpeEnabled,
       newWorkout = obj.optBooleanOrNull("newWorkout") ?: previous.newWorkout,
@@ -93,6 +149,24 @@ object ContextPayloadMapper {
           day = day,
           weightKg = weightKg,
           bodyFatPercentage = item.optDoubleOrNull("bodyFatPercentage")
+        )
+      )
+    }
+    return list
+  }
+
+  private fun parseBodyFatHistory(arr: JSONArray?): List<HistoryPoint> {
+    if (arr == null) return emptyList()
+    val list = mutableListOf<HistoryPoint>()
+    for (i in 0 until arr.length()) {
+      val item = arr.optJSONObject(i) ?: continue
+      val day = item.optStringOrNull("day") ?: continue
+      val bf = item.optDoubleOrNull("bodyFatPercentage")?.takeIf { it > 0.0 } ?: continue
+      list.add(
+        HistoryPoint(
+          day = day,
+          weightKg = item.optDoubleOrNull("weightKg") ?: 0.0,
+          bodyFatPercentage = bf
         )
       )
     }
@@ -166,7 +240,11 @@ object ContextPayloadMapper {
         val name = entry.optStringOrNull("name") ?: continue
         val volumeMl = entry.optDoubleOrNull("volumeMl") ?: continue
         val time = entry.optStringOrNull("time") ?: continue
-        log.add(WaterLogEntry(id = id, name = name, volumeMl = volumeMl, time = time))
+        val loggedAtMs = entry.optLong("loggedAtMs", 0L).takeIf { it > 0L }
+          ?: entry.optLong("loggedAt", 0L).takeIf { it > 0L }
+          ?: parseIsoMs(entry.optStringOrNull("logged_at"))
+          ?: parseIsoMs(entry.optStringOrNull("loggedAt"))
+        log.add(WaterLogEntry(id = id, name = name, volumeMl = volumeMl, time = time, loggedAtMs = loggedAtMs))
       }
     }
     return WaterSnapshot(
@@ -178,8 +256,12 @@ object ContextPayloadMapper {
   }
 
   private fun parseContainers(obj: JSONObject): List<WaterContainer>? {
-    if (!obj.has("containers")) return null
-    val arr = obj.optJSONArray("containers") ?: return null
+    val key = when {
+      obj.has("containers") -> "containers"
+      obj.has("waterContainers") -> "waterContainers"
+      else -> return null
+    }
+    val arr = obj.optJSONArray(key) ?: return null
     val out = mutableListOf<WaterContainer>()
     for (i in 0 until arr.length()) {
       val item = arr.optJSONObject(i) ?: continue
@@ -187,7 +269,16 @@ object ContextPayloadMapper {
       val name = item.optStringOrNull("name") ?: continue
       val servingVolumeMl = item.optDoubleOrNull("servingVolumeMl") ?: continue
       val unit = item.optStringOrNull("unit") ?: "ml"
-      out.add(WaterContainer(id = id, name = name, servingVolumeMl = servingVolumeMl, unit = unit))
+      out.add(
+        WaterContainer(
+          id = id,
+          name = name,
+          servingVolumeMl = servingVolumeMl,
+          unit = unit,
+          isPrimary = item.optBoolean("isPrimary", false),
+          isQuickAdd = item.optBoolean("isQuickAdd", false)
+        )
+      )
     }
     return out
   }
@@ -219,14 +310,15 @@ object ContextPayloadMapper {
     return MedicationSnapshot(day = day, doses = doses)
   }
 
-  private fun parseFast(obj: JSONObject?): WatchFast? {
+  internal fun parseFast(obj: JSONObject?): WatchFast? {
     if (obj == null) return null
     val startedAt = obj.optDoubleOrNull("startedAt")?.toLong() ?: return null
     val targetEndAt = obj.optDoubleOrNull("targetEndAt")?.toLong()
     return WatchFast(
       startedAtMs = startedAt,
       targetEndAtMs = targetEndAt,
-      label = obj.optStringOrNull("label")
+      label = obj.optStringOrNull("label"),
+      id = obj.optStringOrNull("id")?.takeIf { it.isNotEmpty() }
     )
   }
 
@@ -453,7 +545,9 @@ object ContextPayloadMapper {
             timed = rawSet.optBooleanOrNull("timed"),
             carry = rawSet.optBooleanOrNull("carry"),
             targetDistanceKm = rawSet.optDoubleOrNull("targetDistanceKm"),
-            weighted = rawSet.optBooleanOrNull("weighted")
+            weighted = rawSet.optBooleanOrNull("weighted"),
+            sideSwitchSetId = rawSet.optStringOrNull("sideSwitchSetId"),
+            side = rawSet.optStringOrNull("side")
           )
         )
       }
@@ -461,6 +555,7 @@ object ContextPayloadMapper {
         PlannedExercise(
           exerciseEntryId = exerciseEntryId,
           name = name,
+          exerciseId = rawEx.optStringOrNull("exerciseId")?.trim()?.takeIf { it.isNotEmpty() },
           supersetRun = rawEx.optIntOrNull("supersetRun"),
           bodyweight = rawEx.optBooleanOrNull("bodyweight"),
           equipment = rawEx.optStringOrNull("equipment")?.takeIf { it.isNotBlank() },
@@ -486,7 +581,9 @@ object ContextPayloadMapper {
       fromPreset = obj.optBooleanOrNull("fromPreset"),
       pausedAtMs = parseIsoMs(obj.optStringOrNull("pausedAt")),
       excludedPauseSeconds = obj.optIntOrNull("excludedPauseSeconds") ?: 0,
-      prSetIds = obj.optStringList("prSetIds").toSet()
+      prSetIds = obj.optStringList("prSetIds").toSet(),
+      startedDirectOnWatch = obj.optBoolean("startedDirectOnWatch", false),
+      supportsWatchAddEntryId = obj.optBoolean("watchAddEntryId", false)
     )
   }
 
@@ -565,11 +662,27 @@ object ContextPayloadMapper {
     val completed = obj.optStringList("completedSetIds").toSet()
     val prSetIds = obj.optStringList("prSetIds").toSet()
     val endsAt = obj.optDoubleOrNull("restEndsAt")?.toLong()
+    val restSetId = obj.optStringOrNull("restSetId")?.trim()?.takeIf { it.isNotEmpty() }
+    val restExerciseEntryId = obj.optStringOrNull("restExerciseEntryId")?.trim()?.takeIf { it.isNotEmpty() }
     val rest: PhoneRest? = when (obj.optStringOrNull("restState")) {
-      "resting" -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      "resting" -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
       "paused" -> PhoneRest.Paused
       "ready" -> PhoneRest.Ready
-      else -> endsAt?.let { PhoneRest.Resting(it, obj.optIntOrNull("restDurationSeconds") ?: 60) }
+      else -> endsAt?.let {
+        PhoneRest.Resting(
+          endsAtMs = it,
+          durationSeconds = obj.optIntOrNull("restDurationSeconds") ?: 60,
+          setId = restSetId,
+          exerciseEntryId = restExerciseEntryId
+        )
+      }
     }
     val timers = mutableMapOf<String, Long>()
     val timersObj = obj.optJSONObject("setTimers")
@@ -644,26 +757,6 @@ object ContextPayloadMapper {
     )
   }
 
-  fun parsePhoneMediaState(obj: JSONObject): PhoneMediaState {
-    val maxVolume = maxOf(0, obj.optIntOrNull("maxVolume") ?: 0)
-    val rawVolume = maxOf(0, obj.optIntOrNull("volume") ?: 0)
-    val volume = if (maxVolume > 0) rawVolume.coerceAtMost(maxVolume) else rawVolume
-    return PhoneMediaState(
-      title = obj.optStringOrNull("title")?.trim()?.takeIf { it.isNotEmpty() },
-      artist = obj.optStringOrNull("artist")?.trim()?.takeIf { it.isNotEmpty() },
-      album = obj.optStringOrNull("album")?.trim()?.takeIf { it.isNotEmpty() },
-      appName = obj.optStringOrNull("appName")?.trim()?.takeIf { it.isNotEmpty() },
-      isPlaying = obj.optBooleanOrNull("isPlaying") ?: false,
-      volume = volume,
-      maxVolume = maxVolume,
-      hasSession = obj.optBooleanOrNull("hasSession") ?: false,
-      hasMetadataAccess = obj.optBooleanOrNull("hasMetadataAccess") ?: false,
-      epoch = obj.optDoubleOrNull("epoch")?.toLong()?.coerceAtLeast(0L) ?: 0L,
-      seq = obj.optDoubleOrNull("seq")?.toLong()?.coerceAtLeast(0L) ?: 0L,
-      updatedAtMs = obj.optDoubleOrNull("updatedAt")?.toLong() ?: System.currentTimeMillis()
-    )
-  }
-
   fun parseIsoMs(iso: String?): Long? {
     if (iso.isNullOrBlank()) return null
     for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")) {
@@ -708,6 +801,9 @@ object OutboundPayloads {
     put("clientId", clientId)
     put("entryDate", entryDate)
     put("containerId", containerId)
+    ComplicationModels.endOfLocalDayInstant(entryDate)?.toEpochMilli()?.let {
+      put("expiresAtMs", it)
+    }
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
   }
 
@@ -739,21 +835,46 @@ object OutboundPayloads {
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
   }
 
-  fun fastStart(presetId: String, clientId: String, ownerId: String? = null): JSONObject = JSONObject().apply {
+  fun fastStart(
+    presetId: String,
+    clientId: String,
+    ownerId: String? = null,
+    startedAtMs: Long? = null
+  ): JSONObject = JSONObject().apply {
     put("type", "fastStart")
     put("presetId", presetId)
     put("clientId", clientId)
+    if (startedAtMs != null && startedAtMs > 0L) put("startedAt", startedAtMs)
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
   }
 
-  fun fastEnd(clientId: String, ownerId: String? = null): JSONObject = JSONObject().apply {
+  fun fastEnd(
+    clientId: String,
+    ownerId: String? = null,
+    startedAtMs: Long? = null,
+    fastId: String? = null,
+    endedAtMs: Long? = null
+  ): JSONObject = JSONObject().apply {
     put("type", "fastEnd")
     put("clientId", clientId)
+    if (!fastId.isNullOrEmpty()) put("fastId", fastId)
+    if (startedAtMs != null && startedAtMs > 0L) put("startedAt", startedAtMs)
+    if (endedAtMs != null && endedAtMs > 0L) put("endedAt", endedAtMs)
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
   }
 
-  fun contextRequest(): JSONObject = JSONObject().apply {
+  fun contextRequest(needsCredentials: Boolean = false): JSONObject = JSONObject().apply {
     put("type", "requestContext")
+    if (needsCredentials) {
+      put("needsCredentials", true)
+    }
+  }
+
+  fun credentialsAck(generation: Long, transportRevision: Long, ownerId: String): JSONObject = JSONObject().apply {
+    put("type", "credentialsAck")
+    put("generation", generation)
+    put("transportRevision", transportRevision)
+    put("ownerId", ownerId)
   }
 
   fun workoutStartRequest(presetId: String, serverId: String?): JSONObject = JSONObject().apply {
@@ -786,6 +907,9 @@ object OutboundPayloads {
         is WorkoutEditAction.AddExercise -> {
           put("action", "addExercise")
           put("exerciseId", action.exerciseId)
+          action.exerciseEntryId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseEntryId", it)
+          }
         }
         is WorkoutEditAction.DeleteExercise -> {
           put("action", "deleteExercise")
@@ -816,13 +940,26 @@ object OutboundPayloads {
       if (waiting) put("waiting", true)
     }
 
-  fun workoutEffort(sessionId: String, rating: Int): JSONObject = JSONObject().apply {
+  fun workoutEffort(
+    sessionId: String,
+    rating: Int,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    exerciseEntryId: String? = null
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutEffort")
     put("sessionId", sessionId)
     put("rating", rating)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    if (!exerciseEntryId.isNullOrEmpty()) put("exerciseEntryId", exerciseEntryId)
   }
 
-  fun setCompleted(completed: CompletedSet): JSONObject = JSONObject().apply {
+  fun setCompleted(
+    completed: CompletedSet,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "setCompleted")
     put("clientId", completed.clientId)
     put("sessionId", completed.sessionId)
@@ -834,14 +971,24 @@ object OutboundPayloads {
     completed.rpe?.let { put("rpe", it) }
     if (completed.rpeOnly) put("rpeOnly", true)
     put("completedAt", ContextPayloadMapper.formatIso(completed.completedAtMs))
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
-  fun setUncompleted(clientId: String, sessionId: String, setId: String): JSONObject =
+  fun setUncompleted(
+    clientId: String,
+    sessionId: String,
+    setId: String,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject =
     JSONObject().apply {
       put("type", "setUncompleted")
       put("clientId", clientId)
       put("sessionId", sessionId)
       put("setId", setId)
+      if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+      if (allowDetachedSync) put("allowDetachedSync", true)
     }
 
   fun restChanged(sessionId: String, previousEndsAtMs: Long, endsAtMs: Long?): JSONObject =
@@ -874,23 +1021,40 @@ object OutboundPayloads {
 
   fun workoutStop(
     sessionId: String,
-    completedSets: List<CompletedSet> = emptyList()
+    completedSets: List<CompletedSet> = emptyList(),
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false,
+    finishedAtMs: Long? = null,
+    elapsedSeconds: Int? = null,
+    clientId: String? = null
   ): JSONObject = JSONObject().apply {
     put("type", "workoutStop")
+    clientId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("clientId", it) }
     put("sessionId", sessionId)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
+    finishedAtMs?.takeIf { it > 0L }?.let { put("finishedAt", ContextPayloadMapper.formatIso(it)) }
+    elapsedSeconds?.takeIf { it > 0 }?.let { put("elapsedSeconds", it) }
     if (completedSets.isNotEmpty()) {
       val arr = JSONArray()
       for (completed in completedSets) {
-        arr.put(setCompleted(completed))
+        arr.put(setCompleted(completed, ownerId = ownerId, allowDetachedSync = allowDetachedSync))
       }
       put("completedSets", arr)
     }
   }
 
-  fun workoutDiscard(sessionId: String, armedAtMs: Long?): JSONObject = JSONObject().apply {
+  fun workoutDiscard(
+    sessionId: String,
+    armedAtMs: Long?,
+    ownerId: String? = null,
+    allowDetachedSync: Boolean = false
+  ): JSONObject = JSONObject().apply {
     put("type", "workoutDiscard")
     put("sessionId", sessionId)
     armedAtMs?.let { put("armedAt", it.toDouble()) }
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+    if (allowDetachedSync) put("allowDetachedSync", true)
   }
 
   fun liveHeartRate(sessionId: String, exerciseEntryId: String, bpm: Double, atMs: Long): JSONObject =
@@ -914,6 +1078,17 @@ object OutboundPayloads {
     put("samples", arr)
     batch.activeEnergyKcal?.let { put("activeEnergyKcal", it) }
     batch.durationMinutes?.takeIf { it > 0 }?.let { put("durationMinutes", it) }
+    if (batch.allowDetachedSync) put("allowDetachedSync", true)
+    batch.ownerId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("ownerId", it) }
+    batch.chunkGroupId?.trim()?.takeIf { it.isNotEmpty() }?.let { groupId ->
+      val count = batch.chunkCount
+      val index = batch.chunkIndex
+      if (count != null && count > 1 && index != null && index in 0 until count) {
+        put("chunkGroupId", groupId)
+        put("chunkIndex", index)
+        put("chunkCount", count)
+      }
+    }
   }
 
   fun recordingControl(sessionId: String, action: String, atMs: Long = System.currentTimeMillis()): JSONObject =
@@ -1012,25 +1187,12 @@ object OutboundPayloads {
       put("at", atMs.toDouble())
     }
 
-  fun mediaControl(action: String, steps: Int = 1): JSONObject =
+  fun waterTapCancel(clientId: String, ownerId: String? = null): JSONObject =
     JSONObject().apply {
-      put("type", "mediaControl")
-      put("action", action)
-      val clamped = steps.coerceIn(1, 5)
-      if (clamped > 1) {
-        put("steps", clamped)
-      }
-    }
-
-  fun mediaStateRequest(active: Boolean, epoch: Long? = null, visitId: Long? = null): JSONObject =
-    JSONObject().apply {
-      put("type", "mediaStateRequest")
-      put("active", active)
-      if (epoch != null && epoch > 0L) {
-        put("epoch", epoch.toDouble())
-      }
-      if (visitId != null && visitId > 0L) {
-        put("visitId", visitId.toDouble())
+      put("type", "waterTapCancel")
+      put("clientId", clientId)
+      if (!ownerId.isNullOrEmpty()) {
+        put("ownerId", ownerId)
       }
     }
 }

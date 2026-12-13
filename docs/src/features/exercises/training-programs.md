@@ -1,8 +1,10 @@
 # Training Programs
 
+![The Training programs page with its plans](/screenshots/exercises/training-programs.png)
+
 Follow a run or walk plan that builds up week by week. Pick a program, start it, and SparkyFitness keeps your place, shows when each workout falls and puts the workout in your Diary on the days you train.
 
-The same program is on web and mobile. It is stored on your account, so a change on one device (or by the Sparky assistant) shows on the other.
+The same program is on web and mobile. It is stored on your account, so a change on one device (or by the Sparky assistant) shows on the other. A program is personal: someone acting on your behalf cannot see or change it.
 
 ---
 
@@ -64,8 +66,14 @@ On a day the program has a workout for you, the **Exercise** card in the Diary s
 
 Nothing shows before the first day, after the goal date, once today's workout is done, or when the program is off or finished. **Open program** goes to the training programs page.
 
+## If it does not work
+
+The Diary shows no workout. Check two things: the switch at the top of the program card is on, and today is one of your **Run days**. Leave **Run days** empty to be offered the next workout every day.
+
 ## Related
 
 - [GPS Activity Recording](/features/exercises/gps-activity-recording): record the workout on your phone.
 - [Interval & WOD Workouts](/features/exercises/interval-wod-workouts)
 - [Running Trends](/features/exercises/running-trends)
+
+Next step: [GPS Activity Recording](/features/exercises/gps-activity-recording) to carry on from here.

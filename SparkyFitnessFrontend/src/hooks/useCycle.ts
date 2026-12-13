@@ -27,10 +27,11 @@ export const cycleKeys = {
     ['cycle-display-preferences', viewGroup, platform ?? 'web'] as const,
 };
 
-export const useCycleSettings = () =>
+export const useCycleSettings = (options?: { enabled?: boolean }) =>
   useQuery({
     queryKey: cycleKeys.settings(),
     queryFn: () => cycleService.getSettings(),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'hooks.useCycle.failedToLoadCycleSettings',

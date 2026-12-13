@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import type { RecipeImportBrowseResponse } from '@workspace/shared';
+import {
+  type FoodProviderType,
+  type RecipeImportBrowseResponse,
+} from '@workspace/shared';
 import FoodResultCard from '@/components/FoodSearch/FoodResultCard';
 import { useFoodResultNutrientConfig } from '@/hooks/Foods/useFoodResultNutrientConfig';
 
@@ -25,7 +28,7 @@ export default function RecipeImportSearchResult({
           name: food.name,
           brand: food.brand,
           is_custom: food.is_custom,
-          provider_type: 'mealie',
+          provider_type: food.provider_type as FoodProviderType | undefined,
           recipe_has_nutrition: food.recipe_has_nutrition,
           image_url: food.image_url,
           image_source_url: food.image_source_url,

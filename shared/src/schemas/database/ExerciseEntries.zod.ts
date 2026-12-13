@@ -39,6 +39,9 @@ export const exerciseEntriesSchema = z.object({
   superset_group: z.number().nullable(),
   modality: z.string().nullable(),
   health_activity_type: z.string().nullable(),
+  // Optional: entry payloads built by clients and imports omit it, and the
+  // column defaults to 'total'.
+  load_convention: z.string().optional(),
   // New telemetry fields
   max_heart_rate: z.number().nullable(),
   heart_rate_recovery_1min: z.number().nullable(),
@@ -83,9 +86,12 @@ export const exerciseEntriesSchema = z.object({
   gear_external_id: z.string().nullable(),
   workout_effort: z.number().int().min(1).max(10).nullable(),
   calories_applied: z.number().min(0).nullable().optional(),
+  /** Only true is stored; NULL means the run counts. */
+  exclude_from_vo2_estimate: z.boolean().nullable().optional(),
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: z.string().nullable().optional(),
   shoe_id: z.string().nullable().optional(),
+  bike_id: z.string().nullable().optional(),
   steps: z.number().nullable().optional(),
   water_estimated: z.number().nullable().optional(),
   watch_telemetry_observed_at: z.date().nullable().optional(),
@@ -129,6 +135,7 @@ export const exerciseEntriesInitializerSchema = z.object({
   superset_group: z.number().optional().nullable(),
   modality: z.string().optional().nullable(),
   health_activity_type: z.string().optional().nullable(),
+  load_convention: z.string().optional(),
   max_heart_rate: z.number().optional().nullable(),
   heart_rate_recovery_1min: z.number().optional().nullable(),
   avg_respiration_brpm: z.number().optional().nullable(),
@@ -171,9 +178,12 @@ export const exerciseEntriesInitializerSchema = z.object({
   gear_external_id: z.string().optional().nullable(),
   workout_effort: z.number().int().min(1).max(10).optional().nullable(),
   calories_applied: z.number().min(0).optional().nullable(),
+  /** Only true is stored; NULL means the run counts. */
+  exclude_from_vo2_estimate: z.boolean().nullable().optional(),
   calorie_link_id: z.string().optional().nullable(),
   calorie_link_resolution: z.string().optional().nullable(),
   shoe_id: z.string().optional().nullable(),
+  bike_id: z.string().optional().nullable(),
   steps: z.number().optional().nullable(),
   water_estimated: z.number().optional().nullable(),
   watch_telemetry_observed_at: z.date().optional().nullable(),

@@ -9,10 +9,31 @@ import SwipeableFoodRow from '../../src/components/SwipeableFoodRow';
 import type { FoodEntry } from '../../src/types/foodEntries';
 
 const mockNavigate = jest.fn();
+const mockOpenLightbox = jest.fn();
+const mockGetImageSource = jest.fn((path: string) => ({
+  uri: `https://server/api${path}`,
+  headers: {},
+}));
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
+
+jest.mock('../../src/components/LightboxProvider', () => ({
+  useOpenLightbox: () => mockOpenLightbox,
+}));
+
+jest.mock('../../src/components/FoodImageSourceProvider', () => ({
+  useFoodImageSourceContext: () => mockGetImageSource,
+}));
+
+jest.mock('../../src/components/Icon', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ name }: { name: string }) => <View testID={`icon-${name}`} />,
+  };
+});
 
 const createEntry = (overrides: Partial<FoodEntry> = {}): FoodEntry => ({
   id: 'entry-1',
@@ -133,6 +154,35 @@ describe('SwipeableFoodRow', () => {
     alertSpy.mockRestore();
   });
 
+  it('keeps the long-press handler when the row switches to a checkbox', () => {
+    const onToggle = jest.fn();
+    const entry = createEntry();
+    const nutrition = { calories: 120, protein: 15, carbs: 8, fat: 2 };
+    const screen = renderRow(
+      <SwipeableFoodRow
+        entry={entry}
+        nutrition={nutrition}
+        selection={{ active: false, selected: false, onToggle }}
+      />
+    );
+
+    fireEvent(screen.getByText('Greek Yogurt'), 'longPress');
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    screen.rerender(
+      <SwipeableFoodRow
+        entry={entry}
+        nutrition={nutrition}
+        selection={{ active: true, selected: true, onToggle }}
+      />
+    );
+    const checkbox = screen.getByRole('checkbox', { checked: true });
+    fireEvent(checkbox, 'longPress');
+
+    expect(onToggle).toHaveBeenCalledTimes(2);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   describe('the Diary read from the phone while offline', () => {
     const nutrition = { calories: 120, protein: 15, carbs: 8, fat: 2 };
 
@@ -216,6 +266,138 @@ describe('SwipeableFoodRow', () => {
         'Delete',
         'Cancel',
       ]);
+    });
+  });
+
+  describe('thumbnail placeholder alignment', () => {
+    const nutrition = { calories: 120, protein: 15, carbs: 8, fat: 2 };
+
+    it('renders no thumbnail when an entry has no image and reserveThumbnailSpace is omitted', () => {
+      const screen = renderRow(
+        <SwipeableFoodRow entry={createEntry()} nutrition={nutrition} />
+      );
+
+      expect(
+        screen.queryByTestId('food-thumbnail', { includeHiddenElements: true })
+      ).toBeNull();
+    });
+
+    it('renders a decorative food placeholder when reserveThumbnailSpace is true and entry has no image', () => {
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={createEntry()}
+          nutrition={nutrition}
+          reserveThumbnailSpace
+        />
+      );
+
+      // Hidden from the accessibility tree so screen readers read the row once.
+      expect(screen.queryByTestId('food-thumbnail')).toBeNull();
+      const thumbnail = screen.getByTestId('food-thumbnail', {
+        includeHiddenElements: true,
+      });
+      expect(thumbnail).toBeTruthy();
+      expect(
+        screen.getByTestId('icon-food', { includeHiddenElements: true })
+      ).toBeTruthy();
+      expect(thumbnail.props.accessibilityRole).toBeUndefined();
+    });
+
+    it('uses the meal icon placeholder for a logged meal without an image', () => {
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={createEntry({ food_entry_meal_id: 'fem-1' })}
+          nutrition={nutrition}
+          reserveThumbnailSpace
+        />
+      );
+
+      expect(
+        screen.getByTestId('food-thumbnail', { includeHiddenElements: true })
+      ).toBeTruthy();
+      expect(
+        screen.getByTestId('icon-meal', { includeHiddenElements: true })
+      ).toBeTruthy();
+    });
+
+    it('opens food details when tapping the placeholder tile', () => {
+      const entry = createEntry();
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={entry}
+          nutrition={nutrition}
+          reserveThumbnailSpace
+        />
+      );
+
+      fireEvent.press(
+        screen.getByTestId('food-thumbnail', { includeHiddenElements: true })
+      );
+
+      expect(mockNavigate).toHaveBeenCalledWith('FoodEntryView', { entry });
+      expect(mockOpenLightbox).not.toHaveBeenCalled();
+    });
+
+    it('opens the long-press menu when long-pressing the placeholder tile', () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation();
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={createEntry()}
+          nutrition={nutrition}
+          onAdjustServing={jest.fn()}
+          reserveThumbnailSpace
+        />
+      );
+
+      fireEvent(
+        screen.getByTestId('food-thumbnail', { includeHiddenElements: true }),
+        'longPress'
+      );
+
+      expect(alertSpy).toHaveBeenCalled();
+      alertSpy.mockRestore();
+    });
+
+    it('toggles selection when tapping the placeholder tile in multi-select mode', () => {
+      const onToggle = jest.fn();
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={createEntry()}
+          nutrition={nutrition}
+          reserveThumbnailSpace
+          selection={{ active: true, selected: false, onToggle }}
+        />
+      );
+
+      fireEvent.press(
+        screen.getByTestId('food-thumbnail', { includeHiddenElements: true })
+      );
+
+      expect(onToggle).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockOpenLightbox).not.toHaveBeenCalled();
+    });
+
+    it('still opens the lightbox when tapping a real food photo', () => {
+      const entry = createEntry({
+        food_images: ['/uploads/foods/f1/photo.jpg'],
+      });
+      const screen = renderRow(
+        <SwipeableFoodRow
+          entry={entry}
+          nutrition={nutrition}
+          reserveThumbnailSpace
+        />
+      );
+
+      fireEvent.press(screen.getByTestId('food-thumbnail'));
+
+      expect(mockOpenLightbox).toHaveBeenCalledWith(
+        ['/uploads/foods/f1/photo.jpg'],
+        0,
+        'Greek Yogurt'
+      );
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 });

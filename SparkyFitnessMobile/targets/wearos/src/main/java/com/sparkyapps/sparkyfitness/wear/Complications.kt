@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.annotation.DrawableRes
+import androidx.wear.watchface.complications.data.ColorRamp
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
@@ -272,8 +273,25 @@ object ComplicationModels {
     noneTodayText: String = "No doses scheduled today",
     allDoneText: String = "All doses completed",
     openMedsFallbackLabel: String = "Medications",
+    turnedOff: Boolean = false,
+    turnedOffShortText: String = "Off",
+    turnedOffText: String = "Turned off",
+    turnedOffDescription: String = "Medications turned off",
     skippedDoneFormat: (Int) -> String = { "$it skipped · All done" }
   ): ComplicationDisplaySpec {
+    // Medications is off in the phone app (Settings → Features): no doses, and
+    // no "Not synced", which would ask the wearer to sync something turned off.
+    if (turnedOff) {
+      return ComplicationDisplaySpec(
+        shortText = turnedOffShortText,
+        shortTitle = null,
+        longText = turnedOffText,
+        longTitle = null,
+        progressValue = 0f,
+        goalValue = 1f,
+        contentDescription = turnedOffDescription
+      )
+    }
     if (medications == null || !medications.isToday) {
       return ComplicationDisplaySpec(
         shortText = "—",
@@ -351,6 +369,28 @@ object ComplicationModels {
         validUntil = dayEnd
       )
     }
+  }
+
+  /**
+   * The [FastingComplicationService] spec while Fasting is off in the phone app (Settings → Features):
+   * Off with an empty gauge and no running clock. Null while it is on, when the service draws the fast.
+   */
+  fun buildFastingTurnedOffSpec(
+    turnedOff: Boolean,
+    turnedOffShortText: String = "Off",
+    turnedOffText: String = "Fasting · Turned off",
+    turnedOffDescription: String = "Fasting turned off"
+  ): ComplicationDisplaySpec? {
+    if (!turnedOff) return null
+    return ComplicationDisplaySpec(
+      shortText = turnedOffShortText,
+      shortTitle = null,
+      longText = turnedOffText,
+      longTitle = null,
+      progressValue = 0f,
+      goalValue = 1f,
+      contentDescription = turnedOffDescription
+    )
   }
 
   /**
@@ -544,7 +584,9 @@ object ComplicationUpdater {
       SleepComplicationService::class.java,
       MedicationsComplicationService::class.java,
       ExerciseComplicationService::class.java,
-      WeightComplicationService::class.java
+      WeightComplicationService::class.java,
+      CustomComplicationService::class.java,
+      CustomGaugeComplicationService::class.java
     )
     for (cls in services) {
       try {
@@ -586,12 +628,27 @@ object ComplicationUpdater {
     return MonochromaticImage.Builder(Icon.createWithResource(context, iconRes)).build()
   }
 
+  fun resolveBuiltInStyle(
+    context: Context,
+    builtInKey: String,
+    @DrawableRes defaultIconRes: Int
+  ): Pair<Int, Int?> {
+    val style = WearSessionManager.getInstance(context.applicationContext)
+      .customComplicationStore
+      .builtInStyleFor(builtInKey)
+      ?: return defaultIconRes to null
+    val iconRes = style.icon?.let { CustomComplicationIcons.drawableFor(it, defaultIconRes) } ?: defaultIconRes
+    val colorArgb = CustomComplicationPalette.knownColorArgbOrNull(style.color)
+    return iconRes to colorArgb
+  }
+
   fun buildComplicationFromSpec(
     context: Context,
     type: ComplicationType,
     @DrawableRes iconRes: Int,
     spec: ComplicationDisplaySpec,
-    tap: PendingIntent?
+    tap: PendingIntent?,
+    colorArgb: Int? = null
   ): ComplicationData? {
     val safeGoal = if (spec.goalValue > 0f) spec.goalValue else 1f
     val shortText = PlainComplicationText.Builder(spec.shortText).build()
@@ -611,6 +668,8 @@ object ComplicationUpdater {
       PlainComplicationText.Builder(spec.contentDescription).build()
     }
     val image = monoIcon(context, iconRes)
+    val tintedImage = colorArgb?.let { CustomComplicationBitmaps.tintedIconSmallImage(context, iconRes, it) }
+    val colorRamp = colorArgb?.let { ColorRamp(intArrayOf(it), false) }
     val timeRange = spec.validUntil?.let { TimeRange.before(it) }
 
     return when (type) {
@@ -625,6 +684,8 @@ object ComplicationUpdater {
           setText(shortText)
           if (shortTitle != null) setTitle(shortTitle)
           setMonochromaticImage(image)
+          if (tintedImage != null) setSmallImage(tintedImage)
+          if (colorRamp != null) setColorRamp(colorRamp)
           setTapAction(tap)
           if (timeRange != null) setValidTimeRange(timeRange)
         }.build()
@@ -643,6 +704,8 @@ object ComplicationUpdater {
               setText(shortText)
               if (shortTitle != null) setTitle(shortTitle)
               setMonochromaticImage(image)
+              if (tintedImage != null) setSmallImage(tintedImage)
+              if (colorRamp != null) setColorRamp(colorRamp)
               setTapAction(tap)
               if (timeRange != null) setValidTimeRange(timeRange)
             }.build()
@@ -659,6 +722,7 @@ object ComplicationUpdater {
         ).apply {
           if (shortTitle != null) setTitle(shortTitle)
           setMonochromaticImage(image)
+          if (tintedImage != null) setSmallImage(tintedImage)
           setTapAction(tap)
           if (timeRange != null) setValidTimeRange(timeRange)
         }.build()
@@ -671,6 +735,7 @@ object ComplicationUpdater {
         ).apply {
           if (longTitle != null) setTitle(longTitle)
           setMonochromaticImage(image)
+          if (tintedImage != null) setSmallImage(tintedImage)
           setTapAction(tap)
           if (timeRange != null) setValidTimeRange(timeRange)
         }.build()
@@ -689,7 +754,8 @@ object ComplicationUpdater {
     configuredGoal: Float?,
     fallbackGoal: Float,
     tap: PendingIntent?,
-    validUntil: Instant? = null
+    validUntil: Instant? = null,
+    colorArgb: Int? = null
   ): ComplicationData? {
     val spec = ComplicationModels.buildMacroSpec(
       fullLabel = fullLabel,
@@ -706,7 +772,7 @@ object ComplicationUpdater {
       leftFormat = { context.getString(R.string.complication_macro_left, it) },
       overFormat = { context.getString(R.string.complication_macro_over, it) }
     )
-    return buildComplicationFromSpec(context, type, iconRes, spec, tap)
+    return buildComplicationFromSpec(context, type, iconRes, spec, tap, colorArgb = colorArgb)
   }
 }
 
@@ -727,8 +793,10 @@ class EnergyGoalComplicationService : SuspendingComplicationDataSourceService() 
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val nutrition = store.nutrition.value
     val energy = EnergyDisplay.of(store.watchContext.value)
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.GOALS)
@@ -777,12 +845,18 @@ class EnergyGoalComplicationService : SuspendingComplicationDataSourceService() 
       contentDescription = effectiveDesc,
       validUntil = if (expireAtMidnight) valid?.day?.let { ComplicationModels.endOfLocalDayInstant(it) } else null
     )
+    val (iconRes, colorArgb) = if (expireAtMidnight) {
+      ComplicationUpdater.resolveBuiltInStyle(this, "calorieGoal", R.drawable.ic_complication_calories)
+    } else {
+      R.drawable.ic_complication_calories to null
+    }
     return ComplicationUpdater.buildComplicationFromSpec(
       this,
       type,
-      R.drawable.ic_complication_calories,
+      iconRes,
       spec,
-      tap
+      tap,
+      colorArgb = colorArgb
     )
   }
 }
@@ -811,8 +885,10 @@ class CaloriesRemainingComplicationService : SuspendingComplicationDataSourceSer
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val energy = EnergyDisplay.of(store.watchContext.value)
     val spec = buildSpec(store.nutrition.value, energy)
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.GOALS)
@@ -846,15 +922,18 @@ class ProteinGoalComplicationService : SuspendingComplicationDataSourceService()
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val valid = store.nutrition.value?.takeIf { it.isToday }
     val p = valid?.protein
     val consumed = (p?.consumed ?: 0.0).toFloat()
     val configuredGoal = p?.goal?.takeIf { it > 0.0 }?.toFloat()
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.GOALS)
     val validUntil = valid?.day?.let { ComplicationModels.endOfLocalDayInstant(it) }
-    return ComplicationUpdater.buildMacroData(this, request.complicationType, R.drawable.ic_complication_protein, getString(R.string.common_protein), consumed, configuredGoal, 150f, tap, validUntil)
+    val (iconRes, colorArgb) = ComplicationUpdater.resolveBuiltInStyle(this, "proteinGoal", R.drawable.ic_complication_protein)
+    return ComplicationUpdater.buildMacroData(this, request.complicationType, iconRes, getString(R.string.common_protein), consumed, configuredGoal, 150f, tap, validUntil, colorArgb = colorArgb)
   }
 }
 
@@ -864,15 +943,18 @@ class CarbsGoalComplicationService : SuspendingComplicationDataSourceService() {
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val valid = store.nutrition.value?.takeIf { it.isToday }
     val c = valid?.carbs
     val consumed = (c?.consumed ?: 0.0).toFloat()
     val configuredGoal = c?.goal?.takeIf { it > 0.0 }?.toFloat()
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.GOALS)
     val validUntil = valid?.day?.let { ComplicationModels.endOfLocalDayInstant(it) }
-    return ComplicationUpdater.buildMacroData(this, request.complicationType, R.drawable.ic_complication_carbs, getString(R.string.common_carbs), consumed, configuredGoal, 200f, tap, validUntil)
+    val (iconRes, colorArgb) = ComplicationUpdater.resolveBuiltInStyle(this, "carbsGoal", R.drawable.ic_complication_carbs)
+    return ComplicationUpdater.buildMacroData(this, request.complicationType, iconRes, getString(R.string.common_carbs), consumed, configuredGoal, 200f, tap, validUntil, colorArgb = colorArgb)
   }
 }
 
@@ -882,15 +964,18 @@ class FatGoalComplicationService : SuspendingComplicationDataSourceService() {
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val valid = store.nutrition.value?.takeIf { it.isToday }
     val f = valid?.fat
     val consumed = (f?.consumed ?: 0.0).toFloat()
     val configuredGoal = f?.goal?.takeIf { it > 0.0 }?.toFloat()
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.GOALS)
     val validUntil = valid?.day?.let { ComplicationModels.endOfLocalDayInstant(it) }
-    return ComplicationUpdater.buildMacroData(this, request.complicationType, R.drawable.ic_complication_fat, getString(R.string.common_fat), consumed, configuredGoal, 65f, tap, validUntil)
+    val (iconRes, colorArgb) = ComplicationUpdater.resolveBuiltInStyle(this, "fatGoal", R.drawable.ic_complication_fat)
+    return ComplicationUpdater.buildMacroData(this, request.complicationType, iconRes, getString(R.string.common_fat), consumed, configuredGoal, 65f, tap, validUntil, colorArgb = colorArgb)
   }
 }
 
@@ -900,9 +985,11 @@ class WaterGoalComplicationService : SuspendingComplicationDataSourceService() {
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     var requestDay = CheckInDate.today()
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     var consumed = store.effectiveWaterMl.value.toFloat()
     var snap = store.water.value
     val afterDay = CheckInDate.today()
@@ -955,12 +1042,18 @@ class WaterGoalComplicationService : SuspendingComplicationDataSourceService() {
       contentDescription = getString(R.string.complication_water_desc, longValue),
       validUntil = validUntil
     )
+    val (iconRes, colorArgb) = if (tap != null) {
+      ComplicationUpdater.resolveBuiltInStyle(this, "water", R.drawable.ic_complication_water)
+    } else {
+      R.drawable.ic_complication_water to null
+    }
     return ComplicationUpdater.buildComplicationFromSpec(
       this,
       type,
-      R.drawable.ic_complication_water,
+      iconRes,
       spec,
-      tap
+      tap,
+      colorArgb = colorArgb
     )
   }
 }
@@ -976,6 +1069,27 @@ class FastingComplicationService : SuspendingTimelineComplicationDataSourceServi
     val nowMs = System.currentTimeMillis()
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.FASTING)
     val type = request.complicationType
+
+    // Fasting off in the phone app: one Off entry, no clock or timeline, same look and tap.
+    val turnedOffSpec = ComplicationModels.buildFastingTurnedOffSpec(
+      turnedOff = store.watchContext.value.isFeatureOff("fasting"),
+      turnedOffShortText = getString(R.string.complication_fasting_off_short),
+      turnedOffText = getString(R.string.complication_fasting_long_off),
+      turnedOffDescription = getString(R.string.complication_fasting_turned_off_description)
+    )
+    if (turnedOffSpec != null) {
+      val (iconRes, colorArgb) =
+        ComplicationUpdater.resolveBuiltInStyle(this, "fasting", R.drawable.ic_complication_fasting)
+      val offData = ComplicationUpdater.buildComplicationFromSpec(
+        this,
+        type,
+        iconRes,
+        turnedOffSpec,
+        tap,
+        colorArgb = colorArgb
+      )
+      return offData?.let { ComplicationDataTimeline(it, emptyList()) }
+    }
 
     if (fast == null) {
       val idleData = buildData(type, elapsedHours = 0f, goalHours = 16f, isActive = false, presetLabel = null, tap = tap)
@@ -1136,12 +1250,18 @@ class FastingComplicationService : SuspendingTimelineComplicationDataSourceServi
       longComplicationTextOverride = liveCountdownText,
       longContentDescriptionOverride = liveCountdownA11y
     )
+    val (iconRes, colorArgb) = if (tap != null) {
+      ComplicationUpdater.resolveBuiltInStyle(this, "fasting", R.drawable.ic_complication_fasting)
+    } else {
+      R.drawable.ic_complication_fasting to null
+    }
     return ComplicationUpdater.buildComplicationFromSpec(
       this,
       type,
-      R.drawable.ic_complication_fasting,
+      iconRes,
       spec,
-      tap
+      tap,
+      colorArgb = colorArgb
     )
   }
 }
@@ -1152,8 +1272,10 @@ class StepsComplicationService : SuspendingComplicationDataSourceService() {
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val steps = store.steps.value?.takeIf { it.isToday }
     val today = (steps?.count ?: 0).toFloat()
     val goal = max(1, store.stepGoal.value).toFloat()
@@ -1186,12 +1308,18 @@ class StepsComplicationService : SuspendingComplicationDataSourceService() {
       contentDescription = descText,
       validUntil = validUntil
     )
+    val (iconRes, colorArgb) = if (tap != null) {
+      ComplicationUpdater.resolveBuiltInStyle(this, "steps", R.drawable.ic_complication_steps)
+    } else {
+      R.drawable.ic_complication_steps to null
+    }
     return ComplicationUpdater.buildComplicationFromSpec(
       this,
       type,
-      R.drawable.ic_complication_steps,
+      iconRes,
       spec,
-      tap
+      tap,
+      colorArgb = colorArgb
     )
   }
 }
@@ -1274,8 +1402,10 @@ class MedicationsComplicationService : SuspendingComplicationDataSourceService()
   }
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-    val store = WearSessionManager.getInstance(applicationContext).checkInStore
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val spec = ComplicationModels.buildMedicationsSpec(
       medications = store.medications.value,
       doneShortLabel = getString(R.string.common_done),
@@ -1283,6 +1413,10 @@ class MedicationsComplicationService : SuspendingComplicationDataSourceService()
       noneTodayText = getString(R.string.tile_meds_none_today),
       allDoneText = getString(R.string.tile_meds_all_done),
       openMedsFallbackLabel = getString(R.string.meds_title_empty),
+      turnedOff = store.watchContext.value.isFeatureOff("medications"),
+      turnedOffShortText = getString(R.string.complication_meds_off_short),
+      turnedOffText = getString(R.string.tile_meds_turned_off),
+      turnedOffDescription = getString(R.string.complication_meds_turned_off_description),
       skippedDoneFormat = { getString(R.string.tile_meds_skipped_done, it) }
     )
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.MEDICATIONS)
@@ -1327,6 +1461,7 @@ class ExerciseComplicationService : SuspendingComplicationDataSourceService() {
     val session = WearSessionManager.getInstance(applicationContext)
     val store = session.checkInStore
     store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
     val energy = EnergyDisplay.of(store.watchContext.value)
 
     var activeLabel: String? = null

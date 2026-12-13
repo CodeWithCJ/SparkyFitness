@@ -1,5 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { RefreshControl } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -9,6 +16,13 @@ import {
 } from '../../src/hooks';
 import { useWaitingWaterSummary } from '../../src/hooks/useWaitingWaterSummary';
 import DashboardScreen from '../../src/screens/DashboardScreen';
+import {
+  cycleSettingsQueryKey,
+  cyclesQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
+  serverConnectionQueryKey,
+} from '../../src/hooks/queryKeys';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -196,11 +210,34 @@ jest.mock('../../src/components/HydrationGauge', () => {
     ),
   };
 });
+jest.mock('../../src/components/FastingCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="fasting-card" />,
+  };
+});
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
 jest.mock('../../src/hooks/useCheckInPhotos', () => ({
   useCheckInPhotoDates: jest.fn(() => ({ dates: [], isLoading: false })),
+}));
+
+// The app's feature choices, so the real useMobileFeatures runs on them.
+let mockMobileChoices: Record<string, boolean> = {};
+jest.mock('../../src/hooks/useFeatureChoices', () => ({
+  ...jest.requireActual('../../src/hooks/useFeatureChoices'),
+  useFeatureChoicesQuery: () => ({
+    data: { feature_choices: { web: {}, mobile: mockMobileChoices } },
+  }),
+}));
+
+const mockFetchMindfulnessDay = jest.fn();
+jest.mock('../../src/services/api/mindfulnessApi', () => ({
+  ...jest.requireActual('../../src/services/api/mindfulnessApi'),
+  fetchMindfulnessDaySummary: (...args: unknown[]) =>
+    mockFetchMindfulnessDay(...args),
 }));
 
 jest.mock('../../src/hooks/useHeaderActionColors', () => ({
@@ -228,10 +265,12 @@ jest.mock('@react-navigation/native', () => {
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-const renderDashboard = () => {
-  const queryClient = new QueryClient({
+const createQueryClient = () =>
+  new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+
+const renderDashboard = (queryClient: QueryClient = createQueryClient()) => {
   return render(
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
@@ -285,6 +324,63 @@ describe('DashboardScreen Health Trends spacing', () => {
     fireEvent.press(screen.getByTestId('dashboard-reports-link'));
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Reports');
+  });
+});
+
+describe('DashboardScreen while fasting is turned off in Features', () => {
+  // The app's own choices, as the server would answer them (read through the
+  // mocked useFeatureChoicesQuery).
+  const setFastingChoice = (on: boolean) => {
+    mockMobileChoices = { fasting: on };
+  };
+  afterEach(() => {
+    mockMobileChoices = {};
+  });
+
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    store.setDashboardCardOrder(['fasting', 'askSparky']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(true);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+  });
+
+  it('shows the Fasting card while fasting is on', () => {
+    setFastingChoice(true);
+    renderDashboard();
+    expect(screen.getByTestId('fasting-card')).toBeTruthy();
+  });
+
+  it('reads the running fast again when shown, with the Fasting card hidden too', () => {
+    useAppPreferencesStore.getState().setFastingCardVisible(false);
+    setFastingChoice(true);
+    const queryClient = createQueryClient();
+    const refetch = jest.spyOn(queryClient, 'refetchQueries');
+    renderDashboard(queryClient);
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    expect(refetch).toHaveBeenCalledWith(
+      { queryKey: ['fasting', 'current'], type: 'active' },
+      { cancelRefetch: false }
+    );
+  });
+
+  it('leaves the Fasting card out, and keeps its place and switch', () => {
+    setFastingChoice(false);
+    renderDashboard();
+
+    expect(screen.queryByTestId('fasting-card')).toBeNull();
+    const state = useAppPreferencesStore.getState();
+    expect(state.fastingCardVisible).toBe(true);
+    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(0);
   });
 });
 
@@ -369,5 +465,102 @@ describe('DashboardScreen with the server unreachable', () => {
     renderDashboard();
 
     expect(screen.getByTestId('calorie-ring-card')).toBeTruthy();
+  });
+});
+
+describe('DashboardScreen Mindfulness card (#3487)', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    // Only the Mindfulness card among the cards with data of their own.
+    store.setDashboardCardOrder(['mindfulness']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+    store.setMindfulnessCardVisible(true);
+    mockMobileChoices = {};
+    mockFetchMindfulnessDay.mockReset();
+    mockFetchMindfulnessDay.mockResolvedValue({
+      sessions: [],
+      total_mindful_minutes: 0,
+    });
+  });
+
+  const card = () => screen.queryByLabelText('Open mindfulness details');
+
+  it('shows the card and fetches the day while mindfulness is on', async () => {
+    renderDashboard();
+
+    expect(card()).toBeTruthy();
+    await waitFor(() => expect(mockFetchMindfulnessDay).toHaveBeenCalled());
+  });
+
+  it('neither shows the card nor fetches the day while mindfulness is off in the app', async () => {
+    mockMobileChoices = { mindfulness: false };
+    renderDashboard();
+    await act(async () => {});
+
+    expect(card()).toBeNull();
+    expect(mockFetchMindfulnessDay).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch the day while the card is hidden in Dashboard settings', async () => {
+    useAppPreferencesStore.getState().setMindfulnessCardVisible(false);
+    renderDashboard();
+    await act(async () => {});
+
+    expect(card()).toBeNull();
+    expect(mockFetchMindfulnessDay).not.toHaveBeenCalled();
+  });
+});
+
+// #3864: cycle is one switch for the whole account; the website or another
+// phone can turn it on or off while this one shows the Dashboard.
+describe('DashboardScreen pull to refresh', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    store.setDashboardCardOrder(['healthTrends']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+  });
+
+  it('reloads the cycle settings and what the cycle card shows', async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(serverConnectionQueryKey, true);
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { UNSAFE_getByType } = renderDashboard(queryClient);
+
+    const refresh = UNSAFE_getByType(RefreshControl);
+    await act(async () => {
+      await refresh.props.onRefresh();
+    });
+
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: cycleSettingsQueryKey, exact: true },
+      { cancelRefetch: false }
+    );
+    for (const queryKey of [
+      cyclesQueryKey,
+      pregnancyCurrentQueryKey,
+      pregnancyOverviewQueryKey,
+    ]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    }
   });
 });

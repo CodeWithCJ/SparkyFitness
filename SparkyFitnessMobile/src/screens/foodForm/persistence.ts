@@ -5,7 +5,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { FoodFormData } from '../../components/FoodForm';
 import { parseOptional } from '../../types/foodInfo';
 import { updateFoodVariant, updateFood } from '../../services/api/foodsApi';
-import { foodVariantsQueryKey, foodsQueryKey } from '../../hooks/queryKeys';
+import { foodVariantsQueryKey } from '../../hooks/queryKeys';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
@@ -147,23 +148,20 @@ export function confirmSyncPastEntries(
             "Your library food is saved. Do you also want to update past diary entries for this food with the new nutrition? Entries you don't update keep their original values.",
         }),
         [
-          // "Update"/"Don't Update" rather than two parallel "… past entries"
-          // labels: the negation lands on the first word, so the options are
-          // told apart at a glance instead of by diffing similar phrases.
-          {
-            text: i18n.t('foodFormPersistence.dontUpdate', {
-              defaultValue: "Don't Update",
-            }),
-            style: 'cancel',
-            onPress: () => resolve('none'),
-          },
           // Photos did not change, so syncing them would be a no-op — ask for
           // the nutrition-only sync and leave every entry's photo alone.
           {
-            text: i18n.t('foodFormPersistence.update', {
-              defaultValue: 'Update',
+            text: i18n.t('common.yes', {
+              defaultValue: 'Yes',
             }),
             onPress: () => resolve('nutrition'),
+          },
+          {
+            text: i18n.t('common.no', {
+              defaultValue: 'No',
+            }),
+            style: 'cancel',
+            onPress: () => resolve('none'),
           },
         ],
         { onDismiss: () => resolve('none') }
@@ -230,13 +228,13 @@ export function confirmVariantOverwrite(
         },
         {
           text: i18n.t('foodFormPersistence.saveAsNew', {
-            defaultValue: 'Save as new',
+            defaultValue: 'Add as new serving',
           }),
           onPress: () => resolve('new'),
         },
         {
           text: i18n.t('foodFormPersistence.updateExisting', {
-            defaultValue: 'Update existing',
+            defaultValue: 'Update saved serving',
           }),
           style: 'destructive',
           onPress: () => resolve('overwrite'),
@@ -299,28 +297,6 @@ export function hasFoodFormChanges(
 
     return parseDecimalInput(initialValue) !== parseDecimalInput(nextValue);
   });
-}
-
-export function invalidateFoodCaches(
-  queryClient: QueryClient,
-  foodId: string
-): void {
-  for (const queryKey of [
-    foodVariantsQueryKey(foodId),
-    foodsQueryKey,
-    ['foodsLibrary'],
-    ['foodSearch'],
-    ['foodDetail', foodId],
-    ['favorites'],
-    ['meals'],
-    ['mealDetail'],
-    ['mealPlans'],
-    ['mealPlanTemplate'],
-    ['dailySummary'],
-    ['foodEntryMealDetail'],
-  ]) {
-    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
-  }
 }
 
 function updateFoodVariantCache(

@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
+import { moveDiaryEntries } from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -33,7 +34,10 @@ import {
   isCookedWeightUnit,
   type LastCookedFoodEntry,
   foodVolumeToMl,
+  getConversionFactor,
   resolveExerciseCalories,
+  SPREADSHEET_FORMULA,
+  foodDiaryImportMealKey,
 } from '@workspace/shared';
 import customNutrientService from './customNutrientService.js';
 import { removeOrphanedImages } from '../middleware/imageUpload.js';
@@ -345,22 +349,58 @@ function rowHasAnyNutrients(row: FoodDiaryImportRow): boolean {
   return rowHasNutrients(row) || rowCustomNutrients(row) !== undefined;
 }
 
+export type FoodDiaryNutritionBasis = 'per_portion' | 'per_serving';
+
 // The entry snapshot override for a row. When the row supplies its own
-// nutrients they represent the totals for the portion in quantity+unit, so we
-// also pin serving_size/serving_unit to that portion — otherwise the diary
-// would rescale the provided totals by (quantity / matched-variant
-// serving_size) and show the wrong numbers for a matched food whose serving
-// differs from the row. With no nutrients supplied we override nothing and let
-// the matched/selected variant drive the (correctly scaled) snapshot.
+// nutrients they represent the totals for the portion in quantity+unit (or per
+// 1 unit when nutritionBasis === 'per_serving'), so we pin serving_size/serving_unit
+// accordingly — otherwise the diary would rescale the provided totals.
 function buildEntrySnapshotOverride(
-  row: FoodDiaryImportRow
+  row: FoodDiaryImportRow,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion',
+  matchedVariant?: Record<string, unknown>
 ): Record<string, unknown> {
   const filled = pickFilledNutrients(row);
   const customNutrients = rowCustomNutrients(row);
   if (Object.keys(filled).length === 0 && !customNutrients) return {};
+  const targetServingSize =
+    nutritionBasis === 'per_serving' ? 1 : Number(row.quantity);
+  const normalizedBase: Record<string, unknown> = {};
+  const variantServingSize = Number(matchedVariant?.serving_size);
+  const variantUnit = String(matchedVariant?.serving_unit ?? '').trim();
+  const rowUnit = String(row.unit ?? '').trim();
+  const unitFactor =
+    variantUnit && rowUnit
+      ? getConversionFactor(rowUnit, variantUnit)
+      : variantUnit.toLowerCase() === rowUnit.toLowerCase()
+        ? 1
+        : null;
+  if (
+    matchedVariant &&
+    Number.isFinite(variantServingSize) &&
+    variantServingSize > 0 &&
+    Number.isFinite(targetServingSize) &&
+    targetServingSize > 0 &&
+    unitFactor !== null &&
+    unitFactor > 0
+  ) {
+    const targetInVariantUnit = targetServingSize / unitFactor;
+    if (targetInVariantUnit !== variantServingSize) {
+      const ratio = targetInVariantUnit / variantServingSize;
+      for (const field of DIARY_IMPORT_NUTRIENT_FIELDS) {
+        const raw = matchedVariant[field];
+        if (raw === undefined || raw === null) continue;
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          normalizedBase[field] = num * ratio;
+        }
+      }
+    }
+  }
   return {
-    serving_size: Number(row.quantity),
+    serving_size: targetServingSize,
     serving_unit: row.unit,
+    ...normalizedBase,
     ...filled,
     ...(customNutrients ? { custom_nutrients: customNutrients } : {}),
   };
@@ -425,14 +465,23 @@ async function resolveFoodDiaryImportFood(
   userId: string,
   row: FoodDiaryImportRow,
   scope: FoodDiaryImportScope,
-  overrideNutrition: boolean
-): Promise<{ foodId?: string; variantId?: string; error?: string }> {
+  overrideNutrition: boolean,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
+): Promise<{
+  foodId?: string;
+  variantId?: string;
+  variant?: Record<string, unknown>;
+  error?: string;
+}> {
   const foodName = (row.food_name || '').trim();
   if (!foodName) {
     return { error: 'Missing food_name.' };
   }
   const hasNutrients = rowHasAnyNutrients(row);
   const customNutrients = rowCustomNutrients(row);
+  const basisServingSize = (
+    nutritionBasis === 'per_serving' ? 1 : row.quantity
+  ) as NutrientValue;
 
   // 1. Name-only match within the selected scope (own > family > public,
   // most-recently-logged breaking ties) — reference directly, never clone.
@@ -461,16 +510,20 @@ async function resolveFoodDiaryImportFood(
     // pinned to the row's portion, matching the imported totals.
     if (overrideNutrition && hasNutrients && visible.user_id === userId) {
       await foodRepository.updateFoodVariantNutrition(variantId, userId, {
-        serving_size: row.quantity as NutrientValue,
+        serving_size: basisServingSize,
         serving_unit: row.unit,
         ...pickFilledNutrients(row),
         custom_nutrients: customNutrients,
       });
     }
-    return { foodId: visible.id, variantId };
+    const matchedVariant = variants.find(
+      (v: { id?: string }) => v.id === variantId
+    ) as Record<string, unknown> | undefined;
+    return { foodId: visible.id, variantId, variant: matchedVariant };
   }
 
   // 2. A food this importer previously created for this exact name.
+  // Keep its existing serving basis intact unless overrideNutrition is enabled (#3661).
   const prior = await foodRepository.findFoodByProviderExternalId(
     userId,
     foodName,
@@ -478,15 +531,19 @@ async function resolveFoodDiaryImportFood(
   );
   if (prior) {
     const variantId = prior.default_variant_id || prior.default_variant?.id;
-    if (hasNutrients && variantId) {
+    if (overrideNutrition && hasNutrients && variantId) {
       await foodRepository.updateFoodVariantNutrition(variantId, userId, {
-        serving_size: row.quantity as NutrientValue,
+        serving_size: basisServingSize,
         serving_unit: row.unit,
         ...pickFilledNutrients(row),
         custom_nutrients: customNutrients,
       });
     }
-    return { foodId: prior.id, variantId };
+    return {
+      foodId: prior.id,
+      variantId,
+      variant: prior.default_variant as Record<string, unknown> | undefined,
+    };
   }
 
   // 3. Auto-create — only if the row can describe its own nutrition.
@@ -500,12 +557,14 @@ async function resolveFoodDiaryImportFood(
     brand: (row.brand as string) || null,
     user_id: userId,
     is_custom: true,
-    is_quick_food: true,
+    // A food made from a diary row is a library food: later imports reuse it by
+    // name, so it must stay searchable (is_quick_food hides it from search).
+    is_quick_food: false,
     shared_with_public: false,
     provider_type: 'csv_import',
     provider_external_id: foodName,
     provider_verified: false,
-    serving_size: row.quantity as NutrientValue,
+    serving_size: basisServingSize,
     serving_unit: row.unit,
     source: 'imported',
     ...pickFilledNutrients(row),
@@ -521,7 +580,8 @@ async function importSingleFoodDiaryRow(
   row: FoodDiaryImportRow,
   scope: FoodDiaryImportScope,
   overrideNutrition: boolean,
-  index: number
+  index: number,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Promise<any> {
   const quantity = Number(row.quantity);
   if (!row.quantity || isNaN(quantity) || quantity <= 0) {
@@ -534,7 +594,8 @@ async function importSingleFoodDiaryRow(
     authenticatedUserId,
     row,
     scope,
-    overrideNutrition
+    overrideNutrition,
+    nutritionBasis
   );
   if (resolution.error) {
     return { error: resolution.error, entry: row };
@@ -554,7 +615,7 @@ async function importSingleFoodDiaryRow(
         // CSV nutrient values are authoritative for this entry's snapshot
         // when present, even when the food itself was matched — they never
         // mutate the matched library food.
-        ...buildEntrySnapshotOverride(row),
+        ...buildEntrySnapshotOverride(row, nutritionBasis, resolution.variant),
       },
       actingUserId
     );
@@ -578,7 +639,8 @@ async function importAdHocFoodDiaryMealGroup(
     rows: { row: FoodDiaryImportRow; index: number }[];
   },
   scope: FoodDiaryImportScope,
-  overrideNutrition: boolean
+  overrideNutrition: boolean,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion'
 ): Promise<{ processed: ImportRowResult[]; errors: ImportRowError[] }> {
   const processed: ImportRowResult[] = [];
   const errors: ImportRowError[] = [];
@@ -613,7 +675,8 @@ async function importAdHocFoodDiaryMealGroup(
       authenticatedUserId,
       row,
       scope,
-      overrideNutrition
+      overrideNutrition,
+      nutritionBasis
     );
     if (resolution.error) {
       errors.push({ error: resolution.error, entry: row });
@@ -636,7 +699,11 @@ async function importAdHocFoodDiaryMealGroup(
           quantity,
           unit: row.unit,
           entry_date: group.date,
-          ...buildEntrySnapshotOverride(row),
+          ...buildEntrySnapshotOverride(
+            row,
+            nutritionBasis,
+            resolution.variant
+          ),
         },
         actingUserId
       );
@@ -659,7 +726,9 @@ async function importFoodDiaryEntriesInBulk(
   actingUserId: string,
   rows: FoodDiaryImportRow[],
   scope: FoodDiaryImportScope = {},
-  overrideNutrition = false
+  overrideNutrition = false,
+  nutritionBasis: FoodDiaryNutritionBasis = 'per_portion',
+  rowIndexes?: readonly number[]
 ) {
   // Overriding stored food nutrition is only ever allowed against the user's
   // own foods, so ignore any family/public scope flags when it is on.
@@ -678,13 +747,17 @@ async function importFoodDiaryEntriesInBulk(
     }
   >();
 
-  rows.forEach((row, index) => {
+  rows.forEach((row, position) => {
+    // A row's place in the whole file is part of its saved identity.
+    const index = rowIndexes?.[position] ?? position;
     const mealName = (row.meal_name || '').trim();
-    if (!mealName) {
+    // The same key splits a large import into requests on the web, so one
+    // meal is never cut across two requests.
+    const key = foodDiaryImportMealKey(row);
+    if (key === null) {
       singleRows.push({ row, index });
       return;
     }
-    const key = `${row.date}|${row.meal_type}|${mealName.toLowerCase()}`;
     const existing = mealGroups.get(key);
     if (existing) {
       existing.rows.push({ row, index });
@@ -705,7 +778,8 @@ async function importFoodDiaryEntriesInBulk(
       row,
       effectiveScope,
       overrideNutrition,
-      index
+      index,
+      nutritionBasis
     );
     if (result.error) errors.push({ error: result.error, entry: result.entry });
     else processed.push(result.data);
@@ -746,7 +820,8 @@ async function importFoodDiaryEntriesInBulk(
           actingUserId,
           group,
           effectiveScope,
-          overrideNutrition
+          overrideNutrition,
+          nutritionBasis
         );
         processed.push(...adHoc.processed);
         errors.push(...adHoc.errors);
@@ -859,6 +934,7 @@ interface FoodEntryUpdateOptions {
   // MCP normalizes a quantity/unit edit without choosing a new catalog
   // variant, so it must preserve the historical nutrition reference.
   preserveSnapshot?: boolean;
+  syncParentMeal?: boolean;
 }
 
 async function updateFoodEntry(
@@ -1010,6 +1086,15 @@ async function updateFoodEntry(
         entryData.custom_nutrients
       );
     }
+    const parentSync =
+      options.syncParentMeal &&
+      (entryData.entry_time !== undefined ||
+        entryData.meal_type_id !== undefined)
+        ? {
+            mealTypeId: entryData.meal_type_id ?? undefined,
+            entryTime: entryData.entry_time ?? undefined,
+          }
+        : undefined;
     const updatedEntry = await foodRepository.updateFoodEntry(
       entryId,
       authenticatedUserId,
@@ -1029,7 +1114,8 @@ async function updateFoodEntry(
           entryData.notes !== undefined ? entryData.notes : existingEntry.notes,
         cooked_quantity: resolveUpdatedCookedQuantity(entryData, existingEntry),
       }, // Ensure meal_type_id and correct variant_id are passed
-      newSnapshotData // Pass the new snapshot data
+      newSnapshotData, // Pass the new snapshot data
+      ...(parentSync ? [parentSync] : [])
     );
     if (!updatedEntry) {
       throw new Error('Food entry not found or not authorized to update.');
@@ -1044,7 +1130,8 @@ async function updateFoodEntry(
     ) {
       await removeOrphanedImages(
         existingEntry.images,
-        updatedEntry.images ?? []
+        updatedEntry.images ?? [],
+        { domain: 'food_entries', entityId: entryId }
       ).catch((unlinkError) =>
         log('warn', 'Error removing replaced food entry image:', unlinkError)
       );
@@ -2711,6 +2798,7 @@ export interface FoodEntryMealMeta {
   quantity: number | null;
   unit: string | null;
   meal_type_id: string | null;
+  entry_time?: string | null;
 }
 
 async function getFoodEntryMealMeta(
@@ -2730,6 +2818,7 @@ async function getFoodEntryMealMeta(
         : null,
     unit: row.unit ?? null,
     meal_type_id: row.meal_type_id ?? null,
+    entry_time: row.entry_time ?? null,
   };
 }
 
@@ -2760,6 +2849,41 @@ async function moveFoodEntryMealToMealType(
     );
     throw error;
   }
+}
+// The amount and unit last logged for a food, for the "last used" starting
+// quantity; null when it was never logged on its own.
+async function getLastLoggedPortion(userId: string, foodId: string) {
+  return foodRepository.getLastLoggedPortion(userId, foodId);
+}
+// Metadata-only change of a logged meal's time of day (parent and components),
+// without the delete-and-rebuild of updateFoodEntryMeal.
+async function setFoodEntryMealTime(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  entryTime: string
+): Promise<MealEntryMoveResult> {
+  return foodEntryMealRepository.setFoodEntryMealTime(
+    foodEntryMealId,
+    entryTime,
+    authenticatedUserId,
+    actingUserId
+  );
+}
+// Metadata-only change of a logged meal's meal type and time of day together,
+// in one transaction (parent and components), so neither applies alone.
+async function updateFoodEntryMealMetadata(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  changes: { mealTypeId?: string; entryTime?: string }
+): Promise<MealEntryMoveResult> {
+  return foodEntryMealRepository.updateFoodEntryMealMetadata(
+    foodEntryMealId,
+    changes,
+    authenticatedUserId,
+    actingUserId
+  );
 }
 async function updateFoodEntryMeal(
   authenticatedUserId: string,
@@ -4034,10 +4158,14 @@ async function exportAllDiaryEntriesToCSVStream(
       }
 
       // Parse to CSV chunk
+      // Food, brand and meal names are free text, and a food can come from
+      // someone else: a cell a spreadsheet would run as a formula is written
+      // as text (CWE-1236).
       const csvChunk = Papa.unparse(rowsToExport, {
         header: isFirstBatch,
         delimiter: delimiter, // configurable
         quotes: true, // Forces double quotes around all fields
+        escapeFormulae: SPREADSHEET_FORMULA,
       });
 
       // Write chunk to stream
@@ -4279,6 +4407,7 @@ async function exportAllDiaryEntriesToCSVStream(
           header: false,
           delimiter: delimiter,
           quotes: true,
+          escapeFormulae: SPREADSHEET_FORMULA,
         });
 
         res.write(finalChunk + '\n');
@@ -4316,6 +4445,8 @@ export { copyAllFoodEntriesFromYesterday };
 export { getDailyNutritionSummary };
 export { createFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
+export { setFoodEntryMealTime };
+export { updateFoodEntryMealMetadata };
 export { getFoodEntryMealMeta };
 export { updateFoodEntryMeal };
 export { getFoodEntryMealWithComponents };
@@ -4329,7 +4460,9 @@ export { copyFoodEntriesToUser };
 export { copySelectedFoodEntriesFromUser };
 export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
+export { getLastLoggedPortion };
 export default {
+  moveDiaryEntries,
   getLastCookedFoodEntry,
   createFoodEntry,
   deleteFoodEntry,
@@ -4343,6 +4476,9 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  getLastLoggedPortion,
+  setFoodEntryMealTime,
+  updateFoodEntryMealMetadata,
   getFoodEntryMealMeta,
   updateFoodEntryMeal,
   getFoodEntryMealWithComponents,

@@ -153,7 +153,12 @@ export function useSymptomDefinitions() {
     queryKey: symptomDefinitionsQueryKey,
     queryFn: fetchSymptomDefinitions,
   });
-  return { definitions: query.data ?? [], isLoading: query.isLoading };
+  return {
+    definitions: query.data ?? [],
+    isLoading: query.isLoading,
+    // False until the list has really arrived (a failed read is not loaded).
+    isLoaded: query.isSuccess,
+  };
 }
 
 /**

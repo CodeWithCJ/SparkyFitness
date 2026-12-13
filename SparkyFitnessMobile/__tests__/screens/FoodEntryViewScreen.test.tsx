@@ -318,6 +318,15 @@ describe('FoodEntryViewScreen', () => {
     });
   });
 
+  it('shows gram macros to one decimal place, like the web (#2728)', () => {
+    const screen = renderScreen({
+      entry: { ...baseEntry, protein: 12.34, carbs: 6.56, fat: 0.5 },
+    });
+    expect(screen.getByText('12.3g')).toBeTruthy();
+    expect(screen.getByText('6.6g')).toBeTruthy();
+    expect(screen.getByText('0.5g')).toBeTruthy();
+  });
+
   it('does not redirect for a standalone food entry', () => {
     renderScreen();
     expect(navigation.replace).not.toHaveBeenCalled();
@@ -332,7 +341,7 @@ describe('FoodEntryViewScreen', () => {
     expect(screen.getByTestId('verified-badge')).toBeTruthy();
   });
 
-  it('offers the 100 g reference when editing a grouped local entry', () => {
+  it('offers every saved unit when editing a grouped local entry', () => {
     mockUseFoodVariants.mockReturnValue({
       variants: [
         {
@@ -391,7 +400,7 @@ describe('FoodEntryViewScreen', () => {
 
     expect(screen.getByText('1 portion (150 g) (183 cal)')).toBeTruthy();
     expect(screen.getByText('100 g (122 cal)')).toBeTruthy();
-    expect(screen.queryByText('150 g (183 cal)')).toBeNull();
+    expect(screen.getByText('150 g (183 cal)')).toBeTruthy();
   });
 
   it('applies the unit returned from adjust nutrition and saves against that variant', async () => {

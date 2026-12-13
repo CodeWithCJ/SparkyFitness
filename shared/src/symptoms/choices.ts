@@ -13,6 +13,7 @@ import type {
   SymptomTemplate,
 } from './constants.ts';
 import type {
+  CreateSymptomDefinitionBody,
   SymptomDefinitionResponse,
   SymptomEntryResponse,
   SymptomOptionResponse,
@@ -82,6 +83,33 @@ export function buildSymptomChoices(
   }
 
   return [...byName.values()];
+}
+
+/** Pinned symptoms first, then by display name. */
+export function sortSymptomChoices(choices: SymptomChoice[]): SymptomChoice[] {
+  return [...choices].sort(
+    (a, b) =>
+      Number(b.isPinned) - Number(a.isPinned) ||
+      a.displayName.localeCompare(b.displayName)
+  );
+}
+
+/** The body that saves a choice as the user's own definition. */
+export function definitionBodyFromChoice(
+  choice: SymptomChoice,
+  extra: Partial<CreateSymptomDefinitionBody> = {}
+): CreateSymptomDefinitionBody {
+  return {
+    name: choice.name,
+    display_name: choice.displayName,
+    template: choice.template,
+    category: choice.category,
+    scale_type: choice.scaleType,
+    is_episodic: choice.isEpisodic,
+    is_glp1_flagged: choice.isGlp1,
+    custom_field_defs: choice.customFieldDefs,
+    ...extra,
+  };
 }
 
 /** The largest value on a symptom's severity scale (`text` has none). */

@@ -1,6 +1,7 @@
 import { instantToDay, isValidTimeZone } from '@workspace/shared';
 import { addLog } from '../LogService';
 import { BODY_WRITEBACK_METADATA_KEY } from '../shared/bodyWriteback';
+import { VO2_WRITEBACK_METADATA_KEY } from '../shared/vo2Writeback';
 import { attachWorkoutTelemetry } from '../shared/workoutTelemetryPayload';
 import {
   TransformedExerciseSession,
@@ -98,6 +99,19 @@ export const isOwnWrittenBodySample = (sample: {
 }): boolean =>
   (sample.metadata as Record<string, unknown> | undefined)?.[
     BODY_WRITEBACK_METADATA_KEY
+  ] !== undefined;
+
+/**
+ * True for a sample estimated VO2 max write-back saved, by its metadata key. The
+ * read side skips these: the value is a model estimate, never a device reading,
+ * and would otherwise return as one. Matched by key rather than bundle id for
+ * the same reason as body samples.
+ */
+export const isOwnWrittenVo2Sample = (sample: {
+  metadata?: unknown;
+}): boolean =>
+  (sample.metadata as Record<string, unknown> | undefined)?.[
+    VO2_WRITEBACK_METADATA_KEY
   ] !== undefined;
 
 /**
@@ -678,21 +692,24 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
   Toothbrushing: (rec, _record, _metricConfig, output) => {
     if (isOwnRecord(rec)) return;
 
-    const uuid = rec.uuid as string | undefined;
-    if (!uuid || !rec.startTime || !rec.endTime) return;
-
+    if (!rec.startTime) return;
     const start = new Date(rec.startTime as string).getTime();
-    const end = new Date(rec.endTime as string).getTime();
+    const end = rec.endTime ? new Date(rec.endTime as string).getTime() : start;
     if (isNaN(start) || isNaN(end) || end < start) return;
     const durationSeconds = Math.round((end - start) / 1000);
+    const uuid =
+      (rec.uuid as string | undefined) ||
+      `hk-toothbrushing-${new Date(start).toISOString()}`;
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(end).toISOString();
 
     const brush: TransformedToothbrushingSession = {
       type: 'Toothbrushing',
       source: HEALTHKIT_SOURCE,
       source_id: uuid,
-      timestamp: rec.startTime as string,
-      startTime: rec.startTime as string,
-      endTime: rec.endTime as string,
+      timestamp: startIso,
+      startTime: startIso,
+      endTime: endIso,
       duration_seconds: durationSeconds,
       value: durationSeconds / 60,
       ...extractTimezoneMetadata(rec),

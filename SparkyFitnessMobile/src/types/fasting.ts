@@ -10,12 +10,19 @@
 export interface FastingLog {
   id: string;
   user_id: string;
+  client_id?: string | null;
   start_time: string;
   end_time: string | null;
   target_end_time: string | null;
   duration_minutes: number | null;
   fasting_type: string | null;
   status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | null;
+  /** Optional context about how the fast ended (#2521). */
+  outcome?: string | null;
+  end_reason?: string | null;
+  secondary_reasons?: string[] | null;
+  difficulty?: number | null;
+  notes?: string | null;
   created_at: string | null;
   updated_at: string | null;
   is_auto_calculated?: boolean;

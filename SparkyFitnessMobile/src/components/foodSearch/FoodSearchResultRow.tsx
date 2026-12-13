@@ -16,6 +16,7 @@ import {
   formatServingDescription,
   formatServingUnit,
 } from '../../utils/foodDetails';
+import FoodUnitsLine from '../FoodUnitsLine';
 import { mealToFoodInfo } from '../../types/foodInfo';
 import type { FoodInfoItem } from '../../types/foodInfo';
 import type { ExternalFoodItem } from '../../types/externalFoods';
@@ -51,6 +52,9 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   const energyUnit = useEnergyUnit();
   const getImageSource = useFoodImageSourceContext();
   const openLightbox = useOpenLightbox();
+  // A provider result shows only the units its search response already
+  // carries: a details call per row would spend the server's single shared
+  // product read on rows nobody opens.
   const image = externalFoodImage(item);
   // Sibling thumbnail, not nested in the row's pressable — see FoodResultRow.
   return (
@@ -113,6 +117,16 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
             </View>
           ) : null}
           <AllergenBadges allergens={item.allergens} traces={item.traces} />
+          {/* In this column, not the nutrient one: only here can a long
+              units line wrap instead of running off the screen edge. */}
+          <FoodUnitsLine
+            units={item.variants}
+            defaultVariant={{
+              serving_size: item.serving_size,
+              serving_unit: item.serving_unit,
+              serving_description: item.serving_description,
+            }}
+          />
           {showMacros &&
             item.recipe_has_nutrition !== false &&
             (item.has_core_nutrition === false ? (

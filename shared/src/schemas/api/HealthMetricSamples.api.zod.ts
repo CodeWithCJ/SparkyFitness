@@ -36,6 +36,7 @@ export const HEALTH_METRIC_SAMPLES_RESERVED_SOURCES = [
   'HealthKit',
   'apple_health',
   'Health Connect',
+  'Google Health',
 ] as const;
 
 const sourceKey = (source: string) =>

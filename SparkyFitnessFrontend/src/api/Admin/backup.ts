@@ -22,9 +22,15 @@ export const triggerManualBackup = async () => {
   return api.post('/admin/backup/manual');
 };
 
-export const restoreBackup = async (formData: FormData) => {
+export const restoreBackup = async (source: FormData | string) => {
+  if (typeof source === 'string') {
+    return api.post('/admin/backup/restore-existing', {
+      body: { fileName: source },
+    });
+  }
+
   return api.post('/admin/backup/restore', {
-    body: formData,
+    body: source,
     isFormData: true,
   });
 };

@@ -341,16 +341,18 @@ async function searchTandoorFoods(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  page = 1
 ) {
   log(
     'debug',
-    `searchTandoorFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}`
+    `searchTandoorFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}, page: ${page}`
   );
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const searchResults = await tandoorService.searchRecipes(query);
+    const { items: searchResults, pagination } =
+      await tandoorService.searchRecipesPaginated(query, page);
     const detailedRecipes = await Promise.all(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       searchResults.map((recipe: any) =>
@@ -358,7 +360,7 @@ async function searchTandoorFoods(
       ) // Tandoor uses 'id' for details
     );
     const validRecipes = detailedRecipes.filter((recipe) => recipe !== null);
-    return validRecipes.map((recipe) => {
+    const foods = validRecipes.map((recipe) => {
       const { food, variant } = tandoorService.mapTandoorRecipeToSparkyFood(
         recipe,
         userId
@@ -369,6 +371,7 @@ async function searchTandoorFoods(
         variants: [variant],
       };
     });
+    return { items: foods, pagination };
   } catch (error) {
     log('error', `Error searching Tandoor foods for user ${userId}:`, error);
     throw error;
@@ -414,21 +417,23 @@ async function searchNorishFoods(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  page = 1
 ) {
   log(
     'debug',
-    `searchNorishFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}`
+    `searchNorishFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}, page: ${page}`
   );
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const searchResults = await norishService.searchRecipes(query);
+    const { items: searchResults, pagination } =
+      await norishService.searchRecipesPaginated(query, page);
     const detailedRecipes = await Promise.all(
       searchResults.map((recipe) => norishService.getRecipeDetails(recipe.id))
     );
     const validRecipes = detailedRecipes.filter((recipe) => recipe !== null);
-    return validRecipes.map((recipe) => {
+    const items = validRecipes.map((recipe) => {
       const { food, variant } = norishService.mapNorishRecipeToSparkyFood(
         recipe!,
         userId
@@ -439,6 +444,7 @@ async function searchNorishFoods(
         variants: [variant],
       };
     });
+    return { items, pagination };
   } catch (error) {
     log('error', `Error searching Norish foods for user ${userId}:`, error);
     throw error;

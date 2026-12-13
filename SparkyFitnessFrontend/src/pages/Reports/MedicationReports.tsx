@@ -56,6 +56,10 @@ import {
   useUpsertMedicationDisplayPreferenceMutation,
 } from '@/hooks/useMedicationDisplayPreferences';
 import Papa from 'papaparse';
+import { SPREADSHEET_FORMULA } from '@workspace/shared';
+import { axisLabelText } from '@/utils/chartUtils';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 import MedicationLogTable from './MedicationLogTable';
 
@@ -79,7 +83,6 @@ interface SymptomEntry {
 
 interface AlignedDailyDataPoint {
   date: string;
-  displayDate: string;
   nauseaSeverity: number;
   constipationSeverity: number;
   fatigueSeverity: number;
@@ -153,6 +156,9 @@ const MedicationReports = ({
     timezone,
     dateFormat,
   } = usePreferences();
+  // Stones and pounds are charted in pounds, so every weight label here names
+  // the unit the values are in.
+  const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   const { activeUserId } = useActiveUser();
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
 
@@ -228,9 +234,9 @@ const MedicationReports = ({
     return convertWeight(
       Number(profile.target_weight),
       'kg',
-      weightUnit === 'st_lbs' ? 'lbs' : weightUnit
+      displayWeightUnit
     );
-  }, [profile, weightUnit, convertWeight]);
+  }, [profile, displayWeightUnit, convertWeight]);
 
   // --- KPI calculations ----------------------------------------------------
   const stats = useMemo(() => {
@@ -276,7 +282,6 @@ const MedicationReports = ({
     while (compareDays(curr, endDate) <= 0) {
       datesMap[curr] = {
         date: curr,
-        displayDate: formatDateInUserTimezone(curr, 'MMM dd'),
         nauseaSeverity: 0,
         constipationSeverity: 0,
         fatigueSeverity: 0,
@@ -296,11 +301,7 @@ const MedicationReports = ({
       const dStr = m.entry_date.split('T')[0];
       if (dStr && datesMap[dStr]) {
         datesMap[dStr].weight = m.weight
-          ? convertWeight(
-              Number(m.weight),
-              'kg',
-              weightUnit === 'st_lbs' ? 'lbs' : weightUnit
-            )
+          ? convertWeight(Number(m.weight), 'kg', displayWeightUnit)
           : null;
       }
     });
@@ -397,11 +398,34 @@ const MedicationReports = ({
     measurementData,
     customCategories,
     customMeasurementsData,
-    weightUnit,
+    displayWeightUnit,
     convertWeight,
-    formatDateInUserTimezone,
     timezone,
   ]);
+  const weightData = useMemo(
+    () => alignedDailyData.filter((d) => d.weight !== null),
+    [alignedDailyData]
+  );
+  const adherenceData = useMemo(
+    () => alignedDailyData.filter((d) => d.adherencePercent !== null),
+    [alignedDailyData]
+  );
+  const allDatePoints = useMemo(
+    () => dateAxisPoints(alignedDailyData.map((d) => d.date)),
+    [alignedDailyData]
+  );
+  const weightDatePoints = useMemo(
+    () => dateAxisPoints(weightData.map((d) => d.date)),
+    [weightData]
+  );
+  const adherenceDatePoints = useMemo(
+    () => dateAxisPoints(adherenceData.map((d) => d.date)),
+    [adherenceData]
+  );
+  const formatChartDate = (date: string | number) =>
+    formatDateInUserTimezone(String(date), 'MMM dd, yyyy');
+  const formatAxisDate = (date: string | number) =>
+    formatDateInUserTimezone(String(date), 'MMM dd');
 
   // --- Compute Correlation Cards --------------------------------------------
   const hydrationConstipation = useMemo(() => {
@@ -437,7 +461,7 @@ const MedicationReports = ({
         'Nausea Severity (1-10)': d.nauseaSeverity || 0,
         'Constipation Severity (1-10)': d.constipationSeverity || 0,
         'Fatigue Severity (1-10)': d.fatigueSeverity || 0,
-        [`Weight (${weightUnit})`]:
+        [`Weight (${displayWeightUnit})`]:
           d.weight !== null ? d.weight.toFixed(1) : '',
         'Water Intake (mL)': waterLog?.water || 0,
         'Protein (g)': waterLog?.protein || 0,
@@ -445,7 +469,10 @@ const MedicationReports = ({
       };
     });
 
-    const csvContent = Papa.unparse(csvRows);
+    const csvContent = Papa.unparse(csvRows, {
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -673,7 +700,12 @@ const MedicationReports = ({
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={allDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis
                     yAxisId="left"
                     orientation="left"
@@ -702,7 +734,11 @@ const MedicationReports = ({
                       style: { textAnchor: 'middle', fontSize: 10 },
                     }}
                   />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Bar
                     yAxisId="left"
@@ -739,8 +775,9 @@ const MedicationReports = ({
               <CardTitle className="flex items-center text-md">
                 <Scale className="w-4 h-4 mr-2 text-emerald-500" />
                 {t('medications.reports.weightVsGoal', {
-                  defaultValue: 'Weight Trend vs. Target Weight ({{unit}})',
-                  unit: weightUnit,
+                  defaultValue:
+                    'Weight Trend vs. Target Weight ({{weightUnit}})',
+                  weightUnit: displayWeightUnit,
                 })}
               </CardTitle>
               <CardDescription>
@@ -753,18 +790,27 @@ const MedicationReports = ({
             <CardContent className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                  data={alignedDailyData.filter((d) => d.weight !== null)}
+                  data={weightData}
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={weightDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis domain={['auto', 'auto']} fontSize={10} />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Line
                     type="monotone"
                     dataKey="weight"
-                    name={`${t('medications.reports.chartWeight', 'Weight')} (${weightUnit})`}
+                    name={`${t('medications.reports.chartWeight', 'Weight')} (${displayWeightUnit})`}
                     stroke="#10b981"
                     strokeWidth={2.5}
                     dot={{ r: 4 }}
@@ -773,7 +819,7 @@ const MedicationReports = ({
                     <Line
                       type="monotone"
                       dataKey={() => targetWeightConverted}
-                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${weightUnit})`}
+                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${displayWeightUnit})`}
                       stroke="#94a3b8"
                       strokeDasharray="5 5"
                       strokeWidth={1.5}
@@ -819,15 +865,25 @@ const MedicationReports = ({
             <CardContent className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={alignedDailyData.filter(
-                    (d) => d.adherencePercent !== null
-                  )}
+                  data={adherenceData}
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines
+                    points={adherenceDatePoints}
+                    mode="point"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis domain={[0, 100]} fontSize={10} />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Bar
                     dataKey="adherencePercent"
@@ -870,7 +926,12 @@ const MedicationReports = ({
                   margin={{ top: 10, right: 30, left: 10, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="displayDate" fontSize={10} />
+                  <YearBoundaryLines points={allDatePoints} mode="point" />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatAxisDate}
+                    fontSize={10}
+                  />
                   <YAxis
                     yAxisId="left"
                     domain={[0, 10]}
@@ -897,7 +958,11 @@ const MedicationReports = ({
                       style: { textAnchor: 'middle', fontSize: 10 },
                     }}
                   />
-                  <Tooltip />
+                  <Tooltip
+                    labelFormatter={(label) =>
+                      formatChartDate(axisLabelText(label))
+                    }
+                  />
                   <Legend />
                   <Line
                     yAxisId="left"
@@ -1355,7 +1420,7 @@ const MedicationReports = ({
                 {t('medications.print.targetWeight', 'Target Weight:')}
               </strong>{' '}
               {targetWeightConverted
-                ? `${targetWeightConverted.toFixed(1)} ${weightUnit}`
+                ? `${targetWeightConverted.toFixed(1)} ${displayWeightUnit}`
                 : t('medications.print.notSet', 'Not set')}
             </p>
           </div>

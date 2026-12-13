@@ -23,6 +23,11 @@ const selfOnly = createRequireSelfActor({
  * /onboarding:
  *   post:
  *     summary: Submit user onboarding data
+ *     description: >-
+ *       With sex female it also turns cycle tracking on, not yet set up, when
+ *       the account has no cycle settings. An existing cycle setting, on or
+ *       off, is never changed, and no cycle setting is created for any other
+ *       answer.
  *     tags: [Goals & Personalization]
  *     security:
  *       - cookieAuth: []

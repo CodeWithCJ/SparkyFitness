@@ -2,6 +2,20 @@ export const CLOUD_CHARACTER_LIMIT = 8_000;
 export const LOCAL_CHARACTER_LIMIT = 3_000;
 export const CHARACTER_LIMIT = CLOUD_CHARACTER_LIMIT;
 
+// Truncation hint for a result that has no offset to continue from. Most tools
+// take no limit/offset, so naming them sent models into a validation error
+// (#2949). Tools with their own way to narrow pass a specific hint instead.
+export const NARROW_HINT =
+  "Narrow the request with this tool's own parameters (for example a shorter date range) to see the rest.";
+
+/** Hint for a page cut short: where the next call should start. */
+export function offsetHint(nextOffset: number): string {
+  return `Call again with offset=${nextOffset} for the rest.`;
+}
+
+// Room left for the truncation note when text is cut as a plain string.
+const SLICE_RESERVE = 200;
+
 export function getCharacterLimit(profile: 'full' | 'core' = 'full'): number {
   return profile === 'core' ? LOCAL_CHARACTER_LIMIT : CLOUD_CHARACTER_LIMIT;
 }
@@ -25,17 +39,25 @@ export function truncateIfNeeded(
 ): string {
   const limit = getCharacterLimit(profile);
   if (text.length <= limit) return text;
+  return cutWithNote(text, limit, hint, atLineBoundary);
+}
 
-  const defaultHint =
-    "Use 'limit' and 'offset' parameters to paginate results, or add filters to narrow your search.";
-  let truncated = text.slice(0, limit - 200);
+// Cuts text to leave room for the note, then appends it. Unlike
+// truncateIfNeeded it always cuts, for callers that already dropped content.
+function cutWithNote(
+  text: string,
+  limit: number,
+  hint?: string,
+  atLineBoundary = false
+): string {
+  let truncated = text.slice(0, limit - SLICE_RESERVE);
   if (atLineBoundary) {
     const lastNewline = truncated.lastIndexOf('\n');
     if (lastNewline > 0) truncated = truncated.slice(0, lastNewline).trimEnd();
   }
   return (
     truncated +
-    `\n\n---\n⚠️ Response truncated (exceeded ${limit} characters). ${hint || defaultHint}`
+    `\n\n---\n⚠️ Response truncated (exceeded ${limit} characters). ${hint || NARROW_HINT}`
   );
 }
 
@@ -66,7 +88,8 @@ interface DominantArray {
   array: unknown[];
   rebuild: (slice: unknown[]) => unknown;
   label: string;
-  // Replaces the default pagination hint in the truncation note.
+  // Replaces the neutral hint in the truncation note. A paged result still says
+  // where to resume instead.
   hint?: string;
   // Child rows of one kept record that can be trimmed when that record alone
   // still overflows; `rebuild` returns the whole payload with only that record.
@@ -193,9 +216,7 @@ export function truncateJsonRecords(
   if (full.length <= limit) return full;
 
   const target = findDominantArray(data);
-  if (!target || (target.array.length <= 1 && !target.children)) {
-    return truncateIfNeeded(full, undefined, profile);
-  }
+  if (!target) return truncateIfNeeded(full, undefined, profile);
 
   const { array, label } = target;
   // A paginated result may be shortened after the repository already computed
@@ -217,31 +238,70 @@ export function truncateJsonRecords(
       : Number.isFinite(totalCount)
         ? totalCount - array.length
         : 0;
-  const rebuild = (slice: unknown[]) => {
-    const rebuilt = target.rebuild(slice);
-    if (
-      !paginatedRecord ||
-      !Number.isFinite(totalCount) ||
-      !Number.isFinite(originalOffset)
-    ) {
-      return rebuilt;
-    }
-    const nextOffset = originalOffset + slice.length;
+  const canResume =
+    paginatedRecord !== null &&
+    Number.isFinite(totalCount) &&
+    Number.isInteger(originalOffset) &&
+    originalOffset >= 0;
+  // A paginated result comes from a tool that takes offset: say where to
+  // resume, even when the tool has its own hint, as long as records are left
+  // there. Anything else gets the tool's own hint or the neutral one.
+  const resumeAt = (kept: number) =>
+    canResume && totalCount > originalOffset + kept
+      ? offsetHint(originalOffset + kept)
+      : undefined;
+  // Page fields for a payload that keeps `kept` records of this page.
+  const withPage = (rebuilt: unknown, kept: number) => {
+    if (!canResume) return rebuilt;
+    const nextOffset = originalOffset + kept;
     return {
       ...(rebuilt as Record<string, unknown>),
       has_more: totalCount > nextOffset,
       next_offset: totalCount > nextOffset ? nextOffset : null,
     };
   };
+  const rebuild = (slice: unknown[]) =>
+    withPage(target.rebuild(slice), slice.length);
+  // Last resort: the halving loop is down to the first record and it still
+  // does not fit with a note. Work on a payload holding only that record of
+  // the stream (not `full`, whose arrays can be in another order, e.g. diary
+  // food before meal entries), with next_offset recomputed for it.
+  // - It fits with a note: keep it whole and say the rest was left out.
+  // - Otherwise cut it as a string. If the cut falls inside the record, say so
+  //   and continue after it; if a long field before the records hides it, an
+  //   offset would skip it, so fall back to the generic hint.
+  const sliceFirst = () => {
+    const firstOnly = serialize(rebuild(array.slice(0, 1))) ?? '';
+    const wholeNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} (exceeded ${limit} characters). ${resumeAt(1) ?? target.hint ?? NARROW_HINT}`;
+    if (array.length > 1 && firstOnly.length + wholeNote.length <= limit) {
+      return firstOnly + wholeNote;
+    }
+    const empty = serialize(rebuild([])) ?? '';
+    let recordStart = 0;
+    while (
+      recordStart < empty.length &&
+      empty[recordStart] === firstOnly[recordStart]
+    ) {
+      recordStart++;
+    }
+    const firstVisible = recordStart < limit - SLICE_RESERVE;
+    return cutWithNote(
+      firstOnly,
+      limit,
+      (firstVisible && resumeAt(1)
+        ? `The first record is cut off. ${resumeAt(1)}`
+        : undefined) ?? target.hint
+    );
+  };
+  if (array.length <= 1 && !target.children) return sliceFirst();
+
   let keep = array.length;
   let text = full;
   while (keep > 1 && text.length > limit - NOTE_RESERVE) {
     keep = Math.ceil(keep / 2);
     text = serialize(rebuild(array.slice(0, keep)));
   }
-  const hint =
-    target.hint ??
-    "Use 'limit' and 'offset' parameters to paginate, or add filters to narrow your search.";
+  const hint = resumeAt(keep) ?? target.hint ?? NARROW_HINT;
   if (text.length > limit - NOTE_RESERVE && target.children) {
     // One record with many child rows: keep it and drop its trailing children.
     const children = target.children(array[0]);
@@ -255,7 +315,7 @@ export function truncateJsonRecords(
     ) {
       keepChildren = keepChildren > 1 ? Math.ceil(keepChildren / 2) : 0;
       childText = serialize(
-        children.rebuild(children.array.slice(0, keepChildren))
+        withPage(children.rebuild(children.array.slice(0, keepChildren)), 1)
       );
     }
     if (childText.length + childNote(keepChildren).length <= limit) {
@@ -272,11 +332,16 @@ export function truncateJsonRecords(
             : value,
         ])
       );
-      const shortText = serialize({
-        ...(data as Record<string, unknown>),
-        entries: [shortened],
-        sets: [],
-      });
+      const shortText = serialize(
+        withPage(
+          {
+            ...(data as Record<string, unknown>),
+            entries: [shortened],
+            sets: [],
+          },
+          1
+        )
+      );
       const shortNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label}, with its long text shortened and none of its ${children.array.length} sets (exceeded ${limit} characters). ${hint}`;
       if (shortText.length + shortNote.length <= limit) {
         return shortText + shortNote;
@@ -285,7 +350,7 @@ export function truncateJsonRecords(
   }
   if (text.length > limit - NOTE_RESERVE) {
     // Even a single record overflows; string-slice the full payload instead.
-    return truncateIfNeeded(full, target.hint, profile);
+    return sliceFirst();
   }
   return (
     text +

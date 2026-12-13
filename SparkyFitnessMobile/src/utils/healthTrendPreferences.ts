@@ -1,4 +1,6 @@
+import { isShownByFeature, type FeatureKey } from '@workspace/shared';
 import {
+  HEALTH_TREND_FEATURES,
   HEALTH_TREND_KEYS,
   type HealthTrendKey,
 } from '../constants/healthTrends';
@@ -20,4 +22,18 @@ export function selectVisibleHealthTrends(
   hiddenKeys: readonly string[]
 ): HealthTrendKey[] {
   return order.filter((key) => !hiddenKeys.includes(key));
+}
+
+/**
+ * The graphs left once those of features turned off in Settings → Features are removed.
+ * The Dashboard and the settings list both use it, so neither shows a graph the other
+ * leaves out; a hidden graph keeps its saved place and switch.
+ */
+export function selectTrendsShownByFeature(
+  keys: readonly HealthTrendKey[],
+  isFeatureOn: (feature: FeatureKey) => boolean
+): HealthTrendKey[] {
+  return keys.filter((key) =>
+    isShownByFeature(HEALTH_TREND_FEATURES[key], isFeatureOn)
+  );
 }

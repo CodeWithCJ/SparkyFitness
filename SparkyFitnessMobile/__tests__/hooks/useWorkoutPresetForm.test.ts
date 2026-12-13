@@ -94,6 +94,7 @@ describe('presetFormReducer', () => {
       exerciseName: 'Bench Press',
       exerciseCategory: 'strength',
       exerciseModality: null,
+      loadConvention: null,
       exerciseEquipment: [],
       images: ['bench.png'],
       progressionMode: 'rep_goal',
@@ -102,6 +103,10 @@ describe('presetFormReducer', () => {
       incrementValue: 5,
       equipmentBrand: null,
       rampIncrement: null,
+      failuresAllowed: null,
+      deloadPercent: null,
+      amrapBonusReps: null,
+      amrapBonusMultiplier: null,
       sets: [
         {
           clientId: 's1',

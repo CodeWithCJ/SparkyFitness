@@ -8,7 +8,9 @@ import Toast from 'react-native-toast-message';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
+import { FOOD_QUANTITY_MODES, type FoodQuantityMode } from '@workspace/shared';
 import { usePreferences } from '../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import { useExternalProviders } from '../hooks/useExternalProviders';
 import { updatePreferences } from '../services/api/preferencesApi';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -81,6 +83,38 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
   const autoScale = preferences?.auto_scale_open_food_facts_imports ?? true;
   const barcodeFallback = preferences?.barcode_fallback_open_food_facts ?? true;
   const showNetCarbs = preferences?.show_net_carbs ?? false;
+  const { quantityMode, shareFoodsPublic, shareExercisesPublic } =
+    useFoodLoggingPreferences();
+
+  const quantityModeOptions = useMemo(
+    () => [
+      {
+        value: 'current',
+        label: t('foodSettings.startQuantity.current', {
+          defaultValue: 'The serving’s size (usually 100 g)',
+        }),
+      },
+      {
+        value: 'serving',
+        label: t('foodSettings.startQuantity.serving', {
+          defaultValue: 'The food’s labelled serving, when it has one',
+        }),
+      },
+      {
+        value: 'last_used',
+        label: t('foodSettings.startQuantity.lastUsed', {
+          defaultValue: 'The amount I logged last time',
+        }),
+      },
+      {
+        value: 'blank',
+        label: t('foodSettings.startQuantity.blank', {
+          defaultValue: 'Empty, I type the amount',
+        }),
+      },
+    ],
+    [t]
+  );
 
   const mutation = useMutation({
     mutationFn: (data: Partial<UserPreferences>) => updatePreferences(data),
@@ -141,6 +175,29 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
   const handleBarcodeFallbackToggle = useCallback(
     (value: boolean) =>
       mutation.mutate({ barcode_fallback_open_food_facts: value }),
+    [mutation]
+  );
+
+  const handleQuantityModeChange = useCallback(
+    (value: string) => {
+      const mode = FOOD_QUANTITY_MODES.find((m) => m === value);
+      if (mode) {
+        mutation.mutate({
+          default_food_quantity_mode: mode as FoodQuantityMode,
+        });
+      }
+    },
+    [mutation]
+  );
+
+  const handleShareFoodsToggle = useCallback(
+    (value: boolean) => mutation.mutate({ default_food_share_public: value }),
+    [mutation]
+  );
+
+  const handleShareExercisesToggle = useCallback(
+    (value: boolean) =>
+      mutation.mutate({ default_exercise_share_public: value }),
     [mutation]
   );
 
@@ -235,6 +292,76 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
             {t('foodSettings.netCarbs.description', {
               defaultValue:
                 'When enabled, carbohydrate summaries display net carbs (total carbs − fiber), and a Total Carbs row is added in nutrient breakdowns.',
+            })}
+          </Text>
+        </View>
+
+        {/* Starting quantity when logging a food (#3929) */}
+        <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
+          <View className="flex-row items-center justify-between">
+            <Text className="text-base font-semibold text-text-primary flex-shrink">
+              {t('foodSettings.startQuantity.title', {
+                defaultValue: 'Starting Quantity',
+              })}
+            </Text>
+            <BottomSheetPicker
+              value={quantityMode}
+              options={quantityModeOptions}
+              onSelect={handleQuantityModeChange}
+              title={t('foodSettings.startQuantity.pickerTitle', {
+                defaultValue: 'Starting Quantity',
+              })}
+              containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
+            />
+          </View>
+          <Text className="text-text-secondary text-sm mt-4">
+            {t('foodSettings.startQuantity.description', {
+              defaultValue:
+                'Where the amount starts when you open a food to log.',
+            })}
+          </Text>
+        </View>
+
+        {/* Share new foods and exercises publicly by default (#2435) */}
+        <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
+          <View className="flex-row justify-between items-center">
+            <Text className="text-base font-semibold text-text-primary flex-shrink">
+              {t('foodSettings.shareFoods.title', {
+                defaultValue: 'Share New Foods Publicly',
+              })}
+            </Text>
+            <Switch
+              accessibilityLabel={t('foodSettings.shareFoods.title', {
+                defaultValue: 'Share New Foods Publicly',
+              })}
+              onValueChange={handleShareFoodsToggle}
+              value={shareFoodsPublic}
+            />
+          </View>
+          <Text className="text-text-secondary text-sm mt-4">
+            {t('foodSettings.shareFoods.description', {
+              defaultValue:
+                'When on, the share switch on a new food starts on. You can still change it for each food.',
+            })}
+          </Text>
+          <View className="flex-row justify-between items-center mt-4">
+            <Text className="text-base font-semibold text-text-primary flex-shrink">
+              {t('foodSettings.shareExercises.title', {
+                defaultValue: 'Share New Exercises Publicly',
+              })}
+            </Text>
+            <Switch
+              accessibilityLabel={t('foodSettings.shareExercises.title', {
+                defaultValue: 'Share New Exercises Publicly',
+              })}
+              onValueChange={handleShareExercisesToggle}
+              value={shareExercisesPublic}
+            />
+          </View>
+          <Text className="text-text-secondary text-sm mt-4">
+            {t('foodSettings.shareExercises.description', {
+              defaultValue:
+                'When on, the share switch on a new exercise starts on. You can still change it for each exercise.',
             })}
           </Text>
         </View>

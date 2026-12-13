@@ -17,6 +17,8 @@ import {
 import type { HeartRateChartTheme } from './useHeartRateChartTheme';
 import type { HeartRateData } from './useHeartRateData';
 import type { HeartRateWindow } from './useHeartRateWindow';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { usePreferences } from '@/contexts/PreferencesContext';
 
 interface HeartRateRangeTimelineProps {
   heartRateWindow: HeartRateWindow;
@@ -30,6 +32,7 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
   chartTheme,
 }) => {
   const { t } = useTranslation();
+  const { timezone, formatDateInUserTimezone, formatTime } = usePreferences();
   const { totalDays, zoomDays, isDetailed } = heartRateWindow;
   const {
     detailedPoints,
@@ -146,6 +149,11 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                   vertical={false}
                   stroke={chartTheme.gridColor}
                 />
+                <YearBoundaryLines
+                  points={rangeChartPoints}
+                  mode="time"
+                  timezone={isDetailed ? timezone : undefined}
+                />
                 <XAxis
                   dataKey="timestamp"
                   type="number"
@@ -179,6 +187,8 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                           restingHr?: number | null;
                           workoutName?: string | null;
                           timeLabel?: string;
+                          date: string;
+                          timestamp: number;
                         }
                       | undefined;
                     if (!dataPoint || dataPoint.bpm == null) return null;
@@ -192,7 +202,12 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                         className="px-3 py-2 rounded-xl border shadow-md text-xs space-y-1"
                       >
                         <div className="font-semibold">
-                          {dataPoint.timeLabel}
+                          {isDetailed
+                            ? `${formatDateInUserTimezone(new Date(dataPoint.timestamp), 'MMM dd, yyyy', { asInstant: true })} ${formatTime(new Date(dataPoint.timestamp), { asInstant: true })}`
+                            : formatDateInUserTimezone(
+                                dataPoint.date,
+                                'MMM dd, yyyy'
+                              )}
                         </div>
                         <div className="flex items-center gap-1.5 font-bold text-rose-500">
                           <Heart className="w-3.5 h-3.5 fill-rose-500" />

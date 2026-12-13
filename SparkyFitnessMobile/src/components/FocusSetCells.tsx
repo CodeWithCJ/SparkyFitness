@@ -1,0 +1,305 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+} from 'react-native';
+import { useCSSVariable } from 'uniwind';
+import Icon from './Icon';
+
+type FocusKeyboardType =
+  'decimal-pad' | 'number-pad' | 'numbers-and-punctuation' | 'numeric';
+
+interface CellInputProps {
+  value: string;
+  onChangeText: (text: string) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  keyboardType?: FocusKeyboardType;
+  placeholder?: string;
+  accessibilityLabel: string;
+  inputRef?: React.Ref<TextInputInstance>;
+  /** Overrides the value color (an effort tone). */
+  textColor?: string;
+  /** Ring color while the cell does not hold the keyboard (the resting set). */
+  ringColor?: string;
+  /** False shows the value read-only (e.g. while a set stopwatch runs). */
+  editable?: boolean;
+}
+
+/**
+ * One editable cell of the focus view's set table: a 34 pt rounded control
+ * whose number is centered and bold, ringed in the accent while it holds the
+ * keyboard. The chrome sits on a wrapper and the input is bone stock (explicit
+ * height, no padding), which keeps Android's EditText from mislaying its text.
+ */
+export function TableCellInput({
+  value,
+  onChangeText,
+  onFocus,
+  onBlur,
+  keyboardType = 'decimal-pad',
+  placeholder = '',
+  accessibilityLabel,
+  inputRef,
+  textColor,
+  ringColor,
+  editable = true,
+}: CellInputProps) {
+  const [focused, setFocused] = useState(false);
+  const [accent, muted, primary] = useCSSVariable([
+    '--color-accent-primary',
+    '--color-text-secondary',
+    '--color-text-primary',
+  ]) as [string, string, string];
+  return (
+    <View
+      className="h-[34px] justify-center rounded-[12px] bg-raised"
+      style={{
+        borderWidth: 2,
+        borderColor: focused ? accent : (ringColor ?? 'transparent'),
+      }}
+    >
+      <TextInput
+        ref={inputRef}
+        value={value}
+        onChangeText={onChangeText}
+        onFocus={() => {
+          setFocused(true);
+          onFocus?.();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          onBlur?.();
+        }}
+        keyboardType={keyboardType}
+        editable={editable}
+        selectTextOnFocus
+        placeholder={placeholder}
+        placeholderTextColor={muted}
+        accessibilityLabel={accessibilityLabel}
+        style={{
+          height: 30,
+          padding: 0,
+          textAlign: 'center',
+          fontSize: 16,
+          lineHeight: 19,
+          fontWeight: '700',
+          color: textColor ?? primary,
+          fontVariant: ['tabular-nums'],
+        }}
+      />
+    </View>
+  );
+}
+
+interface HeroStepperProps extends CellInputProps {
+  onIncrement: () => void;
+  onDecrement: () => void;
+  incrementLabel: string;
+  decrementLabel: string;
+}
+
+/** A round 34 pt −/+ button inside an active-set card pill. */
+function StepButton({
+  icon,
+  onPress,
+  label,
+}: {
+  icon: 'add' | 'remove';
+  onPress: () => void;
+  label: string;
+}) {
+  const primary = String(useCSSVariable('--color-text-primary'));
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      className="h-[34px] w-[34px] items-center justify-center rounded-full bg-text-primary/10 active:opacity-70"
+    >
+      <Icon name={icon} size={18} color={primary} weight="bold" />
+    </Pressable>
+  );
+}
+
+/** The active-set card's pill: [−] big number [+], tinted while it holds the keyboard. */
+export function HeroStepper({
+  onIncrement,
+  onDecrement,
+  incrementLabel,
+  decrementLabel,
+  value,
+  onChangeText,
+  onFocus,
+  onBlur,
+  keyboardType = 'decimal-pad',
+  placeholder,
+  accessibilityLabel,
+  inputRef,
+  textColor,
+}: HeroStepperProps) {
+  const [focused, setFocused] = useState(false);
+  const [muted, primary] = useCSSVariable([
+    '--color-text-secondary',
+    '--color-text-primary',
+  ]) as [string, string];
+  return (
+    <View
+      className={`h-[46px] flex-row items-center rounded-[14px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
+    >
+      <StepButton icon="remove" onPress={onDecrement} label={decrementLabel} />
+      <TextInput
+        ref={inputRef}
+        value={value}
+        onChangeText={onChangeText}
+        onFocus={() => {
+          setFocused(true);
+          onFocus?.();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          onBlur?.();
+        }}
+        keyboardType={keyboardType}
+        selectTextOnFocus
+        placeholder={placeholder}
+        placeholderTextColor={muted}
+        accessibilityLabel={accessibilityLabel}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          height: 40,
+          padding: 0,
+          textAlign: 'center',
+          fontSize: 24,
+          lineHeight: 28,
+          fontWeight: '700',
+          color: textColor ?? primary,
+          fontVariant: ['tabular-nums'],
+        }}
+      />
+      <StepButton icon="add" onPress={onIncrement} label={incrementLabel} />
+    </View>
+  );
+}
+
+/**
+ * Label over a hero field: a small centred uppercase caption, or with `accent`
+ * the card's bold accent "Set 2" heading in normal case.
+ */
+export function HeroLabel({
+  children,
+  accent = false,
+}: {
+  children: React.ReactNode;
+  accent?: boolean;
+}) {
+  const accentInk = String(useCSSVariable('--color-accent-ink'));
+  return accent ? (
+    <Text className="text-[15px] font-extrabold" style={{ color: accentInk }}>
+      {children}
+    </Text>
+  ) : (
+    <Text
+      className="text-center text-[10px] font-bold uppercase text-text-secondary"
+      style={{ letterSpacing: 0.6 }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+interface StepperFieldOptions {
+  /** Committed value in display units; null when empty. */
+  value: number | null;
+  /** Assumed value in display units, shown grey and stepped from while empty. */
+  assumed: number | null;
+  step: number;
+  min: number;
+  /** Upper bound for +/- (RPE and RIR stop at 10). */
+  max?: number;
+  format: (value: number) => string;
+  parse: (text: string) => number;
+  onCommit: (value: number | null) => void;
+  /**
+   * Flushes the draft when this changes (besides on unmount), while the commit
+   * closure still targets what the draft was typed for.
+   */
+  commitKey?: string;
+}
+
+/**
+ * Typing-friendly state for one stepper cell: keystrokes stay in a local draft
+ * and commit on blur, unmount (a blur on an unmounting input is never
+ * delivered), or flush; +/- commit immediately from the visible value
+ * (typed, committed, or assumed). Both clamp to `min` / `max`.
+ */
+export function useStepperField({
+  value,
+  assumed,
+  step,
+  min,
+  max = Infinity,
+  format,
+  parse,
+  onCommit,
+  commitKey,
+}: StepperFieldOptions) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const flush = useCallback(() => {
+    if (draft === null) return;
+    setDraft(null);
+    const parsed = parse(draft);
+    // A typed value obeys the same bounds as -/+; an empty field stays null.
+    const next = Number.isNaN(parsed)
+      ? null
+      : Math.min(max, Math.max(min, parsed));
+    const unchanged =
+      next === null || value === null
+        ? next === value
+        : format(next) === format(value);
+    if (!unchanged) onCommit(next);
+  }, [draft, parse, value, format, onCommit, min, max]);
+
+  // Navigating away unmounts the row with the keyboard still up; commit what
+  // was typed. Synced in an effect so no ref is written during render.
+  const latestFlushRef = useRef(flush);
+  useEffect(() => {
+    latestFlushRef.current = flush;
+  });
+  // Runs the previous render's flush when `commitKey` changes too, so a draft
+  // typed for RPE is never routed to RIR after a metric switch.
+  useEffect(() => () => latestFlushRef.current(), [commitKey]);
+
+  const adjust = (direction: 1 | -1) => {
+    const typed = draft === null ? NaN : parse(draft);
+    const base = Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
+    setDraft(null);
+    // Round to cents so 0.1 + 0.2 style float residue never reaches the store.
+    onCommit(
+      Math.min(
+        max,
+        Math.max(min, Math.round((base + direction * step) * 100) / 100)
+      )
+    );
+  };
+
+  return {
+    flush,
+    /** Drops the typed draft, e.g. when a fill has just committed the field. */
+    reset: () => setDraft(null),
+    inputProps: {
+      value: draft ?? (value != null ? format(value) : ''),
+      onChangeText: setDraft,
+      onBlur: flush,
+      onIncrement: () => adjust(1),
+      onDecrement: () => adjust(-1),
+      placeholder: assumed != null ? format(assumed) : '–',
+    },
+  };
+}

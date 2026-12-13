@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, Dimensions } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
+import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
@@ -1964,5 +1965,88 @@ describe('FoodForm energy unit', () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ calories: '99.5' })
     );
+  });
+});
+
+describe('FoodForm calculate from macros (#2365)', () => {
+  const values = {
+    name: 'Oatcakes',
+    servingSize: '100',
+    servingUnit: 'g',
+    calories: '450',
+    protein: '10',
+    carbs: '20',
+    fat: '5',
+  };
+  const renderForm = (
+    initialValues: Partial<typeof values> & object = values
+  ) => {
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm initialValues={initialValues as any} onSubmit={onSubmit} />
+    );
+    return { screen, onSubmit };
+  };
+
+  afterEach(() => {
+    jest.mocked(useEnergyUnit).mockReturnValue('kcal');
+  });
+
+  it('is offered once a macro has a value', () => {
+    const { screen } = renderForm();
+    expect(screen.getByText('Calculate from macros')).toBeTruthy();
+  });
+
+  it('is not offered while every macro is blank', () => {
+    const { screen } = renderForm({
+      ...values,
+      protein: '',
+      carbs: '',
+      fat: '',
+    });
+    expect(screen.queryByText('Calculate from macros')).toBeNull();
+  });
+
+  it('fills calories with 4 per gram of protein and carbs and 9 per gram of fat', () => {
+    const { screen, onSubmit } = renderForm();
+    // 10 g protein, 20 g carbs, 5 g fat: 40 + 80 + 45.
+    fireEvent.press(screen.getByText('Calculate from macros'));
+    expect(screen.getByDisplayValue('165')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ calories: '165' })
+    );
+  });
+
+  it('counts alcohol at 7 per gram and treats a blank macro as nothing', () => {
+    const { screen } = renderForm({
+      ...values,
+      protein: '',
+      carbs: '',
+      fat: '',
+      alcoholG: '10',
+    } as any);
+    fireEvent.press(screen.getByText('Calculate from macros'));
+    expect(screen.getByDisplayValue('70')).toBeTruthy();
+  });
+
+  it('changes nothing until it is pressed', () => {
+    const { screen, onSubmit } = renderForm();
+    expect(screen.getByDisplayValue('450')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ calories: '450' })
+    );
+  });
+
+  it('shows the result in kJ for a kJ account and still submits kcal', () => {
+    jest.mocked(useEnergyUnit).mockReturnValue('kJ');
+    const { screen, onSubmit } = renderForm();
+    fireEvent.press(screen.getByText('Calculate from macros'));
+    // 165 kcal is 690 kJ, a whole number in the unit shown.
+    expect(screen.getByDisplayValue('690')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    const submitted = onSubmit.mock.calls.at(-1)![0];
+    expect(Number(submitted.calories)).toBeCloseTo(165, 0);
   });
 });

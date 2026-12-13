@@ -2,6 +2,11 @@ import {
   isWarmupOrDropSetType,
   type DropSetWeightUnit,
 } from './dropSetCalculator.ts';
+import {
+  suggestBar,
+  usesBarbell,
+  type PlateInventoryConfig,
+} from './plateCalculator.ts';
 
 const KG_PER_LB = 0.45359237;
 
@@ -90,7 +95,35 @@ export interface WarmupOptions {
   method?: readonly WarmupMethodStep[];
   /** Step to round to, in the display unit. Defaults to the plate step. */
   increment?: number;
+  /**
+   * Weight of the empty bar in kg, for a barbell exercise. No warm-up goes
+   * under it: lighter steps are raised to the bar. Leave it out for anything
+   * not loaded on a bar.
+   */
+  barWeightKg?: number;
 }
+
+/**
+ * The empty bar a barbell exercise's warm-ups start from, in kg: the bar from
+ * the person's plate inventory that suits the equipment (`suggestBar`).
+ * Undefined when the exercise is not a barbell lift, or also lists dumbbells
+ * (it then rounds to the dumbbell step and is not floored), or when no bar is
+ * known.
+ */
+export function warmupBarWeightKg(
+  equipment: readonly string[] | string | null | undefined,
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null | undefined
+): number | undefined {
+  if (inventory == null) return undefined;
+  if (!usesBarbell(equipment) || usesDumbbells(equipment)) return undefined;
+  const bar = suggestBar(equipment, inventory.bars);
+  if (bar == null || !(bar.weight > 0)) return undefined;
+  return inventory.unit === 'kg' ? bar.weight : bar.weight * KG_PER_LB;
+}
+
+/** A weight in kg that can be used: finite and above zero. */
+const usableKg = (value: number | null | undefined): value is number =>
+  value != null && Number.isFinite(value) && value > 0;
 
 /**
  * Warm-up sets for a first working set of `workingWeightKg`, following
@@ -98,8 +131,10 @@ export interface WarmupOptions {
  * rounded in the lifter's display unit, to `options.increment`, so they land
  * on loadable weights. A step that would not climb (at or under the previous
  * one) or would not stay under the working weight is dropped, so a light
- * working weight gets a shorter ramp. No warm-ups when the working weight is
- * missing.
+ * working weight gets a shorter ramp. With `options.barWeightKg`, a step under
+ * the empty bar is raised to the bar, so the ramp starts with the bar alone and
+ * the steps it swallows are merged into that one. No warm-ups when the working
+ * weight is missing, or (for a bar) when it is no heavier than the bar.
  */
 export function calculateWarmupSets(
   workingWeightKg: number,
@@ -107,17 +142,33 @@ export function calculateWarmupSets(
   options: WarmupOptions = {}
 ): WarmupSet[] {
   if (!Number.isFinite(workingWeightKg) || workingWeightKg <= 0) return [];
+  // Compared in kg, before either is converted for display: in pounds a bar
+  // equal to the working weight can round just under it.
+  if (
+    usableKg(options.barWeightKg) &&
+    workingWeightKg <= options.barWeightKg + 0.005
+  ) {
+    return [];
+  }
   const working = unit === 'kg' ? workingWeightKg : workingWeightKg / KG_PER_LB;
   const method = options.method ?? DEFAULT_WARMUP_METHOD;
   const step =
     options.increment != null && options.increment > 0
       ? options.increment
       : DEFAULT_WARMUP_PLATE_ROUNDING[unit];
+  const bar =
+    options.barWeightKg != null &&
+    Number.isFinite(options.barWeightKg) &&
+    options.barWeightKg > 0
+      ? toDisplayUnit(options.barWeightKg, unit)
+      : 0;
 
   const sets: { weight: number; reps: number }[] = [];
   for (const { percent, reps } of method) {
     // Floating point leaves 41.250000000000007 where 41.25 was meant.
-    const weight = Math.round((working * percent) / 100 / step + 1e-9) * step;
+    const rounded = Math.round((working * percent) / 100 / step + 1e-9) * step;
+    // The empty bar is as light as a barbell warm-up gets.
+    const weight = Math.max(rounded, bar);
     const previous = sets.length > 0 ? sets[sets.length - 1]!.weight : 0;
     if (weight > previous && weight < working) sets.push({ weight, reps });
   }
@@ -126,6 +177,93 @@ export function calculateWarmupSets(
       unit === 'kg' ? weight : Math.round(weight * KG_PER_LB * 10000) / 10000,
     reps,
   }));
+}
+
+/** kg in the display unit, without float noise (45 lb stays 45, not 45.0000001). */
+function toDisplayUnit(kg: number, unit: DropSetWeightUnit): number {
+  if (unit === 'kg') return kg;
+  return Math.round((kg / KG_PER_LB) * 10000) / 10000;
+}
+
+/** A display-unit weight back in kg, as `calculateWarmupSets` stores it. */
+function fromDisplayUnit(weight: number, unit: DropSetWeightUnit): number {
+  return unit === 'kg'
+    ? weight
+    : Math.round(weight * KG_PER_LB * 10000) / 10000;
+}
+
+/** Two kg weights the server would store as the same numeric(10,2) value. */
+function sameKg(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.01;
+}
+
+/**
+ * A saved warm-up's weight for today's working weight. A preset stores its
+ * warm-ups as plain weights, and each is read as a share of the preset's first
+ * working set (a 40 kg warm-up before a 60 kg working set is 2/3 of it), so
+ * when progression or the lifter moves the working weight the warm-up moves
+ * with it instead of staying where it was saved. The result is rounded in the
+ * lifter's display unit to `options.increment` (the plate step by default),
+ * as `calculateWarmupSets` rounds, and kept under today's working weight: a
+ * warm-up saved at or above the preset's working set (after a deload, say)
+ * comes out at the largest loadable step under it.
+ *
+ * With `options.barWeightKg` (a barbell exercise), a warm-up saved at or under
+ * the empty bar is the bar whatever the working weight (as long as that is
+ * heavier than the bar), and no scaled warm-up goes under the bar: when no
+ * loadable step fits between the bar and the working weight, the result is
+ * the bar. Without a bar, when no loadable step fits under the working weight
+ * (the share rounds to nothing), the step is dropped as `calculateWarmupSets`
+ * drops it: the result is null, a warm-up with no weight to suggest.
+ *
+ * The saved weight is returned unchanged when there is nothing to scale by:
+ * no saved weight, no weight on the preset's first working set, no working
+ * weight today, or the same working weight as the preset (the warm-up is
+ * then exactly as the lifter saved it).
+ */
+export function scaleSavedWarmupKg(
+  savedWarmupKg: number | null | undefined,
+  savedWorkingKg: number | null | undefined,
+  workingKg: number | null | undefined,
+  unit: DropSetWeightUnit,
+  options: Pick<WarmupOptions, 'increment' | 'barWeightKg'> = {}
+): number | null {
+  if (!usableKg(savedWarmupKg)) return savedWarmupKg ?? null;
+  // The empty bar is a floor only while today's working set is heavier than
+  // it (or unknown); under the bar, warm-ups scale and round like any other.
+  const barKg =
+    usableKg(options.barWeightKg) &&
+    (!usableKg(workingKg) || workingKg > options.barWeightKg + 0.005)
+      ? options.barWeightKg
+      : null;
+  // A warm-up saved at or under the empty bar is the bar.
+  if (barKg != null && savedWarmupKg <= barKg + 0.005) return barKg;
+  if (!usableKg(savedWorkingKg) || !usableKg(workingKg)) return savedWarmupKg;
+  if (sameKg(savedWorkingKg, workingKg)) return savedWarmupKg;
+  // A share of 1 or more (a warm-up saved at or above the working set) is
+  // capped below today's working weight by the step-down below.
+  const share = savedWarmupKg / savedWorkingKg;
+
+  const step =
+    options.increment != null && options.increment > 0
+      ? options.increment
+      : DEFAULT_WARMUP_PLATE_ROUNDING[unit];
+  const working = toDisplayUnit(workingKg, unit);
+  const bar = barKg != null ? toDisplayUnit(barKg, unit) : 0;
+  // Floating point leaves 41.250000000000007 where 41.25 was meant.
+  let weight = Math.max(
+    Math.round((working * share) / step + 1e-9) * step,
+    bar
+  );
+  // A warm-up is lighter than the working set: step down to the largest
+  // loadable step under it when rounding (or the share) reached it.
+  if (weight >= working) weight = Math.floor(working / step - 1e-9) * step;
+  if (weight > 0 && weight >= bar) return fromDisplayUnit(weight, unit);
+  // No loadable step fits under the working weight: the empty bar when it is
+  // still lighter, else the step is dropped (never the saved weight, which
+  // can be heavier than today's working set, nor an unloadable share).
+  if (barKg != null && bar < working) return barKg;
+  return null;
 }
 
 export interface WarmupBaseCandidate {

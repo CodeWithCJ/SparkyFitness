@@ -167,6 +167,18 @@ export function isQueueableFoodCreate(input: {
 }
 
 /**
+ * Whether saving a food has to reach the server, because a share choice the person made
+ * (#2435) can only be applied to a food the server matches by barcode while online: a food
+ * waiting on the phone is replayed as a plain create, which keeps the matched food's sharing.
+ */
+export function sharingNeedsServer(
+  food: SaveFoodPayload,
+  explicitSharing: boolean | undefined
+): boolean {
+  return explicitSharing !== undefined && Boolean(food.barcode);
+}
+
+/**
  * Queues a new food together with the diary entry that logs it, as one
  * upload: the food is created first and the entry is then logged against the
  * ids the server gives it. `entryClientId` is the entry's own key (also what

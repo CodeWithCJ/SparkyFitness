@@ -4,8 +4,10 @@ import {
   deleteRecordsByUuids,
   deleteRecordsByTimeRange,
   getGrantedPermissions,
+  MindfulnessSessionType as HcMindfulnessSessionType,
   type HealthConnectRecord,
 } from 'react-native-health-connect';
+import { fetchMindfulnessDaySummary } from '../api/mindfulnessApi';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
 import {
@@ -48,6 +50,13 @@ import {
   isHealthConnectBodyMetric,
   writeBodyMetricForDate,
 } from './bodyWriteback';
+import {
+  VO2_IDS_KEY_PREFIX,
+  VO2_RECORD_TYPE,
+  writeVo2MaxForDate,
+} from './vo2Writeback';
+import { vo2SeriesByDay } from '../shared/vo2Writeback';
+import { fetchRunEstimates } from '../api/reportsApi';
 import type { CheckInMeasurementRange } from '../../types/measurements';
 
 type DailySummary = Awaited<ReturnType<typeof fetchDailySummary>>;
@@ -107,7 +116,7 @@ const saveWrittenSignature = (
 // Fresh ids each run sidestep both. Mirrors the read/Garmin provider pattern.
 const replaceTrackedRecords = async (
   previousIds: string[],
-  recordType: 'Nutrition' | 'Hydration',
+  recordType: 'Nutrition' | 'Hydration' | 'MindfulnessSession',
   records: HealthConnectRecord[]
 ): Promise<void> => {
   if (previousIds.length > 0) {
@@ -298,7 +307,157 @@ const writeHydrationForDate = async (
  * hasn't granted is skipped without holding the cursor (otherwise it would retry
  * forever); a per-date failure is logged and reconciled by the cursor's overlap.
  */
-export const writebackPhase = async (dates: string[]): Promise<boolean> => {
+const MINDFULNESS_IDS_PREFIX = 'writebackMindfulnessSessionIds:';
+
+const mapSparkyMindfulnessTypeToHc = (sessionType?: string | null): number => {
+  switch (sessionType) {
+    case 'meditation':
+      return HcMindfulnessSessionType.MEDITATION;
+    case 'breathing':
+    case 'breathwork':
+      return HcMindfulnessSessionType.BREATHING;
+    case 'music':
+      return HcMindfulnessSessionType.MUSIC;
+    case 'movement':
+      return HcMindfulnessSessionType.MOVEMENT;
+    case 'unguided':
+      return HcMindfulnessSessionType.UNGUIDED;
+    default:
+      return HcMindfulnessSessionType.UNKNOWN;
+  }
+};
+
+const writeMindfulnessForDate = async (
+  date: string,
+  version: number
+): Promise<void> => {
+  const daySummary = await fetchMindfulnessDaySummary(date);
+  const sessions = (daySummary.sessions ?? []).filter((session) => {
+    const src = (session.provider ?? '').toLowerCase();
+    return (
+      src !== 'health_connect' &&
+      src !== 'healthkit' &&
+      src !== 'health connect'
+    );
+  });
+
+  const records: HealthConnectRecord[] = [];
+  for (const session of sessions) {
+    const durationMs = Math.max(1, session.duration_seconds ?? 0) * 1000;
+    let startMs = session.start_time
+      ? new Date(session.start_time).getTime()
+      : Number.NaN;
+    let endMs = session.end_time
+      ? new Date(session.end_time).getTime()
+      : Number.NaN;
+    if (!Number.isFinite(startMs) && !Number.isFinite(endMs)) {
+      if (durationMs <= 0) continue;
+      const [y, m, d] = date.split('-').map(Number);
+      const dayStart = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+      const dayEnd = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+      const dayNoon = new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+      const createdMs = session.created_at
+        ? new Date(session.created_at).getTime()
+        : Number.NaN;
+      const anchor =
+        Number.isFinite(createdMs) &&
+        createdMs >= dayStart &&
+        createdMs <= dayEnd
+          ? createdMs
+          : dayNoon;
+      if (!Number.isFinite(anchor)) continue;
+      if (anchor - durationMs < dayStart) {
+        startMs = dayStart;
+        endMs = Math.min(dayEnd, dayStart + durationMs);
+      } else {
+        endMs = anchor;
+        startMs = anchor - durationMs;
+      }
+    } else if (Number.isFinite(startMs) && !Number.isFinite(endMs)) {
+      endMs = startMs + durationMs;
+    } else if (!Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      startMs = endMs - durationMs;
+    }
+    if (
+      !Number.isFinite(startMs) ||
+      !Number.isFinite(endMs) ||
+      endMs <= startMs
+    )
+      continue;
+    records.push({
+      recordType: 'MindfulnessSession',
+      startTime: new Date(startMs).toISOString(),
+      endTime: new Date(endMs).toISOString(),
+      mindfulnessSessionType: mapSparkyMindfulnessTypeToHc(
+        session.session_type
+      ),
+      notes: session.notes ?? undefined,
+      metadata: {
+        clientRecordId: `sparky-mindfulness-${session.id}-v${version}`,
+        clientRecordVersion: version,
+      },
+    });
+  }
+
+  const sig = JSON.stringify(
+    records.map((r) => {
+      const rec = r as {
+        startTime?: string;
+        endTime?: string;
+        mindfulnessSessionType?: number;
+      };
+      return {
+        s: rec.startTime,
+        e: rec.endTime,
+        t: rec.mindfulnessSessionType ?? 0,
+      };
+    })
+  );
+  const previousSig = await loadWrittenSignature('MindfulnessSession', date);
+  if (previousSig === sig) {
+    addLog(`[Writeback] Mindfulness ${date}: unchanged — skipped`, 'DEBUG');
+    return;
+  }
+
+  const previousIds = await loadWrittenIds('MindfulnessSession', date);
+  await replaceTrackedRecords(previousIds, 'MindfulnessSession', records);
+  await saveWrittenIds(
+    'MindfulnessSession',
+    date,
+    records
+      .map((r) => r.metadata?.clientRecordId)
+      .filter((id): id is string => typeof id === 'string')
+  );
+  await saveWrittenSignature('MindfulnessSession', date, sig);
+  addLog(
+    `[Writeback] Mindfulness ${date}: wrote ${records.length} record(s)`,
+    'INFO'
+  );
+};
+
+let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
+
+/**
+ * Runs the outbound phase across `dates`. Returns true when every enabled metric
+ * had a chance to run; false when Health Connect's quota stopped us early or a
+ * window-level read failed (so the cursor stays put and retries the remaining
+ * work next sync). A per-metric permission the user hasn't granted is skipped
+ * without holding the cursor (otherwise it would retry forever); a per-date
+ * failure is logged and reconciled by the cursor's overlap.
+ *
+ * Serialized through a module-level queue so overlapping foreground/background
+ * syncs never race on loadWrittenIds / saveWrittenIds and duplicate records (#3413).
+ */
+export const writebackPhase = (dates: string[]): Promise<boolean> => {
+  const next = writebackPhaseQueue.then(
+    () => runWritebackPhase(dates),
+    () => runWritebackPhase(dates)
+  );
+  writebackPhaseQueue = next;
+  return next;
+};
+
+const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   const enabled = await Promise.all(
     WRITEBACK_METRICS.map((m) => loadHealthPreference<boolean>(m.preferenceKey))
   );
@@ -327,9 +486,17 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
   // itself incomplete below and the cursor holds, like a quota stop, instead of
   // moving past dates whose body values were never written.
   const bodyMetrics = writable.filter((m) => isHealthConnectBodyMetric(m.id));
-  const diaryMetrics = writable.filter((m) => !isHealthConnectBodyMetric(m.id));
+  const vo2Metric = writable.find((m) => m.id === 'vo2Max');
+  const mindfulnessMetric = writable.find((m) => m.id === 'mindfulness');
+  const diaryMetrics = writable.filter(
+    (m) =>
+      !isHealthConnectBodyMetric(m.id) &&
+      m.id !== 'vo2Max' &&
+      m.id !== 'mindfulness'
+  );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
   let bodyReadFailed = false;
+  let mindfulnessFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(
@@ -344,7 +511,46 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
     }
   }
 
+  // The estimate comes from one server read for the whole window. A failed read
+  // (or a server without the route) skips it for this window without holding the
+  // cursor: the estimate is derived, so the next sync writes it from fresh data.
+  let vo2Series: Map<string, number> | null = null;
+  if (vo2Metric && dates.length > 0) {
+    try {
+      vo2Series = vo2SeriesByDay((await fetchRunEstimates()).vo2Max);
+    } catch (error) {
+      addLog(
+        `[Writeback] Failed to load the VO2 max estimate: ${message(error)}`,
+        'WARNING'
+      );
+    }
+  }
+
   for (const date of dates) {
+    if (vo2Metric && vo2Series) {
+      try {
+        await writeVo2MaxForDate(
+          date,
+          vo2Series.get(date) ?? null,
+          version,
+          granted.some(
+            (p) => p.recordType === VO2_RECORD_TYPE && p.accessType === 'read'
+          )
+        );
+      } catch (error) {
+        if (isQuotaExceededError(error)) {
+          addLog(
+            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
+            'WARNING'
+          );
+          return false;
+        }
+        addLog(
+          `[Writeback] Failed ${vo2Metric.defaultLabel} for ${date}: ${message(error)}`,
+          'ERROR'
+        );
+      }
+    }
     if (checkIns) {
       for (const metric of bodyMetrics) {
         if (!isHealthConnectBodyMetric(metric.id)) continue;
@@ -372,6 +578,24 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
             'ERROR'
           );
         }
+      }
+    }
+    if (mindfulnessMetric) {
+      try {
+        await writeMindfulnessForDate(date, version);
+      } catch (error) {
+        if (isQuotaExceededError(error)) {
+          addLog(
+            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
+            'WARNING'
+          );
+          return false;
+        }
+        mindfulnessFailed = true;
+        addLog(
+          `[Writeback] Failed ${mindfulnessMetric.defaultLabel} for ${date}: ${message(error)}`,
+          'ERROR'
+        );
       }
     }
     if (diaryMetrics.length === 0) continue;
@@ -420,7 +644,7 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
       }
     }
   }
-  return !bodyReadFailed;
+  return !bodyReadFailed && !mindfulnessFailed;
 };
 
 /**
@@ -459,22 +683,37 @@ const trackingKeysToClear = (
     return day >= range.from && day <= range.to;
   });
 
+/** The record types written under their own switch: body measurements and the VO2 max estimate. */
+const OPT_IN_RECORD_TYPES = [
+  ...HEALTH_CONNECT_BODY_RECORD_TYPES,
+  VO2_RECORD_TYPE,
+  'MindfulnessSession',
+] as const;
+
+/** The start of the per-day id-list keys for an opt-in record type, or null for any other. */
+const idsKeyPrefixFor = (recordType: string): string | null =>
+  recordType === VO2_RECORD_TYPE
+    ? VO2_IDS_KEY_PREFIX
+    : recordType === 'MindfulnessSession'
+      ? MINDFULNESS_IDS_PREFIX
+      : bodyIdsKeyPrefixFor(recordType);
+
 /**
- * The body record types this app may still delete. Deleting needs the type's
- * write permission, which someone who never turned a body switch on has not
- * given; trying anyway would throw and report the whole removal as partial. A
- * type without it holds nothing this app can remove.
+ * The body and VO2 max record types this app may still delete. Deleting needs
+ * the type's write permission, which someone who never turned that switch on
+ * has not given; trying anyway would throw and report the whole removal as
+ * partial. A type without it holds nothing this app can remove.
  */
 const bodyTypesWithWriteAccess = async (): Promise<
-  typeof HEALTH_CONNECT_BODY_RECORD_TYPES
+  (typeof OPT_IN_RECORD_TYPES)[number][]
 > => {
   try {
     const granted: GrantedPermission[] = await getGrantedPermissions();
-    return HEALTH_CONNECT_BODY_RECORD_TYPES.filter((type) =>
+    return OPT_IN_RECORD_TYPES.filter((type) =>
       granted.some((p) => p.recordType === type && p.accessType === 'write')
     );
   } catch {
-    return HEALTH_CONNECT_BODY_RECORD_TYPES;
+    return [...OPT_IN_RECORD_TYPES];
   }
 };
 
@@ -487,7 +726,21 @@ const bodyTypesWithWriteAccess = async (): Promise<
  * keys is required, else change-detection would treat a later re-write as "unchanged".
  * Best-effort per record type; returns ok=false if any delete failed (partial).
  */
-export const removeWrittenData = async (
+export const removeWrittenData = (
+  range: WritebackDateRange | null
+): Promise<WritebackRemovalResult> => {
+  const result = writebackPhaseQueue.then(
+    () => runRemoveWrittenData(range),
+    () => runRemoveWrittenData(range)
+  );
+  writebackPhaseQueue = result.then(
+    () => true,
+    () => true
+  );
+  return result;
+};
+
+const runRemoveWrittenData = async (
   range: WritebackDateRange | null
 ): Promise<WritebackRemovalResult> => {
   // Toothbrushing is iOS-only (Health Connect has no record for it), so it is
@@ -495,9 +748,9 @@ export const removeWrittenData = async (
   const writableBodyTypes = await bodyTypesWithWriteAccess();
   // A body type without its write permission cannot be deleted here; the records
   // it may hold stay until the permission is back.
-  const skippedBodyIdPrefixes = HEALTH_CONNECT_BODY_RECORD_TYPES.filter(
+  const skippedBodyIdPrefixes = OPT_IN_RECORD_TYPES.filter(
     (type) => !writableBodyTypes.includes(type)
-  ).flatMap((type) => bodyIdsKeyPrefixFor(type) ?? []);
+  ).flatMap((type) => idsKeyPrefixFor(type) ?? []);
   const recordTypes = [
     ...new Set(
       WRITEBACK_METRICS.map((m) => m.recordType).filter(
@@ -528,7 +781,7 @@ export const removeWrittenData = async (
       await deleteRecordsByTimeRange(recordType, filter);
     } catch (error) {
       ok = false;
-      const bodyPrefix = bodyIdsKeyPrefixFor(recordType);
+      const bodyPrefix = idsKeyPrefixFor(recordType);
       if (bodyPrefix) failedBodyIdPrefixes.push(bodyPrefix);
       addLog(
         `[Writeback] Failed to delete ${recordType} records: ${message(error)}`,

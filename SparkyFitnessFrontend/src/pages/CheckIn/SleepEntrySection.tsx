@@ -1,3 +1,8 @@
+import {
+  sleepScoreOf,
+  sleepScoreSourceOf,
+  sourceDisplayName,
+} from '@workspace/shared';
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -534,7 +539,17 @@ const SleepEntrySection: React.FC<SleepEntrySectionProps> = ({
                                   entry.time_asleep_in_seconds
                                 )
                               : undefined,
-                          sleepScore: entry.sleep_score ?? 0,
+                          sleepScore: sleepScoreOf(entry) ?? 0,
+                          sleepScoreLabel:
+                            sleepScoreSourceOf(entry) === 'device'
+                              ? t('sleepTimelineEditor.sleepScoreFrom', {
+                                  defaultValue: 'Sleep Score ({{source}}):',
+                                  source: sourceDisplayName(entry.source),
+                                })
+                              : t(
+                                  'sleepTimelineEditor.sleepScoreSparky',
+                                  'Sleep Score (Sparky):'
+                                ),
                           source: entry.source,
                           deepSleepSeconds: entry.deep_sleep_seconds,
                           lightSleepSeconds: entry.light_sleep_seconds,

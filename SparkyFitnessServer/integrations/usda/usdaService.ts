@@ -48,15 +48,90 @@ const STANDARD_UNITS = new Set([
 
 export interface UsdaNutrient {
   nutrientId?: number;
+  nutrientNumber?: string;
   // Search results expose the nutrient name flatly; detail results nest it.
   nutrientName?: string;
+  unitName?: string;
   nutrient?: {
     id?: number;
+    number?: string;
     name?: string;
     unitName?: string;
   };
   value?: number;
   amount?: number;
+}
+
+const USDA_NUMBER_TO_ID: Record<string, number> = {
+  '208': 1008,
+  '957': 2047,
+  '958': 2048,
+  '203': 1003,
+  '204': 1004,
+  '205': 1005,
+  '291': 1079,
+  '269': 2000,
+  '307': 1093,
+  '306': 1092,
+  '301': 1087,
+  '303': 1089,
+  '601': 1253,
+  '606': 1258,
+  '605': 1257,
+  '645': 1292,
+  '646': 1293,
+  '320': 1106,
+  '401': 1162,
+  '262': 1057,
+  '255': 1051,
+  '221': 1018,
+};
+
+const USDA_NAME_TO_ID: Record<string, number> = {
+  energy: 1008,
+  'energy (atwater general factors)': 2047,
+  'energy (atwater specific factors)': 2048,
+  protein: 1003,
+  'total lipid (fat)': 1004,
+  'carbohydrate, by difference': 1005,
+  'fiber, total dietary': 1079,
+  'sugars, total including nlea': 2000,
+  'total sugars': 2000,
+  'sugars, total': 2000,
+  'sodium, na': 1093,
+  'potassium, k': 1092,
+  'calcium, ca': 1087,
+  'iron, fe': 1089,
+  cholesterol: 1253,
+  'fatty acids, total saturated': 1258,
+  'fatty acids, total trans': 1257,
+  'fatty acids, total monounsaturated': 1292,
+  'fatty acids, total polyunsaturated': 1293,
+  'vitamin a, rae': 1106,
+  'vitamin c, total ascorbic acid': 1162,
+  caffeine: 1057,
+  water: 1051,
+  'alcohol, ethyl': 1018,
+};
+
+function resolveUsdaNutrientId(n: UsdaNutrient): number | undefined {
+  const directId = n.nutrientId ?? n.nutrient?.id;
+  if (directId !== undefined && directId !== null) return directId;
+
+  const unitLower = (n.unitName ?? n.nutrient?.unitName)?.trim().toLowerCase();
+  const numberKey = (n.nutrientNumber ?? n.nutrient?.number)?.trim();
+  if (numberKey && USDA_NUMBER_TO_ID[numberKey] !== undefined) {
+    // Energy number 208 can be reported in kJ; only map kcal to 1008.
+    if (numberKey === '208' && unitLower === 'kj') return undefined;
+    return USDA_NUMBER_TO_ID[numberKey];
+  }
+
+  const rawName = (n.nutrient?.name ?? n.nutrientName)?.trim().toLowerCase();
+  if (rawName && USDA_NAME_TO_ID[rawName] !== undefined) {
+    if (rawName.startsWith('energy') && unitLower === 'kj') return undefined;
+    return USDA_NAME_TO_ID[rawName];
+  }
+  return undefined;
 }
 
 export interface UsdaMeasureUnit {
@@ -307,7 +382,7 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
   const providerNutrientsByLabel: Record<string, number> = {};
   const providerNutrientUnitsByLabel: Record<string, string> = {};
   for (const n of food.foodNutrients || []) {
-    const id = n.nutrientId ?? n.nutrient?.id;
+    const id = resolveUsdaNutrientId(n);
     const value = n.value ?? n.amount ?? 0;
     if (id !== undefined && id !== null) {
       nutrients[id] = value;

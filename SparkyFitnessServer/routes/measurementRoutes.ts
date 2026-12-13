@@ -1043,7 +1043,8 @@ router.get(
  *                 nullable: true
  *               frequency:
  *                 type: string
- *                 description: Tracking frequency (e.g. daily, hourly).
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. All is shown as Unlimited in the apps.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1253,6 +1254,8 @@ router.delete(
  *                 nullable: true
  *               frequency:
  *                 type: string
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. An empty string leaves it unchanged.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1545,6 +1548,41 @@ router.get(
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
       }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/first-measurement-day:
+ *   get:
+ *     summary: Get the earliest day with a check-in or custom measurement
+ *     description: Lets Reports > Measurements offer an "All time" range that starts at the first record.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The day as YYYY-MM-DD, or null when nothing is recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 day:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ */
+router.get(
+  '/first-measurement-day',
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    try {
+      const day = await measurementService.getFirstMeasurementDay(req.userId);
+      res.status(200).json({ day });
+    } catch (error) {
       next(error);
     }
   }

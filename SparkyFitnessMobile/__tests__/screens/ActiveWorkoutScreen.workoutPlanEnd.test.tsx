@@ -46,6 +46,20 @@ jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
   invalidateExerciseCache: jest.fn(),
 }));
 
+// Warm-ups read the bar weight; the standard set stands in for the server's.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
+  };
+});
+
 jest.mock('../../src/hooks/syncExerciseSessionInCache', () => ({
   syncExerciseSessionInCache: jest.fn(),
 }));
@@ -74,12 +88,6 @@ jest.mock('../../src/hooks/useNavigationActionGuard', () => ({
   })),
 }));
 
-// Keep the real useSupersetBorders; only the rail's rendering is stubbed out.
-jest.mock('../../src/components/ActiveWorkoutRail', () => {
-  const actual = jest.requireActual('../../src/components/ActiveWorkoutRail');
-  return { __esModule: true, ...actual, default: () => null };
-});
-
 jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -91,14 +99,16 @@ jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   };
 });
 
-// Minimal card stand-ins: the suite completes sets through the store, so the
-// card only needs to render without touching the network.
-jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
+// The suite completes sets through the store, so the focus view only needs
+// to render without touching the network.
+jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: (props: any) => <View testID={`card-${props.exercise.id}`} />,
+    default: ({ children }: { children?: React.ReactNode }) => (
+      <View testID="focus-view">{children}</View>
+    ),
   };
 });
 

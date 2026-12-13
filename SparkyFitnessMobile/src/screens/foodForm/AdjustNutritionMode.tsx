@@ -32,6 +32,7 @@ import {
   diffSiblingRows,
   formatServingSizeForDisplay,
   groupEquivalentVariants,
+  servingVariantKey,
   toEquivalentUnit,
 } from '../../utils/foodDetails';
 import { localizeFoodUnit } from '../../utils/foodUnitLocalization';
@@ -50,12 +51,12 @@ import {
   confirmVariantOverwrite,
   equivalentsDiffer,
   hasFoodFormChanges,
-  invalidateFoodCaches,
   isBlankEquivalent,
   persistFoodEdits,
   persistFoodMetadataEdits,
   validateFoodForm,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type AdjustNutritionParams = Extract<
   FoodFormScreenProps['route']['params'],
@@ -92,7 +93,12 @@ export function AdjustNutritionMode({
 
   const [pendingUnitSelection, setPendingUnitSelection] =
     useState<FoodUnitSelectionResult | null>(selectedUnitSelection ?? null);
-  const [currentVariantId, setCurrentVariantId] = useState(variantId);
+  const [currentVariantId, setCurrentVariantId] = useState(
+    variantId ??
+      (!foodId && selectedUnitSelection?.kind === 'existing'
+        ? selectedUnitSelection.variant.id
+        : undefined)
+  );
   // Allow saving a new variant even when no currentVariantId exists yet —
   // the user may be creating a variant for the first time from an unsaved entry.
   const canUpdateVariant = !!(foodId && customNutrients !== undefined);
@@ -124,10 +130,13 @@ export function AdjustNutritionMode({
     return all.filter((eq) => eq.id !== currentVariantId);
   }, [activeGroup, currentVariantId]);
 
-  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>([]);
+  const initialEquivalents = !foodId ? params.initialEquivalents : undefined;
+  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>(
+    () => initialEquivalents ?? []
+  );
   const [equivalentBaseline, setEquivalentBaseline] = useState<
     EquivalentUnit[]
-  >([]);
+  >(() => initialEquivalents ?? []);
 
   // Seed the editable equivalents from the current variant's siblings whenever
   // the source signature changes. Done during render (instead of in an effect)
@@ -135,7 +144,9 @@ export function AdjustNutritionMode({
   const seedKey = `${currentVariantId}|${otherSiblings
     .map((eq) => `${eq.id ?? ''}:${eq.serving_size}:${eq.serving_unit}`)
     .join(',')}`;
-  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const [seededKey, setSeededKey] = useState<string | null>(
+    initialEquivalents ? seedKey : null
+  );
   if (seededKey !== seedKey) {
     setSeededKey(seedKey);
     setEquivalentDraft(otherSiblings);
@@ -192,6 +203,18 @@ export function AdjustNutritionMode({
     async (
       selection: FoodUnitSelectionResult
     ): Promise<FoodUnitSelectionResult> => {
+      if (
+        !foodId &&
+        (!pendingUnitSelection ||
+          selection.kind !== pendingUnitSelection.kind ||
+          selection.variant.id !== pendingUnitSelection.variant.id ||
+          servingVariantKey(selection.variant) !==
+            servingVariantKey(pendingUnitSelection.variant))
+      ) {
+        // A newly selected serving replaces the unsaved equivalent draft.
+        setEquivalentDraft([]);
+        setEquivalentBaseline([]);
+      }
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         const nextId = selection.variant.id ?? variantId;
@@ -212,7 +235,7 @@ export function AdjustNutritionMode({
       setCurrentCustomNutrients(selection.variant.custom_nutrients ?? {});
       return selection;
     },
-    [variantId, currentVariantId]
+    [foodId, pendingUnitSelection, variantId, currentVariantId]
   );
 
   const isDraftSelection = pendingUnitSelection?.kind === 'draft';

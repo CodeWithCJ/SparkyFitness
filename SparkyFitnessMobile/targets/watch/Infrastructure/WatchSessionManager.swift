@@ -377,13 +377,17 @@ final class WatchSessionManager: NSObject, ObservableObject {
     }
 
     /// Asks the phone to start a fast. Queued, so a phone out of reach gets it
-    /// when it comes back.
+    /// when it comes back. Does nothing while Fasting is off in the phone app;
+    /// a request queued before that is still delivered.
     func requestStartFast(presetId: String) {
+        guard !store.context.isFeatureOff("fasting") else { return }
         transfer(OutboundPayloads.fastStart(presetId: presetId, clientId: UUID().uuidString))
     }
 
-    /// Asks the phone to end the running fast.
+    /// Asks the phone to end the running fast. Does nothing while Fasting is
+    /// off in the phone app.
     func requestEndFast() {
+        guard !store.context.isFeatureOff("fasting") else { return }
         transfer(OutboundPayloads.fastEnd(clientId: UUID().uuidString))
     }
 
@@ -595,7 +599,11 @@ final class WatchSessionManager: NSObject, ObservableObject {
             )
         }
 
-        if context.fastSynced == true { ComplicationPublisher.publish(fast: context.fast) }
+        ComplicationPublisher.publish(
+            fast: context.fast,
+            fastKnown: context.fastSynced == true,
+            turnedOff: context.isFeatureOff("fasting")
+        )
         if let steps = context.steps, steps.isToday {
             ComplicationPublisher.publish(steps: steps.count, goal: context.stepGoal ?? 10_000, for: steps.day)
         }
@@ -606,6 +614,8 @@ final class WatchSessionManager: NSObject, ObservableObject {
                 for: water.day
             )
         }
+
+        ComplicationPublisher.publish(customMetrics: CustomComplicationMetrics.build(from: context))
     }
 
     /// Adopts the application context WatchConnectivity is already holding.
@@ -691,7 +701,13 @@ final class WatchSessionManager: NSObject, ObservableObject {
         // field: the two water figures already travel for the Water page's
         // bottle, and a third field carrying their ratio would be a second
         // version of the same truth to keep in step.
-        if incoming.fastSynced == true { ComplicationPublisher.publish(fast: incoming.fast) }
+        // Every context, so the complication also learns when Fasting is
+        // turned off or on in the phone app.
+        ComplicationPublisher.publish(
+            fast: incoming.fast,
+            fastKnown: incoming.fastSynced == true,
+            turnedOff: incoming.isFeatureOff("fasting")
+        )
         if let steps = incoming.steps {
             ComplicationPublisher.publish(steps: steps.count, goal: incoming.stepGoal ?? 10_000, for: steps.day)
         } else if payload["steps"] != nil {
@@ -704,6 +720,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
                 for: day
             )
         }
+        ComplicationPublisher.publish(customMetrics: CustomComplicationMetrics.build(from: incoming))
     }
 
     /// Marks one check-in saved or failed once the phone reports the server
@@ -747,6 +764,15 @@ final class WatchSessionManager: NSObject, ObservableObject {
         case "runStart":
             if let request = ContextPayloadMapper.runStartRequest(from: payload) {
                 WatchRunStore.shared.startRequested(request)
+            }
+        case "complicationConfig":
+            if let config = ContextPayloadMapper.complicationConfig(from: payload) {
+                ComplicationPublisher.publish(
+                    customDefinitions: config.definitions,
+                    revision: config.revision,
+                    reload: config.reload,
+                    builtInStyles: config.builtIns
+                )
             }
         case "routeSync":
             if let sync = ContextPayloadMapper.routeSync(from: payload) {

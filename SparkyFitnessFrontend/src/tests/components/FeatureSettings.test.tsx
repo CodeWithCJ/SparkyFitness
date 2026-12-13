@@ -1,6 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import type { FeatureKey, SharedCycleSettings } from '@workspace/shared';
+import {
+  FEATURE_KEYS,
+  featureStorage,
+  isFeatureOffered,
+  type FeatureKey,
+  type SharedCycleSettings,
+} from '@workspace/shared';
 import type { FeatureChoiceState } from '@/hooks/Settings/useFeatureChoices';
 import type { CycleSwitchState } from '@/hooks/Settings/useWebFeatures';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
@@ -49,6 +55,12 @@ jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
     reload: mockReloadChoices,
   }),
 }));
+
+// One row each for the features switched per platform (`feature_choices`)
+// that this website offers.
+const CHOICE_FEATURE_COUNT = FEATURE_KEYS.filter(
+  (key) => featureStorage(key) === 'choices' && isFeatureOffered(key, 'web')
+).length;
 
 function renderSettings() {
   return render(
@@ -126,7 +138,10 @@ describe('FeatureSettings', () => {
       screen.getAllByText(
         'Only this website. The mobile app has its own switch.'
       )
-    ).toHaveLength(2);
+    ).toHaveLength(CHOICE_FEATURE_COUNT);
+    expect(
+      screen.getByRole('switch', { name: 'Blood pressure' })
+    ).toBeChecked();
   });
 
   it('lists medications under Health, on by default, for this website only', () => {
@@ -153,6 +168,100 @@ describe('FeatureSettings', () => {
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('medications', true);
+  });
+
+  it('lists oral care under Health, on by default, for this website only', () => {
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Oral care' });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Log brushing, flossing and the rest, with a daily goal and a streak.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns oral care off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Oral care' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('oralCare', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['oralCare']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Oral care' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
+  });
+
+  it('lists fasting under Nutrition, on by default, for this website only', () => {
+    renderSettings();
+    const nutrition = screen.getByRole('heading', { name: 'Nutrition' });
+    const toggle = screen.getByRole('switch', { name: 'Fasting' });
+    expect(nutrition.closest('section')).toContainElement(toggle);
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns fasting off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Fasting' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('fasting', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['fasting']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Fasting' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('fasting', true);
+  });
+
+  it('lists mindfulness under Wellbeing, on by default, for this website only', () => {
+    renderSettings();
+    const wellbeing = screen.getByText('Wellbeing').closest('section');
+    expect(wellbeing).not.toBeNull();
+    const toggle = within(wellbeing as HTMLElement).getByRole('switch', {
+      name: 'Mindfulness',
+    });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns mindfulness off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Mindfulness' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('mindfulness', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['mindfulness']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Mindfulness' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('mindfulness', true);
+  });
+
+  it('lists AI coaches under Wellbeing, for this website only, and turns them on', () => {
+    mockFeaturesOff = new Set<FeatureKey>(['aiCoaches']);
+    renderSettings();
+    expect(screen.getByText('Wellbeing')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Coaches' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('aiCoaches', true);
   });
 
   it('turns lab results off on this website', () => {
@@ -187,7 +296,7 @@ describe('FeatureSettings', () => {
     expect(screen.getByRole('switch', { name: 'Medications' })).toBeDisabled();
     expect(
       screen.getAllByText('Update your SparkyFitness server to change this.')
-    ).toHaveLength(2);
+    ).toHaveLength(CHOICE_FEATURE_COUNT);
     expect(
       screen.queryByRole('button', { name: 'Retry' })
     ).not.toBeInTheDocument();
@@ -199,7 +308,7 @@ describe('FeatureSettings', () => {
     expect(screen.getByRole('switch', { name: 'Lab results' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Medications' })).toBeDisabled();
     const retries = screen.getAllByRole('button', { name: 'Retry' });
-    expect(retries).toHaveLength(2);
+    expect(retries).toHaveLength(CHOICE_FEATURE_COUNT);
     fireEvent.click(retries[0]!);
     expect(mockReloadChoices).toHaveBeenCalledTimes(1);
   });

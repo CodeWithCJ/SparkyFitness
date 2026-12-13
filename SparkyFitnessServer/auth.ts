@@ -209,6 +209,17 @@ async function syncTrustedProviders() {
       '[AUTH] Synced trusted SSO provider origins:',
       dynamicTrustedSsoOrigins
     );
+    if (
+      providers.length > 0 &&
+      process.env.SPARKY_FITNESS_DISABLE_SIGNUP !== 'true'
+    ) {
+      log(
+        'warn',
+        '[SECURITY WARN] SSO/OIDC providers are active while public signup is open (SPARKY_FITNESS_DISABLE_SIGNUP is not true). ' +
+          'Without local email verification, an attacker could pre-register an account with a victim email and capture their SSO identity upon first login. ' +
+          'It is strongly recommended to set SPARKY_FITNESS_DISABLE_SIGNUP=true when SSO is configured.'
+      );
+    }
     // @ts-expect-error
     return dynamicTrustedProviders;
   } catch (error) {
@@ -363,8 +374,20 @@ const mcpOAuthPlugins = installMcpOAuthPlugins
 const auth = betterAuth({
   database: authPool,
   // The JWT plugin's generic /token endpoint overlaps the OAuth provider's
-  // standards-compliant /oauth2/token endpoint and must not be exposed.
-  disabledPaths: ['/token'],
+  // standards-compliant /oauth2/token endpoint, and the SSO registration and
+  // management paths are unused because providers are managed through
+  // /api/admin/oidc-settings.
+  disabledPaths: [
+    '/token',
+    '/sso/callback',
+    '/sso/register',
+    '/sso/update-provider',
+    '/sso/delete-provider',
+    '/sso/get-provider',
+    '/sso/providers',
+    '/sso/request-domain-verification',
+    '/sso/verify-domain',
+  ],
   // @ts-expect-error
   secret: Buffer.from(process.env.BETTER_AUTH_SECRET, 'base64'),
   secrets: [
@@ -1000,7 +1023,9 @@ const auth = betterAuth({
     }),
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
-      trustEmailVerified: true, // Trust that OIDC provider emails are verified
+      providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
+      // Providers are configured by administrators; their email_verified claim is trusted.
+      trustEmailVerified: true,
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {
         id: 'id',

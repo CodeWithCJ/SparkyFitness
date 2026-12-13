@@ -86,7 +86,8 @@ interface MealBuilderProps {
   initialTotalAmount?: number | null;
   // May be async: the diary edit dialog persists staged entry photos here, so
   // callers must await it rather than floating the promise.
-  onSave?: () => void | Promise<void>;
+  // `loggedMealId` is the diary meal a new food-diary log created.
+  onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
 }
 
@@ -666,7 +667,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     toast({
       title: t('mealBuilder.successTitle', 'Success'),
       description: t('mealBuilder.mealAddedToMeal', {
-        mealName: meal.name,
+        name: meal.name,
         defaultValue: `${meal.name} added to meal.`,
       }),
     });
@@ -772,7 +773,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       toast({
         title: t('mealBuilder.successTitle', 'Success'),
         description: t('mealBuilder.foodUpdatedInMeal', {
-          foodName: food.name,
+          name: food.name,
           defaultValue: `${food.name} updated in meal.`,
         }),
       });
@@ -1185,6 +1186,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       };
 
       try {
+        let loggedMealId: string | undefined;
         if (foodEntryId) {
           // Use foodEntryId for an update
           await updateFoodEntryMeal({
@@ -1192,9 +1194,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             data: foodEntryMealData,
           });
         } else {
-          await createFoodEntryMeal(foodEntryMealData);
+          const logged = await createFoodEntryMeal(foodEntryMealData);
+          loggedMealId = logged?.id;
         }
-        await onSave?.();
+        await onSave?.(loggedMealId);
       } catch (err) {
         error(loggingLevel, 'Error updating food diary meal entry:', err);
       }
@@ -1924,11 +1927,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           title={
             editingMealComponent
               ? t('mealBuilder.editLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Edit ${selectedMealForQuantitySelection.name}`,
                 })
               : t('mealBuilder.addLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Add ${selectedMealForQuantitySelection.name} to meal`,
                 })
           }

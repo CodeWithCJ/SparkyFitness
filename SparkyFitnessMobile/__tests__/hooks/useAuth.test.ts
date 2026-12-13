@@ -18,6 +18,7 @@ import {
   enqueueChallengeWeekNotificationTask,
 } from '../../src/services/challengeWeekNotificationService';
 import { cancelMedicationRemindersForAccountChange } from '../../src/services/medicationReminderService';
+import { cancelImmunizationRemindersForAccountChange } from '../../src/services/immunizationReminderService';
 import { beginAccountChange } from '../../src/offline/accountGeneration';
 import { subscribeAccountChanged } from '../../src/offline/events';
 import { useGuidedCheckInStore } from '../../src/stores/guidedCheckInStore';
@@ -84,6 +85,11 @@ jest.mock('../../src/offline/accountGeneration', () => {
 });
 jest.mock('../../src/services/medicationReminderService', () => ({
   cancelMedicationRemindersForAccountChange: jest
+    .fn()
+    .mockResolvedValue(undefined),
+}));
+jest.mock('../../src/services/immunizationReminderService', () => ({
+  cancelImmunizationRemindersForAccountChange: jest
     .fn()
     .mockResolvedValue(undefined),
 }));
@@ -314,6 +320,9 @@ describe('useAuth', () => {
     // Queued before the first await, so the new account's reconcile comes
     // after it.
     expect(cancelMedicationRemindersForAccountChange).toHaveBeenCalledTimes(1);
+    expect(cancelImmunizationRemindersForAccountChange).toHaveBeenCalledTimes(
+      1
+    );
     await act(async () => {
       finishAccountChange();
       await done;

@@ -71,4 +71,17 @@ describe('selectDisplayableHealthMetrics', () => {
       ])
     ).toBeUndefined();
   });
+
+  it('ignores Polar unavailable training load sentinels (0 strain with -1 ratio/tolerance)', () => {
+    expect(
+      selectDisplayableHealthMetrics([
+        row({
+          source_provider: 'polar',
+          acute_training_load: 0,
+          chronic_training_load: -1,
+          acwr_ratio: -1,
+        }),
+      ])
+    ).toBeUndefined();
+  });
 });

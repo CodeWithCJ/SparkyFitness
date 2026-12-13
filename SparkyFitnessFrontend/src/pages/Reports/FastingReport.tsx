@@ -33,6 +33,8 @@ import {
   format as formatDF,
 } from 'date-fns';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { List, Clock, Hourglass, Award } from 'lucide-react';
 import { calculateSmartYAxisDomain, getChartConfig } from '@/utils/chartUtils';
 import { FastingLog } from '@/types/fasting';
@@ -98,10 +100,12 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
       const mins = f.duration_minutes ?? 0;
       map[date] = (map[date] || 0) + mins / 60; // hours
     });
-    return Object.entries(map).map(([date, hours]) => ({
-      date,
-      hours: Number(hours.toFixed(2)),
-    }));
+    return Object.entries(map)
+      .map(([date, hours]) => ({
+        date,
+        hours: Number(hours.toFixed(2)),
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
   }, [fastingData, formatDateInUserTimezone]);
 
   // Chart domain calculation consistent with Charts tab
@@ -258,7 +262,18 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                       debounce={100}
                     >
                       <BarChart data={dailyData}>
-                        <XAxis dataKey="date" />
+                        <YearBoundaryLines
+                          points={dateAxisPoints(
+                            dailyData.map((row) => row.date)
+                          )}
+                          mode="point"
+                        />
+                        <XAxis
+                          dataKey="date"
+                          tickFormatter={(date) =>
+                            formatDateInUserTimezone(date, 'MMM dd')
+                          }
+                        />
                         <YAxis
                           domain={dailyDomain}
                           label={{
@@ -276,7 +291,15 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                               : num.toFixed(2);
                           }}
                         />
-                        <Tooltip formatter={formatHoursToReadable} />
+                        <Tooltip
+                          formatter={formatHoursToReadable}
+                          labelFormatter={(date) =>
+                            formatDateInUserTimezone(
+                              String(date),
+                              'MMM dd, yyyy'
+                            )
+                          }
+                        />
                         <Bar
                           dataKey="hours"
                           fill="#6366f1"
@@ -483,8 +506,19 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                       debounce={100}
                     >
                       <LineChart data={trendData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(
+                            trendData.map((row) => row.date)
+                          )}
+                          mode="point"
+                        />
                         <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="date" />
+                        <XAxis
+                          dataKey="date"
+                          tickFormatter={(date) =>
+                            formatDateInUserTimezone(date, 'MMM dd')
+                          }
+                        />
                         <YAxis
                           domain={trendDomain}
                           label={{
@@ -503,7 +537,15 @@ export const FastingReport = ({ fastingData }: FastingReportProps) => {
                               : num.toFixed(2);
                           }}
                         />
-                        <Tooltip formatter={formatHoursToReadable} />
+                        <Tooltip
+                          formatter={formatHoursToReadable}
+                          labelFormatter={(date) =>
+                            formatDateInUserTimezone(
+                              String(date),
+                              'MMM dd, yyyy'
+                            )
+                          }
+                        />
                         <Line
                           type="monotone"
                           dataKey="avg"

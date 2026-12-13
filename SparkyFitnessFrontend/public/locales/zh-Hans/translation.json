@@ -15,7 +15,8 @@
     "symptoms": "症状",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "检验结果",
-    "challenges": "挑战"
+    "challenges": "挑战",
+    "immunizations": "疫苗接种"
   },
   "aboutDialog": {
     "title": "关于SparkyFitness",
@@ -422,7 +423,8 @@
       "todayTab": "今日",
       "adherenceDescriptionAfter": "标签页记录每日摄入.",
       "drPrescriber": "{{prescriber}} 医生",
-      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。"
+      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。",
+      "calculatedTotalDose": "每次总剂量：{{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "服药计划与提醒配置",
@@ -462,7 +464,9 @@
       "startDateRequired": "开始日期（必填）",
       "time": "一天中的时间",
       "weekdays": "选择日期",
-      "supplementDoseScalingEnergy": "每次记录计 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。"
+      "supplementDoseScalingEnergy": "每次记录计 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。",
+      "editRule": "编辑规则",
+      "saveRule": "保存规则"
     },
     "reports": {
       "logTableTitle": "用药记录表",
@@ -695,12 +699,29 @@
     "scheduleManager": {
       "eGForPainFor": "例如：止痛用、头痛用",
       "noScheduleRulesConfiguredYet": "尚未配置任何服药时间规则。",
-      "deleteScheduleRule": "删除服药时间规则"
+      "deleteScheduleRule": "删除服药时间规则",
+      "editScheduleRule": "编辑时间表规则"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "时间表与时段",
+      "scheduleHint": "设置该药物在一天内的服用频率和时间。",
+      "doseOverride": "剂量",
+      "defaultDosePlaceholder": "{{dose}}（默认）",
+      "addTimeSlot": "添加另一个时间",
+      "timeSlotLabel": "时段 {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日两次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "按需服用",
+      "custom": "自定义"
+    }
   },
   "nutrition": {
     "calories": "热量",
@@ -1296,6 +1317,11 @@
       "unlinked": "已取消关联，各自重新计算自己的热量。",
       "unlinkError": "取消关联失败。",
       "loadError": "已同步运动加载失败。"
+    },
+    "vo2Estimate": {
+      "include": "用于 VO2 max 估算",
+      "hint": "比赛、越野跑或心率读数不准的跑步请关闭。其他情况仍会计为跑步。",
+      "saveError": "无法更新 VO2 max 估算。"
     }
   },
   "workoutPresetsManager": {
@@ -1590,7 +1616,13 @@
       "uploading": "正在上传...",
       "pleaseSelectAnImageFile": "请选择一个图片文件",
       "imageMustBeLessThan": "图片必须小于 5MB",
-      "user": "用户"
+      "user": "用户",
+      "menstruationStatus": "月经状况",
+      "menstruationNotSet": "未设置",
+      "menstruating": "有月经",
+      "notMenstruating": "无月经（例如持续使用避孕药）",
+      "postmenopausal": "已绝经",
+      "menstruationStatusHint": "选填。仅 D-A-CH 和 EFSA 的营养素选项会读取，用于选择对应的参考值。"
     },
     "cycle": {
       "title": "生理周期与孕期管理",
@@ -1712,7 +1744,16 @@
       "bacEliminationRateHint": "介于 {{min}} 至 {{max}}，一律按 ‰／小时计。{{default}} 为常见平均值。",
       "bacDisplayUnit": "血液酒精单位",
       "bacPermille": "千分比（‰）",
-      "bacPercent": "百分比（%）"
+      "bacPercent": "百分比（%）",
+      "weightTrendSmoothing": "体重趋势平滑",
+      "weightTrendSma": "7 天平均（默认）",
+      "weightTrendEma": "指数移动平均",
+      "weightTrendSmoothingHint": "图表上的体重趋势线和目标预测如何平滑。仅改变图表外观；你的卡路里目标采用自身的计算方式。",
+      "weightTrendEmaAlpha": "每日新体重占比",
+      "weightTrendEmaAlphaValue": "每日新数据占 {{percent}}%",
+      "weightTrendEmaSmoother": "更平滑",
+      "weightTrendEmaQuicker": "更灵敏",
+      "weightTrendEmaHint": "每次新称重会让趋势线朝它移动该比例。数值较高反应较快；较低则能隐藏更多每日波动。"
     },
     "waterTracking": {
       "title": "饮水量记录设置",
@@ -2340,7 +2381,46 @@
         "title": "训练活动（FIT）"
       },
       "importButton": "导入",
-      "title": "数据导入"
+      "title": "数据导入",
+      "clinical": {
+        "launcherTitle": "C-CDA 病历记录",
+        "launcherDescription": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征和检验组合。",
+        "title": "导入 C-CDA 临床记录",
+        "description": "上传 C-CDA XML 导出文件（例如 Epic MyChart 的 DOC*.XML）或 Lucy .zip 压缩包，即可导入生命体征和历史检验组合。",
+        "selectFilePrompt": "拖放或选择未压缩的 C-CDA .xml 文件，或 MyChart Lucy .zip 压缩包",
+        "dropPrompt": "将你的 C-CDA 文件拖放到此处",
+        "chooseFile": "选择文件",
+        "documentsDetected": "检测到 {{count}} 份文件",
+        "countsSummary": "{{vitals}} 项生命体征 · {{labs}} 项检验结果",
+        "recordsDetected": "检测到 {{count}} 条记录",
+        "toggleVitals": "切换生命体征导入",
+        "toggleLabs": "切换检验导入",
+        "vitalsTab": "生命体征",
+        "labsTab": "检验结果",
+        "samplePreviewTitle": "数据样本预览",
+        "samplePreviewHint": "显示前 {{count}} 条记录",
+        "importCountButton": "导入 {{count}} 条记录",
+        "noVitals": "文件中找不到生命体征",
+        "noLabs": "文件中找不到检验结果",
+        "noRowsSelected": "未选择任何项目导入",
+        "importSuccess": "已导入 {{vitals}} 项生命体征、{{labs}} 项检验结果和 {{immunizations}} 项疫苗",
+        "importSuccessWithReasons": "已导入 {{vitals}} 项生命体征、{{labs}} 项检验结果和 {{immunizations}} 项疫苗（跳过 {{reasons}} 项）",
+        "launcherDescriptionVitalsOnly": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征。",
+        "duplicatesSkipped": "{{count}} 条重复",
+        "nonNumericSkipped": "{{count}} 条非数字",
+        "rangeInvalidSkipped": "{{count}} 条范围无效",
+        "partialImportWithErrors": "{{success}}。错误：{{errors}}",
+        "importFailed": "无法导入临床记录",
+        "readFailed": "无法读取临床健康文件",
+        "countsSummaryAll": "{{vitals}} 项生命体征 · {{labs}} 项检验结果 · {{immunizations}} 项疫苗",
+        "countsSummaryImmunizations": "{{vitals}} 项生命体征 · {{immunizations}} 项疫苗",
+        "toggleImmunizations": "切换疫苗导入",
+        "immunizationsTab": "疫苗接种",
+        "noImmunizations": "文件中找不到疫苗记录",
+        "vaccine": "疫苗",
+        "dose": "剂次",
+        "futureSkipped": "{{count}} 条日期在未来"
+      }
     },
     "developerResources": {
       "description": "访问 API 文档和资源",
@@ -2630,7 +2710,12 @@
         "BALANCED": "均衡（15% 上限）",
         "WHO_IDEAL": "WHO 理想（热量的 5%）",
         "WHO_MAXIMUM": "WHO 最大（热量的 10%）",
-        "AHA_FIXED": "AHA 固定（男 36 克 / 女 25 克）"
+        "AHA_FIXED": "AHA 固定（男 36 克 / 女 25 克）",
+        "DACH_REFERENCE": "D-A-CH 参考值（DGE／ÖGE）",
+        "EFSA_DRV": "EFSA 膳食参考值"
+      },
+      "vitaminLabels": {
+        "EFSA_DRV": "EFSA 膳食参考值（维生素 A 以 RE 计）"
       }
     },
     "cnf": {
@@ -2716,9 +2801,6 @@
       "openFoodFactsPasswordOptional": "Open Food Facts 密码（选填）",
       "leaveBlankToKeepExisting2": "••••••••（留空以保留现有）",
       "appURL": "App URL",
-      "eGHttpsNorishYour": "例如：https://norish.your-domain.com",
-      "eGHttpYourTandoor": "例如：http://your-tandoor-instance.com",
-      "eGHttpYourMealie": "例如：http://your-mealie-instance.com",
       "apiKey": "API 密钥",
       "enterNorishAPIKey": "输入 Norish API 密钥",
       "enterTandoorAPIKey": "输入 Tandoor API 密钥",
@@ -2900,7 +2982,6 @@
     },
     "providerSpecificFields": {
       "appURL": "App URL",
-      "eGHttpYourInstance": "例如：http://your-{{provider_type}}-instance.com",
       "clientID": "Client ID",
       "yazioEmailUsername": "YAZIO 邮箱／用户名",
       "appID": "App ID",
@@ -3124,7 +3205,9 @@
       "footnote": "日志与设置永远都会显示。隐藏标签页仅更改该网站：不会删除任何内容，手机 App 有自身设置。",
       "saveError": "无法保存你的标签页选择。请再试一次。",
       "loadError": "无法加载你的标签页选择。",
-      "actingOnBehalf": "只能更改你自己账户的标签页。"
+      "actingOnBehalf": "只能更改你自己账户的标签页。",
+      "someFeaturesOff": "部分功能已关闭",
+      "manageFeatures": "管理"
     },
     "features": {
       "title": "功能",
@@ -3154,7 +3237,58 @@
       },
       "labResults": {
         "description": "记录血液检验结果，长期追踪每个指标。"
+      },
+      "medications": {
+        "description": "药物、补充剂和 GLP-1 追踪。补充剂的营养素仍会计入你的总量。"
+      },
+      "aiCoaches": {
+        "description": "AI 教练会关注你的食物、训练和睡眠，有值得说的事就发一条短消息。请在“设置 → 健康 → 教练”中设置。"
+      },
+      "oralCare": {
+        "description": "记录刷牙、使用牙线等，附每日目标与连续记录。"
+      },
+      "mindfulness": {
+        "description": "记录呼吸和冥想练习，附呼吸节拍引导和冥想计时器。"
+      },
+      "bloodPressure": {
+        "description": "记录血压读数，在检视中查看趋势。"
+      },
+      "immunizations": {
+        "description": "记录你接种过的疫苗，包括剂次、批号和下次到期日。"
+      },
+      "fasting": {
+        "description": "计时断食，附目标、历史与报告。心情检视仍留在「检视」，进行中的断食会继续运行。"
       }
+    },
+    "foodProviders": {
+      "common": {
+        "getApiKey": "获取 API 密钥",
+        "terms": "条款"
+      },
+      "cooktool": {
+        "help": "免费方案每天包含 1,000 次查询。请用你自己的密钥接受 CookTool 条款。查询结果会缓存 24 小时。",
+        "portalLabel": "CookTool 文档"
+      },
+      "nutrientgraph": {
+        "help": "免费方案每月包含 2,500 次用量。涵盖 USDA、法国 CIQUAL 和美国品牌产品，支持五种语言。查询结果会缓存 24 小时。",
+        "portalLabel": "NutrientGraph 文档"
+      },
+      "food-info": {
+        "help": "免费方案每天包含 100 次请求。可访问多个国家食物数据库的参考食物。查询结果会缓存 24 小时。",
+        "portalLabel": "Food Info 开发者门户"
+      }
+    },
+    "zeppBridgeProvider": {
+      "warningTitle": "第三方集成：需要 ZeppBridge",
+      "warningInstall": "ZeppBridge 是独立的开源项目，并非由 SparkyFitness 开发、维护或支持。只有你自己安装并运行 ZeppBridge，该集成才会生效。想了解它是什么、如何设置，请参阅 <repo>GitHub 上的 ZeppBridge 项目</repo>。",
+      "warningDueDiligence": "ZeppBridge 会登录你的 Zepp 账户，并在你自己的电脑上保留一份健康数据副本。安装前请自行做好评估：阅读其文档和 <privacy>隐私说明</privacy>，确认它要求的权限，再决定是否信任。使用风险由你自己承担。",
+      "warningExperimental": "该集成属于实验性质，是基于 ZeppBridge 公开的 API 构建的，在真实设备上的测试有限。",
+      "baseUrlLabel": "ZeppBridge 地址",
+      "tokenLabel": "拉取令牌",
+      "tokenPlaceholder": "设置为 ZEPPBRIDGE_PULL_TOKEN 的令牌",
+      "overviewNote": "SparkyFitness 只会读取你自己的 ZeppBridge 服务器（用 `zeppbridge-cli serve` 运行）。它永远不会连接 Zepp，也看不到你的 Zepp 登录信息。",
+      "urlNote": "请输入完整地址，包含 http://（或 https://）。若使用 Docker，请将两个容器放在同一网络，并使用容器名称，例如 http://zeppbridge-serve:43921。",
+      "privateNetworkNote": "私有或局域网地址仅适用于管理员账户。如果服务器有多个用户，管理员必须先允许私有网络提供方。"
     }
   },
   "admin": {
@@ -3196,7 +3330,7 @@
       "mcpOAuthAccessWarning": "批准应用即赋予完整 MCP 访问权限，包括可写入或删除数据的工具。请只批准你信任的应用。",
       "mcpOAuthHttpsRequired": "远程 MCP OAuth 需要公网 HTTPS。纯 HTTP 仅支持本机回环开发。",
       "mcpOAuthRedirectAllowlist": "允许的 OAuth 重定向 URI",
-      "mcpOAuthRedirectAllowlistDescription": "每行输入一个完整 URI 或回环模式。使用 http://localhost:*、http://127.0.0.1:* 或 http://[::1]:* 允许桌面客户端使用任意本机回调端口。",
+      "mcpOAuthRedirectAllowlistDescription": "每行输入一个完整 URI 或匹配模式。使用 http://localhost:*、http://127.0.0.1:* 或 http://[::1]:* 可允许桌面客户端使用任意本地回调端口。以 /* 结尾的 HTTPS URI 会允许该主机下的任意路径，Gemini 需要如此（https://oauth-redirect.googleusercontent.com/r/*）。",
       "saveMcpOAuthRedirects": "保存 OAuth 重定向白名单",
       "mcpOAuthRedirectsUpdated": "OAuth 重定向白名单更新成功。",
       "mcpOAuthRedirectsFailed": "OAuth 重定向白名单保存失败。",
@@ -3642,7 +3776,13 @@
     "nextDay": "后一天",
     "average": "平均",
     "range": "范围",
-    "retry": "重试"
+    "retry": "重试",
+    "changeFile": "更换文件",
+    "importing": "导入中…",
+    "notice": "提示",
+    "type": "类型",
+    "unit": "单位",
+    "value": "数值"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -4140,7 +4280,9 @@
     "editFoodDatabase": "编辑食物数据库",
     "editFoodDatabaseDescription": "在数据库中编辑此食物的营养信息.",
     "editingTemporarilyUnavailable": "由于架构更改，编辑食物详情暂时不可用.",
-    "copyFood": "复制食物"
+    "copyFood": "复制食物",
+    "fromTime": "从 {{time}} 起",
+    "nothingLogged": "暂无记录，添加食物"
   },
   "checkIn": {
     "neutral": "状态平平",
@@ -4263,7 +4405,7 @@
     "muscleMass": "肌肉量",
     "recentFasts": "近期禁食",
     "recentFastsDescription": "你最近的禁食记录和状态.",
-    "recentMeasurementsDescription": "你最近的记录，包括测量值、完成的禁食和同步的健康数据.",
+    "recentMeasurementsDescription": "你最近记录的体重、身体指标和自定义类别。",
     "stressLevel": "压力水平",
     "tabs": {
       "fasting": "禁食与心情",
@@ -4272,7 +4414,9 @@
       "sleep": "睡眠",
       "mindfulness": "正念",
       "symptoms": "症状",
-      "oralCare": "口腔护理"
+      "oralCare": "口腔护理",
+      "bloodPressure": "血压",
+      "mood": "心情"
     },
     "noRecentActivity": "未找到近期活动.",
     "failedToLoadPreviousCustom": "无法加载之前的自定义数值。",
@@ -4891,7 +5035,7 @@
       "caloriesBurned": "消耗热量",
       "sets": "训练组数",
       "reps": "动作次数",
-      "weight": "负重数值",
+      "weight": "负重数值 ({{unit}})",
       "notes": "备注信息",
       "category": "运动分类",
       "equipment": "使用器械",
@@ -5256,7 +5400,184 @@
       "resetZoom": "重置缩放",
       "windowEvents": "范围内事件"
     },
-    "oralCareTab": "口腔护理"
+    "oralCareTab": "口腔护理",
+    "customTab": "自定义",
+    "custom": {
+      "loadListFailed": "无法加载你保存的报告。",
+      "loadDataFailed": "无法加载该报告的数据。",
+      "deleted": "报告已删除。",
+      "deleteFailed": "无法删除该报告。",
+      "metrics": {
+        "expenditure": "估算消耗",
+        "weight": "体重",
+        "fiber": "纤维",
+        "sugars": "糖",
+        "sodium": "钠",
+        "saturatedFat": "饱和脂肪",
+        "cholesterol": "胆固醇",
+        "potassium": "钾",
+        "calcium": "钙",
+        "iron": "铁",
+        "water": "饮水量",
+        "bodyFat": "体脂",
+        "waist": "腰围",
+        "systolic": "血压（高压）",
+        "diastolic": "血压（低压）"
+      },
+      "showTrend": "为该组数据画一条直线趋势",
+      "daysUnit": "天",
+      "summary": {
+        "title": "摘要",
+        "series": "数据组",
+        "average": "平均",
+        "lowest": "最低",
+        "highest": "最高",
+        "change": "变化",
+        "trend": "趋势",
+        "perDay": "每日 {{value}}",
+        "perWeek": "每周 {{value}}",
+        "perMonth": "每月 {{value}}",
+        "needsMore": "至少需要 3 个数据点"
+      },
+      "bucket": {
+        "day": "天",
+        "week": "从该日开始的一周",
+        "month": "月"
+      },
+      "exportTable": "导出表格（CSV）",
+      "exportDaily": "导出每日数值（CSV）",
+      "deleteReport": "删除报告",
+      "groupedBy": "按{{bucket}}分组。显示上方选择的日期。",
+      "byDay": "天",
+      "byWeek": "周",
+      "byMonth": "月",
+      "rangeTooLong": "该范围超过 {{days}} 天。请选择较短的范围以查看报告。",
+      "noData": "该日期范围内，这些指标没有可显示的数据。",
+      "rightAxisTag": "· 右侧刻度",
+      "ownerOnly": "自定义报告属于个人，因此仅在你自己的账户可用。",
+      "deleteTitle": "删除该报告？",
+      "deleteBody": "「{{name}}」将被移除。你的数据不受影响。",
+      "emptyTitle": "建立自己的报告",
+      "emptyBody": "将任意指标一起绘制，按天、周或月分组，还可添加公式，例如每公斤体重的蛋白质。保存的报告会保留在此，并使用上方的日期范围。",
+      "createFirst": "创建报告",
+      "pickReport": "选择一份报告",
+      "newReport": "新报告",
+      "editTitle": "编辑报告",
+      "newTitle": "新报告",
+      "builderIntro": "选择要绘制的内容、分组方式，并可选添加由其他数据组构成的公式。日期范围采用「报告」页面顶部所选的范围。",
+      "startFromExample": "从示例开始",
+      "name": "报告名称",
+      "groupBy": "分组方式",
+      "groupDay": "天",
+      "groupWeek": "周",
+      "groupMonth": "月",
+      "groupHint": "一周或一个月会合并其中的日子：分钟和总量相加，体重、心情等水平值取平均。",
+      "seriesName": "名称",
+      "seriesSource": "绘制内容",
+      "sourceMetric": "一个指标",
+      "sourceFormula": "一个公式",
+      "removeSeries": "移除该数据组",
+      "metric": "指标",
+      "formula": "公式",
+      "suggestions": "匹配的字段",
+      "inThisReport": "在此报告中",
+      "formulaHint": "开始输入指标名称即可看到匹配项，例如 protein / weight。可使用数字、+ - * / ^ 和 ( )。函数：{{functions}}。每天、每周或每月都按该期间自身的数值计算。",
+      "insertMetric": "插入指标",
+      "axis": "刻度",
+      "axisLeft": "左侧刻度",
+      "axisRight": "右侧刻度",
+      "chartType": "绘制方式",
+      "chartLine": "折线",
+      "chartBar": "柱状",
+      "chartArea": "面积",
+      "smoothing": "平滑",
+      "smoothingNone": "不平滑",
+      "smoothingSma": "7 点平均",
+      "smoothingEma": "指数平均",
+      "idInFormulas": "公式中的名称",
+      "idInvalid": "使用小写字母、数字和下划线，须以字母开头（最多 24 个字符）。",
+      "idIsFunction": "「{{id}}」是某个公式函数的名称。",
+      "idDuplicate": "有两组数据都叫「{{id}}」。",
+      "formulaNeedsMetricName": "公式至少要使用一个指标。",
+      "formulaDefaultLabel": "公式",
+      "labelRequired": "请为该数据组命名。",
+      "colour": "颜色",
+      "colourN": "颜色 {{n}}",
+      "addSeries": "添加一组数据",
+      "nameTaken": "你已有一份同名报告。",
+      "limitReached": "最多可保存 50 份报告。请删除一份以腾出空间。",
+      "saveFailed": "无法保存该报告。",
+      "formulaErrors": {
+        "empty": "请输入公式",
+        "tooLong": "公式最多 {{limit}} 个字符",
+        "badNumber": "「{{token}}」不是数字",
+        "badChar": "此处不可使用「{{token}}」",
+        "tooManyNodes": "该公式过长",
+        "tooDeep": "该公式嵌套层级过深",
+        "unknownFunction": "「{{name}}」不是函数。可使用：{{allowed}}",
+        "unknownMetric": "「{{name}}」不是指标，也不是你的数据组。请在「插入指标」中选择。",
+        "wrongArity": "{{name}} 需使用 {{min}} 至 {{max}} 个数值",
+        "missingCloseParen": "缺少一个右括号「)」",
+        "unexpectedEnd": "公式结束得太早",
+        "unexpectedToken": "不应出现「{{token}}」"
+      },
+      "templates": {
+        "proteinPerWeight": {
+          "title": "每公斤体重的蛋白质",
+          "description": "每周蛋白质除以每周体重，看看减重或增重时摄入量是否跟得上。"
+        },
+        "intakeVsExpenditure": {
+          "name": "摄入对比估算消耗",
+          "description": "你吃了多少，对比 App 估算你消耗多少，以及每周两者之间的差距。"
+        },
+        "weightAndCalories": {
+          "name": "体重和卡路里",
+          "description": "体重数值与平均摄入量并列，查看两者如何相互跟随。"
+        },
+        "bloodPressure": {
+          "name": "血压走势",
+          "description": "两项血压数值按周显示，各自附一条直线趋势。"
+        },
+        "labels": {
+          "protein": "蛋白质",
+          "proteinPerWeight": "每公斤体重的蛋白质",
+          "weight": "体重",
+          "calories": "摄入卡路里",
+          "expenditure": "估算消耗",
+          "gap": "摄入减消耗"
+        }
+      }
+    },
+    "expenditure": {
+      "title": "消耗",
+      "subtitle": "按你的体重和饮食记录估算每日燃烧的能量。属于估算，并非实测。",
+      "loadFailed": "无法加载你的消耗估算。",
+      "estimate": "估算燃烧",
+      "formulaEstimate": "公式估算",
+      "avgIntake": "平均摄入",
+      "target": "卡路里目标",
+      "weightTrend": "体重趋势",
+      "capped": "限制在公式估算 {{value}} {{unit}} 之内",
+      "cappedLegend": "限制在公式 {{value}} {{unit}} 之内",
+      "rangeTooLong": "请选择最多 {{days}} 天的范围以查看消耗估算。",
+      "limitAbove": "已达上限：你的记录显示更高，但估算最多只能与你个人资料的公式相差 {{value}} {{unit}}。请检查活动量是否设置过低。",
+      "limitBelow": "已达上限：你的记录显示更低，但估算最多只能与你个人资料的公式相差 {{value}} {{unit}}。请检查活动量是否设置过高。",
+      "limitUnknown": "已达上限：估算最多只能与你个人资料的公式相差 {{value}} {{unit}}。请检查你的活动量。",
+      "now": "现在：每日 {{value}} {{unit}}",
+      "lastWeighIn": "上次称重为 {{days}} 天前",
+      "emptyTitle": "该范围尚无足够数据",
+      "emptyBody": "个性化估算需要 {{span}} 天内至少 {{weighIns}} 次称重，以及 {{calorieDays}} 天的饮食记录。在此之前会采用你个人资料的公式。",
+      "emptyProgress": "目前累计：{{weighIns}} 次称重和 {{calorieDays}} 天饮食。",
+      "weeklyNote": "范围这么长时每周一个数据点。估算不会变化得更快。每次都按你的记录和当时的卡路里设置重新计算，因此修正旧记录会重绘过去的线。",
+      "dailyNote": "每天都按你的记录和当时的卡路里设置重新计算，因此修正旧记录会重绘过去的线。",
+      "state": {
+        "measured": "自适应估算",
+        "learning": "仍在学习中",
+        "held": "沿用上次（近期无称重）",
+        "fading": "逐步退回公式",
+        "fallback": "公式估算（未实测）"
+      }
+    }
   },
   "sleepHealth": {
     "hrvStatus": "心率变异性状态",
@@ -5457,7 +5778,8 @@
     "muscleMass2": "肌肉量（{{weightUnit}}）",
     "boneMass2": "骨量（{{weightUnit}}）",
     "bmr2": "BMR（{{energyUnitString}}）",
-    "value": "数值（{{value}}）"
+    "value": "数值（{{value}}）",
+    "rawSeriesValue": "数值"
   },
   "moodReports": {
     "title": "心情数据报表",
@@ -6134,12 +6456,16 @@
       "mineralAlgorithms": {
         "RDA_STANDARD": "RDA 标准（按年龄／性别）",
         "ATHLETIC_PERFORMANCE": "运动表现",
-        "HEART_HEALTH": "心脏健康（低钠）"
+        "HEART_HEALTH": "心脏健康（低钠）",
+        "DACH_REFERENCE": "D-A-CH 参考值（DGE／ÖGE）",
+        "EFSA_DRV": "EFSA 膳食参考值"
       },
       "vitaminAlgorithms": {
         "RDA_STANDARD": "RDA 标准",
         "IMMUNE_SUPPORT": "免疫支持",
-        "ANTIOXIDANT_FOCUS": "抗氧化重点"
+        "ANTIOXIDANT_FOCUS": "抗氧化重点",
+        "DACH_REFERENCE": "D-A-CH 参考值（DGE／ÖGE）",
+        "EFSA_DRV": "EFSA 膳食参考值（维生素 A 以 RE 计）"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "WHO 指南（上限 10%）",
@@ -6298,7 +6624,8 @@
       "off": "关闭",
       "calorieBuyback2": "热量回补：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
-    }
+    },
+    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。"
   },
   "cycle": {
     "hub": "经期与孕期总面板",
@@ -7441,7 +7768,8 @@
       "error": "无法保存断食偏好。",
       "errorLoading": "无法加载偏好。",
       "retry": "重试",
-      "calorieThresholdWithUnit": "热量阈值（{{unit}}）"
+      "calorieThresholdWithUnit": "热量阈值（{{unit}}）",
+      "off": "该网站已关闭断食。你的设置会保留：开启后即可在此更改。"
     },
     "endFastDialog": {
       "fastCompleted": "断食完成！🎉",
@@ -7554,7 +7882,18 @@
     "intervalsRemoveTitle": "已移除推送的营养数据",
     "intervalsRemoveDetails": "已清除 {{cleared}} 天，另有 {{kept}} 天被其他 App 更改而保留，{{failed}} 个失败。",
     "intervalsRemoveError": "无法移除已推送的营养数据。请再试一次。",
-    "intervalsPushToggleError": "无法保存 Intervals.icu 营养推送设置。"
+    "intervalsPushToggleError": "无法保存 Intervals.icu 营养推送设置。",
+    "zeppbridgeSyncSuccessTitle": "ZeppBridge 同步成功",
+    "zeppbridgeSyncDetails": "已同步：{{sleepImported}} 段睡眠、{{workoutsImported}} 次运动（其中 {{workoutDetailsImported}} 次含路线或心率）、{{metricDays}} 天指标（{{failed}} 项失败，{{workoutDetailsFailed}} 项运动详情缺失）。",
+    "zeppbridgeSyncIncompleteTitle": "ZeppBridge 同步有问题",
+    "zeppbridgeSyncError": "ZeppBridge 同步失败。请检查设置中的 ZeppBridge 地址和拉取令牌，并确认 ZeppBridge 服务器正在运行。",
+    "zeppbridgeTestSuccessTitle": "ZeppBridge 连接正常",
+    "zeppbridgeTestSuccessDetails": "ZeppBridge {{version}} 已响应。",
+    "zeppbridgeTestError": "无法连接 ZeppBridge。请检查地址（须包含 http://）和拉取令牌。",
+    "zeppbridgeTestButton": "测试连接",
+    "zeppbridgeDisconnectConfirm": "确定要断开 ZeppBridge 连接吗？该集成会停用，直到你再次启用为止。已导入的数据会保留。",
+    "zeppbridgeThirdPartyNote": "第三方集成：需要 <repo>ZeppBridge</repo>，这是独立项目，不受 SparkyFitness 支持，需在你自己电脑上运行。",
+    "zeppbridgeDuplicateNote": "如果 Zepp 应用同时写入 Apple Health 或 Health Connect，而你又在这里同步该来源，同一晚睡眠或同一场运动可能出现两次。请只用其中一个。"
   },
   "mealCreation": {
     "convertToMeal": "从日记创建餐食",
@@ -7609,7 +7948,9 @@
     "errorLoadingBmr": "加载最近 BMR 失败.",
     "errorLoadingBodyFat": "加载最近体脂失败.",
     "errorLoadingHeight": "加载最近身高失败.",
-    "errorLoadingWeight": "加载最近体重失败."
+    "errorLoadingWeight": "加载最近体重失败.",
+    "rawSeries": "数据组",
+    "rawSeriesReadings_other": "数据组，{{count}} 个读数"
   },
   "mfaChallenge": {
     "challengeTitle": "MFA 验证",
@@ -9331,7 +9672,9 @@
       "couldNotAddSchedule": "无法添加时间表。",
       "scheduleAdded": "时间表已添加。",
       "couldNotDeleteSchedule": "无法删除时间表。",
-      "scheduleDeleted": "时间表已删除。"
+      "scheduleDeleted": "时间表已删除。",
+      "couldNotUpdateSchedule": "无法更新时间表。",
+      "scheduleUpdated": "时间表已更新。"
     },
     "usePregnancy": {
       "failedToLoadAppointments": "无法加载预约。",
@@ -9387,6 +9730,9 @@
       "updatedOfFoodS": "已更新 {{updated}}／{{total}} 种食物。",
       "syncFailed": "同步失败",
       "couldNotSyncAllergensPlease": "无法同步过敏原。请重试。"
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "无法加载 VO2 max 读数。"
     }
   },
   "allergenBadges": {
@@ -9512,7 +9858,17 @@
       "supersetA": "超级组 A",
       "supersetB": "超级组 B",
       "supersetC": "超级组 C",
-      "supersetD": "超级组 D"
+      "supersetD": "超级组 D",
+      "deloadAfterMisses": "减载前的未达标次数",
+      "deloadHint": "连续几次训练可以未达标（保持同一重量），下一次才按减载百分比降重。填 0 表示第一次未达标就减载。留空则只保持重量。",
+      "deloadPercent": "减载 %",
+      "amrapBonus": "AMRAP 额外次数门槛",
+      "amrapBonusHint": "当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数。",
+      "amrapBonusMultiplier": "加幅倍数",
+      "deloadGuide": "仅适用于重量递增。一次未达标会保持重量；当连续未达标次数超过你允许的上限，下一次会按减载百分比降重（留空为 10%），并向下取整到可装载的重量。成功或改变重量会重新计数。",
+      "deloadGuideExample": "示例：填 0 即第一次未达标就减载；3 配 10%（StrongLifts 5×5）。",
+      "amrapBonusGuide": "仅适用于重量递增。当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数（留空为 2×）。",
+      "amrapBonusGuideExample": "示例：10 次、2×（GreySkull LP 在最后一组达 10 次以上会加倍加幅）。"
     },
     "workoutPlansManager": {
       "openMenu": "打开菜单"
@@ -9545,7 +9901,9 @@
       "loadingCameraModule": "正在加载相机模块…"
     },
     "foodResultCard": {
-      "gi": "GI：{{glycemic_index}}"
+      "gi": "GI：{{glycemic_index}}",
+      "tapForFullNutrition": "点击查看完整营养",
+      "tapForNutrition": "点击查看营养"
     },
     "searchingBarcode": "正在搜索条码",
     "lookingUp": "查询中：{{barcode}}…",
@@ -9759,7 +10117,10 @@
       "last30Days": "最近 30 天",
       "last90Days": "最近 90 天",
       "n6Months": "6 个月",
-      "n1Year": "1 年"
+      "n1Year": "1 年",
+      "n2Years": "2 年",
+      "n3Years": "3 年",
+      "n5Years": "5 年"
     },
     "dialog": {
       "closeWindow": "关闭窗口",
@@ -10138,7 +10499,6 @@
   },
   "fitnessFatigue": {
     "title": "准备度与状态",
-    "subtitle": "依据训练状态、睡眠与静息心率，评估你今天的准备程度。",
     "loadFailed": "准备度与状态加载失败。",
     "outOf": "准备度（满分 100）",
     "fitness": "体能",
@@ -10148,8 +10508,7 @@
     "level": {
       "high": "可以进行高强度训练。",
       "moderate": "适合一般训练，但不建议最高强度。",
-      "low": "尚未恢复。建议轻松一天或休息。",
-      "noData": "数据不足。请记录运动与睡眠以查看准备度。"
+      "low": "尚未恢复。建议轻松一天或休息。"
     },
     "status": {
       "fresh": "状态清爽：近期训练相对你已建立的基准偏轻。",
@@ -10162,12 +10521,6 @@
       "sleep": "睡眠",
       "restingHeartRate": "静息心率",
       "hrv": "HRV"
-    },
-    "vital": {
-      "hrv": "{{current}} ms，对比你平时的 {{baseline}} ms",
-      "hrvNights": "{{current}} ms，对比你平时的 {{baseline}} ms（{{count}} 晚中位数）",
-      "restingHeartRate": "{{current}} bpm，对比你平时的 {{baseline}} bpm",
-      "restingHeartRateNights": "{{current}} bpm，对比你平时的 {{baseline}} bpm（{{count}} 晚中位数）"
     }
   },
   "runEstimates": {
@@ -10218,7 +10571,8 @@
       "strengthVolume": "力量训练量",
       "trainingLoad": "训练负荷",
       "weightTrend": "体重趋势",
-      "steps": "步数"
+      "steps": "步数",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "冥想中"
@@ -10772,7 +11126,10 @@
       "nothingFound": "该报告中找不到结果。",
       "readFailed": "无法打开该文件。",
       "photoTooLarge": "该照片过大无法读取（上限 6 MB）。请试较小的照片或截图。",
-      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。"
+      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。",
+      "dataCta": "导入数据",
+      "fromReport": "从报告（PDF／图片）",
+      "clinicalRecord": "从 C-CDA（XML／zip）"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
@@ -10783,7 +11140,9 @@
     "notes": "备注",
     "valueInvalid": "请输入指标与数字结果。",
     "historyCutOff": "历史最多显示最新 {{count}} 个结果。",
-    "dateInvalid": "请输入检验日期。"
+    "dateInvalid": "请输入检验日期。",
+    "refRange": "参考范围",
+    "testName": "检验名称"
   },
   "recipeImport": {
     "inactive": "未启用",
@@ -10828,7 +11187,7 @@
     "confirmSync": "确认营养同步",
     "syncReviewHelp": "更新 Mealie 前，请核对并确认当前已保存餐食的营养。日志更改分开处理。",
     "syncNeedsCompleteMeal": "同步前，请先核对已保存餐食的食材并补齐营养。",
-    "sourceIngredient": "Mealie 食材",
+    "sourceIngredient": "来源食材",
     "savedChoice": "已保存选择",
     "savedSuggestion": "由上次导入建议",
     "confirmSavedChoice": "确认已保存选择",
@@ -10880,25 +11239,25 @@
     "sync": "同步营养到 Mealie",
     "loadingRecipes": "正在加载食谱…",
     "noRecipes": "找不到食谱。",
-    "title": "导入 Mealie 食材",
+    "title": "导入食谱食材",
     "ownerOnly": "请切换到你自己的个人资料才能导入或同步食谱。",
     "suggestFailed": "无法加载建议。请自行选择食物。",
     "reviewIngredients": "核对食材",
     "recipeYield_other": "食谱可做 {{servings}} 份",
     "noDeclaredNutrition": "没有申报营养",
-    "missingNutritionHint": "该 Mealie 食谱没有申报营养。请用匹配到的食材计算。",
+    "missingNutritionHint": "该食谱未申报营养数据。请用匹配到的食材计算。",
     "importAsMeal": "将食材导入为餐食",
     "searchMacros": "蛋白质 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g",
     "unsavedIngredients": "同步营养到 Mealie 前，请先保存或舍弃食材更改。",
     "nutritionSummary": "整份食谱营养预览",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · 蛋白质 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g",
-    "nutritionPending": "请确认所有食材都有完整营养与兼容单位，才能预览食谱总计。未知数值不会视为零。",
-    "description": "使用有营养数据的食物，从 Mealie 食谱创建可重复使用餐食。保存后，营养同步是另一个操作。",
-    "provider": "Mealie 提供商",
-    "selectProvider": "请选择一个 Mealie 提供商",
+    "nutritionPending": "确认所有食材都有完整营养和兼容单位，才能预览整份食谱的总计。未知数值不会当作零计算。",
+    "description": "使用有营养数据的食物，从食谱创建可重复使用的餐点。保存后，营养同步为另一个操作。",
+    "provider": "食谱提供商",
+    "selectProvider": "选择一个食谱提供商",
     "loadingProviders": "正在加载提供商…",
-    "configureProvider": "请先在「设置 → 外部提供商」添加已启用的个人 Mealie 提供商。",
-    "searchRecipes": "搜索 Mealie 食谱",
+    "configureProvider": "请先在「设置 → 外部提供商」添加一个已启用的个人 Mealie、Tandoor 或 Norish 提供商。",
+    "searchRecipes": "搜索食谱",
     "search": "搜索",
     "explicitUnitAmount": "请以 {{unit}} 输入整份食谱分量，或提供明确单位换算。来源分量不会在不兼容单位间换算。",
     "page": "第 {{page}} 页",
@@ -10928,7 +11287,27 @@
     "source": "Mealie 食谱来源",
     "syncUnavailable": "该餐食可供记录。来源分量、单位、份数或对应不支持安全同步；请更正来源后再导入新的基础餐食。",
     "syncing": "正在同步营养…",
-    "lastSynced": "上次确认同步：{{time}}"
+    "lastSynced": "上次确认同步：{{time}}",
+    "macroProteinShort": "蛋 {{value}} g",
+    "macroCarbsShort": "碳 {{value}} g",
+    "macroFatShort": "脂 {{value}} g",
+    "macroProteinVerbose": "蛋白质 {{value}} g",
+    "macroCarbsVerbose": "碳水 {{value}} g",
+    "macroFatVerbose": "脂肪 {{value}} g",
+    "perServingPreview": "每份",
+    "removeIngredient": "移除 {{name}}",
+    "perServingSuffix": "每份",
+    "matchingProgress": "匹配中 {{done}}／{{total}}…",
+    "suggestingProgress": "生成建议中 {{done}}／{{total}}…",
+    "confirmAllSuggested": "确认全部建议",
+    "weightHelpLabel": "关于煮熟后的重量",
+    "columnActions": "操作",
+    "columnIngredient": "食谱食材",
+    "columnMatched": "匹配食物和份量",
+    "hideAlternatives": "隐藏其他匹配",
+    "ingredientCount_other": "{{count}} 项食材",
+    "noFoodMatchedYet": "尚未匹配到食物 — 请搜索或运行建议。",
+    "otherMatches_other": "另有 {{count}} 个匹配"
   },
   "oralCare": {
     "title": "口腔护理",
@@ -11452,7 +11831,8 @@
       "miles": "{{value}} mi",
       "km": "{{value}} km",
       "days_other": "{{count}} 天",
-      "metres": "{{value}} m"
+      "metres": "{{value}} m",
+      "feet": "{{value}} ft"
     },
     "units": {
       "points": "分",
@@ -11461,7 +11841,8 @@
       "miles": "英里",
       "km": "公里",
       "days": "天",
-      "metres": "米"
+      "metres": "米",
+      "feet": "英尺"
     },
     "periodRange": "{{start}} – {{end}}",
     "widget": {
@@ -11489,5 +11870,531 @@
       "distance": "距离",
       "pace": "配速"
     }
+  },
+  "coaches": {
+    "saved": "已保存。",
+    "saveFailed": "无法保存你的教练设置。",
+    "previewFailed": "无法检查该教练。",
+    "because": "原因：{{reason}}",
+    "rulesToggle": "何时会发声",
+    "settings": {
+      "title": "教练",
+      "description": "AI 教练会查看你的数据，重要时会发声",
+      "off": "教练已关闭。开启后即可收到查看你食物、训练和睡眠的教练发来的短消息。",
+      "turnOn": "开启教练",
+      "loadError": "无法加载你的教练。",
+      "weekday": "运行日",
+      "focusHabit": "要专注的习惯",
+      "noHabit": "暂无"
+    },
+    "aboutMe": {
+      "title": "关于我",
+      "description": "你的教练和 Sparky 对话会使用这些数据。你可以随时更改或清除。",
+      "diet": "饮食",
+      "tone": "语气",
+      "notSet": "未设置",
+      "foodsAvoid": "要避免的食物",
+      "foodsPrefer": "我喜欢的食物",
+      "notes": "教练还应该知道什么",
+      "allergies": "过敏",
+      "noAllergies": "未保存任何项目。",
+      "allergiesHint": "在“设置 → 营养与饮食 → 过敏原偏好”中管理。",
+      "clear": "全部清除",
+      "clearTitle": "清除“关于我”？",
+      "clearDescription": "你的饮食、语气、食物和备注会从所有教练和 Sparky 对话中移除。过敏设置不受影响。"
+    },
+    "diets": {
+      "omnivore": "无限制",
+      "vegetarian": "素食",
+      "vegan": "纯素",
+      "pescatarian": "鱼素",
+      "keto": "生酮",
+      "halal": "清真",
+      "kosher": "犹太洁食",
+      "other": "其他"
+    },
+    "tones": {
+      "friendly": "友善且简短",
+      "direct": "直接",
+      "encouraging": "鼓励",
+      "neutral": "中性"
+    },
+    "schedule": {
+      "title": "教练何时查看",
+      "description": "教练只会在这些时间（你自己的时区）查看你的数据，且只在有值得说的事时才发声。",
+      "checkInTime": "查看时间",
+      "removeTime": "删除此时间",
+      "addTime": "添加一个时间",
+      "maxMessages": "每天最多多少条消息",
+      "maxMessagesTooltip": "限制所有已开启教练每天合计的消息数量，避免通知过多，并减少 AI 用量。"
+    },
+    "pause": {
+      "title": "暂停教练",
+      "description": "生病、旅行或受伤了？教练会保持静默，直到你选择的日期。",
+      "until": "暂停至 {{date}}。",
+      "untilLabel": "至",
+      "reason": "原因",
+      "pause": "暂停",
+      "resume": "立即恢复",
+      "reasons": {
+        "sick": "生病",
+        "travel": "旅行",
+        "injury": "受伤",
+        "other": "其他"
+      }
+    },
+    "list": {
+      "title": "你的教练",
+      "cost": "教练只在有规则匹配时才使用你的 AI 提供商。没有提供商时，会改为收到一条固定短消息。",
+      "create": "自己创建一个教练",
+      "limit": "你自己的教练已达到 {{count}} 个上限。",
+      "aiDecides": "由 AI 决定何时发声。",
+      "customRules": "{{count}} 条规则"
+    },
+    "preview": {
+      "button": "现在会发声吗？",
+      "tooltip": "用今天已记录的食物和运动模拟该教练，查看是否有规则现在触发，不消耗 AI token。",
+      "yes": "会，它会发声：",
+      "no": "不会。当前没有匹配项，因此它会保持静默。",
+      "today": "预览今天",
+      "aiDecides": "每次查看都由 AI 决定，因此这里无法预先检查。"
+    },
+    "thread": {
+      "sparky": "Sparky",
+      "label": "对话对象",
+      "unread": "{{count}} 条未读",
+      "readOnly": "请在设置中添加 AI 提供商，才能回复你的教练。",
+      "otherUnread": "未读消息"
+    },
+    "names": {
+      "recovery": "恢复",
+      "consistency": "持续",
+      "nutrition": "营养",
+      "sleep_recovery": "睡眠与恢复",
+      "custom": "教练",
+      "daily_outlook": "每日展望",
+      "weekly_review": "每周回顾",
+      "training": "训练",
+      "habits": "习惯"
+    },
+    "descriptions": {
+      "recovery": "同时查看训练和食物，让你在辛苦训练后吃够蛋白质和碳水。",
+      "consistency": "留意记录空档和连续记录，帮你温和地重新开始。",
+      "nutrition": "查看今天的蛋白质、纤维、热量和水分与目标的差距。",
+      "sleep_recovery": "对比昨晚睡眠与你的平常水平，以及近期训练。",
+      "daily_outlook": "每天早上：根据睡眠和近期训练，说明今天可以冲、正常或放松。",
+      "weekly_review": "每周一次：这一周表现如何，若体重趋势允许，建议新的热量目标。",
+      "training": "查看你的举重，在重量可以上调或放松时提出计划调整。",
+      "habits": "一次帮一个习惯，晚上有温和提醒。"
+    },
+    "when": {
+      "morning": "早上",
+      "evening": "晚上",
+      "any": "任何查看",
+      "first_morning": "第一次早上查看",
+      "weekday": "每周一次",
+      "after_workout": "运动之后"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "小时",
+      "minutes": "分钟",
+      "days": "天",
+      "ratio": "比例",
+      "direction": "方向",
+      "count": "数量",
+      "flag": "标记",
+      "phase": "阶段"
+    },
+    "directions": {
+      "toward": "趋向目标",
+      "away": "远离目标",
+      "flat": "平稳",
+      "fertile": "受孕期",
+      "ovulation": "排卵期",
+      "menstrual": "月经期",
+      "follicular": "卵泡期",
+      "luteal": "黄体期"
+    },
+    "ops": {
+      "lt": "低于",
+      "lte": "最多为",
+      "gt": "高于",
+      "gte": "至少为",
+      "eq": "等于"
+    },
+    "signals": {
+      "protein_pct_of_goal": "蛋白质（占目标 %）",
+      "carbs_pct_of_goal": "碳水（占目标 %）",
+      "fiber_pct_of_goal": "纤维（占目标 %）",
+      "calories_pct_of_goal": "热量（占目标 %）",
+      "water_pct_of_goal": "水分（占目标 %）",
+      "hours_since_strength": "距离上次力量训练多少小时",
+      "hours_since_hard_cardio": "距离上次高强度有氧多少小时",
+      "sleep_minutes_vs_avg": "睡眠相对你的平常水平",
+      "training_load_ratio": "训练负荷对比 4 周平均",
+      "weight_trend_direction": "体重趋势",
+      "days_since_last_log": "距离上次记录多少天",
+      "logging_streak_days": "连续记录天数",
+      "new_prs_since_last_checkin": "新个人记录",
+      "protein_goal_hit_streak_days": "连续达到蛋白质目标的天数",
+      "calorie_goal_hit_streak_days": "连续达到热量目标的天数",
+      "stalled_lifts": "停滞不前的举重项目",
+      "mood_checkin_today": "今天心情记录（1 = 有）",
+      "focus_habit_done_today": "今天完成专注习惯（1 = 有）",
+      "focus_habit_streak_days": "专注习惯连续天数",
+      "cycle_phase": "月经周期阶段",
+      "workout_is_strength": "运动属于力量训练（1 = 是）",
+      "workout_is_cardio": "运动属于有氧（1 = 是）",
+      "workout_duration_min": "运动时长",
+      "workout_hard": "运动属于高强度（1 = 是）",
+      "workout_new_pr": "运动创下记录（1 = 是）"
+    },
+    "rules": {
+      "recovery": {
+        "protein_after_strength": "力量训练后蛋白质偏低",
+        "carbs_after_hard_cardio": "高强度有氧后碳水偏低",
+        "after_strength_session": "完成一次辛苦力量训练",
+        "new_pr": "你创下记录"
+      },
+      "consistency": {
+        "logging_gap": "你有一段时间没有记录",
+        "nothing_logged_today": "今天暂无任何记录",
+        "streak_7": "连续记录一周",
+        "streak_30": "连续记录一个月",
+        "energy_question": "问我今天精神如何"
+      },
+      "nutrition": {
+        "fiber_low": "纤维偏低",
+        "protein_low": "蛋白质偏低",
+        "water_low": "水分偏低",
+        "protein_streak": "连续几天达到蛋白质目标"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "高负荷一周前睡眠不足",
+        "short_sleep": "睡眠比平常短很多"
+      },
+      "daily_outlook": {
+        "outlook": "早上展望"
+      },
+      "weekly_review": {
+        "weekly": "每周回顾"
+      },
+      "training": {
+        "weekly_plan_review": "每周训练计划回顾",
+        "stall": "有举重项目停滞",
+        "after_workout_review": "运动之后"
+      },
+      "habits": {
+        "not_done_evening": "今天尚未完成习惯",
+        "streak_win": "习惯连续记录"
+      }
+    },
+    "templates": {
+      "recovery": {
+        "protein_after_strength": "你完成力量训练 {{hours_since_strength}} 小时，蛋白质达到目标的 {{protein_pct_of_goal}}%。吃一餐高蛋白食物有助恢复。",
+        "carbs_after_hard_cardio": "完成高强度有氧后，碳水达到目标的 {{carbs_pct_of_goal}}%。补充一些碳水有助恢复体力。",
+        "after_strength_session": "这次练得不错（{{workout_minutes}} 分钟）。接下来几小时内吃一餐高蛋白食物有助恢复。",
+        "new_pr": "你创下新个人记录。做得很好。"
+      },
+      "consistency": {
+        "logging_gap": "你已经 {{days_since_last_log}} 天没有记录。不必补齐，记录下一餐就能回到正轨。",
+        "nothing_logged_today": "今天暂无任何记录。记录下一餐就足以开始。",
+        "streak_7": "你已经连续记录 {{logging_streak_days}} 天。保持得很好。",
+        "streak_30": "连续 {{logging_streak_days}} 天都有记录。这是真正的习惯。"
+      },
+      "nutrition": {
+        "fiber_low": "纤维达到目标的 {{fiber_pct_of_goal}}%。蔬菜、水果、豆类或燕麦都会有帮助。",
+        "protein_low": "今天蛋白质达到目标的 {{protein_pct_of_goal}}%。可以考虑吃一餐高蛋白食物。",
+        "water_low": "水分达到目标的 {{water_pct_of_goal}}%。喝一两杯会有帮助。",
+        "protein_streak": "你已经连续 {{protein_goal_hit_streak_days}} 天达到蛋白质目标。"
+      },
+      "sleep_recovery": {
+        "short_sleep_high_load": "你睡得比平常少，而训练负荷偏高。今天可以考虑做轻松一点。",
+        "short_sleep": "你睡得比平常少很多。今天放松一点，保住今晚的睡眠。"
+      },
+      "daily_outlook": {
+        "outlook": {
+          "push": "今天可以冲：近期训练负荷轻，你也休息充足。",
+          "normal": "正常训练日：睡眠和训练负荷都比较稳定。",
+          "easy": "今天放松一点：睡眠不足或训练周负荷重，都表示需要恢复。"
+        }
+      },
+      "weekly_review": {
+        "weekly": "你这一周：在 {{days_logged}} 个有记录的日子，大约 {{followed_target_percent}}% 达到目标。"
+      },
+      "training": {
+        "weekly_plan_review": "每周查看你的训练计划。",
+        "stall": "你有 {{stalled_lifts}} 个举重项目已经停滞。",
+        "after_workout_review": "这次练得不错（{{workout_minutes}} 分钟）。"
+      },
+      "habits": {
+        "streak_win": "专注习惯连续 {{focus_habit_streak_days}} 天。继续保持。"
+      }
+    },
+    "answerFailed": "无法保存你的答案。",
+    "kind": {
+      "win": "成果",
+      "outlook": "展望"
+    },
+    "weekdays": {
+      "0": "星期日",
+      "1": "星期一",
+      "2": "星期二",
+      "3": "星期三",
+      "4": "星期四",
+      "5": "星期五",
+      "6": "星期六"
+    },
+    "editor": {
+      "created": "教练已创建。",
+      "deleted": "教练已删除。",
+      "newTitle": "自己创建一个教练",
+      "editTitle": "编辑教练",
+      "description": "选择它谈论什么、可以查看什么，以及何时发声。",
+      "name": "名称",
+      "instructions": "它应该如何跟我说话",
+      "access": "它可以查看什么",
+      "when": "它应该何时发声",
+      "modeRules": "只在这些规则匹配时",
+      "modeRulesHint": "在没有规则匹配之前，不会使用 AI。",
+      "modeAi": "交给 AI 决定",
+      "modeAiHint": "每次查看使用一次 AI 调用（一天最多 {{count}} 次）来决定是否发声。",
+      "modeAiNeedsProvider": "需要 AI 提供商。请先在设置中添加一个。",
+      "aiRule": "它应该留意什么？",
+      "aiRulePlaceholder": "如果 3 月 14 日半马之前有什么不对劲，告诉我。",
+      "addRule": "添加一条规则",
+      "removeRule": "删除这条规则",
+      "addCondition": "添加另一个条件",
+      "removeCondition": "删除该条件",
+      "whenLabel": "何时",
+      "signalLabel": "要留意的数字",
+      "valueLabel": "数值",
+      "opLabel": "比较",
+      "deleteTitle": "删除该教练？",
+      "deleteBody": "其设置会被移除。它已经发送的消息会留在对话中。"
+    },
+    "suggestion": {
+      "goalDayProtein": "今天蛋白质目标提高到 {{to}} g（原本 {{from}} g）？明天会回到你平时的设置。",
+      "calorieTarget": "从今天起新的每日热量目标：{{to}} {{unit}}（当前 {{from}}）。",
+      "planChanges": "训练计划调整：{{up}} 次加重、{{down}} 天放松。",
+      "apply": "应用",
+      "dismiss": "不用了",
+      "applyFailed": "无法应用。可能已处理，或当前已不适用。",
+      "status": {
+        "applied": "已应用。",
+        "dismissed": "未应用。",
+        "expired": "这是另一天的建议。"
+      }
+    },
+    "feedback": {
+      "helpful": "有帮助",
+      "notHelpful": "没有帮助"
+    },
+    "knowledge": {
+      "title": "我的教练知道什么",
+      "nothing": "“关于我”尚未保存任何内容。",
+      "avoids": "避免：{{foods}}",
+      "likes": "喜欢：{{foods}}",
+      "allergies": "过敏：{{list}}",
+      "noCoaches": "没有教练开启。",
+      "muted": "已停止提及：{{rule}}",
+      "unmute": "重新开启"
+    },
+    "questions": {
+      "answer": "你的答案",
+      "low": "低",
+      "high": "高",
+      "yes": "是",
+      "notYetButton": "尚未",
+      "markedDone": "已标记完成。",
+      "notYet": "记下了。今天尚未完成。",
+      "saved": "已保存到你的查看记录。",
+      "energy": {
+        "ask": "你今天精神如何？"
+      },
+      "mood": {
+        "ask": "你今天心情如何？"
+      },
+      "focus": {
+        "ask": "你今天专注力如何？"
+      },
+      "habit_done": {
+        "ask": "你今天有做专注习惯吗？"
+      }
+    },
+    "checkInNow": {
+      "title": "立即查看",
+      "tooltip": "强制教练立即查看你当前的日记并评估规则，不必等下一次排定的查看。",
+      "button": "立即查看",
+      "resetToday": "重置今天次数",
+      "resetFailed": "无法重置今天次数。",
+      "openChat": "打开对话",
+      "failed": "无法执行查看。",
+      "last": "上次查看：{{when}}。",
+      "never": "尚未执行过查看。教练会在你设置的查看时间执行。",
+      "where": "消息会出现在 Sparky 对话按钮，位于写下该消息的教练下方。",
+      "sent_other": "{{count}} 条新消息。打开对话查看。",
+      "reason": {
+        "paused": "教练已暂停。",
+        "no_coaches": "没有教练开启。请在下方列表开启一个。",
+        "limit_reached": "今天的消息上限已达到。",
+        "nothing_to_say": "当前没有要说的：没有规则匹配今天数据，或教练今天已经说过。"
+      }
+    }
+  },
+  "bloodPressure": {
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚间平均",
+    "homeAverage": "居家平均",
+    "loadFailed": "无法加载你的血压读数。",
+    "homeNeedsDays": "居家平均至少需要 5 个不同天的读数。",
+    "disclaimer": "仅供参考，并非诊断。读数有疑问请咨询医生。",
+    "deleteTitle": "删除此读数？",
+    "systolic": "收缩压",
+    "diastolic": "舒张压",
+    "pulse": "脉搏（bpm）",
+    "arm": "手臂",
+    "position": "姿势",
+    "time": "时间",
+    "syncedEditNote": "该读数来自设备或健康 App。数值和时间保持测量当时的原样；你可以补充手臂、姿势、脉搏和备注。",
+    "note": "备注",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "1 级高血压",
+      "stage2": "2 级高血压",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "pulseValue": "{{value}} bpm",
+    "addTitle": "记录读数",
+    "editTitle": "编辑读数",
+    "addDescription": "会记录在所选日期。mmHg。",
+    "actingOnBehalf": "读数只能在你自己的账户记录。",
+    "notSet": "未设置",
+    "save": "保存读数",
+    "futureTime": "时间不能为未来。",
+    "trendTitle": "趋势",
+    "lastDays": "{{count}} 天",
+    "empty": "这段期间尚无读数。添加一条即可开始追踪血压。",
+    "readingCount": "{{count}} 个读数",
+    "homeAtOrAbove": "居家平均（{{count}} 天，不含第一天）已达 135/85 或以上。",
+    "homeBelow": "居家平均（{{count}} 天，不含第一天）低于 135/85。",
+    "history": "历史记录",
+    "deleteDescription": "来自设备的读数，下次同步可能会再次出现。",
+    "errors": {
+      "save": "无法保存读数。",
+      "delete": "无法删除读数。"
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "读数来自你的手表或健康数据源。评级和体能年龄会与一般人群比较，不是医疗建议。",
+    "unit": "ml/kg/min",
+    "ratingFor": "按你的年龄和性别",
+    "noRating": "在个人资料填写出生日期和性别（男／女）即可获得评级。评级涵盖 20 至 79 岁。",
+    "fitnessAge": "体能年龄（估算）",
+    "fitnessAgeYounger": "{{age}} 岁或更年轻",
+    "fitnessAgeOlder": "{{age}} 岁或以上",
+    "change": "所显示日期之间的变化",
+    "rating": {
+      "poor": "差",
+      "fair": "尚可",
+      "good": "良好",
+      "excellent": "优秀",
+      "superior": "优异"
+    }
+  },
+  "immunizations": {
+    "add": "添加疫苗记录",
+    "administeredBy": "接种者",
+    "code": "疫苗代码（选填）",
+    "date": "接种日期",
+    "dateFuture": "接种日期不能为未来。",
+    "deleteFailed": "无法删除疫苗记录",
+    "deleteMessage": "删除此疫苗记录？删除后无法恢复。",
+    "deleteTitle": "删除疫苗记录",
+    "dose": "剂次",
+    "doseInvalid": "剂次必须为 1 至 20。",
+    "doseShort": "第 {{n}} 剂",
+    "dueBeforeGiven": "下次到期日不能早于接种日期。",
+    "empty": "尚无疫苗记录。把你接种过的疫苗添加进来，集中在一处查看。",
+    "loadFailed": "无法加载你的疫苗记录。",
+    "lot": "批号",
+    "notesPlaceholder": "添加备注（选填）",
+    "saveFailed": "无法保存疫苗记录",
+    "site": "接种部位",
+    "status": {
+      "dueSoon": "即将到期",
+      "overdue": "已逾期"
+    },
+    "vaccine": "疫苗",
+    "import": {
+      "alreadyRecorded": "已记录",
+      "cta": "从记录导入",
+      "intro": "选择一份疫苗记录 PDF，或拍照／截图。你的 AI 提供商将读取内容，保存前你可以逐项核对。文件本身不会保存。",
+      "reading": "正在读取你的记录…",
+      "saved_other": "已保存 {{count}} 项疫苗记录",
+      "scanFailed": "无法读取该记录。",
+      "chooseFile": "选择 PDF 或照片",
+      "clinicalCta": "从 C-CDA（XML／zip）",
+      "photoTooLarge": "照片过大无法读取（上限 6 MB）。请改用较小的照片或截图。",
+      "readFailed": "无法打开该文件。",
+      "reviewHint": "请核对该记录中的疫苗。当天已有的会默认不勾选。",
+      "save_other": "保存 {{count}} 项疫苗记录",
+      "saveFailed": "无法保存记录，未存入任何数据。",
+      "tooLarge": "文件过大无法读取（上限 14 MB）。"
+    },
+    "dateRequired": "请填写接种日期。",
+    "dueInvalid": "请填写有效的下次到期日。",
+    "edit": "编辑疫苗记录",
+    "lotShort": "批号 {{lot}}",
+    "nameRequired": "请填写疫苗名称。",
+    "nextDue": "下次到期（选填）",
+    "nextDueOn": "下次到期 {{date}}",
+    "notes": "备注"
+  },
+  "strengthVolume": {
+    "title": "每周肌肉训练量",
+    "subtitle": "每块肌肉的吃力组数，对照每周 {{min}} 至 {{max}} 组。一组在其主要肌肉计 1，在辅助肌肉计 0.5；热身组和标记为轻松的组不计。",
+    "muscle": "肌肉",
+    "thisWeek": "本周",
+    "lastWeek": "上周",
+    "noSets": "近几周没有记录任何吃力组。",
+    "status": {
+      "under": "偏低",
+      "inRange": "范围内",
+      "over": "偏高",
+      "building": "建立中"
+    },
+    "deload": {
+      "title": "考虑安排减载周",
+      "intro": "下周（{{weekStart}}），试着做平时组数的 {{setsMin}} 至 {{setsMax}}%，重量使用平时的 {{loadMin}} 至 {{loadMax}}%。",
+      "targets": "每块肌肉的吃力组数",
+      "adviceOnly": "仅为建议。你的计划和训练课程完全未更改。",
+      "ok": "目前不需要减载。",
+      "notEnoughData": "记录几周力量训练后，即可获得减载建议。",
+      "recentlyDeloaded": "你上周已减轻训练，因此不建议再减载。"
+    },
+    "reason": {
+      "e1rm_dropping": "估算最大重量比峰值低了 {{value}}%：{{items}}。",
+      "e1rm_stalled": "连续两周以上没有新的估算最大重量：{{items}}。",
+      "rpe_rising": "相同重量感觉更吃力（{{items}}）。",
+      "high_volume": "连续两周超过 {{max}} 组：{{items}}。",
+      "readiness_low": "训练准备度比你近期基准低 {{value}}%。",
+      "hrv_low": "夜间 HRV 比你近期基准低 {{value}}%。"
+    },
+    "loadFailed": "无法加载每周肌肉训练量。"
   }
 }

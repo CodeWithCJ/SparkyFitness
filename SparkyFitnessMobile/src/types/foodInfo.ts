@@ -285,6 +285,7 @@ export const externalFoodItemToFoodInfo = (
   calcium: item.calcium,
   iron: item.iron,
   cholesterol: item.cholesterol,
+  customNutrients: item.custom_nutrients ?? null,
   vitaminA: item.vitamin_a,
   vitaminC: item.vitamin_c,
   caffeineMg: item.caffeine_mg,

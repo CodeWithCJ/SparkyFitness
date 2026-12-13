@@ -14,6 +14,7 @@ export interface WorkoutDraftSet {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  side?: 'left' | 'right' | null;
   completedAt?: string | null;
   isPr?: boolean;
 }
@@ -37,6 +38,11 @@ export interface WorkoutDraftExercise {
   /** Absent/null on pre-modality servers; resolve via `resolveSnapshotModality`. */
   exerciseCategory?: string | null;
   exerciseModality?: ExerciseModality | null;
+  /**
+   * Volume counting of an exercise added or swapped in while editing, which has
+   * no snapshot yet; a saved entry's own snapshot convention wins.
+   */
+  loadConvention?: string | null;
   /** The library exercise's equipment, for dumbbell warm-up rounding. */
   exerciseEquipment?: string[] | null;
   images: string[];
@@ -65,6 +71,15 @@ export interface WorkoutDraftExercise {
   equipmentBrand?: string | null;
   /** Within-session per-set ramp, kg (negative ramps down). Null = off. */
   rampIncrement?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failuresAllowed?: number | null;
+  deloadPercent?: number | null;
+  amrapBonusReps?: number | null;
+  amrapBonusMultiplier?: number | null;
+  /** Gym machine (#3990), preset forms only. Null = none. */
+  machineId?: string | null;
+  /** The linked machine for display; follows machineId. */
+  machine?: import('@workspace/shared').PresetExerciseMachine | null;
 }
 
 export interface WorkoutDraft {

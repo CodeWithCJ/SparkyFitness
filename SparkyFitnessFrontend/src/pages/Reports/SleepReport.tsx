@@ -16,6 +16,7 @@ import { formatDateToYYYYMMDD } from '@/lib/utils';
 import {
   keepMostDetailedSleepEntries,
   mainSleepEntry,
+  sleepScoreOf,
 } from '@workspace/shared';
 import {
   formatSecondsToHHMM,
@@ -26,6 +27,7 @@ import {
   HIGH_DEBT_THRESHOLD_HOURS,
   GOOD_SLEEP_SCORE_THRESHOLD,
 } from '@/constants/sleep';
+import { toCsvLine } from '@/utils/csvLine';
 import SleepAnalyticsCharts from './SleepAnalyticsCharts';
 import SleepAnalyticsTable from './SleepAnalyticsTable';
 
@@ -73,10 +75,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
       let insight = t('sleepReport.needsImprovement', 'Needs Improvement');
       if (sleepAnalyticsData.sleepDebt > HIGH_DEBT_THRESHOLD_HOURS) {
         insight = t('sleepReport.highDebt', 'High Debt');
-      } else if (
-        sleepEntry.sleep_score &&
-        sleepEntry.sleep_score > GOOD_SLEEP_SCORE_THRESHOLD
-      ) {
+      } else if ((sleepScoreOf(sleepEntry) ?? 0) > GOOD_SLEEP_SCORE_THRESHOLD) {
         insight = t('sleepReport.goodSleep', 'Good Sleep');
       }
 
@@ -101,9 +100,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
       ];
     });
 
-    const csvContent = [csvHeaders, ...csvRows]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
+    const csvContent = [csvHeaders, ...csvRows].map(toCsvLine).join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -152,7 +149,6 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
 
         let totalDurationInSeconds = 0;
         let totalTimeAsleepInSeconds = 0;
-        let weightedScoreSum = 0;
 
         const allStageEvents: SleepStageEvent[] = [];
         const aggregatedStages = { deep: 0, rem: 0, light: 0, awake: 0 };
@@ -160,8 +156,6 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
         entries.forEach((entry) => {
           totalDurationInSeconds += entry.duration_in_seconds;
           totalTimeAsleepInSeconds += entry.time_asleep_in_seconds || 0;
-          weightedScoreSum +=
-            (entry.sleep_score || 0) * entry.duration_in_seconds;
 
           if (entry.stage_events) {
             allStageEvents.push(...entry.stage_events);
@@ -183,10 +177,10 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
           aggregatedStages.light = totalTimeAsleepInSeconds / 60;
         }
 
-        const avgSleepScore =
-          totalDurationInSeconds > 0
-            ? weightedScoreSum / totalDurationInSeconds
-            : 0;
+        // The day's score is its main sleep's (device's own when it gave one,
+        // else Sparky's), the same night the Daily Scores ring shows; a nap
+        // does not drag it.
+        const avgSleepScore = sleepScoreOf(mainSleep) ?? 0;
         const sleepEfficiency =
           totalDurationInSeconds > 0
             ? (totalTimeAsleepInSeconds / totalDurationInSeconds) * 100

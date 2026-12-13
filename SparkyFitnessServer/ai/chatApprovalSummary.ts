@@ -1,4 +1,5 @@
 import { findFoodByExactName } from './tools/foodNameResolution.js';
+import { splitIdList } from './tools/schemas/food.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
@@ -20,6 +21,7 @@ import { withFixedActor } from '../db/poolManager.js';
 import {
   DESTRUCTIVE_ACTIONS,
   isDestructiveToolCall,
+  isEntryRewrite,
 } from './chatToolApproval.js';
 
 export type ApprovalSummary = { text: string; kind: 'delete' | 'change' };
@@ -115,6 +117,9 @@ async function summarize(
         'update_entry',
         'update_medication',
         'set_run_program_schedule',
+        // Same order as the executor's VALID_ACTIONS: the later one wins.
+        'update_food',
+        'update_food_variant',
       ])
     ) ?? {};
   const action = text(args.action);
@@ -138,7 +143,8 @@ async function summarize(
       name === 'sparky_manage_run_program' &&
       action === 'set_run_program_schedule' &&
       args.end_date === null
-    )
+    ) &&
+    !isEntryRewrite(name, args)
   )
     return undefined;
   const id = (key: string) => text(args[key]);
@@ -156,6 +162,52 @@ async function summarize(
           target = row(
             await foodRepository.getFoodEntryById(id('entry_id'), userId)
           );
+        } else if (action === 'update_food_variant') {
+          kind = 'change';
+          const food = id('food_id')
+            ? row(await foodRepository.getFoodById(id('food_id'), userId))
+            : undefined;
+          phrase = `Rewrite all diary entries of ${(food && describe(food)) || 'this food'}`;
+        } else if (action === 'merge_foods' && id('keep_food_id')) {
+          const keepId = id('keep_food_id').toLowerCase();
+          const listed = splitIdList(args.remove_food_ids);
+          const removeIds = [
+            ...new Set(
+              (Array.isArray(listed) ? listed : [])
+                .map((value) => text(value).toLowerCase())
+                .filter((value) => value && value !== keepId)
+            ),
+          ];
+          const keep = row(await foodRepository.getFoodById(keepId, userId));
+          const names = (
+            await Promise.all(
+              removeIds
+                .slice(0, 2)
+                .map(async (foodId) =>
+                  describe(
+                    row(await foodRepository.getFoodById(foodId, userId)) ?? {}
+                  )
+                )
+            )
+          ).filter(Boolean);
+          const rest = removeIds.length - names.length;
+          if (rest > 0) {
+            names.push(
+              `${rest} ${names.length > 0 ? 'other ' : ''}food${rest === 1 ? '' : 's'}`
+            );
+          }
+          // Shorten each side on its own so the summary's 80-character cut
+          // never drops the kept food.
+          const clip = (value: string, max: number) => {
+            const flat = value.replace(/\s+/g, ' ').trim();
+            return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+          };
+          const kept = clip((keep && describe(keep)) || 'the kept food', 30);
+          const removed = clip(
+            names.join(', ') || 'the duplicates',
+            80 - 'Delete , merged into '.length - kept.length
+          );
+          phrase = `Delete ${removed}, merged into ${kept}`;
         } else if (['delete_food', 'set_food_notes'].includes(action)) {
           target = row(
             id('food_id')

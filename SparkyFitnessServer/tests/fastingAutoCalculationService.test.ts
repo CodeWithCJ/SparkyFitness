@@ -21,12 +21,14 @@ vi.mock('../models/fastingRepository.js', () => ({
     endFast: vi.fn().mockResolvedValue({ id: 'fast-ended' }),
     updateFast: vi.fn().mockResolvedValue({ id: 'fast-updated' }),
     getCurrentFast: vi.fn(),
+    hasOverlappingFast: vi.fn().mockResolvedValue(false),
   },
   findFastNearStartTime: vi.fn(),
   createCompletedFast: vi.fn().mockResolvedValue({ id: 'fast-created' }),
   endFast: vi.fn().mockResolvedValue({ id: 'fast-ended' }),
   updateFast: vi.fn().mockResolvedValue({ id: 'fast-updated' }),
   getCurrentFast: vi.fn(),
+  hasOverlappingFast: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('../models/fastingPreferencesRepository.js', () => ({
@@ -231,6 +233,68 @@ describe('fastingAutoCalculationService', () => {
         '18:6 Warrior',
         expect.anything()
       );
+    });
+
+    it('leaves a period another fast already covers, such as one added by hand', async () => {
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({
+          rows: [
+            {
+              id: 'food-1',
+              entry_date: '2026-10-03',
+              entry_time: '19:00',
+              meal_default_time: null,
+              meal_timestamp: new Date('2026-10-03T19:00:00.000Z'),
+              calories: 750,
+              food_name: 'Dinner Steak',
+              meal_type_name: 'Dinner',
+            },
+            {
+              id: 'food-2',
+              entry_date: '2026-10-04',
+              entry_time: '13:00',
+              meal_default_time: null,
+              meal_timestamp: new Date('2026-10-04T13:00:00.000Z'),
+              calories: 600,
+              food_name: 'Lunch Salad',
+              meal_type_name: 'Lunch',
+            },
+          ],
+        }),
+        release: vi.fn(),
+      };
+      vi.mocked(getClient).mockResolvedValue(
+        mockClient as unknown as Awaited<ReturnType<typeof getClient>>
+      );
+
+      vi.mocked(
+        fastingPreferencesRepository.getFastingPreferences
+      ).mockResolvedValue({
+        id: 'pref-1',
+        user_id: 'user-123',
+        auto_calculate: true,
+        default_protocol: '16-8',
+        target_fasting_hours: 16.0,
+        target_eating_hours: 8.0,
+        calorie_threshold: 10,
+        pre_end_alert_minutes: 30,
+        eating_window_alert: false,
+        created_at: new Date(),
+        updated_at: new Date(),
+      });
+
+      vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+        null
+      );
+      vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+
+      vi.mocked(fastingRepository.hasOverlappingFast).mockResolvedValueOnce(
+        true
+      );
+
+      const count = await syncCompletedAutoFasts('user-123', 'UTC');
+      expect(count).toBe(0);
+      expect(fastingRepository.createCompletedFast).not.toHaveBeenCalled();
     });
 
     it('skips duplicate when fast is already COMPLETED', async () => {

@@ -426,15 +426,15 @@ describe('watchTelemetryPersistence', () => {
     const firstWriteStarted = new Promise<void>((resolve) => {
       started = resolve;
     });
-    const setItem = jest
-      .spyOn(AsyncStorage, 'setItem')
-      .mockImplementation(async (_key, value) => {
-        written.push(value);
-        if (written.length === 1) {
-          started();
-          await gate;
-        }
-      });
+    const setItem = jest.spyOn(AsyncStorage, 'setItem');
+    const prevSetItem = setItem.getMockImplementation();
+    setItem.mockImplementation(async (_key, value) => {
+      written.push(value);
+      if (written.length === 1) {
+        started();
+        await gate;
+      }
+    });
 
     const older = new Map<string, WatchTelemetrySessionState>([
       [
@@ -462,8 +462,317 @@ describe('watchTelemetryPersistence', () => {
       expect(written[1].includes('"unposted"')).toBe(false);
       expect(JSON.parse(plain)['session-1'].unposted).toBe(false);
     } finally {
-      setItem.mockRestore();
+      if (prevSetItem) setItem.mockImplementation(prevSetItem);
+      else setItem.mockRestore();
     }
+  });
+
+  it('round-trips pendingChunkGroups and clears completed groups with chronological sample sort on merge', () => {
+    const first = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-chunked',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+                { t: '2026-12-10T14:01:10.000Z', bpm: 122 },
+              ],
+            ],
+          ]),
+          handledBatchClientIds: new Set(['grp-1_chunk_1']),
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-1': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [1],
+            },
+          },
+          unposted: true,
+          endedAt: 1000,
+        }),
+      ],
+    ]);
+
+    const restored = deserializeWatchTelemetry(
+      serializeWatchTelemetry(first),
+      create
+    );
+    expect(restored.get('session-chunked')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-1': {
+        exerciseEntryId: 'ex-1',
+        count: 2,
+        received: [1],
+      },
+    });
+
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-chunked',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:00:00.000Z', bpm: 105 },
+                { t: '2026-12-10T14:00:10.000Z', bpm: 110 },
+              ],
+            ],
+          ]),
+          handledBatchClientIds: new Set(['grp-1_chunk_0']),
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-1': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [0],
+            },
+          },
+          unposted: true,
+          endedAt: 1000,
+        }),
+      ],
+    ]);
+
+    expect(mergeWatchTelemetry(live, restored, create)).toBe(true);
+    expect(live.get('session-chunked')?.pendingChunkGroups).toBeUndefined();
+    expect(live.get('session-chunked')?.samples.get('ex-1')).toEqual([
+      { t: '2026-12-10T14:00:00.000Z', bpm: 105 },
+      { t: '2026-12-10T14:00:10.000Z', bpm: 110 },
+      { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+      { t: '2026-12-10T14:01:10.000Z', bpm: 122 },
+    ]);
+
+    // Round-trips armedAt, re-arms unposted/shouldFlush, and chronologically sorts out-of-order samples
+    // when merge completes the last pending chunk group even without verifiedEntryIds or incoming.unposted
+    const withArmed = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-armed',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-12-10T14:00:00.000Z', bpm: 110 }]],
+          ]),
+          armedAt: 2_000_000,
+          unposted: false,
+          endedAt: 2_005_000,
+          pendingChunkGroups: {
+            'ex-1:grp-2': { exerciseEntryId: 'ex-1', count: 2, received: [0] },
+          },
+        }),
+      ],
+    ]);
+    const restoredArmed = deserializeWatchTelemetry(
+      serializeWatchTelemetry(withArmed),
+      create
+    );
+    expect(restoredArmed.get('session-armed')?.armedAt).toBe(2_000_000);
+
+    const liveArmed = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-armed',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-12-10T14:01:00.000Z', bpm: 125 }]],
+          ]),
+          unposted: false,
+          pendingChunkGroups: {
+            'ex-1:grp-2': { exerciseEntryId: 'ex-1', count: 2, received: [1] },
+          },
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(liveArmed, restoredArmed, create)).toBe(true);
+    expect(liveArmed.get('session-armed')?.unposted).toBe(true);
+    expect(liveArmed.get('session-armed')?.armedAt).toBe(2_000_000);
+    expect(liveArmed.get('session-armed')?.pendingChunkGroups).toBeUndefined();
+    expect(liveArmed.get('session-armed')?.samples.get('ex-1')).toEqual([
+      { t: '2026-12-10T14:00:00.000Z', bpm: 110 },
+      { t: '2026-12-10T14:01:00.000Z', bpm: 125 },
+    ]);
+  });
+
+  it('round-trips pendingChunkGroups firstSeenAt (taking earliest on merge), ownerId, and inFlightSessions unposted override', async () => {
+    const saved = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-meta',
+        session({
+          samples: new Map([
+            [
+              'ex-1',
+              [
+                { t: '2026-12-10T14:00:00.000Z', bpm: 108 },
+                { t: '2026-12-10T14:00:30.000Z', bpm: 112 },
+              ],
+            ],
+          ]),
+          ownerId: OWNER,
+          verifiedEntryIds: new Set(['ex-1']),
+          pendingChunkGroups: {
+            'ex-1:grp-meta': {
+              exerciseEntryId: 'ex-1',
+              count: 3,
+              received: [0],
+              firstSeenAt: 100_000,
+            },
+          },
+          unposted: false,
+          endedAt: 105_000,
+        }),
+      ],
+    ]);
+
+    // When a session is in-flight, serializeWatchTelemetry and writeWatchTelemetry
+    // must persist `unposted: true` even though in-memory `session.unposted` is false.
+    const inFlightMap = new Map<string, number>([['session-meta', 1]]);
+    const serializedInFlight = serializeWatchTelemetry(saved, inFlightMap);
+    const restoredInFlight = deserializeWatchTelemetry(
+      serializedInFlight,
+      create
+    );
+    expect(restoredInFlight.get('session-meta')?.unposted).toBe(true);
+    expect(restoredInFlight.get('session-meta')?.ownerId).toBe(OWNER);
+    expect(restoredInFlight.get('session-meta')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-meta': {
+        exerciseEntryId: 'ex-1',
+        count: 3,
+        received: [0],
+        firstSeenAt: 100_000,
+      },
+    });
+
+    await writeWatchTelemetry(saved, OWNER, inFlightMap);
+    const readBackInFlight = await readWatchTelemetry(create, OWNER);
+    expect(readBackInFlight.get('session-meta')?.unposted).toBe(true);
+    expect(readBackInFlight.get('session-meta')?.ownerId).toBe(OWNER);
+
+    // Once the in-flight POST settles, saving without it persists `unposted: false`.
+    await writeWatchTelemetry(saved, OWNER, new Map());
+    const readBackSettled = await readWatchTelemetry(create, OWNER);
+    expect(readBackSettled.get('session-meta')?.unposted).toBe(false);
+
+    // Merge preserves the earliest `firstSeenAt` and retains `ownerId`.
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-meta',
+        session({
+          pendingChunkGroups: {
+            'ex-1:grp-meta': {
+              exerciseEntryId: 'ex-1',
+              count: 3,
+              received: [1],
+              firstSeenAt: 140_000,
+            },
+          },
+          unposted: true,
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(live, restoredInFlight, create)).toBe(true);
+    expect(live.get('session-meta')?.ownerId).toBe(OWNER);
+    expect(live.get('session-meta')?.pendingChunkGroups).toEqual({
+      'ex-1:grp-meta': {
+        exerciseEntryId: 'ex-1',
+        count: 3,
+        received: [0, 1],
+        firstSeenAt: 100_000,
+      },
+    });
+
+    // Legacy persisted detached sessions without `ownerId` are stamped on read.
+    const legacy = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-legacy-detached',
+        session({
+          verifiedEntryIds: new Set(['ex-1']),
+          unposted: true,
+          endedAt: 200_000,
+        }),
+      ],
+    ]);
+    await writeWatchTelemetry(legacy, OWNER);
+    const restoredLegacy = await readWatchTelemetry(create, OWNER);
+    expect(restoredLegacy.get('session-legacy-detached')?.ownerId).toBe(OWNER);
+  });
+
+  it('persists, caps, restores, and merges releasedChunkGroups across restarts', async () => {
+    const manyReleased = Array.from({ length: 70 }, (_, i) => `ex-1:grp-${i}`);
+    const sessions = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-rel',
+        session({
+          samples: new Map([
+            ['ex-1', [{ t: '2026-04-20T09:00:00Z', bpm: 130 }]],
+          ]),
+          releasedChunkGroups: manyReleased,
+          unposted: false,
+        }),
+      ],
+    ]);
+
+    await writeWatchTelemetry(sessions, OWNER);
+    const restored = await readWatchTelemetry(create, OWNER);
+    const restoredReleased = restored.get('session-rel')?.releasedChunkGroups;
+    expect(restoredReleased).toHaveLength(64);
+    expect(restoredReleased?.[0]).toBe('ex-1:grp-6');
+    expect(restoredReleased?.[63]).toBe('ex-1:grp-69');
+
+    // Merging restored release markers clears a matching pending group created
+    // by a late chunk that arrived before restore completed and triggers flush.
+    const live = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-rel',
+        session({
+          pendingChunkGroups: {
+            'ex-1:grp-69': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [1],
+              firstSeenAt: 500_000,
+            },
+            'ex-1:grp-active': {
+              exerciseEntryId: 'ex-1',
+              count: 2,
+              received: [0],
+              firstSeenAt: 500_000,
+            },
+          },
+          unposted: false,
+        }),
+      ],
+    ]);
+    expect(mergeWatchTelemetry(live, restored, create)).toBe(true);
+    expect(live.get('session-rel')?.releasedChunkGroups).toContain(
+      'ex-1:grp-69'
+    );
+    expect(
+      live.get('session-rel')?.pendingChunkGroups?.['ex-1:grp-69']
+    ).toBeUndefined();
+    expect(
+      live.get('session-rel')?.pendingChunkGroups?.['ex-1:grp-active']
+    ).toBeDefined();
+    expect(live.get('session-rel')?.unposted).toBe(true);
+
+    // A session carrying only releasedChunkGroups (no samples/energy/durations/pending)
+    // still persists and restores its release markers cleanly.
+    const markersOnly = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-markers-only',
+        session({
+          releasedChunkGroups: ['ex-1:grp-only'],
+          unposted: false,
+        }),
+      ],
+    ]);
+    const rawMarkersOnly = serializeWatchTelemetry(markersOnly);
+    const restoredMarkersOnly = deserializeWatchTelemetry(
+      rawMarkersOnly,
+      create
+    );
+    expect(
+      restoredMarkersOnly.get('session-markers-only')?.releasedChunkGroups
+    ).toEqual(['ex-1:grp-only']);
   });
 });
 

@@ -75,6 +75,13 @@ export interface SampleWriteOptions {
    * under a source a workout also used cannot erase that workout's samples.
    */
   keepLinked?: boolean;
+  /**
+   * With `keepLinked`, drops an incoming sample that falls on the same instant
+   * as a kept linked sample. For a passive all-day writer whose source also
+   * holds a workout's copy of the same readings (Google Health), so a re-sync
+   * does not store each workout reading twice.
+   */
+  skipLinkedDuplicates?: boolean;
 }
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
@@ -207,7 +214,18 @@ export async function upsertSamplesByDay(
           );
         });
 
-        bucket.samples = retained.concat(bucket.samples);
+        let incoming = bucket.samples;
+        if (options.keepLinked && options.skipLinkedDuplicates) {
+          const linkedTimes = new Set(
+            retained
+              .filter(isLinked)
+              .map((sample) => Date.parse(String(sample.t)))
+          );
+          incoming = incoming.filter(
+            (sample) => !linkedTimes.has(Date.parse(String(sample.t)))
+          );
+        }
+        bucket.samples = retained.concat(incoming);
       }
 
       // Date.parse, not localeCompare: lexicographic order only agrees with

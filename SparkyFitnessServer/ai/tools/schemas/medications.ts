@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { optionalDateSchema, uuidSchema } from './common.js';
+import { MedicationNutrientsSchema } from '../../../schemas/medicationSchemas.js';
+import { optionalDateSchema, uuidSchema, withDayNote } from './common.js';
 
 const listMedicationsSchema = z
   .object({
@@ -40,6 +41,11 @@ const logDoseSchema = z
       .string()
       .optional()
       .describe('ISO timestamp when the dose was taken'),
+    schedule_id: uuidSchema
+      .optional()
+      .describe(
+        "UUID of the dose slot this log is for (from get_medication or list_schedules). Without it the dose counts for the medication's slot nearest taken_at"
+      ),
     entry_date: optionalDateSchema,
     dose_amount_snapshot: z
       .number()
@@ -174,6 +180,9 @@ const createMedicationSchema = z
       .boolean()
       .optional()
       .describe('Whether the medication is active'),
+    nutrients: MedicationNutrientsSchema.optional().describe(
+      'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+    ),
     notes: z.string().optional().describe('Optional notes'),
   })
   .strict();
@@ -209,6 +218,9 @@ const updateMedicationSchema = z
     is_glp1: z.boolean().optional().describe('Set GLP-1 flag'),
     is_supplement: z.boolean().optional().describe('Set supplement flag'),
     is_active: z.boolean().optional().describe('Set active flag'),
+    nutrients: MedicationNutrientsSchema.optional().describe(
+      'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+    ),
     notes: z
       .string()
       .nullable()
@@ -374,7 +386,7 @@ export const manageMedicationsInput = z.object({
     .optional()
     .describe('ISO timestamp when the dose was taken'),
   entry_date: optionalDateSchema.describe(
-    'Calendar date for the dose (YYYY-MM-DD, defaults to today)'
+    withDayNote('Calendar date for the dose (YYYY-MM-DD, defaults to today)')
   ),
   notes: z.string().nullable().optional().describe('Notes about the entry'),
   glp1_only: z
@@ -445,6 +457,9 @@ export const manageMedicationsInput = z.object({
     .boolean()
     .optional()
     .describe('Whether this is a GLP-1 medication'),
+  nutrients: MedicationNutrientsSchema.optional().describe(
+    'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
+  ),
   is_supplement: z
     .boolean()
     .optional()
@@ -455,7 +470,9 @@ export const manageMedicationsInput = z.object({
     .describe('Whether the medication is active'),
   schedule_id: uuidSchema
     .optional()
-    .describe('UUID of the schedule (for delete_schedule)'),
+    .describe(
+      'UUID of the schedule (for delete_schedule, or the dose slot a log is for)'
+    ),
   schedule_type_id: z
     .string()
     .optional()
