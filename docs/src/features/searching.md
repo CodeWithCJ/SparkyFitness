@@ -1,63 +1,52 @@
 # Searching
 
-You'll use the same kind of search box in several places: when adding food to a meal, when logging an exercise, and in the food and exercise libraries. This page explains how search works; the detailed walkthroughs live on the [Food Search](/features/food/food-search) and [Exercise Search](/features/exercises/exercise-search) pages.
+![The same search box on the Exercises page, with its filters](/screenshots/exercises/search-results.png)
 
-## Where you can search
+The same search finds food and exercise in several places: a meal, the exercise log, and the two libraries.
 
-| Where | What you're searching for |
+1. Open the search: the fork and knife on a meal, **Add Exercise**, or the **Foods** or **Exercises** page.
+2. Type a few letters. Results appear as you type.
+3. Narrow it with the ownership filter and the provider menu.
+4. Pick the row, set the amount, then press **Add to Meal** or **Save**.
+
+If the search finds nothing, press **Other sources** to ask the other providers, or check **Settings → Developer & Integrations → Food & Exercise Data Providers** for one active provider.
+
+## Where it appears
+
+| Place | What you search for |
 | --- | --- |
-| Diary → meal → **Add food** | Foods from your library, online providers, or a barcode |
-| Diary → **Add Exercise** | Exercises to log |
-| Foods page | Your food library, including meals |
-| Exercise page → **Add Exercise** | Import exercises from online providers, or create custom exercises |
-| Medications, meal builders, water containers | Quick lookups of foods and exercises |
+| Meal → the fork and knife button | Your foods, online providers, or a barcode |
+| Diary → **Add Exercise** | Your exercises and online providers |
+| Foods and Exercises pages | Your whole library |
+| Meal builders, water containers, medications | Foods and exercises to link |
 
-## The common ingredients
+## The parts of a search
 
-Most search screens share these building blocks:
+| Control | What it does |
+| --- | --- |
+| Search field | Typing starts the search; results appear as you type |
+| Ownership filter | **All**, **My Foods**, **Family** or **Public**. The Foods page adds **Needs Review** |
+| Provider menu | One source, or **All Providers** to search every source at once |
+| **Favorites**, **Recent**, **Frequent** | Your starred items, your last items, and the ones you log most |
+| **Load more** | Reads the next page of results |
+| **Custom Food** | Opens an empty [food form](/features/food/custom-food-form) |
+| **Scan Barcode or Label** | Reads a barcode, or a nutrition label, from the camera or a picture |
 
-- **Recent**: the items you've used lately, shown before you even type
-- **Favorites / Frequent**: foods you've marked as favorites and the ones you log most often
-- **Ownership filter**: narrow results to **All**, **My Foods** (or **My Exercises**), **Family**, or **Public**
-- **Provider selector**: choose which data source to search, or **All Providers** to search everything at once
-- **Barcode scan**: on the food search, the barcode scanner (**Scan Barcode or Label** on the web) reads the product's barcode with your camera or from a picture, and looks it up (see below)
-- **Nutrition label scan** (web): the **Nutrition label** tab of **Scan Barcode or Label** creates a food from a picture of its label (see below)
+A search reads two places: your own library with what family shares, and the providers set up in [External Providers](/features/settings/external-providers). A food you add from a provider is saved to your library.
 
-## Searching online vs. your library
+## Barcode and label
 
-Searches have two sources:
+Point the camera at the product. On a computer without a camera, press **Upload barcode image**, drop a file on the window, or paste a screenshot with Ctrl+V (Cmd+V on a Mac). The picture is read in your browser and is not uploaded. EAN-13, EAN-8, UPC-A and UPC-E are recognized.
 
-- **Internal**: your own library plus anything shared with you by family members and shared publicly
-- **External**: live searches against the food or exercise data providers you've configured in **Settings → Developer & Integrations → Food & Exercise Data Providers**. Pick a provider (or **All Providers** for foods) and results are imported into your library when you add them.
+The lookup uses the **Default Barcode Provider**. With none set, the first provider that reads barcodes is used.
 
-See [External Providers](/features/settings/external-providers) for setup, and [Feature Comparison](/features/comparison) to choose between food data sources. Foods from the free, no-setup **Canadian Nutrient File** are covered in its own guide: [Canadian Nutrient File](/features/settings/canadian-nutrient-file).
+The **Nutrition label** tab builds a food from a photo of the Nutrition Facts panel. Check the values, add a name if none was read, then save. This needs an AI service that reads images, set under **Settings → AI Service**. See [AI Assistant](/features/ai-assistant) when a label scan fails.
 
+## Library or provider
 
-## Barcode scanning
+Every search reads two places. **Your library** holds the foods and exercises you saved, plus anything family shared with you and anything shared publicly. **Providers** are the online sources you set up in [External Providers](/features/settings/external-providers); picking one, or **All Providers** for foods, searches it live, and a result you add is saved to your library.
 
-On the food search, open the barcode scanner (**Scan Barcode or Label** on the web), point your camera at the product barcode, and SparkyFitness looks it up.
-
-On the web app you can also use a picture of the barcode, which helps on a computer without a camera. In that window, press **Upload barcode image**, drop an image file on the window, or paste a screenshot with Ctrl+V (Cmd+V on a Mac). The picture is read in your browser and is not uploaded. Product barcodes (EAN-13, EAN-8, UPC-A and UPC-E) are recognized.
-
-For each lookup:
-
-- You can pick which provider performs the lookup
-- The default lookup provider is set under **Settings → Developer & Integrations → Food & Exercise Data Providers** as the **Default Barcode Provider**
-- If no provider is configured, the first barcode-capable provider is used
-- The scanned product appears as a **Scanned product** card; add it and it becomes part of your library
-
-> [!NOTE]
-> Barcode results depend on the provider's coverage. If a barcode isn't found, fall back to a normal text search or create a [custom food](/features/food/custom-food-form).
-
-## Nutrition label scanning (web)
-
-On the web app, the **Scan Barcode or Label** window also has a **Nutrition label** tab. It creates a food from a picture of the product's Nutrition Facts panel:
-
-1. Press **Scan Barcode or Label** and select the **Nutrition label** tab.
-2. Press **Upload label image**, drop an image file on the window, or paste a screenshot with Ctrl+V (Cmd+V on a Mac).
-3. Check the values in the food form that opens, add a name if none was read, and save.
-
-Label scanning needs an AI service that supports images, set up under **Settings → AI Service**. The picture is sent to your SparkyFitness server, which sends it to that AI service. If label scans fail while chat works, see [AI Assistant troubleshooting](/features/ai-assistant#chat-works-but-photo-analysis-or-label-scan-fails).
+Search shares the same ingredients in each place: the search field, the ownership filter, the provider menu, favourites, recents and frequent items. A barcode result depends on the provider's coverage, so a miss means a text search or a [custom food](/features/food/custom-food-form).
 
 ## Related pages
 
@@ -65,6 +54,6 @@ Label scanning needs an AI service that supports images, set up under **Settings
 - [Exercise Search](/features/exercises/exercise-search)
 - [Food Database Manager](/features/food/food-database-manager)
 - [Exercise Database Manager](/features/exercises/exercise-database-manager)
-- [External Providers](/features/settings/external-providers)
 - [Canadian Nutrient File](/features/settings/canadian-nutrient-file)
-- [Feature Comparison](/features/comparison)
+
+Next step: [Food Search](/features/food/food-search) to carry on from here.

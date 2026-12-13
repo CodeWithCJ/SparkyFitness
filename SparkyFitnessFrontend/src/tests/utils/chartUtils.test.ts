@@ -5,6 +5,7 @@ import {
   getTimeXAxisProps,
   parseDateToTimestamp,
   prepareTimeChartData,
+  withReadingTrend,
 } from '@/utils/chartUtils';
 
 /** Local midnight for a calendar day, i.e. what the parser is expected to return. */
@@ -293,5 +294,45 @@ describe('createTimeSyncMethod', () => {
     } as MouseHandlerDataParam;
 
     expect(sync([tick('A', 0)], param)).toBe(-1);
+  });
+});
+
+describe('withReadingTrend', () => {
+  const rows = (values: (number | null)[]) =>
+    values.map((value, i) => ({
+      date: `2024-01-${String(i + 1).padStart(2, '0')}`,
+      value,
+    }));
+
+  it('adds the mean of the last five readings to each row that has one', () => {
+    const result = withReadingTrend(
+      rows([1, 2, 3, 4, 5, 6, 7]),
+      'value',
+      'trend'
+    );
+
+    expect(result.map((r) => (r as { trend?: number }).trend)).toEqual([
+      1, 1.5, 2, 2.5, 3, 4, 5,
+    ]);
+  });
+
+  it('counts readings, not days, and leaves empty rows alone', () => {
+    const result = withReadingTrend(
+      rows([2, null, 4, 6, null, 8, 10, 12]),
+      'value',
+      'trend'
+    );
+
+    expect(result[1]).toEqual({ date: '2024-01-02', value: null });
+    expect(result[4]).toEqual({ date: '2024-01-05', value: null });
+    expect((result[7] as { trend?: number }).trend).toBe(8);
+  });
+
+  it('draws no trend for fewer than six readings', () => {
+    const input = rows([1, 2, 3, 4, 5]);
+    const result = withReadingTrend(input, 'value', 'trend');
+
+    expect(result).toEqual(input);
+    expect(result).not.toBe(input);
   });
 });

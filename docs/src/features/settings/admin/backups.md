@@ -1,0 +1,34 @@
+# Backups
+
+![The Backup Settings section with its schedule and restore form](/screenshots/settings/admin/backups.png)
+
+A copy of the whole database and the uploads, made on a schedule or by hand. It is the fastest way back after a bad change.
+
+## Make a backup
+
+1. Open **Admin**, then **Backup Settings**.
+2. Turn **Enable Scheduled Backups** on, pick the days, the time and how long to keep each file, then press **Save Settings**.
+3. To make one now, press **Run Manual Backup Now**. **Last Backup Status** tells you when it last worked.
+
+| Control | Effect |
+| --- | --- |
+| Enable Scheduled Backups | The schedule runs without you |
+| Backup Days | The days of the week that get a backup |
+| Backup Time (timezone) | The hour it runs, in the server's time zone |
+| Keep backups for (days) | Older files are deleted after this many days |
+| Backup Location | The folder on the server. In Docker it is the container path |
+| Last Backup Status | The result of the latest run, or **N/A** |
+| Run Manual Backup Now | Writes a file at once |
+| Available Backups | Opens the list, which shows **File Name**, **Started**, **Completed** and **Size**, with **Download** and **Restore** on each row |
+
+## Restore a backup
+
+Press **Restore** on a row, or **Choose File** under **Restore Backup**, then confirm. The server replaces all current data with the file, signs you out, and you must restart the server by hand.
+
+**Restore replaces every account, entry and setting.** Keep a second copy that this app never touches, and use the 3-2-1 rule: three copies, on two kinds of media, with one away from the machine.
+
+To restore when the server will not start, use the steps in [Manual Backup and Restore](/administration/manual_backup_restore).
+
+If it does not work, **Last Backup Status** shows the error from the run, and **Available Backups** stays empty. Check that the server can write to the **Backup Location**, and that the time is a valid `HH:MM`.
+
+Next step: [User Management](/features/settings/admin/users) to reset a password or remove an account.

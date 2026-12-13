@@ -28,6 +28,7 @@ import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect'
 import { healthActivityTypeSelectValue } from '@/utils/healthActivityType';
 import {
   EXERCISE_CATEGORIES,
+  exerciseCategorySelectValue,
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
@@ -131,7 +132,11 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         : formData.load_convention;
       data.append(
         'exerciseData',
-        JSON.stringify({ ...formData, load_convention: savedConvention })
+        JSON.stringify({
+          ...formData,
+          category: exerciseCategorySelectValue(formData.category),
+          load_convention: savedConvention,
+        })
       );
       imageFiles.forEach((file) => data.append('images', file));
 
@@ -178,7 +183,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               {t('exerciseCard.category', 'Category')}
             </Label>
             <Select
-              value={formData.category || undefined}
+              value={exerciseCategorySelectValue(formData.category)}
               onValueChange={(val) => handleFieldChange('category', val)}
             >
               <SelectTrigger className="col-span-3">

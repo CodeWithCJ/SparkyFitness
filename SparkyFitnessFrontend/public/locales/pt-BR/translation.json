@@ -3796,7 +3796,8 @@
       "macroCaloriesSummary": "Total dos macros: {{energy}} {{unit}}",
       "calculatedMacroGrams": "= {{grams}} g",
       "referenceWeightRequired": "Informe um peso de referência para calcular as metas em g/kg.",
-      "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})"
+      "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})",
+      "macroCalorieMismatch": "As calorias não batem com os macros (~{{expected}} {{energyUnit}})."
     },
     "mealDistribution": {
       "selectTemplate": "Selecione um modelo de distribuição",
@@ -4670,7 +4671,13 @@
       "loggedEarlier": "Registrado há mais de {{days}} dias",
       "trend": "Tendência",
       "unavailable": "Não foi possível carregar o peso."
-    }
+    },
+    "details": "Detalhes",
+    "noContributingFoods": "Nenhum alimento registrado contribuiu para este nutriente hoje.",
+    "nutrientBreakdown": "Detalhamento diário de nutrientes",
+    "nutrientBreakdownDescription": "Progresso de todos os macros e micronutrientes em {{date}}. Clique em um nutriente para ver os alimentos que contribuíram.",
+    "setTimeForEntries": "Definir horário dos registros",
+    "setTimeForEntriesDescription": "Escolha quais registros desta refeição atualizar e defina o horário deles."
   },
   "foodDiary": {
     "title": "Diário de alimentação",
@@ -5507,7 +5514,8 @@
     "notice": "Aviso",
     "type": "Tipo",
     "unit": "Unidade",
-    "value": "Valor"
+    "value": "Valor",
+    "apply": "Aplicar"
   },
   "documentationViewer": {
     "loadingAiContext": "Carregando o contexto de IA...",
@@ -6952,7 +6960,9 @@
     "recordsLoaded": "{{length}} linhas carregadas.",
     "aggregateLabel": "Importar como totais da refeição (agregado por refeição)",
     "aggregateDescription": "Este arquivo tem uma linha por refeição, sem nome de alimento nem quantidade. Os nutrientes de cada linha serão registrados como uma única porção de uma refeição com o nome do tipo dela.",
-    "unit": "Unidade"
+    "unit": "Unidade",
+    "perServingDescription": "Ative esta opção se o seu CSV informa os nutrientes de 1 unidade em vez da quantidade total registrada.",
+    "perServingLabel": "Os valores nutricionais do CSV são de 1 unidade (por porção)"
   },
   "cycle": {
     "history": {
@@ -8848,7 +8858,8 @@
       "low": "aproximada"
     },
     "aboutThisFood": "Sobre este alimento",
-    "entryNotes": "Observação deste registro (opcional)"
+    "entryNotes": "Observação deste registro (opcional)",
+    "date": "Data"
   },
   "release": {
     "whatsNew": "Novidades"
@@ -10185,7 +10196,8 @@
       "saltShort": "sal",
       "sodiumOption": "Sódio (mg)",
       "saltOption": "Sal (g)",
-      "calculateFromMacros": "Calcular a partir dos macros"
+      "calculateFromMacros": "Calcular a partir dos macros",
+      "macroCalorieMismatch": "A energia informada não bate com os macros (~{{expected}} {{energyUnit}})."
     },
     "nutrientGrid": {
       "protein": "proteína",

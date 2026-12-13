@@ -43,7 +43,7 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `calories_burned` (number, optional): Calories burned during the exercise.
   - `notes` (string, optional): Any additional notes for the exercise.
   - `sets` (array of objects, optional): Details for multiple sets (e.g., for strength training).
-    - Each set object includes: `reps` (number), `weight` (number, kg), `duration` (number, seconds), `distance` (number, km), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure"), `rpe` (0–10), `rir` (reps in reserve, 0 = failure) and `notes`. A `null` or empty field counts as not set, and so does `sets: null`.
+    - Each set object includes: `reps` (number), `weight` (number, kg; negative is assistance on a bodyweight exercise, and a new exercise `log_exercise` would create for it is refused, since it is never a bodyweight one), `duration` (number, seconds), `distance` (number, km), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure"), `rpe` (0–10), `rir` (reps in reserve, 0 = failure) and `notes`. A `null` or empty field counts as not set, and so does `sets: null`.
 - **Returns:** a confirmation with the new `entry_id`.
 
 ### `log_workout`

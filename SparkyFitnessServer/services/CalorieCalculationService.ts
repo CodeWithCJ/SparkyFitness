@@ -4,6 +4,7 @@ import { log } from '../config/logging.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { userAge } from '../utils/dateHelpers.js';
 import {
+  isMobilityExerciseCategory,
   volumeMultiplier,
   type ExerciseEntrySetRequest,
   type Exercises,
@@ -84,7 +85,9 @@ async function prepareCalorieEstimator(
     exercise.category && typeof exercise.category === 'object'
       ? exercise.category.name
       : exercise.category;
-  const category = categoryName ? categoryName.toLowerCase() : 'default';
+  const category = isMobilityExerciseCategory(categoryName)
+    ? 'stretching'
+    : categoryName?.trim().toLowerCase() || 'default';
   if (category === 'cardio' && exercise.calories_per_hour) {
     const caloriesPerHour = Number(exercise.calories_per_hour);
     return () => caloriesPerHour;

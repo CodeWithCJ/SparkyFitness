@@ -18,6 +18,7 @@ vi.mock('../services/measurementService.js', () => ({
     getCustomMeasurementTimelineEntries: vi.fn(),
     getLatestManualCustomEntriesOnOrBeforeDate: vi.fn(),
     getCheckInMeasurementsByDateRange: vi.fn(),
+    getFirstMeasurementDay: vi.fn(),
     getCustomMeasurementsByDateRange: vi.fn(),
     createCustomCategory: vi.fn(),
   },
@@ -460,6 +461,41 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
     expect(
       measurementService.getCustomMeasurementEntriesByDate
     ).not.toHaveBeenCalled();
+  });
+});
+
+describe('Measurement Routes - GET /api/measurements/first-measurement-day', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the first day for the user the request acts for', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      '2019-04-02'
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: '2019-04-02' });
+    expect(measurementService.getFirstMeasurementDay).toHaveBeenCalledWith(
+      'test-user-id'
+    );
+  });
+
+  it('returns null when nothing is recorded', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      null
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: null });
   });
 });
 

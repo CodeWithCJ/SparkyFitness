@@ -654,7 +654,7 @@ async function removeCreatedExercises(
     } catch (error) {
       log(
         'warn',
-        `[exerciseTools] Could not remove exercise ${id} after a failed log_workout`,
+        `[exerciseTools] Could not remove exercise ${id} after a failed log`,
         error
       );
     }
@@ -1489,7 +1489,7 @@ export function buildExerciseTools(userId: string, tz: string) {
 
 Actions:
 - search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?)
-- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?)
+- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?) — use category Mobility for stretches and mobility drills, then log them by exercise_id.
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
 - log_workout(exercises, entry_date?, entry_time?, name?, notes?, location?, create_if_missing?) — logs a whole session in one call; prefer it over several log_exercise calls. The session is logged whole or not at all: an exercise_name needs a matching name (case, punctuation and English plural -s ignored), otherwise nothing is logged and the reply names each problem item, with close matches when there are any (create_if_missing=true creates it as a custom exercise instead, except when logging for a family member). name defaults to "Workout", notes is the session note. Returns the session ID and each exercise's entry_id in input order.
@@ -1799,6 +1799,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 parsedSets = args.sets ?? undefined;
               }
               let exerciseId = args.exercise_id;
+              // Set when this call creates the exercise, so a refused insert
+              // doesn't leave it behind.
+              let createdId: string | undefined;
               if (!exerciseId && args.exercise_name) {
                 // Exact match first, then fuzzy, then auto-create — MCP's
                 // resolution order.
@@ -1815,6 +1818,19 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   rows[0];
                 if (found) {
                   exerciseId = found.id;
+                } else if (
+                  (Array.isArray(parsedSets) ? parsedSets : []).some(
+                    (set) => Number(set?.weight) < 0
+                  )
+                ) {
+                  // A new exercise is never a bodyweight one, so a negative
+                  // (assisted) weight on it can only fail. Say so before
+                  // creating it.
+                  return toolError(
+                    'VALIDATION',
+                    'Nothing was logged. Negative weight is only valid on a bodyweight exercise.',
+                    `No exercise matches ${JSON.stringify(args.exercise_name)}. For assisted (negative) weight, create it first with create_exercise(modality: bodyweight_reps), then retry.`
+                  );
                 } else {
                   const created = await exerciseService.createExercise(userId, {
                     name: args.exercise_name,
@@ -1825,28 +1841,46 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                     source: 'manual',
                   });
                   exerciseId = created.id;
+                  createdId = created.id;
                 }
               }
               // skipDuplicateCheck: logging the same exercise twice in a day
               // must create two entries (MCP always inserted), not merge into
               // the server's manual same-exercise/same-date upsert.
-              const entry = await exerciseService.createExerciseEntry(
-                userId,
-                actorUserIdFor(userId),
-                {
-                  exercise_id: exerciseId,
-                  entry_date: args.entry_date,
-                  entry_time: args.entry_time,
-                  duration_minutes: args.duration_minutes,
-                  calories_burned: args.calories_burned,
-                  notes: args.notes,
-                  distance: args.distance,
-                  avg_heart_rate: args.avg_heart_rate,
-                  steps: args.steps,
-                  sets: parsedSets ? toRepoSets(parsedSets) : undefined,
-                },
-                { skipDuplicateCheck: true }
-              );
+              let entry;
+              try {
+                entry = await exerciseService.createExerciseEntry(
+                  userId,
+                  actorUserIdFor(userId),
+                  {
+                    exercise_id: exerciseId,
+                    entry_date: args.entry_date,
+                    entry_time: args.entry_time,
+                    duration_minutes: args.duration_minutes,
+                    calories_burned: args.calories_burned,
+                    notes: args.notes,
+                    distance: args.distance,
+                    avg_heart_rate: args.avg_heart_rate,
+                    steps: args.steps,
+                    sets: parsedSets ? toRepoSets(parsedSets) : undefined,
+                  },
+                  { skipDuplicateCheck: true }
+                );
+              } catch (error) {
+                // A rule the insert checks, such as a negative weight on an
+                // exercise that is not bodyweight.
+                if (createdId) {
+                  await removeCreatedExercises(userId, [{ id: createdId }]);
+                }
+                if (error instanceof ValidationError) {
+                  return toolError(
+                    'VALIDATION',
+                    `Nothing was logged. ${error.message}`,
+                    'Fix that value and retry.'
+                  );
+                }
+                throw error;
+              }
               return formatConfirmation(
                 `Exercise logged for ${args.entry_date}.${entry?.id ? `\nentry_id: ${entry.id}` : ''}`
               );
@@ -2289,6 +2323,13 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   }
                 );
               } catch (error) {
+                if (error instanceof ValidationError) {
+                  return toolError(
+                    'VALIDATION',
+                    `Nothing was changed. ${error.message}`,
+                    'Fix that value and retry.'
+                  );
+                }
                 if (
                   error instanceof Error &&
                   error.message.includes('not found')

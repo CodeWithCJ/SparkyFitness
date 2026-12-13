@@ -69,7 +69,7 @@
     "energy": "Energie",
     "kJUnit": "kJ",
     "kcalUnit": "kcal",
-    "apply": "Anwenden",
+    "apply": "Übernehmen",
     "reset": "Zurücksetzen",
     "search": "Suchen",
     "noMatches": "Keine Übereinstimmungen"
@@ -958,7 +958,12 @@
       "skip": "Überspringen",
       "logAllAsTaken": "Alle als eingenommen erfassen",
       "skipAll": "Alle überspringen",
-      "remindInMinutes": "In {{minutes}} Min. erinnern"
+      "remindInMinutes": "In {{minutes}} Min. erinnern",
+      "logWater": "Wasser erfassen",
+      "logBrushing": "Zähneputzen erfassen",
+      "openCheckin": "Check-in",
+      "endFast": "Fasten beenden",
+      "openCoach": "Coach öffnen"
     },
     "permission": {
       "notificationsOff": "Benachrichtigungen aus",
@@ -1420,7 +1425,7 @@
       },
       "settings": {
         "title": "Trainingseinstellungen",
-        "askEffortSubtitle": "Zeigt nach dem Erfassen eines Satzes hier und auf der Uhr die Anstrengungsabfrage (identisch mit den Uhren-Einstellungen). Die Pause startet weiterhin beim Erfassen. Die Kennzahlenspalte wird in der Satztabelle gewählt.",
+        "askEffortSubtitle": "Zeigt nach „Satz erfassen“ hier und auf der Uhr die Anstrengungsabfrage, wenn der Satz noch keine Anstrengung hat (dieselbe Einstellung wie in den Uhren-Einstellungen). Du kannst sie auch neben „Satz erfassen“ eintippen. Die Pause startet weiterhin bei „Satz erfassen“. Die Kennzahlenspalte wird in der Satztabelle gewählt.",
         "restTimer": "Pausentimer",
         "restTimerSubtitle": "Standarddauer. ±15-s-Tasten auf der Pausenleiste.",
         "restShorter": "Kürzere Standardpause",
@@ -2780,7 +2785,18 @@
     "healthActivityTypeHintHealthConnect": "Wird verwendet, wenn deine Trainingseinheiten an Health Connect übertragen werden.",
     "healthActivityTypeCommon": "Allgemein",
     "healthActivityTypeAll": "Alle Aktivitäten",
-    "healthActivityTypeSearch": "Suchaktivitäten"
+    "healthActivityTypeSearch": "Suchaktivitäten",
+    "watchFinishConflictTitle": "Abschluss auf der Uhr prüfen",
+    "watchFinishConflictStatusInProgress": "Läuft",
+    "watchFinishConflictFallbackName": "Training",
+    "watchFinishConflictMessage": "{{name}} wurde geändert, seit die Uhr es abschließen wollte ({{status}}, {{completed}}/{{total}} Sätze, Version {{revision}}). Dieses Training trotzdem beenden?",
+    "watchFinishConflictMessageNoRevision": "{{name}} wurde geändert, seit die Uhr es abschließen wollte ({{status}}, {{completed}}/{{total}} Sätze). Dieses Training trotzdem beenden?",
+    "watchFinishConflictFinishedMessage": "{{name}} wurde bereits auf einem anderen Gerät beendet ({{completed}}/{{total}} Sätze, Version {{revision}}).",
+    "watchFinishConflictFinishedMessageNoRevision": "{{name}} wurde bereits auf einem anderen Gerät beendet ({{completed}}/{{total}} Sätze).",
+    "watchFinishConflictActionFinish": "Training beenden",
+    "watchFinishConflictActionDismiss": "Schließen",
+    "watchFinishConflictActionLater": "Später",
+    "shareExercisePublicly": "Diese Übung öffentlich teilen"
   },
   "cycleCard": {
     "mode": {
@@ -3532,7 +3548,9 @@
     "cycling": {
       "highDay": "Kalorienreicher Tag +{{amount}} {{unit}}",
       "lowDay": "Kalorienarmer Tag −{{amount}} {{unit}}"
-    }
+    },
+    "hideFullBreakdown": "Vollständige Nährstoffübersicht ausblenden",
+    "showFullBreakdown": "Vollständige Nährstoffübersicht anzeigen"
   },
   "dateRange": {
     "removeTitle": "Wähle einen zu entfernenden Zeitraum aus",
@@ -3624,7 +3642,9 @@
     "saveOnlyThisServingDesc": "Aktualisiert nur diese Portion und hebt ihre Verknüpfung mit anderen Portionen auf.",
     "saveAllPairedServings": "Alle verknüpften Portionen",
     "saveAllPairedServingsDesc": "Aktualisiert „{{unitLabel}}“ und verknüpfte Portionen gemeinsam.",
-    "saveAsNewServingDesc": "Bestehende Portionen bleiben unverändert. Eine neue Portion wird hinzugefügt."
+    "saveAsNewServingDesc": "Bestehende Portionen bleiben unverändert. Eine neue Portion wird hinzugefügt.",
+    "calculateFromMacros": "Aus Makros berechnen",
+    "macroCalorieMismatch": "Die eingegebene Energie passt nicht zu den Makros (~{{expected}} {{unit}})."
   },
   "exerciseHistory": {
     "noSetData": "Keine Satzdaten",
@@ -4826,6 +4846,11 @@
     "allergens": {
       "title": "Allergene",
       "subtitle": "Erhalte Warnungen bei Lebensmitteln und Scans, die von dir verfolgte Allergene enthalten"
+    },
+    "startQuantity": {
+      "title": "Startmenge",
+      "pickerTitle": "Startmenge",
+      "description": "Mit welcher Menge es losgeht, wenn du ein Lebensmittel zum Erfassen öffnest."
     }
   },
   "workoutComplete": {
@@ -12491,7 +12516,13 @@
     "notFound": "Gerät nicht gefunden.",
     "saveFailed": "Gerät konnte nicht gespeichert werden",
     "noMatches": "Keine Geräte passen zu deiner Suche",
-    "photo": "Foto"
+    "photo": "Foto",
+    "photoSaveFailed": "Das Foto konnte nicht gespeichert werden",
+    "editSettings": "Einstellungen bearbeiten",
+    "editSettingsFor": "Einstellungen für {{name}} bearbeiten",
+    "settingsTitle": "Geräteeinstellungen",
+    "settingsSaveFailed": "Die Einstellungen konnten nicht gespeichert werden",
+    "settingsHint": "Wird am Gerät gespeichert – jedes Training mit diesem Gerät zeigt die Änderung."
   },
   "dailyScores": {
     "recovery": "Erholung",
@@ -12613,5 +12644,31 @@
       "sleepSchedule": "Schlaf / Schichtplan",
       "other": "Sonstiges"
     }
+  },
+  "bikes": {
+    "title": "Fahrräder",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "bike": "Fahrrad",
+    "noBike": "Kein Fahrrad",
+    "addBike": "Fahrrad hinzufügen",
+    "editBike": "Fahrrad bearbeiten",
+    "name": "Name",
+    "brand": "Marke",
+    "model": "Modell",
+    "startingDistance": "Bisherige Strecke ({{unit}})",
+    "useAsDefault": "Als mein Standardfahrrad verwenden",
+    "retire": "Ausmustern",
+    "reactivate": "Reaktivieren",
+    "retired": "Ausgemustert",
+    "retiredSection": "Ausgemustert",
+    "rideCount_one": "{{count}} Fahrt",
+    "rideCount_other": "{{count}} Fahrten",
+    "lastUsed": "zuletzt genutzt {{date}}",
+    "componentsDueNow_one": "{{count}} Teil jetzt fällig",
+    "componentsDueNow_other": "{{count}} Teile jetzt fällig",
+    "componentsDueSoon_one": "{{count}} Teil bald fällig",
+    "componentsDueSoon_other": "{{count}} Teile bald fällig",
+    "deleteTitle": "Dieses Fahrrad löschen?",
+    "deleteDescription": "Seine Komponenten werden gelöscht. Fahrten, die mit diesem Fahrrad erfasst wurden, bleiben in deinem Tagebuch, sind aber keinem Fahrrad mehr zugeordnet."
   }
 }

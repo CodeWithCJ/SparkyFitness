@@ -917,7 +917,7 @@ const FoodDiaryImportCSV = ({
             {csvData.length > 0 && (
               <div className="text-sm text-green-600">
                 {t('diaryCsvImport.recordsLoaded', {
-                  count: csvData.length,
+                  length: csvData.length,
                   defaultValue: `Loaded ${csvData.length} rows.`,
                 })}
               </div>

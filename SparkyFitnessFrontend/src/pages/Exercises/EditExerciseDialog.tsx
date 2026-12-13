@@ -23,6 +23,7 @@ import { XCircle } from 'lucide-react';
 import {
   EXERCISE_CATEGORIES,
   EXERCISE_MODALITY_OPTIONS,
+  exerciseCategorySelectValue,
 } from '@/constants/exercises';
 import { useEditExerciseForm } from '@/hooks/Exercises/useEditExerciseForm';
 import {
@@ -103,7 +104,7 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
               </Label>
               <Select
                 onValueChange={form.setEditExerciseCategory}
-                defaultValue={form.editExerciseCategory}
+                value={exerciseCategorySelectValue(form.editExerciseCategory)}
               >
                 <SelectTrigger className="col-span-3">
                   <SelectValue

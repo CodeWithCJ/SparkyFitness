@@ -48,6 +48,18 @@ describe('estimateCaloriesBurnedPerHour', () => {
     expect(result).toBe(600);
   });
 
+  it.each(['Mobility', 'stretching', 'Flexibility'])(
+    'uses the stretching MET for %s',
+    async (category) => {
+      const result = await estimateCaloriesBurnedPerHour(
+        { category, level: 'intermediate' },
+        USER_ID,
+        []
+      );
+      expect(result).toBe(calsForMet(2.5));
+    }
+  );
+
   it('rates straight working sets by their per-set Brzycki intensity', async () => {
     // 3x8 at 100kg: per-set 1RM = 100 / (1.0278 - 0.0278 * 8) ~= 124.2,
     // intensity ~= 0.81 -> MET 5.5. Feeding the 24 total reps into Brzycki

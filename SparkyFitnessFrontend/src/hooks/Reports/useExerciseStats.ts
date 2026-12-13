@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { ExerciseStatsActivityGroup } from '@workspace/shared';
 import {
   loadExerciseStatsSummary,
   queryExerciseActivities,
@@ -13,16 +14,19 @@ export const useExerciseStatsSummary = (
   startDate?: string | null,
   endDate?: string | null,
   userId?: string,
-  unitSystem: 'metric' | 'imperial' = 'metric'
+  unitSystem: 'metric' | 'imperial' = 'metric',
+  activityGroup?: ExerciseStatsActivityGroup
 ) => {
   return useQuery({
     queryKey: [
+      ...reportKeys.all,
       'exerciseStatsSummary',
       interval,
       startDate,
       endDate,
       userId,
       unitSystem,
+      activityGroup,
     ],
     queryFn: () =>
       loadExerciseStatsSummary(
@@ -30,7 +34,8 @@ export const useExerciseStatsSummary = (
         startDate,
         endDate,
         userId,
-        unitSystem
+        unitSystem,
+        activityGroup
       ),
   });
 };
@@ -50,16 +55,19 @@ export const useExerciseActivities = (
   endDate?: string | null,
   userId?: string,
   unitSystem: 'metric' | 'imperial' = 'metric',
-  page = 1
+  page = 1,
+  activityGroup?: ExerciseStatsActivityGroup
 ) => {
   return useQuery({
     queryKey: [
+      ...reportKeys.all,
       'exerciseActivities',
       startDate,
       endDate,
       userId,
       unitSystem,
       page,
+      activityGroup,
     ],
     queryFn: () =>
       queryExerciseActivities({
@@ -68,6 +76,7 @@ export const useExerciseActivities = (
         userId,
         unitSystem,
         page,
+        activityGroup,
         pageSize: 50,
         sortBy: 'entry_date',
         sortOrder: 'desc',
