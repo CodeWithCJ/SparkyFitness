@@ -846,47 +846,53 @@ export function CreateFoodMode({
       if (cleanEquivalents.length === 0) return;
       const groupNutrition = buildVariantFromFormData(data);
       // allSettled, not all: one failed equivalent must not hide the units
-      // that did save.
-      void Promise.allSettled(
-        cleanEquivalents.map((eq) =>
-          createFoodVariant({
-            food_id: foodId,
-            serving_size: eq.serving_size,
-            serving_unit: eq.serving_unit,
-            calories: groupNutrition.calories,
-            protein: groupNutrition.protein,
-            carbs: groupNutrition.carbs,
-            fat: groupNutrition.fat,
-            dietary_fiber: groupNutrition.dietary_fiber,
-            saturated_fat: groupNutrition.saturated_fat,
-            sodium: groupNutrition.sodium,
-            sugars: groupNutrition.sugars,
-            trans_fat: groupNutrition.trans_fat,
-            potassium: groupNutrition.potassium,
-            calcium: groupNutrition.calcium,
-            iron: groupNutrition.iron,
-            cholesterol: groupNutrition.cholesterol,
-            vitamin_a: groupNutrition.vitamin_a,
-            vitamin_c: groupNutrition.vitamin_c,
-            caffeine_mg: groupNutrition.caffeine_mg,
-            water_ml: groupNutrition.water_ml,
-            alcohol_g: groupNutrition.alcohol_g,
-          })
-        )
-      ).then((results) => {
+      // that did save. Each save also reports its own failure, so a sibling
+      // whose response body stalls cannot hold the toast back.
+      let failureReported = false;
+      const reportFailure = () => {
+        if (failureReported) return;
+        failureReported = true;
+        Toast.show({
+          type: 'error',
+          text1: t('createFood.errors.equivalentsSaveFailed', {
+            defaultValue: 'Some equivalent units could not be saved',
+          }),
+        });
+      };
+      const saves = cleanEquivalents.map((eq) =>
+        createFoodVariant({
+          food_id: foodId,
+          serving_size: eq.serving_size,
+          serving_unit: eq.serving_unit,
+          calories: groupNutrition.calories,
+          protein: groupNutrition.protein,
+          carbs: groupNutrition.carbs,
+          fat: groupNutrition.fat,
+          dietary_fiber: groupNutrition.dietary_fiber,
+          saturated_fat: groupNutrition.saturated_fat,
+          sodium: groupNutrition.sodium,
+          sugars: groupNutrition.sugars,
+          trans_fat: groupNutrition.trans_fat,
+          potassium: groupNutrition.potassium,
+          calcium: groupNutrition.calcium,
+          iron: groupNutrition.iron,
+          cholesterol: groupNutrition.cholesterol,
+          vitamin_a: groupNutrition.vitamin_a,
+          vitamin_c: groupNutrition.vitamin_c,
+          caffeine_mg: groupNutrition.caffeine_mg,
+          water_ml: groupNutrition.water_ml,
+          alcohol_g: groupNutrition.alcohol_g,
+        })
+      );
+      for (const save of saves) {
+        void save.catch(reportFailure);
+      }
+      void Promise.allSettled(saves).then((results) => {
         // A food row may have read this food's units before its equivalents
         // were stored, leaving only the default serving cached; refresh them
         // so the list shows the units that were just saved.
         if (results.some((result) => result.status === 'fulfilled')) {
           invalidateFoodCaches(queryClient, foodId);
-        }
-        if (results.some((result) => result.status === 'rejected')) {
-          Toast.show({
-            type: 'error',
-            text1: t('createFood.errors.equivalentsSaveFailed', {
-              defaultValue: 'Some equivalent units could not be saved',
-            }),
-          });
         }
       });
     };
