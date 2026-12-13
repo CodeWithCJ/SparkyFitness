@@ -62,7 +62,11 @@ describe('watchTelemetryPersistence', () => {
           ]),
           energy: new Map([['ex-1', 12.5]]),
           handledBatchClientIds: new Set(['batch-1']),
-          hrSources: new Map(),
+          hrSources: new Map<string, 'watch' | 'headphones' | null>([
+            ['ex-1', 'headphones'],
+            ['ex-2', 'watch'],
+            ['ex-3', null],
+          ]),
           unposted: true,
           endedAt: 1000,
         }),
@@ -85,6 +89,11 @@ describe('watchTelemetryPersistence', () => {
       restored.get('session-1')?.handledBatchClientIds.has('batch-1')
     ).toBe(true);
     expect(restored.get('session-1')?.unposted).toBe(true);
+    expect([...(restored.get('session-1')?.hrSources ?? [])]).toEqual([
+      ['ex-1', 'headphones'],
+      ['ex-2', 'watch'],
+      ['ex-3', null],
+    ]);
   });
 
   it('fills an empty live session from storage and asks for a flush', () => {
