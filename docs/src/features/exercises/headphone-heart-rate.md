@@ -2,6 +2,8 @@
 
 AirPods Pro 3 can measure your heart rate. SparkyFitness reads it during a live strength workout, so you get a heart rate on the exercise you are doing without wearing a watch.
 
+![The Headphone heart rate switch in Workout Settings](/screenshots/exercises/cards/headphone-heart-rate.png)
+
 ## What you need
 
 - An iPhone on iOS 26 or later, running the SparkyFitness app.
