@@ -351,6 +351,9 @@ export async function cleanDemoUserData(
     'DELETE FROM food_variants WHERE food_id IN (SELECT id FROM foods WHERE user_id = $1)',
     [userId]
   );
+  // The saved meals go with their ingredients, before the foods they point at.
+  await client.query('DELETE FROM meals WHERE user_id = $1', [userId]);
+
   // Same for a public food that another account put in one of its meals.
   await client.query(
     `DELETE FROM foods f
@@ -590,9 +593,12 @@ export async function seedDemoUser(): Promise<string> {
  */
 export async function populateDemoDataForUser(
   userId: string,
-  client: PoolClient
+  client: PoolClient,
+  // A caller that already picked the day passes it in, so the inserts, the
+  // water locks and the backfill all use one date even across UTC midnight.
+  day?: string
 ): Promise<void> {
-  const today = todayInZone('UTC');
+  const today = day ?? todayInZone('UTC');
   const yesterday = addDays(today, -1);
 
   // Fetch standard meal types (Breakfast, Lunch, Dinner, Snack)
@@ -1699,6 +1705,11 @@ export async function resetDemoUserData(): Promise<void> {
     const userId = user.id;
     await client.query('BEGIN');
     await lockDemoAccount(client);
+    // A sample reset or removal on this account takes the same per-account
+    // lock, so the daily reset cannot interleave with one.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
     // Also false when a purge removed the account while this waited.
     if (!(await hasDemoMarker(client, userId))) {
       await client.query('ROLLBACK');
@@ -1841,7 +1852,7 @@ export async function seedSampleDataForUser(
     // Start from a clean account, so a second run does not stack a second set
     // of records on the first.
     await cleanDemoUserData(client, userId);
-    await populateDemoDataForUser(userId, client);
+    await populateDemoDataForUser(userId, client, today);
 
     const template = await client.query(
       // Alcohol is left out: the beer of today would otherwise land on every
@@ -2046,8 +2057,8 @@ async function populateExtraSampleDataForUser(
     const day = addDays(today, offset);
     await client.query(
       `INSERT INTO symptom_entries (user_id, symptom_name_snapshot, severity, severity_label,
-         logged_at, entry_date, body_location, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'manual')`,
+         logged_at, entry_date, body_location, body_locations, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, ARRAY[$7]::text[], 'manual')`,
       [
         userId,
         name,
@@ -2195,6 +2206,23 @@ async function populateExtraSampleDataForUser(
        workout_preset_exercise_id, set_number, set_type, reps
      )
      SELECT id, s, 'Working Set', 10 FROM inserted, generate_series(1, 3) AS s`,
+    [userId]
+  );
+
+  // A saved meal with two of the account's own foods, so the saved-meal
+  // library is not empty on a fresh account.
+  await client.query(
+    `WITH meal AS (
+       INSERT INTO meals (user_id, name, description)
+       VALUES ($1, 'Chicken rice bowl', 'A saved lunch from the sample set')
+       RETURNING id
+     )
+     INSERT INTO meal_foods (meal_id, food_id, quantity, unit)
+     SELECT meal.id, f.id, 1, 'serving'
+       FROM meal
+       JOIN (
+         SELECT id FROM foods WHERE user_id = $1 ORDER BY name LIMIT 2
+       ) f ON true`,
     [userId]
   );
 }
