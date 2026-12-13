@@ -81,6 +81,9 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
   ]) as [string, string];
 
   const hasNoSchedules = !med?.schedules || med.schedules.length === 0;
+  const hasTimedSchedules = (med?.schedules ?? []).some(
+    (s) => s.schedule_type_id !== 'prn'
+  );
   const isPrn =
     hasNoSchedules ||
     (med?.schedules ?? []).some((s) => s.schedule_type_id === 'prn');
@@ -95,11 +98,11 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
           // scheduled dose is stored as `taken`; it is still the day's dose
           // and must appear here, not only in the day log.
           (e.status === 'prn_taken' ||
-            (hasNoSchedules &&
+            (!hasTimedSchedules &&
               e.status === 'taken' &&
               e.source === SYNCED_MEDICATION_SOURCE))
       ),
-    [entries, medicationId, selectedDate, hasNoSchedules]
+    [entries, medicationId, selectedDate, hasTimedSchedules]
   );
 
   const dueDoses = useMemo(() => {

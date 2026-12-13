@@ -9,6 +9,7 @@ import {
   iosMajorVersion,
   MEDICATION_SYNC_MIN_IOS_MAJOR,
 } from '../../utils/iosVersion';
+import { addLocalDays } from '../../utils/syncUtils';
 
 /** The record type the sync engine uses for imported medications and doses. */
 export const MEDICATION_SYNC_RECORD_TYPE = 'MedicationSync';
@@ -287,7 +288,5 @@ export const probeEarliestMedicationDose = async (
   // window, and the list read inside it carries every medication even when the
   // person never logged a dose.
   const medications = (await queryMedications()) as unknown as RawMedication[];
-  return medications.length > 0
-    ? new Date(now.getTime() - 24 * 60 * 60 * 1000)
-    : null;
+  return medications.length > 0 ? addLocalDays(now, -1) : null;
 };

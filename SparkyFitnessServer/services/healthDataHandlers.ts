@@ -3307,10 +3307,10 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
       }
 
       const quantity = Number(entry.dose_quantity);
-      const doseAmount =
-        Number.isFinite(quantity) && quantity > 0
-          ? quantity
-          : (medication.dose_amount ?? null);
+      const hasProviderQuantity = Number.isFinite(quantity) && quantity > 0;
+      const doseAmount = hasProviderQuantity
+        ? quantity
+        : (medication.dose_amount ?? null);
       const result = await medicationEntryRepository.upsertSyncedEntry(
         ctx.userId,
         {
@@ -3321,6 +3321,7 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
           entry_date: prepared.parsedDate,
           med_name_snapshot: medication.display_name || medication.name || null,
           dose_amount_snapshot: doseAmount,
+          dose_amount_from_provider: hasProviderQuantity,
           dose_unit_snapshot:
             syncedString(entry.dose_unit) ?? medication.dose_unit ?? null,
           // A supplement's payload is per serving, so its imported doses keep

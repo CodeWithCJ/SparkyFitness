@@ -19,6 +19,7 @@ import {
   requestPerObjectReadAuthorization,
 } from '@kingstinct/react-native-healthkit';
 import { iosMajorVersion } from '../../../src/utils/iosVersion';
+import { addLocalDays } from '../../../src/utils/syncUtils';
 import {
   probeEarliestMedicationDose,
   readMedicationSyncRecords,
@@ -221,7 +222,7 @@ describe('probeEarliestMedicationDose', () => {
     ]);
 
     await expect(probeEarliestMedicationDose(end)).resolves.toEqual(
-      new Date(end.getTime() - 24 * 60 * 60 * 1000)
+      addLocalDays(end, -1)
     );
   });
 });

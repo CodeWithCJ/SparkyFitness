@@ -620,6 +620,13 @@ export const serverSupportsMedicationSync = async (
   // Editing a server keeps its id but can change its URL, so the endpoint is
   // part of the cache identity: an old server's answer must not hide a new one.
   const url = normalizeUrl(config.url);
+  if (!__DEV__ && url.toLowerCase().startsWith('http://')) {
+    addLog(
+      '[API] Medication sync capability check blocked: HTTPS is required',
+      'WARNING'
+    );
+    return false;
+  }
   if (
     !refresh &&
     medicationSyncSupport?.serverId === config.id &&

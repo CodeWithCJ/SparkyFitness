@@ -16,15 +16,18 @@ const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, s
   nutrients_snapshot, source_id`;
 
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
+  // PostgreSQL returns lowercase UUIDs. Normalize once so the duplicate check
+  // and the lock key compare the same string the stored row carries.
+  const medicationId = data.medication_id?.toLowerCase() ?? null;
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
     // A manual log and an import can both see no copy of the same intake and
     // both write one. The import path takes the same per-medication lock, so
     // the duplicate check and the write below cannot interleave with it.
-    if (data.medication_id) {
+    if (medicationId) {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-        `medication_entries:${userId}:${data.medication_id}`,
+        `medication_entries:${userId}:${medicationId}`,
       ]);
     }
 
@@ -38,7 +41,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // request body. Non-supplement entries leave this NULL.
     let nutrientsSnapshot: unknown = null;
 
-    if (data.medication_id) {
+    if (medicationId) {
       const medResult = await client.query(
         `SELECT m.name, m.display_name,
                 COALESCE(ms.dose_amount, m.dose_amount) AS dose_amount,
@@ -48,7 +51,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
            LEFT JOIN medication_schedules ms
              ON ms.id = $3 AND ms.medication_id = m.id AND ms.user_id = m.user_id
           WHERE m.id = $1 AND m.user_id = $2`,
-        [data.medication_id, userId, data.schedule_id ?? null]
+        [medicationId, userId, data.schedule_id ?? null]
       );
       const med = medResult.rows[0];
       // The medication must be the caller's: RLS only checks the entry's own
@@ -83,7 +86,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // intake. Update the imported row instead of adding a second one, so a
     // supplement's nutrients are never counted twice. Imported medications
     // start without a schedule, so this is the usual way a person logs them.
-    if (data.medication_id && data.source !== SYNCED_MEDICATION_SOURCE) {
+    if (medicationId && data.source !== SYNCED_MEDICATION_SOURCE) {
       const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
       if (Number.isFinite(takenAt.getTime())) {
         const nearby = await client.query(
@@ -94,7 +97,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                                 AND $4::timestamptz + interval '10 minutes'`,
           [
             userId,
-            data.medication_id,
+            medicationId,
             SYNCED_MEDICATION_SOURCE,
             takenAt.toISOString(),
           ]
@@ -105,7 +108,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         ).find((row) =>
           isManualDuplicateOfSyncedDose(
             {
-              medication_id: data.medication_id ?? null,
+              medication_id: medicationId,
               status,
               taken_at: takenAt,
               source: data.source ?? 'manual',
@@ -162,7 +165,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
          $8, $9, $10, $11, COALESCE($12, 'manual'), COALESCE($13, '{}'::jsonb), $14)
        RETURNING ${ENTRY_COLS}`,
       [
-        data.medication_id,
+        medicationId,
         data.schedule_id ?? null,
         userId,
         data.status ?? null,
@@ -317,6 +320,8 @@ export interface SyncedMedicationEntryInput {
   entry_date: string;
   med_name_snapshot: string | null;
   dose_amount_snapshot: number | null;
+  /** True when the provider sent a positive quantity, so a re-sync may correct it. */
+  dose_amount_from_provider: boolean;
   dose_unit_snapshot: string | null;
   nutrients_snapshot: Record<string, unknown> | null;
   notes: string | null;
@@ -397,7 +402,13 @@ async function upsertSyncedEntry(
          scheduled_for = EXCLUDED.scheduled_for,
          entry_date = EXCLUDED.entry_date,
          med_name_snapshot = EXCLUDED.med_name_snapshot,
-         dose_amount_snapshot = EXCLUDED.dose_amount_snapshot,
+         -- A provider quantity is a real correction. Without one the handler
+         -- fills the medication's current default, which must not rewrite the
+         -- dose count a past supplement total was computed from.
+         dose_amount_snapshot = CASE
+           WHEN $14::boolean THEN EXCLUDED.dose_amount_snapshot
+           ELSE medication_entries.dose_amount_snapshot
+         END,
          dose_unit_snapshot = EXCLUDED.dose_unit_snapshot,
          -- A supplement's nutrient payload is per serving. Keep the one the
          -- dose was first imported with, so editing the supplement later does
@@ -426,6 +437,7 @@ async function upsertSyncedEntry(
           ? JSON.stringify(data.nutrients_snapshot)
           : null,
         data.source_id,
+        data.dose_amount_from_provider,
       ]
     );
     await client.query('COMMIT');
