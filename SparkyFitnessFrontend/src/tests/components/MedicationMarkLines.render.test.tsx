@@ -13,6 +13,7 @@ const points = dateAxisPoints(data.map((row) => row.date));
 
 const taken = (entry_date: string, amount: number) => ({
   medication_id: 'med-a',
+  schedule_id: null,
   status: 'taken' as const,
   taken_at: `${entry_date}T08:00:00Z`,
   entry_date,

@@ -13,6 +13,7 @@ const dose = (
   overrides: Partial<MedicationEntry> = {}
 ) => ({
   medication_id,
+  schedule_id: null as string | null,
   status: 'taken' as MedicationEntry['status'],
   taken_at: `${entry_date}T08:00:00Z`,
   entry_date,
@@ -82,6 +83,49 @@ describe('medicationDoseMarks', () => {
     expect(
       medicationDoseMarks(entries, medications).map((m) => m.date)
     ).toEqual(['2026-01-01', '2026-01-04']);
+  });
+
+  it('reads two schedules with different doses as one regimen, not a change every dose', () => {
+    const entries = Array.from({ length: 10 }, (_, i) => {
+      const day = `2026-01-${String(i + 1).padStart(2, '0')}`;
+      return [
+        dose('med-a', day, 10, {
+          schedule_id: 'morning',
+          taken_at: `${day}T08:00:00Z`,
+        }),
+        dose('med-a', day, 20, {
+          schedule_id: 'evening',
+          taken_at: `${day}T20:00:00Z`,
+        }),
+      ];
+    }).flat();
+    const marks = medicationDoseMarks(entries, medications);
+    expect(marks.map((m) => m.date)).toEqual(['2026-01-01']);
+    expect(marks[0]?.changes.map((c) => c.dose)).toEqual(['10 mg', '20 mg']);
+  });
+
+  it('keeps logged doses and injections of one medication apart', () => {
+    const entries = [
+      dose('med-a', '2026-01-01', 1, { dose_unit_snapshot: 'pen' }),
+      dose('med-a', '2026-01-01', 2.5, { entry_type: 'injection' }),
+      dose('med-a', '2026-01-08', 1, { dose_unit_snapshot: 'pen' }),
+      dose('med-a', '2026-01-08', 2.5, { entry_type: 'injection' }),
+    ];
+    expect(
+      medicationDoseMarks(entries, medications).map((m) => m.date)
+    ).toEqual(['2026-01-01']);
+  });
+
+  it('marks a schedule replaced by one with another dose', () => {
+    const entries = [
+      dose('med-a', '2026-01-01', 10, { schedule_id: 'old' }),
+      dose('med-a', '2026-01-02', 10, { schedule_id: 'old' }),
+      dose('med-a', '2026-01-03', 20, { schedule_id: 'new' }),
+      dose('med-a', '2026-01-04', 20, { schedule_id: 'new' }),
+    ];
+    expect(
+      medicationDoseMarks(entries, medications).map((m) => m.date)
+    ).toEqual(['2026-01-01', '2026-01-03']);
   });
 
   it('treats a new unit as a change', () => {

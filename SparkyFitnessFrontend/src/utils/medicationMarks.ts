@@ -19,6 +19,8 @@ export interface MedicationMark {
 type DoseEntry = Pick<
   MedicationEntry,
   | 'medication_id'
+  | 'schedule_id'
+  | 'entry_type'
   | 'status'
   | 'taken_at'
   | 'entry_date'
@@ -47,9 +49,10 @@ const doseText = (amount: number, unit: string) => {
 /**
  * The days a logged medication's dose started or changed, oldest first: each
  * medication's first taken dose, and every later taken dose whose amount or unit
- * differs from the last one recorded. Skipped and snoozed entries are not doses,
- * and a dose logged without an amount neither starts a change nor ends one. Marks
- * for several medications on the same day share one mark.
+ * differs from the last one recorded on the same schedule. Skipped and snoozed
+ * entries are not doses, and a dose logged without an amount neither starts a
+ * change nor ends one. Marks for several medications on the same day share one
+ * mark.
  */
 export function medicationDoseMarks(
   entries: readonly DoseEntry[],
@@ -86,20 +89,40 @@ export function medicationDoseMarks(
       names.get(medicationId) ||
       doses[doses.length - 1]?.med_name_snapshot ||
       '';
-    let last: { amount: number; unit: string } | null = null;
+    type Dose = { amount: number; unit: string };
+    const differs = (a: Dose, b: Dose) =>
+      Math.abs(a.amount - b.amount) > 1e-9 ||
+      a.unit.toLowerCase() !== b.unit.toLowerCase();
+    // Each schedule (and the injection log) is its own series: a morning and an
+    // evening dose of different sizes are a regimen, not a change every time.
+    // A series' first dose is compared with the medication's latest dose, so a
+    // schedule replaced by one with another dose still counts as a change.
+    const lastBySeries = new Map<string, Dose>();
+    let lastAny: Dose | null = null;
     doses.forEach((entry, index) => {
       const amount = doseAmount(entry);
       const unit = doseUnit(entry);
-      const dose = amount === null ? null : doseText(amount, unit);
-      const changed =
-        amount !== null &&
-        last !== null &&
-        (Math.abs(amount - last.amount) > 1e-9 ||
-          unit.toLowerCase() !== last.unit.toLowerCase());
-      if (index === 0 || changed) {
-        add(entry.entry_date.slice(0, 10), { medicationId, name, dose });
+      const series = `${entry.schedule_id ?? ''}|${entry.entry_type ?? 'entry'}`;
+      const date = entry.entry_date.slice(0, 10);
+      if (amount === null) {
+        if (index === 0) add(date, { medicationId, name, dose: null });
+        return;
       }
-      if (amount !== null) last = { amount, unit };
+      const current = { amount, unit };
+      const previous = lastBySeries.get(series) ?? lastAny;
+      if (index === 0 || (previous !== null && differs(current, previous))) {
+        const dose = doseText(amount, unit);
+        const sameDay = byDate.get(date) ?? [];
+        if (
+          !sameDay.some(
+            (c) => c.medicationId === medicationId && c.dose === dose
+          )
+        ) {
+          add(date, { medicationId, name, dose });
+        }
+      }
+      lastBySeries.set(series, current);
+      lastAny = current;
     });
   }
 
