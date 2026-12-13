@@ -61,6 +61,10 @@ const CATEGORY_OPTIONS = [
   { value: 'isometric' },
 ] as const;
 
+const categorySelectValue = (category: Exercise['category']) =>
+  CATEGORY_OPTIONS.find(({ value }) => value === category?.trim().toLowerCase())
+    ?.value ?? category;
+
 const MODALITY_OPTIONS = [
   { value: 'weight_reps' },
   { value: 'reps_only' },
@@ -718,10 +722,7 @@ const formStateFromExercise = (
   name: string = exercise.name
 ): ExerciseFormState => ({
   name,
-  category:
-    CATEGORY_OPTIONS.find(
-      ({ value }) => value === exercise.category?.trim().toLowerCase()
-    )?.value ?? exercise.category,
+  category: categorySelectValue(exercise.category),
   modality: exercise.modality ?? deriveExerciseModality(exercise.category),
   modalityManuallySet: true,
   healthActivityType: isHealthActivityType(exercise.health_activity_type)
@@ -878,7 +879,10 @@ const buildEditPayload = (
     payload.name = trimmedName;
   }
 
-  if (state.category && state.category !== initial.category) {
+  if (
+    state.category &&
+    state.category !== categorySelectValue(initial.category)
+  ) {
     payload.category = state.category;
   }
 
