@@ -11,6 +11,8 @@ import {
 import { Activity } from 'lucide-react';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { MedicationMarkLines } from '@/components/MedicationMarkLines';
+import type { MedicationMark } from '@/utils/medicationMarks';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatCustomChartData } from '@/utils/reportUtil';
@@ -38,11 +40,16 @@ import {
 interface CustomMeasurementChartProps {
   category: CustomCategoriesResponse;
   data: CustomMeasurementsResponse[];
+  /** Days a medication's dose started or changed. */
+  medicationMarks?: readonly MedicationMark[];
 }
+
+const NO_MEDICATION_MARKS: MedicationMark[] = [];
 
 export default function CustomMeasurementChart({
   category,
   data,
+  medicationMarks = NO_MEDICATION_MARKS,
 }: CustomMeasurementChartProps) {
   const { t } = useTranslation();
   const {
@@ -145,6 +152,11 @@ export default function CustomMeasurementChart({
                 >
                   <CartesianGrid strokeDasharray="3 3" />
                   <YearBoundaryLines points={chartData} mode={chartScaleMode} />
+                  <MedicationMarkLines
+                    points={chartData}
+                    marks={medicationMarks}
+                    mode={chartScaleMode}
+                  />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,

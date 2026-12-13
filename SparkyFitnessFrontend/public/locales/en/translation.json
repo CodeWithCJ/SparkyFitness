@@ -6297,6 +6297,9 @@
     },
     "goal": "Goal",
     "measurementsTab": "Measurements",
+    "medicationMarks": {
+      "toggle": "Mark medication dose changes"
+    },
     "medicationsTab": "Medications",
     "miniNutritionTrendsError": "Failed to load nutrition trend data.",
     "moodChartTitle": "Daily Mood",
