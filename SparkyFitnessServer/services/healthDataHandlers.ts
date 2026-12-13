@@ -61,10 +61,7 @@ import {
   MAX_MEASURED_BMR_KCAL,
   resolveRecordZone,
   todayInZone,
-  addDays,
   SYNCED_MEDICATION_SOURCE,
-  isDuplicateOfSyncedDose,
-  type DoseForDuplicateCheck,
 } from '@workspace/shared';
 
 /**
@@ -3116,8 +3113,10 @@ const syncedMedicationHandler: HealthTypeHandler = {
  * The medication is resolved first (the app sends medications before doses),
  * then the dose is written by its provider record id. A dose the person also
  * logged by hand within {@link SYNCED_DOSE_MERGE_WINDOW_MINUTES} is the same
- * intake and is skipped, so a supplement's nutrients are never counted twice.
- * `not_logged` (Apple's undo) removes the row the earlier sync wrote.
+ * intake: the repository keeps that manual row and records the Apple sample on
+ * it, so a later time edit cannot import the sample again and a supplement's
+ * nutrients are never counted twice. `not_logged` (Apple's undo) removes the
+ * row the earlier sync wrote.
  */
 const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
   preparedEntries,
@@ -3128,7 +3127,6 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
     string,
     Promise<SyncedMedicationRow | null>
   >();
-  const dayCache = new Map<string, Promise<DoseForDuplicateCheck[]>>();
 
   const resolveMedication = (
     conceptId: string,
@@ -3160,35 +3158,6 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
         });
       })();
       medicationCache.set(conceptId, pending);
-    }
-    return pending;
-  };
-
-  const loadNearbyDays = (
-    medicationId: string,
-    entryDate: string
-  ): Promise<DoseForDuplicateCheck[]> => {
-    const key = `${medicationId}|${entryDate}`;
-    let pending = dayCache.get(key);
-    if (!pending) {
-      // A manual dose within ten minutes can sit on the day before or after
-      // the imported dose (midnight, or Apple's scheduled_for on the previous
-      // day). Load the neighbours so the merge rule sees it.
-      pending = medicationEntryRepository
-        .listEntries(ctx.userId, {
-          medicationId,
-          fromDate: addDays(entryDate, -1),
-          toDate: addDays(entryDate, 1),
-        })
-        .then((rows) =>
-          (rows as Array<Record<string, unknown>>).map((row) => ({
-            medication_id: (row.medication_id as string | null) ?? null,
-            status: String(row.status),
-            taken_at: row.taken_at as Date,
-            source: (row.source as string | null) ?? null,
-          }))
-        );
-      dayCache.set(key, pending);
     }
     return pending;
   };
@@ -3290,23 +3259,6 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
         continue;
       }
 
-      const duplicate = isDuplicateOfSyncedDose(
-        {
-          medication_id: medication.id,
-          status,
-          taken_at: takenAtRaw,
-          source: SYNCED_MEDICATION_SOURCE,
-        },
-        await loadNearbyDays(medication.id, prepared.parsedDate)
-      );
-      if (duplicate) {
-        outcomes[index] = {
-          status: 'skipped',
-          reason: 'Dose already logged in SparkyFitness.',
-        };
-        continue;
-      }
-
       const quantity = Number(entry.dose_quantity);
       const hasProviderQuantity = Number.isFinite(quantity) && quantity > 0;
       const providerUnit = syncedString(entry.dose_unit);
@@ -3336,7 +3288,12 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
           source_id: sourceId,
         }
       );
-      outcomes[index] = { status: 'success', data: result };
+      // A manual dose within ten minutes is kept by the repository, which
+      // also records this Apple sample on it. That row has no source_id.
+      const keptManual = result?.source_id !== sourceId;
+      outcomes[index] = keptManual
+        ? { status: 'skipped', reason: 'Dose already logged in SparkyFitness.' }
+        : { status: 'success', data: result };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       outcomes[index] = {

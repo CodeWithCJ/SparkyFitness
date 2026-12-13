@@ -15,7 +15,6 @@ vi.mock('../models/medicationRepository.js', () => ({
 
 vi.mock('../models/medicationEntryRepository.js', () => ({
   default: {
-    listEntries: vi.fn(),
     upsertSyncedEntry: vi.fn(),
     deleteSyncedEntry: vi.fn(),
   },
@@ -27,7 +26,6 @@ const findSyncedMedication = vi.mocked(
 const upsertSyncedMedication = vi.mocked(
   medicationRepository.upsertSyncedMedication
 );
-const listEntries = vi.mocked(medicationEntryRepository.listEntries);
 const upsertSyncedEntry = vi.mocked(
   medicationEntryRepository.upsertSyncedEntry
 );
@@ -92,8 +90,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   findSyncedMedication.mockResolvedValue(medicationRow);
   upsertSyncedMedication.mockResolvedValue(medicationRow);
-  listEntries.mockResolvedValue([]);
-  upsertSyncedEntry.mockResolvedValue({ id: 'entry-1' });
+  upsertSyncedEntry.mockResolvedValue({
+    id: 'entry-1',
+    source_id: 'dose-uuid-1',
+  });
   deleteSyncedEntry.mockResolvedValue(true);
 });
 
@@ -214,15 +214,12 @@ describe('MedicationDose handler', () => {
     expect(deleteSyncedEntry).not.toHaveBeenCalled();
   });
 
-  it('skips a dose already logged by hand within ten minutes', async () => {
-    listEntries.mockResolvedValue([
-      {
-        medication_id: 'med-1',
-        status: 'taken',
-        taken_at: new Date('2026-12-13T08:06:00.000Z'),
-        source: 'manual',
-      },
-    ]);
+  it('keeps a manual dose that came first and records the Apple sample', async () => {
+    upsertSyncedEntry.mockResolvedValue({
+      id: 'entry-1',
+      source_id: null,
+      custom_fields: { consumed_source_id: 'dose-uuid-1' },
+    });
 
     const outcome = await HEALTH_TYPE_HANDLERS.MedicationDose.handle(
       doseEntry,
@@ -230,71 +227,19 @@ describe('MedicationDose handler', () => {
     );
 
     expect(outcome.status).toBe('skipped');
-    expect(upsertSyncedEntry).not.toHaveBeenCalled();
-  });
-
-  it('finds a manual dose on the previous day within ten minutes', async () => {
-    listEntries.mockResolvedValue([
-      {
-        medication_id: 'med-1',
-        status: 'taken',
-        taken_at: new Date('2026-12-12T23:58:00.000Z'),
-        source: 'manual',
-      },
-    ]);
-
-    const outcome = await HEALTH_TYPE_HANDLERS.MedicationDose.handle(
-      {
-        ...doseEntry,
-        taken_at: '2026-12-13T00:01:00.000Z',
-        scheduled_for: '2026-12-12T23:55:00.000Z',
-        timestamp: '2026-12-12T23:55:00.000Z',
-      },
-      ctx
-    );
-
-    expect(outcome.status).toBe('skipped');
-    expect(upsertSyncedEntry).not.toHaveBeenCalled();
-    expect(listEntries).toHaveBeenCalledWith(
+    expect(upsertSyncedEntry).toHaveBeenCalledWith(
       'user-1',
-      expect.objectContaining({
-        medicationId: 'med-1',
-        fromDate: '2026-12-12',
-        toDate: '2026-12-14',
-      })
+      expect.objectContaining({ source_id: 'dose-uuid-1' })
     );
   });
 
   it('keeps an imported dose half an hour apart from a manual one', async () => {
-    listEntries.mockResolvedValue([
-      {
-        medication_id: 'med-1',
-        status: 'taken',
-        taken_at: new Date('2026-12-13T07:30:00.000Z'),
-        source: 'manual',
-      },
-    ]);
-
     const outcome = await HEALTH_TYPE_HANDLERS.MedicationDose.handle(
       doseEntry,
       ctx
     );
 
     expect(outcome.status).toBe('success');
-    expect(upsertSyncedEntry).toHaveBeenCalled();
-  });
-
-  it('never treats another imported dose as a manual duplicate', async () => {
-    listEntries.mockResolvedValue([
-      {
-        medication_id: 'med-1',
-        status: 'taken',
-        taken_at: new Date('2026-12-13T08:05:00.000Z'),
-        source: 'apple_health',
-      },
-    ]);
-
-    await HEALTH_TYPE_HANDLERS.MedicationDose.handle(doseEntry, ctx);
     expect(upsertSyncedEntry).toHaveBeenCalled();
   });
 
