@@ -14,6 +14,7 @@ import { useImportWorkoutSplit } from '../hooks/useImportWorkoutSplit';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
 import { createInFlightGuard } from '../utils/duplicatePress';
+import { replaceOwnRoute } from '../utils/replaceOwnRoute';
 import {
   sessionName,
   splitDescription,
@@ -102,7 +103,7 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
           'Program added. Find its workouts under your presets and plans.',
       }),
     });
-    navigation.replace('WorkoutPlans');
+    replaceOwnRoute(navigation, 'WorkoutPlans');
   };
 
   return (

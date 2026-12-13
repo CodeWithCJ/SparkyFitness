@@ -12,6 +12,7 @@ import { useImportWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
 import { createInFlightGuard } from '../utils/duplicatePress';
+import { replaceOwnRoute } from '../utils/replaceOwnRoute';
 
 type Props = RootStackScreenProps<'WorkoutProgramImport'>;
 
@@ -66,7 +67,10 @@ const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
         defaultValue: 'Workouts added. Find them under your presets and plans.',
       }),
     });
-    navigation.replace(program.plan ? 'WorkoutPlans' : 'WorkoutPresetsLibrary');
+    replaceOwnRoute(
+      navigation,
+      program.plan ? 'WorkoutPlans' : 'WorkoutPresetsLibrary'
+    );
   };
 
   return (

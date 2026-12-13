@@ -22,7 +22,7 @@ jest.mock('../../src/hooks/useWorkoutProgramSharing', () => ({
   useImportWorkoutProgram: jest.fn(),
 }));
 
-const replace = jest.fn();
+const dispatch = jest.fn();
 const importProgramAsync = jest.fn();
 
 const presetsOnly: WorkoutProgramFile = {
@@ -52,7 +52,11 @@ const withPlan: WorkoutProgramFile = {
 
 const renderScreen = (program: WorkoutProgramFile) => {
   const props = {
-    navigation: { replace, goBack: jest.fn() },
+    navigation: {
+      dispatch,
+      getState: () => ({ key: 'stack-key' }),
+      goBack: jest.fn(),
+    },
     route: {
       key: 'WorkoutProgramImport',
       name: 'WorkoutProgramImport',
@@ -120,7 +124,13 @@ describe('WorkoutProgramImportScreen', () => {
     expect(Toast.show).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' })
     );
-    expect(replace).toHaveBeenCalledWith('WorkoutPlans');
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'REPLACE',
+        payload: expect.objectContaining({ name: 'WorkoutPlans' }),
+        target: 'stack-key',
+      })
+    );
   });
 
   it('adds presets only and opens the presets library', async () => {
@@ -135,7 +145,13 @@ describe('WorkoutProgramImportScreen', () => {
       planName: undefined,
       activate: false,
     });
-    expect(replace).toHaveBeenCalledWith('WorkoutPresetsLibrary');
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'REPLACE',
+        payload: expect.objectContaining({ name: 'WorkoutPresetsLibrary' }),
+        target: 'stack-key',
+      })
+    );
   });
 
   it('stays on the screen when the import fails', async () => {
@@ -145,6 +161,6 @@ describe('WorkoutProgramImportScreen', () => {
     await act(async () => {
       fireEvent.press(screen.getByText('Add workouts'));
     });
-    expect(replace).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
