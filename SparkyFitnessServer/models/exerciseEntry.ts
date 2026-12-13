@@ -19,6 +19,8 @@ import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
 import {
   bodyWeightJoinSql,
+  countedSessionsSql,
+  coveredByLinkedSyncSql,
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
@@ -2650,8 +2652,10 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
 }
 // Per-day exercise totals over a date range. Backs the chatbot
 // sparky_get_daily_exercise_totals and sparky_get_daily_report tools.
-// `entry_count` counts workouts only: a device's daily "Active Calories" row is
-// not one, but the day keeps its row so its calories stay visible. SUM over the
+// `entry_count` counts workout sessions (countedSessionsSql); a device's daily
+// "Active Calories" row is not one, but the day keeps its row so its calories
+// stay visible. Duration, distance and steps leave out a logged entry whose
+// linked synced partner has that value (coveredByLinkedSyncSql). SUM over the
 // integer `steps` column is a bigint, which node-pg returns as a string, so it
 // is cast; the numeric sums already parse to numbers (db/poolManager.ts).
 async function getDailyExerciseTotalsRange(
@@ -2662,16 +2666,26 @@ async function getDailyExerciseTotalsRange(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT entry_date,
-              (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS entry_count,
-              SUM(COALESCE(duration_minutes, 0)) AS duration_minutes,
-              SUM(COALESCE(calories_applied, calories_burned, 0)) AS calories_burned,
-              SUM(COALESCE(distance, 0)) AS distance,
-              SUM(COALESCE(steps, 0))::float8 AS steps
-       FROM exercise_entries
-       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-       GROUP BY entry_date
-       ORDER BY entry_date ASC`,
+      `WITH sessions AS (${countedSessionsSql(
+        'e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3'
+      )})
+       , session_days AS (
+         SELECT entry_date, COUNT(*)::int AS sessions FROM sessions GROUP BY entry_date
+       )
+       SELECT ee.entry_date,
+              COALESCE(MAX(sd.sessions), 0)::int AS entry_count,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
+                       ELSE COALESCE(ee.duration_minutes, 0) END) AS duration_minutes,
+              SUM(COALESCE(ee.calories_applied, ee.calories_burned, 0)) AS calories_burned,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'distance')} THEN 0
+                       ELSE COALESCE(ee.distance, 0) END) AS distance,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'steps')} THEN 0
+                       ELSE COALESCE(ee.steps, 0) END)::float8 AS steps
+       FROM exercise_entries ee
+       LEFT JOIN session_days sd ON sd.entry_date = ee.entry_date
+       WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
+       GROUP BY ee.entry_date
+       ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );
     return result.rows;

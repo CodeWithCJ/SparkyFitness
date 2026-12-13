@@ -262,7 +262,9 @@ function _buildExerciseEntryWithSnapshot(
  * filter, columns and unmasked provider detail row as
  * `reportRepository.getRunCandidates`, so a client shows the VO2 switch for
  * exactly the runs the report counts. Entries the report would never consider
- * (no distance or duration, Active Calories) are left out of the map.
+ * (no distance or duration, Active Calories) are left out of the map. A run
+ * logged by hand and linked to the synced run keeps its switch although the
+ * report counts only the synced run: that run takes its exclusion.
  */
 export async function getActivitySportsByEntryId(
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type

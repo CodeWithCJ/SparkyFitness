@@ -66,15 +66,17 @@ describe('coachRepository', () => {
     ['getExerciseAggregates', ['user-1', '2026-06-01', '2026-06-07']],
     ['get30DayExerciseAggregates', ['user-1', '2026-06-07']],
   ] as const)(
-    '%s does not count Active Calories rows as workouts',
+    '%s counts sessions without Active Calories rows',
     async (fn, args) => {
       mockClient.query.mockResolvedValue({ rows: [{}] });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (coachRepository as any)[fn](...args);
       const [sql] = mockClient.query.mock.calls[0];
+      // Real counts are checked in workoutSessionCounts.integration.test.ts.
       expect(sql).toContain(
-        "FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
+        "e.exercise_name IS DISTINCT FROM 'Active Calories'"
       );
+      expect(sql).toContain('GROUP BY (e.entry_date::text');
     }
   );
 
@@ -398,14 +400,13 @@ describe('exerciseEntry range/usage queries', () => {
       '2026-06-11'
     );
     const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('GROUP BY entry_date');
-    expect(sql).toContain('entry_date BETWEEN $2 AND $3');
+    expect(sql).toContain('GROUP BY ee.entry_date');
+    expect(sql).toContain('ee.entry_date BETWEEN $2 AND $3');
     expect(params).toEqual(['user-1', '2026-06-01', '2026-06-11']);
-    // Workouts only, and the bigint steps sum cast so node-pg returns a number.
-    expect(sql).toContain(
-      "COUNT(*) FILTER (WHERE exercise_name IS DISTINCT FROM 'Active Calories')"
-    );
-    expect(sql).toContain('SUM(COALESCE(steps, 0))::float8 AS steps');
+    // Sessions without Active Calories, and the bigint steps sum cast so
+    // node-pg returns a number.
+    expect(sql).toContain("e.exercise_name IS DISTINCT FROM 'Active Calories'");
+    expect(sql).toContain('::float8 AS steps');
   });
 
   it('getRecentExerciseEntries joins the exercise catalog', async () => {
