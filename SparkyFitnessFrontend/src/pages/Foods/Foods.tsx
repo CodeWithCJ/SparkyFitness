@@ -49,6 +49,7 @@ import { Meal, MealFilter } from '@/types/meal';
 import { useFoodDatabaseManager } from '@/hooks/Foods/useFoodDatabaseManager';
 import DeleteFoodDialog, { PendingDeletion } from './DeleteFoodDialog';
 import FoodSearchDialog from '@/components/FoodSearch/FoodSearchDialog';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import AllergenBadges from '@/components/AllergenBadges';
 import {
   useFavoritesQuery,
@@ -334,6 +335,7 @@ const FoodDatabaseManager = () => {
                         defaultValue: 'Per 0',
                       })}
                 </span>
+                <FoodUnitsLine food={food} compact />
                 <AllergenBadges
                   allergens={food.default_variant?.allergens}
                   traces={food.default_variant?.traces}
@@ -924,6 +926,7 @@ const FoodDatabaseManager = () => {
                       servingUnit: '',
                       defaultValue: 'Per 0',
                     })}
+                {viewingFood && <FoodUnitsLine food={viewingFood} compact />}
               </div>
             </DialogDescription>
           </DialogHeader>

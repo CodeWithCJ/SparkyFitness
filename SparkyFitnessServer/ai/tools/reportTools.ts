@@ -213,7 +213,7 @@ export function buildReportTools(userId: string, tz: string) {
 
     sparky_get_daily_report: tool({
       description:
-        'Returns daily report data across nutrition, exercise, and water for a specific date or range.',
+        'Returns daily report data across nutrition, exercise, and water for a specific date or range. exercise_minutes is the same per-day duration as sparky_get_daily_exercise_totals: a logged workout linked to a synced one on the same day counts once.',
       inputSchema: dailyReportSchema,
       execute: async (rawArgs) => {
         const parsed = dailyReportSchema.safeParse(
