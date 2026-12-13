@@ -103,7 +103,7 @@ router.put(
     try {
       await globalSettingsRepository.setMfaMandatorySetting(isMfaMandatory);
       await authService.logAdminAction(
-        req.userId,
+        req.authenticatedUserId,
         null,
         'GLOBAL_MFA_SETTING_UPDATED',
         { isMfaMandatory }
@@ -160,13 +160,13 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    await authService.resetUserMfa(req.userId, userId);
+    await authService.resetUserMfa(req.authenticatedUserId, userId);
     res.status(200).json({ message: `MFA for user ${userId} has been reset.` });
   } catch (error) {
     log(
       'error',
 
-      `Error resetting MFA for user ${req.params.userId} by admin ${req.userId}:`,
+      `Error resetting MFA for user ${req.params.userId} by admin ${req.authenticatedUserId}:`,
       error
     );
     next(error);
