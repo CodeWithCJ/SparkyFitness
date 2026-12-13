@@ -442,10 +442,14 @@ router.put('/users/:userId/full-name', async (req, res, next) => {
     }
     const success = await userRepository.updateUserFullName(userId, fullName);
     if (success) {
-      await logAdminAction(req.userId, userId, 'USER_FULL_NAME_UPDATED', {
-        targetUserId: userId,
-        newFullName: fullName,
-      });
+      // The signed-in admin, not a family account they switched into
+      // (req.userId), which isAdmin does not check.
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_FULL_NAME_UPDATED',
+        { targetUserId: userId, newFullName: fullName }
+      );
       res.status(200).json({ message: 'User full name updated successfully.' });
     } else {
       res
