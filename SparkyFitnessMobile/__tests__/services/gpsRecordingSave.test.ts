@@ -148,7 +148,7 @@ describe('resolveRecordingExercise', () => {
 });
 
 describe('recordingCaloriesPerHour', () => {
-  it.each(['cardio', ' Cardio '])(
+  it.each(['cardio', 'Cardio'])(
     'uses the library calorie rate for category %j',
     async (category) => {
       mockedSearch.mockResolvedValue([
@@ -163,6 +163,19 @@ describe('recordingCaloriesPerHour', () => {
       expect(mockedCreateExercise).not.toHaveBeenCalled();
     }
   );
+
+  it('omits a padded category rate that older servers may ignore', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: ' Cardio ',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
 
   it('is the fallback rate when the library has none, without creating one', async () => {
     mockedSearch.mockResolvedValue([]);
