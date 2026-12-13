@@ -2210,8 +2210,9 @@ async function populateExtraSampleDataForUser(
   // A saved meal with two of the account's own foods, so the saved-meal
   // library is not empty on a fresh account.
   // Each ingredient takes the food's default variant and copies that variant's
-  // nutrition and serving metadata. Without the copy the meal reader returns
-  // NULL nutrients, and the meal shows zero calories.
+  // nutrition and serving metadata. The quantity is one full serving, because
+  // the meal reader scales nutrition by quantity / serving_size. Without both
+  // the meal returns NULL nutrients, or one gram's worth of them.
   await client.query(
     `WITH meal AS (
        INSERT INTO meals (user_id, name, description)
@@ -2223,7 +2224,7 @@ async function populateExtraSampleDataForUser(
        serving_size, serving_unit, calories, protein, carbs, fat,
        dietary_fiber, sugars, alcohol_g
      )
-     SELECT meal.id, f.id, fv.id, 1, fv.serving_unit,
+     SELECT meal.id, f.id, fv.id, fv.serving_size, fv.serving_unit,
             fv.serving_size, fv.serving_unit, fv.calories, fv.protein,
             fv.carbs, fv.fat, fv.dietary_fiber, fv.sugars, fv.alcohol_g
        FROM meal
