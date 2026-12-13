@@ -370,7 +370,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       if (
         ex?.sets.some(
           (s) =>
-            s.set_type === 'warmup' &&
+            isWarmupSetType(s.set_type) &&
             (completedSetIds[String(s.id)] != null || s.completed_at != null)
         )
       ) {
