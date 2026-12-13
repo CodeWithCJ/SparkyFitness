@@ -1328,7 +1328,7 @@ function extractOffProviderNutrients(
     if (!name) continue;
 
     // Preserve trace amounts until the custom nutrient unit is applied.
-    values[name] = value * factor * scale;
+    values[name] = Math.round(value * factor * scale * 1e12) / 1e12;
     if (unit) units[name] = unit;
   }
   return { values, units };
