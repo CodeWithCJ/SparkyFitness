@@ -26,18 +26,71 @@ export function labeledDateAxisPoints(
   }));
 }
 
+type DatedAxisPoint = DateAxisPoint & { timestamp: number };
+
+/** The points that carry a usable timestamp, oldest first. */
+export function datedAxisPoints(
+  points: readonly DateAxisPoint[]
+): DatedAxisPoint[] {
+  return points
+    .filter(
+      (point): point is DatedAxisPoint =>
+        point.timestamp !== null && Number.isFinite(point.timestamp)
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+}
+
+/**
+ * Where a moment falls on a chart's date axis. A time axis places it itself; a
+ * point axis has a slot per reading, so the moment goes on a reading of the same
+ * time or between the two readings around it. Undefined outside the readings.
+ */
+export function dateAxisPosition(
+  dated: readonly DatedAxisPoint[],
+  timestamp: number,
+  scale: (value: string | number) => number | undefined,
+  mode: 'time' | 'point'
+): number | undefined {
+  if (mode === 'time') {
+    const position = scale(timestamp);
+    return position !== undefined && Number.isFinite(position)
+      ? position
+      : undefined;
+  }
+
+  const nextIndex = dated.findIndex((point) => point.timestamp >= timestamp);
+  const after = dated[nextIndex];
+  if (!after) {
+    return undefined;
+  }
+  if (after.timestamp === timestamp) {
+    const position = scale(after.axisValue ?? after.date);
+    return position !== undefined && Number.isFinite(position)
+      ? position
+      : undefined;
+  }
+  const before = dated[nextIndex - 1];
+  if (!before) {
+    return undefined;
+  }
+  const left = scale(before.axisValue ?? before.date);
+  const right = scale(after.axisValue ?? after.date);
+  if (left === undefined || right === undefined) {
+    return undefined;
+  }
+  const fraction =
+    (timestamp - before.timestamp) / (after.timestamp - before.timestamp);
+  const position = left + fraction * (right - left);
+  return Number.isFinite(position) ? position : undefined;
+}
+
 export function yearBoundaryCoordinates(
   points: readonly DateAxisPoint[],
   scale: (value: string | number) => number | undefined,
   mode: 'time' | 'point',
   timezone?: string
 ): Array<{ year: number; x: number }> {
-  const dated = points
-    .filter(
-      (point): point is DateAxisPoint & { timestamp: number } =>
-        point.timestamp !== null && Number.isFinite(point.timestamp)
-    )
-    .sort((a, b) => a.timestamp - b.timestamp);
+  const dated = datedAxisPoints(points);
   if (dated.length < 2) {
     return [];
   }
@@ -61,33 +114,8 @@ export function yearBoundaryCoordinates(
     if (boundary === null || boundary <= first || boundary > last) {
       continue;
     }
-
-    if (mode === 'time') {
-      const position = scale(boundary);
-      if (position !== undefined && Number.isFinite(position)) {
-        coordinates.push({ year, x: position });
-      }
-      continue;
-    }
-
-    const nextIndex = dated.findIndex((point) => point.timestamp >= boundary);
-    if (nextIndex < 1) {
-      continue;
-    }
-    const before = dated[nextIndex - 1];
-    const after = dated[nextIndex];
-    if (!before || !after) {
-      continue;
-    }
-    const left = scale(before.axisValue ?? before.date);
-    const right = scale(after.axisValue ?? after.date);
-    if (left === undefined || right === undefined) {
-      continue;
-    }
-    const fraction =
-      (boundary - before.timestamp) / (after.timestamp - before.timestamp);
-    const position = left + fraction * (right - left);
-    if (Number.isFinite(position)) {
+    const position = dateAxisPosition(dated, boundary, scale, mode);
+    if (position !== undefined) {
       coordinates.push({ year, x: position });
     }
   }
