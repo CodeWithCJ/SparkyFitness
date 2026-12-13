@@ -1,7 +1,5 @@
 # Database Schema & Migrations
 
-*Last updated: 2026-11-17*
-
 This document covers the database structure, schema design, and migration process for SparkyFitness.
 
 **Note:** 
