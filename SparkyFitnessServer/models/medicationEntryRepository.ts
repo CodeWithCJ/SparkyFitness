@@ -1,6 +1,7 @@
 import { getClient } from '../db/poolManager.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
 import {
+  isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
   SYNCED_MEDICATION_SOURCE,
   type DoseForDuplicateCheck,
@@ -17,6 +18,16 @@ const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, s
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
   const client = await getClient(userId);
   try {
+    await client.query('BEGIN');
+    // A manual log and an import can both see no copy of the same intake and
+    // both write one. The import path takes the same per-medication lock, so
+    // the duplicate check and the write below cannot interleave with it.
+    if (data.medication_id) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `medication_entries:${userId}:${data.medication_id}`,
+      ]);
+    }
+
     // Fetch medication snapshot details. We always look the medication up (when a
     // medication_id is present) because — beyond filling in any missing name/dose
     // snapshots — we must capture the per-dose nutrient payload for supplements.
@@ -103,12 +114,40 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           )
         );
         if (duplicate) {
+          // Keep the imported row, but apply every field the manual log
+          // supplied. A field the request omits keeps its stored value; the
+          // imported snapshots and nutrients win when they already exist.
           const updated = await client.query(
-            `UPDATE medication_entries SET status = $2, updated_at = NOW()
+            `UPDATE medication_entries SET
+               status = $2,
+               notes = COALESCE($4, notes),
+               custom_fields = COALESCE($5::jsonb, custom_fields),
+               schedule_id = COALESCE($6, schedule_id),
+               scheduled_for = COALESCE($7, scheduled_for),
+               med_name_snapshot = COALESCE(med_name_snapshot, $8),
+               dose_amount_snapshot = COALESCE(dose_amount_snapshot, $9),
+               dose_unit_snapshot = COALESCE(dose_unit_snapshot, $10),
+               nutrients_snapshot = COALESCE(nutrients_snapshot, $11::jsonb),
+               updated_at = NOW()
               WHERE id = $1 AND user_id = $3
               RETURNING ${ENTRY_COLS}`,
-            [duplicate.id, status, userId]
+            [
+              duplicate.id,
+              status,
+              userId,
+              data.notes ?? null,
+              data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+              data.schedule_id ?? null,
+              data.scheduled_for ?? null,
+              nameSnapshot ?? null,
+              doseAmountSnapshot ?? null,
+              doseUnitSnapshot ?? null,
+              nutrientsSnapshot !== null && nutrientsSnapshot !== undefined
+                ? JSON.stringify(nutrientsSnapshot)
+                : null,
+            ]
           );
+          await client.query('COMMIT');
           return updated.rows[0];
         }
       }
@@ -141,7 +180,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           : null,
       ]
     );
+    await client.query('COMMIT');
     return result.rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
   } finally {
     client.release();
   }
@@ -287,6 +330,57 @@ async function upsertSyncedEntry(
 ) {
   const client = await getClient(userId);
   try {
+    await client.query('BEGIN');
+    // Same lock as createEntry: the manual log's duplicate check and write
+    // cannot interleave with this import's check and write.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `medication_entries:${userId}:${data.medication_id}`,
+    ]);
+
+    // Re-check under the lock. The handler checked before calling, but a
+    // manual dose can land in between; keep its row instead of adding a
+    // second one. An existing imported row is updated by the upsert below.
+    const existing = await client.query(
+      `SELECT id FROM medication_entries
+        WHERE user_id = $1 AND source = $2 AND source_id = $3`,
+      [userId, data.source, data.source_id]
+    );
+    if (existing.rows.length === 0) {
+      const nearby = await client.query(
+        `SELECT id, medication_id, status, taken_at, source
+           FROM medication_entries
+          WHERE user_id = $1 AND medication_id = $2
+            AND (source IS NULL OR source <> $3)
+            AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
+                              AND $4::timestamptz + interval '10 minutes'`,
+        [userId, data.medication_id, data.source, data.taken_at]
+      );
+      const duplicate = (
+        nearby.rows as (DoseForDuplicateCheck & { id: string })[]
+      ).find((row) =>
+        isDuplicateOfSyncedDose(
+          {
+            medication_id: data.medication_id,
+            status: data.status,
+            taken_at: data.taken_at,
+            source: data.source,
+          },
+          [row]
+        )
+      );
+      if (duplicate) {
+        const kept = await client.query(
+          `SELECT ${ENTRY_COLS} FROM medication_entries
+            WHERE id = $1 AND user_id = $2`,
+          [duplicate.id, userId]
+        );
+        if (kept.rows.length > 0) {
+          await client.query('COMMIT');
+          return kept.rows[0];
+        }
+      }
+    }
+
     const result = await client.query(
       `INSERT INTO medication_entries (
          medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
@@ -305,7 +399,13 @@ async function upsertSyncedEntry(
          med_name_snapshot = EXCLUDED.med_name_snapshot,
          dose_amount_snapshot = EXCLUDED.dose_amount_snapshot,
          dose_unit_snapshot = EXCLUDED.dose_unit_snapshot,
-         nutrients_snapshot = EXCLUDED.nutrients_snapshot,
+         -- A supplement's nutrient payload is per serving. Keep the one the
+         -- dose was first imported with, so editing the supplement later does
+         -- not rewrite historical nutrition totals.
+         nutrients_snapshot = COALESCE(
+           medication_entries.nutrients_snapshot,
+           EXCLUDED.nutrients_snapshot
+         ),
          -- The sync never carries notes; keep a note the person added.
          notes = COALESCE(medication_entries.notes, EXCLUDED.notes),
          updated_at = NOW()
@@ -328,7 +428,11 @@ async function upsertSyncedEntry(
         data.source_id,
       ]
     );
+    await client.query('COMMIT');
     return result.rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
   } finally {
     client.release();
   }

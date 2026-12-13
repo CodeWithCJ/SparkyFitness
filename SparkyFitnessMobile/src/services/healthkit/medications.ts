@@ -281,9 +281,13 @@ export const probeEarliestMedicationDose = async (
   const first = events[0];
   const date = first?.startDate ? new Date(first.startDate) : null;
   if (date && Number.isFinite(date.getTime())) return date;
-  // No doses yet, but the list itself is still worth importing: a floor of
-  // `now` gives the history import one current window, which carries every
-  // medication even when the person never logged a dose.
+  // No doses yet, but the list itself is still worth importing. The history
+  // planner aligns the floor and the cursor to local midnight, so a floor of
+  // `now` would create no window at all; one day back gives exactly one
+  // window, and the list read inside it carries every medication even when the
+  // person never logged a dose.
   const medications = (await queryMedications()) as unknown as RawMedication[];
-  return medications.length > 0 ? now : null;
+  return medications.length > 0
+    ? new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    : null;
 };

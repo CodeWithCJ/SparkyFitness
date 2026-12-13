@@ -21,7 +21,11 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
-import { getDueDosesForDate, formatStrengthPerUnit } from '@workspace/shared';
+import {
+  getDueDosesForDate,
+  formatStrengthPerUnit,
+  SYNCED_MEDICATION_SOURCE,
+} from '@workspace/shared';
 import {
   localizedDescribeSchedule,
   formatLocalizedTimeOfDay,
@@ -76,20 +80,26 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     '--color-text-secondary',
   ]) as [string, string];
 
+  const hasNoSchedules = !med?.schedules || med.schedules.length === 0;
   const isPrn =
-    !med?.schedules ||
-    med.schedules.length === 0 ||
-    med.schedules.some((s) => s.schedule_type_id === 'prn');
+    hasNoSchedules ||
+    (med?.schedules ?? []).some((s) => s.schedule_type_id === 'prn');
 
   const todayPrnDoses = useMemo(
     () =>
       (entries ?? []).filter(
         (e) =>
           e.medication_id === medicationId &&
-          e.status === 'prn_taken' &&
-          e.entry_date === selectedDate
+          e.entry_date === selectedDate &&
+          // An imported medication starts without a schedule, so Apple's
+          // scheduled dose is stored as `taken`; it is still the day's dose
+          // and must appear here, not only in the day log.
+          (e.status === 'prn_taken' ||
+            (hasNoSchedules &&
+              e.status === 'taken' &&
+              e.source === SYNCED_MEDICATION_SOURCE))
       ),
-    [entries, medicationId, selectedDate]
+    [entries, medicationId, selectedDate, hasNoSchedules]
   );
 
   const dueDoses = useMemo(() => {

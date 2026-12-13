@@ -55,6 +55,10 @@ jest.mock('../../src/services/healthDataDisplay', () => ({
   fetchHealthDisplayData: jest.fn().mockResolvedValue({}),
 }));
 
+jest.mock('../../src/services/api/healthDataApi', () => ({
+  serverSupportsMedicationSync: jest.fn().mockResolvedValue(true),
+}));
+
 jest.mock('../../src/services/writeback', () => ({
   removeWrittenData: jest.fn().mockResolvedValue({ ok: true }),
 }));

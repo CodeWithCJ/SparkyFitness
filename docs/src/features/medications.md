@@ -107,7 +107,7 @@ Open the Dashboard card (**View all**) or **Library → Medications**, then **Ad
 
 On an iPhone with iOS 26 or later, turn on **Medications** in **Health Sync**. SparkyFitness copies the medicines in Apple Health, their stopped state and every logged dose. A dose taken on an as-needed medicine is logged as needed.
 
-The copy is one way. Apple Health shares no schedule times, so an imported medicine starts with **No schedule. Doses are logged as needed**; add times in SparkyFitness if you want them in the checklist. A change in SparkyFitness does not go back to Apple Health. A dose you also logged by hand within 10 minutes is not counted twice. Deleting an imported medicine is safe: the next sync adds it back.
+The copy is one way. Apple Health shares no schedule times, so an imported medicine starts with **No schedule. Doses are logged as needed**; add times in SparkyFitness if you want them in the checklist. A change in SparkyFitness does not go back to Apple Health. A dose you also logged by hand within 10 minutes is not counted twice. Deleting an imported medicine also deletes its SparkyFitness schedules and notes; the next sync adds the medicine back without them.
 
 An imported medicine shows an **Apple Health** chip. To fill history, use **Import Full History** in Health Sync.
 

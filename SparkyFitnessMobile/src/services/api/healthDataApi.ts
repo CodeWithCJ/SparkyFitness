@@ -606,21 +606,38 @@ export const syncHealthData = async (
  * "old server"; any other failure assumes support, because dropping the metric
  * on a transient error would lose the window's doses.
  */
-let medicationSyncSupport: { serverId: string; supported: boolean } | null =
-  null;
+let medicationSyncSupport: {
+  serverId: string;
+  url: string;
+  supported: boolean;
+} | null = null;
 
 export const serverSupportsMedicationSync = async (
   refresh = false
 ): Promise<boolean> => {
   const config = await getActiveServerConfig();
   if (!config?.url) return false;
-  if (!refresh && medicationSyncSupport?.serverId === config.id) {
+  // Editing a server keeps its id but can change its URL, so the endpoint is
+  // part of the cache identity: an old server's answer must not hide a new one.
+  const url = normalizeUrl(config.url);
+  if (
+    !refresh &&
+    medicationSyncSupport?.serverId === config.id &&
+    medicationSyncSupport.url === url
+  ) {
     return medicationSyncSupport.supported;
   }
 
+  // The deadline covers the body read too: a server that sends headers and
+  // then stalls must not hold this sync, and every later one, open.
+  const controller = new AbortController();
+  const deadline = setTimeout(
+    () => controller.abort(),
+    CONNECTION_CHECK_TIMEOUT_MS
+  );
   try {
     const response = await fetchWithTimeout(
-      `${normalizeUrl(config.url)}/api/health-data/capabilities`,
+      `${url}/api/health-data/capabilities`,
       {
         method: 'GET',
         cache: 'no-store',
@@ -628,18 +645,26 @@ export const serverSupportsMedicationSync = async (
           ...proxyHeadersToRecord(config.proxyHeaders),
           ...getAuthHeaders(config),
         },
+        signal: controller.signal,
       },
       CONNECTION_CHECK_TIMEOUT_MS
     );
     if (!response.ok) {
       if (response.status === 404) {
-        medicationSyncSupport = { serverId: config.id, supported: false };
+        medicationSyncSupport = {
+          serverId: config.id,
+          url,
+          supported: false,
+        };
         return false;
       }
       addLog(
         `[API] Medication sync capability check failed: status ${response.status}; assuming support so no dose is skipped`,
         'WARNING'
       );
+      // Cache the fallback too, so collection reads the same decision the
+      // caller just got instead of an older cached `false`.
+      medicationSyncSupport = { serverId: config.id, url, supported: true };
       return true;
     }
     const body = (await response.json()) as { recordTypes?: unknown } | null;
@@ -649,7 +674,7 @@ export const serverSupportsMedicationSync = async (
     const supported =
       recordTypes.includes('Medication') &&
       recordTypes.includes('MedicationDose');
-    medicationSyncSupport = { serverId: config.id, supported };
+    medicationSyncSupport = { serverId: config.id, url, supported };
     return supported;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -657,7 +682,10 @@ export const serverSupportsMedicationSync = async (
       `[API] Medication sync capability check failed: ${message}; assuming support so no dose is skipped`,
       'WARNING'
     );
+    medicationSyncSupport = { serverId: config.id, url, supported: true };
     return true;
+  } finally {
+    clearTimeout(deadline);
   }
 };
 

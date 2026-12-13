@@ -32,6 +32,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
   it('snapshots the medication nutrients for a supplement entry', async () => {
     const nutrients = { calcium: 500, custom_nutrients: { boron: 3 } };
     mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [
           {
@@ -74,6 +76,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
 
   it('leaves nutrients_snapshot NULL for a non-supplement entry', async () => {
     mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [
           {
@@ -104,6 +108,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
   it('forces a supplement dose_amount_snapshot from the medication, ignoring a client-supplied value', async () => {
     const nutrients = { calcium: 500 };
     mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [
           {
@@ -159,7 +165,10 @@ describe('medicationEntryRepository — references must belong to the caller', (
     );
 
   it("refuses an entry for a medication that is not the caller's, writing nothing", async () => {
-    mockClient.query.mockResolvedValueOnce({ rows: [] }); // medication lookup finds no row
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }); // medication lookup finds no row
 
     await expect(
       medicationEntryRepository.createEntry(userId, {
@@ -175,19 +184,22 @@ describe('medicationEntryRepository — references must belong to the caller', (
   });
 
   it("refuses a schedule that is not one of the medication's", async () => {
-    mockClient.query.mockResolvedValueOnce({
-      rows: [
-        {
-          name: 'Ozempic',
-          display_name: 'Ozempic',
-          dose_amount: 0.5,
-          dose_unit: 'mg',
-          is_supplement: false,
-          nutrients: {},
-          schedule_found: null,
-        },
-      ],
-    });
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            name: 'Ozempic',
+            display_name: 'Ozempic',
+            dose_amount: 0.5,
+            dose_unit: 'mg',
+            is_supplement: false,
+            nutrients: {},
+            schedule_found: null,
+          },
+        ],
+      });
 
     await expect(
       medicationEntryRepository.createEntry(userId, {
@@ -201,6 +213,8 @@ describe('medicationEntryRepository — references must belong to the caller', (
 
   it('still logs an entry for the right medication and schedule', async () => {
     mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [
           {

@@ -212,7 +212,8 @@ async function upsertSyncedMedication(
       const byCode = await client.query(
         `SELECT ${MED_COLS} FROM medications
           WHERE user_id = $1 AND rxnorm_rxcui = $2 AND source_id IS NULL
-          LIMIT 2`,
+          LIMIT 2
+          FOR UPDATE`,
         [userId, data.rxnorm_rxcui]
       );
       if (byCode.rows.length === 1) med = byCode.rows[0];
@@ -223,7 +224,8 @@ async function upsertSyncedMedication(
         `SELECT ${MED_COLS} FROM medications
           WHERE user_id = $1 AND source_id IS NULL
             AND lower(btrim(COALESCE(display_name, name))) = lower(btrim($2))
-          LIMIT 2`,
+          LIMIT 2
+          FOR UPDATE`,
         [userId, data.name]
       );
       if (byName.rows.length === 1) med = byName.rows[0];

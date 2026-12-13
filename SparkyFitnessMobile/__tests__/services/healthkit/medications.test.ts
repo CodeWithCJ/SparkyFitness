@@ -209,7 +209,7 @@ describe('probeEarliestMedicationDose', () => {
     await expect(probeEarliestMedicationDose(end)).resolves.toBeNull();
   });
 
-  it('returns now when the list has medications but no doses', async () => {
+  it('returns a floor one day back when the list has medications but no doses', async () => {
     mockQueryMedications.mockResolvedValue([
       {
         medication: {
@@ -220,6 +220,8 @@ describe('probeEarliestMedicationDose', () => {
       },
     ]);
 
-    await expect(probeEarliestMedicationDose(end)).resolves.toBe(end);
+    await expect(probeEarliestMedicationDose(end)).resolves.toEqual(
+      new Date(end.getTime() - 24 * 60 * 60 * 1000)
+    );
   });
 });

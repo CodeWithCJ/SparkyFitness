@@ -36,9 +36,16 @@ const manualDose = {
   source: 'manual',
 };
 
+const findCall = (fragment: string): [string, unknown[]] | undefined =>
+  query.mock.calls.find((call: unknown[]) =>
+    String(call[0]).includes(fragment)
+  ) as [string, unknown[]] | undefined;
+
 describe('createEntry imported-dose merge', () => {
   it('updates the imported row when a manual dose is within ten minutes', async () => {
     query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] })
       .mockResolvedValueOnce({
         rows: [
@@ -53,16 +60,32 @@ describe('createEntry imported-dose merge', () => {
       })
       .mockResolvedValueOnce({ rows: [{ id: 'entry-1', status: 'taken' }] });
 
-    const result = await createEntry('user-1', manualDose);
+    const result = await createEntry('user-1', {
+      ...manualDose,
+      notes: 'with breakfast',
+      custom_fields: { mood: 'fine' },
+    });
 
     expect(result).toEqual({ id: 'entry-1', status: 'taken' });
-    const [sql, params] = query.mock.calls[2] as [string, unknown[]];
-    expect(sql).toContain('UPDATE medication_entries');
-    expect(params).toEqual(['entry-1', 'taken', 'user-1']);
+    const update = findCall('UPDATE medication_entries');
+    expect(update).toBeDefined();
+    expect(update![0]).toContain('notes = COALESCE($4, notes)');
+    expect(update![0]).toContain(
+      'custom_fields = COALESCE($5::jsonb, custom_fields)'
+    );
+    expect(update![0]).toContain('schedule_id = COALESCE($6, schedule_id)');
+    expect(update![0]).toContain('scheduled_for = COALESCE($7, scheduled_for)');
+    expect(update![1][0]).toBe('entry-1');
+    expect(update![1][1]).toBe('taken');
+    expect(update![1][2]).toBe('user-1');
+    expect(update![1][3]).toBe('with breakfast');
+    expect(update![1][4]).toBe(JSON.stringify({ mood: 'fine' }));
   });
 
   it('inserts a second row when the imported dose is outside ten minutes', async () => {
     query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] })
       .mockResolvedValueOnce({
         rows: [
@@ -80,13 +103,16 @@ describe('createEntry imported-dose merge', () => {
     const result = await createEntry('user-1', manualDose);
 
     expect(result).toEqual({ id: 'entry-2' });
-    expect(String(query.mock.calls[2]?.[0])).toContain(
-      'INSERT INTO medication_entries'
-    );
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });
 
   it('keeps a note the person added to an imported dose', async () => {
-    query.mockResolvedValueOnce({ rows: [{ id: 'entry-1' }] });
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row yet
+      .mockResolvedValueOnce({ rows: [] }) // no nearby manual dose
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }] }); // INSERT
 
     await upsertSyncedEntry('user-1', {
       medication_id: 'med-1',
@@ -103,13 +129,21 @@ describe('createEntry imported-dose merge', () => {
       source_id: 'dose-uuid-1',
     });
 
-    const [sql] = query.mock.calls[0] as [string];
-    expect(sql).toContain('COALESCE(medication_entries.notes, EXCLUDED.notes)');
-    expect(sql).not.toContain('notes = EXCLUDED.notes');
+    const insert = findCall('INSERT INTO medication_entries');
+    expect(insert).toBeDefined();
+    expect(insert![0]).toContain(
+      'COALESCE(medication_entries.notes, EXCLUDED.notes)'
+    );
+    expect(insert![0]).not.toContain('notes = EXCLUDED.notes');
+    expect(insert![0]).toContain(
+      'COALESCE(\n           medication_entries.nutrients_snapshot,\n           EXCLUDED.nutrients_snapshot\n         )'
+    );
   });
 
   it('never merges into a manual row', async () => {
     query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] })
       .mockResolvedValueOnce({
         rows: [
@@ -127,8 +161,43 @@ describe('createEntry imported-dose merge', () => {
     const result = await createEntry('user-1', manualDose);
 
     expect(result).toEqual({ id: 'entry-2' });
-    expect(String(query.mock.calls[2]?.[0])).toContain(
-      'INSERT INTO medication_entries'
-    );
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('keeps a manual row that landed after the import checked', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row yet
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            medication_id: 'med-1',
+            status: 'taken',
+            taken_at: new Date('2026-12-13T08:01:00.000Z'),
+            source: 'manual',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }] }); // kept row
+
+    const result = await upsertSyncedEntry('user-1', {
+      medication_id: 'med-1',
+      status: 'taken',
+      taken_at: '2026-12-13T08:03:00.000Z',
+      scheduled_for: null,
+      entry_date: '2026-12-13',
+      med_name_snapshot: 'Metformin',
+      dose_amount_snapshot: 1,
+      dose_unit_snapshot: 'tablet',
+      nutrients_snapshot: null,
+      notes: null,
+      source: 'apple_health',
+      source_id: 'dose-uuid-1',
+    });
+
+    expect(result).toEqual({ id: 'entry-1' });
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
   });
 });
