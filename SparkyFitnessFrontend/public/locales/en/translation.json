@@ -4033,7 +4033,7 @@
       "resetPassword": "Reset Password",
       "resetMfaConfirm": "Reset MFA for {{userName}}?",
       "seedSampleData": "Reset sample data",
-      "seedSampleDataConfirm": "Reset the sample data of {{userName}}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its settings stay.",
+      "seedSampleDataConfirm": "Reset the sample data of {{userName}}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its login stay. Cycle setup and display choices go back to their defaults.",
       "seedSampleDataSuccess": "Sample data reset for {{userName}}.",
       "removeSampleData": "Remove sample data",
       "removeSampleDataConfirm": "Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in {{userName}}'s account? This cannot be undone. The account and its settings stay.",
@@ -4042,7 +4042,7 @@
       "selectAll": "Select all",
       "selectUser": "Select user",
       "clearSelection": "Clear",
-      "bulkSeedConfirm": "Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their settings stay.",
+      "bulkSeedConfirm": "Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.",
       "bulkRemoveConfirm": "Delete every diary and health record in {{count}} accounts? This cannot be undone.",
       "bulkResetPasswordConfirm": "Send a password reset email to {{count}} users?",
       "bulkResetMfaConfirm": "Reset MFA for {{count}} users? Each one signs in with a password only next time.",
@@ -4051,7 +4051,8 @@
       "bulkDeleteConfirm": "Delete {{count}} users and all their data? This cannot be undone.",
       "disable": "Disable",
       "enable": "Enable",
-      "emailMFA": "Email MFA"
+      "emailMFA": "Email MFA",
+      "unknownUser": "User"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Global Data Providers",

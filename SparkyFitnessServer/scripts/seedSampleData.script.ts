@@ -5,37 +5,54 @@ import dotenv from 'dotenv';
 const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(here, '../../.env') });
 
-import { getSystemClient } from '../db/poolManager.js';
-import userRepository from '../models/userRepository.js';
-import { seedSampleDataForUser } from '../services/demoSeedService.js';
-import { log } from '../config/logging.js';
-
 /**
- * Fills an existing account with sample data, for screenshots or a test
+ * Replaces the sample data of an existing account, for screenshots or a test
  * account. The same thing Admin > User Management does with its
- * "Add sample data" button, for a server you cannot open in a browser.
+ * "Reset sample data" button, for a server you cannot open in a browser.
  *
  *   npx tsx scripts/seedSampleData.script.ts you@example.com [days]
  *
- * It adds data. It never deletes anything.
+ * It clears the account's records first, like the button does. The account,
+ * its login and its settings stay.
  */
 
-async function main(): Promise<void> {
+const MAX_DAYS = 365;
+
+async function main(): Promise<number> {
   const email = process.argv[2];
-  const days = Number(process.argv[3] ?? 21);
+  const rawDays = process.argv[3] ?? '21';
 
   if (!email) {
     console.error(
       'Usage: npx tsx scripts/seedSampleData.script.ts <email> [days]'
     );
-    process.exit(1);
+    return 1;
   }
+
+  const days = Number(rawDays);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
+    console.error(`[days] must be a whole number from 1 to ${MAX_DAYS}.`);
+    return 1;
+  }
+
+  // Loaded after dotenv, because the pool reads its settings when imported.
+  const { getSystemClient } = await import('../db/poolManager.js');
+  const { default: userRepository } =
+    await import('../models/userRepository.js');
+  const { seedSampleDataForUser } =
+    await import('../services/demoSeedService.js');
+  const { log } = await import('../config/logging.js');
 
   const user = await userRepository.findUserByEmail(email);
   if (!user) {
     console.error(`No account found for ${email}`);
-    process.exit(1);
+    return 1;
   }
+
+  console.log(
+    `This replaces every food, water, workout, sleep, weight, medication, cycle and fasting record in ${email}.`
+  );
+  console.log('The account, its login and its settings stay.');
 
   const result = await seedSampleDataForUser(user.id, days);
 
@@ -63,8 +80,14 @@ async function main(): Promise<void> {
     log('info', `[SEED] Sample data written for ${email}`);
   } finally {
     client.release();
-    process.exit(0);
   }
+
+  return 0;
 }
 
-void main();
+main()
+  .then((code) => process.exit(code))
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });

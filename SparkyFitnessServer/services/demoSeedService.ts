@@ -317,7 +317,21 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM exercise_entries WHERE user_id = $1', [
     userId,
   ]);
-  await client.query('DELETE FROM exercises WHERE user_id = $1', [userId]);
+  // A public exercise of this account can sit in another account's preset, and
+  // the preset row would cascade away with it. Keep the exercise while it is in
+  // use somewhere else, and drop it on the next reset after that use is gone.
+  await client.query(
+    `DELETE FROM exercises e
+      WHERE e.user_id = $1
+        AND NOT EXISTS (
+          SELECT 1
+            FROM workout_preset_exercises wpe
+            JOIN workout_presets wp ON wp.id = wpe.workout_preset_id
+           WHERE wpe.exercise_id = e.id
+             AND wp.user_id <> $1
+        )`,
+    [userId]
+  );
   await client.query('DELETE FROM water_intake_entries WHERE user_id = $1', [
     userId,
   ]);
@@ -333,7 +347,19 @@ export async function cleanDemoUserData(
     'DELETE FROM food_variants WHERE food_id IN (SELECT id FROM foods WHERE user_id = $1)',
     [userId]
   );
-  await client.query('DELETE FROM foods WHERE user_id = $1', [userId]);
+  // Same for a public food that another account put in one of its meals.
+  await client.query(
+    `DELETE FROM foods f
+      WHERE f.user_id = $1
+        AND NOT EXISTS (
+          SELECT 1
+            FROM meal_foods mf
+            JOIN meals m ON m.id = mf.meal_id
+           WHERE mf.food_id = f.id
+             AND m.user_id <> $1
+        )`,
+    [userId]
+  );
   await client.query('DELETE FROM user_goals WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM check_in_measurements WHERE user_id = $1', [
     userId,
@@ -725,12 +751,13 @@ export async function populateDemoDataForUser(
 
   // The beer is logged 45 minutes before the seed runs, so the blood alcohol
   // card shows a real "estimated now" instead of a drink still in the future.
-  // A run just after midnight would land on the day before, so it is clamped.
+  // A run just after midnight would land on the day before, so it is clamped
+  // to the first minute of today, which is never in the future.
   const beerAt = new Date(Date.now() - 45 * 60 * 1000);
   const beerTime =
     beerAt.toISOString().slice(0, 10) === today
       ? beerAt.toISOString().slice(11, 16)
-      : '00:15';
+      : '00:00';
 
   // 4. Today's Nutrition & Water
   await client.query(
@@ -1787,6 +1814,11 @@ export async function seedSampleDataForUser(
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
+    // A removal and a reset on the same account take turns, so one of them
+    // cannot delete rows the other is still writing.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
 
     // Start from a clean account, so a second run does not stack a second set
     // of records on the first.
@@ -1845,19 +1877,29 @@ export async function seedSampleDataForUser(
         foodEntries += 1;
       }
 
+      let dayWater = 0;
       for (let d = 0; d < drinks.length; d++) {
+        const amount = drinks[d] + ((back * 137) % 400);
+        dayWater += amount;
         await client.query(
           `INSERT INTO water_intake_entries (
              id, user_id, entry_date, water_ml, container_name, source,
              created_at, created_by_user_id, logged_at
            )
            VALUES (gen_random_uuid(), $1, $2, $3, 'Bottle', 'manual', NOW(), $1, $4)`,
-          [
-            userId,
-            day,
-            drinks[d] + ((back * 137) % 400),
-            new Date(`${day}T${times[d]}:00Z`),
-          ]
+          [userId, day, amount, new Date(`${day}T${times[d]}:00Z`)]
+        );
+      }
+
+      // The daily hydration card reads the aggregate, so keep it in step with
+      // the entries this day just received.
+      if (dayWater > 0) {
+        await client.query(
+          `INSERT INTO water_intake (id, user_id, entry_date, water_ml, source, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, 'manual', NOW(), NOW())
+           ON CONFLICT (user_id, entry_date, source)
+           DO UPDATE SET water_ml = EXCLUDED.water_ml, updated_at = NOW()`,
+          [userId, day, dayWater]
         );
       }
     }
@@ -1882,6 +1924,10 @@ export async function removeSampleDataForUser(userId: string): Promise<void> {
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
+    // Wait for a reset of the same account to finish first (see above).
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
     await cleanDemoUserData(client, userId);
     await client.query('COMMIT');
   } catch (error) {
@@ -2106,7 +2152,8 @@ async function populateExtraSampleDataForUser(
     );
   }
 
-  // Workout presets.
+  // Workout presets, each with one of the account's exercises, so opening a
+  // preset shows a plan instead of an empty list.
   for (const [name, description] of [
     ['Push day', 'Bench, overhead press and triceps'],
     ['Full body', 'Squat, row and plank'],
@@ -2117,4 +2164,18 @@ async function populateExtraSampleDataForUser(
       [userId, name, description]
     );
   }
+
+  await client.query(
+    `INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id, sets, reps)
+     SELECT p.id, e.id, 3, 10
+       FROM workout_presets p
+       JOIN LATERAL (
+         SELECT id FROM exercises
+          WHERE user_id = $1
+          ORDER BY name
+          LIMIT 1
+       ) e ON true
+      WHERE p.user_id = $1`,
+    [userId]
+  );
 }

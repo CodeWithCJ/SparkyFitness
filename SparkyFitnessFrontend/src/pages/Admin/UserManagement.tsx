@@ -66,6 +66,7 @@ const UserManagement: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [accordionOpen, setAccordionOpen] = useState<string[]>([]);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkRunning, setBulkRunning] = useState(false);
 
   // Queries & Mutations
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
@@ -209,7 +210,7 @@ const UserManagement: React.FC = () => {
       !window.confirm(
         t('admin.userManagement.seedSampleDataConfirm', {
           userName,
-          defaultValue: `Reset the sample data of ${userName}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its settings stay.`,
+          defaultValue: `Reset the sample data of ${userName}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
         })
       )
     )
@@ -238,6 +239,13 @@ const UserManagement: React.FC = () => {
     );
   };
 
+  // A search can hide an account that is still ticked, so the count and the
+  // bulk run both come from the ticked accounts the table currently shows.
+  const selectedTargets = useMemo(
+    () => (users ?? []).filter((u) => selectedUserIds.includes(u.id)),
+    [users, selectedUserIds]
+  );
+
   // One request per user, one after another: the server never gets a burst, and
   // a failure on one account does not stop the rest.
   const runBulk = async (
@@ -245,7 +253,8 @@ const UserManagement: React.FC = () => {
     confirmDefault: string,
     action: (user: User) => Promise<unknown>
   ) => {
-    const targets = (users ?? []).filter((u) => selectedUserIds.includes(u.id));
+    if (bulkRunning) return;
+    const targets = selectedTargets;
     if (targets.length === 0) return;
     if (
       !window.confirm(
@@ -254,14 +263,25 @@ const UserManagement: React.FC = () => {
     )
       return;
 
-    for (const user of targets) {
-      try {
-        await action(user);
-      } catch {
-        // The hook shows the error toast; keep the loop going for the rest.
+    setBulkRunning(true);
+    const processed: string[] = [];
+    try {
+      for (const user of targets) {
+        try {
+          await action(user);
+          processed.push(user.id);
+        } catch {
+          // The hook shows the error toast; keep the loop going for the rest.
+        }
       }
+    } finally {
+      setBulkRunning(false);
+      // Keep anything ticked while the run was in flight, so nothing is dropped
+      // that the admin chose after the confirmation.
+      setSelectedUserIds((prev) =>
+        prev.filter((id) => !processed.includes(id))
+      );
     }
-    setSelectedUserIds([]);
   };
 
   const handleBulkSampleData = (action: 'seed' | 'remove') =>
@@ -270,7 +290,7 @@ const UserManagement: React.FC = () => {
         ? 'admin.userManagement.bulkSeedConfirm'
         : 'admin.userManagement.bulkRemoveConfirm',
       action === 'seed'
-        ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their settings stay.'
+        ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.'
         : 'Delete every diary and health record in {{count}} accounts? This cannot be undone.',
       (user) =>
         action === 'seed'
@@ -419,11 +439,15 @@ const UserManagement: React.FC = () => {
                 />
               </div>
 
-              {selectedUserIds.length > 0 && (
-                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+              {selectedTargets.length > 0 && (
+                <fieldset
+                  disabled={bulkRunning}
+                  aria-busy={bulkRunning}
+                  className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2"
+                >
                   <span className="text-sm font-medium">
                     {t('admin.userManagement.selectedCount', {
-                      count: selectedUserIds.length,
+                      count: selectedTargets.length,
                       defaultValue: '{{count}} selected',
                     })}
                   </span>
@@ -501,7 +525,7 @@ const UserManagement: React.FC = () => {
                   >
                     {t('admin.userManagement.clearSelection', 'Clear')}
                   </Button>
-                </div>
+                </fieldset>
               )}
 
               {!processedUsers || processedUsers.length === 0 ? (
