@@ -1870,7 +1870,9 @@ export async function seedSampleDataForUser(
 
     for (let back = 1; back <= days; back++) {
       const day = addDays(today, -back);
-      // Vary the portions a little, so the charts show a real week.
+      // Vary the portions a little, so the charts show a real week. Only the
+      // quantity moves: the readers scale nutrition by quantity / serving_size,
+      // so scaling the snapshot as well would count the change twice.
       const factor = 0.85 + ((back * 7) % 5) * 0.05;
 
       for (const row of template.rows) {
@@ -1886,12 +1888,12 @@ export async function seedSampleDataForUser(
             row.food_id,
             row.meal_type_id,
             row.food_name,
-            Number((row.calories * factor).toFixed(0)),
-            Number((row.protein * factor).toFixed(1)),
-            Number((row.carbs * factor).toFixed(1)),
-            Number((row.fat * factor).toFixed(1)),
-            Number((row.dietary_fiber * factor).toFixed(1)),
-            Number((row.sugars * factor).toFixed(1)),
+            row.calories,
+            row.protein,
+            row.carbs,
+            row.fat,
+            row.dietary_fiber,
+            row.sugars,
             row.caffeine_mg,
             Number((row.quantity * factor).toFixed(0)),
             row.serving_size,
