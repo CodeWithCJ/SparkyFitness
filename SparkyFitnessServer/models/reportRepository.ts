@@ -2,6 +2,7 @@ import {
   FOOD_VARIANT_NUTRIENT_FIELDS,
   addDays,
   baselineStats,
+  classifyActivitySport,
   isCalorieLinkWorkoutSource,
   muscularLoad,
   skinTemperatureReadings,
@@ -20,6 +21,10 @@ import {
 } from '../utils/plannedEntrySql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
+import {
+  effectiveLinkSql,
+  isLinkLoggedEntry,
+} from '../utils/exerciseLoadSql.js';
 import {
   doseScale,
   supplementCountable,
@@ -1673,6 +1678,73 @@ interface RunCandidateRow {
   excludeFromVo2: boolean;
 }
 
+/** A run candidate with the calorie link it belongs to, before de-duplication. */
+type LinkedRunCandidate = RunCandidateRow & {
+  linkKey: string | null;
+  logged: boolean;
+};
+
+/**
+ * A run logged by hand and linked (calorie link, same day) to the same run
+ * synced from a watch is one run (#4062). The logged one is dropped only when
+ * a synced candidate of the same link is the same sport, so the run is never
+ * lost; each such synced run takes the logged one's VO2 exclusion, and
+ * its average heart rate when the synced run has none or 0 (the running
+ * estimates need one). Its notes are not copied, since sport detection
+ * reads notes. Anything else stays as it is.
+ */
+/** A usable average heart rate: the running estimates skip null and 0. */
+const hasHeartRate = (c: RunCandidateRow) =>
+  c.avgHeartRate !== null && c.avgHeartRate > 0;
+
+function dropLinkedLoggedRuns(
+  candidates: LinkedRunCandidate[]
+): RunCandidateRow[] {
+  const sportOf = (c: RunCandidateRow) =>
+    classifyActivitySport({
+      exerciseName: c.exerciseName,
+      category: c.category,
+      notes: c.notes,
+      providerName: c.providerName,
+      detailData: c.detailData,
+      exerciseSourceId: c.exerciseSourceId,
+    }).sport;
+  const groupOf = (c: LinkedRunCandidate) =>
+    c.linkKey === null ? null : `${c.linkKey}|${sportOf(c)}`;
+  const syncedGroups = new Set<string>();
+  const loggedByGroup = new Map<string, LinkedRunCandidate[]>();
+  for (const c of candidates) {
+    const group = groupOf(c);
+    if (group === null) continue;
+    if (c.logged) {
+      loggedByGroup.set(group, [...(loggedByGroup.get(group) ?? []), c]);
+    } else {
+      syncedGroups.add(group);
+    }
+  }
+  const out: RunCandidateRow[] = [];
+  for (const candidate of candidates) {
+    const { linkKey: _linkKey, logged, ...row } = candidate;
+    const group = groupOf(candidate);
+    if (group !== null && logged && syncedGroups.has(group)) continue;
+    const partners =
+      group === null || logged ? [] : (loggedByGroup.get(group) ?? []);
+    if (partners.length === 0) {
+      out.push(row);
+      continue;
+    }
+    out.push({
+      ...row,
+      excludeFromVo2:
+        row.excludeFromVo2 || partners.some((p) => p.excludeFromVo2),
+      avgHeartRate: hasHeartRate(row)
+        ? row.avgHeartRate
+        : (partners.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+    });
+  }
+  return out;
+}
+
 /**
  * Cardio entries with a distance and a duration between two local days, with the
  * provider blob and names the shared sport detection reads, so the caller can
@@ -1691,7 +1763,9 @@ async function getRunCandidates(
               ee.elevation_gain_meters, ee.exclude_from_vo2_estimate,
               ee.exercise_name, ee.category, ee.notes,
               d.provider_name, d.detail_data,
-              x.source_id AS exercise_source_id
+              x.source_id AS exercise_source_id,
+              ${effectiveLinkSql('ee')} AS calorie_link_id, ee.source,
+              ee.calorie_link_id IS NOT NULL AS has_own_link
        FROM exercise_entries ee
        LEFT JOIN exercises x ON x.id = ee.exercise_id
        LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
@@ -1703,9 +1777,12 @@ async function getRunCandidates(
        ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );
-    return result.rows.map(
+    const candidates = result.rows.map(
       (row: {
         day: string;
+        calorie_link_id: string | null;
+        has_own_link: boolean;
+        source: string | null;
         distance: string | number;
         duration_minutes: string | number;
         avg_heart_rate: string | number | null;
@@ -1730,8 +1807,13 @@ async function getRunCandidates(
         detailData: row.detail_data,
         exerciseSourceId: row.exercise_source_id,
         excludeFromVo2: row.exclude_from_vo2_estimate === true,
+        linkKey: row.calorie_link_id
+          ? `${row.calorie_link_id}|${row.day}`
+          : null,
+        logged: isLinkLoggedEntry(row.source, row.has_own_link),
       })
     );
+    return dropLinkedLoggedRuns(candidates);
   } finally {
     client.release();
   }
