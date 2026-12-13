@@ -37,6 +37,17 @@ describe('labelledServingStart', () => {
     });
   });
 
+  it('starts from a provider portion named in words, such as "1 cup, cooked"', () => {
+    const cookedCup: StartingVariant = {
+      id: 'cooked-cup',
+      serving_size: 1,
+      serving_unit: 'cup, cooked',
+    };
+    expect(
+      labelledServingStart([reference, cookedCup], [...all, 'cooked-cup'])
+    ).toEqual({ variantId: 'cooked-cup', quantity: 1 });
+  });
+
   it('is undefined for a food with only the 100 g reference', () => {
     expect(labelledServingStart([reference], all)).toBeUndefined();
     expect(labelledServingStart([], [])).toBeUndefined();

@@ -510,4 +510,7 @@
     <string name="workout_conflict_next_btn">Dalej</string>
     <string name="workout_conflict_close_btn">Zamknij</string>
     <string name="workout_conflict_action_failed">Nie udało się zapisać. Spróbuj ponownie.</string>
+    <string name="workout_saving_finish">Zapisywanie treningu…</string>
+    <string name="workout_save_failed_title">Nie udało się zapisać treningu</string>
+    <string name="workout_save_failed_msg">Zapis do pamięci nie powiódł się. Ponów zapis lub odrzuć.</string>
 </resources>

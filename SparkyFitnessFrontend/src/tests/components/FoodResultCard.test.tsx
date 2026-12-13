@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom';
 import FoodResultCard from '@/components/FoodSearch/FoodResultCard';
 import type { Food } from '@/types/food';
@@ -17,9 +18,31 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   }),
 }));
 
+jest.mock('@/api/Foods/foodService', () => ({
+  getFoodDetailsV2: jest.fn(),
+  searchFoodsV2: jest.fn(),
+}));
+
+jest.mock('@/api/Foods/enhancedCustomFoodFormService', () => ({
+  loadFoodVariants: jest.fn().mockResolvedValue([]),
+  saveFood: jest.fn(),
+  createFoodVariant: jest.fn(),
+}));
+
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
+
+const renderCard = (ui: React.ReactElement) =>
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui}
+    </QueryClientProvider>
+  );
 
 const nutrientConfig = {
   visibleNutrients: ['calories'],
@@ -50,7 +73,7 @@ const createFood = (overrides: Partial<Food> = {}): Food => ({
 
 describe('FoodResultCard', () => {
   it('renders the AI badge when the default variant is AI-estimated', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={createFood()}
         nutrientConfig={nutrientConfig}
@@ -62,7 +85,7 @@ describe('FoodResultCard', () => {
   });
 
   it('does not render the AI badge for manual default variants', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={createFood({
           default_variant: {
@@ -86,7 +109,7 @@ describe('FoodResultCard', () => {
   });
 
   it('renders the provider verified badge for verified foods', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={createFood({
           provider_type: 'yazio',
@@ -105,7 +128,7 @@ describe('FoodResultCard', () => {
   });
 
   it('renders provider serving descriptions with gram amounts', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={createFood({
           default_variant: {
@@ -127,8 +150,157 @@ describe('FoodResultCard', () => {
     expect(screen.getByText('Per 1 whole (20 g)')).toBeInTheDocument();
   });
 
+  it('lists the other units a provider result offers', () => {
+    renderCard(
+      <FoodResultCard
+        item={createFood({
+          default_variant: {
+            id: 'g100',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 157,
+            protein: 5.8,
+            carbs: 30.7,
+            fat: 0.9,
+          },
+          variants: [
+            {
+              id: 'g100',
+              serving_size: 100,
+              serving_unit: 'g',
+              calories: 157,
+              protein: 5.8,
+              carbs: 30.7,
+              fat: 0.9,
+            },
+            {
+              id: 'cup',
+              serving_size: 1,
+              serving_unit: 'cup, cooked',
+              calories: 221,
+              protein: 8.1,
+              carbs: 43.2,
+              fat: 1.3,
+            },
+            {
+              id: 'unnamed',
+              serving_size: 1,
+              serving_unit: 'quantity not specified',
+              calories: 157,
+              protein: 5.8,
+              carbs: 30.7,
+              fat: 0.9,
+            },
+            {
+              id: 'oz',
+              serving_size: 1,
+              serving_unit: 'oz, dry, yields',
+              calories: 45,
+              protein: 1.6,
+              carbs: 8.7,
+              fat: 0.3,
+            },
+          ],
+        })}
+        nutrientConfig={nutrientConfig}
+        onCardClick={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText('Other units: 1 cup, cooked · 1 oz, dry, yields')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Per 100 g')).toBeInTheDocument();
+  });
+
+  it('shows the units an online result already carries and asks for no details', async () => {
+    const { getFoodDetailsV2 } = jest.requireMock('@/api/Foods/foodService');
+    getFoodDetailsV2.mockClear();
+    const base = {
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 157,
+      protein: 5.8,
+      carbs: 30.7,
+      fat: 0.9,
+    };
+
+    renderCard(
+      <FoodResultCard
+        item={createFood({
+          provider_type: 'usda',
+          provider_external_id: '168928',
+          is_custom: false,
+          default_variant: base,
+          variants: [
+            base,
+            { ...base, serving_size: 1, serving_unit: 'cup, cooked' },
+            { ...base, serving_size: 1, serving_unit: 'oz, dry, yields' },
+          ],
+        })}
+        isOnline={true}
+        nutrientConfig={nutrientConfig}
+        onCardClick={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText('Other units: 1 cup, cooked · 1 oz, dry, yields')
+    ).toBeInTheDocument();
+    // A details call per row would spend the server's shared Open Food Facts
+    // product read, so an online row must not make one.
+    expect(getFoodDetailsV2).not.toHaveBeenCalled();
+  });
+
+  it('lists the other units of a local food from its saved variants', async () => {
+    const { loadFoodVariants } = jest.requireMock(
+      '@/api/Foods/enhancedCustomFoodFormService'
+    );
+    const base = {
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 157,
+      protein: 5.8,
+      carbs: 30.7,
+      fat: 0.9,
+    };
+    loadFoodVariants.mockResolvedValue([
+      base,
+      { ...base, serving_size: 1, serving_unit: 'cup, cooked' },
+      { ...base, serving_size: 1, serving_unit: 'slice (30 g)' },
+    ]);
+
+    renderCard(
+      <FoodResultCard
+        item={createFood({ default_variant: base })}
+        nutrientConfig={nutrientConfig}
+        onCardClick={jest.fn()}
+      />
+    );
+
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText('Other units: 1 cup, cooked · 1 slice (30 g)')
+        ).toBeInTheDocument(),
+      { timeout: 3000 }
+    );
+  });
+
+  it('shows no other units when the food has only its default serving', () => {
+    renderCard(
+      <FoodResultCard
+        item={createFood()}
+        nutrientConfig={nutrientConfig}
+        onCardClick={jest.fn()}
+      />
+    );
+
+    expect(screen.queryByText(/Other units/i)).not.toBeInTheDocument();
+  });
+
   it('renders Private badge for meals owned by active user', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={{
           id: 'meal-1',
@@ -145,7 +317,7 @@ describe('FoodResultCard', () => {
   });
 
   it('renders Public badge for meals marked is_public', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={{
           id: 'meal-1',
@@ -162,7 +334,7 @@ describe('FoodResultCard', () => {
   });
 
   it('renders the row star only when isFavorite is set', () => {
-    const { rerender } = render(
+    renderCard(
       <FoodResultCard
         item={createFood()}
         nutrientConfig={nutrientConfig}
@@ -171,7 +343,7 @@ describe('FoodResultCard', () => {
     );
     expect(screen.queryByLabelText('Favorite')).not.toBeInTheDocument();
 
-    rerender(
+    renderCard(
       <FoodResultCard
         item={createFood()}
         isFavorite
@@ -183,7 +355,7 @@ describe('FoodResultCard', () => {
   });
 
   it('renders Family badge for meals owned by other user', () => {
-    render(
+    renderCard(
       <FoodResultCard
         item={{
           id: 'meal-1',
@@ -201,7 +373,7 @@ describe('FoodResultCard', () => {
 
   describe('summary foods with partial or missing nutrition', () => {
     it('shows real calories and "Tap for full nutrition" when has_core_nutrition is false but has_calories is true', () => {
-      render(
+      renderCard(
         <FoodResultCard
           item={createFood({
             has_core_nutrition: false,
@@ -226,7 +398,7 @@ describe('FoodResultCard', () => {
     });
 
     it('shows "Tap for nutrition" and no fake 0 kcal when both flags are false', () => {
-      render(
+      renderCard(
         <FoodResultCard
           item={createFood({
             has_core_nutrition: false,
@@ -251,7 +423,7 @@ describe('FoodResultCard', () => {
     });
 
     it('renders normal nutrient grid when flags are undefined (legacy behavior)', () => {
-      render(
+      renderCard(
         <FoodResultCard
           item={createFood({
             has_core_nutrition: undefined,

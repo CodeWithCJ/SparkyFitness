@@ -1,38 +1,50 @@
 # Lab Results
 
-Keep your blood work and other lab tests in one place, see each marker over time, and check it against its reference range. Lab results are on the web (**Lab results** tab, or the **Add** menu) and in the mobile app (**Library → Lab results**).
+Your blood work in one place, each marker over time and against its range.
 
-Lab results are on by default. To hide them, turn them off in **Settings → Features**: the website and the mobile app each have their own switch, so you can keep them in one and hide them in the other. Turning them off only hides them (the tab, the Add menu entry, the Library row and the Dashboard card); your results are kept and come back when you turn them on again. With a server that does not have **Settings → Features** yet, lab results stay on and the switch asks you to update the server.
+![The Lab results page](/screenshots/lab-results/lab-results.png)
 
-## Markers
+**A marker** is one thing the lab measured: HbA1c, LDL, vitamin D. Built-in markers carry a unit and an adult reference range. You can add your own. A built-in marker appears once it has a result; your own markers always appear.
 
-A marker is one thing a lab measures, such as HbA1c, LDL or vitamin D. SparkyFitness has built-in markers with a default unit and an adult reference range, and you can add your own. A built-in marker appears in the list once it has a result; your own markers always appear.
+## Add a result
 
-## Adding a result
+1. Open **Lab results** from the top bar.
+2. Press **Add lab result**.
+3. Pick a marker, or type a new name.
+4. Enter the date, the value, the unit and, if your report prints one, the range.
+5. Press **Save**. The result joins the marker's history.
 
-Choose **Add lab result**, pick a marker (or type a new name to create your own), then enter the date, the result, the unit and, if your report prints one, the reference range. The unit and range start from your latest result for that marker, or from the built-in default (the default range uses the sex on your profile when it differs by sex). Labs differ, so use the range printed on your report: it is saved with that result.
+If **Save** stays grey, the date or the value is empty. That is the one thing to check.
 
-Each result keeps its own unit and range, so a result is judged against the range it was saved with. Units are never converted: results in a different unit from the marker's are listed but not drawn on its chart.
+The unit and range start from your last result for that marker, or from the built-in default. Labs differ, so use the range printed on your report: it is saved with that result.
 
-## Importing a report
+Each result keeps its own unit and range, and is judged against the range it came with. Units are never converted, so a result in another unit is listed but not drawn on the chart.
 
-Choose **Import from a report** and pick a PDF, or a photo or screenshot, of a lab report (up to 14 MB). Your active AI provider reads it and the results come back for review; **nothing is saved until you confirm**, and the report itself is not stored.
+## Import a report
 
-- Each row is matched to a built-in marker, one of your own, or a new marker.
-- Check or correct each value, and untick any row you do not want.
-- A second result for the same marker in one report is blocked.
-- A unit that differs from the marker's earlier results shows a warning.
+**Import data** opens a menu: **From a report (PDF / image)** takes a PDF, a photo or a screenshot, and **From C-CDA (XML / zip)** takes a clinical document. A file may be up to 14 MB and a photo up to 6 MB. Your active AI provider reads it and returns the rows for review.
 
-The whole report is saved in one step: if it fails, nothing is stored. If the connection drops while saving, the review is locked and **Save** again sends exactly the same report, which is stored only once. Choosing or scanning the report again starts a new import, so a report that did save the first time would then be saved twice; check the list before importing it again. You need an AI provider set up under **Settings → AI**.
+- Each row is matched to a built-in marker, one of yours, or a new one.
+- Check or correct each value, and untick the rows you do not want.
+- Two results for the same marker in one report are blocked.
+- A unit that differs from earlier results shows a warning.
 
-## Importing from C-CDA clinical health records
+Nothing is saved until you confirm, and the report file itself is not kept. A report saves in one step: if it fails, none of it is stored. If the connection drops while saving, the review locks and **Save** again sends the same report, which is stored once. Opening or scanning the report again starts a new import, so check the list before you import it twice. AI import needs a provider in **Settings → AI Service**.
 
-You can also import historical lab panels from electronic health records in C-CDA format under **Settings → Data Import → C-CDA Health Records**. You can upload an uncompressed XML file (such as Epic MyChart `DOC*.XML`) or a MyChart Lucy `.zip` archive. Extracted lab results are previewed for review, matched against built-in marker presets (such as Glucose, Hemoglobin A1c, Lipid panels), and imported with their original collection dates and reference ranges.
+A C-CDA record works the same way: the extracted labs are previewed, matched to the built-in markers and imported with their own dates and ranges.
 
-## Deleting
+**More actions** holds **Delete imported results**, which removes a whole import at once, and any of your markers it leaves empty. Results you typed are kept.
 
-- Delete one result from the marker's history.
-- **Delete marker and all results** removes every result of a built-in marker, or your own marker with its results.
-- **Delete imported results** (in the page menu) removes everything that came from imported reports, and any marker of your own left empty. Results you entered yourself are kept.
+## Delete
 
-Lab results are private to your account and follow the same sharing rules as check-in data.
+Delete one result from a marker's history, or press **Delete marker and all results** to remove a built-in marker's whole history, or your own marker with its results.
+
+## Privacy
+
+Lab results belong to your account and follow the same sharing rules as check-in data. See [Family & Friends Sharing](/features/family-friends-sharing).
+
+## Turning it off
+
+**Settings → Features** hides the tab, the Add menu entry, the Library row and the Dashboard card. Your results stay and come back when you turn it on again.
+
+Next step: [Reports](/features/reports) to carry on from here.

@@ -1,5 +1,7 @@
 # Shoe Inventory
 
+![The Add shoe dialog](/screenshots/exercises/equipment/shoe-dialog.png)
+
 Keep a list of your running shoes and see how many kilometres (or miles) each pair has done, so you know when it is time to replace them.
 
 ---
@@ -33,6 +35,12 @@ Each card shows a progress bar, the number of runs and the date of the last run.
 
 **Delete** removes the pair. Runs logged with it stay in your diary but are no longer linked to a shoe.
 
+## If it does not work
+
+A new run shows no shoe. Check the pair's **Use as my default pair** switch: one pair holds it at a time, and a pair retired or added after the run does not take the earlier runs.
+
 ## Family access
 
 Shoes are part of the exercise diary. A family member with **Manage Diary** access can add pairs and link runs on your behalf; **View Reports** access can see them.
+
+Next step: [Running Trends](/features/exercises/running-trends) to carry on from here.

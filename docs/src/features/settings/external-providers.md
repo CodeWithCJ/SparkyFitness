@@ -2,6 +2,8 @@
 
 SparkyFitness supports integration with external health and fitness data providers to automatically sync your activity and measurements.
 
+![The Data Providers section with its provider cards](/screenshots/settings/data-providers.png)
+
 ---
 
 ## Supported Providers
@@ -152,3 +154,5 @@ The capture is stored per provider, not per user, and contains raw health data: 
 :::
 
 Join the **CodeWithCJ** community on [Discord](https://discord.gg/vcnMT5cPEA) and reach out if you'd like to share a capture to help us improve the sync logic!
+
+Next step: [External Providers page](/features/settings/external-providers) to carry on from here.

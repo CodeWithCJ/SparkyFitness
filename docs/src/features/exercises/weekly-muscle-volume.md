@@ -1,12 +1,18 @@
 # Weekly Muscle Volume and Deload Suggestions
 
+![The Reports page](/screenshots/reports/reports.png)
+
 Two connected views built from the workouts you have already logged. There is nothing to set up.
 
 ## Where to find it
 
-- **Mobile:** Exercise Statistics, under Training Consistency. You can hide it in Reports settings ("Weekly muscle volume").
-- **Web:** Reports → Exercise, in the left column under Training Consistency.
-- **AI assistant / MCP:** the `sparky_get_exercise_stats` tool has a `strength_volume` action that returns the same figures. It is read-only, so read-only API keys can use it.
+1. On the web, open **Reports → Exercise Progress**; the card sits in the left column under Training Consistency.
+2. In the app, open **Exercise Statistics** and scroll under Training Consistency.
+3. To hide it on the phone, use Reports settings and turn off "Weekly muscle volume".
+
+You see the weekly hard sets card, and the deload card under it when the signals add up.
+
+The **AI assistant** and the **MCP server** read the same figures through the `sparky_get_exercise_stats` tool and its `strength_volume` action. It is read-only, so read-only API keys can use it.
 
 ## Weekly hard sets per muscle
 
@@ -73,3 +79,9 @@ It stays quiet in two cases: with fewer than three trained weeks of history, and
 - Calorie summaries synced from a device are not workouts and are left out.
 - Delegated viewers need the Reports permission, like the other exercise reports.
 - No new data is stored. Everything is computed from your entries on request.
+
+## If it does not work
+
+A muscle you trained shows no sets. Check the set has reps or a duration and is not the **Warm-up** type: warm-up sets never count, and a set with more than 4 RIR or under RPE 6 is left out.
+
+Next step: [Training Programs](/features/exercises/training-programs) to carry on from here.
