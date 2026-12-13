@@ -28,10 +28,11 @@ export function useImportWorkoutSplit() {
       invalidatePlans();
     },
     onError: () => {
-      // The server keeps the exercises it added, and can keep a plan it
-      // committed, even when a later step fails, so both lists are stale after
-      // a failed import too.
+      // The server keeps the exercises it added, and can keep the presets and
+      // a plan it committed, even when a later step fails, so all three lists
+      // are stale after a failed import too.
       invalidateExerciseLibraryCaches(queryClient);
+      invalidateWorkoutPresetCaches(queryClient);
       invalidatePlans();
       Toast.show({
         type: 'error',
