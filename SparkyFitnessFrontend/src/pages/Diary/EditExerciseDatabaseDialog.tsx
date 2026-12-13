@@ -132,7 +132,11 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         : formData.load_convention;
       data.append(
         'exerciseData',
-        JSON.stringify({ ...formData, load_convention: savedConvention })
+        JSON.stringify({
+          ...formData,
+          category: exerciseCategorySelectValue(formData.category),
+          load_convention: savedConvention,
+        })
       );
       imageFiles.forEach((file) => data.append('images', file));
 
