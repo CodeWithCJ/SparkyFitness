@@ -1327,8 +1327,8 @@ function extractOffProviderNutrients(
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 
-    // Preserve trace amounts until the custom nutrient unit is applied.
-    values[name] = Math.round(value * factor * scale * 1e12) / 1e12;
+    // Reduce floating-point noise while preserving trace nutrient amounts.
+    values[name] = Number((value * factor * scale).toPrecision(15));
     if (unit) units[name] = unit;
   }
   return { values, units };

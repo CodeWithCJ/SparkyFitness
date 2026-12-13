@@ -2087,6 +2087,41 @@ describe('openFoodFactsService', () => {
       },
     };
 
+    it('removes floating-point noise from scaled provider nutrients', () => {
+      const result = mapOpenFoodFactsProduct({
+        ...baseProduct,
+        nutriments: {
+          ...baseProduct.nutriments,
+          magnesium_100g: 0.0234,
+          magnesium_unit: 'mg',
+        },
+      });
+
+      expect(result.default_variant.provider_nutrients.magnesium).toBe(11.7);
+    });
+
+    it('preserves trace provider nutrients expressed in kilograms', () => {
+      const result = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: {
+            ...baseProduct.nutriments,
+            'vitamin-b12_100g': 4e-10,
+            'vitamin-b12_unit': 'kg',
+          },
+        },
+        { autoScale: false }
+      );
+
+      expect(result.default_variant.provider_nutrients['vitamin b12']).toBe(
+        4e-13
+      );
+
+      expect(
+        result.default_variant.provider_nutrient_units['vitamin b12']
+      ).toBe('kg');
+    });
+
     it('preserves trace nutrients before custom unit conversion', () => {
       const product = {
         ...baseProduct,
