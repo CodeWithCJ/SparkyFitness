@@ -2,6 +2,8 @@
 
 SparkyFitness provides a comprehensive, generic symptom and episode tracking engine. It is designed to handle migraines, headaches, chronic pain, digestive issues, allergies, skin flare-ups, mental health episodes, and general ailments with zero vendor lock-in and complete data privacy.
 
+Symptoms are on by default. To hide them, turn them off in **Settings → Features**: the website and the mobile app each have their own switch. Turning it off only hides them: the Check-In **Symptoms** tab, the Medications page's **Symptoms** tab and the **Symptoms** report on the website, and the **+** menu's **Symptoms & Health** row and the Dashboard card in the app. Opening the Check-In tab or the report anyway (a saved link) shows that Symptoms is turned off, with a button to turn it back on. Once you have turned it off, the symptoms you logged also leave the medication calendar and the parts of the Medications report built from them, and Custom reports leave the symptom metrics out of their metric list. In the app, the "Episode still active?" reminders of ongoing episodes stop while it is off; when you turn it on again, each episode still running gets its reminder back if its time is still ahead. Your symptoms, episodes, photos and symptom library are kept, and the AI assistant can still log and read them. Symptoms logged in the Cycle tab belong to cycle tracking and follow its switch instead. With a server that does not have **Settings → Features** yet, symptoms stay on and the switch asks you to update the server.
+
 ---
 
 ## 1. Core Capabilities
@@ -32,3 +34,4 @@ Navigate to **Check-in -> Symptoms -> Manage Symptoms** to configure your tracki
 
 * **Self-Hosted Privacy**: All health data remains securely stored in your local PostgreSQL database.
 * **Family Access**: Granular `symptoms` permission allows sharing symptom logs with family members or caregivers without exposing private cycle data.
+* **Feature switch**: someone acting for you on the website sees Symptoms as their permissions allow, even while you have it turned off.

@@ -196,6 +196,38 @@ describe('FeatureSettings', () => {
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
   });
 
+  it('lists symptoms under Health, on by default, for this website only', () => {
+    renderSettings();
+    const health = screen
+      .getByRole('heading', { name: 'Health' })
+      .closest('section');
+    expect(health).not.toBeNull();
+    const toggle = within(health as HTMLElement).getByRole('switch', {
+      name: 'Symptoms',
+    });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      screen.getByText(
+        'Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('turns symptoms off on this website, and back on', () => {
+    const { unmount } = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Symptoms' }));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('symptoms', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['symptoms']);
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Symptoms' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('symptoms', true);
+  });
+
   it('lists fasting under Nutrition, on by default, for this website only', () => {
     renderSettings();
     const nutrition = screen.getByRole('heading', { name: 'Nutrition' });

@@ -34,7 +34,7 @@ A month view of your logged doses:
 
 * Each day is coloured by how complete it was: **all doses taken**, **partially taken**, **mostly skipped**, **all doses skipped**, or **snoozed only**.
 * A small badge shows the number of doses taken on days with more than one.
-* A dot marks days with a **side-effect symptom** (a symptom logged against a medication) or a **general symptom**. Symptom dots only appear when you have access to symptoms, and cycle-hub symptoms are never shown here.
+* A dot marks days with a **side-effect symptom** (a symptom logged against a medication) or a **general symptom**. Symptom dots only appear when you have access to symptoms, and cycle-hub symptoms are never shown here. Once you have turned Symptoms off in **Settings → Features** (the website and the app each have their own switch), the symptom dots leave the calendar there; your symptoms are kept, and someone acting for you on the website still sees the dots, as their permissions allow.
 * A filter narrows the month to **all medications** or a single one, and the header shows how many doses were logged that month.
 * Tap a day to select it. The checklist, the adherence window and the day log then follow that date.
 

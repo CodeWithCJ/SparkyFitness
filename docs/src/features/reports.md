@@ -24,6 +24,7 @@ The below reports are available when using SparkyFitness in a web browser.
 | **[Stress](#stress)** | Stress and mood trends | Wearable / health sync |
 | **[Medications](#medications)** | Medication adherence, symptoms, and reporting for your health professionals | Medication and symptom logs |
 | **[Oral care](#oral-care)** | Brushing against your goal, streaks and time | [Oral care](/features/oral-care) sessions |
+| **[Symptoms](#symptoms)** | Symptom days, episodes and exports for your doctor | [Symptom](/features/symptom-tracking) logs |
 | **[Table View](#table)** | Raw food diary, exercise, body measurement, and custom measurement data, ready for export | Food diary, exercise entries, body measurements (including synced metrics), and custom measurement categories |
 
 > [!TIP]
@@ -164,6 +165,8 @@ The **Medications** tab (*Medications Report* — "Analyze dose correlations, si
 
 While Medications is turned off on the website (**Settings → Features**), the **Medications** button leaves Reports, and a link to this report shows a notice that offers to turn Medications back on instead. Your **Customize Charts** choices are kept. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
+The parts built from your symptom logs (**Reported Side-Effects**, the nausea chart, the symptom & side-effect correlations, the severity columns of the CSV, the *Symptoms* column of the *Medication Log* and the symptoms in the printed report) leave this report once you have turned Symptoms off on the website (**Settings → Features**); your **Customize Charts** choices for them are kept. Someone viewing your reports from their own account still sees them, as their permissions allow.
+
 - - -
 
 ### Oral care
@@ -171,6 +174,14 @@ While Medications is turned off on the website (**Settings → Features**), the 
 The **Oral care** tab shows, for the chosen range, the days you met your brushing goal, your streaks, brushes and minutes per day against your goal, and how often you flossed or logged other care. See [Oral Care](/features/oral-care#reports).
 
 While Oral care is turned off on the website (**Settings → Features**), the **Oral care** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. The mobile app's Reports list and **Customize Reports** leave it out while Oral care is off in the app.
+
+- - -
+
+### Symptoms
+
+The **Symptoms** tab shows, for the chosen range, your symptom days, episodes and what helped, with exports for your doctor. See [Symptom & Episode Tracking](/features/symptom-tracking).
+
+While Symptoms is turned off on the website (**Settings → Features**), the **Symptoms** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
 
 - - -
@@ -183,6 +194,8 @@ The **Custom** tab (web only) lets you build your own chart instead of waiting f
   - estimated **expenditure** and raw scale **weight**,
   - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
   - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+
+  Metrics of a feature turned off in **Settings → Features** (fasting hours, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
 
   Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
 - **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, a 7-point average or an exponential average; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.

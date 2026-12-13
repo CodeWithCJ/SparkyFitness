@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import Reports from '@/pages/Reports/Reports';
+import type { ReportResponse, SymptomEntry } from '@/types/reports';
 import {
   setWebFeatureChoices,
   setWebFeatureOn,
@@ -40,8 +41,9 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
-// Data hooks: everything loaded and empty.
+// Data hooks: everything loaded and empty, but for the report data a test sets.
 const mockLoaded = () => ({ data: [], isLoading: false });
+let mockReportsData: Partial<ReportResponse> = {};
 jest.mock('@/hooks/Settings/useProfile', () => ({
   useProfileQuery: () => ({ data: undefined }),
 }));
@@ -55,7 +57,7 @@ jest.mock('@/hooks/Reports/useReports', () => ({
   useCalorieBalanceRange: () => ({ data: undefined, isLoading: false }),
   useExerciseDashboardData: () => ({ data: undefined, isLoading: false }),
   useRawStressData: () => mockLoaded(),
-  useReportsData: () => ({ data: {}, isLoading: false }),
+  useReportsData: () => ({ data: mockReportsData, isLoading: false }),
 }));
 // The fasting report reads its own data, only on its own tab.
 const mockUseFastingDataRange = jest.fn(
@@ -79,9 +81,23 @@ jest.mock('@/pages/Reports/NutritionChartsGrid', () => ({
 }));
 
 // Only the Medications report matters here; the other reports are stand-ins.
+// It prints whether it shows symptom data and how many symptom logs it got.
 jest.mock('@/pages/Reports/MedicationReports', () => ({
   __esModule: true,
-  default: () => <p>Medication report</p>,
+  default: ({
+    showSymptoms,
+    symptomEntries,
+  }: {
+    showSymptoms?: boolean;
+    symptomEntries: readonly unknown[];
+  }) => (
+    <>
+      <p>Medication report</p>
+      <p data-testid="medication-report-symptoms">
+        {`symptoms: ${showSymptoms !== false}, ${symptomEntries.length}`}
+      </p>
+    </>
+  ),
 }));
 jest.mock('@/components/ui/DateRangeWithPresets', () => ({
   DateRangePickerWithPresets: () => null,
@@ -91,7 +107,7 @@ jest.mock('@/pages/Reports/FastingReport', () => ({
 }));
 jest.mock('@/pages/Symptoms/SymptomsReport', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <p>Symptoms report</p>,
 }));
 jest.mock('@/components/ZoomableChart', () => ({
   __esModule: true,
@@ -212,6 +228,99 @@ describe('Reports > Medications by address', () => {
     mockActingOnBehalf = true;
     renderReports();
     expect(screen.getByText('Medication report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Medications symptom data', () => {
+  const nausea: SymptomEntry = {
+    id: 'symptom-1',
+    user_id: 'user-1',
+    symptom_name_snapshot: 'Nausea',
+    severity: 4,
+    entry_date: '2026-11-01',
+    created_at: '2026-11-01T08:00:00Z',
+    updated_at: '2026-11-01T08:00:00Z',
+  };
+  const symptomData = () => screen.getByTestId('medication-report-symptoms');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+    mockReportsData = { symptomEntries: [nausea] };
+  });
+
+  afterAll(() => {
+    mockReportsData = {};
+  });
+
+  it('gives the report the symptom logs while symptoms is on or its choice is loading', () => {
+    const { unmount } = renderReports();
+    expect(symptomData()).toHaveTextContent('symptoms: true, 1');
+    unmount();
+
+    setWebFeatureChoices(undefined);
+    renderReports();
+    expect(symptomData()).toHaveTextContent('symptoms: true, 1');
+  });
+
+  it('leaves the symptom logs out of the report while symptoms is off', () => {
+    setWebFeatureChoices({ symptoms: false });
+    renderReports();
+    expect(screen.getByText('Medication report')).toBeInTheDocument();
+    expect(symptomData()).toHaveTextContent('symptoms: false, 0');
+  });
+
+  it("gives the symptom logs to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ symptoms: false });
+    mockActingOnBehalf = true;
+    renderReports();
+    expect(symptomData()).toHaveTextContent('symptoms: true, 1');
+  });
+});
+
+describe('Reports > Symptoms by address', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+  });
+
+  it('shows the report while symptoms is on or its choice is loading, not while it is off', () => {
+    const { unmount } = renderReports('symptoms-reports');
+    expect(screen.getByText('Symptoms report')).toBeInTheDocument();
+    unmount();
+
+    setWebFeatureChoices(undefined);
+    const loading = renderReports('symptoms-reports');
+    expect(screen.getByText('Symptoms report')).toBeInTheDocument();
+    loading.unmount();
+
+    setWebFeatureChoices({ symptoms: false });
+    renderReports('symptoms-reports');
+    expect(screen.queryByText('Symptoms report')).not.toBeInTheDocument();
+  });
+
+  it('says symptoms is off instead of the report, and keeps the tab', () => {
+    setWebFeatureChoices({ symptoms: false });
+    renderReports('symptoms-reports');
+    expect(screen.getByText('Symptoms is turned off')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Features' })).toHaveAttribute(
+      'href',
+      '/settings?section=features'
+    );
+    expect(screen.getByTestId('search')).toHaveTextContent(
+      'tab=symptoms-reports'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    expect(setWebFeatureOn).toHaveBeenCalledWith('symptoms', true);
+  });
+
+  it("shows the report to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ symptoms: false });
+    mockActingOnBehalf = true;
+    renderReports('symptoms-reports');
+    expect(screen.getByText('Symptoms report')).toBeInTheDocument();
   });
 });
 

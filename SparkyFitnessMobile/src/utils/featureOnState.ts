@@ -8,7 +8,8 @@ import {
  * Whether a feature switched through `feature_choices` (#3487) is on in this
  * app. `unknown` until the choices have been read (they are loading, or the
  * read failed), so nothing that acts on it, such as the medication and
- * brushing reminders and the fasting goal alerts, is decided on a guess.
+ * brushing reminders, the fasting goal alerts and the symptom episode nudges,
+ * is decided on a guess.
  */
 export type FeatureOnState = 'on' | 'off' | 'unknown';
 

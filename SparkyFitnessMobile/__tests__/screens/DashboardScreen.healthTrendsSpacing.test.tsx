@@ -217,6 +217,13 @@ jest.mock('../../src/components/FastingCard', () => {
     default: () => <View testID="fasting-card" />,
   };
 });
+jest.mock('../../src/components/SymptomsCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="symptoms-card" />,
+  };
+});
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -518,6 +525,46 @@ describe('DashboardScreen Mindfulness card (#3487)', () => {
 
     expect(card()).toBeNull();
     expect(mockFetchMindfulnessDay).not.toHaveBeenCalled();
+  });
+});
+
+describe('DashboardScreen Symptoms card (#3487)', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    // Only the Symptoms card among the cards with data of their own.
+    store.setDashboardCardOrder(['symptoms']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+    store.setMindfulnessCardVisible(false);
+    store.setSymptomsCardVisible(true);
+    mockMobileChoices = {};
+  });
+  afterEach(() => {
+    mockMobileChoices = {};
+  });
+
+  it('shows the Symptoms card while symptoms is on', () => {
+    renderDashboard();
+    expect(screen.getByTestId('symptoms-card')).toBeTruthy();
+  });
+
+  it('leaves the Symptoms card out while symptoms is off in the app, and keeps its place and switch', () => {
+    mockMobileChoices = { symptoms: false };
+    renderDashboard();
+
+    expect(screen.queryByTestId('symptoms-card')).toBeNull();
+    const state = useAppPreferencesStore.getState();
+    expect(state.symptomsCardVisible).toBe(true);
+    expect(state.dashboardCardOrder.indexOf('symptoms')).toBe(0);
   });
 });
 

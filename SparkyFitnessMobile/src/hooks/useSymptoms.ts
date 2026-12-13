@@ -44,6 +44,7 @@ import {
   cancelOngoingEpisodeNudge,
 } from '../services/symptomReminderService';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { serverOnScreen } from './serverOnScreen';
 import {
   symptomDefinitionsQueryKey,
   symptomEntriesDetailedQueryKey,
@@ -176,7 +177,7 @@ function useCycleHubSymptomsFilter() {
 export function useOngoingEpisodes(enabled = true) {
   const query = useQuery<SymptomEntryResponse[]>({
     queryKey: symptomOngoingQueryKey,
-    queryFn: fetchOngoingEpisodes,
+    queryFn: () => fetchOngoingEpisodes(),
     enabled,
     select: useCycleHubSymptomsFilter(),
   });
@@ -293,10 +294,13 @@ export function useSymptomActions() {
     onSuccess: (data) => {
       invalidateSymptomEntryCaches(queryClient);
       if (data?.id && data.started_at && !data.ended_at) {
+        // The nudge waits in the nudges' queue, so it takes the server the
+        // episode was logged on now rather than whichever is active later.
         void scheduleOngoingEpisodeNudge(
           data.id,
           data.symptom_name_snapshot ?? 'Symptom',
-          data.started_at
+          data.started_at,
+          { serverId: serverOnScreen(queryClient)?.id }
         );
       }
     },
