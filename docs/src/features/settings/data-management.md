@@ -41,7 +41,7 @@ The **Data source** list shows each provider with its number of entries. Choose 
 
 It removes synced diary entries: food, workouts, sleep, water and custom check-in measurements. It also removes the provider's own daily summaries, vitals and health samples, which include step totals, VO2 max, resting heart rate and SpO2.
 
-It keeps your food and exercise library, the standard check-in values in **Check-In** (weight, steps, body fat, height), and the entries you made here, which carry no provider. An import is not one of them: CSV-imported entries carry the **CSV Import** source, so choosing **CSV Import** and deleting it removes them too. A note or a change you made on a synced entry does not stay either: the entry still belongs to the provider, so it goes with the rest. The action cannot be undone, so take a backup first.
+It keeps your food and exercise library, the standard check-in values in **Check-In** (weight, steps, body fat, height), and the entries you made here, which carry no provider. An import is not one of them either. An imported row keeps the source the file gives it: with no `source` column the entries carry the **CSV Import** source and go when you delete **CSV Import**, while a row that names its own source, such as a hydration row with `source=Garmin`, is stored under that source and goes only when you delete that one. A note or a change you made on a synced entry does not stay either: the entry still belongs to the provider, so it goes with the rest. The action cannot be undone, so take a backup first.
 
 If it does not work, the import stops with a list of duplicate names: remove those foods or exercises from the file and import again.
 
