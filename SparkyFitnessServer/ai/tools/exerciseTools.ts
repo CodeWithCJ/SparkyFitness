@@ -10,6 +10,13 @@ import {
   DEFAULT_DELOAD_PERCENT,
   decideAdaptiveAdjustment,
   gymMachineTitle,
+  CANONICAL_EQUIPMENT,
+  CANONICAL_MUSCLES,
+  isBodyweightModality,
+  isCanonicalEquipment,
+  isCanonicalMuscle,
+  resolveCanonicalOrCustomEquipment,
+  resolveCanonicalOrCustomMuscle,
   shouldSuggestVariation,
   todayInZone,
   volumeMultiplier,
@@ -36,6 +43,14 @@ import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService
 import exerciseDb from '../../models/exercise.js';
 import exerciseEntryDb from '../../models/exerciseEntry.js';
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
+import {
+  ACTIVE_CALORIES,
+  fillEmptyEntryMusclesForUser,
+  findOwnExercisesNamed,
+  hasAssistedPlannedSets,
+  mergeExercises,
+  MergeExercisesError,
+} from '../../models/exerciseMerge.js';
 import { ERRORS, formatZodError, toolError } from './errors.js';
 import { findExerciseByExactName } from './exerciseLookup.js';
 import {
@@ -98,6 +113,8 @@ const PER_ACTION_DISCARD_KEYS: Record<string, Set<string>> = {
 const VALID_ACTIONS = [
   'search_exercises',
   'create_exercise',
+  'update_exercise',
+  'merge_exercises',
   'duplicate_exercise',
   'log_exercise',
   'list_exercise_diary',
@@ -273,7 +290,10 @@ function safeParseJson(value: unknown): string[] {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string') {
     try {
-      return JSON.parse(value);
+      const parsed: unknown = JSON.parse(value);
+      // A stored "null" or a bare JSON string is not a list.
+      if (Array.isArray(parsed)) return parsed;
+      return typeof parsed === 'string' && parsed ? [parsed] : [];
     } catch {
       /* not JSON */
     }
@@ -951,13 +971,16 @@ interface ExerciseCatalogRow {
   id: string | number;
   name: string;
   category?: string | null;
-  primary_muscles?: string[] | null;
-  equipment?: string[] | null;
+  primary_muscles?: string[] | string | null;
+  secondary_muscles?: string[] | string | null;
+  equipment?: string[] | string | null;
   level?: string | null;
   mechanic?: string | null;
   calories_per_hour?: number | null;
   description?: string | null;
   is_custom?: boolean | null;
+  user_id?: string | null;
+  modality?: string | null;
   instructions?: string[] | string | null;
   images?: string[] | string | null;
 }
@@ -1034,8 +1057,9 @@ function projectExercise(row: ExerciseCatalogRow): ProjectedExercise {
     id: row.id,
     name: row.name,
     category: row.category,
-    muscle_groups: row.primary_muscles,
-    equipment: row.equipment,
+    // Search rows carry these parsed into arrays.
+    muscle_groups: row.primary_muscles as string[] | null | undefined,
+    equipment: row.equipment as string[] | null | undefined,
     level: row.level,
     calories_per_hour: row.calories_per_hour,
     description: row.description,
@@ -1169,6 +1193,111 @@ function formatAlternatives(result: ExerciseAlternativesResponse): string {
   return `${heading}\n\n${lines.join('\n')}${note}`;
 }
 
+// Muscle and equipment names as the exercise editors store them: canonical
+// when the name is one or a synonym of one ("Pull-up bar" is "body only"),
+// otherwise as typed. Repeats are dropped, case ignored.
+function resolveNames(
+  values: readonly string[] | undefined,
+  resolve: (value: string) => string
+): string[] | undefined {
+  if (values === undefined) return undefined;
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const value of values) {
+    const name = resolve(value);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    names.push(name);
+  }
+  return names;
+}
+
+interface ExerciseMetadataInput {
+  primary_muscles?: string[];
+  secondary_muscles?: string[];
+  equipment?: string[];
+}
+
+function resolveExerciseMetadata(args: ExerciseMetadataInput) {
+  return {
+    primary_muscles: resolveNames(
+      args.primary_muscles,
+      resolveCanonicalOrCustomMuscle
+    ),
+    secondary_muscles: resolveNames(
+      args.secondary_muscles,
+      resolveCanonicalOrCustomMuscle
+    ),
+    equipment: resolveNames(args.equipment, resolveCanonicalOrCustomEquipment),
+  };
+}
+
+// Says which names were kept as typed: such a muscle counts nowhere, and
+// only an own bar or machine name is expected among the equipment.
+function customNamesNote(metadata: ExerciseMetadataInput): string {
+  const muscles = [
+    ...(metadata.primary_muscles ?? []),
+    ...(metadata.secondary_muscles ?? []),
+  ].filter((name) => !isCanonicalMuscle(name));
+  const equipment = (metadata.equipment ?? []).filter(
+    (name) => !isCanonicalEquipment(name)
+  );
+  const notes: string[] = [];
+  if (muscles.length > 0) {
+    notes.push(
+      ` Kept as written, not a known muscle: ${muscles.join(', ')}. training_review and suggest_alternatives only count the known muscle names.`
+    );
+  }
+  if (equipment.length > 0) {
+    notes.push(
+      ` Kept as written, not standard equipment: ${equipment.join(', ')} (fine for the user's own named bar or machine).`
+    );
+  }
+  return notes.join('');
+}
+
+function describeMetadata(row: ExerciseCatalogRow): string {
+  const list = (value: unknown) => safeParseJson(value).join(', ') || 'none';
+  return `Primary muscles: ${list(row.primary_muscles)}; secondary: ${list(row.secondary_muscles)}; equipment: ${list(row.equipment)}.`;
+}
+
+// The muscle names in a stored list; a legacy `[null]` holds none.
+function muscleNames(value: unknown): string[] {
+  return safeParseJson(value).filter(
+    (muscle): muscle is string =>
+      typeof muscle === 'string' && muscle.trim() !== ''
+  );
+}
+
+// Close-named exercises that have muscles, for an exercise created without
+// any: the model can copy their muscles or use one of them instead.
+async function similarExercisesWithMuscles(
+  userId: string,
+  name: string,
+  createdId: string
+): Promise<string> {
+  const search = cachedExerciseSearch(userId);
+  // Left out before matching, so the word-by-word search still runs when the
+  // full name finds only the new exercise or ones without muscles.
+  const withMuscles: ExerciseSearch = async (term) =>
+    (await search(term)).filter(
+      (row) =>
+        String(row.id) !== createdId &&
+        muscleNames((row as ExerciseCatalogRow).primary_muscles).length > 0
+    );
+  const rows = (await closeExerciseMatches(
+    name,
+    withMuscles
+  )) as ExerciseCatalogRow[];
+  const similar = rows
+    .slice(0, 3)
+    .map(
+      (row) =>
+        `"${row.name}" (ID: ${row.id}): ${muscleNames(row.primary_muscles).join(', ')}`
+    );
+  return similar.length > 0 ? ` Similar exercises: ${similar.join('; ')}.` : '';
+}
+
 async function getExerciseDetails(
   userId: string,
   params: { exercise_id?: string; exercise_name?: string }
@@ -1195,11 +1324,15 @@ async function getExerciseDetails(
     name: row.name,
     category: row.category,
     muscle_groups: safeParseJson(row.primary_muscles),
+    secondary_muscles: safeParseJson(row.secondary_muscles),
     equipment: safeParseJson(row.equipment),
+    modality: row.modality,
     level: row.level,
     calories_per_hour: row.calories_per_hour,
     description: row.description,
     is_custom: row.is_custom,
+    // update_exercise and merge_exercises only change the user's own.
+    own: row.user_id === userId && actorUserIdFor(userId) === userId,
     instructions: safeParseJson(row.instructions),
     images: safeParseJson(row.images),
   };
@@ -1489,7 +1622,9 @@ export function buildExerciseTools(userId: string, tz: string) {
 
 Actions:
 - search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?)
-- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?) — use category Mobility for stretches and mobility drills, then log them by exercise_id.
+- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?) — use category Mobility for stretches and mobility drills, then log them by exercise_id. Always set primary_muscles (and equipment): training_review and suggest_alternatives skip an exercise without them. Muscle names: ${CANONICAL_MUSCLES.join(', ')}. Equipment: ${CANONICAL_EQUIPMENT.join(', ')}. Returns the ID; an existing exercise of that name is returned instead and left unchanged.
+- update_exercise(exercise_id?|exercise_name?, name?, category?, calories_per_hour?, description?, modality?, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?) — changes the user's own exercise; fields left out stay as they are, a list replaces the stored one ([] clears it), and health_activity_type null sets it back to automatic. Logged entries without muscles take the new ones. Library and shared exercises can't be edited: duplicate_exercise first.
+- merge_exercises(keep_exercise_id, remove_exercise_ids) — folds duplicates (e.g. "Deadlift" and "Deadlift (Barbell)") into keep_exercise_id: their diary entries with sets, workout preset items and workout plan items move to it, the moved entries take its name so progress and personal records show one series, and the duplicates are deleted. keep_exercise_id may be the user's own or a library exercise; only the user's own, non-public exercises can be removed, and not one a family member used in their own account. Up to 20 ids. Not in a family member's account. No undo: show the user what will be merged and get a yes first.
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
 - log_workout(exercises, entry_date?, entry_time?, name?, notes?, location?, create_if_missing?) — logs a whole session in one call; prefer it over several log_exercise calls. The session is logged whole or not at all: an exercise_name needs a matching name (case, punctuation and English plural -s ignored), otherwise nothing is logged and the reply names each problem item, with close matches when there are any (create_if_missing=true creates it as a custom exercise instead, except when logging for a family member). name defaults to "Workout", notes is the session note. Returns the session ID and each exercise's entry_id in input order.
@@ -1499,7 +1634,7 @@ Actions:
 - log_workout_preset(entry_date, preset_id?|preset_name?, location?, wod_score?:{score_type:time|rounds_reps|total_reps|completion, rounds_completed?, reps_completed?, elapsed_seconds?, status?:rx|scaled, scaling_notes?}) — location is an optional gym name for the session. preset_name is own or family-shared only; public presets must use preset_id. wod_score is only for non-standard formats; the preset's format and time cap are copied onto the score. Typical score_type: AMRAP → rounds_reps; For Time → time (rounds_reps if the cap was hit); EMOM/Tabata/Interval → completion or total_reps.
 - update_exercise_entry(entry_id, entry_date?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?) — only the provided fields change; sets, when provided, replace all existing sets
 - delete_exercise_entry(entry_id)
-- get_exercise_details(exercise_id?|exercise_name?)
+- get_exercise_details(exercise_id?|exercise_name?) — muscles, equipment, modality, and own (true when update_exercise / merge_exercises can change it)
 - create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
 - update_workout_preset(preset_id, confirmed, name?, description?, is_public?, workout_format?, time_cap_seconds?, exercises?) — only the provided fields change; exercises, when provided, REPLACES the entire exercise list (same shape as create_workout_preset), so call get_workout_preset first and include every exercise that should remain, not just the ones being changed. Progression and ramp fields left out on an exercise keep their current values; send null to clear one. confirmed=true is required to apply; without it the tool returns a prompt and does not change anything. Get the user's go-ahead first, especially if YOU decided what to change (e.g. "review my workouts and improve them").
 - delete_workout_preset(preset_id, confirmed) — permanently deletes the preset. confirmed=true is required; without it the tool returns a prompt and does not delete. Confirm with the user first.
@@ -1685,7 +1820,14 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   userId,
                   args.searchTerm,
                   userId,
-                  args.equipment ? [args.equipment] : undefined,
+                  // Each listed name is a filter of its own.
+                  Array.isArray(args.equipment)
+                    ? args.equipment.length > 0
+                      ? args.equipment
+                      : undefined
+                    : args.equipment
+                      ? [args.equipment]
+                      : undefined,
                   args.muscleGroup ? [args.muscleGroup] : undefined,
                   limit,
                   offset
@@ -1710,23 +1852,254 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             }
 
             case 'create_exercise': {
-              // MCP returned the existing exercise (same confirmation text)
-              // when one already matched the name case-insensitively.
-              const existing = await findExerciseByExactName(userId, args.name);
-              const exercise =
-                existing ??
-                (await exerciseService.createExercise(userId, {
+              const metadata = resolveExerciseMetadata(args);
+              const given =
+                metadata.primary_muscles !== undefined ||
+                metadata.secondary_muscles !== undefined ||
+                metadata.equipment !== undefined;
+              // An exercise that already has the name (case ignored) is
+              // reused, not created again.
+              const existing = (await findExerciseByExactName(
+                userId,
+                args.name
+              )) as ExerciseCatalogRow | undefined;
+              if (existing) {
+                const hint = !given
+                  ? ''
+                  : existing.user_id === userId
+                    ? actorUserIdFor(userId) === userId
+                      ? ' Nothing was changed on it: use update_exercise to set its muscles or equipment.'
+                      : ' Nothing was changed on it: only the account owner can edit its muscles or equipment.'
+                    : " It is not the user's own (a library or shared exercise) and was not changed: log it by this ID, or duplicate_exercise for an own copy to edit.";
+                return formatConfirmation(
+                  `Exercise "${existing.name}" already exists (ID: ${existing.id}); nothing was created.${hint}`
+                );
+              }
+              const exercise = await exerciseService.createExercise(userId, {
+                name: args.name,
+                category: args.category || 'custom',
+                calories_per_hour: args.calories_per_hour || 300,
+                description: args.description || null,
+                modality: args.modality,
+                health_activity_type: args.health_activity_type,
+                ...(metadata.primary_muscles && {
+                  primary_muscles: metadata.primary_muscles,
+                }),
+                ...(metadata.secondary_muscles && {
+                  secondary_muscles: metadata.secondary_muscles,
+                }),
+                ...(metadata.equipment && { equipment: metadata.equipment }),
+                is_custom: true,
+                shared_with_public: false,
+                source: 'manual',
+              });
+              const noMuscles =
+                (metadata.primary_muscles ?? []).length === 0
+                  ? ` No primary muscles set, so its sets don't count toward muscle coverage in training_review and suggest_alternatives can't match on it until update_exercise sets primary_muscles.${await similarExercisesWithMuscles(userId, args.name, String(exercise.id)).catch(() => '')}`
+                  : '';
+              return formatConfirmation(
+                `Exercise "${exercise.name}" created (ID: ${exercise.id}).${noMuscles}${customNamesNote(metadata)}`
+              );
+            }
+
+            case 'update_exercise': {
+              // Only the account owner edits the library: row-level security
+              // refuses a delegate's change to the owner's exercises.
+              if (actorUserIdFor(userId) !== userId) {
+                return ERRORS.OWN_ACCOUNT_ONLY();
+              }
+              if (!args.exercise_id && !args.exercise_name) {
+                return ERRORS.VALIDATION(
+                  'Either exercise_id or exercise_name must be provided'
+                );
+              }
+              const metadata = resolveExerciseMetadata(args);
+              const update = Object.fromEntries(
+                Object.entries({
                   name: args.name,
-                  category: args.category || 'custom',
-                  calories_per_hour: args.calories_per_hour || 300,
-                  description: args.description || null,
+                  category: args.category,
+                  calories_per_hour: args.calories_per_hour,
+                  description: args.description,
                   modality: args.modality,
                   health_activity_type: args.health_activity_type,
-                  is_custom: true,
-                  shared_with_public: false,
-                  source: 'manual',
-                }));
-              return formatConfirmation(`Exercise "${exercise.name}" created.`);
+                  ...metadata,
+                }).filter(([, value]) => value !== undefined)
+              );
+              if (Object.keys(update).length === 0) {
+                return ERRORS.VALIDATION(
+                  'Nothing to update: pass name, category, calories_per_hour, description, modality, health_activity_type, primary_muscles, secondary_muscles or equipment.'
+                );
+              }
+              let row: ExerciseCatalogRow | undefined;
+              if (args.exercise_id) {
+                row = (await exerciseDb.getExerciseById(
+                  args.exercise_id,
+                  userId
+                )) as ExerciseCatalogRow | undefined;
+              } else {
+                // The user's own exercise of that name first, hidden ones
+                // included: a library one of the same name can't be edited.
+                const own = await findOwnExercisesNamed(
+                  userId,
+                  String(args.exercise_name)
+                );
+                if (own.length > 1) {
+                  return ERRORS.VALIDATION(
+                    `Several of the user's exercises are named "${args.exercise_name}": ${own.map((r) => r.id).join(', ')}. Pass exercise_id, or merge_exercises them first.`
+                  );
+                }
+                if (own.length === 1) {
+                  row = (await exerciseDb.getExerciseById(
+                    own[0].id,
+                    userId
+                  )) as ExerciseCatalogRow | undefined;
+                } else {
+                  row = (
+                    (await exerciseService.searchExercises(
+                      userId,
+                      args.exercise_name,
+                      userId,
+                      undefined,
+                      undefined
+                    )) as ExerciseCatalogRow[]
+                  ).find(
+                    (r) =>
+                      String(r.name).toLowerCase() ===
+                      String(args.exercise_name).toLowerCase()
+                  );
+                }
+              }
+              if (!row) {
+                return ERRORS.NOT_FOUND(
+                  'Exercise',
+                  String(args.exercise_id ?? args.exercise_name)
+                );
+              }
+              if (row.user_id !== userId) {
+                return ERRORS.FORBIDDEN(
+                  `"${row.name}" is a library exercise or another account's, so it can't be edited. duplicate_exercise makes the user's own copy to edit, and merge_exercises can then fold an old duplicate into it.`
+                );
+              }
+              // Health imports find the day's calories by this name.
+              if (
+                args.name !== undefined &&
+                args.name !== row.name &&
+                (row.name === ACTIVE_CALORIES || args.name === ACTIVE_CALORIES)
+              ) {
+                return ERRORS.VALIDATION(
+                  `"${ACTIVE_CALORIES}" holds the calories health data imports; it can't be renamed, and no other exercise can take its name.`
+                );
+              }
+              if (
+                args.name !== undefined &&
+                args.name.toLowerCase() !== String(row.name).toLowerCase()
+              ) {
+                // Hidden exercises too, which searches leave out.
+                const taken = (
+                  await findOwnExercisesNamed(userId, args.name)
+                ).find((r) => String(r.id) !== String(row.id));
+                if (taken) {
+                  return ERRORS.VALIDATION(
+                    `The user already has ${taken.is_quick_exercise ? 'a hidden exercise' : 'an exercise'} named "${taken.name}" (ID: ${taken.id}). Nothing was changed; to combine the two, use merge_exercises.`
+                  );
+                }
+              }
+              if (
+                args.modality !== undefined &&
+                !isBodyweightModality(args.modality) &&
+                (await hasAssistedPlannedSets(userId, String(row.id)))
+              ) {
+                return ERRORS.VALIDATION(
+                  `A workout preset or plan has a negative (assisted) weight for "${row.name}", which only a bodyweight modality can take. Nothing was changed; change those sets first, or keep a bodyweight modality.`
+                );
+              }
+              const updated = (await exerciseService.updateExercise(
+                userId,
+                row.id,
+                update
+              )) as ExerciseCatalogRow;
+              // The training review reads muscles from the logged entries,
+              // so entries logged without any take the new ones.
+              let entriesNote = '';
+              if (
+                metadata.primary_muscles !== undefined ||
+                metadata.secondary_muscles !== undefined
+              ) {
+                try {
+                  const filled = await fillEmptyEntryMusclesForUser(
+                    userId,
+                    String(row.id)
+                  );
+                  if (filled > 0) {
+                    entriesNote = ` ${filled} logged ${filled === 1 ? 'entry' : 'entries'} without muscles took these.`;
+                  }
+                } catch (error) {
+                  log(
+                    'warn',
+                    `[exerciseTools] Muscles of exercise ${row.id} saved, but its entries were not filled:`,
+                    error
+                  );
+                  entriesNote = ` The logged entries without muscles could not be given them this time. To retry, read the muscles now saved with get_exercise_details and send those to update_exercise with exercise_id=${updated.id}.`;
+                }
+              }
+              if (args.name !== undefined && args.name !== row.name) {
+                entriesNote += ` Entries logged before keep the name "${row.name}".`;
+              }
+              return formatConfirmation(
+                `Exercise "${updated.name}" updated (ID: ${updated.id}). ${describeMetadata(updated)}${entriesNote}${customNamesNote(metadata)}`
+              );
+            }
+
+            case 'merge_exercises': {
+              // Only the account owner may merge: the merge deletes
+              // exercises, as with merge_foods.
+              if (actorUserIdFor(userId) !== userId) {
+                return ERRORS.OWN_ACCOUNT_ONLY();
+              }
+              try {
+                const merged = await mergeExercises(
+                  userId,
+                  args.keep_exercise_id,
+                  args.remove_exercise_ids
+                );
+                const count = (n: number, one: string, many: string) =>
+                  `${n} ${n === 1 ? one : many}`;
+                const moved = (
+                  [
+                    [
+                      merged.moved_diary_entries,
+                      'diary entry',
+                      'diary entries',
+                    ],
+                    [
+                      merged.moved_preset_items,
+                      'workout preset item',
+                      'workout preset items',
+                    ],
+                    [
+                      merged.moved_plan_items,
+                      'workout plan item',
+                      'workout plan items',
+                    ],
+                  ] as const
+                )
+                  .filter(([n]) => n > 0)
+                  .map(([n, one, many]) => count(n, one, many));
+                const removed = merged.removed_exercise_ids.length;
+                return formatConfirmation(
+                  `Merged ${count(removed, 'exercise', 'exercises')} into "${merged.keep_name}" (${merged.keep_exercise_id}) and deleted ${removed === 1 ? 'it' : 'them'}.${moved.length > 0 ? ` Moved: ${moved.join(', ')}.` : ` Nothing referenced ${removed === 1 ? 'it' : 'them'}.`}${merged.moved_diary_entries > 0 ? ` The moved entries now carry the name "${merged.keep_name}", so progress shows one series and personal records count them with the kept exercise's entries of that name; their sets are as logged.` : ''}${merged.filled_entry_muscles > 0 ? ` ${count(merged.filled_entry_muscles, 'entry', 'entries')} without muscles took the kept exercise's.` : ''}${merged.other_modality_entries > 0 ? ` ${count(merged.other_modality_entries, 'moved entry was', 'moved entries were')} logged with another modality than the kept exercise's and ${merged.other_modality_entries === 1 ? 'keeps' : 'keep'} it.` : ''}`
+                );
+              } catch (error) {
+                if (error instanceof MergeExercisesError) {
+                  if (error.code === 'NOT_FOUND' || error.code === 'BUSY') {
+                    return toolError(error.code, error.message);
+                  }
+                  return error.code === 'FORBIDDEN'
+                    ? ERRORS.FORBIDDEN(error.message)
+                    : ERRORS.VALIDATION(error.message);
+                }
+                throw error;
+              }
             }
 
             case 'duplicate_exercise': {
@@ -2366,9 +2739,17 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
               });
               let text = `### ${exercise.name}\n\n`;
               if (exercise.description) text += `*${exercise.description}*\n\n`;
+              text += `**ID:** ${exercise.id} (${exercise.own ? "the user's own; update_exercise can change it" : 'read-only here: a library or shared exercise, or the user acts for another account'})\n`;
               text += `**Category:** ${exercise.category}\n`;
+              if (exercise.modality) {
+                text += `**Modality:** ${exercise.modality}\n`;
+              }
               text += `**Equipment:** ${exercise.equipment?.join(', ') || 'None'}\n`;
-              text += `**Muscles:** ${exercise.muscle_groups?.join(', ') || 'N/A'}\n\n`;
+              text += `**Muscles:** ${exercise.muscle_groups?.join(', ') || 'N/A'}\n`;
+              if (exercise.secondary_muscles.length > 0) {
+                text += `**Secondary muscles:** ${exercise.secondary_muscles.join(', ')}\n`;
+              }
+              text += '\n';
 
               if (exercise.instructions && exercise.instructions.length > 0) {
                 text += '#### Instructions\n';

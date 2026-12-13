@@ -536,7 +536,7 @@ describe.runIf(RUN)('exercise stats SQL', () => {
       { action: 'create_exercise', name: exerciseName, category: 'Mobility' },
       toolOpts
     );
-    expect(created).toContain(`Exercise "${exerciseName}" created.`);
+    expect(created).toContain(`Exercise "${exerciseName}" created (ID: `);
     const logged = await tool.execute!(
       {
         action: 'log_exercise',

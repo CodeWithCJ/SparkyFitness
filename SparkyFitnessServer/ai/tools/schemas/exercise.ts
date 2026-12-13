@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  CANONICAL_EQUIPMENT,
+  CANONICAL_MUSCLES,
   EXERCISE_ALTERNATIVE_MODES,
   EXERCISE_MODALITIES,
   HEALTH_ACTIVITY_TYPES,
@@ -23,6 +25,7 @@ import {
   optionalEntryTimeSchema,
   setTypeEnum,
   paginationSchema,
+  splitIdList,
   uuidSchema,
   withDayNote,
 } from './common.js';
@@ -107,7 +110,7 @@ const searchExercisesSchema = z
         "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
       ),
     equipment: z
-      .string()
+      .union([z.string(), z.array(z.string())])
       .optional()
       .describe(
         "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
@@ -115,6 +118,57 @@ const searchExercisesSchema = z
     ...paginationSchema.shape,
   })
   .strict();
+
+// The published input takes an equipment list for create_exercise and
+// update_exercise; suggest_alternatives takes the same field as one
+// comma-separated string of what the user has. An empty list means the user
+// has none, so only exercises needing nothing (or just the body) are left.
+function joinEquipmentOwned(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.length > 0 ? value.join(', ') : 'body only';
+}
+
+// Models send a list of names as an array, a JSON array string or one
+// comma-separated string ("lats, biceps").
+export function splitNameList(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (text.startsWith('[')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // Broken JSON, e.g. cut off: left as a string so the list check
+      // refuses it, rather than saving a piece of it as a name.
+      return text;
+    }
+  }
+  return text
+    .split(/[,;\n]+/)
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+}
+
+// Muscle and equipment names, as the web and mobile exercise editors take
+// them: a canonical name (or a synonym of one, e.g. "Pull-up bar" is
+// "body only") or the person's own, such as a named bar. An empty list clears
+// the field on update_exercise.
+const taxonomyList = (what: string) =>
+  z
+    .preprocess(
+      splitNameList,
+      z.array(z.string().trim().min(1).max(100)).max(20)
+    )
+    .optional()
+    .describe(what);
+const primaryMusclesField = taxonomyList(
+  `Primary muscles worked, e.g. ["lats","biceps"]; use these names: ${CANONICAL_MUSCLES.join(', ')}`
+);
+const secondaryMusclesField = taxonomyList(
+  'Secondary muscles, same names as primary_muscles'
+);
+const equipmentListField = taxonomyList(
+  `Equipment used, e.g. ["barbell"]; use these names: ${CANONICAL_EQUIPMENT.join(', ')} (or the user's own named bar or machine)`
+);
 
 const createExerciseSchema = z
   .object({
@@ -140,7 +194,60 @@ const createExerciseSchema = z
       .describe(
         'Which set editor the exercise uses; defaults to a value derived from the category'
       ),
-    health_activity_type: healthActivityTypeField,
+    // null is Automatic, as is leaving it out.
+    health_activity_type: healthActivityTypeField.nullable(),
+    primary_muscles: primaryMusclesField,
+    secondary_muscles: secondaryMusclesField,
+    equipment: equipmentListField,
+  })
+  .strict();
+
+const updateExerciseSchema = z
+  .object({
+    action: z.literal('update_exercise'),
+    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
+    exercise_name: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Exact name of the exercise (alternative to ID)'),
+    name: z.string().min(1).max(200).optional().describe('New name'),
+    category: z.string().min(1).max(100).optional().describe('New category'),
+    calories_per_hour: z.coerce
+      .number()
+      .min(0)
+      .optional()
+      .describe('Estimated calories burned per hour'),
+    description: z
+      .string()
+      .max(1000)
+      .optional()
+      .describe('Description of the exercise; "" clears it'),
+    modality: z
+      .enum(EXERCISE_MODALITIES)
+      .optional()
+      .describe('Which set editor the exercise uses'),
+    health_activity_type: healthActivityTypeField
+      .nullable()
+      .describe(
+        'Activity type used when writing workouts to Apple Health / Health Connect; null sets it back to automatic, omit to keep it'
+      ),
+    primary_muscles: primaryMusclesField,
+    secondary_muscles: secondaryMusclesField,
+    equipment: equipmentListField,
+  })
+  .strict();
+
+const mergeExercisesSchema = z
+  .object({
+    action: z.literal('merge_exercises'),
+    keep_exercise_id: uuidSchema.describe(
+      'UUID of the exercise to keep: your own or a library one'
+    ),
+    remove_exercise_ids: z
+      .preprocess(splitIdList, z.array(uuidSchema).min(1).max(20))
+      .describe('UUIDs of your own duplicates to fold into keep_exercise_id'),
   })
   .strict();
 
@@ -807,9 +914,7 @@ const suggestAlternativesSchema = z
         'similar (default) prefers the same equipment; different_equipment only returns exercises using none of its equipment'
       ),
     equipment: z
-      .string()
-      .max(500)
-      .optional()
+      .preprocess(joinEquipmentOwned, z.string().max(500).optional())
       .describe(
         "Comma-separated equipment the user has (e.g. 'dumbbell, bands'); results need nothing else"
       ),
@@ -887,6 +992,8 @@ const getWorkoutCoachingSchema = z
 export const manageExerciseSchema = z.discriminatedUnion('action', [
   searchExercisesSchema,
   createExerciseSchema,
+  updateExerciseSchema,
+  mergeExercisesSchema,
   logExerciseSchema,
   listExerciseDiarySchema,
   getWorkoutPresetsSchema,
@@ -919,6 +1026,8 @@ export const manageExerciseInput = z.object({
     .enum([
       'search_exercises',
       'create_exercise',
+      'update_exercise',
+      'merge_exercises',
       'log_exercise',
       'list_exercise_diary',
       'get_workout_presets',
@@ -1021,7 +1130,7 @@ export const manageExerciseInput = z.object({
     .max(200)
     .optional()
     .describe(
-      'Name — for create_exercise / create_workout_preset / update_workout_preset, or the session name for log_workout'
+      'Name — for create_exercise / create_workout_preset / update_workout_preset, the new name for update_exercise, or the session name for log_workout'
     ),
   // search
   searchTerm: z
@@ -1035,10 +1144,29 @@ export const manageExerciseInput = z.object({
     .optional()
     .describe("Muscle group filter (e.g., 'Chest')"),
   equipment: z
-    .string()
+    .union([z.string(), z.array(z.string())])
     .optional()
     .describe(
-      "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives"
+      "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
+    ),
+  primary_muscles: z
+    .union([z.array(z.string()), z.string()])
+    .optional()
+    .describe(
+      `Primary muscles for create_exercise / update_exercise, e.g. ["lats","biceps"]; names: ${CANONICAL_MUSCLES.join(', ')}`
+    ),
+  secondary_muscles: z
+    .union([z.array(z.string()), z.string()])
+    .optional()
+    .describe('Secondary muscles for create_exercise / update_exercise'),
+  keep_exercise_id: uuidSchema
+    .optional()
+    .describe('For merge_exercises: the exercise to keep'),
+  remove_exercise_ids: z
+    .union([z.array(uuidSchema), z.string()])
+    .optional()
+    .describe(
+      'For merge_exercises: your own duplicate exercises to fold into keep_exercise_id'
     ),
   alternative_mode: z
     .enum(EXERCISE_ALTERNATIVE_MODES)
@@ -1111,7 +1239,11 @@ export const manageExerciseInput = z.object({
     .describe(
       'Which set editor the exercise uses; defaults to a value derived from the category'
     ),
-  health_activity_type: healthActivityTypeField,
+  health_activity_type: healthActivityTypeField
+    .nullable()
+    .describe(
+      "Activity type used when writing workouts to Apple Health / Health Connect (e.g. 'walking', 'running_treadmill', 'strength_training'); omit for automatic, or null in update_exercise to set it back to automatic"
+    ),
   // log
   entry_date: dateSchema
     .optional()
