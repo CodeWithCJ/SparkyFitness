@@ -384,6 +384,73 @@ describe('optional signals', () => {
       day(-15),
       []
     );
+    // Goal lookup on chunk 2 is narrowed to the contiguous logged tail (-20..-15).
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledWith(
+      'u1',
+      day(-20),
+      day(-15),
+      true
+    );
+  });
+
+  it('caps goal streaks at 366 days and skips goal lookups when no nutrition is logged', async () => {
+    // Empty chunk: goal lookup for streak range is skipped (only today's goal is fetched).
+    const emptySignals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeGoalStreaks: true,
+    });
+    expect(emptySignals.protein_goal_hit_streak_days).toBe(0);
+    expect(emptySignals.calorie_goal_hit_streak_days).toBe(0);
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledTimes(1);
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledWith(
+      'u1',
+      day(0),
+      day(0),
+      true
+    );
+
+    vi.clearAllMocks();
+    mocks.resolveWaterTotalsForDate.mockResolvedValue({ water_ml: 0 });
+    mocks.getRecentExerciseSessions.mockResolvedValue([]);
+    mocks.resolveZonesForUser.mockResolvedValue({
+      floors: [100, 120, 140, 160, 180],
+    });
+    mocks.getSleepHistory.mockResolvedValue([]);
+    mocks.getTrainingLoad.mockResolvedValue({ ratio: null });
+    mocks.getRecentWeights.mockResolvedValue([]);
+    mocks.getLoggedDates.mockResolvedValue([]);
+    mocks.getUserPreferences.mockResolvedValue({ goal_mode: 'maintain' });
+    mocks.getCheckinsForDate.mockResolvedValue([]);
+
+    mocks.getNutritionData.mockImplementation(
+      async (_userId: string, from: string, to: string) => {
+        const rows: { date: string; protein: number; calories: number }[] = [];
+        for (let offset = 1; offset <= 400; offset++) {
+          const d = day(-offset);
+          if (d >= from && d <= to) {
+            rows.push({ date: d, protein: 150, calories: 2300 });
+          }
+        }
+        return rows;
+      }
+    );
+    mocks.getUserGoalsForRange.mockImplementation(
+      async (_userId: string, from: string, to: string) => {
+        const out: Record<string, { protein: number; calories: number }> = {};
+        for (let offset = 0; offset <= 400; offset++) {
+          const d = day(-offset);
+          if (d >= from && d <= to) {
+            out[d] = { protein: 150, calories: 2300 };
+          }
+        }
+        return out;
+      }
+    );
+
+    const capped = await getCoachSignals('u1', 'UTC', NOW, {
+      includeGoalStreaks: true,
+    });
+    expect(capped.protein_goal_hit_streak_days).toBe(366);
+    expect(capped.calorie_goal_hit_streak_days).toBe(366);
   });
 
   it('counts stalled lifts only once there is enough training to judge', async () => {

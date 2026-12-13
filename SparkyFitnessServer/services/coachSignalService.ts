@@ -34,10 +34,10 @@ const EXERCISE_LOOKBACK_DAYS = 3;
 const HARD_EFFORT = 7;
 const HARD_ZONE = 4;
 /** Goal streaks start with a short window so normal check-ins make one query,
- * then step back in wider chunks only while a streak stays open. */
+ * then step back in wider chunks only while a streak stays open, up to 1 year. */
 const GOAL_STREAK_INITIAL_CHUNK_DAYS = 14;
 const GOAL_STREAK_MAX_CHUNK_DAYS = 90;
-const MAX_GOAL_STREAK_DAYS = 3650;
+const MAX_GOAL_STREAK_DAYS = 366;
 
 function percentOf(total: unknown, goal: unknown): number | null {
   const goalValue = Number(goal);
@@ -293,17 +293,34 @@ async function goalStreakSignals(
   while ((proteinOpen || caloriesOpen) && checkedDays < MAX_GOAL_STREAK_DAYS) {
     const span = Math.min(chunkSize, MAX_GOAL_STREAK_DAYS - checkedDays);
     const from = addDays(chunkEnd, -(span - 1));
-    const [rows, goals] = await Promise.all([
-      reportRepository.getNutritionData(userId, from, chunkEnd, []),
-      goalService.getUserGoalsForRange(userId, from, chunkEnd, true),
-    ]);
+    const rows = await reportRepository.getNutritionData(
+      userId,
+      from,
+      chunkEnd,
+      []
+    );
     const byDay = new Map(
       (rows as { date: string; protein?: unknown; calories?: unknown }[]).map(
         (row) => [row.date, row]
       )
     );
-    const goalFor = goals as Record<string, Record<string, unknown>>;
+    // Only resolve adjusted goals for the contiguous logged tail ending at
+    // chunkEnd; the first missing day ends both streaks.
+    let contiguousFrom: string | null = null;
     for (let day = chunkEnd; day >= from; day = addDays(day, -1)) {
+      if (!byDay.has(day)) break;
+      contiguousFrom = day;
+    }
+    if (!contiguousFrom) break;
+
+    const goals = await goalService.getUserGoalsForRange(
+      userId,
+      contiguousFrom,
+      chunkEnd,
+      true
+    );
+    const goalFor = goals as Record<string, Record<string, unknown>>;
+    for (let day = chunkEnd; day >= contiguousFrom; day = addDays(day, -1)) {
       const row = byDay.get(day);
       const goal = goalFor[day];
       const proteinPct = percentOf(row?.protein, goal?.protein);
@@ -319,6 +336,7 @@ async function goalStreakSignals(
       }
       if (!proteinOpen && !caloriesOpen) break;
     }
+    if (contiguousFrom > from) break;
     checkedDays += span;
     chunkEnd = addDays(from, -1);
     chunkSize = Math.min(chunkSize * 2, GOAL_STREAK_MAX_CHUNK_DAYS);
