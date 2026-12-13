@@ -871,14 +871,21 @@ export function CreateFoodMode({
             alcohol_g: groupNutrition.alcohol_g,
           })
         )
-      ).catch(() => {
-        Toast.show({
-          type: 'error',
-          text1: t('createFood.errors.equivalentsSaveFailed', {
-            defaultValue: 'Some equivalent units could not be saved',
-          }),
+      )
+        .then(() => {
+          // A food row may have read this food's units before its equivalents
+          // were stored, leaving only the default serving cached; refresh them
+          // so the list shows the units that were just saved.
+          invalidateFoodCaches(queryClient, foodId);
+        })
+        .catch(() => {
+          Toast.show({
+            type: 'error',
+            text1: t('createFood.errors.equivalentsSaveFailed', {
+              defaultValue: 'Some equivalent units could not be saved',
+            }),
+          });
         });
-      });
     };
 
     if (isSelectionMode) {

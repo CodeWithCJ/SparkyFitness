@@ -6,6 +6,7 @@ import {
   formatServingDescription,
   formatServingUnit,
 } from '../utils/foodDetails';
+import { formatLocalizedNumber } from '../localization';
 import type { RowUnit } from '../hooks/useFoodRowUnits';
 
 interface FoodUnitsLineProps {
@@ -19,7 +20,9 @@ interface FoodUnitsLineProps {
 const labelOf = (unit: RowUnit): string =>
   unit.serving_description?.trim()
     ? formatServingDescription(unit.serving_description)
-    : `${unit.serving_size} ${formatServingUnit(unit.serving_unit)}`.trim();
+    : `${formatLocalizedNumber(unit.serving_size)} ${formatServingUnit(
+        unit.serving_unit
+      )}`.trim();
 
 /**
  * The other units a food offers, under its serving label (#3929), so a row can
