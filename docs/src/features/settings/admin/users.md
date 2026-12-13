@@ -24,11 +24,13 @@ Every account on the server, with the tools to reset it, disable it or delete it
 | --- | --- |
 | Reset Password | Sends a password reset link |
 | Reset MFA | Removes the second factor, so the person signs in with a password only next time |
-| Reset sample data | Puts the demo sample data back, and keeps the person's own entries |
-| Remove sample data | Deletes the sample data only |
+| Reset sample data | Demo mode only. Clears the account's records, then writes a fresh three-week sample set |
+| Remove sample data | Demo mode only. Deletes the account's records and keeps the account |
 | Delete | Removes the account and all its data. There is no undo |
 
-The bulk buttons are **Reset Password**, **Reset MFA**, **Disable**, **Enable**, **Delete** and **Clear**. Each one asks for a confirmation that names the number of accounts.
+The two sample-data buttons show only while the server runs in demo mode (`SPARKY_FITNESS_DEMO_MODE=true`). On any other server the routes refuse the request, because they rewrite a whole account.
+
+The bulk buttons are **Reset sample data**, **Remove sample data**, **Reset Password**, **Reset MFA**, **Disable**, **Enable**, **Delete** and **Clear**. The sample-data buttons show in demo mode only. Each button asks for a confirmation that names the number of accounts.
 
 **Admin** and **Active** ask for a confirmation before they change. Removing the **Admin** role from your own account takes the **Admin** tab away at once, so keep a second admin.
 
