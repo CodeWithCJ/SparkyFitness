@@ -10,6 +10,8 @@ import {
   getSessionCalories,
   getWorkoutSummary as getWorkoutSummaryWithTranslation,
   buildSessionSubtitle as buildSessionSubtitleWithTranslation,
+  exerciseOffersSides,
+  isSideSwitchAfter,
   calculateExerciseStats,
   calculateCaloriesBurned,
   calculateActiveCalories,
@@ -687,6 +689,35 @@ describe('workoutSession', () => {
   });
 
   describe('buildSessionSubtitle', () => {
+    describe('volume counting', () => {
+      it('counts a preset exercise by its load convention and each set side', () => {
+        const session = makePreset({
+          exercises: [
+            {
+              exercise_id: 'ex-1',
+              exercise_snapshot: { load_convention: 'per_side' } as any,
+              sets: [
+                { weight: 20, reps: 10 },
+                { weight: 20, reps: 10, side: 'left' },
+              ],
+              calories_burned: 0,
+              duration_minutes: 0,
+            } as any,
+          ],
+        });
+        // 20 x 10 for both sides (400) plus a left set counted once (200).
+        expect(buildSessionSubtitle(session, 0, 0)).toContain('600');
+      });
+
+      it('counts an individual session per hand', () => {
+        const session = makeIndividual({
+          exercise_snapshot: { load_convention: 'per_hand' } as any,
+          sets: [{ weight: 20, reps: 10 }] as any,
+        });
+        expect(buildSessionSubtitle(session, 0, 0)).toContain('400 kg');
+      });
+    });
+
     describe('preset sessions', () => {
       it('shows exercise count and sets', () => {
         const session = makePreset({
@@ -1407,6 +1438,29 @@ describe('workoutSession', () => {
         'km'
       );
       expect(payload[0].sets[0]).toMatchObject({ id: 11, rpe: 8, rir: 2 });
+    });
+
+    it('round-trips side so an edit-save cannot wipe left/right tracking', () => {
+      const payload = buildExercisesPayload(
+        [
+          makeDraftExercise({
+            sets: [
+              {
+                clientId: 's1',
+                serverId: 11,
+                weight: '20',
+                reps: '10',
+                side: 'left',
+              },
+              { clientId: 's2', serverId: 12, weight: '20', reps: '10' },
+            ],
+          }),
+        ],
+        'kg',
+        'km'
+      );
+      expect(payload[0].sets[0]).toMatchObject({ id: 11, side: 'left' });
+      expect(payload[0].sets[1]).toMatchObject({ id: 12, side: null });
     });
 
     it('defaults duration_minutes to 0 when the draft has none', () => {
@@ -2399,6 +2453,38 @@ describe('workoutSession', () => {
         presetSessionExerciseRequestSchema.parse(payload[0])
       ).not.toThrow();
       expectNoTempIds(payload);
+    });
+
+    it('sends a set side only to a server that stores it, or for a set that has one', () => {
+      const older = makePreset({
+        exercises: [makeExercise({ sets: [makeSet({ id: 101 })] })],
+      });
+      expect(
+        buildSessionExercisesPayload(older, {}, {})[0].sets[0]
+      ).not.toHaveProperty('side');
+
+      const sided = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101, side: 'left' }), makeSet({ id: 102 })],
+          }),
+        ],
+      });
+      const sets = buildSessionExercisesPayload(sided, {}, {})[0].sets;
+      expect(sets[0]).toMatchObject({ side: 'left' });
+      // The server returned a side key, so a cleared side is sent as null.
+      expect(sets[1]).toMatchObject({ side: null });
+
+      const oldWithSide = makePreset({
+        exercises: [
+          makeExercise({
+            sets: [makeSet({ id: 101 }), makeSet({ id: -2, side: 'right' })],
+          }),
+        ],
+      });
+      expect(
+        buildSessionExercisesPayload(oldWithSide, {}, {})[0].sets[1]
+      ).toMatchObject({ side: 'right' });
     });
 
     it('reconcile path: omits negative temp set ids so the server inserts them', () => {
@@ -4089,6 +4175,54 @@ describe('workoutSession', () => {
           };
           expect(getExerciseVolumeKg(exercise as any)).toBe(600);
         }
+      });
+    });
+
+    describe('volume counting (#3157)', () => {
+      const set = (weight: number, reps: number, side?: 'left' | 'right') => ({
+        id: 1,
+        set_number: 1,
+        set_type: 'normal',
+        reps,
+        weight,
+        duration: null,
+        rest_time: null,
+        notes: null,
+        rpe: null,
+        ...(side ? { side } : {}),
+      });
+      const exercise = (
+        loadConvention: string | undefined,
+        sets: ReturnType<typeof set>[]
+      ) =>
+        ({
+          exercise_snapshot: { load_convention: loadConvention },
+          sets,
+        }) as any;
+
+      it('counts both dumbbells of a per-hand exercise', () => {
+        const sets = [set(20, 10), set(20, 10), set(20, 10)];
+        expect(getExerciseVolumeKg(exercise(undefined, sets))).toBe(600);
+        expect(getExerciseVolumeKg(exercise('total', sets))).toBe(600);
+        expect(getExerciseVolumeKg(exercise('per_hand', sets))).toBe(1200);
+      });
+
+      it('counts both sides of a per-side set logged once, but a marked side once', () => {
+        expect(setVolumeKg(set(30, 8), 'weight_reps', null, 'per_side')).toBe(
+          480
+        );
+        expect(
+          setVolumeKg(set(30, 8, 'left'), 'weight_reps', null, 'per_side')
+        ).toBe(240);
+        expect(
+          getExerciseVolumeKg(
+            exercise('per_side', [set(30, 8, 'left'), set(30, 8, 'right')])
+          )
+        ).toBe(480);
+      });
+
+      it('leaves the load alone, so a record keeps the logged weight', () => {
+        expect(setLoadKg(20, 'weight_reps', null)).toBe(20);
       });
     });
 
@@ -7716,5 +7850,66 @@ describe('resolveCurrentSetId', () => {
   it('is null for a set that is gone', () => {
     expect(resolveCurrentSetId(session, {}, '-9')).toBeNull();
     expect(resolveCurrentSetId(null, {}, '7')).toBeNull();
+  });
+});
+
+describe('exerciseOffersSides', () => {
+  it('is on for per_side exercises and for a set that already has a side', () => {
+    expect(
+      exerciseOffersSides({
+        sets: [{}],
+        exercise_snapshot: { load_convention: 'per_side' },
+      })
+    ).toBe(true);
+    expect(
+      exerciseOffersSides({
+        sets: [{ side: 'left' }],
+        exercise_snapshot: { load_convention: 'total' },
+      })
+    ).toBe(true);
+  });
+
+  it('is off otherwise', () => {
+    expect(
+      exerciseOffersSides({
+        sets: [{ side: null }],
+        exercise_snapshot: { load_convention: 'per_hand' },
+      })
+    ).toBe(false);
+    expect(exerciseOffersSides({ sets: [], exercise_snapshot: null })).toBe(
+      false
+    );
+  });
+});
+
+describe('isSideSwitchAfter', () => {
+  const sides = (...values: ('left' | 'right' | null)[]) =>
+    values.map((side) => ({ side }));
+
+  it('is a switch out of the first side of a pair', () => {
+    const sets = sides('left', 'right');
+    expect(isSideSwitchAfter(sets, 0)).toBe(true);
+    expect(isSideSwitchAfter(sets, 1)).toBe(false);
+  });
+
+  it('pairs from the start: only every other move is a switch', () => {
+    const sets = sides('left', 'right', 'left', 'right');
+    expect([0, 1, 2, 3].map((i) => isSideSwitchAfter(sets, i))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it('works whichever side comes first', () => {
+    expect(isSideSwitchAfter(sides('right', 'left'), 0)).toBe(true);
+  });
+
+  it('is not a switch between sets on the same side or with no side', () => {
+    expect(isSideSwitchAfter(sides('left', 'left'), 0)).toBe(false);
+    expect(isSideSwitchAfter(sides(null, 'right'), 0)).toBe(false);
+    expect(isSideSwitchAfter(sides('left', null), 0)).toBe(false);
+    expect(isSideSwitchAfter([], 0)).toBe(false);
   });
 });

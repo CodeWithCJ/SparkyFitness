@@ -111,12 +111,12 @@ import type {
 } from '@workspace/shared';
 import {
   canEditGroupedWorkout,
-  effectiveLoadKg,
   entryCaloriesCounted,
   formatWorkoutAsText,
   isCalorieLinkWorkoutSource,
   isBodyweightModality,
   resolveExerciseModality,
+  setVolumeKg,
 } from '@workspace/shared';
 import { buildExerciseReplaceContext } from '../utils/exerciseReplace';
 import WorkoutFeedbackCard from '../components/WorkoutFeedbackCard';
@@ -842,17 +842,21 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               const r = parseInt(set.reps, 10);
               if (isNaN(r)) return s;
               // Draft weights are in the display unit, so body weight is too.
-              const load = effectiveLoadKg(
-                isNaN(w) ? null : w,
-                resolveExerciseModality(
-                  ex.exerciseModality,
-                  ex.exerciseCategory
-                ),
-                bodyWeightKg == null
-                  ? null
-                  : weightFromKg(bodyWeightKg, weightUnit)
+              // The convention and side count the same way the read view does.
+              return (
+                s +
+                setVolumeKg(
+                  { weight: isNaN(w) ? null : w, reps: r, side: set.side },
+                  resolveExerciseModality(
+                    ex.exerciseModality,
+                    ex.exerciseCategory
+                  ),
+                  bodyWeightKg == null
+                    ? null
+                    : weightFromKg(bodyWeightKg, weightUnit),
+                  ex.snapshot?.load_convention ?? ex.loadConvention
+                )
               );
-              return s + load * r;
             }, sum),
           0
         )

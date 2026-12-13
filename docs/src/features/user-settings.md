@@ -26,8 +26,8 @@ If a section you expect is missing, the feature behind it is off in **Settings â
 
 | Section | Page |
 | --- | --- |
-| Profile Information | [Photo, name, date of birth, height](/features/settings/profile-information) |
-| Preferences | [Units, formats, time zone, chart scale](/features/settings/preferences) |
+| Profile Information | [Photo, full name, phone number, date of birth, gender, height and bio](/features/settings/profile-information) |
+| Preferences | [Units, formats, chart scale, target bedtime, time zone, logging level and the blood alcohol settings](/features/settings/preferences) |
 | Features | [The switch for each whole feature](/features/settings/features-and-tabs) |
 | Tabs | [Which tabs show in the top bar and the + menu](/features/settings/features-and-tabs) |
 | Heart Rate Zones | [Max, resting rate and the five zone floors](/features/exercises/heart-rate-zones) |

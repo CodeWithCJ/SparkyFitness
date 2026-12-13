@@ -17,7 +17,7 @@ SparkyFitness records the things that move your health: what you eat and drink, 
 | See how the week went | [Reports](/features/reports) |
 | Manage my foods and exercises | [Foods](/features/food/food-database-manager) and [Exercises](/features/exercises/exercise-database-manager) |
 | Train, follow a plan, record a run | [Training programs](/features/exercises/training-programs) and [GPS recording](/features/exercises/gps-activity-recording) |
-| Bring in another app or a device | [External Providers](/features/settings/external-providers) |
+| Bring in another app or a device | [External Providers](/features/settings/external-providers), or [Canadian Nutrient File](/features/settings/canadian-nutrient-file) for the free food table |
 | Share with my family | [Family & Friends Sharing](/features/family-friends-sharing) |
 
 ## Every feature
@@ -30,7 +30,7 @@ SparkyFitness records the things that move your health: what you eat and drink, 
 | [Daily scores](/features/daily-scores) | Recovery, strain and sleep, each on its own ring |
 | [Goals](/features/goals) | Calorie and macro targets, goal weight and cascading goals |
 | [Foods](/features/food/food-database-manager) | Your food library, [search](/features/food/food-search), [food from online sources](/features/food/import-from-online), the [custom food form](/features/food/custom-food-form), [meals](/features/food/meals) and [meal plans](/features/food/meal-plans) |
-| [Exercises](/features/exercises/exercise-database-manager) | Your exercise library, [presets and plans](/features/exercises/training-programs), [interval workouts](/features/exercises/interval-wod-workouts) and [GPS recording](/features/exercises/gps-activity-recording) |
+| [Exercises](/features/exercises/exercise-database-manager) | Your exercise library, [presets and plans](/features/exercises/training-programs), [interval workouts](/features/exercises/interval-wod-workouts), [GPS recording](/features/exercises/gps-activity-recording), [guided workouts](/features/exercises/guided-workouts), [progression and per-set ramp](/features/exercises/progression-and-per-set-ramp), [adaptive coaching](/features/exercises/adaptive-coaching), [bodyweight sets](/features/exercises/bodyweight-exercises), [warm-up sets](/features/exercises/warm-up-sets) and [one-sided volume](/features/exercises/dumbbell-and-unilateral-volume) |
 | [Cycle Hub](/features/cycle-hub/) | Period tracking, trying to conceive and pregnancy modes |
 | [Medications](/features/medications) | Scheduled and as-needed doses, supplements, GLP-1 and adherence |
 | [Lab results](/features/lab-results) | Markers over time, each against the range on its report |
@@ -39,7 +39,7 @@ SparkyFitness records the things that move your health: what you eat and drink, 
 | [AI nutrition assistant](/features/ai-assistant) | Photo logging and questions about your data |
 | [AI coaches](/features/ai-coaches) | Check-in messages built from your own history |
 | [Family & Friends sharing](/features/family-friends-sharing) | Invite someone to log or read parts of your data |
-| [Settings](/features/user-settings) | Every tab and section of the Settings page |
+| [Settings](/features/user-settings) | Every tab and section of the Settings page, with [preferences](/features/settings/preferences), [nutrient display](/features/settings/nutrient-display-settings) and [login management](/features/settings/login-management) |
 | [Searching](/features/searching) | How the search box works everywhere it appears |
 | [Importing data](/features/data-import) | Bring in a food diary or a food list from another app |
 | [Sharing](/features/sharing) | Data export and API keys |

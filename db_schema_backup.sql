@@ -870,7 +870,6 @@ CREATE FUNCTION public.has_library_access_with_public(owner_uuid uuid, is_shared
         AND fa.is_active = true
         AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
         AND (
-          (fa.access_permissions->>'can_view_reports')::boolean = true OR
           EXISTS (
             SELECT 1 FROM unnest(perms) p
             WHERE (fa.access_permissions ->> p)::boolean = true
@@ -2693,6 +2692,7 @@ CREATE TABLE public.exercise_entries (
     calorie_link_id uuid,
     calorie_link_resolution text,
     health_activity_type text,
+    load_convention text DEFAULT 'total'::text NOT NULL,
     exclude_from_vo2_estimate boolean,
     bike_id uuid,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
@@ -2736,6 +2736,13 @@ COMMENT ON COLUMN public.exercise_entries.record_timezone IS 'IANA timezone entr
 --
 
 COMMENT ON COLUMN public.exercise_entries.health_activity_type IS 'Snapshot of exercises.health_activity_type when the entry was created (#1750); used once the exercise is deleted.';
+
+
+--
+-- Name: COLUMN exercise_entries.load_convention; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercise_entries.load_convention IS 'Copy of the exercise load_convention at logging time; updated for the owner''s entries when the exercise setting changes.';
 
 
 --
@@ -2867,7 +2874,8 @@ CREATE TABLE public.exercise_entry_sets (
     is_pr boolean DEFAULT false NOT NULL,
     distance numeric,
     rir numeric(3,1),
-    started_at timestamp with time zone
+    started_at timestamp with time zone,
+    side text
 );
 
 
@@ -2904,6 +2912,13 @@ COMMENT ON COLUMN public.exercise_entry_sets.rir IS 'Reps In Reserve (0-10 scale
 --
 
 COMMENT ON COLUMN public.exercise_entry_sets.started_at IS 'Client-recorded moment the set was started during a live workout. NULL = no start recorded. An update that omits the field keeps the stored value.';
+
+
+--
+-- Name: COLUMN exercise_entry_sets.side; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercise_entry_sets.side IS 'Side the set was performed on: left or right. NULL = both sides together (bilateral).';
 
 
 --
@@ -3008,6 +3023,7 @@ CREATE TABLE public.exercises (
     is_quick_exercise boolean DEFAULT false,
     modality text DEFAULT 'weight_reps'::text NOT NULL,
     health_activity_type text,
+    load_convention text DEFAULT 'total'::text NOT NULL,
     CONSTRAINT exercises_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercises_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
 );
@@ -3018,6 +3034,13 @@ CREATE TABLE public.exercises (
 --
 
 COMMENT ON COLUMN public.exercises.health_activity_type IS 'Apple Health / Health Connect activity type key for write-back (#1750); NULL = automatic.';
+
+
+--
+-- Name: COLUMN exercises.load_convention; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercises.load_convention IS 'How logged weight and reps count toward volume: total, per_hand (weight is one of two dumbbells) or per_side (reps are per side).';
 
 
 --
@@ -7470,6 +7493,14 @@ ALTER TABLE ONLY public.day_classification_cache
 
 
 --
+-- Name: exercise_entries exercise_entries_load_convention_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entries
+    ADD CONSTRAINT exercise_entries_load_convention_check CHECK ((load_convention = ANY (ARRAY['total'::text, 'per_hand'::text, 'per_side'::text]))) NOT VALID;
+
+
+--
 -- Name: exercise_entries exercise_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7526,11 +7557,27 @@ ALTER TABLE ONLY public.exercise_entry_sets
 
 
 --
+-- Name: exercise_entry_sets exercise_entry_sets_side_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entry_sets
+    ADD CONSTRAINT exercise_entry_sets_side_check CHECK ((side = ANY (ARRAY['left'::text, 'right'::text]))) NOT VALID;
+
+
+--
 -- Name: exercise_preset_entries exercise_preset_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.exercise_preset_entries
     ADD CONSTRAINT exercise_preset_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercises exercises_load_convention_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercises
+    ADD CONSTRAINT exercises_load_convention_check CHECK ((load_convention = ANY (ARRAY['total'::text, 'per_hand'::text, 'per_side'::text]))) NOT VALID;
 
 
 --

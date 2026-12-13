@@ -59,6 +59,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** How logged weight and reps count toward volume (#3157); absent = total. */
+  load_convention?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -490,6 +492,10 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.modality ?? exercise.exercise?.modality,
           exercise.category ?? exercise.exercise?.category
         ),
+        load_convention:
+          exercise.load_convention ??
+          exercise.exercise?.load_convention ??
+          null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -1283,6 +1289,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_id: exercise.id,
     exercise_name: exercise.name,
     modality,
+    load_convention: exercise.load_convention ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,
@@ -1479,6 +1486,8 @@ function buildSessionExercisesFromDraft(
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
         sets: completedSets.map((set, setIndex) => ({
+          // A resumed set keeps its stored row (and so its side) on finish.
+          ...(set.id != null ? { id: set.id } : {}),
           set_number: setIndex + 1,
           set_type: set.set_type ?? null,
           reps: toNullableNumber(set.reps),
@@ -1489,6 +1498,8 @@ function buildSessionExercisesFromDraft(
           notes: set.notes ?? null,
           rpe: toNullableNumber(set.rpe),
           rir: toNullableNumber(set.rir),
+          // Sent only for a set that has one, as older servers refuse the key.
+          ...(set.side ? { side: set.side } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
           // Web playback makes no PR claims — drafts never carry PRs, and the
@@ -1618,11 +1629,14 @@ export function createWorkoutPlaybackDraftFromSession(
     image_url: firstExerciseImage(
       (exercise as { image_url?: string | null }).image_url
     ),
+    load_convention: exercise.exercise_snapshot?.load_convention ?? null,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,
     workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
     sets: (exercise.sets ?? []).map((set, setIndex) => ({
+      id: set.id,
+      side: set.side ?? null,
       set_number: set.set_number ?? setIndex + 1,
       set_type: set.set_type ?? 'Working Set',
       reps: set.reps ?? null,

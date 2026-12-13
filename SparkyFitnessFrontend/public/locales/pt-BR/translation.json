@@ -141,7 +141,10 @@
       "weightTrendEmaAlphaValue": "{{percent}}% de cada novo dia",
       "weightTrendEmaSmoother": "Mais suave",
       "weightTrendEmaQuicker": "Mais rápida",
-      "weightTrendEmaHint": "Cada nova pesagem leva a tendência essa proporção do caminho até ela. Valores mais altos reagem antes; mais baixos escondem mais a oscilação do dia a dia."
+      "weightTrendEmaHint": "Cada nova pesagem leva a tendência essa proporção do caminho até ela. Valores mais altos reagem antes; mais baixos escondem mais a oscilação do dia a dia.",
+      "noLanguageFound": "Nenhum idioma encontrado.",
+      "searchLanguages": "Buscar idiomas...",
+      "selectLanguage": "Selecionar idioma..."
     },
     "waterTracking": {
       "title": "Rastreamento de água",
@@ -538,6 +541,11 @@
         "xhigh": "Muito alto",
         "max": "Máximo",
         "description": "Mais raciocínio dá às tarefas complexas de alimentos e refeições mais tempo para pensar, e pode aumentar o tempo de resposta e o custo."
+      },
+      "requestTimeout": {
+        "label": "Tempo limite da solicitação (segundos)",
+        "placeholder": "Padrão",
+        "description": "Quanto tempo esperar que este serviço responda a uma solicitação de leitura por foto ou de outro recurso de IA de resposta única (as respostas do chat mantêm o próprio limite de cinco minutos). Deixe em branco para usar o padrão (90 segundos, ou 5 minutos para um serviço na sua própria URL). Aumente para um modelo lento; de {{min}} a {{max}} segundos."
       }
     },
     "apiKeyManagement": {
@@ -1066,7 +1074,16 @@
       "title": "Chaves de acesso",
       "unnamed": "Chave de acesso sem nome",
       "yourPasskeys": "Suas chaves de acesso cadastradas",
-      "addedOn2": "Adicionada em {{format}}"
+      "addedOn2": "Adicionada em {{format}}",
+      "reauth": {
+        "title": "Entre novamente para adicionar uma passkey",
+        "description": "Por segurança, para adicionar uma passkey é preciso ter entrado na conta nas últimas 24 horas.",
+        "password": "Senha",
+        "continue": "Continuar",
+        "ssoHint": "Não tem senha porque entra com SSO?",
+        "signOut": "Sair e entrar novamente",
+        "needsFullSignIn": "Sua conta usa login em duas etapas. Saia e entre novamente, depois adicione a passkey."
+      }
     },
     "breakdown": {
       "goalSurplusLabel": "Superávit da meta:",
@@ -1723,6 +1740,27 @@
       "overviewNote": "O SparkyFitness só lê do seu próprio servidor ZeppBridge (rode `zeppbridge-cli serve`). Ele nunca se comunica com a Zepp e nunca vê o seu login da Zepp.",
       "urlNote": "Digite o endereço completo, incluindo http:// (ou https://). No Docker, coloque os dois containers na mesma rede e use o nome do container, por exemplo http://zeppbridge-serve:43921.",
       "privateNetworkNote": "Um endereço privado ou da rede local funciona para contas de administrador. Num servidor com vários usuários, um administrador precisa liberar antes os provedores de rede privada."
+    },
+    "foodLogging": {
+      "title": "Registro de alimentos",
+      "hint": "Estas opções são salvas assim que você as altera.",
+      "quantityLabel": "Quantidade inicial ao registrar um alimento",
+      "quantity": {
+        "current": "O tamanho da porção (geralmente 100 g)",
+        "serving": "A porção indicada no rótulo do alimento, quando houver",
+        "lastUsed": "A quantidade que registrei da última vez",
+        "blank": "Vazio, eu digito a quantidade"
+      },
+      "displayLabel": "Totais de nutrientes no Diário",
+      "display": {
+        "consumed": "Consumido até agora",
+        "remaining": "Restante para hoje",
+        "both": "Consumido e restante"
+      },
+      "shareFoods": "Compartilhar novos alimentos publicamente por padrão",
+      "shareFoodsHint": "A opção já vem ativada em cada novo alimento. Você ainda pode mudá-la em cada um.",
+      "shareExercises": "Compartilhar novos exercícios publicamente por padrão",
+      "shareExercisesHint": "A opção já vem ativada em cada novo exercício. Você ainda pode mudá-la em cada um."
     }
   },
   "aboutDialog": {
@@ -2951,7 +2989,43 @@
         "bodyFat": "Gordura corporal",
         "waist": "Cintura",
         "systolic": "Pressão arterial (máxima)",
-        "diastolic": "Pressão arterial (mínima)"
+        "diastolic": "Pressão arterial (mínima)",
+        "neck": "Pescoço",
+        "hips": "Quadril",
+        "bodyWater": "Água corporal",
+        "bmr": "TMB",
+        "bloodGlucose": "Glicemia",
+        "bodyTemperature": "Temperatura corporal",
+        "fastingHours": "Duração do jejum",
+        "maxStressLevel": "Pico do nível de estresse",
+        "bodyBatteryMax": "Body Battery (pico)",
+        "bodyBatteryMin": "Body Battery (mínimo)",
+        "bodyBatteryCharged": "Body Battery recarregado",
+        "bodyBatteryDrained": "Body Battery gasto",
+        "floorsAscended": "Andares subidos",
+        "readinessScore": "Prontidão para treinar",
+        "chronicTrainingLoad": "Condicionamento (CTL)",
+        "acuteTrainingLoad": "Fadiga (ATL)",
+        "acwrRatio": "Relação entre carga aguda e crônica",
+        "exerciseCalories": "Calorias gastas em exercícios",
+        "exerciseDistance": "Distância em exercícios",
+        "workoutCount": "Treinos",
+        "elevationGain": "Ganho de altitude",
+        "respirationRate": "Frequência respiratória",
+        "awakeSleepMinutes": "Tempo acordado durante o sono",
+        "sleepEfficiency": "Eficiência do sono",
+        "sleepStress": "Estresse durante o sono",
+        "awakeCount": "Número de despertares",
+        "spo2": "SpO2 noturna",
+        "lowestSpo2": "SpO2 mínima",
+        "medicationDoses": "Doses de medicamentos tomadas",
+        "medicationAdherence": "Adesão aos medicamentos",
+        "glp1DoseMg": "Dose de GLP-1 / injetável",
+        "symptomSeverity": "Intensidade dos sintomas",
+        "peakSymptomSeverity": "Pico de intensidade dos sintomas",
+        "symptomCount": "Episódios de sintomas",
+        "oralCareSessions": "Sessões de saúde bucal",
+        "brushingMinutes": "Duração da escovação"
       },
       "showTrend": "Traçar uma linha de tendência reta para esta série",
       "daysUnit": "dias",
@@ -3021,7 +3095,7 @@
       "chartArea": "Área",
       "smoothing": "Suavização",
       "smoothingNone": "Sem suavização",
-      "smoothingSma": "Média de 7 pontos",
+      "smoothingSma": "Média móvel simples",
       "smoothingEma": "Média exponencial",
       "idInFormulas": "Nome nas fórmulas",
       "idInvalid": "Use letras minúsculas, números e sublinhados, começando com uma letra (até 24).",
@@ -3075,7 +3149,24 @@
           "expenditure": "Gasto estimado",
           "gap": "Ingerido menos gasto"
         }
-      }
+      },
+      "selectMetric": "Selecione uma métrica...",
+      "category": "Categoria",
+      "allCategories": "Todas as categorias",
+      "searchMetrics": "Buscar métricas...",
+      "noMatchingMetrics": "Nenhuma métrica correspondente.",
+      "chartSmooth": "Linha suave",
+      "chartStep": "Linha em degraus",
+      "chartScatter": "Pontos de dispersão",
+      "smoothingPolynomial": "Curva polinomial",
+      "smaWindow": "Pontos na média móvel",
+      "polyOrder": "Grau do polinômio",
+      "showMarkers": "Marcar pontos de dados",
+      "markersLabel": "Pontos de dados",
+      "markersAuto": "Automático (≤ 40 pontos)",
+      "markersAlways": "Mostrar sempre",
+      "markersHide": "Ocultar",
+      "alsoShowIn": "Mostrar também nas abas de relatórios"
     },
     "expenditure": {
       "title": "Gasto",
@@ -3476,7 +3567,9 @@
     "avgSpO2": "SpO2 média:",
     "avgHRV": "VFC média:",
     "avgStress": "Estresse médio:",
-    "restingHR": "FC em repouso:"
+    "restingHR": "FC em repouso:",
+    "sleepScoreFrom": "Pontuação do sono ({{source}}):",
+    "sleepScoreSparky": "Pontuação do sono (Sparky):"
   },
   "sleepAnalyticsTable": {
     "duration": "Duração",
@@ -3694,7 +3787,16 @@
       "protein2": "Proteína:",
       "carbs": "Carboidratos:",
       "fat2": "Gordura:",
-      "startDateToEndDate": "{{start_date}} a {{end_date}}"
+      "startDateToEndDate": "{{start_date}} a {{end_date}}",
+      "unit": "unidade",
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeight": "Peso de referência",
+      "macroCaloriesSummary": "Total dos macros: {{energy}} {{unit}}",
+      "calculatedMacroGrams": "= {{grams}} g",
+      "referenceWeightRequired": "Informe um peso de referência para calcular as metas em g/kg.",
+      "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})"
     },
     "mealDistribution": {
       "selectTemplate": "Selecione um modelo de distribuição",
@@ -3808,7 +3910,8 @@
     "addPortionToFood": "Adicionar porção ao alimento",
     "hidePortionDetails": "Ocultar detalhes",
     "editPortionDetails": "Editar unidade",
-    "removePortion": "Remover porção"
+    "removePortion": "Remover porção",
+    "sharePublicLabel": "Compartilhar este alimento publicamente"
   },
   "customNutritionForm": {
     "caloriesLabel": "Calorias",
@@ -4553,6 +4656,20 @@
       "drinks": "Bebidas contadas",
       "drink": "Bebida",
       "gramsAlcohol": "{{grams}} g de álcool"
+    },
+    "left": "restantes",
+    "tapToChangeView": "Toque para alternar entre consumido, restante e ambos",
+    "overTheGoal": "acima da meta de {{goal}}{{unit}}",
+    "weight": {
+      "title": "Peso",
+      "empty": "Nenhum peso registrado ainda. Adicione um no Check-in.",
+      "logged": "Registro: {{date}}. As variações vão até esta pesagem.",
+      "change7": "7 dias",
+      "change30": "30 dias",
+      "goal": "Meta",
+      "loggedEarlier": "Registrado há mais de {{days}} dias",
+      "trend": "Tendência",
+      "unavailable": "Não foi possível carregar o peso."
     }
   },
   "foodDiary": {
@@ -4594,7 +4711,11 @@
       "noWaterCreditHint": "Esta bebida está configurada para não contar como água",
       "logTime": "Horário da bebida",
       "zeroPercentWater": "0% de água",
-      "todaySDrinks": "Bebidas de hoje ({{logEntriesCount}})"
+      "todaySDrinks": "Bebidas de hoje ({{logEntriesCount}})",
+      "customAmount": "Quantidade personalizada",
+      "customAmountTitle": "Registrar quantidade personalizada de água",
+      "customAmountDescription": "Informe uma quantidade avulsa em {{unit}} sem alterar seus recipientes.",
+      "logAmount": "Registrar"
     },
     "copyFoodEntryDialog": {
       "title": "Copiar alimentos",
@@ -4816,7 +4937,7 @@
       "loginSettingUpdated": "Configuração de login atualizada com sucesso.",
       "settingsSaved": "Configurações salvas",
       "versionCheck": "Verificar novas versões",
-      "versionCheckDescription": "Consulta o GitHub (api.github.com) sobre a versão mais recente e avisa os usuários quando houver uma mais nova. Desative se as atualizações forem gerenciadas fora do app ou se o servidor não deve contatar o GitHub.",
+      "versionCheckDescription": "Consulta o GitHub sobre a versão mais recente e o comunicado do projeto, e avisa os usuários quando houver uma versão mais nova. Desative se as atualizações forem gerenciadas fora do app ou se o servidor não deve contatar o GitHub.",
       "versionCheckUpdated": "Configuração de verificação de versões atualizada.",
       "failedToSaveVersionCheck": "Falha ao salvar a configuração de verificação de versões.",
       "mcpOAuth": "OAuth do MCP remoto",
@@ -4860,7 +4981,7 @@
       "error": "Erro",
       "downloadBackup": "Baixar backup",
       "availableBackups": "Backups disponíveis",
-      "availableBackupsDescription": "Escolha um arquivo de backup para baixar.",
+      "availableBackupsDescription": "Escolha um arquivo de backup para baixar ou restaurar.",
       "noBackupsFound": "Nenhum arquivo de backup encontrado.",
       "backupCount_one": "{{count}} backup",
       "backupCount_many": "{{count}} backups",
@@ -4879,7 +5000,10 @@
       "saveWarningSchedulerFailed": "Configurações salvas, mas o agendador em execução não pôde ser atualizado. As mudanças valem a partir da próxima reinicialização do servidor.",
       "failedToLoadSettings": "Falha ao carregar as configurações.",
       "importantNoteThisBackupFunctionality": "<strong>Importante:</strong> este recurso de backup é novo e deve ser usado com cautela. Ele cria um backup, mas é altamente recomendável manter outros backups independentes deste aplicativo. Siga sempre a estratégia 3-2-1 (3 cópias dos dados, em 2 mídias diferentes, com 1 cópia fora do local) para garantir a segurança dos dados. A restauração pode não funcionar bem em todos os cenários, então não dependa só deste backup interno.",
-      "warningRestoringABackupWill": "ATENÇÃO: restaurar um backup apaga todos os dados atuais e os substitui pelo conteúdo do backup. Prossiga com extremo cuidado. Reinicie o servidor manualmente depois de restaurar."
+      "warningRestoringABackupWill": "ATENÇÃO: restaurar um backup apaga todos os dados atuais e os substitui pelo conteúdo do backup. Prossiga com extremo cuidado. Reinicie o servidor manualmente depois de restaurar.",
+      "restore": "Restaurar",
+      "restoreBackupFile": "Restaurar {{fileName}}",
+      "restoreStoredBackupConfirm": "Restaurar {{fileName}}? Isso substitui os dados atuais pelo conteúdo do backup selecionado."
     },
     "oidcSettings": {
       "title": "Provedores de Autenticação OIDC",
@@ -6255,7 +6379,9 @@
     "useExternalBmr": "Usar a TMB medida dos check-ins e dispositivos sincronizados",
     "useExternalBmrHint": "Desligado por padrão — a fórmula escolhida é sempre usada até você ligar isto. Ligado, uma TMB registrada num check-in ou sincronizada de uma balança inteligente ou app de saúde substitui a fórmula naquele dia, desde que seja fisiologicamente plausível para você. Alguns dispositivos informam a TMB como total acumulado do dia, e não como taxa — por isso é preciso ativar.",
     "adjustMacrosWithExercise": "Ajustar metas de macros em porcentagem com as calorias do exercício",
-    "adjustMacrosWithExerciseHint": "Aumenta as metas de proteína, carboidratos e gordura usando as suas porcentagens salvas quando o exercício acrescenta calorias ao saldo do dia. Respeita as configurações de compensação de calorias do exercício. Metas definidas em gramas não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham."
+    "adjustMacrosWithExerciseHint": "Aumenta as metas de proteína, carboidratos e gordura usando as suas porcentagens salvas quando o exercício acrescenta calorias ao saldo do dia. Respeita as configurações de compensação de calorias do exercício. Metas definidas em gramas não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
+    "autoUpdateMacrosWithWeighIn": "Atualizar metas de macros em g/kg após pesagens",
+    "autoUpdateMacrosWithWeighInHint": "Recalcula automaticamente as metas de macros por peso corporal (g/kg) quando uma nova pesagem é registrada ou sincronizada. Metas em gramas e em porcentagem não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham."
   },
   "chat": {
     "toolCategories": {
@@ -7339,7 +7465,8 @@
     "editInMealBuilder": "Editar no montador de refeições",
     "loggedSuccess": "Refeição registrada no diário com sucesso.",
     "openInMealBuilder": "Abrir no montador de refeições",
-    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}} g · C: {{carbs_g}} g · G: {{fat_g}} g"
+    "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}} g · C: {{carbs_g}} g · G: {{fat_g}} g",
+    "attachPhoto": "Anexar esta foto ao registro do diário"
   },
   "food": {
     "mainImage": "Principal",
@@ -7707,7 +7834,49 @@
       "hours": "{{start}}-{{end}} horas"
     },
     "logMealToEnd": "Registrar refeição para encerrar o jejum",
-    "autoFastEndsWithMeal": "Seu jejum é calculado automaticamente a partir das refeições e termina quando você registrar um alimento."
+    "autoFastEndsWithMeal": "Seu jejum é calculado automaticamente a partir das refeições e termina quando você registrar um alimento.",
+    "addPastFast": "Adicionar jejum anterior",
+    "addPastFastTitle": "Adicionar um jejum anterior",
+    "addPastFastDesc": "Registre um jejum que já aconteceu. Ele aparece no seu histórico como qualquer outro.",
+    "addedPastFast": "Jejum anterior adicionado.",
+    "failedToAdd": "Falha ao adicionar jejum.",
+    "errorEndInFuture": "Um jejum anterior não pode terminar no futuro.",
+    "outcomeSection": {
+      "title": "Como foi?",
+      "optional": "(opcional)",
+      "outcome": "Como terminou",
+      "reason": "Principal motivo para encerrar",
+      "secondary": "Também contribuiu",
+      "difficulty": "Qual foi a dificuldade?",
+      "notRated": "Sem avaliação",
+      "easy": "Fácil",
+      "veryHard": "Muito difícil",
+      "clearRating": "Limpar avaliação",
+      "notes": "Observação"
+    },
+    "outcomes": {
+      "completed": "Concluído como planejado",
+      "ended_early": "Encerrado antes da hora",
+      "extended": "Estendido além da meta",
+      "interrupted": "Interrompido sem querer",
+      "manual": "Encerrado manualmente, sem meta"
+    },
+    "reasons": {
+      "target_reached": "Refeição planejada / meta atingida",
+      "hunger": "Fome",
+      "cravings": "Desejo de comer",
+      "social": "Evento social / familiar",
+      "work": "Trabalho / agenda",
+      "travel": "Viagem",
+      "exercise": "Exercício / recuperação",
+      "felt_unwell": "Mal-estar",
+      "medication": "Medicamento / motivo médico",
+      "consumed_calories": "Consumi calorias sem querer",
+      "forgot": "Esqueci que estava em jejum",
+      "chose_to_end": "Decidi encerrar antes",
+      "sleep_schedule": "Horário de sono / turno de trabalho",
+      "other": "Outro"
+    }
   },
   "mood": {
     "intensityTrend": "Humor geral ao longo do tempo",
@@ -7837,7 +8006,10 @@
     "lastNight": "Última noite",
     "restingHR": "FC em repouso",
     "restless": "Momentos de agitação",
-    "sleepScore": "Pontuação do sono"
+    "sleepScore": "Pontuação do sono",
+    "sparkyScore": "Pontuação do Sparky",
+    "sleepScoreFrom": "Pontuação do sono ({{source}})",
+    "sleepScoreSparky": "Pontuação do sono (Sparky)"
   },
   "muscleHeatmap": {
     "title": "Mapa de calor muscular",
@@ -7883,7 +8055,8 @@
     "foam roll": "Rolo de liberação",
     "e-z curl bar": "Barra W",
     "other": "Outro",
-    "title": "Equipamento"
+    "title": "Equipamento",
+    "subtitle": "Seus tênis de corrida, anilhas e barras, e máquinas da academia."
   },
   "sleepScience": {
     "title": "Ciência do sono",
@@ -9076,7 +9249,9 @@
     "settingsSubtitle": "Ajusta as próximas séries e as sugestões de exercício com base na sua avaliação das sessões registradas (dificuldade, dor).",
     "settingsLoadFailed": "Não foi possível carregar as configurações de sugestões de treino",
     "settingsSaved": "Configurações salvas",
-    "settingsSaveFailed": "Não foi possível salvar as configurações de sugestões de treino"
+    "settingsSaveFailed": "Não foi possível salvar as configurações de sugestões de treino",
+    "variationTitle": "Sugestões de variação",
+    "variationSubtitle": "Sugere trocar um exercício que você fez na maioria dos treinos recentes."
   },
   "adaptiveCoaching": {
     "reasons": {
@@ -9200,7 +9375,8 @@
       "update": "Atualizar",
       "saveEpisode": "Salvar episódio",
       "save": "Salvar",
-      "title": "Registrar um sintoma"
+      "title": "Registrar um sintoma",
+      "when": "Quando"
     },
     "sections": {
       "where": "Onde",
@@ -9511,6 +9687,9 @@
       "eczemaFlare": "Crise de eczema",
       "itching": "Coceira",
       "fever": "Febre"
+    },
+    "bristol": {
+      "label": "Bristol T{{n}}"
     }
   },
   "trainingConsistency": {
@@ -10005,7 +10184,8 @@
       "sodiumShort": "sódio",
       "saltShort": "sal",
       "sodiumOption": "Sódio (mg)",
-      "saltOption": "Sal (g)"
+      "saltOption": "Sal (g)",
+      "calculateFromMacros": "Calcular a partir dos macros"
     },
     "nutrientGrid": {
       "protein": "proteína",
@@ -10600,7 +10780,9 @@
     "level": {
       "high": "Pronto para um treino forte.",
       "moderate": "Bom para um treino normal, mas não o mais puxado.",
-      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha."
+      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha.",
+      "noVitals": "A recuperação precisa da VFC noturna ou da frequência cardíaca em repouso de um relógio ou anel. Sincronize um para ver sua pontuação.",
+      "learningUsual": "Aprendendo a sua faixa habitual. Continue usando o relógio ou anel à noite: a pontuação aparece após 14 noites, com pelo menos 3 das últimas 7."
     },
     "status": {
       "fresh": "Descansado: o treino recente está leve em relação ao que você construiu.",
@@ -10613,6 +10795,19 @@
       "sleep": "Sono",
       "restingHeartRate": "Frequência cardíaca em repouso",
       "hrv": "VFC"
+    },
+    "subtitleRecovery": "O quanto você parece recuperado hoje: VFC noturna e frequência cardíaca em repouso nas últimas 7 noites em relação ao seu normal, e o sono recente. A forma no treino aparece abaixo, mas não entra na pontuação.",
+    "warning": {
+      "respiration": "Sua frequência respiratória na noite passada ficou bem acima do seu normal. Isso limita a pontuação de hoje; não é um diagnóstico.",
+      "skinTemperature": "Sua temperatura da pele ficou bem acima do seu normal por duas noites seguidas. Isso limita a pontuação de hoje; não é um diagnóstico."
+    },
+    "overreaching": "A VFC está acima e a frequência cardíaca em repouso abaixo do seu normal enquanto o treino está pesado. Isso também pode ser sinal de excesso de treino (overreaching), então uma pontuação alta não significa que está tudo liberado.",
+    "learningShort": "Aprendendo",
+    "disclaimer": "Uma orientação a partir dos seus próprios dados, não uma medição médica. Se o que você sente for diferente, siga o que você sente.",
+    "vital": {
+      "weekRange": "{{current}} {{unit}} nas últimas {{recent}} noites; o seu normal é de {{low}} a {{high}} {{unit}} (com base em {{count}} noites)",
+      "weekLearning": "{{current}} {{unit}} nas últimas {{recent}} noites; o seu normal até agora é {{baseline}} {{unit}} (com base em {{count}} noites)",
+      "lastNight": "noite passada: {{value}} {{unit}}"
     }
   },
   "runEstimates": {
@@ -11247,7 +11442,8 @@
       "unconfirmedNoKey": "O salvamento não terminou, e este navegador não consegue marcar o laudo para que salvar de novo o armazene uma única vez. O laudo ainda pode estar sendo salvo. Feche esta janela e confira os seus exames daqui a alguns minutos antes de importar qualquer coisa de novo, para ele não ser salvo duas vezes.",
       "dataCta": "Importar dados",
       "fromReport": "De um laudo (PDF / imagem)",
-      "clinicalRecord": "De um C-CDA (XML / zip)"
+      "clinicalRecord": "De um C-CDA (XML / zip)",
+      "scanTookTooLong": "A leitura demorou demais. Tente novamente."
     },
     "moreActions": "Mais ações",
     "deleteMarker": "Excluir marcador e todos os resultados",
@@ -12537,5 +12733,148 @@
       "overdue": "Atrasada"
     },
     "vaccine": "Vacina"
+  },
+  "dailyScores": {
+    "title": "Pontuações diárias",
+    "loadFailed": "Falha ao carregar as pontuações diárias.",
+    "recovery": "Recuperação",
+    "strain": "Esforço",
+    "sleep": "Sono",
+    "dialogHint": "Um olhar mais de perto nos fatores de hoje. Cada pontuação é relativa ao seu próprio histórico recente.",
+    "illness": "Uma pontuação normal não descarta uma doença, e uma baixa não a diagnostica. Se o que você sente for diferente, siga o que você sente.",
+    "learning": "Aprendendo",
+    "learningRange": "Aprendendo a sua faixa habitual. A pontuação aparece após 14 noites de dados do relógio ou anel.",
+    "needsWatch": "Requer um relógio ou anel",
+    "noData": "Sem dados",
+    "notRecorded": "não registrado",
+    "device": "Seu dispositivo",
+    "sparkyScore": "Pontuação do Sparky",
+    "strainNoData": "Nenhum treino ou frequência cardíaca registrados neste dia.",
+    "strainCardio": "Treinos de cardio",
+    "strainLifting": "Musculação",
+    "strainLearning": "Ainda aprendendo quais são seus dias mais intensos; por enquanto, o 100 usa um valor padrão típico.",
+    "strainAnchor": "100 equivale a cerca de {{anchor}} pontos de carga, definidos a partir dos seus dias mais intensos.",
+    "effortAssumed": "Algumas séries de musculação não tinham PSE nem RIR, então foram contadas como intensas (PSE 8).",
+    "sleepNoData": "Nenhum sono registrado nesta noite.",
+    "sleepNeed": "Pontuação calculada para uma necessidade de {{hours}} h.",
+    "sleepPart": {
+      "duration": "Tempo dormindo",
+      "regularity": "Horário regular",
+      "interruptions": "Interrupções",
+      "stages": "Profundo e REM"
+    },
+    "eyebrow": "Por trás dos seus números",
+    "dialogTitle": "O que influenciou suas pontuações",
+    "outOf100": "De 100",
+    "viewBreakdown": "Ver detalhes",
+    "heroSub": "Sua pontuação diária pessoal · de 0 a 100",
+    "hrv": "Variabilidade da frequência cardíaca",
+    "restingHeartRate": "Frequência cardíaca em repouso",
+    "sleepContribution": "Contribuição do sono",
+    "strainOutside": "Fora dos treinos",
+    "strainContributors": "Carga de atividade de hoje",
+    "recoveryContributors": "Fatores da recuperação",
+    "sleepContributors": "Fatores do seu sono",
+    "strainBarsHint": "As barras mostram cada parte em relação a esse dia mais intenso.",
+    "recoveryExplain": "Sua recuperação combina VFC, frequência cardíaca em repouso e sono. Cada contribuição é medida em relação ao seu próprio histórico recente.",
+    "sleepReportedBy": "Pontuação diária informada por {{source}}",
+    "sleepSparkyOwn": "Pontuação do próprio Sparky, já que sua fonte não informou nenhuma",
+    "sparkyScoredIt": "Como o Sparky pontuou a noite: {{score}}",
+    "weight": "Peso de {{percent}}%",
+    "chip": {
+      "learning": "Aprendendo",
+      "noData": "Sem dados",
+      "ready": "Pronto",
+      "steady": "Estável",
+      "easy": "Vá com calma",
+      "rest": "Descanso",
+      "light": "Leve",
+      "moderate": "Moderado",
+      "hard": "Intenso",
+      "veryHard": "Muito intenso",
+      "sparky": "Sparky"
+    },
+    "recoveryWords": {
+      "high": "Pronto para o dia",
+      "highTagline": "Uma base sólida para o seu dia.",
+      "moderate": "Estável",
+      "moderateTagline": "Bom para um dia normal, não para o mais puxado.",
+      "low": "Vá com calma",
+      "lowTagline": "Um dia mais leve parece a melhor escolha.",
+      "learning": "Aprendendo o seu normal",
+      "learningTagline": "A pontuação aparece após 14 noites de dados do relógio ou anel.",
+      "noDataTagline": "É necessária a VFC noturna ou a frequência cardíaca em repouso."
+    },
+    "strainWords": {
+      "rest": "Dia de descanso",
+      "restTagline": "Pouquíssima carga até agora hoje.",
+      "light": "Esforço leve",
+      "lightTagline": "Um dia tranquilo até agora. Muita energia de reserva.",
+      "moderate": "Esforço moderado",
+      "moderateTagline": "Um pouco de esforço. Ainda há bastante reserva.",
+      "hard": "Esforço intenso",
+      "hardTagline": "Um dia puxado em comparação com o seu normal.",
+      "veryHard": "Esforço muito intenso",
+      "veryHardTagline": "Entre os seus dias mais puxados.",
+      "noDataTagline": "Nenhum treino ou frequência cardíaca registrados ainda."
+    },
+    "sleepWords": {
+      "good": "Sono em dia",
+      "goodTagline": "Uma boa noite, uma manhã melhor.",
+      "fair": "Noite razoável",
+      "fairTagline": "Uma noite decente, mas não a sua melhor.",
+      "short": "Sono insuficiente",
+      "shortTagline": "Uma noite difícil. Pegue leve, se puder.",
+      "noDataTagline": "Nenhum sono registrado na noite passada."
+    },
+    "loadPoints_one": "{{count}} ponto de carga",
+    "loadPoints_other": "{{count}} pontos de carga",
+    "loadPoints_many": "{{count}} pontos de carga",
+    "openBreakdown": "Ver detalhes de {{title}}",
+    "sleepDifferent": "Seu dispositivo calcula a própria pontuação do jeito dele, então as duas podem ser diferentes. As partes abaixo explicam a pontuação do Sparky.",
+    "howWorkedOut": "Como estas pontuações são calculadas, com todas as fórmulas",
+    "explain": {
+      "hrv": "A VFC das suas últimas 7 noites em relação à sua faixa habitual nas 60 noites anteriores. No seu normal ou acima dele, vale 100; cai até 0 quando fica bem abaixo.",
+      "restingHeartRate": "A frequência cardíaca em repouso das suas últimas 7 noites em relação ao seu normal. No seu normal ou abaixo dele, vale 100; cai até 0 quando fica bem acima.",
+      "sleepContribution": "O quanto você dormiu nos últimos 7 dias em comparação com o sono de que precisa. Máxima quando você atinge sua necessidade, e menor quanto mais sono faltar.",
+      "cardio": "Minutos em cada zona de frequência cardíaca nos seus treinos, ponderados pela zona: a zona 1 vale 1, a zona 5 vale 5.",
+      "lifting": "O esforço médio das suas séries de trabalho (PSE, ou 10 menos as repetições em reserva) vezes os minutos vezes 0,5. Séries sem esforço registrado contam como PSE 8.",
+      "outside": "Frequência cardíaca na zona 2 ou acima fora dos seus treinos. Acrescenta no máximo 15% do seu dia mais intenso.",
+      "duration": "Tempo dormindo em relação ao sono de que você precisa. Máxima ao atingir sua necessidade, zero na metade dela. Dormir mais nunca tira pontos.",
+      "regularity": "O quanto o ponto médio do seu sono se manteve constante na última semana. Máxima com variação de até 30 minutos, zero com 90 minutos ou mais.",
+      "interruptions": "Tempo acordado depois de adormecer e quantas vezes você acordou. Se a sua fonte não informa esses dados, a eficiência do sono é usada no lugar.",
+      "stages": "A proporção de sono profundo e REM. Conta pouco, porque os dispositivos vestíveis medem as fases do sono só de forma aproximada."
+    }
+  },
+  "machines": {
+    "title": "Máquinas",
+    "machine": "Máquina",
+    "noMachine": "Nenhuma máquina",
+    "addMachine": "Adicionar máquina",
+    "editMachine": "Editar máquina",
+    "formDescription": "Salve uma máquina da sua academia com o número dela e os seus ajustes, depois escolha-a para um exercício em um treino predefinido.",
+    "name": "Nome",
+    "namePlaceholder": "ex.: Supino na máquina",
+    "label": "Número",
+    "labelPlaceholder": "ex.: R04",
+    "brand": "Marca",
+    "notes": "Ajustes e observações",
+    "notesPlaceholder": "ex.: Banco 4, encosto 2, pegada baixa",
+    "empty": "Nenhuma máquina ainda. Adicione as máquinas da sua academia com o número delas e os seus ajustes, depois escolha uma para um exercício em um treino predefinido.",
+    "deleteTitle": "Excluir esta máquina?",
+    "deleteDescription": "Os treinos predefinidos que usam esta máquina continuam como estão; os exercícios deles só deixam de estar vinculados a uma máquina.",
+    "added": "Máquina adicionada.",
+    "updated": "Máquina atualizada.",
+    "deleted": "Máquina excluída.",
+    "failedToLoad": "Falha ao carregar máquinas.",
+    "failedToSave": "Falha ao salvar máquina.",
+    "failedToDelete": "Falha ao excluir máquina.",
+    "search": "Buscar máquinas...",
+    "presets": "Treinos predefinidos",
+    "openMenu": "Abrir menu",
+    "photo": "Foto",
+    "photoOf": "Foto de {{name}}",
+    "photoHint": "Uma foto por máquina. Remova-a para escolher outra.",
+    "failedToSavePhoto": "Falha ao salvar a foto."
   }
 }
