@@ -277,10 +277,11 @@ export interface WatchTelemetrySessionState {
   appleZoneEntryId?: string | null;
   /**
    * What measured the heart rate of each exercise entry: the watch, or
-   * headphones read through the phone. The latest source to add readings to an
-   * entry wins for that entry.
+   * headphones read through the phone. Null when both added readings to the
+   * same entry, so no single source describes it.
    */
   hrSources: Map<string, HeartRateSource | null>;
+  /**
    * Exercise entry ids verified via the server (`getWorkout`) for a workout
    * started directly on the watch without a live phone session.
    */
@@ -689,7 +690,6 @@ export function mergeWatchTelemetry(
         target.hrSources.set(exerciseEntryId, null);
       }
     }
-    if (incoming.unposted && (created || empty || mergedNewTelemetry)) {
     if (target.armedAt == null && incoming.armedAt != null) {
       target.armedAt = incoming.armedAt;
     }

@@ -1209,48 +1209,38 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSource: 'headphones',
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:05.000Z', bpm: 124 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSource: 'headphones',
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:05.000Z', bpm: 124 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it("files the phone's readings under the exercise they were taken in, and each exercise keeps its own source", async () => {
     const { result } = renderHook(() => useWatchWorkoutBridge(true));
+    const baseExercise = makeSession().exercises[0];
+    const baseSet = baseExercise.sets[0];
     act(() => {
       getStore().startWorkout(
         makeSession({
           exercises: [
             {
-              ...makeSession().exercises[0],
+              ...baseExercise,
               id: 'ex-uuid-1',
-              sets: [
-                {
-                  id: 101,
-                  set_number: 1,
-                  set_type: 'normal',
-                  reps: 10,
-                  weight: 60,
-                },
-              ],
-            } as any,
+              sets: [{ ...baseSet, id: 101, reps: 10, weight: 60 }],
+            },
             {
-              ...makeSession().exercises[0],
+              ...baseExercise,
               id: 'ex-uuid-2',
               exercise_id: 'ex-2',
-              sets: [
-                {
-                  id: 201,
-                  set_number: 1,
-                  set_type: 'normal',
-                  reps: 8,
-                  weight: 40,
-                },
-              ],
-            } as any,
+              sets: [{ ...baseSet, id: 201, reps: 8, weight: 40 }],
+            },
           ],
         })
       );
@@ -1301,7 +1291,8 @@ describe('useWatchWorkoutBridge', () => {
           { t: '2026-09-17T10:01:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:01:10.000Z', bpm: 122 },
         ],
-      })
+      }),
+      expect.objectContaining({ id: OWNER })
     );
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-2',
@@ -1311,7 +1302,8 @@ describe('useWatchWorkoutBridge', () => {
           { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
           { t: '2026-09-17T10:04:10.000Z', bpm: 142 },
         ],
-      })
+      }),
+      expect.objectContaining({ id: OWNER })
     );
   });
 

@@ -12342,9 +12342,11 @@ export function useWatchWorkoutBridge(
       const now = Date.now();
       if (now - lastPhonePersistRef.current >= PHONE_HEART_RATE_PERSIST_MS) {
         lastPhonePersistRef.current = now;
-        void writeWatchTelemetry(sessionsRef.current, ownerRef.current).catch(
-          () => undefined
-        );
+        void writeWatchTelemetry(
+          sessionsRef.current,
+          ownerRef.current,
+          inFlightFlushSessionsRef.current
+        ).catch(() => undefined);
       }
       return true;
     },
