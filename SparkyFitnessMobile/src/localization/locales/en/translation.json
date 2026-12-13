@@ -12550,7 +12550,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days."
+        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days.",
+        "weekly_no_target": "No daily calorie target is set, so there is nothing to compare your last {{days_logged}} logged days with. Set one to see how closely you follow it."
       },
       "training": {
         "weekly_plan_review": "A weekly look at your training plan.",
