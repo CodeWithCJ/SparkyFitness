@@ -182,7 +182,7 @@
       "logs": "View Logs",
       "about": "About",
       "shareReport": "Share Diagnostic Report",
-      "watch": "Apple Watch",
+      "watch": "Watch",
       "addMenu": "Quick Actions",
       "nfcTags": "NFC tags",
       "wearOs": "Wear OS",
@@ -603,7 +603,7 @@
       "liveHeartRateFor": "Current heart rate for {{name}}",
       "heartRateUnit": "bpm",
       "heartRateSource": {
-        "watch": "Apple Watch",
+        "watch": "Watch",
         "headphones": "Headphones"
       }
     },

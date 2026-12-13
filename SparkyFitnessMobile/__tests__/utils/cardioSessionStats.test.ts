@@ -40,7 +40,7 @@ const heartRateLabel = (item: ExerciseActivityQueryItem): string | undefined =>
 describe('sessionStats heart rate label', () => {
   it('says what measured the heart rate', () => {
     expect(heartRateLabel(session({ hrSource: 'watch' }))).toBe(
-      'Avg heart rate · Apple Watch'
+      'Avg heart rate · Watch'
     );
     expect(heartRateLabel(session({ hrSource: 'headphones' }))).toBe(
       'Avg heart rate · Headphones'

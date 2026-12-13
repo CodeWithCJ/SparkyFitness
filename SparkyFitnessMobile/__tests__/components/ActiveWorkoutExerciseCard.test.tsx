@@ -692,7 +692,7 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       try {
         const live = renderCard(true, { mode: 'live' });
-        expect(live.getByText('137 bpm · Apple Watch')).toBeTruthy();
+        expect(live.getByText('137 bpm · Watch')).toBeTruthy();
         expect(
           live.getByLabelText('Current heart rate for Bench Press')
         ).toBeTruthy();
@@ -729,7 +729,7 @@ describe('ActiveWorkoutExerciseCard', () => {
           hr_source: 'watch',
         }),
       });
-      expect(watch.getByText('140 bpm · Apple Watch')).toBeTruthy();
+      expect(watch.getByText('140 bpm · Watch')).toBeTruthy();
 
       const headphones = renderCard(true, {
         mode: 'view',

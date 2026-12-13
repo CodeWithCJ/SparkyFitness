@@ -280,7 +280,7 @@ export interface WatchTelemetrySessionState {
    * headphones read through the phone. The latest source to add readings to an
    * entry wins for that entry.
    */
-  hrSources: Map<string, HeartRateSource>;
+  hrSources: Map<string, HeartRateSource | null>;
    * Exercise entry ids verified via the server (`getWorkout`) for a workout
    * started directly on the watch without a live phone session.
    */
@@ -324,7 +324,7 @@ interface PersistedSession {
   attribution: WatchTelemetryAttribution | null;
   appleZones?: WatchTelemetrySessionState['appleZones'];
   appleZoneEntryId?: string | null;
-  hrSources?: [string, HeartRateSource][];
+  hrSources?: [string, HeartRateSource | null][];
   verifiedEntryIds?: string[];
   pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
   releasedChunkGroups?: string[];
@@ -516,10 +516,10 @@ function fromPersisted(
       : null;
   next.hrSources = new Map(
     (Array.isArray(session.hrSources) ? session.hrSources : []).filter(
-      (entry): entry is [string, HeartRateSource] =>
+      (entry): entry is [string, HeartRateSource | null] =>
         Array.isArray(entry) &&
         typeof entry[0] === 'string' &&
-        (entry[1] === 'watch' || entry[1] === 'headphones')
+        (entry[1] === 'watch' || entry[1] === 'headphones' || entry[1] === null)
     )
   );
   if (
@@ -685,6 +685,8 @@ export function mergeWatchTelemetry(
     for (const [exerciseEntryId, source] of incoming.hrSources) {
       if (!target.hrSources.has(exerciseEntryId)) {
         target.hrSources.set(exerciseEntryId, source);
+      } else if (target.hrSources.get(exerciseEntryId) !== source) {
+        target.hrSources.set(exerciseEntryId, null);
       }
     }
     if (incoming.unposted && (created || empty || mergedNewTelemetry)) {

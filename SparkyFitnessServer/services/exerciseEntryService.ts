@@ -319,7 +319,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
-    if (hrSource) fields.hr_source = hrSource;
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))

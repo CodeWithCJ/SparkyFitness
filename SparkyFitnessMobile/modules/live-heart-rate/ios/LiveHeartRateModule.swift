@@ -23,6 +23,9 @@ public class LiveHeartRateModule: Module {
     // HealthKit calls back on its own.
     private var starting = false
     private var stopRequested = false
+    // Readings a session had collected but JS had not drained when it ended
+    // (a watch handoff, or iOS ending it). The next `drain` hands them over.
+    private var finalReadings: [[String: Double]] = []
     private let stateLock = NSLock()
 
     private func withState<T>(_ body: () -> T) -> T {
@@ -61,6 +64,7 @@ public class LiveHeartRateModule: Module {
                     if self.controller != nil || self.starting { return false }
                     self.starting = true
                     self.stopRequested = false
+                    self.finalReadings = []
                     return true
                 }
                 if !claimed { return false }
@@ -119,13 +123,19 @@ public class LiveHeartRateModule: Module {
         // Readings collected since the last call, oldest first. The phone
         // usually locks between sets, so JS may have missed some live events.
         Function("drain") { () -> [[String: Double]] in
+            var out: [[String: Double]] = []
             #if compiler(>=6.2)
+            out = self.withState { () -> [[String: Double]] in
+                let kept = self.finalReadings
+                self.finalReadings = []
+                return kept
+            }
             if #available(iOS 26.0, *) {
                 let current = self.withState { () -> AnyObject? in self.controller }
-                return (current as? LiveHeartRateController)?.drain() ?? []
+                out.append(contentsOf: (current as? LiveHeartRateController)?.drain() ?? [])
             }
             #endif
-            return []
+            return out
         }
 
         AsyncFunction("stop") { () -> Void in
@@ -138,7 +148,11 @@ public class LiveHeartRateModule: Module {
                     self.controller = nil
                     return current
                 }
-                await (running as? LiveHeartRateController)?.stop()
+                if let controller = running as? LiveHeartRateController {
+                    let leftover = controller.drain()
+                    self.withState { self.finalReadings.append(contentsOf: leftover) }
+                    await controller.stop()
+                }
             }
             #endif
         }
@@ -166,7 +180,16 @@ public class LiveHeartRateModule: Module {
             },
             onStopped: { [weak self] in
                 guard let self else { return }
-                self.withState { self.controller = nil }
+                // Keep what the ended session had collected for JS to drain.
+                let ended = self.withState { () -> AnyObject? in
+                    let current = self.controller
+                    self.controller = nil
+                    return current
+                }
+                if let controller = ended as? LiveHeartRateController {
+                    let leftover = controller.drain()
+                    self.withState { self.finalReadings.append(contentsOf: leftover) }
+                }
                 self.sendEvent("onStopped", [:])
             }
         )

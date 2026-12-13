@@ -150,6 +150,20 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(calls[1][3]).not.toHaveProperty('hr_source');
   });
 
+  it('clears the source when a series arrives without one', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(160)
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls;
+    expect(calls[calls.length - 1][3]).toHaveProperty('hr_source', null);
+  });
+
   it('writes measured calories with no series at all', async () => {
     await attachWatchTelemetryToExerciseEntry(
       userId,

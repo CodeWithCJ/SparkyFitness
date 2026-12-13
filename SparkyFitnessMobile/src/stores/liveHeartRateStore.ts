@@ -26,6 +26,12 @@ export interface LiveHeartRateReading {
 interface LiveHeartRateState {
   reading: LiveHeartRateReading | null;
   /**
+   * When the watch last measured a reading for the session, kept even when
+   * `reading` stays on a newer phone reading, so the phone can tell the watch
+   * is back.
+   */
+  watchHeard: { sessionId: string; at: number } | null;
+  /**
    * Keeps `reading` if it is the newer of the two for the same session. A
    * batch that arrives late (queued while the phone was away) must not put
    * an older number back on screen.
@@ -41,14 +47,27 @@ interface LiveHeartRateState {
  */
 export const useLiveHeartRateStore = create<LiveHeartRateState>((set) => ({
   reading: null,
+  watchHeard: null,
   record: (reading) =>
-    set((state) =>
-      state.reading != null &&
-      state.reading.sessionId === reading.sessionId &&
-      state.reading.at > reading.at
-        ? state
-        : { reading }
-    ),
+    set((state) => {
+      let watchHeard = state.watchHeard;
+      if (reading.source !== 'phone') {
+        const previous =
+          watchHeard?.sessionId === reading.sessionId ? watchHeard.at : 0;
+        watchHeard = {
+          sessionId: reading.sessionId,
+          at: Math.max(previous, reading.at),
+        };
+      }
+      const keepsCurrent =
+        state.reading != null &&
+        state.reading.sessionId === reading.sessionId &&
+        state.reading.at > reading.at;
+      if (keepsCurrent) {
+        return watchHeard === state.watchHeard ? state : { watchHeard };
+      }
+      return { reading, watchHeard };
+    }),
 }));
 
 /**

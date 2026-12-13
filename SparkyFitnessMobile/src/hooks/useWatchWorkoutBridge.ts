@@ -66,6 +66,7 @@ import { ApiError } from '../services/api/errors';
 import { addLog } from '../services/LogService';
 import {
   appleWorkoutZonesFromWire,
+  type HeartRateSource,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
   type UpdatePresetSessionRequest,
@@ -1125,6 +1126,23 @@ function countNonEvictableSessions(
   return count;
 }
 
+/**
+ * Records what measured an exercise's readings. A series that both the watch
+ * and the headphones added to has no single source, so it is kept as null and
+ * uploaded without a label.
+ */
+function noteHeartRateSource(
+  session: SessionTelemetry,
+  exerciseEntryId: string,
+  source: HeartRateSource
+): void {
+  if (!session.hrSources.has(exerciseEntryId)) {
+    session.hrSources.set(exerciseEntryId, source);
+  } else if (session.hrSources.get(exerciseEntryId) !== source) {
+    session.hrSources.set(exerciseEntryId, null);
+  }
+}
+
 function createSessionTelemetry(entryDate: string | null): SessionTelemetry {
   return {
     samples: new Map(),
@@ -1421,12 +1439,13 @@ export function useWatchWorkoutBridge(
   /**
    * Adds one reading measured by the phone itself (headphones with a sensor)
    * to the live workout's upload buffer, so it is posted with the workout the
-   * way the watch's readings are.
+   * way the watch's readings are. False when the buffer is not ready yet
+   * (restore still running, no account), so the caller offers it again.
    */
   ingestPhoneHeartRate: (
     sessionId: string,
     sample: { t: string; bpm: number }
-  ) => void;
+  ) => boolean;
 } {
   const sessionsRef = useRef<Map<string, SessionTelemetry>>(new Map());
   // Sessions the wearer discarded on the watch. A restore that was still
@@ -8412,7 +8431,7 @@ export function useWatchWorkoutBridge(
             merged.sort(compareSampleTime);
           }
           session.samples.set(exerciseEntryId, merged);
-          session.hrSources.set(exerciseEntryId, 'watch');
+          noteHeartRateSource(session, exerciseEntryId, 'watch');
           bumpEntryDirtyVersion(session, exerciseEntryId, 'hr');
           session.unposted = true;
         }
@@ -8885,6 +8904,9 @@ export function useWatchWorkoutBridge(
                 break;
               }
               const samples = session.samples.get(exerciseEntryId) ?? [];
+              // Taken with the samples: a phone reading can land while the
+              // flush waits, and must not relabel the readings already read.
+              const hrSource = session.hrSources.get(exerciseEntryId);
               const kcal = session.energy.get(exerciseEntryId);
               const minutes = session.durations.get(exerciseEntryId);
               // The zone calculator needs at least two samples to derive a duration
@@ -8958,9 +8980,7 @@ export function useWatchWorkoutBridge(
               try {
                 const telemetryBody = {
                   ...(hrSamples ? { hrSamples } : {}),
-                  ...(hrSamples && session.hrSources.has(exerciseEntryId)
-                    ? { hrSource: session.hrSources.get(exerciseEntryId) }
-                    : {}),
+                  ...(hrSamples && hrSource ? { hrSource } : {}),
                   ...(activeEnergyKcal != null ? { activeEnergyKcal } : {}),
                   ...(durationMinutes != null ? { durationMinutes } : {}),
                   ...(appleZones ? { appleZones } : {}),
@@ -12273,19 +12293,19 @@ export function useWatchWorkoutBridge(
   // reading arrives every few seconds and each write rewrites it whole.
   const lastPhonePersistRef = useRef(0);
   const ingestPhoneHeartRate = useCallback(
-    (sessionId: string, sample: { t: string; bpm: number }): void => {
+    (sessionId: string, sample: { t: string; bpm: number }): boolean => {
       // Before restore has merged the saved buffer, or with no account to
       // file it under, a write would replace what is already stored.
-      if (!restoredRef.current || !ownerRef.current) return;
+      if (!restoredRef.current || !ownerRef.current) return false;
       const live = useActiveWorkoutStore.getState();
-      if (live.sessionId !== sessionId) return;
-      if (discardedSessionsRef.current.has(sessionId)) return;
+      if (live.sessionId !== sessionId) return true;
+      if (discardedSessionsRef.current.has(sessionId)) return true;
       const tagged =
         currentExerciseEntryId(live) ??
         (live.session?.exercises?.[0]
           ? String(live.session.exercises[0].id)
           : null);
-      if (tagged == null) return;
+      if (tagged == null) return true;
       let session = sessionsRef.current.get(sessionId);
       if (session == null) {
         session = createSessionTelemetry(entryDateOf(live.session));
@@ -12312,11 +12332,11 @@ export function useWatchWorkoutBridge(
         );
         if (fresh.length === 0) continue;
         session.samples.set(exerciseEntryId, existing.concat(fresh));
-        session.hrSources.set(exerciseEntryId, 'headphones');
+        noteHeartRateSource(session, exerciseEntryId, 'headphones');
         bumpEntryDirtyVersion(session, exerciseEntryId, 'hr');
         added = true;
       }
-      if (!added) return;
+      if (!added) return true;
       session.unposted = true;
       syncPendingRef.current();
       const now = Date.now();
@@ -12326,6 +12346,7 @@ export function useWatchWorkoutBridge(
           () => undefined
         );
       }
+      return true;
     },
     [bumpEntryDirtyVersion]
   );

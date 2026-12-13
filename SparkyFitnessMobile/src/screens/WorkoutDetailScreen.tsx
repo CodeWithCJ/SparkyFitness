@@ -995,7 +995,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         <View className="flex-row flex-wrap">
           {summaryItems.map((item) => (
             <View key={item.label} className="w-1/3 py-1.5 pr-2">
-              <Text className="text-xs text-text-muted" numberOfLines={1}>
+              <Text className="text-xs text-text-muted" numberOfLines={2}>
                 {item.label}
               </Text>
               <View className="flex-row items-center mt-0.5">

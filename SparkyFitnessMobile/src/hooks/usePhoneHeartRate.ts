@@ -74,7 +74,12 @@ export function currentExerciseEntryId(state: {
  */
 export function usePhoneHeartRate(
   watchPaired: boolean,
-  onSample?: (sessionId: string, sample: { t: string; bpm: number }) => void
+  // Returns false when the sample could not be kept yet (the upload buffer is
+  // still loading), so the hook holds it and offers it again.
+  onSample?: (
+    sessionId: string,
+    sample: { t: string; bpm: number }
+  ) => boolean | void
 ): void {
   const enabled = useAppPreferencesStore((s) => s.phoneHeartRateEnabled);
   const onSampleRef = useRef(onSample);
@@ -98,6 +103,13 @@ export function usePhoneHeartRate(
     let lastWatchAt: number | null = null;
     // Starts that came back false in a row; reset when a workout begins.
     let failedStarts = 0;
+    // With a watch paired, the phone does not start before this time unless
+    // the watch has already been heard. Null for an unpaired phone.
+    let graceUntil: number | null = null;
+    // Readings the upload buffer could not take yet, offered again on the next
+    // check. Capped; each carries the workout it belongs to.
+    const unsent: { sessionId: string; sample: { t: string; bpm: number } }[] =
+      [];
     let sourceTimer: ReturnType<typeof setInterval> | undefined;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -105,6 +117,13 @@ export function usePhoneHeartRate(
       lastWatchAt != null && Date.now() - lastWatchAt < WATCH_SILENT_GRACE_MS;
 
     const begin = (): void => {
+      if (
+        graceUntil != null &&
+        lastWatchAt == null &&
+        Date.now() < graceUntil
+      ) {
+        return;
+      }
       if (
         !ready ||
         running ||
@@ -144,19 +163,41 @@ export function usePhoneHeartRate(
     };
     const end = (): void => {
       if (!running) return;
+      // Whatever the phone measured and JS has not seen yet is kept before the
+      // session goes: it was taken while the watch was silent.
+      drainFinal();
       running = false;
       generation += 1;
       void native.stop().catch(() => undefined);
     };
 
-    const handleReading = (reading: { bpm: number; at: number }): void => {
+    const offer = (
+      sessionId: string,
+      sample: { t: string; bpm: number }
+    ): void => {
+      if (onSampleRef.current?.(sessionId, sample) === false) {
+        unsent.push({ sessionId, sample });
+        if (unsent.length > 500) unsent.shift();
+      }
+    };
+    const retryUnsent = (): void => {
+      if (unsent.length === 0) return;
+      const batch = unsent.splice(0, unsent.length);
+      for (const item of batch) offer(item.sessionId, item.sample);
+    };
+    // `catchUp` readings were measured earlier (the phone was locked, or the
+    // session is closing): they go to the upload buffer, never the live chip,
+    // which cannot tell which exercise they were taken during.
+    const handleReading = (
+      reading: { bpm: number; at: number },
+      catchUp = false
+    ): void => {
       const state = useActiveWorkoutStore.getState();
-      if (state.sessionId == null || watchActive()) return;
+      if (state.sessionId == null || (!catchUp && watchActive())) return;
       if (!(reading.bpm > 0) || !Number.isFinite(reading.at)) return;
-      // The live chip only shows a fresh reading: one caught up after the
-      // phone was locked belongs to the past and goes to the upload buffer.
       const exerciseEntryId = currentExerciseEntryId(state);
       if (
+        !catchUp &&
         exerciseEntryId != null &&
         Date.now() - reading.at <= LIVE_HEART_RATE_MAX_AGE_MS
       ) {
@@ -168,28 +209,35 @@ export function usePhoneHeartRate(
           source: 'phone',
         });
       }
-      onSampleRef.current?.(state.sessionId, {
+      offer(state.sessionId, {
         t: new Date(reading.at).toISOString(),
         bpm: Math.round(reading.bpm),
       });
     };
     // Readings the phone took while JS was not running (it locks between sets).
     // Already-seen ones are dropped by the store and the upload buffer.
-    const drainReadings = (): void => {
-      if (!running) return;
+    const drainFinal = (): void => {
       try {
-        for (const reading of native.drain()) handleReading(reading);
+        for (const reading of native.drain()) handleReading(reading, true);
       } catch {
         // A failed catch-up costs nothing: the next one retries.
       }
     };
+    const drainReadings = (): void => {
+      if (!running) return;
+      drainFinal();
+    };
 
-    const readingSub = native.addListener('onHeartRate', handleReading);
+    const readingSub = native.addListener('onHeartRate', (reading) =>
+      handleReading(reading)
+    );
     // iOS ended the session itself (another app took the sensor, say). Allow
     // a fresh start on the next check.
     const stoppedSub = native.addListener('onStopped', () => {
       running = false;
       generation += 1;
+      // Native keeps what the ended session had not yet handed over.
+      drainFinal();
     });
 
     const clearTimers = (): void => {
@@ -204,15 +252,19 @@ export function usePhoneHeartRate(
       if (anotherRecordingActive() || watchActive()) end();
       else begin();
       drainReadings();
+      retryUnsent();
     };
     const sync = (sessionId: string | null): void => {
       clearTimers();
       lastWatchAt = null;
       failedStarts = 0;
+      graceUntil = null;
       if (sessionId == null) {
         end();
+        unsent.length = 0;
         return;
       }
+      if (watchPaired) graceUntil = Date.now() + WATCH_SILENT_GRACE_MS;
       // With a watch paired it gets a head start; the phone steps in only if it
       // stays silent.
       if (!watchPaired) begin();
@@ -242,15 +294,14 @@ export function usePhoneHeartRate(
     // The watch gave a reading for this workout: remember when it measured it.
     // The phone's session closes on the next check if that stays recent.
     const unsubscribeWatch = useLiveHeartRateStore.subscribe((state) => {
-      const reading = state.reading;
+      const heard = state.watchHeard;
       if (
-        reading == null ||
-        reading.source === 'phone' ||
-        reading.sessionId !== useActiveWorkoutStore.getState().sessionId
+        heard == null ||
+        heard.sessionId !== useActiveWorkoutStore.getState().sessionId
       ) {
         return;
       }
-      lastWatchAt = Math.max(lastWatchAt ?? 0, reading.at);
+      lastWatchAt = Math.max(lastWatchAt ?? 0, heard.at);
       if (watchActive()) end();
     });
     // Back from a locked phone: catch up on what was measured meanwhile.
@@ -268,7 +319,10 @@ export function usePhoneHeartRate(
           return;
         }
         if (recovered) {
-          if (useActiveWorkoutStore.getState().sessionId != null) {
+          if (
+            useActiveWorkoutStore.getState().sessionId != null &&
+            !anotherRecordingActive()
+          ) {
             running = true;
           } else {
             await native.stop();

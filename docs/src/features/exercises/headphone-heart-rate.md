@@ -8,7 +8,11 @@ AirPods Pro 3 can measure your heart rate. SparkyFitness reads it during a live 
 - AirPods Pro 3 connected to the phone.
 - A live workout started in the app.
 
-Turn on **Headphone heart rate** in Settings → Workout Settings. It is off by default, and the row only appears on a phone that can use it. Once it is on, the phone starts listening when a live workout starts.
+Turn on **Headphone heart rate** in Settings → Workout Settings. Once it is on, the phone starts listening when a live workout starts.
+
+| Control | What it does |
+| :-- | :-- |
+| **Headphone heart rate** (switch, Settings → Workout Settings) | Off by default. When on, the phone starts listening for AirPods Pro 3 readings as soon as a live workout starts. The row only appears on a phone that can use it (iOS 26 or later). |
 
 ## With a watch
 
@@ -18,7 +22,7 @@ The phone and the watch share the job, and whichever has recent readings is used
 
 - The current heart rate shows on the exercise you are on, as it does with a watch.
 - When the workout is saved, each exercise carries its average and maximum heart rate and time in each [heart rate zone](/features/exercises/heart-rate-zones).
-- Under the heart rate, a label says where it came from: **Apple Watch** or **Headphones**. It shows on a strength workout's exercises, on a run or walk recorded with the watch (the **Avg heart rate** tile reads "Avg heart rate · Apple Watch"), and on the activity screen. Workouts synced from Apple Health, Garmin and other sources show no label, because the app cannot tell what measured them. Runs and workouts saved before this label existed show none either, and nothing is added to them afterwards.
+- Under the heart rate, a label says where it came from: **Watch** or **Headphones**. It shows on a strength workout's exercises, on a run or walk recorded with the watch (the **Avg heart rate** tile reads "Avg heart rate · Watch"), and on the activity screen. Workouts synced from Apple Health, Garmin and other sources show no label, because the app cannot tell what measured them. Runs and workouts saved before this label existed show none either, and nothing is added to them afterwards.
 
 ## When the phone locks or the app closes
 
