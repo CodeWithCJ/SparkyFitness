@@ -62,7 +62,7 @@ describe('usePhoneHeartRate', () => {
     jest.clearAllMocks();
     mockListeners.clear();
     mockNative.isAvailable.mockReturnValue(true);
-    useLiveHeartRateStore.setState({ reading: null });
+    useLiveHeartRateStore.setState({ reading: null, watchHeard: null });
     useAppPreferencesStore.setState({ phoneHeartRateEnabled: true });
     // The foreground listener is a no-op unless a test captures it.
     appStateSpy = jest
@@ -334,7 +334,8 @@ describe('usePhoneHeartRate', () => {
         onAppState = handler;
         return { remove: jest.fn() };
       }) as never);
-      renderHook(() => usePhoneHeartRate(false));
+      const onSample = jest.fn();
+      renderHook(() => usePhoneHeartRate(false, onSample));
       await act(async () => {
         useActiveWorkoutStore.setState({
           sessionId: 's1',
@@ -349,11 +350,13 @@ describe('usePhoneHeartRate', () => {
       ]);
       expect(onAppState).toBeDefined();
       act(() => onAppState?.('active'));
-      expect(useLiveHeartRateStore.getState().reading).toMatchObject({
+      // Caught-up readings go to the upload buffer, never the live chip.
+      expect(onSample).toHaveBeenCalledTimes(2);
+      expect(onSample).toHaveBeenCalledWith('s1', {
+        t: new Date(now - 1000).toISOString(),
         bpm: 121,
-        at: now - 1000,
-        source: 'phone',
       });
+      expect(useLiveHeartRateStore.getState().reading).toBeNull();
     });
   });
 
