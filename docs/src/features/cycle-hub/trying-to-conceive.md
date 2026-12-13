@@ -8,8 +8,9 @@ In this mode the cycle numbers give way to fertility ones: when you are likely t
 
 1. Open **Settings → Wellness → Cycle & Pregnancy**.
 2. Set **Tracker Mode** to **Trying to Conceive (TTC)**.
-3. Open **Cycle** in the top bar, then the **Log** tab.
-4. Log **Cervical mucus**, **OPK or LH test** and **Basal body temperature** for the day.
+3. Press **Save Preferences**.
+4. Open **Cycle** in the top bar, then the **Log** tab.
+5. Log **Cervical mucus**, **OPK or LH test** and **Basal body temperature** for the day.
 
 The hub shows **Chance to conceive**, the ovulation estimate and the **two-week wait** card instead of the standard cycle tiles.
 

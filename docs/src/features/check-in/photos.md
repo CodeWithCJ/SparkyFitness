@@ -10,7 +10,7 @@ Three photos per day, so a change is easy to see.
 
 **Compare** puts two days side by side. **Time-lapse** plays the photos of a slot in order.
 
-Your photos are yours. They do not show on someone else's diary, and Family Access does not open them.
+Your photos are yours. They do not show on someone else's diary. A family member with **Manage Check-in** access can open and change them, the same as your weight and mood logs; [Family & Friends Sharing](/features/family-friends-sharing) lists what each permission opens.
 
 ## Try it first
 

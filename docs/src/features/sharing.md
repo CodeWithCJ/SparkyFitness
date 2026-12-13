@@ -41,7 +41,7 @@ Use a read-only key for a dashboard or an assistant that only reads. A key is th
 
 ## As a file
 
-**Settings → Profile & Account → Data Management** downloads everything as CSV, with a comma or a semicolon. A cell that a spreadsheet would run as a formula gets an apostrophe in front, so a food name starting with `=` opens as text. LibreOffice shows that apostrophe.
+**Settings → Profile & Account → Data Management** has **Data Export**. Pick a comma or a semicolon, then press **Export my diary (CSV)**. The file holds the diary entries, and for each day a summary with the totals, the goals and the exercise calories. It is not the whole account: [Backups](/features/settings/admin/backups) make the full copy, and the library, your profile and your settings are not in the file. A cell that a spreadsheet would run as a formula gets an apostrophe in front, so a food name starting with `=` opens as text. LibreOffice shows that apostrophe.
 
 Every table in [Reports](/features/reports) has its own **Download (CSV)**. The Prescriber-Ready card adds **Print / Save PDF Report** for an appointment.
 

@@ -9,10 +9,11 @@ The Cycle Hub has five modes. Three are ready to use; **Postpartum** and **Menop
 1. Open **Settings → Wellness → Cycle & Pregnancy**.
 2. Open the **Tracker Mode** menu.
 3. Pick **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware**.
+4. Press **Save Preferences** at the bottom of the page.
 
-The hub changes at once and a **Cycle settings updated.** message confirms the save. **Log**, **Insights** and the Care tools then show the cards for that mode; **Pregnancy Tracking** replaces the cycle tiles with the week count and the **Kick counter**.
+The pick alone changes nothing: it is a draft until you save. A **Cycle settings updated.** message confirms the save, and the hub then shows the cards for that mode. **Log**, **Insights** and the Care tools change with it; **Pregnancy Tracking** replaces the cycle tiles with the week count and the **Kick counter**.
 
-If it does not work, the hub still shows the old mode. Then reload the page. The prediction tiles stay empty when the mode no longer forecasts a period.
+If it does not work, check for the **Cycle settings updated.** message: a reload without saving brings the old mode back, so pick the mode and save again. The prediction tiles stay empty when the mode no longer forecasts a period.
 
 | | Standard | Trying to conceive | Pregnancy | Postpartum | Menopause |
 | --- | :---: | :---: | :---: | :---: | :---: |

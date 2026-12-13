@@ -13,7 +13,7 @@ One AI service that every account can use, paid by the server. A person without 
 | Control | Effect |
 | --- | --- |
 | Allow Users to Configure AI Services | On: each person adds a key of their own. Off: everyone uses only the global service |
-| Allow Private Network Endpoints | Lets a service ask a private address, such as a local Ollama or vLLM |
+| Allow Private Network Endpoints | Lets people point a service of their own at a private address, such as a local Ollama or vLLM. A global service can always use one |
 | Global vision AI service | The service used to read a meal photo |
 | Add New Global AI Service | The form for another service, with **Test Connection** |
 | Pencil on a row | Edit the address, model or key |
@@ -22,6 +22,6 @@ One AI service that every account can use, paid by the server. A person without 
 
 The global key is billed to you, and every account without its own service spends it. A key that is rate limited slows everyone down.
 
-If it does not work, **Test Connection** shows the error from the provider. Check the address, the model name and the key, and turn on **Allow Private Network Endpoints** when the service runs on your own network.
+If it does not work, **Test Connection** shows the error from the provider. Check the address, the model name and the key. A global service may use an address on your own network without a switch. **Allow Private Network Endpoints** is for the services your people add themselves, and it lets them reach a private address too.
 
 Next step: [Global Data Providers](/features/settings/admin/data-providers) to share food and exercise libraries the same way.

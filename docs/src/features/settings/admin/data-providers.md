@@ -20,7 +20,7 @@ Food and exercise libraries that every account can search, with one key for the 
 | Pencil / trash on a row | Edit the key, or delete the provider |
 | Switch on a row | On: everyone searches this provider. Off: only people with their own copy |
 
-The captured response file is stored per provider, not per person. It can hold what other people searched, so delete it when the problem is solved.
+The captured response file is stored per provider, not per person. It holds the raw answers of a sync, which can include sleep, heart rate, location and nutrition data, and it can hold the answers of anyone who used that provider. Read it before you share it, remove what should not leave the server, and delete it when the problem is solved.
 
 A provider that bills per call spends your credit for every account. Watch its usage after you make it global.
 

@@ -16,8 +16,9 @@ While it is off, cycle data also leaves the other places it showed: the reproduc
 
 1. Open **Settings → Wellness → Cycle & Pregnancy**.
 2. Choose a **Tracker Mode**.
-3. Open **Cycle** in the top bar. The page opens on the **Log** tab.
-4. Pick today's date with the arrows, then choose **Flow**.
+3. Press **Save Preferences**. The pick is a draft until you save it.
+4. Open **Cycle** in the top bar. The page opens on the **Log** tab.
+5. Pick today's date with the arrows, then choose **Flow**.
 
 The tiles above the log fill in: **Next period**, **Ovulation**, **Cycle length**, **Cycle avg**, **Period avg** and **Prediction**. A prediction shows **low** until enough cycles are logged, so the first weeks look empty by design.
 

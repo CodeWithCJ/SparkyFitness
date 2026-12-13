@@ -39,7 +39,7 @@ Open the **Actions** menu on a row to switch a plan with **Activate** or **Deact
 
 ## Edit or delete
 
-Open a row to edit it: the same form appears with **Edit Meal Plan Template** as its title. To remove a plan, open the menu on the row and delete it. Diary entries already written stay, because a diary entry is a copy of the plan at that moment.
+Open a row to edit it: the same form appears with **Edit Meal Plan Template** as its title. To remove a plan, open the menu on the row and delete it. Its entries from today onward go with it. Earlier days stay, because a diary entry is a copy of the plan at that moment.
 
 ## If it does not work
 

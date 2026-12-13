@@ -26,7 +26,7 @@ The provider then appears in the list, marked as the one the chat uses.
 
 ## The global provider
 
-If your administrator set one provider for everyone, a blue banner reads `Using Global Setting: <name>`. **Override Global Settings** copies it into a provider of your own, and **Use Global Settings** removes yours again.
+If your administrator set one provider for everyone, a blue banner reads `Using Global Setting: <name>`. **Override Global Settings** copies it into a provider of your own. **Use Global Settings** deletes every provider you added, not only that copy, after one confirmation.
 
 When the administrator turned per-user providers off, an amber banner says **Per-user AI configuration is disabled** and the add button is gone. You then use the global provider only.
 

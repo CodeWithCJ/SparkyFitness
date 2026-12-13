@@ -40,7 +40,7 @@ A route and its detail series download once, when the workout first arrives.
 
 ## Sync
 
-The provider syncs hourly or daily. Each run re-reads the last 3 days, or up to 30 days after a longer gap. **Sync** on the card takes up to 365 days.
+A new provider starts on **Sync Frequency → Manual**, so it syncs only when you press **Sync**. To sync on its own, edit the provider and set **Sync Frequency** to **Hourly** or **Daily**. Each run re-reads the last 3 days, or up to 30 days after a longer gap. **Sync** on the card takes up to 365 days.
 
 **No new data** usually means `zeppbridge-cli sync` is not running. **A night on the wrong day** means the timezone in your SparkyFitness preferences is wrong; the container's own timezone does not decide it.
 

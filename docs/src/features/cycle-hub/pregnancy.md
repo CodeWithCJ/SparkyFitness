@@ -9,7 +9,8 @@ Pregnancy mode counts the weeks, tracks the baby's movements and keeps your appo
 1. Open **Settings → Wellness → Cycle & Pregnancy**.
 2. Set **Tracker Mode** to **Pregnancy Tracking**.
 3. Open **Cycle** in the top bar, then the **Log** tab.
-4. Enter the due date and press **Start tracking**.
+4. Press **Due date**; the form starts on **Last period**. Then type the date.
+5. Press **Start tracking**.
 
 The hub replaces the cycle tiles with the week count, the baby's size for that week and the pregnancy cards.
 

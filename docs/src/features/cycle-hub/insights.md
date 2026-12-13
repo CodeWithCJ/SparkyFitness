@@ -39,6 +39,8 @@ Choose the **Care** tab for the appointment tools.
 
 Your cycle data stays on your server. Nothing is sent to us.
 
+One exception: with **AI Coaches** on, a coach message can name your current cycle phase, and that message goes to the AI provider you configured. An outside provider receives it. Turn AI Coaches off, or use a provider you trust, if you do not want that.
+
 **Discreet mode** in the cycle settings renames the hub **Wellness** and swaps the icon, so the tab does not name what it holds.
 
 **Data export** from the cycle settings downloads your whole history, settings and logs as one JSON file.

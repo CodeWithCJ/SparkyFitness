@@ -30,7 +30,7 @@ The bin removes an allergen at once, with no confirmation. The food data stays.
 
 ## Where the warning shows
 
-A food that contains a tracked allergen carries a warning badge on its food card and in the search results. Nothing is blocked: the badge tells you, and you decide.
+A food that contains a tracked allergen carries a warning badge on its food card and in the search results. The badge shows only when the allergen name stored with the food is the same as yours, ignoring case. A food with no allergen data, or a different spelling, shows no badge. Do not take a missing badge to mean the food is safe. Nothing is blocked: the badge tells you, and you decide.
 
 If it does not work, **Add** does nothing and the page answers **Already added**: the allergen is already in your list, in lowercase.
 
