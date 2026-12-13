@@ -3156,6 +3156,7 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
           rxnorm_rxcui: null,
           is_active: true,
           has_schedule: false,
+          is_fallback: true,
         });
       })();
       medicationCache.set(conceptId, pending);
@@ -3308,6 +3309,7 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
 
       const quantity = Number(entry.dose_quantity);
       const hasProviderQuantity = Number.isFinite(quantity) && quantity > 0;
+      const providerUnit = syncedString(entry.dose_unit);
       const doseAmount = hasProviderQuantity
         ? quantity
         : (medication.dose_amount ?? null);
@@ -3322,8 +3324,8 @@ const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
           med_name_snapshot: medication.display_name || medication.name || null,
           dose_amount_snapshot: doseAmount,
           dose_amount_from_provider: hasProviderQuantity,
-          dose_unit_snapshot:
-            syncedString(entry.dose_unit) ?? medication.dose_unit ?? null,
+          dose_unit_snapshot: providerUnit ?? medication.dose_unit ?? null,
+          dose_unit_from_provider: providerUnit !== null,
           // A supplement's payload is per serving, so its imported doses keep
           // the day's nutrient total correct.
           nutrients_snapshot: medication.is_supplement

@@ -29,6 +29,12 @@ export interface SyncedMedicationInput {
   is_active: boolean;
   /** Whether the health store keeps a reminder schedule; times are never shared. */
   has_schedule: boolean;
+  /**
+   * True only for the placeholder a dose creates before its Medication record
+   * arrives. The next full record may fill its missing metadata once; after
+   * that the flag is cleared so a field the person cleared stays cleared.
+   */
+  is_fallback?: boolean;
 }
 
 export interface SyncedMedicationRow {
@@ -231,7 +237,10 @@ async function upsertSyncedMedication(
       if (byName.rows.length === 1) med = byName.rows[0];
     }
 
-    const stored = JSON.stringify({ has_schedule: data.has_schedule });
+    const stored = JSON.stringify({
+      has_schedule: data.has_schedule,
+      fallback: data.is_fallback === true,
+    });
 
     if (med) {
       const updated = await client.query(
@@ -240,11 +249,17 @@ async function upsertSyncedMedication(
            source_id = $4,
            is_active = $5,
            -- A dose can create a fallback row before its Medication record
-           -- arrives. Fill only the provider metadata that is still missing,
-           -- so a value the person edited is never replaced.
-           type_id = COALESCE(type_id, $7),
-           rxnorm_rxcui = COALESCE(rxnorm_rxcui, $8),
-           display_name = COALESCE(display_name, $9),
+           -- arrives. Fill its missing provider metadata once, but never a
+           -- field the person cleared on a row they own.
+           type_id = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(type_id, $7) ELSE type_id END,
+           rxnorm_rxcui = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(rxnorm_rxcui, $8) ELSE rxnorm_rxcui END,
+           display_name = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(display_name, $9) ELSE display_name END,
            custom_fields = COALESCE(custom_fields, '{}'::jsonb)
              || jsonb_build_object('apple_health', $6::jsonb),
            updated_at = NOW()

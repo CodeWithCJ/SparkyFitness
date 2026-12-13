@@ -134,60 +134,59 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
     const showLoading = isLoadingHealthData && !value;
 
     return (
-      <View
-        key={metric.id}
-        className="flex-row justify-between items-center mb-2"
-      >
-        <View className="flex-row items-center flex-1 mr-2">
-          <Image source={metric.icon} className="w-6 h-6" />
-          <Text
-            className={`ml-2 text-base flex-shrink ${unavailable ? 'text-text-muted' : 'text-text-primary'}`}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {metricLabel}
-          </Text>
+      <View key={metric.id} className="mb-2">
+        <View className="flex-row justify-between items-center">
+          <View className="flex-row items-center flex-1 mr-2">
+            <Image source={metric.icon} className="w-6 h-6" />
+            <Text
+              className={`ml-2 text-base flex-shrink ${unavailable ? 'text-text-muted' : 'text-text-primary'}`}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {metricLabel}
+            </Text>
+          </View>
+          {showLoading && (
+            <ActivityIndicator
+              size="small"
+              className="mr-2"
+              accessibilityLabel={t('healthSync.loading', {
+                defaultValue: 'Loading health data',
+              })}
+              accessibilityState={{ busy: true }}
+            />
+          )}
+          {value && (
+            <Text
+              className={`text-sm mr-2 flex-shrink-0 ${value === NO_DATA_DISPLAY ? 'text-text-muted italic' : 'text-text-muted'}`}
+              numberOfLines={1}
+            >
+              {displayValue}
+            </Text>
+          )}
+          <Switch
+            accessibilityLabel={t('healthSync.syncMetricLabel', {
+              defaultValue: 'Sync {{metric}}',
+              metric: metricLabel,
+            })}
+            accessibilityHint={t('healthSync.syncMetricHint', {
+              defaultValue: 'Toggles synchronization for this health metric.',
+            })}
+            onValueChange={(newValue) =>
+              handleToggleHealthMetric(metric, newValue)
+            }
+            disabled={unavailable}
+            value={unavailable ? false : healthMetricStates[metric.stateKey]}
+          />
         </View>
         {unavailable && (
-          <Text className="text-[10px] text-text-muted mr-2">
+          <Text className="text-[10px] text-text-muted mt-1 ml-8">
             {unavailableMetricHint ??
               t('healthSync.serverUpdateRequired', {
                 defaultValue: 'Update your server',
               })}
           </Text>
         )}
-        {showLoading && (
-          <ActivityIndicator
-            size="small"
-            className="mr-2"
-            accessibilityLabel={t('healthSync.loading', {
-              defaultValue: 'Loading health data',
-            })}
-            accessibilityState={{ busy: true }}
-          />
-        )}
-        {value && (
-          <Text
-            className={`text-sm mr-2 flex-shrink-0 ${value === NO_DATA_DISPLAY ? 'text-text-muted italic' : 'text-text-muted'}`}
-            numberOfLines={1}
-          >
-            {displayValue}
-          </Text>
-        )}
-        <Switch
-          accessibilityLabel={t('healthSync.syncMetricLabel', {
-            defaultValue: 'Sync {{metric}}',
-            metric: metricLabel,
-          })}
-          accessibilityHint={t('healthSync.syncMetricHint', {
-            defaultValue: 'Toggles synchronization for this health metric.',
-          })}
-          onValueChange={(newValue) =>
-            handleToggleHealthMetric(metric, newValue)
-          }
-          disabled={unavailable}
-          value={unavailable ? false : healthMetricStates[metric.stateKey]}
-        />
       </View>
     );
   };

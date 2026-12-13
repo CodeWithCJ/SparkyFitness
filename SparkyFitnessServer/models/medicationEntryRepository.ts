@@ -323,6 +323,8 @@ export interface SyncedMedicationEntryInput {
   /** True when the provider sent a positive quantity, so a re-sync may correct it. */
   dose_amount_from_provider: boolean;
   dose_unit_snapshot: string | null;
+  /** True when the provider sent its own unit, not the medication default. */
+  dose_unit_from_provider: boolean;
   nutrients_snapshot: Record<string, unknown> | null;
   notes: string | null;
   source: string;
@@ -412,7 +414,7 @@ async function upsertSyncedEntry(
          -- Keep the unit with the amount it was imported with; a provider
          -- quantity updates both, a fallback default updates neither.
          dose_unit_snapshot = CASE
-           WHEN $14::boolean THEN EXCLUDED.dose_unit_snapshot
+           WHEN $15::boolean THEN EXCLUDED.dose_unit_snapshot
            ELSE medication_entries.dose_unit_snapshot
          END,
          -- A supplement's nutrient payload is per serving. Keep the one the
@@ -443,6 +445,7 @@ async function upsertSyncedEntry(
           : null,
         data.source_id,
         data.dose_amount_from_provider,
+        data.dose_unit_from_provider,
       ]
     );
     await client.query('COMMIT');
