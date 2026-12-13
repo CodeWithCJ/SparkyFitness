@@ -1,9 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  fetchMobilitySessionsPage,
-  firstMobilitySessionsCursor,
-} from '../services/api/exerciseStatsApi';
+import { fetchMobilitySessionsPage } from '../services/api/exerciseStatsApi';
 import type { CustomRange, ReportRange } from '../utils/trendRange';
 import {
   mobilitySessionsQueryKey,
@@ -37,11 +34,13 @@ export function useMobilitySessions(
       fetchMobilitySessionsPage({
         startDate,
         endDate,
-        cursor: pageParam,
+        page: pageParam,
+        pageSize: 50,
         signal,
       }),
-    initialPageParam: firstMobilitySessionsCursor,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
     enabled,
   });
   const sessions = useMemo(() => {

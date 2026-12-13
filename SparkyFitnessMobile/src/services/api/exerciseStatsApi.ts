@@ -1,6 +1,5 @@
 import type {
   BestEffortsResponse,
-  ExerciseActivityQueryItem,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
@@ -18,7 +17,7 @@ interface ActivitySessionsPageRequest {
   page: number;
   pageSize: number;
   unitSystem?: 'metric' | 'imperial';
-  category?: string;
+  activityGroup?: 'mobility';
   signal?: AbortSignal;
 }
 
@@ -28,7 +27,7 @@ const fetchActivitySessionsPage = ({
   page,
   pageSize,
   unitSystem = 'metric',
-  category,
+  activityGroup,
   signal,
 }: ActivitySessionsPageRequest): Promise<ExerciseActivityQueryResponse> => {
   const params = new URLSearchParams({
@@ -40,98 +39,30 @@ const fetchActivitySessionsPage = ({
     sortBy: 'entry_date',
     sortOrder: 'desc',
   });
-  if (category) params.set('category', category);
-  if (category === 'mobility') params.set('includeSyncedMobility', 'true');
+  if (activityGroup === 'mobility') {
+    // Older servers ignore activityGroup, so retain their exact category filter.
+    params.set('category', 'mobility');
+    params.set('activityGroup', activityGroup);
+    params.set('includeSyncedMobility', 'true');
+  }
   return apiFetch<ExerciseActivityQueryResponse>({
     endpoint: `/api/exercise-stats/query?${params.toString()}`,
     serviceName: SERVICE,
-    operation: category ? 'fetch mobility sessions' : 'fetch cardio sessions',
+    operation: activityGroup
+      ? 'fetch mobility sessions'
+      : 'fetch cardio sessions',
     signal,
   });
 };
 
 /** Without a category filter, the server applies its default Cardio filter. */
 export const fetchCardioSessionsPage = (
-  request: Omit<ActivitySessionsPageRequest, 'category'>
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
 ) => fetchActivitySessionsPage(request);
 
-const MOBILITY_CATEGORIES = ['mobility', 'stretching', 'flexibility'] as const;
-const MOBILITY_PAGE_SIZE = 25;
-
-interface MobilityCategoryCursor {
-  category: (typeof MOBILITY_CATEGORIES)[number];
-  nextPage: number | null;
-  buffered: ExerciseActivityQueryItem[];
-}
-
-export const firstMobilitySessionsCursor: readonly MobilityCategoryCursor[] =
-  MOBILITY_CATEGORIES.map((category) => ({
-    category,
-    nextPage: 1,
-    buffered: [],
-  }));
-
-export async function fetchMobilitySessionsPage({
-  startDate,
-  endDate,
-  cursor,
-  signal,
-}: {
-  startDate: string;
-  endDate: string;
-  cursor: readonly MobilityCategoryCursor[];
-  signal?: AbortSignal;
-}) {
-  const categories = await Promise.all(
-    cursor.map(async (category): Promise<MobilityCategoryCursor> => {
-      if (category.buffered.length || category.nextPage === null)
-        return category;
-      const page = await fetchActivitySessionsPage({
-        startDate,
-        endDate,
-        category: category.category,
-        page: category.nextPage,
-        pageSize: MOBILITY_PAGE_SIZE,
-        signal,
-      });
-      return {
-        category: category.category,
-        nextPage:
-          page.items.length && page.page < page.totalPages
-            ? page.page + 1
-            : null,
-        buffered: page.items,
-      };
-    })
-  );
-
-  // An unfinished category can still have entries as recent as its last
-  // buffered day. Hold older entries from the other categories until then.
-  let boundaryDay = '';
-  for (const { nextPage, buffered } of categories) {
-    const lastDay = buffered.at(-1)?.entryDate;
-    if (nextPage !== null && lastDay && lastDay > boundaryDay) {
-      boundaryDay = lastDay;
-    }
-  }
-  const items = categories
-    .flatMap(({ buffered }) =>
-      buffered.filter((item) => item.entryDate >= boundaryDay)
-    )
-    .sort((a, b) => b.entryDate.localeCompare(a.entryDate));
-  const nextCursor = categories
-    .map((category) => ({
-      ...category,
-      buffered: category.buffered.filter(
-        (item) => item.entryDate < boundaryDay
-      ),
-    }))
-    .filter(
-      ({ nextPage, buffered }) => nextPage !== null || buffered.length > 0
-    );
-
-  return { items, nextCursor: nextCursor.length ? nextCursor : undefined };
-}
+export const fetchMobilitySessionsPage = (
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
+) => fetchActivitySessionsPage({ ...request, activityGroup: 'mobility' });
 
 export const fetchExerciseEntry = (
   id: string

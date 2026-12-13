@@ -1,9 +1,11 @@
 # Mobility Statistics
 
-Open **Exercise Statistics** from the exercise progress card on the mobile dashboard or from the Library. Select **Mobility** to review stretching and mobility sessions. The date range at the top applies to Strength, Cardio, and Mobility.
+Select **Mobility** in **Reports → Exercise Progress** on the web or in **Exercise Statistics** on mobile. Open Exercise Statistics from the dashboard's exercise progress card or from the Library. The selected date range applies when you switch between views.
 
-![Exercise Statistics with Mobility beside Strength and Cardio](/reports/exercise-mobility.jpg)
+The list shows the logged duration when available. Choose **Older sessions** to see more entries within the selected range. On the web, the summary also shows how many mobility sessions you logged and their total duration.
 
-Exercises saved as Mobility, Stretching, or Flexibility appear here, including exercises imported into your library with one of those categories. The list shows the duration you logged when one is available. Use **Older sessions** to see more entries within the selected range.
+![Mobility in the English web exercise report](/reports/exercise-mobility-web.jpg)
 
-Supported workouts synced from Apple Health and Health Connect include stretching, flexibility, cooldown, yoga, and Pilates. With an updated server, the Mobility view also includes older sessions from those providers that were originally stored as Cardio. Indoor cardio such as stationary cycling appears under **Cardio**, even without GPS or distance.
+Exercises categorized as Mobility, Stretching, Flexibility, Yoga, Pilates, or Cooldown appear here. This includes exercises created or logged with SparkyFitness MCP. Use the **Mobility** category when creating a mobility exercise in the library.
+
+Apple Health and Health Connect imports for supported mobility workout types appear here too, including older imports saved as Cardio. Stationary cycling and other indoor cardio appear under **Cardio**, even without GPS or distance.

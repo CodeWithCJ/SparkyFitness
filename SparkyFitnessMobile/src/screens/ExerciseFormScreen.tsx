@@ -51,6 +51,7 @@ const CATEGORY_OPTIONS = [
   { value: 'general' },
   { value: 'strength' },
   { value: 'cardio' },
+  { value: 'mobility' },
   { value: 'yoga' },
   { value: 'powerlifting' },
   { value: 'olympic weightlifting' },
@@ -717,7 +718,10 @@ const formStateFromExercise = (
   name: string = exercise.name
 ): ExerciseFormState => ({
   name,
-  category: exercise.category,
+  category:
+    CATEGORY_OPTIONS.find(
+      ({ value }) => value === exercise.category?.trim().toLowerCase()
+    )?.value ?? exercise.category,
   modality: exercise.modality ?? deriveExerciseModality(exercise.category),
   modalityManuallySet: true,
   healthActivityType: isHealthActivityType(exercise.health_activity_type)
