@@ -239,12 +239,28 @@ async function upsertSyncedMedication(
            source = $3,
            source_id = $4,
            is_active = $5,
+           -- A dose can create a fallback row before its Medication record
+           -- arrives. Fill only the provider metadata that is still missing,
+           -- so a value the person edited is never replaced.
+           type_id = COALESCE(type_id, $7),
+           rxnorm_rxcui = COALESCE(rxnorm_rxcui, $8),
+           display_name = COALESCE(display_name, $9),
            custom_fields = COALESCE(custom_fields, '{}'::jsonb)
              || jsonb_build_object('apple_health', $6::jsonb),
            updated_at = NOW()
          WHERE id = $1 AND user_id = $2
          RETURNING ${MED_COLS}`,
-        [med.id, userId, data.source, data.source_id, data.is_active, stored]
+        [
+          med.id,
+          userId,
+          data.source,
+          data.source_id,
+          data.is_active,
+          stored,
+          data.type_id,
+          data.rxnorm_rxcui,
+          data.display_name,
+        ]
       );
       await client.query('COMMIT');
       return updated.rows[0] as SyncedMedicationRow;

@@ -81,12 +81,24 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
   ]) as [string, string];
 
   const hasNoSchedules = !med?.schedules || med.schedules.length === 0;
-  const hasTimedSchedules = (med?.schedules ?? []).some(
-    (s) => s.schedule_type_id !== 'prn'
-  );
   const isPrn =
     hasNoSchedules ||
     (med?.schedules ?? []).some((s) => s.schedule_type_id === 'prn');
+
+  const dueDoses = useMemo(() => {
+    if (!med) return [];
+    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
+  }, [med, selectedDate]);
+
+  // An imported dose that a due slot already shows must not appear twice.
+  const assignedEntryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const due of dueDoses) {
+      const entry = entryForDue(due);
+      if (entry) ids.add(entry.id);
+    }
+    return ids;
+  }, [dueDoses, entryForDue]);
 
   const todayPrnDoses = useMemo(
     () =>
@@ -96,19 +108,16 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
           e.entry_date === selectedDate &&
           // An imported medication starts without a schedule, so Apple's
           // scheduled dose is stored as `taken`; it is still the day's dose
-          // and must appear here, not only in the day log.
+          // and must appear here, not only in the day log. A timed schedule
+          // that already shows it as a due slot is left out to avoid a double.
           (e.status === 'prn_taken' ||
-            (!hasTimedSchedules &&
+            (isPrn &&
               e.status === 'taken' &&
-              e.source === SYNCED_MEDICATION_SOURCE))
+              e.source === SYNCED_MEDICATION_SOURCE &&
+              !assignedEntryIds.has(e.id)))
       ),
-    [entries, medicationId, selectedDate, hasTimedSchedules]
+    [entries, medicationId, selectedDate, isPrn, assignedEntryIds]
   );
-
-  const dueDoses = useMemo(() => {
-    if (!med) return [];
-    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
-  }, [med, selectedDate]);
 
   const handleDelete = useCallback(() => {
     if (!med) return;

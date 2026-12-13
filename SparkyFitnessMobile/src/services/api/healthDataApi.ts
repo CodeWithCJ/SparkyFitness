@@ -606,6 +606,14 @@ export const syncHealthData = async (
  * "old server"; any other failure assumes support, because dropping the metric
  * on a transient error would lose the window's doses.
  */
+/** A stored server URL that release builds must not send health data to. */
+export class InsecureServerUrlError extends Error {
+  constructor() {
+    super('HTTPS is required for server connections.');
+    this.name = 'InsecureServerUrlError';
+  }
+}
+
 let medicationSyncSupport: {
   serverId: string;
   url: string;
@@ -625,7 +633,9 @@ export const serverSupportsMedicationSync = async (
       '[API] Medication sync capability check blocked: HTTPS is required',
       'WARNING'
     );
-    return false;
+    // A distinct error, not `false`: the caller must fail the run instead of
+    // treating the metric as unsupported and advancing the cursor past it.
+    throw new InsecureServerUrlError();
   }
   if (
     !refresh &&

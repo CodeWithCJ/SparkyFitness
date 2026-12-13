@@ -56,6 +56,7 @@ jest.mock('../../src/services/healthDataDisplay', () => ({
 }));
 
 jest.mock('../../src/services/api/healthDataApi', () => ({
+  InsecureServerUrlError: class InsecureServerUrlError extends Error {},
   serverSupportsMedicationSync: jest.fn().mockResolvedValue(true),
 }));
 

@@ -409,7 +409,12 @@ async function upsertSyncedEntry(
            WHEN $14::boolean THEN EXCLUDED.dose_amount_snapshot
            ELSE medication_entries.dose_amount_snapshot
          END,
-         dose_unit_snapshot = EXCLUDED.dose_unit_snapshot,
+         -- Keep the unit with the amount it was imported with; a provider
+         -- quantity updates both, a fallback default updates neither.
+         dose_unit_snapshot = CASE
+           WHEN $14::boolean THEN EXCLUDED.dose_unit_snapshot
+           ELSE medication_entries.dose_unit_snapshot
+         END,
          -- A supplement's nutrient payload is per serving. Keep the one the
          -- dose was first imported with, so editing the supplement later does
          -- not rewrite historical nutrition totals.

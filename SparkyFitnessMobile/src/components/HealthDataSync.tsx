@@ -31,6 +31,8 @@ interface HealthDataSyncProps {
   isLoadingHealthData?: boolean;
   /** Metric ids this server cannot store (e.g. medications on an old server). */
   unavailableMetricIds?: Set<string>;
+  /** Why the metrics are unavailable, when the reason is not an old server. */
+  unavailableMetricHint?: string;
 }
 
 const groupMetricsByCategory = (
@@ -55,6 +57,7 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   healthData,
   isLoadingHealthData,
   unavailableMetricIds,
+  unavailableMetricHint,
 }) => {
   const { t } = useTranslation();
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
@@ -147,9 +150,10 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
         </View>
         {unavailable && (
           <Text className="text-[10px] text-text-muted mr-2">
-            {t('healthSync.serverUpdateRequired', {
-              defaultValue: 'Update your server',
-            })}
+            {unavailableMetricHint ??
+              t('healthSync.serverUpdateRequired', {
+                defaultValue: 'Update your server',
+              })}
           </Text>
         )}
         {showLoading && (

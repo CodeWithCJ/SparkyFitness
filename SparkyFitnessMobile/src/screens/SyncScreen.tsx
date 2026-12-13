@@ -101,7 +101,10 @@ import type {
 import { useSyncHealthData, usePreferences } from '../hooks';
 import type { RootStackScreenProps } from '../types/navigation';
 import { fetchHealthDisplayData } from '../services/healthDataDisplay';
-import { serverSupportsMedicationSync } from '../services/api/healthDataApi';
+import {
+  InsecureServerUrlError,
+  serverSupportsMedicationSync,
+} from '../services/api/healthDataApi';
 import { metricsCoveredByGrant } from '../utils/healthPermissionGrants';
 import { shareHealthDiagnosticReport } from '../services/healthDiagnosticService';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -209,6 +212,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   // measurements, so the row is disabled with an update hint instead.
   const [medicationSyncUnsupported, setMedicationSyncUnsupported] =
     useState(false);
+  const [medicationSyncHint, setMedicationSyncHint] = useState<string | null>(
+    null
+  );
   const unavailableMetricIds = useMemo(
     () =>
       medicationSyncUnsupported ? new Set(['medications']) : new Set<string>(),
@@ -261,7 +267,29 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (Platform.OS === 'ios') {
       // Refresh on focus: a server updated while the app was open must clear
       // the "Update your server" row without an app restart.
-      setMedicationSyncUnsupported(!(await serverSupportsMedicationSync(true)));
+      try {
+        setMedicationSyncUnsupported(
+          !(await serverSupportsMedicationSync(true))
+        );
+        setMedicationSyncHint(null);
+      } catch (error) {
+        if (error instanceof InsecureServerUrlError) {
+          setMedicationSyncUnsupported(true);
+          setMedicationSyncHint(
+            t('auth.errors.httpsRequiredEdit', {
+              defaultValue:
+                'HTTPS is required for server connections. Please edit this configuration to use HTTPS.',
+            })
+          );
+        } else {
+          addLog(
+            `[SyncScreen] Medication sync capability check failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            'ERROR'
+          );
+        }
+      }
     }
 
     if (initialized) {
@@ -280,7 +308,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     const loadedSyncTime = await loadLastSyncedTime();
     setLastSyncedTime(loadedSyncTime);
     setLastSyncedTimeLoaded(true);
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -1049,6 +1077,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           healthData={healthData}
           isLoadingHealthData={isLoadingHealthData}
           unavailableMetricIds={unavailableMetricIds}
+          unavailableMetricHint={medicationSyncHint ?? undefined}
         />
 
         <HealthDataWriteback
