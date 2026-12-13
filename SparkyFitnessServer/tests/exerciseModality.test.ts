@@ -63,6 +63,13 @@ describe('exercise modality writers', () => {
       );
     });
 
+    it.each(['Mobility', 'sTrEtChInG', 'flexibility', 'Yoga'])(
+      'creates a duration exercise for %s without an explicit modality',
+      async (category) => {
+        expect(await captureCreateBind({ category })).toBe('duration');
+      }
+    );
+
     it('derives weight_reps when the category is absent', async () => {
       expect(await captureCreateBind({})).toBe('weight_reps');
     });

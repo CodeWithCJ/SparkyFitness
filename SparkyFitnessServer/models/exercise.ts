@@ -180,11 +180,15 @@ async function getExercisesWithPagination(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: any[] = [...searchParams];
+    const queryParams: (string | number | null | undefined)[] = [
+      ...searchParams,
+    ];
     let paramIndex = nextParamIndex;
 
     if (categoryFilter && categoryFilter !== 'all') {
-      whereClauses.push(`category = $${paramIndex}`);
+      whereClauses.push(
+        `LOWER(BTRIM(category)) = LOWER(BTRIM($${paramIndex}))`
+      );
       queryParams.push(categoryFilter);
       paramIndex++;
     }
@@ -206,20 +210,17 @@ async function getExercisesWithPagination(
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
       whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
+        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
       );
       queryParams.push(...equipmentFilter);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `(primary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}] OR secondary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}])`
+        `(primary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_, i) => `$${paramIndex + i}`).join(',')}] OR secondary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_, i) => `$${paramIndex + i}`).join(',')}])`
       );
       queryParams.push(...muscleGroupFilter);
-      queryParams.push(...muscleGroupFilter); // Push twice for primary and secondary muscles
-      paramIndex += muscleGroupFilter.length * 2;
+      paramIndex += muscleGroupFilter.length;
     }
     let orderClause = 'name ASC';
     const selectQueryParams = [...queryParams];
@@ -280,10 +281,14 @@ async function countExercises(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: any[] = [...searchParams];
+    const queryParams: (string | number | null | undefined)[] = [
+      ...searchParams,
+    ];
     let paramIndex = nextParamIndex;
     if (categoryFilter && categoryFilter !== 'all') {
-      whereClauses.push(`category = $${paramIndex}`);
+      whereClauses.push(
+        `LOWER(BTRIM(category)) = LOWER(BTRIM($${paramIndex}))`
+      );
       queryParams.push(categoryFilter);
       paramIndex++;
     }
@@ -305,20 +310,17 @@ async function countExercises(
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
       whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
+        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
       );
       queryParams.push(...equipmentFilter);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `(primary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}] OR secondary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}])`
+        `(primary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_, i) => `$${paramIndex + i}`).join(',')}] OR secondary_muscles::jsonb ?| ARRAY[${muscleGroupFilter.map((_, i) => `$${paramIndex + i}`).join(',')}])`
       );
       queryParams.push(...muscleGroupFilter);
-      queryParams.push(...muscleGroupFilter); // Push twice for primary and secondary muscles
-      paramIndex += muscleGroupFilter.length * 2;
+      paramIndex += muscleGroupFilter.length;
     }
     const countQuery = `
       SELECT COUNT(*)

@@ -132,6 +132,22 @@ export function isDurationHoldExerciseName(
   return DURATION_HOLD_NAME_RE.test(name);
 }
 
+export const MOBILITY_EXERCISE_CATEGORIES = [
+  'mobility',
+  'stretching',
+  'flexibility',
+  'yoga',
+  'pilates',
+  'cooldown',
+] as const;
+
+export function isMobilityExerciseCategory(
+  category: string | null | undefined
+): boolean {
+  const normalized = category?.trim().toLowerCase();
+  return MOBILITY_EXERCISE_CATEGORIES.some((value) => value === normalized);
+}
+
 export function deriveExerciseModality(
   category: string | null | undefined,
   equipment?: readonly (string | null | undefined)[] | string | null,
@@ -140,6 +156,7 @@ export function deriveExerciseModality(
   const normalized = category?.trim().toLowerCase();
   if (normalized === 'cardio') return 'duration_distance';
   if (
+    isMobilityExerciseCategory(normalized) ||
     normalized === 'isometric' ||
     normalized === 'isometrics' ||
     isDurationHoldExerciseName(name)

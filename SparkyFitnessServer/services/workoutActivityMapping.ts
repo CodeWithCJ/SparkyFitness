@@ -1,5 +1,8 @@
-import { type ExerciseModality, isExerciseModality } from '@workspace/shared';
-import { isMobilityActivityLabel } from '../utils/mobilityActivities.js';
+import {
+  type ExerciseModality,
+  isExerciseModality,
+  isMobilityExerciseCategory,
+} from '@workspace/shared';
 
 /**
  * Exercise library metadata inferred from a wearable's activity-type label.
@@ -109,8 +112,8 @@ export function mapActivityToModality(
     return { modality: 'weight_reps', category: 'Strength' };
   }
 
-  if (isMobilityActivityLabel(label)) {
-    return { modality: 'duration', category: 'Mobility' };
+  if (isMobilityExerciseCategory(label)) {
+    return { modality: 'duration', category: 'mobility' };
   }
 
   if (includesAny(label, DURATION_ACTIVITIES)) {

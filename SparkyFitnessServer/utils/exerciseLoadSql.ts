@@ -1,4 +1,4 @@
-import { syncedMobilityPredicateSql } from './mobilityActivities.js';
+import { mobilityPredicateSql } from './mobilityActivities.js';
 
 /**
  * SQL mirror of `effectiveLoadKg` / `bodyWeightOnDay` in @workspace/shared,
@@ -69,10 +69,9 @@ export function cardioPredicateSql(entryAlias?: string): string {
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
         AND LOWER(COALESCE(${c('category')}, '')) NOT IN (
-          'strength', 'powerlifting', 'olympic weightlifting', 'strongman',
-          'mobility', 'stretching', 'flexibility'
+          'strength', 'powerlifting', 'olympic weightlifting', 'strongman'
         )
-        AND NOT ${syncedMobilityPredicateSql(entryAlias)}
+        AND NOT ${mobilityPredicateSql(entryAlias)}
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')

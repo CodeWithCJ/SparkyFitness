@@ -123,7 +123,7 @@ const createExerciseSchema = z
     category: z
       .string()
       .optional()
-      .describe("Category (e.g., 'Strength', 'Cardio')"),
+      .describe("Category (e.g., 'Strength', 'Cardio', 'Mobility')"),
     calories_per_hour: z.coerce
       .number()
       .min(0)
@@ -1090,7 +1090,9 @@ export const manageExerciseInput = z.object({
   category: z
     .string()
     .optional()
-    .describe("Exercise category (e.g., 'Strength', 'Cardio')"),
+    .describe(
+      "Exercise category (e.g., 'Strength', 'Cardio', 'Mobility'). Use Mobility for stretching and mobility drills."
+    ),
   calories_per_hour: z.coerce
     .number()
     .min(0)

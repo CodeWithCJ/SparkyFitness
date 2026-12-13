@@ -28,6 +28,7 @@ import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect'
 import { healthActivityTypeSelectValue } from '@/utils/healthActivityType';
 import {
   EXERCISE_CATEGORIES,
+  exerciseCategorySelectValue,
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
@@ -178,7 +179,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               {t('exerciseCard.category', 'Category')}
             </Label>
             <Select
-              value={formData.category || undefined}
+              value={exerciseCategorySelectValue(formData.category)}
               onValueChange={(val) => handleFieldChange('category', val)}
             >
               <SelectTrigger className="col-span-3">

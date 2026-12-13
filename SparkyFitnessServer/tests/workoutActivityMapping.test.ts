@@ -103,7 +103,7 @@ describe('mapActivityToModality — real provider labels', () => {
     (label) => {
       expect(mapActivityToModality(label)).toEqual({
         modality: 'duration',
-        category: 'Mobility',
+        category: 'mobility',
       });
     }
   );

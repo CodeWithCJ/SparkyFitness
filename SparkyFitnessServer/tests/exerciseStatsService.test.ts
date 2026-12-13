@@ -209,7 +209,7 @@ describe('exerciseStatsService', () => {
       });
 
       const strengthCall = mockClient.query.mock.calls[1];
-      expect(strengthCall[0]).toMatch(/LOWER\(e\.category\) = LOWER\(\$4\)/);
+      expect(strengthCall[0]).toMatch(/LOWER\(BTRIM\(e\.category\)\) = \$4/);
       expect(strengthCall[1]).toEqual([
         'user-123',
         '2026-07-01',
@@ -453,12 +453,9 @@ describe('exerciseStatsService', () => {
 
       expect(mockClient.query).toHaveBeenCalledTimes(2);
       for (const [sql] of mockClient.query.mock.calls) {
-        const excludedCategories = String(sql).match(
-          /LOWER\(COALESCE\(category, ''\)\) NOT IN \(([^)]+)\)/
-        )?.[1];
-        for (const category of ['mobility', 'stretching', 'flexibility']) {
-          expect(excludedCategories).toContain(`'${category}'`);
-        }
+        expect(sql).toContain(
+          "AND NOT (\n    LOWER(BTRIM(COALESCE(category, ''))) IN ('mobility', 'stretching', 'flexibility', 'yoga', 'pilates', 'cooldown')"
+        );
       }
     });
   });

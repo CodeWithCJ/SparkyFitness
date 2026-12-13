@@ -8,29 +8,30 @@ import type { ExerciseActivityQueryItem } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { energyFromKcal, type EnergyUnit } from '@workspace/shared';
 
-interface CardioSessionListProps {
+interface ExerciseReportSessionListProps {
+  view?: 'mobility' | 'cardio';
   startDate: string | null;
   endDate: string | null;
   unitSystem: 'metric' | 'imperial';
-  formatDate: (date: Date, formatStr: string) => string;
-  parseISO: (dateString: string) => Date;
+  formatDate: (
+    date: Date | string,
+    formatStr: string,
+    options?: { asInstant?: boolean }
+  ) => string;
 }
 
 function dayLabel(
   entryDate: string,
-  formatDate: CardioSessionListProps['formatDate'],
-  parseISO: CardioSessionListProps['parseISO'],
+  formatDate: ExerciseReportSessionListProps['formatDate'],
   todayWord: string,
   yesterdayWord: string
 ): string {
-  const date = parseISO(entryDate);
-  const today = formatDate(new Date(), 'yyyy-MM-dd');
-  const key = formatDate(date, 'yyyy-MM-dd');
-  if (key === today) return todayWord;
-  if (key === addDays(today, -1)) return yesterdayWord;
-  const ageDays = daysBetween(key, today);
-  if (ageDays > 0 && ageDays < 7) return formatDate(date, 'EEEE');
-  return formatDate(date, 'MMM d');
+  const today = formatDate(new Date(), 'yyyy-MM-dd', { asInstant: true });
+  if (entryDate === today) return todayWord;
+  if (entryDate === addDays(today, -1)) return yesterdayWord;
+  const ageDays = daysBetween(entryDate, today);
+  if (ageDays > 0 && ageDays < 7) return formatDate(entryDate, 'EEEE');
+  return formatDate(entryDate, 'MMM d');
 }
 
 function headline(
@@ -54,14 +55,15 @@ function headline(
   return { value: String(stat.value), unit: 'MIN' };
 }
 
-export const CardioSessionList = ({
+export const ExerciseReportSessionList = ({
+  view = 'cardio',
   startDate,
   endDate,
   unitSystem,
   formatDate,
-  parseISO,
-}: CardioSessionListProps) => {
-  const { t } = useTranslation();
+}: ExerciseReportSessionListProps) => {
+  const { t, i18n } = useTranslation();
+  const mobility = view === 'mobility';
   const { activeUserId } = useActiveUser();
   const { energyUnit } = usePreferences();
   const [page, setPage] = useState(1);
@@ -70,7 +72,7 @@ export const CardioSessionList = ({
   // Older pages belong to one account and date range. Drop them the moment
   // either changes, so another selection's sessions are never shown or merged
   // in, even by a parent that does not remount this list.
-  const selection = `${activeUserId ?? ''}|${startDate ?? ''}|${endDate ?? ''}|${unitSystem}`;
+  const selection = `${activeUserId ?? ''}|${startDate ?? ''}|${endDate ?? ''}|${unitSystem}|${view}`;
   const [loadedFor, setLoadedFor] = useState(selection);
   if (loadedFor !== selection) {
     setLoadedFor(selection);
@@ -88,12 +90,13 @@ export const CardioSessionList = ({
     const delta = stuck.el.getBoundingClientRect().top - stuck.top;
     if (Math.abs(delta) > 1) window.scrollBy(0, delta);
   }, [openId]);
-  const { data, isLoading } = useExerciseActivities(
+  const { data, isLoading, isError, refetch } = useExerciseActivities(
     startDate,
     endDate,
     activeUserId ?? undefined,
     unitSystem,
-    page
+    page,
+    view
   );
   const items =
     page === 1
@@ -105,7 +108,7 @@ export const CardioSessionList = ({
 
   const groups: { label: string; items: ExerciseActivityQueryItem[] }[] = [];
   for (const item of items) {
-    const label = formatDate(parseISO(item.entryDate), 'MMMM yyyy');
+    const label = formatDate(item.entryDate, 'MMMM yyyy');
     const last = groups[groups.length - 1];
     if (!last || last.label !== label) {
       groups.push({ label, items: [item] });
@@ -120,29 +123,67 @@ export const CardioSessionList = ({
         <h2 className="text-lg font-semibold">
           {t('exerciseAnalytics.cardio.sessionsTitle', 'Sessions')}
         </h2>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'exerciseAnalytics.cardio.sessionsHint',
-            'Tap a workout for its route and heart rate.'
-          )}
-        </p>
+        {!mobility && (
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'exerciseAnalytics.cardio.sessionsHint',
+              'Tap a workout for its route and heart rate.'
+            )}
+          </p>
+        )}
       </div>
       {isLoading && items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t('exerciseReportsDashboard.loadingExerciseData', 'Loading...')}
         </p>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !isError ? (
         <p className="text-sm text-muted-foreground">
-          {t(
-            'exerciseAnalytics.cardio.noSessions',
-            'No cardio workouts in this date range.'
-          )}
+          {mobility
+            ? t(
+                'exerciseAnalytics.mobility.noSessions',
+                'No mobility sessions in this date range.'
+              )
+            : t(
+                'exerciseAnalytics.cardio.noSessions',
+                'No cardio workouts in this date range.'
+              )}
         </p>
       ) : (
         groups.map((group) => (
           <section key={group.label} className="space-y-2">
             <h3 className="text-sm font-semibold">{group.label}</h3>
             {group.items.map((item) => {
+              const date = dayLabel(
+                item.entryDate,
+                formatDate,
+                t('muscleGroupRecovery.today', 'Today'),
+                t('muscleGroupRecovery.yesterday', 'Yesterday')
+              );
+              if (mobility) {
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="break-words text-sm">{item.exerciseName}</p>
+                      {item.durationMinutes > 0 && (
+                        <p className="text-lg font-semibold">
+                          {t('exerciseAnalytics.mobility.duration', {
+                            defaultValue: '{{value}} min',
+                            value: new Intl.NumberFormat(i18n.language, {
+                              maximumFractionDigits: 2,
+                            }).format(item.durationMinutes),
+                          })}
+                        </p>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-sm text-muted-foreground">
+                      {date}
+                    </span>
+                  </div>
+                );
+              }
               const open = openId === item.id;
               const stat = headline(item, distanceUnit, energyUnit);
               return (
@@ -169,13 +210,7 @@ export const CardioSessionList = ({
                       </span>
                     </span>
                     <span className="shrink-0 text-sm text-muted-foreground">
-                      {dayLabel(
-                        item.entryDate,
-                        formatDate,
-                        parseISO,
-                        t('muscleGroupRecovery.today', 'Today'),
-                        t('muscleGroupRecovery.yesterday', 'Yesterday')
-                      )}
+                      {date}
                     </span>
                   </button>
                   {open && (
@@ -193,7 +228,27 @@ export const CardioSessionList = ({
           </section>
         ))
       )}
-      {data && data.page < data.totalPages && (
+      {isError && (
+        <div
+          className="flex items-center gap-3 text-sm text-muted-foreground"
+          role="alert"
+        >
+          <span>
+            {t(
+              'exerciseAnalytics.sessionLoadError',
+              'Could not load sessions.'
+            )}
+          </span>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void refetch()}
+          >
+            {t('common.retry', 'Retry')}
+          </button>
+        </div>
+      )}
+      {data && !isError && data.page < data.totalPages && (
         <button
           type="button"
           className="w-full rounded-md border px-3 py-2 text-xs font-medium text-muted-foreground"

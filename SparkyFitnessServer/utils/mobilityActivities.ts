@@ -1,15 +1,16 @@
-// Activity labels sent by the Apple Health and Health Connect workout adapters.
-const MOBILITY_ACTIVITY_LABELS = [
-  'mobility',
-  'stretching',
-  'flexibility',
-  'cooldown',
-  'yoga',
-  'pilates',
-] as const;
+import { MOBILITY_EXERCISE_CATEGORIES } from '@workspace/shared';
 
-export function isMobilityActivityLabel(label: string): boolean {
-  return MOBILITY_ACTIVITY_LABELS.some((value) => value === label);
+const mobilityCategoriesSql = MOBILITY_EXERCISE_CATEGORIES.map(
+  (category) => `'${category}'`
+).join(', ');
+
+/** Recognize saved categories across all entry sources, plus legacy sync. */
+export function mobilityPredicateSql(entryAlias?: string): string {
+  const category = entryAlias ? `${entryAlias}.category` : 'category';
+  return `(
+    LOWER(BTRIM(COALESCE(${category}, ''))) IN (${mobilityCategoriesSql})
+    OR ${syncedMobilityPredicateSql(entryAlias)}
+  )`;
 }
 
 /**
@@ -20,13 +21,13 @@ export function isMobilityActivityLabel(label: string): boolean {
 export function syncedMobilityPredicateSql(entryAlias?: string): string {
   const column = (name: string) =>
     entryAlias ? `${entryAlias}.${name}` : name;
-  const activityLabels = MOBILITY_ACTIVITY_LABELS.map((label) => `'${label}'`);
+
   return `(
     LOWER(COALESCE(${column('source')}, '')) IN ('healthkit', 'health connect')
     AND LOWER(BTRIM(COALESCE(${column('category')}, ''))) IN ('', 'cardio')
     AND LOWER(BTRIM(COALESCE(
       SUBSTRING(${column('notes')} FROM '^Source: [^,]+, Activity Type: (.+)$'),
       ${column('exercise_name')}, ''
-    ))) IN (${activityLabels.join(', ')})
+    ))) IN (${mobilityCategoriesSql})
   )`;
 }
