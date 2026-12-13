@@ -15,7 +15,10 @@ import {
 } from '../middleware/demoGuardMiddleware.js';
 
 import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPreferenceService.js';
-import { recomputeWaterAggregate } from '../models/measurementRepository.js';
+import {
+  lockWaterAggregates,
+  recomputeWaterAggregate,
+} from '../models/measurementRepository.js';
 
 import crypto from 'crypto';
 
@@ -1821,12 +1824,25 @@ export async function seedSampleDataForUser(
       `sparkyfitness:sample:${userId}`,
     ]);
 
+    const today = todayInZone('UTC');
+
+    // A hydration request takes these same locks part way through its own
+    // transaction. Take every one this run will touch first, in the order the
+    // repository uses, so the cleanup below cannot deadlock against one.
+    await lockWaterAggregates(
+      client,
+      userId,
+      Array.from({ length: days + 1 }, (_, offset) => ({
+        entryDate: addDays(today, -offset),
+        source: 'manual',
+      }))
+    );
+
     // Start from a clean account, so a second run does not stack a second set
     // of records on the first.
     await cleanDemoUserData(client, userId);
     await populateDemoDataForUser(userId, client);
 
-    const today = todayInZone('UTC');
     const template = await client.query(
       // Alcohol is left out: the beer of today would otherwise land on every
       // backfilled day, and the weekly alcohol card would show a daily drinker.
