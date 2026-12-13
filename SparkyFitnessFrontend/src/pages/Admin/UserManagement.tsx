@@ -353,7 +353,10 @@ const UserManagement: React.FC = () => {
   const handleResetMfa = (userId: string, userName: string) => {
     if (
       !window.confirm(
-        t('admin.userManagement.resetMfaConfirm', `Reset MFA for ${userName}?`)
+        t('admin.userManagement.resetMfaConfirm', {
+          userName,
+          defaultValue: 'Reset MFA for {{userName}}?',
+        })
       )
     )
       return;

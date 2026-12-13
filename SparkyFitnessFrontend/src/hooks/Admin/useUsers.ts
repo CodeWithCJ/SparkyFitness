@@ -40,11 +40,11 @@ export const useUpdateUserFullName = () => {
           ? `User name updated to ${newFullName} successfully.`
           : 'User name updated successfully.';
 
-        // Use the translation key, but ensure our dynamic message is used as defaultValue if needed.
-        // We pass 'name' for interpolation, assuming '{{name}}' is the placeholder in the translation/defaultValue.
+        // The English text names {{currentFullName}}, and only the new name is
+        // known here.
         return t('admin.userManagement.fullNameUpdated', {
-          name: newFullName, // Pass the new name for interpolation
-          defaultValue: descriptiveMessage, // Use the constructed dynamic message
+          currentFullName: newFullName,
+          defaultValue: descriptiveMessage,
         });
       },
     },
@@ -59,7 +59,11 @@ export const useDeleteUser = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
     meta: {
       errorMessage: t('error', 'Error'),
-      successMessage: t('admin.userManagement.deleteSuccess', 'User deleted.'),
+      successMessage: (_data: unknown, variables: unknown) =>
+        t('admin.userManagement.deleteSuccess', {
+          userId: variables as string,
+          defaultValue: 'User with ID {{userId}} deleted successfully.',
+        }),
     },
   });
 };

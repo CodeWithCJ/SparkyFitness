@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-13_
 
 SparkyFitness Frontend is the React web app for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessFrontend/`.
 
@@ -90,6 +90,7 @@ When searching, ignore `node_modules/`, `dist/`, and every locale except `public
 - UI strings go through `useTranslation()` / `t('...')` keys, not hardcoded literals.
 - `en/translation.json` is ~120 KB - grep for the key or section you need instead of reading the whole file.
 - Developer docs: `../docs/src/developer/translations.md`.
+- A `t()` call passes every value its English text names, under that name (`{ weightUnit }` for `{{weightUnit}}`): at runtime the text comes from `en/translation.json`, not the `defaultValue`, so a mismatch shows the raw placeholder in every language. `src/tests/contracts/translationPlaceholders.test.ts` checks each `t('literal', ...)` call in `src`; component tests that mock `t` with the `defaultValue` cannot catch it.
 
 ## Conventions
 
