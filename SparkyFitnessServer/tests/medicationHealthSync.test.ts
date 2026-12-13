@@ -233,16 +233,6 @@ describe('MedicationDose handler', () => {
     );
   });
 
-  it('keeps an imported dose half an hour apart from a manual one', async () => {
-    const outcome = await HEALTH_TYPE_HANDLERS.MedicationDose.handle(
-      doseEntry,
-      ctx
-    );
-
-    expect(outcome.status).toBe('success');
-    expect(upsertSyncedEntry).toHaveBeenCalled();
-  });
-
   it('creates the medication when a dose arrives before it', async () => {
     findSyncedMedication.mockResolvedValue(null);
 

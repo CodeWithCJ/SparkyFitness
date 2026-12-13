@@ -249,9 +249,9 @@ describe('createEntry imported-dose merge', () => {
       source_id: null,
       custom_fields: { consumed_source_id: 'dose-uuid-1' },
     });
-    expect(
-      findCall("jsonb_build_object('consumed_source_id', $3)")
-    ).toBeDefined();
+    const mark = findCall("jsonb_build_object('consumed_source_id', $3)");
+    expect(mark).toBeDefined();
+    expect(mark![1]).toEqual(['entry-1', 'user-1', 'dose-uuid-1']);
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
 
     // The person moved the manual dose outside the ten-minute window. The
@@ -280,5 +280,24 @@ describe('createEntry imported-dose merge', () => {
       custom_fields: { consumed_source_id: 'dose-uuid-1' },
     });
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('imports a dose when the nearest manual one is outside ten minutes', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row
+      .mockResolvedValueOnce({ rows: [] }) // no manual dose within ten minutes
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-2', source_id: 'dose-uuid-1' }],
+      }); // INSERT
+
+    const result = await upsertSyncedEntry('user-1', {
+      ...syncedDose,
+      taken_at: '2026-12-13T08:30:00.000Z',
+    });
+
+    expect(result).toEqual({ id: 'entry-2', source_id: 'dose-uuid-1' });
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });
 });
