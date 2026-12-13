@@ -89,10 +89,11 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
         },
       });
     } catch {
-      // The mutation already showed the error toast; stay here to retry.
-      return;
-    } finally {
+      // The mutation already showed the error toast; stay here to retry. On
+      // success the guard stays held until the screen is replaced, so a press
+      // delivered before then cannot add the program a second time.
       addGuard.leave();
+      return;
     }
     Toast.show({
       type: 'success',

@@ -76,10 +76,10 @@ describe('useImportWorkoutSplit', () => {
         text1: 'Could not add the program',
       })
     );
-    // The exercises may already have been added, so the library refreshes.
+    // The exercises and the plan may already have been saved, so both refresh.
     const keys = invalidate.mock.calls.map((call) => call[0]?.queryKey);
     expect(keys).toContainEqual(['exercises', 'count']);
     expect(keys).toContainEqual(['exerciseSearch']);
-    expect(keys).not.toContainEqual(['workoutPlanTemplates']);
+    expect(keys).toContainEqual(['workoutPlanTemplates']);
   });
 });
