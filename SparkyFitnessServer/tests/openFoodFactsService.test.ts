@@ -2117,7 +2117,13 @@ describe('openFoodFactsService', () => {
       { unit: ' µg ', normalizedUnit: 'µg', expected: 9.421 },
       { unit: 'ng', normalizedUnit: 'ng', expected: 9421 },
       { unit: 'kg', normalizedUnit: 'kg', expected: 0.000000009421 },
-    ])('converts OFF grams to $unit', ({ unit, normalizedUnit, expected }) => {
+      {
+        unit: 'constructor',
+        normalizedUnit: 'constructor',
+        expected: 0.000009421,
+      },
+      { unit: '__proto__', normalizedUnit: '__proto__', expected: 0.000009421 },
+    ])('maps OFF grams for $unit', ({ unit, normalizedUnit, expected }) => {
       const result = mapOpenFoodFactsProduct(
         {
           ...baseProduct,

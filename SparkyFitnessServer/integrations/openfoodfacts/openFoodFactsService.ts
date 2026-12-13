@@ -1320,7 +1320,10 @@ function extractOffProviderNutrients(
     const unit = normalizeNutrientUnit(
       String(nutriments[`${base}_unit`] || '')
     );
-    const factor = GRAMS_TO_UNIT[unit.toLowerCase()] ?? 1;
+    const unitKey = unit.toLowerCase();
+    const factor = Object.hasOwn(GRAMS_TO_UNIT, unitKey)
+      ? (GRAMS_TO_UNIT[unitKey] ?? 1)
+      : 1;
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 

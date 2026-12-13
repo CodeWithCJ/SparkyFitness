@@ -41,6 +41,26 @@ describe('microgram unit aliases', () => {
   });
 });
 
+describe('unknown nutrient units', () => {
+  it.each(['constructor', '__proto__'])(
+    'preserves unknown unit %s as a string',
+    (unit) => {
+      expect(normalizeNutrientUnit(' ' + unit + ' ')).toBe(unit);
+    }
+  );
+
+  it.each(['constructor', '__proto__'])(
+    'does not convert unknown unit %s to or from known units',
+    (unit) => {
+      expect(convertNutrientAmount(2, unit, 'mg')).toBeNull();
+      expect(convertNutrientAmount(2, 'mg', unit)).toBeNull();
+      expect(convertNutrientAmount(2, unit, 'kcal')).toBeNull();
+      expect(convertNutrientAmount(2, 'kcal', unit)).toBeNull();
+      expect(convertNutrientAmount(2, unit, unit)).toBe(2);
+    }
+  );
+});
+
 describe('buildAliasIndex', () => {
   it('indexes the name and aliases case-insensitively, carrying the unit', () => {
     const index = buildAliasIndex([
