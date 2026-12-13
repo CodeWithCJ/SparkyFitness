@@ -10,11 +10,13 @@ In this mode the cycle numbers give way to fertility ones: when you are likely t
 2. Set **Tracker Mode** to **Trying to Conceive (TTC)**.
 3. Press **Save Preferences**.
 4. Open **Cycle** in the top bar, then the **Log** tab.
-5. Log **Cervical mucus**, **OPK or LH test** and **Basal body temperature** for the day.
+5. Log **Cervical mucus** and **OPK or LH test** for the day.
 
 The hub shows **Chance to conceive**, the ovulation estimate and the **two-week wait** card instead of the standard cycle tiles.
 
-If it does not work, the chance stays **low** for many days. Then check the period start and end date first: with no cycle logged, the hub cannot place ovulation. Then log a few temperatures.
+**Basal body temperature** is not a field of the Cycle Log. It is the **Basal body temperature** measurement in **Check-in**, and the phone app can sync it. If the measurement does not exist yet, the fertility screen offers **Create & track in Check-in**: press it, then enter the temperature in **Check-in** each morning.
+
+If it does not work, the chance stays **low** for many days. Then check the period start and end date first: with no cycle logged, the hub cannot place ovulation. Then log a few temperatures in **Check-in**.
 
 ## What you log
 
@@ -24,7 +26,7 @@ If it does not work, the chance stays **low** for many days. Then check the peri
 | Cervical position | Height, firmness and openness |
 | OPK or LH test | Negative, low, high, peak |
 | Intercourse | With a protected or unprotected tag |
-| Basal body temperature | Your waking temperature to two decimals |
+| Basal body temperature | Your waking temperature to two decimals. Logged in **Check-in**, not the Cycle Log |
 | Pregnancy test | Negative, faint, positive |
 
 ## What you get back

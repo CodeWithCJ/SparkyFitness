@@ -41,7 +41,7 @@ The **Data source** list shows each provider with its number of entries. Choose 
 
 It removes synced diary entries: food, workouts, sleep, water and custom check-in measurements. It also removes the provider's own daily summaries, vitals and health samples, which include step totals, VO2 max, resting heart rate and SpO2.
 
-It keeps your food and exercise library, the standard check-in values in **Check-In** (weight, steps, body fat, height), and everything you typed yourself. The action cannot be undone, so take a backup first.
+It keeps your food and exercise library, the standard check-in values in **Check-In** (weight, steps, body fat, height), and the entries you made yourself, which carry no provider. A note or a change you made on a synced entry does not stay: the entry still belongs to the provider, so it goes with the rest. The action cannot be undone, so take a backup first.
 
 If it does not work, the import stops with a list of duplicate names: remove those foods or exercises from the file and import again.
 

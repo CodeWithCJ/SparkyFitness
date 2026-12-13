@@ -35,7 +35,7 @@ Each day shows its own **Daily Total for Sunday** and so on, with calories, prot
 
 The **Status** column reads **Active** or **Inactive**. **Duration** shows the dates, or **Indefinite** when there is no end date.
 
-Open the **Actions** menu on a row to switch a plan with **Activate** or **Deactivate**. A deactivated plan keeps its template; it stops writing to the Diary.
+Open the **Actions** menu on a row to switch a plan with **Activate** or **Deactivate**. A deactivated plan keeps its template, and it stops writing to the Diary. **Deactivate also removes the copies it already made from today onward**; earlier days stay, because a diary entry is a copy of the plan at that moment.
 
 ## Edit or delete
 

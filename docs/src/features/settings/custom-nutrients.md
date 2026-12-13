@@ -32,7 +32,7 @@ The **Existing Custom Nutrients** table lists each nutrient with its unit and al
 - The pencil edits the name, the unit and the aliases in the row. **Save** writes them, **Cancel** stops.
 - The bin asks **Are you absolutely sure?** and offers **Also remove from past goals and diary entries?**
   - Ticked, the nutrient and its logged values go from your goals and diary.
-  - Unticked, your diary entries and past goals keep their values. The nutrient still goes from your food library, your supplement definitions, your goal presets, and today's and later goals.
+  - Unticked, your diary entries and dated past goals keep their values. The nutrient still goes from your food library, your supplement definitions, your goal presets, today's and later goals, and the default goal, which has no date and can also stand for a past date.
 
 The delete cannot be undone.
 

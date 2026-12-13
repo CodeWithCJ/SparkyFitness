@@ -11,15 +11,15 @@ The Cycle Hub has five modes. Three are ready to use; **Postpartum** and **Menop
 3. Pick **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware**.
 4. Press **Save Preferences** at the bottom of the page.
 
-The pick alone changes nothing: it is a draft until you save. A **Cycle settings updated.** message confirms the save, and the hub then shows the cards for that mode. **Log**, **Insights** and the Care tools change with it; **Pregnancy Tracking** replaces the cycle tiles with the week count and the **Kick counter**.
+The pick alone changes nothing: it is a draft until you save. A **Cycle settings updated.** message confirms the save, and the hub then shows the cards for that mode. **Log**, **Insights** and the Care tools change with it; **Pregnancy Tracking** replaces the cycle tiles with the week count and the **Kick counter**. The first time, it opens **Start pregnancy tracking** first: choose a last period, a due date or a conception date, then save the form. The week count and the kick counter appear after that.
 
-If it does not work, check for the **Cycle settings updated.** message: a reload without saving brings the old mode back, so pick the mode and save again. The prediction tiles stay empty when the mode no longer forecasts a period.
+If it does not work, check for the **Cycle settings updated.** message: a reload without saving brings the old mode back, so pick the mode and save again. In **Postpartum** and **Menopause-aware**, the ovulation and fertile-window tiles stay empty, while **Next period** still shows a date when you have period history.
 
 | | Standard | Trying to conceive | Pregnancy | Postpartum | Menopause |
 | --- | :---: | :---: | :---: | :---: | :---: |
 | Status | Ready | Ready | Ready | Placeholder | Placeholder |
 | Flow logging | Yes | Yes | No | Lochia only | No |
-| Cycle predictions | Next 3 cycles | Next 3 cycles | No | No | No |
+| Cycle predictions | Next 3 cycles | Next 3 cycles | No | Period dates only | Period dates only |
 | Fertile window and ovulation | Estimated | Advanced | No | No | No |
 | BBT and ovulation confirmation | Yes | Yes | No | No | No |
 | Symptoms | By cycle phase | By cycle phase | By trimester | By recovery stage | Hot flashes |
@@ -46,7 +46,7 @@ It is fully active and offered during onboarding. The due date counts down, the 
 
 ## Postpartum and menopause
 
-You can pick either mode now. The cycle predictions stop, so no period is forecast for you. Onboarding does not offer them.
+You can pick either mode now. Onboarding does not offer them. The ovulation and fertile-window estimates stop, so nothing is marked as fertile. **Next period** still shows a date when you have period history, because the hub still counts the days between periods.
 
 The planned trackers are not built yet:
 
