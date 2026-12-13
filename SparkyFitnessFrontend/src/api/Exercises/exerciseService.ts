@@ -1,4 +1,5 @@
 import { apiCall } from '@/api/api';
+import i18n from 'i18next';
 import { ExerciseCSVData } from '@/pages/Exercises/ExerciseImportCSV';
 import {
   Exercise,
@@ -7,7 +8,13 @@ import {
   ExerciseOwnershipFilter,
   HistoryImportEntry,
 } from '@/types/exercises';
-import { exerciseSnapshotResponseSchema } from '@workspace/shared';
+import {
+  EXERCISE_IMPORT_MAX_IMAGES,
+  EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+  EXERCISE_IMPORT_MAX_ROWS,
+  exerciseImportImageUrls,
+  exerciseSnapshotResponseSchema,
+} from '@workspace/shared';
 import type { BodyFigure, ImportFitResponse } from '@workspace/shared';
 import z from 'zod';
 
@@ -231,13 +238,96 @@ export const getExerciseById = async (id: string): Promise<Exercise> => {
   };
 };
 
+interface ExerciseImportConflict {
+  status?: number;
+  data?: { duplicates?: { name: string }[] };
+}
+
+const isExerciseImportConflict = (
+  error: unknown
+): error is ExerciseImportConflict =>
+  !!error &&
+  typeof error === 'object' &&
+  (error as ExerciseImportConflict).status === 409 &&
+  Array.isArray((error as ExerciseImportConflict).data?.duplicates);
+
+// Splits exercises into requests the server accepts: at most
+// EXERCISE_IMPORT_MAX_ROWS exercises and EXERCISE_IMPORT_MAX_IMAGES image URLs
+// each. One exercise over the per-exercise image limit is left for the server
+// to refuse with its own message.
+const exerciseImportBatches = <T extends { images?: unknown }>(
+  exercises: readonly T[]
+): T[][] => {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let images = 0;
+  for (const exercise of exercises) {
+    const count = exerciseImportImageUrls(exercise.images).length;
+    if (
+      current.length > 0 &&
+      (current.length >= EXERCISE_IMPORT_MAX_ROWS ||
+        images + count > EXERCISE_IMPORT_MAX_IMAGES)
+    ) {
+      batches.push(current);
+      current = [];
+      images = 0;
+    }
+    current.push(exercise);
+    images += count;
+  }
+  batches.push(current);
+  return batches;
+};
+
 export const importExercisesFromJson = async (
   exercises: Omit<ExerciseCSVData, 'id'>[]
 ): Promise<unknown> => {
-  return apiCall('/exercises/import-json', {
-    method: 'POST',
-    body: { exercises },
-  });
+  // The server takes a limited number of exercises and images per request,
+  // so a large file goes in several requests. Duplicates are reported per
+  // request; they are gathered and reported once at the end, as for a single
+  // request.
+  // An exercise over the per-exercise image limit would be refused only with
+  // its own request, after earlier requests were saved; check it first so
+  // nothing is saved from a file the server would refuse. The mutation's
+  // error handler shows the message.
+  const tooManyImages = exercises.find(
+    (exercise) =>
+      exerciseImportImageUrls(exercise['images']).length >
+      EXERCISE_IMPORT_MAX_IMAGES_PER_ROW
+  );
+  if (tooManyImages) {
+    const description = i18n.t(
+      'exercise.addExerciseDialog.importTooManyImagesDescription',
+      '{{name}} lists {{count}} images. Each exercise can have at most {{max}}. Nothing was imported.',
+      {
+        name: tooManyImages['name'],
+        count: exerciseImportImageUrls(tooManyImages['images']).length,
+        max: EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+      }
+    );
+    throw new Error(description);
+  }
+  let conflict: ExerciseImportConflict | null = null;
+  const duplicates: { name: string }[] = [];
+  let lastResult: unknown = null;
+  for (const batch of exerciseImportBatches(exercises)) {
+    try {
+      lastResult = await apiCall('/exercises/import-json', {
+        method: 'POST',
+        body: { exercises: batch },
+      });
+    } catch (error) {
+      if (!isExerciseImportConflict(error)) throw error;
+      conflict ??= error;
+      duplicates.push(...(error.data?.duplicates ?? []));
+    }
+  }
+  if (conflict) {
+    throw Object.assign(conflict, {
+      data: { ...conflict.data, duplicates },
+    });
+  }
+  return lastResult;
 };
 export const importExerciseHistory = async (
   entries: HistoryImportEntry[]

@@ -112,6 +112,7 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  exerciseOffersSides,
   effectiveMetricColumn,
   isMetricClampedToRpe,
   isWarmupSetType,
@@ -127,6 +128,7 @@ import { useActiveWorkoutIntervalLifecycle } from '../hooks/useActiveWorkoutInte
 import { useActiveWorkoutDiscard } from '../hooks/useActiveWorkoutDiscard';
 import { useActiveWorkoutFinish } from '../hooks/useActiveWorkoutFinish';
 import { useActiveWorkoutExerciseActions } from '../hooks/useActiveWorkoutExerciseActions';
+import { useHydrateWorkoutExerciseSettings } from '../hooks/useHydrateWorkoutExerciseSettings';
 import { useLiveCoachingSignals } from '../hooks/useLiveCoachingSignals';
 import { FocusLogLockContext } from '../components/focusLogLock';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -492,6 +494,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     runNavigationAction,
     setRestSheetRef,
   });
+  // An exercise can arrive without how weight and reps count; without it the
+  // set menu has no left and right sides.
+  useHydrateWorkoutExerciseSettings();
 
   const [metricMenu, setMetricMenu] = useState<{
     anchor: AnchorRect;
@@ -974,6 +979,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       if (set) return set.set_type ?? 'normal';
     }
     return null;
+  }, [setTypeMenu, session]);
+  const setSideCurrent = useMemo(() => {
+    if (setTypeMenu == null || session == null) return null;
+    for (const exercise of session.exercises) {
+      const set = exercise.sets.find((s) => String(s.id) === setTypeMenu.setId);
+      if (set) return set.side ?? null;
+    }
+    return null;
+  }, [setTypeMenu, session]);
+  // Side items only on a one-sided exercise, or one with a side already set.
+  const setSideAllowed = useMemo(() => {
+    if (setTypeMenu == null || session == null) return false;
+    const exercise = session.exercises.find((e) =>
+      e.sets.some((s) => String(s.id) === setTypeMenu.setId)
+    );
+    return exercise != null && exerciseOffersSides(exercise);
   }, [setTypeMenu, session]);
 
   const { handleDiscard } = useActiveWorkoutDiscard({
@@ -1591,6 +1612,30 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           )
         }
         onSelectType={handleSelectSetType}
+        currentSide={setSideCurrent}
+        onSelectSide={
+          setSideAllowed
+            ? (side) => {
+                const setId = setTypeMenu?.setId;
+                if (setId != null) {
+                  useActiveWorkoutStore
+                    .getState()
+                    .updateSetField(setId, { side });
+                }
+              }
+            : undefined
+        }
+        onAddOtherSide={
+          setSideAllowed
+            ? () => {
+                const setId = setTypeMenu?.setId;
+                if (setId != null) {
+                  useActiveWorkoutStore.getState().addOtherSideSet(setId);
+                }
+                setSetTypeMenu(null);
+              }
+            : undefined
+        }
         onSelectMetric={(metric) =>
           useAppPreferencesStore.getState().setActiveWorkoutMetricColumn(metric)
         }

@@ -154,6 +154,9 @@ export function needsOutsideApproval(name: string, input: unknown): boolean {
   );
 }
 
+const isOutsideToolName = (name?: string): boolean =>
+  !!name && (name.startsWith('mcp_') || name === 'web_search');
+
 export function outsideResultSeen(
   messages: readonly ApprovalMessage[],
   steps: readonly ResultStep[] = []
@@ -184,7 +187,8 @@ export function outsideResultSeen(
           (Array.isArray(message.content) ? message.content : [])
         ).some(
           (part: ApprovalPart) =>
-            part.type.startsWith('tool-mcp_') &&
+            (part.type.startsWith('tool-mcp_') ||
+              part.type === 'tool-web_search') &&
             // An error's text came from the outside server too.
             ((Object.hasOwn(part, 'output') && part.output !== undefined) ||
               part.state === 'output-error')
@@ -193,12 +197,12 @@ export function outsideResultSeen(
     steps.some(
       (step) =>
         step.toolResults?.some((result) =>
-          result.toolName.startsWith('mcp_')
+          isOutsideToolName(result.toolName)
         ) ||
         // A tool error is not in toolResults, and its text is the server's.
         step.content?.some(
           (part) =>
-            part.type === 'tool-error' && !!part.toolName?.startsWith('mcp_')
+            part.type === 'tool-error' && isOutsideToolName(part.toolName)
         )
     )
   );

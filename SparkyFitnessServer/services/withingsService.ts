@@ -239,7 +239,14 @@ async function syncWithingsData(
         tz
       );
     }
-    if (bundle.sleep || bundle.sleep_summary) {
+    // The sleep processor replaces every Withings entry in the range, so a
+    // failed summary fetch would leave stage-only entries without the scores.
+    if (bundle.sleep_summary === null) {
+      log(
+        'warn',
+        `[withingsService] Sleep summary fetch failed for user ${userId}; stored Withings sleep left as it is for this run.`
+      );
+    } else if (bundle.sleep || bundle.sleep_summary) {
       await withingsDataProcessor.processWithingsSleepData(
         userId,
         userId,

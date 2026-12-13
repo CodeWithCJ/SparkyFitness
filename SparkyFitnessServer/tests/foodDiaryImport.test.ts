@@ -285,6 +285,36 @@ describe('importFoodDiaryEntriesInBulk', () => {
     expect(firstSourceId).toBe(secondSourceId);
   });
 
+  it('saves a row sent in a later request under its place in the whole file', async () => {
+    (foodRepository.findVisibleFoodByName as any).mockResolvedValue({
+      id: 'food-1',
+      default_variant_id: 'variant-1',
+    });
+    (foodRepository.getFoodVariantsByFoodId as any).mockResolvedValue([
+      { id: 'variant-1', serving_unit: 'g', is_default: true },
+    ]);
+    (foodRepository.createFoodEntry as any).mockResolvedValue({
+      id: 'entry-1',
+    });
+
+    // Two identical rows: one alone as row 0, one sent later as row 5000.
+    const row = { ...baseRow };
+    await importFoodDiaryEntriesInBulk('user-1', 'user-1', [row], {});
+    await importFoodDiaryEntriesInBulk(
+      'user-1',
+      'user-1',
+      [row],
+      {},
+      false,
+      'per_portion',
+      [5000]
+    );
+    const calls = (foodRepository.createFoodEntry as any).mock.calls;
+
+    expect(calls[0][0].source_id).not.toBe(calls[1][0].source_id);
+    expect(calls[1][0].source_id).toMatch(/\|5000$/);
+  });
+
   it('creates an ad-hoc meal group when meal_name does not match a saved meal', async () => {
     (mealRepository.searchMeals as any).mockResolvedValue([]);
     (foodEntryMealRepository.createFoodEntryMeal as any).mockResolvedValue({
