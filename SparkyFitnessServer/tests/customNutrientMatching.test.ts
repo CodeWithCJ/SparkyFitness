@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeNutrientName } from '@workspace/shared';
+import {
+  convertNutrientAmount,
+  normalizeNutrientName,
+  normalizeNutrientUnit,
+} from '@workspace/shared';
 import {
   buildAliasIndex,
   applyCustomNutrientMatches,
@@ -16,6 +20,24 @@ describe('normalizeNutrientName', () => {
   it('is idempotent', () => {
     const once = normalizeNutrientName('Magnesium, Mg');
     expect(normalizeNutrientName(once)).toBe(once);
+  });
+});
+
+describe('microgram unit aliases', () => {
+  it('normalizes Greek mu to the canonical microgram unit', () => {
+    expect(normalizeNutrientUnit('μg')).toBe('µg');
+  });
+
+  it('converts Greek mu in the source unit', () => {
+    const result = convertNutrientAmount(2, 'μg', 'mg');
+    expect(result).not.toBeNull();
+    expect(result).toBeCloseTo(0.002, 12);
+  });
+
+  it('converts Greek mu in the target unit', () => {
+    const result = convertNutrientAmount(2, 'mg', 'μg');
+    expect(result).not.toBeNull();
+    expect(result).toBeCloseTo(2000, 10);
   });
 });
 

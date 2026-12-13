@@ -2087,6 +2087,57 @@ describe('openFoodFactsService', () => {
       },
     };
 
+    it('preserves trace nutrients before custom unit conversion', () => {
+      const product = {
+        ...baseProduct,
+        nutriments: {
+          ...baseProduct.nutriments,
+          'vitamin-b12_100g': 5.91724e-7,
+          'vitamin-b12_unit': 'g',
+          selenium_100g: 0.000009421,
+          selenium_unit: 'g',
+          'vitamin-d_100g': 0,
+          'vitamin-d_unit': 'g',
+        },
+      };
+      const reference = mapOpenFoodFactsProduct(product, { autoScale: false });
+      const serving = mapOpenFoodFactsProduct(product);
+      expect(
+        reference.default_variant.provider_nutrients['vitamin b12']
+      ).toBeCloseTo(5.91724e-7, 15);
+      expect(serving.default_variant.provider_nutrients.selenium).toBeCloseTo(
+        0.000009421 * 0.5,
+        14
+      );
+      expect(serving.default_variant.provider_nutrients['vitamin d']).toBe(0);
+    });
+
+    it.each([
+      { unit: 'μg', normalizedUnit: 'µg', expected: 9.421 },
+      { unit: ' µg ', normalizedUnit: 'µg', expected: 9.421 },
+      { unit: 'ng', normalizedUnit: 'ng', expected: 9421 },
+      { unit: 'kg', normalizedUnit: 'kg', expected: 0.000000009421 },
+    ])('converts OFF grams to $unit', ({ unit, normalizedUnit, expected }) => {
+      const result = mapOpenFoodFactsProduct(
+        {
+          ...baseProduct,
+          nutriments: {
+            ...baseProduct.nutriments,
+            selenium_100g: 0.000009421,
+            selenium_unit: unit,
+          },
+        },
+        { autoScale: false }
+      );
+      expect(result.default_variant.provider_nutrients.selenium).toBeCloseTo(
+        expected,
+        14
+      );
+      expect(result.default_variant.provider_nutrient_units.selenium).toBe(
+        normalizedUnit
+      );
+    });
+
     it('decodes HTML entities in the name and brand', () => {
       const result = mapOpenFoodFactsProduct({
         ...baseProduct,

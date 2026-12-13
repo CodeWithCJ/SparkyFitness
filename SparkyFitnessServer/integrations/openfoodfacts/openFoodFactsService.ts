@@ -1079,6 +1079,8 @@ const GRAMS_TO_UNIT: Record<string, number> = {
   µg: 1000000,
   mcg: 1000000,
   ug: 1000000,
+  ng: 1000000000,
+  kg: 0.001,
 };
 
 // OFF ships several `*_100g` fields that are scores/estimates, not nutrients.
@@ -1315,13 +1317,16 @@ function extractOffProviderNutrients(
 
     processedBases.add(base);
 
-    const unit = String(nutriments[`${base}_unit`] || '').toLowerCase();
-    const factor = GRAMS_TO_UNIT[unit] ?? 1;
+    const unit = normalizeNutrientUnit(
+      String(nutriments[`${base}_unit`] || '')
+    );
+    const factor = GRAMS_TO_UNIT[unit.toLowerCase()] ?? 1;
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 
-    values[name] = Math.round(value * factor * scale * 1000) / 1000;
-    if (unit) units[name] = normalizeNutrientUnit(unit);
+    // Preserve trace amounts until the custom nutrient unit is applied.
+    values[name] = value * factor * scale;
+    if (unit) units[name] = unit;
   }
   return { values, units };
 }

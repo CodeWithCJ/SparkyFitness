@@ -24,6 +24,7 @@ const NUTRIENT_UNIT_ALIASES: Record<string, string> = {
   mg: 'mg',
   ug: 'µg',
   µg: 'µg',
+  μg: 'µg',
   mcg: 'µg',
   kcal: 'kcal',
   kj: 'kJ',
@@ -65,8 +66,8 @@ export function convertNutrientAmount(
   toUnit: string | undefined
 ): number | null {
   if (!fromUnit || !toUnit) return null;
-  const from = fromUnit.trim().toLowerCase();
-  const to = toUnit.trim().toLowerCase();
+  const from = normalizeNutrientUnit(fromUnit).toLowerCase();
+  const to = normalizeNutrientUnit(toUnit).toLowerCase();
   if (!from || !to) return null;
   if (from === to) return value;
   const fromMass = MASS_TO_GRAMS[from];
