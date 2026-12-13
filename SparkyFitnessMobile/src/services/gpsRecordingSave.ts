@@ -110,7 +110,7 @@ export async function recordingCaloriesPerHour(
 ): Promise<number | null> {
   const exercise = await findRecordingExercise(activity);
   if (!exercise) return FALLBACK_CALORIES_PER_HOUR[activity];
-  const cardio = exercise.category?.toLowerCase() === 'cardio';
+  const cardio = exercise.category?.trim().toLowerCase() === 'cardio';
   return cardio && exercise.calories_per_hour > 0
     ? exercise.calories_per_hour
     : null;

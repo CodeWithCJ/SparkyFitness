@@ -227,7 +227,11 @@ describe('ExerciseFormScreen — buildEditPayload', () => {
   });
 
   it('preserves the stored category when its picker label is normalized', () => {
-    const exercise = { ...baseExercise, category: ' Mobility ' };
+    const exercise: Exercise = {
+      ...baseExercise,
+      category: ' Mobility ',
+      modality: 'duration',
+    };
     const state = {
       name: exercise.name,
       category: 'mobility',

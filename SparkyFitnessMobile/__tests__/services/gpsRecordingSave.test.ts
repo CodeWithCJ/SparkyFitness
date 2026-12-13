@@ -148,18 +148,21 @@ describe('resolveRecordingExercise', () => {
 });
 
 describe('recordingCaloriesPerHour', () => {
-  it('is the library cardio exercise rate, the one the server applies', async () => {
-    mockedSearch.mockResolvedValue([
-      exercise({
-        id: 'c',
-        name: 'Running',
-        category: 'cardio',
-        calories_per_hour: 720,
-      }),
-    ]);
-    expect(await recordingCaloriesPerHour('run')).toBe(720);
-    expect(mockedCreateExercise).not.toHaveBeenCalled();
-  });
+  it.each(['cardio', ' Cardio '])(
+    'uses the library calorie rate for category %j',
+    async (category) => {
+      mockedSearch.mockResolvedValue([
+        exercise({
+          id: 'c',
+          name: 'Running',
+          category,
+          calories_per_hour: 720,
+        }),
+      ]);
+      expect(await recordingCaloriesPerHour('run')).toBe(720);
+      expect(mockedCreateExercise).not.toHaveBeenCalled();
+    }
+  );
 
   it('is the fallback rate when the library has none, without creating one', async () => {
     mockedSearch.mockResolvedValue([]);
