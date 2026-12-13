@@ -17,13 +17,17 @@ interface FoodUnitsLineProps {
   className?: string;
 }
 
-const labelOf = (unit: RowUnit): string =>
-  unit.serving_description?.trim()
-    ? formatServingDescription(unit.serving_description)
-    : `${formatLocalizedNumber(unit.serving_size, {
-        // A fraction of a unit stays visible instead of rounding to 0.
-        maximumFractionDigits: 6,
-      })} ${formatServingUnit(unit.serving_unit)}`.trim();
+const labelOf = (unit: RowUnit): string => {
+  const description = unit.serving_description?.trim();
+  if (description) return formatServingDescription(description);
+  // A food can reach a row without a default serving at all.
+  const size = Number(unit.serving_size);
+  if (!Number.isFinite(size)) return '';
+  // A fraction of a unit stays visible instead of rounding to 0.
+  return `${formatLocalizedNumber(size, {
+    maximumFractionDigits: 6,
+  })} ${formatServingUnit(unit.serving_unit)}`.trim();
+};
 
 /**
  * The other units a food offers, under its serving label (#3929), so a row can
