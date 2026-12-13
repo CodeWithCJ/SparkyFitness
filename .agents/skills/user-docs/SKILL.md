@@ -49,7 +49,7 @@ Do the same for entry rows, badges, empty states, and dialogs (each step of a di
 - Web only, light theme, no mobile shots.
 - Store under `docs/src/public/screenshots/<area>/<name>.png`. Cards live in `.../<area>/cards/<card>.png`. Lowercase, hyphenated, descriptive: `cards/blood-alcohol.png`, not `Screenshot 2026-12-12.png`.
 - One card per picture. Capture the card, not the whole page, unless the page text is about the whole page.
-- Mask the account: `Welcome Demo User`, `demo@example.com`, a plain avatar.
+- Mask the account: `Welcome Demo User`, `demo@example.com`, a plain avatar. Mask only the values the account holds: a pattern that rewrites every IP or URL also changes the app's own help text. Check each sentence in the picture against `en/translation.json`.
 - Output is 1x (`--force-device-scale-factor=1`), so a card is about 1366 px wide. A full-page shot gets `sips --resampleWidth 1400`.
 - Look at every capture before you reference it. Check for an empty state, a modal in the way, or a cut-off edge.
 
@@ -78,7 +78,7 @@ A clip is for a flow of two or three steps. For one screen, stills are better: a
 
 One Chrome window stays open and the script connects to it. Never launch a fresh browser per shot, close the window, call `page.bringToFront()`, or `page.setViewportSize()` — each one makes the app lay out again and the next shot differs.
 
-Do not put windows in front of the person using the computer. The app lives in one tab of that window: use it, do not open more tabs there. To check a built docs page, run `node /tmp/sparky-docs-tools/docs-shot.mjs <path.html> <out.png>` — it starts a headless Chrome with its own profile, so nothing appears on screen. If tabs are left over, `tidy-tabs.mjs` closes the localhost and duplicate ones and keeps the app tab.
+Do not put windows in front of the person using the computer. The app lives in one tab of that window: use it, do not open more tabs there. To check a built docs page, take its picture with a headless Chrome that has its own profile, so nothing appears on screen. If tabs are left over, close the localhost and duplicate ones and keep the app tab.
 
 ```bash
 open -na "Google Chrome" --args --remote-debugging-port=9222 \
@@ -86,7 +86,7 @@ open -na "Google Chrome" --args --remote-debugging-port=9222 \
   --force-device-scale-factor=1 --window-position=40,40 --window-size=1420,1000
 ```
 
-Scripts live in `/tmp/sparky-docs-tools` and use `playwright-core` with `chromium.connectOverCDP('http://127.0.0.1:9222')`. The pattern:
+Capture scripts are local and not in the repo; keep them in a scratch folder. They use `playwright-core` with `chromium.connectOverCDP('http://127.0.0.1:9222')`. The pattern:
 
 1. Connect, force `localStorage.setItem('theme','light')` with `addInitScript`.
 2. `page.goto` the app and wait for a heading you know is on the page.

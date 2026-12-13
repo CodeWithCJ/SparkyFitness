@@ -69,13 +69,14 @@ open -na "Google Chrome" --args --remote-debugging-port=9222 \
 ```
 
 ```js
-// /tmp/sparky-docs-tools/shot.mjs
+// shot.mjs: a local capture script, kept outside the repo.
 import { chromium } from 'playwright-core';
+const APP_URL = 'https://<your-demo-host>/';
 const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
 const ctx = browser.contexts()[0];
 await ctx.addInitScript(() => localStorage.setItem('theme', 'light'));
-const page = ctx.pages().find((p) => p.url().includes('fitdev'));
-await page.goto('https://<host>/', { waitUntil: 'load' });
+const page = ctx.pages().find((p) => p.url().startsWith(APP_URL)) ?? ctx.pages()[0];
+await page.goto(APP_URL, { waitUntil: 'load' });
 for (let i = 0; i < 15; i++) {
   if (await page.getByText('Daily Energy Goal').count()) break;
   await page.waitForTimeout(2000);
@@ -98,6 +99,7 @@ Traps, each one hit before:
 - `page.setViewportSize()` makes the app re-lay out. Do not call it.
 - `page.bringToFront()` steals the window from the user. Do not call it.
 - A clip in page coordinates outside the viewport throws `Clipped area is either empty`. Measure again after scrolling and clip the viewport rectangle.
+- A broad mask rewrites the app's own text too. A pass that turns every dotted number into an example IP, or every `http` word into `https://example.com`, also changes help text such as the private network ranges in Global AI settings and the `http://localhost:*` redirect patterns in Login Management. Mask the values the account holds, then check every sentence the app prints against `SparkyFitnessFrontend/public/locales/en/translation.json`.
 - A hidden card (no data, feature off) is not in the DOM at all, so the find returns nothing. Seed the data or leave the page without a picture and say so.
 
 ## Missing data

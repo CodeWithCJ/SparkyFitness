@@ -12,18 +12,6 @@ This is the repo-root monorepo guide for SparkyFitness. Use it to choose the rig
 
 Package-level guides win. For work inside a package, follow that package's `AGENTS.md` when present, otherwise its `CLAUDE.md`.
 
-## Review session names
-
-- When you review a pull request, analyse a GitHub issue, check merge readiness, or analyse a feature request that has an issue or PR number, name the chat or work session after that number.
-- Find the number and the repo first. The number comes from the link, the words, or the branch name. Never guess a number.
-- Name a PR review `PR <number> - <short subject>`.
-- Name an issue analysis `Issue <number> - <short subject>`.
-- Name a feature analysis tied to an issue `Issue <number> - <short subject>`.
-- Keep the subject to four or five words, in the words the repo uses.
-- Search for the number before you start a session. If a session already exists for that number, use it again instead of starting a second one.
-- If a session already exists with a vague title, rename it to this pattern.
-- The same rule is in `.claude/skills/github-review-chat-names/SKILL.md`, so Claude Code and Antigravity follow it too.
-
 ## Scope
 
 - Start here when work begins at repo root or spans multiple packages.
