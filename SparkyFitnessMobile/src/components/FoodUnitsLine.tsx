@@ -20,9 +20,10 @@ interface FoodUnitsLineProps {
 const labelOf = (unit: RowUnit): string =>
   unit.serving_description?.trim()
     ? formatServingDescription(unit.serving_description)
-    : `${formatLocalizedNumber(unit.serving_size)} ${formatServingUnit(
-        unit.serving_unit
-      )}`.trim();
+    : `${formatLocalizedNumber(unit.serving_size, {
+        // A fraction of a unit stays visible instead of rounding to 0.
+        maximumFractionDigits: 6,
+      })} ${formatServingUnit(unit.serving_unit)}`.trim();
 
 /**
  * The other units a food offers, under its serving label (#3929), so a row can

@@ -845,7 +845,9 @@ export function CreateFoodMode({
     const saveEquivalentsAsync = (foodId: string) => {
       if (cleanEquivalents.length === 0) return;
       const groupNutrition = buildVariantFromFormData(data);
-      void Promise.all(
+      // allSettled, not all: one failed equivalent must not hide the units
+      // that did save.
+      void Promise.allSettled(
         cleanEquivalents.map((eq) =>
           createFoodVariant({
             food_id: foodId,
@@ -871,21 +873,22 @@ export function CreateFoodMode({
             alcohol_g: groupNutrition.alcohol_g,
           })
         )
-      )
-        .then(() => {
-          // A food row may have read this food's units before its equivalents
-          // were stored, leaving only the default serving cached; refresh them
-          // so the list shows the units that were just saved.
+      ).then((results) => {
+        // A food row may have read this food's units before its equivalents
+        // were stored, leaving only the default serving cached; refresh them
+        // so the list shows the units that were just saved.
+        if (results.some((result) => result.status === 'fulfilled')) {
           invalidateFoodCaches(queryClient, foodId);
-        })
-        .catch(() => {
+        }
+        if (results.some((result) => result.status === 'rejected')) {
           Toast.show({
             type: 'error',
             text1: t('createFood.errors.equivalentsSaveFailed', {
               defaultValue: 'Some equivalent units could not be saved',
             }),
           });
-        });
+        }
+      });
     };
 
     if (isSelectionMode) {
