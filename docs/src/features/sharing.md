@@ -1,47 +1,50 @@
 # Sharing
 
-SparkyFitness gives you several ways to share your data: with people you trust, with AI assistants and other apps, or as files for your own analysis.
+![The Data Export block, with its CSV delimiters and button](/screenshots/settings/data-export.png)
 
-## Share with people
+Three ways to share: with people, with apps, and as a file you keep.
 
-**Family & friends**: invite family members and friends to view or log data on your behalf. Each invitation has its own permission level, from read-only access to full diary management (including managing your symptoms). Set up invitations under **Settings → Family Access**, and see the full permission matrix in [Family & Friends Sharing](/features/family-friends-sharing).
+## With people
 
-**Challenges**: compete with friends on the same server, sharing only your scores, display name and workout summaries. See [Challenges](/features/challenges).
+**Family & friends** lets someone read or log data for you. Each invitation carries its own permissions, from reports only to the whole diary. Set them in **Settings → Family Access**; the [permission table](/features/family-friends-sharing) shows what each one opens.
 
-**Public sharing**: individual foods and exercises can be shared with everyone:
+**Challenges** share your display name, your scores and the workouts behind them, and nothing else. See [Challenges](/features/challenges).
 
-- In the [Food Database Manager](/features/food/food-database-manager), open a food's actions and choose **Share with public** (or **Make private**)
-- In the [Exercise Database Manager](/features/exercises/exercise-database-manager), the same action is labeled **Share Public** (or **Make Private**)
-- Public items show up for everyone in food and exercise search under the **Public** ownership filter, and in meal builders
+**Public foods and exercises** are visible to everyone using the server.
 
+| Where | The control |
+| --- | --- |
+| [Food Database Manager](/features/food/food-database-manager) | A row's **...** menu, then **Share with public** or **Make private** |
+| [Exercise Database Manager](/features/exercises/exercise-database-manager) | The row menu, then **Share Public** or **Make Private** |
 
-## Share with apps (API keys)
+A public item appears in search under the **Public** filter and in the meal builders.
 
-Generate API keys under **Settings → Developer & Integrations → API Key Management**:
+## With apps
 
-- Press **Generate New Key** and give it a name
-- Choose an **Expires In** period: **Never**, **7 Days**, **30 Days**, **90 Days**, or **1 Year**
-- Choose the **Access** level:
-  - **Full access**: the key can read and write your data
-  - **Read-only**: the key can read your data but every write request is rejected (use this for AI assistants and dashboards that only need to look at your data)
-- The key is shown once: copy it to a secure place
-- Each key in the list shows its scope badge, created date, expiry, and last-used time, and you can disable or delete it at any time
+**Settings → Developer & Integrations → API Key Management** makes keys for other apps and for AI assistants.
 
-Keys are the credential for the [MCP Server](/features/mcp-server), which lets AI assistants read and act on your data. See that page for how to connect a client.
+1. Open that section and press **Generate New Key**.
+2. Give the key a name, an **Expires In** and an **Access** level.
+3. Copy the key at once; the section shows it one time only.
+4. Paste it into the other app. The key's row then shows its last use.
 
+If it does not work, the other app replies 401, so the key was deleted, has expired or is read-only and the app tried to write. Check the row's badge, and make a key with **Full access** if the app writes.
 
-## Export your data
+| Control | What it does |
+| --- | --- |
+| **Generate New Key** | Names the key and shows it once |
+| **Expires In** | Never, 7 days, 30 days, 90 days or 1 year |
+| **Access** | **Full access** reads and writes; **Read-only** refuses every write |
+| The key list | Scope badge, created date, expiry and last use, with disable and delete |
 
-- **Full data export**: under **Settings → Profile & Account → Data Export**, download everything as CSV (choose comma or semicolon as the separator). Any cell a spreadsheet would read as a formula, such as a food, brand or meal name starting with `=`, `+`, `-` or `@` (a single number is left as it is), is written with an apostrophe in front, so it opens as text; some programs, such as LibreOffice, show that apostrophe
-- **Per-table exports**: every table in [Reports](/features/reports) has a **Download (CSV)** button, and the **Prescriber-Ready Data Export** card adds a **Print / Save PDF Report** for a doctor-ready summary
-- **Import**: the **Data Import** section in the same area can import a food database or food diary from CSV, so you can bring history from other tools.
+Use a read-only key for a dashboard or an assistant that only reads. A key is the credential for the [MCP Server](/features/mcp-server).
 
-## Related pages
+## As a file
 
-- [Family & Friends Sharing](/features/family-friends-sharing)
-- [MCP Server](/features/mcp-server)
-- [AI Nutrition Assistant](/features/ai-assistant)
-- [Reports](/features/reports)
-- [User Settings](/features/user-settings)
-- [Food Database Manager](/features/food/food-database-manager)
-- [Exercise Database Manager](/features/exercises/exercise-database-manager)
+**Settings → Profile & Account → Data Management** has **Data Export**. Pick a comma or a semicolon, then press **Export my diary (CSV)**. The file holds the diary entries, and for each day a summary with the totals, the goals and the exercise calories. Two limits: the file takes its days from your food entries, so a day with water or workouts and no food gets no summary row; and it reads the entries 500 at a time, so a single day that fills a page and carries on into the next can lose its summary row. It is not the whole account: [Backups](/features/settings/admin/backups) make the full copy, and the library, your profile and your settings are not in the file. A cell that a spreadsheet would run as a formula gets an apostrophe in front, so a food name starting with `=` opens as text. LibreOffice shows that apostrophe.
+
+Every table in [Reports](/features/reports) has its own **Download (CSV)**. The Prescriber-Ready card adds **Print / Save PDF Report** for an appointment.
+
+To bring data in instead, use the importers in the same area: a food database or a food diary from CSV, a workout history, or a health record. See [Importing your data](/features/data-import).
+
+Next step: [Family & Friends Sharing](/features/family-friends-sharing) to carry on from here.

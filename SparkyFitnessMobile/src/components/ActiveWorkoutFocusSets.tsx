@@ -181,6 +181,8 @@ interface FocusSetRowProps {
   onToggleSetDetail?: (setKey: string) => void;
   /** Read-only weight-derived column (Vol / 1RM / 10RM) in place of the effort input. */
   bodyWeightKg: number | null;
+  /** How the exercise's weight and reps count toward volume (#3157). */
+  loadConvention?: string | null;
   /** This row holds the keyboard; `activeField` names the input. */
   isFocused: boolean;
   activeField: SetInputField;
@@ -218,6 +220,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   onPressSetType,
   onToggleSetDetail,
   bodyWeightKg,
+  loadConvention,
   isFocused,
   activeField,
   nextSetKey,
@@ -425,6 +428,13 @@ const FocusSetRow = React.memo(function FocusSetRow({
       : undefined;
 
   const letter = setTypeLetter(set.set_type);
+  // L or R after the number for a set done on one side, as in the list view.
+  const sideLetter =
+    set.side === 'left'
+      ? t('workout.sideLeftShort', { defaultValue: 'L' })
+      : set.side === 'right'
+        ? t('workout.sideRightShort', { defaultValue: 'R' })
+        : '';
   const isCurrent = state === 'current';
   const unitLabel =
     weightUnit === 'kg'
@@ -525,7 +535,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
           >
             <View ref={setNumberRef} collapsable={false}>
               <HeroLabel accent>
-                {letter != null
+                {(letter != null
                   ? t('activeWorkout.focus.hero.typedSet', {
                       defaultValue: 'Set {{letter}}',
                       letter,
@@ -533,7 +543,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
                   : t('activeWorkout.focus.hero.setNumber', {
                       defaultValue: 'Set {{setNumber}}',
                       setNumber: displayNumber,
-                    })}
+                    })) + (sideLetter ? ` · ${sideLetter}` : '')}
               </HeroLabel>
             </View>
           </Pressable>
@@ -692,6 +702,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
       style={{ color: letterColor, fontVariant: ['tabular-nums'] }}
     >
       {letter ?? displayNumber}
+      {sideLetter}
     </Text>
   );
 
@@ -801,7 +812,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
                   set,
                   modality,
                   bodyWeightKg,
-                  weightUnit
+                  weightUnit,
+                  loadConvention
                 )}
               </Text>
             </View>
@@ -1210,6 +1222,7 @@ function ActiveWorkoutFocusSets({
             weightStep={weightStep}
             weightStepFrom={weightStepFrom}
             bodyWeightKg={bodyWeightKg}
+            loadConvention={exercise.exercise_snapshot?.load_convention}
             onPressSetType={onPressSetType}
             onToggleSetDetail={onToggleSetDetail}
             onCompleteSet={onCompleteSet}

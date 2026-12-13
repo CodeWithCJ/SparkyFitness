@@ -1,17 +1,31 @@
 # Bike Inventory
 
+![The Add bike dialog](/screenshots/exercises/equipment/bike-dialog.png)
+
 Keep a list of your bikes, see how far each one has gone, and track the wear on its parts (chain, tires, brake pads and so on) so you know when to replace them.
 
 Bikes sit next to the [shoe inventory](/features/exercises/shoe-inventory) in the same **Equipment** section. Your shoes are not affected.
 
----
-
-## Adding a bike
+## Add a bike
 
 1. Open **Equipment**: on the web it is at the bottom of the **Exercises** page; in the mobile app it is **Library > Equipment > Bikes**.
 2. Tap **Add bike**. **Name** is the only required field. Brand and model are optional.
 3. **Starting distance** is for a bike that already has some distance on it when you add it.
 4. Switch on **Use as my default bike** to have rides recorded in the mobile app (outdoor GPS rides) logged with that bike. Only one bike can be the default.
+5. Press **Save**. The bike joins the list with its distance and time.
+
+You see the bike in the **Equipment** list with its ride count and, once a part is fitted, how many parts are due.
+
+If it does not work, **Save** does nothing. Then check the **Name**: it is the only required field.
+
+**Add bike** takes these fields:
+
+| Field | What it does |
+| --- | --- |
+| Name | Required. The rest is optional |
+| Brand, model | For your own reference |
+| Starting distance | For a bike that already has distance on it |
+| Use as my default bike | Rides recorded in the app are saved with this bike. Only one bike can be the default |
 
 Distances follow your distance unit and are stored in kilometres.
 
@@ -30,6 +44,14 @@ Each bike has its own components. Open a bike in the mobile app and tap **Add co
 - **Installed on**: rides on this bike from that day on count towards the part.
 - **Expected life**: in distance, hours, or both. A new part starts from a default for its type (for example 4,000 km for a chain), which you can change. With both set the part is due when either is reached.
 
+**Add component** takes these fields:
+
+| Field | What it does |
+| --- | --- |
+| Type | Chain, cassette, tires, brake pads, cables, bar tape or custom |
+| Installed on | Rides from that day on count towards the part |
+| Expected life | In distance, hours or both. It starts from a default for the type, such as 4,000 km for a chain |
+
 The wear bar shows how much of the expected life is used. A part is **Due soon** from 80% and **Due now** from 100%; the bar stops at 100% but the percentage keeps counting. The bike list shows how many parts are due.
 
 ### Replacing and retiring
@@ -47,3 +69,5 @@ The web app lists your bikes with their distance, time and how many parts are du
 ## Family access
 
 Bikes follow the exercise diary. A family member with **Manage Diary** access can add bikes and components and link rides on your behalf; **View Reports** access can see them.
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

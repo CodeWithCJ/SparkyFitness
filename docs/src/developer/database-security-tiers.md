@@ -1,7 +1,5 @@
 # Database Security & RLS Tiers
 
-_Last updated: 2026-11-16_
-
 SparkyFitness uses PostgreSQL Row-Level Security (RLS) to enforce strict data isolation between accounts, caregivers, family members, and third-party integrations (API keys). This document covers the security design, context switching mechanism, and the three-tier database table classifications.
 
 ---

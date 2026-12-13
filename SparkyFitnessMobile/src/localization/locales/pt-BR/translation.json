@@ -1613,7 +1613,12 @@
       "logAllAsTaken": "Registrar todos como tomados",
       "skip": "Pular",
       "skipAll": "Pular todos",
-      "remindInMinutes": "Lembrar em {{minutes}} min"
+      "remindInMinutes": "Lembrar em {{minutes}} min",
+      "logWater": "Registrar água",
+      "logBrushing": "Registrar escovação",
+      "openCheckin": "Fazer check-in",
+      "endFast": "Encerrar jejum",
+      "openCoach": "Abrir coach"
     },
     "permission": {
       "notificationsOff": "Notificações desativadas",
@@ -3458,7 +3463,18 @@
     "healthActivityTypeHintHealthConnect": "Usado quando seus treinos são gravados no Health Connect.",
     "healthActivityTypeCommon": "Comuns",
     "healthActivityTypeAll": "Todas as atividades",
-    "healthActivityTypeSearch": "Buscar atividades"
+    "healthActivityTypeSearch": "Buscar atividades",
+    "watchFinishConflictTitle": "Finalização no relógio precisa de revisão",
+    "watchFinishConflictStatusInProgress": "Em andamento",
+    "watchFinishConflictFallbackName": "Treino",
+    "watchFinishConflictMessage": "{{name}} mudou desde que o relógio tentou finalizá-lo ({{status}}, {{completed}}/{{total}} séries, versão {{revision}}). Finalizar este treino mesmo assim?",
+    "watchFinishConflictMessageNoRevision": "{{name}} mudou desde que o relógio tentou finalizá-lo ({{status}}, {{completed}}/{{total}} séries). Finalizar este treino mesmo assim?",
+    "watchFinishConflictFinishedMessage": "{{name}} já foi finalizado em outro dispositivo ({{completed}}/{{total}} séries, versão {{revision}}).",
+    "watchFinishConflictFinishedMessageNoRevision": "{{name}} já foi finalizado em outro dispositivo ({{completed}}/{{total}} séries).",
+    "watchFinishConflictActionFinish": "Finalizar treino",
+    "watchFinishConflictActionDismiss": "Fechar",
+    "watchFinishConflictActionLater": "Depois",
+    "shareExercisePublicly": "Compartilhar este exercício publicamente"
   },
   "cycleCard": {
     "mode": {
@@ -4222,7 +4238,9 @@
     "cycling": {
       "highDay": "Dia alto +{{amount}} {{unit}}",
       "lowDay": "Dia baixo −{{amount}} {{unit}}"
-    }
+    },
+    "hideFullBreakdown": "Ocultar detalhamento completo de nutrientes",
+    "showFullBreakdown": "Mostrar detalhamento completo de nutrientes"
   },
   "dateRange": {
     "removeTitle": "Escolha o período a remover",
@@ -4315,7 +4333,9 @@
     "saveOnlyThisServingDesc": "Atualiza só esta porção e a separa das porções vinculadas.",
     "saveAllPairedServings": "Todas as porções vinculadas",
     "saveAllPairedServingsDesc": "Atualiza \"{{unitLabel}}\" junto com as porções vinculadas a ela.",
-    "saveAsNewServingDesc": "Mantém as porções existentes sem alterações e adiciona uma nova."
+    "saveAsNewServingDesc": "Mantém as porções existentes sem alterações e adiciona uma nova.",
+    "calculateFromMacros": "Calcular a partir dos macros",
+    "macroCalorieMismatch": "A energia informada não bate com os macros (~{{expected}} {{unit}})."
   },
   "exerciseHistory": {
     "noSetData": "Sem dados de séries",
@@ -5576,6 +5596,23 @@
     "allergens": {
       "title": "Alérgenos",
       "subtitle": "Receba avisos em alimentos e leituras que contenham os alérgenos que você acompanha"
+    },
+    "startQuantity": {
+      "title": "Quantidade inicial",
+      "pickerTitle": "Quantidade inicial",
+      "description": "A quantidade que aparece quando você abre um alimento para registrar.",
+      "current": "O tamanho da porção (geralmente 100 g)",
+      "serving": "A porção do rótulo do alimento, quando houver",
+      "lastUsed": "A quantidade que registrei da última vez",
+      "blank": "Vazio, eu digito a quantidade"
+    },
+    "shareFoods": {
+      "title": "Compartilhar novos alimentos publicamente",
+      "description": "Quando ativado, a opção de compartilhar já vem ligada em cada alimento novo. Você ainda pode mudá-la em cada alimento."
+    },
+    "shareExercises": {
+      "title": "Compartilhar novos exercícios publicamente",
+      "description": "Quando ativado, a opção de compartilhar já vem ligada em cada exercício novo. Você ainda pode mudá-la em cada exercício."
     }
   },
   "workoutComplete": {
@@ -5692,8 +5729,11 @@
       "noMealType": "Nenhum tipo de refeição",
       "noMealTypesAvailable": "Nenhum tipo de refeição disponível. Confira as configurações da sua conta.",
       "loadingMealTypes": "As refeições ainda estão carregando. Tente de novo em instantes.",
-      "mealTypesLoadFailed": "Falha ao carregar as refeições. Tente novamente."
-    }
+      "mealTypesLoadFailed": "Falha ao carregar as refeições. Tente novamente.",
+      "sharingFailed": "Não foi possível atualizar o compartilhamento",
+      "sharingFailedMessage": "O alimento foi salvo. Tente de novo para mudar quem pode vê-lo."
+    },
+    "shareFoodPublicly": "Compartilhar este alimento publicamente"
   },
   "foodDetail": {
     "sharedPublicly": "Alimento compartilhado publicamente",
@@ -9015,7 +9055,8 @@
     },
     "mealDistribution": {
       "mustBe100": "Deve ser 100% para salvar"
-    }
+    },
+    "macroCalorieMismatch": "As calorias não batem com os macros (~{{expected}} {{unit}})."
   },
   "reports": {
     "title": "Relatórios",
@@ -12575,7 +12616,8 @@
     "moveMeal": "Mover refeição",
     "moveTitle": "Mover registros",
     "moveTo": "Mover para",
-    "moving": "Movendo…"
+    "moving": "Movendo…",
+    "setTime": "Horário"
   },
   "imageLightbox": {
     "zoomHint": "Faça o gesto de pinça para ampliar · toque duas vezes para redefinir",

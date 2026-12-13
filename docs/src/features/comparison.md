@@ -1,9 +1,16 @@
 # How SparkyFitness Compares
 
+No picture: this page compares other products, so there is no SparkyFitness screen to show.
+
 SparkyFitness is usually evaluated against two very different groups: **self-hosted trackers** that you run yourself, and **commercial subscription apps** that run in someone else's cloud. This page compares SparkyFitness against both, including the places where the other apps are genuinely better.
 
+1. Find what you want to track in the cost table.
+2. Compare that yearly price with **$0** for SparkyFitness.
+3. Find the app you already use in the commercial table.
+4. Read **Where SparkyFitness Is Not the Best Choice** before you decide.
+
 ::: info
-Checked **14 August 2026**, with the SparkyFitness columns re-verified against the code on **1 December 2026**, against each project's own docs, repos and App Store listings. Seventeen apps move fast, so some of this is already wrong. [Tell us what](https://github.com/CodeWithCJ/SparkyFitness/issues) and we'll fix it. Corrections that make us look worse are just as welcome; a few rows here exist because someone caught us overselling.
+Checked **14 August 2026**, with the SparkyFitness columns re-verified against the code on **1 December 2026**, against each project's own docs, repos and App Store listings. Seventeen apps move fast, so some of this is already wrong. [Tell us what](https://github.com/CodeWithCJ/SparkyFitness/issues) and we'll fix it. Corrections that make us look worse are welcome too; a few rows here exist because someone caught us overselling.
 :::
 ## What the Alternatives Cost
 
@@ -294,7 +301,7 @@ US list prices, before tax, on 14 August 2026. Taken from each app's own App Sto
 ## Where SparkyFitness Stands Out
 
 - **You own the whole stack.** Postgres, API, web app, and mobile apps all run on hardware you control, with no telemetry we are aware of and no vendor able to change the terms on you.
-- **Nothing is behind a paywall.** The features commercial apps charge for are simply included: per-meal macro breakdowns, custom nutrient dashboards, wide-range and custom date reports, macro goals that differ by weekday, food photo logging, and data export. MyFitnessPal gates most of that behind a $99.99/year subscription.
+- **Nothing is behind a paywall.** The features commercial apps charge for are included: per-meal macro breakdowns, custom nutrient dashboards, wide-range and custom date reports, macro goals that differ by weekday, food photo logging, and data export. MyFitnessPal gates most of that behind a $99.99/year subscription.
 - **Breadth of health data in one place.** Nutrition, strength training, GPS activities, water, sleep, fasting, mood, blood glucose, medication and GLP-1 tracking, body measurements, and cycle, TTC and pregnancy tracking live in a single database. Matching that commercially means three or four subscriptions at once, something like Cronometer plus Hevy plus Flo, and still getting no unified report across them.
 - **Real household support.** [Family & Friends Sharing](/features/family-friends-sharing) grants seven independent permissions to a partner, parent, trainer, or coach, with an access end date revoked automatically at the database level. The boundaries are enforced by PostgreSQL Row-Level Security, not by application code that can be bypassed.
 - **Goals that bend to you.** Per-nutrient direction (minimum, maximum, or target range), saved goal presets you can switch between, weekly plans with different targets per weekday, user-defined custom nutrients, five BMR formulas, and Adaptive TDEE that regresses intake against your weight trend.
@@ -316,9 +323,9 @@ We would rather you pick the right tool than the one on this page.
 - **Choose Zero** if fasting is your primary use case. Protocol guidance and streaks are its whole product. SparkyFitness has a fasting timer, reports, and goal and pre-end alerts on mobile, but fasting is one feature among many.
 - **Choose Flo** if reproductive health is your primary use case. Its dedicated content ecosystem and community go well beyond [Cycle Hub](/features/cycle-hub/), and postpartum and menopause are only selectable modes here, without dedicated trackers.
 - **Choose YAZIO** if you want a large curated recipe library with fasting bundled in. SparkyFitness [reads food data from YAZIO](/features/settings/external-providers) rather than replacing it.
-- **Choose Apple Health & Fitness** if you are all-in on iPhone and want zero setup. It is free, already installed, holds your medical records, and logs medications *with reminders*. SparkyFitness also has [medication reminders](/features/medications) in the mobile app, with Taken / Skip / Snooze on the notification, but Apple's are built into the system. Its mental-health assessments are also more thorough than our mood tracking. It just will not log a meal or hold your data anywhere you control.
+- **Choose Apple Health & Fitness** if you are all-in on iPhone and want zero setup. It is free, already installed, holds your medical records, and logs medications *with reminders*. SparkyFitness also has [medication reminders](/features/medications) in the mobile app, with Taken / Skip / Snooze on the notification, but Apple's are built into the system. Its mental-health assessments are also more thorough than our mood tracking. It does not log a meal, and it holds your data where you do not control it.
 - **Choose Samsung Health** if you are on Android and want everything in one free app with no setup. It reads its own sensors, holds medical records, and now scans barcodes. The food database is thin compared to a dedicated tracker, but it costs nothing.
-- **Choose Garmin Connect+** if you own a Garmin and want one place for everything. Body Battery, HRV status, training load and race predictions come straight from the sensors, and since January 2026 Connect+ also does full food logging with a global database, barcode scanning and AI photo recognition. At $69.99/year it is now a genuine nutrition competitor, not just a watch dashboard, though it still assumes you bought the watch. Keep it either way and [sync it into SparkyFitness](/features/settings/external-providers).
+- **Choose Garmin Connect+** if you own a Garmin and want one place for everything. Body Battery, HRV status, training load and race predictions come straight from the sensors, and since January 2026 Connect+ also does full food logging with a global database, barcode scanning and AI photo recognition. At $69.99/year it is now a genuine nutrition competitor, not only a watch dashboard, though it still assumes you bought the watch. Keep it either way and [sync it into SparkyFitness](/features/settings/external-providers).
 - **Choose Google Health** if you want one hub for clinical records alongside fitness data. It [replaced the Fitbit app](/features/settings/google-health) in May 2026, aggregates hundreds of sources through Health Connect, and adds a Gemini coach that SparkyFitness has no equivalent to.
 - **Choose FitTrackee** if GPS activities are your focus: it ingests GPX and several other formats, and is built around that. SparkyFitness [records GPS activities](/features/exercises/gps-activity-recording) on the phone and watch, imports `.fit` and GPX, and can [generate routes](/features/exercises/route-generation), but supports fewer formats.
 - **Choose Waistline, FoodYou, or OpenNutriTracker** if you want a simple offline calorie counter on one phone. Running a Postgres instance for that is the wrong trade.
@@ -341,5 +348,11 @@ Being straight about the gaps:
 - **Breaking changes happen between releases.** Read the release notes before upgrading, and do not auto-update containers.
 
 ---
+
+## If it does not work
+
+A price or a row here looks wrong. Open the vendor's own page that week, because plans change without notice, and tell us in an issue so the row gets fixed.
+
+Next step: [Getting Started](/features/getting-started) to set up your own instance.
 
 *Wrong about something? A price that changed, a feature we missed, a ⭐ we didn't earn? [Open an issue](https://github.com/CodeWithCJ/SparkyFitness/issues).*

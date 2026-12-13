@@ -43,7 +43,12 @@ import {
   bodyWeightJoinSql,
   cardioPredicateSql,
   setLoadSql,
+  setVolumeSql,
 } from '../utils/exerciseLoadSql.js';
+import {
+  mobilityPredicateSql,
+  syncedMobilityPredicateSql,
+} from '../utils/mobilityActivities.js';
 
 interface SqlRow {
   [key: string]: unknown;
@@ -269,6 +274,27 @@ const STANDARD_DISTANCE_KM: Record<string, number> = {
   marathon: 42.195,
 };
 
+function activityCategoryPredicate(
+  filter: Pick<
+    ExerciseStatsSummaryQuery,
+    'category' | 'activityGroup' | 'includeSyncedMobility'
+  >,
+  params: (string | number)[],
+  alias?: string
+): string | undefined {
+  if (filter.activityGroup === 'mobility') return mobilityPredicateSql(alias);
+  if (filter.activityGroup === 'cardio') return cardioPredicateSql(alias);
+  if (!filter.category) return undefined;
+
+  const category = filter.category.trim().toLowerCase();
+  params.push(category);
+  const column = alias ? `${alias}.category` : 'category';
+  const exactCategory = `LOWER(BTRIM(${column})) = $${params.length}`;
+  return filter.includeSyncedMobility && category === 'mobility'
+    ? `(${exactCategory} OR ${syncedMobilityPredicateSql(alias)})`
+    : exactCategory;
+}
+
 /**
  * Calculates multi-interval exercise statistics and period-over-period trends.
  */
@@ -305,6 +331,14 @@ async function getExerciseStatsSummary(
       startDateStr = toDayString(start);
     }
 
+    const totalParams = [targetUserId, startDateStr, endDateStr];
+    const categoryPredicate = activityCategoryPredicate(
+      query,
+      totalParams,
+      'e'
+    );
+    const categorySql = categoryPredicate ? `AND ${categoryPredicate}` : '';
+
     const totalSql = `
       SELECT 
         COALESCE(SUM(COALESCE(distance, 0)), 0) as total_distance_km,
@@ -313,17 +347,13 @@ async function getExerciseStatsSummary(
         COUNT(DISTINCT id) as workout_count,
         AVG(avg_heart_rate) as avg_heart_rate,
         COALESCE(SUM(elevation_gain_meters), 0) as total_elevation_gain_meters
-      FROM public.exercise_entries
+      FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
     `;
-
-    const totalParams = query.category
-      ? [targetUserId, startDateStr, endDateStr, query.category]
-      : [targetUserId, startDateStr, endDateStr];
 
     const totalResult = await client.query(totalSql, totalParams);
     const totalsRow: SqlRow = totalResult.rows[0] || {};
@@ -347,7 +377,7 @@ async function getExerciseStatsSummary(
 
     const strengthSql = `
       SELECT 
-        COALESCE(SUM(${setLoadSql('e', 's')} * s.reps), 0) as total_volume,
+        COALESCE(SUM(${setVolumeSql('e', 's')}), 0) as total_volume,
         COALESCE(SUM(s.reps), 0) as total_reps
       FROM public.exercise_entry_sets s
       JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
@@ -355,14 +385,10 @@ async function getExerciseStatsSummary(
       WHERE e.user_id = $1
         AND e.entry_date >= $2
         AND e.entry_date <= $3
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        AND e.exercise_name != 'Active Calories'
+        ${categorySql}
     `;
-    const strengthResult = await client.query(
-      strengthSql,
-      query.category
-        ? [targetUserId, startDateStr, endDateStr, query.category]
-        : [targetUserId, startDateStr, endDateStr]
-    );
+    const strengthResult = await client.query(strengthSql, totalParams);
     const totalLiftedVolumeKg = parseFloat(
       String(strengthResult.rows[0]?.total_volume || '0')
     );
@@ -408,12 +434,12 @@ async function getExerciseStatsSummary(
         COUNT(DISTINCT id) as workout_count,
         AVG(avg_heart_rate) as avg_heart_rate,
         COALESCE(SUM(elevation_gain_meters), 0) as elevation_gain_meters
-      FROM public.exercise_entries
+      FROM public.exercise_entries e
       WHERE user_id = $1
         AND entry_date >= $2
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
       GROUP BY period_start
       ORDER BY period_start ASC
     `;
@@ -426,7 +452,7 @@ async function getExerciseStatsSummary(
     const breakdownVolumeSql = `
       SELECT
         DATE_TRUNC('${truncUnit}', e.entry_date) as period_start,
-        COALESCE(SUM(${setLoadSql('e', 's')} * s.reps), 0) as total_volume
+        COALESCE(SUM(${setVolumeSql('e', 's')}), 0) as total_volume
       FROM public.exercise_entry_sets s
       JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
       ${bodyWeightJoinSql('e')}
@@ -434,7 +460,7 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        ${categorySql}
       GROUP BY period_start
     `;
     const breakdownVolumeResult = await client.query(
@@ -504,16 +530,19 @@ async function getExerciseStatsSummary(
         COALESCE(SUM(duration_minutes), 0) as total_duration_minutes,
         COALESCE(SUM(calories_burned), 0) as total_calories_burned,
         COUNT(DISTINCT id) as workout_count
-      FROM public.exercise_entries
+      FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
     `;
-    const prevParams = query.category
-      ? [targetUserId, prevStartDay, prevEndDay, query.category]
-      : [targetUserId, prevStartDay, prevEndDay];
+    const prevParams = [
+      targetUserId,
+      prevStartDay,
+      prevEndDay,
+      ...totalParams.slice(3),
+    ];
     const prevResult = await client.query(prevSql, prevParams);
     const prevRow: SqlRow = prevResult.rows[0] || {};
     const prevDistance = parseFloat(String(prevRow.total_distance_km || '0'));
@@ -541,9 +570,10 @@ async function getExerciseStatsSummary(
       FROM public.exercise_entry_hr_zones z
       JOIN public.exercise_entries e ON e.id = z.exercise_entry_id
       WHERE z.user_id = $1
-        AND z.entry_date >= $2
-        AND z.entry_date <= $3
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        AND e.entry_date >= $2
+        AND e.entry_date <= $3
+        AND e.exercise_name != 'Active Calories'
+        ${categorySql}
       GROUP BY z.zone_index
     `;
     const hrZoneResult = await client.query(hrZoneSql, totalParams);
@@ -609,10 +639,8 @@ async function queryExerciseActivities(
     const whereClauses = ['user_id = $1', "exercise_name != 'Active Calories'"];
     const params: (string | number)[] = [targetUserId];
 
-    if (request.category) {
-      params.push(request.category.toLowerCase());
-      whereClauses.push(`LOWER(category) = $${params.length}`);
-    }
+    const categoryPredicate = activityCategoryPredicate(request, params);
+    if (categoryPredicate) whereClauses.push(categoryPredicate);
 
     let minKm =
       request.distanceMinMeters !== undefined
@@ -634,7 +662,9 @@ async function queryExerciseActivities(
     if (minKm !== undefined) {
       params.push(minKm);
       whereClauses.push(`distance >= $${params.length}`);
-    } else if (!request.category) {
+      if (!categoryPredicate)
+        whereClauses.push(`NOT ${mobilityPredicateSql()}`);
+    } else if (!categoryPredicate) {
       // See cardioPredicateSql for what counts as cardio.
       whereClauses.push(cardioPredicateSql());
     }
@@ -700,7 +730,7 @@ async function queryExerciseActivities(
         ) as has_gps_track
       FROM public.exercise_entries
       WHERE ${whereSql}
-      ORDER BY ${sortCol} ${sortOrder} NULLS LAST, created_at DESC
+      ORDER BY ${sortCol} ${sortOrder} NULLS LAST, created_at DESC, id DESC
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
 
@@ -837,6 +867,7 @@ async function getPersonalRecordMatrix(
         AND ee.distance >= $2
         AND ee.duration_minutes > 0
         AND ee.exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql('ee')}
       ORDER BY ee.entry_date DESC
       LIMIT ${PR_MAX_ACTIVITIES}
     `;
@@ -1090,6 +1121,7 @@ async function getPersonalRecordMatrix(
           LIMIT 1
         ) d ON TRUE
         WHERE ee.user_id = $1 AND ee.distance > 0.5 AND ee.duration_minutes > 0
+          AND NOT ${mobilityPredicateSql('ee')}
           AND ee.exercise_name != 'Active Calories'
         ORDER BY ee.distance DESC, ee.duration_minutes ASC
         LIMIT ${BEST_EFFORT_MAX_ACTIVITIES}
@@ -1225,6 +1257,7 @@ async function getMatchedCourses(
         AND distance > 0.5 
         AND duration_minutes > 0
         AND exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql()}
       GROUP BY LOWER(exercise_name), exercise_name, category
       HAVING COUNT(id) >= 2
       ORDER BY activity_count DESC
@@ -1245,6 +1278,7 @@ async function getMatchedCourses(
         SELECT id, exercise_name, entry_date, duration_minutes, distance, avg_heart_rate
         FROM public.exercise_entries
         WHERE user_id = $1 AND LOWER(exercise_name) = $2
+          AND NOT ${mobilityPredicateSql()}
         ORDER BY entry_date DESC
         LIMIT ${COURSE_MAX_ACTIVITIES}
       `;
@@ -1407,6 +1441,7 @@ async function getBestEfforts(
          WHERE ee.user_id = $1
            AND ee.distance >= $2
            AND ee.exercise_name != 'Active Calories'
+           AND NOT ${mobilityPredicateSql('ee')}
            AND EXISTS (SELECT 1 FROM public.exercise_entry_gps_points g
                        WHERE g.exercise_entry_id = ee.id)
          ORDER BY ee.entry_date DESC, ee.id

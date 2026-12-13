@@ -1,70 +1,59 @@
 # Features Index
 
-SparkyFitness tracks the parts of your life that move your body and your health: what you eat and drink, how you train, how you sleep, and how you feel. This page is a map of the features, organized by what you want to do.
+SparkyFitness records the things that move your health: what you eat and drink, how you train, how you sleep and how you feel. Start here to find the page for what you want to do.
 
-> [!TIP]
-> New here? Start with [Goals](/features/goals) to set your daily targets, then log your day in the [Daily Diary](/features/diary/meals) and [Check-In](/features/check-in).
+1. Find your task in **I want to**.
+2. Open the page it names.
+3. Follow that page, then come back here for the next task.
 
-## Log your day
+![The Reports page, one of the main screens](/screenshots/reports/reports.png)
 
-- [Daily Diary](/features/diary/meals): meals and food entries, with meal plans and meal presets
-- [Water Intake](/features/diary/water-intake): hydration card with containers and quick-add drinks
-- [Estimated Blood Alcohol](/features/diary/blood-alcohol): a rough estimate curve from logged drinks (not for judging fitness to drive)
-- [NFC Tags](/features/nfc-tags): tap a tag on a bottle to log a drink
-- [Nutrition Summary](/features/diary/nutrition-summary): your daily totals against your goals, plus 14-day trends
-- [Daily Calorie Goal](/features/diary/daily-calorie-goal): the energy goal card: eaten, burned, and how you're tracking
-- [Exercise Diary](/features/diary/exercise): log workouts, cardio, and strength sets
-- [Check-In](/features/check-in): measurements, fasting & mood, mindfulness, oral care, sleep, progress photos, and symptoms
-- [Oral Care](/features/oral-care): brushing, flossing and the rest, with a daily goal, a streak and a brushing timer
-- [Symptom & Episode Tracking](/features/symptom-tracking): track migraines, pain, flare-ups, and other episodes
+## Start with what you want to do
 
-## Set your goals
+| I want to | Go to |
+| --- | --- |
+| Log my meals, water and weight | [Diary](/features/diary/) |
+| Set a calorie and macro target | [Goals](/features/goals) |
+| See how the week went | [Reports](/features/reports) |
+| Manage my foods and exercises | [Foods](/features/food/food-database-manager) and [Exercises](/features/exercises/exercise-database-manager) |
+| Train, follow a plan, record a run | [Training programs](/features/exercises/training-programs) and [GPS recording](/features/exercises/gps-activity-recording) |
+| Bring in another app or a device | [External Providers](/features/settings/external-providers), or [Canadian Nutrient File](/features/settings/canadian-nutrient-file) for the free food table |
+| Share with my family | [Family & Friends Sharing](/features/family-friends-sharing) |
 
-- [Goals](/features/goals): daily calorie and macro goals, goal weight, goal presets, and weekly goal plans
-- [Daily Calorie Goal](/features/diary/daily-calorie-goal): what the goal card on the Diary shows
-- [Calculation Settings](/features/settings/calculation-settings): goal modes, TDEE formulas, and adaptive targets
+## Every feature
 
-## See your progress
+| Feature | What it covers |
+| --- | --- |
+| [Diary](/features/diary/) | The day at a glance: [meals](/features/diary/meals), [water](/features/diary/water-intake), [weight](/features/diary/weight), [caffeine](/features/diary/caffeine), [blood alcohol](/features/diary/blood-alcohol) and the [exercise diary](/features/diary/exercise) |
+| [Check-In](/features/check-in) | The health tabs: [measurements](/features/measurements), [fasting and mood](/features/check-in/fasting-mood), [mindfulness](/features/check-in/mindfulness), [oral care](/features/oral-care), [blood pressure](/features/check-in/blood-pressure), [sleep](/features/check-in/sleep), [progress photos](/features/check-in/photos) and [symptoms](/features/symptom-tracking) |
+| [Reports](/features/reports) | Charts, tables and exports for every kind of data you log |
+| [Daily scores](/features/daily-scores) | Recovery, strain and sleep, each on its own ring |
+| [Goals](/features/goals) | Calorie and macro targets, goal weight and cascading goals |
+| [Foods](/features/food/food-database-manager) | Your food library, [search](/features/food/food-search), [food from online sources](/features/food/import-from-online), the [custom food form](/features/food/custom-food-form), [meals](/features/food/meals) and [meal plans](/features/food/meal-plans) |
+| [Exercises](/features/exercises/exercise-database-manager) | Your exercise library, [presets and plans](/features/exercises/training-programs), [interval workouts](/features/exercises/interval-wod-workouts), [GPS recording](/features/exercises/gps-activity-recording), [guided workouts](/features/exercises/guided-workouts), [progression and per-set ramp](/features/exercises/progression-and-per-set-ramp), [adaptive coaching](/features/exercises/adaptive-coaching), [bodyweight sets](/features/exercises/bodyweight-exercises), [warm-up sets](/features/exercises/warm-up-sets) and [one-sided volume](/features/exercises/dumbbell-and-unilateral-volume) |
+| [Cycle Hub](/features/cycle-hub/) | Period tracking, trying to conceive and pregnancy modes |
+| [Medications](/features/medications) | Scheduled and as-needed doses, supplements, GLP-1 and adherence |
+| [Lab results](/features/lab-results) | Markers over time, each against the range on its report |
+| [Immunizations](/features/immunizations) | Vaccine records, due dates and import from a record |
+| [Challenges](/features/challenges) | Steps, points or distance against other people on your server |
+| [AI nutrition assistant](/features/ai-assistant) | Photo logging and questions about your data |
+| [AI coaches](/features/ai-coaches) | Check-in messages built from your own history |
+| [Family & Friends sharing](/features/family-friends-sharing) | Invite someone to log or read parts of your data |
+| [Settings](/features/user-settings) | Every tab and section of the Settings page, with [preferences](/features/settings/preferences), [nutrient display](/features/settings/nutrient-display-settings) and [login management](/features/settings/login-management) |
+| [Searching](/features/searching) | How the search box works everywhere it appears |
+| [Importing data](/features/data-import) | Bring in a food diary or a food list from another app |
+| [Sharing](/features/sharing) | Data export and API keys |
+| [MCP server](/features/mcp-server) | Let an AI client read and write your data |
+| [Home Assistant](/features/home-assistant) | Sensors and actions for your dashboard |
+| [NFC tags](/features/nfc-tags) | Tap a tag to log water or a drink |
+| [Glucose / CGM](/features/cgm) | Live glucose readings and the day's curve |
+| [VO2 max](/features/vo2-max) | Your readings beside the run-based estimate |
+| [Feature comparison](/features/comparison) | SparkyFitness against self-hosted and commercial apps, feature by feature, with what they cost |
 
-- [Reports](/features/reports): charts, tables, and exports for nutrition, water, exercise, measurements, sleep, fasting, and more
-- [Measurements](/features/measurements): log body metrics and custom categories, then watch the trends
-- [Lab Results](/features/lab-results): keep lab results, import a report and track each marker against its range
-- [Training Consistency](/features/exercises/training-consistency): how regularly you train
-- [Weekly Muscle Volume & Deload](/features/exercises/weekly-muscle-volume): hard sets per muscle against a target range, and when a lighter week helps
-- [Cycle Hub](/features/cycle-hub/): cycle tracking, trying-to-conceive, and pregnancy modes
+Related: [Getting Started](/features/getting-started), [Troubleshooting](/features/troubleshooting) and [Feature Comparison](/features/comparison).
 
-## Manage your food & exercise library
+## If it does not work
 
-- [Searching](/features/searching): how search works everywhere in the app
-- [Food Search](/features/food/food-search): find foods from your library, online providers, or a barcode scan
-- [Food Database Manager](/features/food/food-database-manager): your foods, meals, and meal plans in one table
-- [Custom Food Form](/features/food/custom-food-form): create foods from scratch
-- [Feature Comparison](/features/comparison): what each food data provider offers
-- [Exercise Search](/features/exercises/exercise-search): find exercises from your library or online
-- [Exercise Database Manager](/features/exercises/exercise-database-manager): your exercises, workout presets, and workout plans
+If a link leads to a page that says **Feature off** and offers to turn it on, the switch is at **Settings → Profile & Account → Features**. That is the one thing to check before you look for a bug.
 
-## Train smarter
-
-- [Interval & WOD Workouts](/features/exercises/interval-wod-workouts): interval timers, circuits, and CrossFit-style scoring
-- [Guided Workouts](/features/exercises/guided-workouts): coached workout playback
-- [Progression & Per-Set Ramp](/features/exercises/progression-and-per-set-ramp): progressive overload and per-set ramps
-- [Adaptive Coaching](/features/exercises/adaptive-coaching): suggested weights based on your history
-- [Bodyweight Exercises](/features/exercises/bodyweight-exercises): weighted and assisted bodyweight sets
-- [Warm-Up Sets](/features/exercises/warm-up-sets): add a warm-up ramp to a lift in one tap
-
-## Connect & share
-
-- [Family & Friends Sharing](/features/family-friends-sharing): invite family and friends with granular permissions
-- [Challenges](/features/challenges): compete or work towards a group goal with friends on your server
-- [Sharing](/features/sharing): export your data, create API keys, and connect external apps
-- [MCP Server](/features/mcp-server): let AI assistants read and write your data
-- [AI Nutrition Assistant](/features/ai-assistant): Sparky Buddy for photo logging and questions
-- [External Providers](/features/settings/external-providers): food, exercise, and wearable integrations
-- [Canadian Nutrient File](/features/settings/canadian-nutrient-file): Health Canada's free food composition database
-
-## Personalize
-
-- [User Settings](/features/user-settings): everything in the Settings page, tab by tab
-- [Preferences](/features/settings/preferences): units, date formats, timezone, and target bedtime
-- [Nutrient Display](/features/settings/nutrient-display-settings): choose which nutrients appear where
-- [Login Management](/features/settings/login-management): email, password, passkeys, and MFA
+Next step: [Getting Started](/features/getting-started) to carry on from here.

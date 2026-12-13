@@ -2230,7 +2230,21 @@ async function updateWaterIntakeLogTime(
 
 export { updateWaterIntakeLogTime };
 
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  try {
+    return await measurementRepository.getFirstMeasurementDay(userId);
+  } catch (error) {
+    log(
+      'error',
+      `Error fetching the first measurement day for user ${userId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   processHealthData,
   getWaterIntake,
   getWaterIntakeByDateRange,

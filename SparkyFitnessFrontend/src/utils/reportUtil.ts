@@ -982,7 +982,7 @@ export const exportCustomMeasurement = async ({
       `Reports: Custom measurements exported successfully for category: ${category.name}.`
     );
     toast({
-      title: i18n.t('reports.customMeasurementsExportSuccess', 'Success'),
+      title: i18n.t('common.success', 'Success'),
       description: i18n.t(
         'reports.customMeasurementsExportSuccess',
         `${category.display_name || category.name} data exported successfully`,

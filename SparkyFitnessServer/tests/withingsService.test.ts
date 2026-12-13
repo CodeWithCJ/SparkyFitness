@@ -41,9 +41,14 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import { syncWithingsData } from '../services/withingsService.js';
 import withingsIntegrationService from '../integrations/withings/withingsService.js';
+import withingsDataProcessor from '../integrations/withings/withingsDataProcessor.js';
 
 const UID = 'user-1';
 const fetches = withingsIntegrationService as unknown as Record<
+  string,
+  ReturnType<typeof vi.fn>
+>;
+const processors = withingsDataProcessor as unknown as Record<
   string,
   ReturnType<typeof vi.fn>
 >;
@@ -84,5 +89,39 @@ describe('syncWithingsData last_sync_at', () => {
 
     expect(result.failedRequiredFetches).toEqual([]);
     expect(lastSyncUpdates()).toHaveLength(1);
+  });
+});
+
+describe('syncWithingsData sleep', () => {
+  const STAGES = [{ startdate: 1000, enddate: 2000, state: 1 }];
+
+  it('leaves stored sleep alone when the summary fetch fails', async () => {
+    fetches.fetchSleepData.mockResolvedValue(STAGES);
+    fetches.fetchSleepSummaryData.mockRejectedValue(
+      new Error('Withings sleep summary request failed with status 601.')
+    );
+    fetches.fetchActivityData.mockResolvedValue([{ date: '2020-01-01' }]);
+
+    const result = await syncWithingsData(UID, 'scheduled');
+
+    expect(processors.processWithingsSleepData).not.toHaveBeenCalled();
+    expect(processors.processWithingsMeasures).toHaveBeenCalled();
+    expect(processors.processWithingsActivity).toHaveBeenCalled();
+    expect(result.failedRequiredFetches).toEqual([]);
+    expect(lastSyncUpdates()).toHaveLength(1);
+  });
+
+  it('still processes stages when the summary fetch returns no items', async () => {
+    fetches.fetchSleepData.mockResolvedValue(STAGES);
+
+    await syncWithingsData(UID, 'scheduled');
+
+    expect(processors.processWithingsSleepData).toHaveBeenCalledWith(
+      UID,
+      UID,
+      STAGES,
+      [],
+      'UTC'
+    );
   });
 });

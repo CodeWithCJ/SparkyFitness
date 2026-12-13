@@ -2449,7 +2449,28 @@ async function getCustomMeasurementTimelineEntries(
   }
 }
 
+/**
+ * The earliest day the person has a check-in or a custom measurement, or null.
+ * Read as text so no Date conversion can shift the day; LEAST skips a table with no rows.
+ */
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(LEAST(
+         (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
+         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+       ), 'YYYY-MM-DD') AS day`,
+      [userId]
+    );
+    return result.rows[0]?.day ?? null;
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   upsertStepData,
   upsertWaterData,
   incrementWaterData,

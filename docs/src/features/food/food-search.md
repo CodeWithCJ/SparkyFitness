@@ -1,46 +1,53 @@
 # Food Search
 
-This page will explain how to search for food items in SparkyFitness.
-When you click on Add food, you'll have the option to search for recent foods:
-<img width="1109" height="389" alt="grafik" src="https://github.com/user-attachments/assets/54276539-7034-4dbc-bee3-b3a4d84e3a57" />
+![The food search dialog](/screenshots/diary/add-food-search.png)
 
-You'll also have the option to search for Food online using your configured Food data providers or even scan a Barcode:
-<img width="1101" height="733" alt="grafik" src="https://github.com/user-attachments/assets/ed2dfd2c-cd8f-4d57-8b23-f4171ec89cd5" />
+Find a food for a meal, from your library or from an online provider. Open it with the fork and knife button on a meal card, or with **Nothing logged yet, add food** on an empty one.
 
-## Barcode Sources and Alternatives
+## The dialog
 
-A barcode scan first returns a saved local food or the best match from your
-existing default provider and Open Food Facts fallback settings.
-When several saved foods share the barcode, custom foods come first, followed
-by the most recently updated food of the same kind.
+| Control | What it does |
+| --- | --- |
+| Search field | Finds a food by name, or a barcode to scan |
+| Ownership filter | **All**, **My Foods**, **Family** or **Public** |
+| Provider menu | One source, or **All Providers**. **All Providers** appears only when you have more than one provider |
+| **Favorites**, **Recent**, **Frequent** | Saved foods, last logged, and most logged |
+| **Your Foods**, **Your Meals** | Your own items, before an online search runs |
+| **Top Matches**, **By Source** | Results grouped either way, with a **Load more** button. The app calls the second group **By Provider** |
+| **Custom Food** | An empty [food form](/features/food/custom-food-form) |
+| **Scan Barcode or Label** | A barcode, or a photo of a nutrition label |
 
-If that result is inaccurate, choose **Other sources** to compare matches from
-other enabled barcode providers without scanning again. Each result shows its
-source, product name, brand, calories, protein, carbohydrates and fat. Known
-mass or volume servings are compared per 100 g or 100 ml; other servings keep
-their own clearly labelled basis. Missing nutrients are shown as unknown.
+Pick a food, set **Quantity** and **Unit**, then press **Add to Meal**. A provider result is copied into your library at that point. The rest of the steps are on the [Adding Food](/features/diary/adding-food) page, and the providers themselves are on [Food from Online Sources](/features/food/import-from-online).
 
-Choose a source to use its product in the current add-food flow, then review
-and save it normally. Merely viewing alternatives does not import a food.
-Saving a different provider product creates a separate library food, even if
-another food already has the same barcode. Saving the same provider product
-again reuses its existing food.
-Provider errors and missing products are shown separately, so one unavailable
-source does not hide another provider's match. Changing the source does not
-silently replace custom foods or past diary entries.
+## Barcode results
 
-### Web example
+A scan returns a saved local food first, then the best match from your default provider and Open Food Facts fallback. When several saved foods share the barcode, custom foods come first, then the most recently updated.
 
-The earlier barcode search showed a single result:
+A barcode that finds nothing says so. Try **Other sources**, or type the name.
 
-![Earlier barcode search with one saved food](../../../screenshots/barcode-sources-before.png)
+If the result is wrong, choose **Other sources** and compare matches from the other enabled providers without scanning again. Each one shows its source, product name, brand, calories, protein, carbs and fat.
 
-**Other sources** lets you compare that result with matches from other providers:
+- Amounts are compared per 100 g or 100 ml where the provider gives a mass or volume serving; other servings keep their own basis, labelled.
+- A missing nutrient shows as unknown.
+- A provider that fails is listed on its own, so it hides no other match.
+- Only viewing alternatives imports nothing.
+- Saving another provider's product makes a new library food, even when the barcode matches an existing one. Saving the same product again reuses its food.
+- Changing the source never replaces a custom food or a past diary entry.
 
-![Web comparison of barcode matches and their nutrition](../../../screenshots/barcode-sources-after.png)
+## From the library page
 
-### Android example
+On the [Foods](/features/food/food-database-manager) page, **+ Add New Food** opens the same search. There you can also edit, duplicate, share or delete a food.
 
-The mobile comparison uses the same source and nutrition details:
+## Try it first
 
-<img width="360" alt="Android comparison of barcode matches and their nutrition" src="../../../screenshots/barcode-sources-android.png" />
+1. Press the fork and knife on a meal card.
+2. Type the food name, or press the barcode button and scan the pack.
+3. Press a result, then set **Quantity** and **Unit**.
+4. Press **Add to Meal**.
+
+You see the food under that meal with its time.
+
+If it does not work, the dialog lists what each provider returned. Press **Other sources** to compare the matches, and check that the provider has a key in **Settings → Developer & Integrations → Food & Exercise Data Providers**.
+
+
+Next step: [Adding Food](/features/diary/adding-food) to carry on from here.

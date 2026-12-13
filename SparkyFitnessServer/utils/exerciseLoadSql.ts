@@ -1,3 +1,5 @@
+import { mobilityPredicateSql } from './mobilityActivities.js';
+
 /**
  * SQL mirror of `effectiveLoadKg` / `bodyWeightOnDay` in @workspace/shared,
  * for volume sums done in the database. Keep the two in step: a bodyweight
@@ -34,6 +36,21 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
 }
 
 /**
+ * The volume one set contributed: its load times its reps times the entry's
+ * load convention (`volumeMultiplier` in @workspace/shared, #3157). Estimated
+ * 1RM and PRs use `setLoadSql` alone, so they keep the logging convention.
+ * `setAlias` needs the set's `side`.
+ */
+export function setVolumeSql(entryAlias: string, setAlias: string): string {
+  return `(${setLoadSql(entryAlias, setAlias)} * ${setAlias}.reps
+          * CASE ${entryAlias}.load_convention
+              WHEN 'per_hand' THEN 2
+              WHEN 'per_side' THEN CASE WHEN ${setAlias}.side IS NULL THEN 2 ELSE 1 END
+              ELSE 1
+            END)`;
+}
+
+/**
  * Whether an exercise entry counts as cardio, the way Exercise Statistics'
  * Cardio view decides. `entryAlias` qualifies the columns; omit it when they
  * are in scope unqualified.
@@ -41,15 +58,20 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * Word boundaries, not substrings: "crunch" contains "run" and was showing up
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
- * sets. Past those exclusions, any positive distance counts: a synced paddle
- * can reuse a "General" reps-only custom exercise and still carry a route.
+ * sets. Mobility, stretching and flexibility stay out even when timed or
+ * when an older device import stored them as Cardio. Past
+ * those exclusions, any positive distance counts: a synced paddle can reuse
+ * a "General" reps-only custom exercise and still carry a route.
  */
 export function cardioPredicateSql(entryAlias?: string): string {
   const c = (column: string) =>
     entryAlias ? `${entryAlias}.${column}` : column;
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
-        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman')
+        AND LOWER(COALESCE(${c('category')}, '')) NOT IN (
+          'strength', 'powerlifting', 'olympic weightlifting', 'strongman'
+        )
+        AND NOT ${mobilityPredicateSql(entryAlias)}
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')

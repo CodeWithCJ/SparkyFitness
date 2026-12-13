@@ -1299,10 +1299,12 @@
       "nameLabel": "Name",
       "categoryLabel": "Category",
       "modalityLabel": "Tracking type",
+      "loadConventionLabel": "Volume counting",
       "selectCategoryPlaceholder": "Select a category",
       "categoryGeneral": "General",
       "categoryStrength": "Strength",
       "categoryCardio": "Cardio",
+      "categoryMobility": "Mobility",
       "categoryYoga": "Yoga",
       "caloriesPerHourWithUnit": "Calories/Hour ({{unit}})",
       "caloriesPerHourHintWithUnit": "Leave blank to use system calculated calories per hour ({{newExerciseCalories}} {{unit}}/hour).",
@@ -1348,6 +1350,14 @@
       "healthActivityTypeAll": "All activities",
       "healthActivityTypeSearch": "Search activities",
       "healthActivityTypeNoMatches": "No matches"
+    },
+    "loadConvention": {
+      "total": "Total load",
+      "perHand": "Weight per hand",
+      "perSide": "Reps per side",
+      "totalHint": "The logged weight is the whole load.",
+      "perHandHint": "The logged weight is one dumbbell, so volume counts it twice.",
+      "perSideHint": "Reps are for each side. A set with no side counts both sides."
     },
     "modality": {
       "weightReps": "Weight & Reps",
@@ -4032,7 +4042,27 @@
       "resetMfaSuccess": "MFA reset successfully for {{userName}}.",
       "resetPassword": "Reset Password",
       "resetMfaConfirm": "Reset MFA for {{userName}}?",
-      "emailMFA": "Email MFA"
+      "seedSampleData": "Reset sample data",
+      "seedSampleDataConfirm": "Reset the sample data of {{userName}}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its login stay. Cycle setup and display choices go back to their defaults.",
+      "seedSampleDataSuccess": "Sample data reset for {{userName}}.",
+      "removeSampleData": "Remove sample data",
+      "removeSampleDataConfirm": "Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in {{userName}}'s account? This cannot be undone. The account and its login stay. Cycle setup and display choices go back to their defaults.",
+      "removeSampleDataSuccess": "Sample data removed from {{userName}}'s account.",
+      "selectedCount": "{{count}} selected",
+      "selectAll": "Select all",
+      "selectUser": "Select user",
+      "clearSelection": "Clear",
+      "bulkSeedConfirm": "Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.",
+      "bulkRemoveConfirm": "Delete every diary and health record in {{count}} accounts? This cannot be undone. Their accounts and logins stay. Cycle setup and display choices go back to their defaults.",
+      "bulkResetPasswordConfirm": "Send a password reset email to {{count}} users?",
+      "bulkResetMfaConfirm": "Reset MFA for {{count}} users? Each one signs in with a password only next time.",
+      "bulkDisableConfirm": "Disable {{count}} users? They cannot sign in while disabled.",
+      "bulkEnableConfirm": "Enable {{count}} users?",
+      "bulkDeleteConfirm": "Delete {{count}} users and all their data? This cannot be undone. This leaves out your own account.",
+      "disable": "Disable",
+      "enable": "Enable",
+      "emailMFA": "Email MFA",
+      "unknownUser": "User"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Global Data Providers",
@@ -5751,6 +5781,7 @@
     "tableTab": "Table View",
     "compareTab": "Compare",
     "customTab": "Custom",
+    "firstMeasurementDayError": "Could not find your first measurement.",
     "custom": {
       "loadListFailed": "Couldn't load your saved reports.",
       "loadDataFailed": "Couldn't load the data for this report.",
@@ -8731,6 +8762,12 @@
     "restSec": "Rest (s)",
     "rpe": "RPE",
     "rir": "RIR",
+    "side": {
+      "label": "Side (left / right / both)",
+      "leftShort": "L",
+      "rightShort": "R",
+      "bothShort": "LR"
+    },
     "startTimer": "Start timer",
     "stopTimer": "Stop timer",
     "type": "Type",
@@ -9262,8 +9299,15 @@
       "strength": "Strength & Resistance",
       "strengthShort": "Strength",
       "cardio": "Cardio & GPS",
-      "cardioShort": "Cardio"
+      "cardioShort": "Cardio",
+      "mobility": "Mobility"
     },
+    "mobility": {
+      "noSessions": "No mobility sessions in this date range.",
+      "duration": "{{value}} min",
+      "totalDuration": "Total duration"
+    },
+    "sessionLoadError": "Could not load sessions.",
     "interval": "Group by:",
     "moreAnalysis": "More analysis",
     "hideAnalysis": "Hide extra charts",
@@ -10625,7 +10669,8 @@
       "n1Year": "1 year",
       "n2Years": "2 years",
       "n3Years": "3 years",
-      "n5Years": "5 years"
+      "n5Years": "5 years",
+      "allTime": "All time"
     },
     "dialog": {
       "closeWindow": "Close Window",

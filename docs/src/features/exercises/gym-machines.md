@@ -1,8 +1,10 @@
 # Gym Machines
 
-Keep a list of the machines at your gym, with the number printed on each machine and your own settings (seat height, pads, grip), and link them to the exercises in your workout presets. During a workout, the machine and your settings show under the exercise, so you don't have to remember them.
+![The Add machine dialog](/screenshots/exercises/equipment/machine-dialog.png)
 
----
+Keep a list of the machines at your gym, with the number printed on each machine and your own settings (seat height, pads, grip), and link them to the exercises in your workout presets. During a workout, the machine and your settings show under the exercise, so you do not have to remember them.
+
+**Add machine** lives in **Equipment**: on the web at the bottom of the Exercises page, in the app under **Library → Equipment → Machines**.
 
 ## Adding a machine
 
@@ -13,6 +15,21 @@ Keep a list of the machines at your gym, with the number printed on each machine
    - **Brand** is optional.
    - **Settings & notes** is free text for your settings, for example _Seat 4, back pad 2, low grip_.
    - **Photo** is optional: one picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first. Photos show in the machine list and in the workout. Machine photos are stored like food photos: anyone who has the exact link can open the picture without logging in, so photograph the machine and keep other people out of the shot.
+3. Press **Save**. The machine is listed by number, then name.
+
+You see the machine in the list, ready to pick on an exercise.
+
+If it does not work, the preset does not offer the machine. Then check that you expanded the exercise first: **Machine** sits inside the exercise.
+
+**Add machine** takes these fields:
+
+| Field | What it does |
+| --- | --- |
+| Name | Required, for example *Chest press* |
+| Number | The code on the machine, for example *R04*. Machines are listed by number, then name |
+| Brand | Optional |
+| Settings and notes | Free text, for example *Seat 4, back pad 2, low grip* |
+| Photo | Optional. One picture of the machine, taken with the camera or picked from your photos in the app, or uploaded on the web. To replace it, remove the old one first |
 
 ## Weight stack
 
@@ -44,7 +61,7 @@ Open a workout preset for editing and pick the machine for an exercise:
 - **Web:** expand the exercise and choose it under **Machine**.
 - **Mobile:** choose it under **Machine** on the exercise card.
 
-A preset exercise can have one machine. The same machine can be used by any number of presets.
+An exercise takes one machine, and one machine can serve many presets.
 
 ## During a workout
 
@@ -60,7 +77,7 @@ You moved the seat? In the mobile app, tap **Edit settings** under the machine i
 
 Changing a machine's settings updates every preset that uses it. On the web the table shows how many presets use each machine.
 
-**Delete** removes the machine and its photo. The presets that use it stay as they are; their exercises are just no longer linked to a machine. Your workout history is not affected.
+**Delete** removes the machine and its photo. The presets that use it stay as they are; their exercises no longer link to a machine. Your workout history is not affected.
 
 Duplicating one of your presets keeps its machines. Duplicating someone else's preset leaves the machines out, because they belong to the other person.
 
@@ -69,3 +86,5 @@ Duplicating one of your presets keeps its machines. Duplicating someone else's p
 Machines are part of the exercise diary, like [shoes](/features/exercises/shoe-inventory). A family member with **Manage Diary** access can add and edit your machines; **View Reports** access can see them. Workout presets themselves stay yours to edit.
 
 Someone who can see one of your presets (for example a public preset) does not see your machines.
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

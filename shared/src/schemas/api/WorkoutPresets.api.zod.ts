@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import {
+  exerciseLoadConventionSchema,
+  exerciseModalitySchema,
+} from './Exercises.api.zod.ts';
 import { presetExerciseMachineSchema } from './GymMachines.api.zod.ts';
 import {
   AMRAP_BONUS_MULTIPLIER_MAX,
@@ -41,6 +44,7 @@ export const workoutPresetExerciseResponseSchema = z.object({
   exercise_name: z.string(),
   category: z.string().nullable(),
   modality: exerciseModalitySchema.optional(),
+  load_convention: exerciseLoadConventionSchema.optional(),
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
