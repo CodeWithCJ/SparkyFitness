@@ -1304,6 +1304,7 @@
       "categoryGeneral": "General",
       "categoryStrength": "Strength",
       "categoryCardio": "Cardio",
+      "categoryMobility": "Mobility",
       "categoryYoga": "Yoga",
       "caloriesPerHourWithUnit": "Calories/Hour ({{unit}})",
       "caloriesPerHourHintWithUnit": "Leave blank to use system calculated calories per hour ({{newExerciseCalories}} {{unit}}/hour).",
@@ -9277,8 +9278,15 @@
       "strength": "Strength & Resistance",
       "strengthShort": "Strength",
       "cardio": "Cardio & GPS",
-      "cardioShort": "Cardio"
+      "cardioShort": "Cardio",
+      "mobility": "Mobility"
     },
+    "mobility": {
+      "noSessions": "No mobility sessions in this date range.",
+      "duration": "{{value}} min",
+      "totalDuration": "Total duration"
+    },
+    "sessionLoadError": "Could not load sessions.",
     "interval": "Group by:",
     "moreAnalysis": "More analysis",
     "hideAnalysis": "Hide extra charts",

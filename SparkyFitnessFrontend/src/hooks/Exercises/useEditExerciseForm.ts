@@ -4,6 +4,7 @@ import {
   healthActivityTypeSelectValue,
 } from '@/utils/healthActivityType';
 import { useState } from 'react';
+import { exerciseCategorySelectValue } from '@/constants/exercises';
 import { error } from '@/utils/logging';
 import type { Exercise as ExerciseInterface } from '@/types/exercises';
 import {
@@ -146,7 +147,7 @@ export function useEditExerciseForm() {
       const formData = new FormData();
       const updatedExerciseData: Partial<ExerciseInterface> = {
         name: editExerciseName,
-        category: editExerciseCategory,
+        category: exerciseCategorySelectValue(editExerciseCategory),
         modality: editExerciseModality,
         // 'automatic' clears the override server-side.
         health_activity_type: editExerciseHealthActivityType,
