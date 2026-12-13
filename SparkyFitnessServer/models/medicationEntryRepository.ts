@@ -554,12 +554,23 @@ async function updateEntry(
 
     for (const key of fields) {
       if (data[key] !== undefined) {
-        updates.push(`${key} = $${index}`);
         if (key === 'custom_fields') {
           values.push(
             data.custom_fields ? JSON.stringify(data.custom_fields) : '{}'
           );
+          // The consumed-sample id is a sync association, not person data.
+          // Keep it when a full custom-field replacement arrives, or the next
+          // import would add the same Apple sample a second time.
+          updates.push(
+            `custom_fields = CASE
+               WHEN custom_fields->>'consumed_source_id' IS NOT NULL
+               THEN $${index}::jsonb
+                 || jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')
+               ELSE $${index}::jsonb
+             END`
+          );
         } else {
+          updates.push(`${key} = $${index}`);
           values.push(data[key]);
         }
         index++;

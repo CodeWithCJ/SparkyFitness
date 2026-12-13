@@ -240,6 +240,24 @@ describe('medicationEntryRepository — references must belong to the caller', (
     expect(insertCalled()).toBe(true);
   });
 
+  it('keeps the consumed sample id when custom fields are replaced', async () => {
+    mockClient.query.mockResolvedValueOnce({ rows: [{ id: entryId }] }); // UPDATE
+
+    await medicationEntryRepository.updateEntry(userId, entryId, {
+      taken_at: '2026-12-13T09:00:00.000Z',
+      custom_fields: {},
+    });
+
+    const update = mockClient.query.mock.calls.find((c: unknown[]) =>
+      String(c[0]).includes('UPDATE medication_entries')
+    );
+    expect(update).toBeDefined();
+    expect(update![0]).toContain("custom_fields->>'consumed_source_id'");
+    expect(update![0]).toContain(
+      "jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')"
+    );
+  });
+
   it('refuses to move an entry onto a schedule of another medication', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // schedule not this entry's
