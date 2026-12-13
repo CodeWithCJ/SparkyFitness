@@ -1,5 +1,6 @@
 import type {
   BestEffortsResponse,
+  ExerciseActivityQueryItem,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
