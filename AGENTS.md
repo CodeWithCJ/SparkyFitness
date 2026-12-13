@@ -12,6 +12,18 @@ This is the repo-root monorepo guide for SparkyFitness. Use it to choose the rig
 
 Package-level guides win. For work inside a package, follow that package's `AGENTS.md` when present, otherwise its `CLAUDE.md`.
 
+## Review session names
+
+- When you review a pull request, analyse a GitHub issue, check merge readiness, or analyse a feature request that has an issue or PR number, name the chat or work session after that number.
+- Find the number and the repo first. The number comes from the link, the words, or the branch name. Never guess a number.
+- Name a PR review `PR <number> - <short subject>`.
+- Name an issue analysis `Issue <number> - <short subject>`.
+- Name a feature analysis tied to an issue `Issue <number> - <short subject>`.
+- Keep the subject to four or five words, in the words the repo uses.
+- Search for the number before you start a session. If a session already exists for that number, use it again instead of starting a second one.
+- If a session already exists with a vague title, rename it to this pattern.
+- The same rule is in `.claude/skills/github-review-chat-names/SKILL.md`, so Claude Code and Antigravity follow it too.
+
 ## Scope
 
 - Start here when work begins at repo root or spans multiple packages.
@@ -79,6 +91,7 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 ## Cross-Package Rules
 
 - **README translations follow the root `README.md`:** any change to the content of the root `README.md` (a section, list item, table row, link or image added, removed, renamed or reordered) is made in the same change to every `docs/readme/README_<lang>.md`, translated, so all of them keep the same headings, items, links and order as the English file. Product, service and dataset names stay untranslated, links and image URLs stay identical (relative repo links get the `../../` prefix), and each file keeps its own language bar. Formatting-only edits (Prettier table alignment, blank lines) need no follow-up. Before finishing, compare the headings, list item counts and URLs of each translation against the root file.
+- **User documentation follows one shape:** the VitePress site in `docs/` is written for the person using the app: 15 to 35 lines per feature page, a plain intro, one masked light-theme screenshot of the card, and a table with one row per control the screen shows (header buttons, row buttons, badges, empty states, dialog steps). Read the component before writing. Pictures are stored as `docs/src/public/screenshots/<area>/cards/<card>.png`, taken from the long-lived Chrome on port 9222 over CDP (never a new browser, never `bringToFront`, never `setViewportSize`). A card with no data is seeded through `demoSeedService`, not faked in the browser. `cd docs && pnpm run build` must pass; it fails on a missing picture. Full guide: `agent-docs/documentation.md` and the skill `.agents/skills/user-docs/SKILL.md`.
 - Barcode source comparison uses the shared `BarcodeLookup.api.zod.ts` contract and `barcodeNutritionPreview` helper. Web and mobile request alternatives on demand through `SparkyFitnessServer/services/barcodeLookupService.ts`; the initial lookup retains the existing local/default/fallback behavior.
 
 - If you add or change a server migration (such as creating a new table), follow `agent-docs/new-migration-checklist.md`. In short, you MUST:
@@ -134,6 +147,7 @@ Before diving into code, read these docs if you're working on data access, permi
 - `agent-docs/architecture-permissions.md` — Permission types, domain → permission mapping, how RLS guards data, adding new domains.
 - `agent-docs/data-flow-patterns.md` — Frontend → Server → Database flow, shared schemas as contract, auth context, testing patterns.
 - `agent-docs/new-domain-template.md` — Checklist for adding a major feature (superset of new-migration checklist).
+- `agent-docs/documentation.md` — How to write the user docs: page shape, covering every control, the screenshot workflow, and the seed for a card with no data.
 
 These docs answer: "How do I safely add a feature across the stack?" without scanning 20+ files.
 

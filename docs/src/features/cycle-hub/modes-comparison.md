@@ -1,63 +1,57 @@
-# Cycle Tracking Modes Comparison
+# Tracking Modes
 
-The Period & Cycle Hub supports 5 distinct tracking modes to align with different physiological phases. Below is a detailed feature comparison, active features, and the roadmap for upcoming modes.
+![The Tracker Mode menu in Cycle & Pregnancy settings](/screenshots/cycle/tracker-mode.png)
 
-## Feature Matrix
+The Cycle Hub has five modes. Three are ready to use; **Postpartum** and **Menopause-aware** are selectable but have no trackers of their own yet.
 
-| Feature / Capability | Standard Mode | TTC Mode | Pregnancy Mode | Postpartum Mode (Roadmap) | Menopause Mode (Roadmap) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Menstrual Flow Logging** | Yes | Yes | No | Lochia Only | No (or highly irregular) |
-| **Cycle Length Predictions** | Yes (Next 3) | Yes (Next 3) | No | No (Suspended) | No (Irregularity focus) |
-| **Fertile Window / Ovulation** | Yes (Stats-based) | Yes (Advanced) | No | No | No |
-| **BBT & Biphasic Detection** | Yes | Yes (Enhanced) | No | No | No |
-| **Symptom Phase Matrix** | Yes | Yes | No (Trimester-based) | Yes (Recovery-based) | Yes (Hot flash focus) |
-| **Fetal Milestones & Kick Counter** | No | No | Yes | No | No |
-| **Contraction Timer** | No | No | Yes | No | No |
-| **HRT (Hormone Replacement) Log** | No | No | No | No | Yes |
-| **Breastfeeding / Kegels Log** | No | No | No | Yes | No |
+## Choose a mode
 
----
+1. Open **Settings → Wellness → Cycle & Pregnancy**.
+2. Open the **Tracker Mode** menu.
+3. Pick **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware**.
 
-## Tracking Modes Detail
+The hub changes at once and a **Cycle settings updated.** message confirms the save. **Log**, **Insights** and the Care tools then show the cards for that mode; **Pregnancy Tracking** replaces the cycle tiles with the week count and the **Kick counter**.
 
-### 1. Standard Cycle Tracking (`standard`)
-* **Status**: **Fully Active** (Included in Onboarding)
-* **Goal**: Track menstruation history, forecast upcoming periods, and log standard physical/emotional symptoms.
-* **Key Features**:
-  * Predicts next 3 cycles.
-  * Estimates ovulation and standard fertile windows.
-  * Standard symptom-to-cycle-phase correlation matrix.
+If it does not work, the hub still shows the old mode. Then reload the page. The prediction tiles stay empty when the mode no longer forecasts a period.
 
-### 2. Trying to Conceive (`ttc`)
-* **Status**: **Fully Active** (Included in Onboarding)
-* **Goal**: Maximize the probability of conception by tracking fertility biomarkers.
-* **Key Features**:
-  * **Cervical Mucus & Position Picker**: Logs fluid quality (creamy, eggwhite, etc.) and cervical changes.
-  * **Intercourse Logger**: Logs session timing with protected/unprotected tags.
-  * **Enhanced Ovulation Detection**: Integrates Basal Body Temperature (BBT) biphasic spikes and Luteinizing Hormone (LH) test strips to pinpoint ovulation.
+| | Standard | Trying to conceive | Pregnancy | Postpartum | Menopause |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Status | Ready | Ready | Ready | Placeholder | Placeholder |
+| Flow logging | Yes | Yes | No | Lochia only | No |
+| Cycle predictions | Next 3 cycles | Next 3 cycles | No | No | No |
+| Fertile window and ovulation | Estimated | Advanced | No | No | No |
+| BBT and ovulation confirmation | Yes | Yes | No | No | No |
+| Symptoms | By cycle phase | By cycle phase | By trimester | By recovery stage | Hot flashes |
+| Kick counter and contraction timer | No | No | Yes | No | No |
+| HRT log | No | No | No | No | No |
 
-### 3. Pregnancy Tracking (`pregnant`)
-* **Status**: **Fully Active** (Included in Onboarding)
-* **Goal**: Track gestational progress, fetal development, and pregnancy-specific milestones.
-* **Key Features**:
-  * **Pregnancy Today Dashboard**: Replaces cycle predictions with gestational weeks/days, estimated due date (EDD) countdown, and fetus size comparisons (e.g. size of a fruit).
-  * **Contraction Timer**: Logs contraction durations and frequencies to detect active labor.
-  * **Kick Counter**: Records fetal movement sessions.
+## Standard
 
-### 4. Postpartum & Recovery (`postpartum`)
-* **Status**: **Roadmap / Database Placeholder** (Excluded from Onboarding)
-* **Goal**: Track maternal recovery after childbirth, hormonal resetting, and newborn care integration.
-* **Planned Features**:
-  * **Lochia Tracker**: Specialized log for postpartum discharge stages (rubra, serosa, alba).
-  * **Breastfeeding & Pump Logger**: Logs feeding intervals, breast sides, and milk volumes.
-  * **Pelvic Floor (Kegels) Reminders**: Tracks daily pelvic floor rehabilitation.
-  * **Sleep Deficit Heatmap**: Correlates night wakings with maternal fatigue and recovery levels.
+Tracks your periods, predicts the next three, and estimates ovulation and the fertile window from your history. Symptoms line up against the cycle phase. Choose it when you only want the cycle recorded.
 
-### 5. Menopause Transition (`menopause`)
-* **Status**: **Roadmap / Database Placeholder** (Excluded from Onboarding)
-* **Goal**: Track the perimenopause and menopause transition, focusing on hot flashes, irregular cycles, and hormone therapy.
-* **Planned Features**:
-  * **Hot Flash Intensity Tracker**: Instant log button to record severity and frequency of hot flashes or night sweats.
-  * **Anovulatory Cycle Tracking**: Mode to identify non-ovulatory or highly irregular cycles without triggering standard period predictions.
-  * **HRT Compliance logs**: Tracks hormone replacement therapy usage and symptom mitigation.
-  * **Bone Density & Estrogen Projections**: Educational charts tracing age-related hormonal shifts.
+It is fully active and offered during onboarding. It forecasts the next three cycles and keeps the standard symptom-to-phase matrix.
+
+## Trying to conceive
+
+Adds the fertility markers: cervical mucus and position, OPK and LH results, intercourse, and a BBT chart with a coverline. See [Trying to Conceive](/features/cycle-hub/trying-to-conceive).
+
+It is fully active and offered during onboarding. It reads a biphasic BBT spike and LH test strips to pin down ovulation.
+
+## Pregnancy
+
+Replaces predictions with gestational weeks and days, the due date, weekly milestones, a kick counter, a contraction timer and pregnancy vitals. See [Pregnancy Mode](/features/cycle-hub/pregnancy).
+
+It is fully active and offered during onboarding. The due date counts down, the fetus size compares to a fruit, and the contraction timer watches for active labour.
+
+## Postpartum and menopause
+
+You can pick either mode now. The cycle predictions stop, so no period is forecast for you. Onboarding does not offer them.
+
+The planned trackers are not built yet:
+
+| Mode | Planned |
+| --- | --- |
+| Postpartum | Lochia stages (rubra, serosa, alba), breastfeeding and pumping with side and volume, pelvic-floor (Kegels) reminders, a sleep-deficit heatmap for night wakings |
+| Menopause | Hot-flash and night-sweat intensity, irregular and anovulatory cycles without period forecasts, HRT logs, bone-density and estrogen charts |
+
+Next step: [Cycle Hub](/features/cycle-hub/) to carry on from here.

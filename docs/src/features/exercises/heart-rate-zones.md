@@ -1,11 +1,21 @@
 # Heart Rate Zones
 
+![The Heart Rate Zones section](/screenshots/settings/heart-rate-zones.png)
+
 SparkyFitness splits heart rate into five zones. The same zones are used everywhere: the time-in-zone chart on a workout, the training load on Exercise Statistics, and the heart rate ranges suggested when you plan a run.
 
 ## Where to set them
 
 - **Mobile:** Settings → Heart Rate Zones.
 - **Web:** Settings → Profile & Account → Heart Rate Zones.
+
+1. Open **Settings → Profile & Account → Heart Rate Zones** on the web, or **Settings → Heart Rate Zones** in the app.
+2. Type your **Max heart rate**, or leave it empty to use your date of birth.
+3. Type your **Resting heart rate** if you use heart rate reserve.
+4. Pick the zone method: percentage of max, heart rate reserve or custom zones.
+5. Press **Save**. You see five zones with their bpm ranges, and the line that says where the zones come from.
+
+If it does not work, the numbers look wrong. Then check the line above the zones: **You set it** means your own max, and a typical value means the app had no date of birth and no max.
 
 The screen shows your five zones with their bpm ranges, and where your max heart rate comes from:
 
@@ -66,3 +76,5 @@ Zone charts say which method the workout's zones were worked out with ("Zones: H
 - Reports: web `components/HeartRateZoneLegend.tsx`, `hooks/Settings/useHeartRateZones.ts` (`useResolvedHeartRateZones`) and `utils/heartRateZoneBands.ts`; mobile `components/reports/HeartRateZoneRanges.tsx`. All of them take zones from `resolveHeartRateZones` via the API, with `defaultHeartRateZones`, `heartRateZoneBands` and `heartRateDisplayBands` (the five zones or four tiers, with colors) from shared. The choice is `hr_zone_display_count` on `user_preferences` (4 or 5, default 5), sent as `display_zones` by the API. Do not add fixed bpm tiers.
 - API: `GET` / `PUT /api/v2/heart-rate-zones` (owner-only; contract in `shared/src/schemas/api/HeartRateZones.api.zod.ts`).
 - Storage: `max_heart_rate`, `resting_heart_rate`, `hr_zone_method`, `hr_zone_custom_floors` on `user_preferences`; `zone_method` on `exercise_entry_hr_zones`.
+
+Next step: [Reports](/features/reports) to carry on from here.

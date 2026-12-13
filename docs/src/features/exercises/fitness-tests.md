@@ -1,5 +1,7 @@
 # Fitness Tests
 
+![The Exercises library](/screenshots/exercises/exercises.png)
+
 A fitness test is one hard, measured run. Start it in the mobile app and run it outdoors, recorded by your phone's GPS or by a paired Apple Watch, or indoors on a treadmill (no GPS needed), and SparkyFitness works out your threshold pace and a full set of training paces from it. Those paces then set your [pace zones](/features/exercises/gps-activity-recording#pace-zones), the suggested ranges on the Record screen, and the plans you start from the training programs screen.
 
 Tests work outdoors with your phone's GPS or your Apple Watch's, and indoors on a treadmill. They are recorded as an ordinary run (an outdoor run, or an indoor run), saved to your diary, and marked as a fitness test on the activity.
@@ -14,12 +16,17 @@ Tests work outdoors with your phone's GPS or your Apple Watch's, and indoors on 
 
 Warm up with 10 to 15 minutes of easy running first, pick a flat, open route (or a treadmill) and start the test when you are ready.
 
+An outdoor test needs a GPS fix. Wait for it before you press start, or the distance will be short.
+
+
 ## Running a test
 
 1. Open **Library → Training programs → Take a fitness test** (or **Tests and paces** once you have a test), and tap **Start this test** on the one you want.
 2. Read the short guide, choose **Outdoor (GPS)** or **Treadmill**, and tap **Start the test**. With a paired Apple Watch an outdoor test also asks **Phone GPS** or **Watch GPS** (see [With an Apple Watch](#with-an-apple-watch)). Auto-pause is off for a test, because pauses would take time out of a timed test. A treadmill test can be recorded on the phone or the watch.
 3. While you run, a card shows what is left (the distance to 5 km, or the time to go) and what to do now. In the 30-minute run it tells you when the last 20 minutes begin. When you reach the mark the phone buzzes, and says so with voice cues on.
 4. Tap **Finish** and then **Save activity**. A result screen shows your result and your new training paces.
+
+If it does not work, the test never starts. Then check the GPS: wait for the fix before you press **Start the test**, or the distance is short.
 
 The rest of this section is for outdoor tests; [treadmill tests](#on-a-treadmill) are below. The result is read at the test's own mark whatever you did afterwards: the time you reached 5 km, the distance at exactly 12 minutes, or the distance at 10 and 30 minutes. Jogging on to cool down does not change it. If you stop before the mark, the run is saved as an ordinary run, the screen says so, and your paces stay as they were. Pauses do not count towards a test's time.
 
@@ -119,3 +126,5 @@ The AI assistant can read your tests (the **get_fitness_tests** action of the ru
 ## Privacy
 
 Your tests and paces are personal training data. They are visible only to you: never shared with family or friends, and not available while you act on behalf of someone else. See [Family & Friends Sharing](/features/family-friends-sharing).
+
+Next step: [Training Programs](/features/exercises/training-programs) to carry on from here.
