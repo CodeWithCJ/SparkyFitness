@@ -27,6 +27,7 @@ import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
+import { diaryEntryImage } from '../utils/foodImages';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import {
@@ -116,6 +117,10 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
   );
 
   const nutrition = useMemo(() => calculateMealNutrition(entries), [entries]);
+  const mealHasImages = useMemo(
+    () => entries.some((entry) => diaryEntryImage(entry) !== null),
+    [entries]
+  );
   const isSystemMealType = resolvedType ? resolvedType.user_id === null : false;
   const targetCalories = useMemo(
     () =>
@@ -245,6 +250,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
               entry={entry}
               nutrition={calculateEntryNutrition(entry)}
               selection={diarySelection.rowSelection(entry)}
+              reserveThumbnailSpace={mealHasImages}
               onAdjustServing={(foodEntry) =>
                 servingSheetRef.current?.present(foodEntry)
               }
