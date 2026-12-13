@@ -15,6 +15,7 @@ import {
 } from '../middleware/demoGuardMiddleware.js';
 
 import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPreferenceService.js';
+import { recomputeWaterAggregate } from '../models/measurementRepository.js';
 
 import crypto from 'crypto';
 
@@ -1891,16 +1892,10 @@ export async function seedSampleDataForUser(
         );
       }
 
-      // The daily hydration card reads the aggregate, so keep it in step with
-      // the entries this day just received.
+      // The daily hydration card reads the aggregate, so rebuild it from the
+      // whole ledger of this day. The day may already hold today's drinks.
       if (dayWater > 0) {
-        await client.query(
-          `INSERT INTO water_intake (id, user_id, entry_date, water_ml, source, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, 'manual', NOW(), NOW())
-           ON CONFLICT (user_id, entry_date, source)
-           DO UPDATE SET water_ml = EXCLUDED.water_ml, updated_at = NOW()`,
-          [userId, day, dayWater]
-        );
+        await recomputeWaterAggregate(client, userId, userId, day, 'manual');
       }
     }
 
@@ -2165,17 +2160,25 @@ async function populateExtraSampleDataForUser(
     );
   }
 
+  // The preset rows hold the exercise; each set is a row of the child table.
   await client.query(
-    `INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id, sets, reps)
-     SELECT p.id, e.id, 3, 10
-       FROM workout_presets p
-       JOIN LATERAL (
-         SELECT id FROM exercises
-          WHERE user_id = $1
-          ORDER BY name
-          LIMIT 1
-       ) e ON true
-      WHERE p.user_id = $1`,
+    `WITH inserted AS (
+       INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id)
+       SELECT p.id, e.id
+         FROM workout_presets p
+         JOIN LATERAL (
+           SELECT id FROM exercises
+            WHERE user_id = $1
+            ORDER BY name
+            LIMIT 1
+         ) e ON true
+        WHERE p.user_id = $1
+       RETURNING id
+     )
+     INSERT INTO workout_preset_exercise_sets (
+       workout_preset_exercise_id, set_number, set_type, reps
+     )
+     SELECT id, s, 'Working Set', 10 FROM inserted, generate_series(1, 3) AS s`,
     [userId]
   );
 }

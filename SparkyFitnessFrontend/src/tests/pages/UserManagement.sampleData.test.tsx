@@ -3,6 +3,11 @@ import '@testing-library/jest-dom';
 import UserManagement from '@/pages/Admin/UserManagement';
 import { renderWithClient } from '../test-utils';
 
+// The bulk delete keeps the signed-in administrator out of its targets.
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'admin-1' } }),
+}));
+
 const mutate = jest.fn();
 const mutateAsync = jest.fn();
 const mutation = { mutate, mutateAsync, isPending: false };

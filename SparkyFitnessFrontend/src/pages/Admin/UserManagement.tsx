@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useState, useMemo, ReactNode } from 'react';
+import { useAuth } from '@/hooks/useAuth';
 import { useTranslation } from 'react-i18next';
 import {
   Search,
@@ -57,6 +58,7 @@ import {
 
 const UserManagement: React.FC = () => {
   const { t } = useTranslation();
+  const { user: currentUser } = useAuth();
 
   // Local State
   const [searchTerm, setSearchTerm] = useState('');
@@ -224,7 +226,7 @@ const UserManagement: React.FC = () => {
       !window.confirm(
         t('admin.userManagement.removeSampleDataConfirm', {
           userName,
-          defaultValue: `Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in ${userName}'s account? This cannot be undone. The account and its settings stay.`,
+          defaultValue: `Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in ${userName}'s account? This cannot be undone. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
         })
       )
     )
@@ -251,10 +253,13 @@ const UserManagement: React.FC = () => {
   const runBulk = async (
     confirmKey: string,
     confirmDefault: string,
-    action: (user: User) => Promise<unknown>
+    action: (user: User) => Promise<unknown>,
+    excludeId?: string
   ) => {
     if (bulkRunning) return;
-    const targets = selectedTargets;
+    const targets = excludeId
+      ? selectedTargets.filter((u) => u.id !== excludeId)
+      : selectedTargets;
     if (targets.length === 0) return;
     if (
       !window.confirm(
@@ -291,7 +296,7 @@ const UserManagement: React.FC = () => {
         : 'admin.userManagement.bulkRemoveConfirm',
       action === 'seed'
         ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.'
-        : 'Delete every diary and health record in {{count}} accounts? This cannot be undone.',
+        : 'Delete every diary and health record in {{count}} accounts? This cannot be undone. Their accounts and logins stay. Cycle setup and display choices go back to their defaults.',
       (user) =>
         action === 'seed'
           ? seedSampleDataAsync({
@@ -338,8 +343,11 @@ const UserManagement: React.FC = () => {
   const handleBulkDelete = () =>
     runBulk(
       'admin.userManagement.bulkDeleteConfirm',
-      'Delete {{count}} users and all their data? This cannot be undone.',
-      (user) => deleteUserAsync(user.id)
+      'Delete {{count}} users and all their data? This cannot be undone. This leaves out your own account.',
+      (user) => deleteUserAsync(user.id),
+      // Deleting your own account ends the session, and the rest of the run
+      // would fail with a 401. A single account can still be deleted alone.
+      currentUser?.id
     );
 
   const handleResetMfa = (userId: string, userName: string) => {
