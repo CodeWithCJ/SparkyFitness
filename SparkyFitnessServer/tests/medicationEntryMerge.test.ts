@@ -69,6 +69,8 @@ describe('createEntry imported-dose merge', () => {
     expect(result).toEqual({ id: 'entry-1', status: 'taken' });
     const update = findCall('UPDATE medication_entries');
     expect(update).toBeDefined();
+    expect(update![0]).toContain("source = COALESCE($12, 'manual')");
+    expect(update![0]).toContain('source_id = NULL');
     expect(update![0]).toContain('notes = COALESCE($4, notes)');
     expect(update![0]).toContain(
       'custom_fields = COALESCE($5::jsonb, custom_fields)'
@@ -80,6 +82,7 @@ describe('createEntry imported-dose merge', () => {
     expect(update![1][2]).toBe('user-1');
     expect(update![1][3]).toBe('with breakfast');
     expect(update![1][4]).toBe(JSON.stringify({ mood: 'fine' }));
+    expect(update![1][11]).toBe('manual');
   });
 
   it('inserts a second row when the imported dose is outside ten minutes', async () => {

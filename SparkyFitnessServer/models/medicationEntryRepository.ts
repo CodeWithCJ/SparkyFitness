@@ -117,12 +117,16 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           )
         );
         if (duplicate) {
-          // Keep the imported row, but apply every field the manual log
-          // supplied. A field the request omits keeps its stored value; the
-          // imported snapshots and nutrients win when they already exist.
+          // The manual log takes ownership of the row: both save orders then
+          // leave a manual dose in place when Apple undoes its sample, instead
+          // of deleting the notes that were merged into an imported row. A
+          // field the request omits keeps its stored value; the imported
+          // snapshots and nutrients win when they already exist.
           const updated = await client.query(
             `UPDATE medication_entries SET
                status = $2,
+               source = COALESCE($12, 'manual'),
+               source_id = NULL,
                notes = COALESCE($4, notes),
                custom_fields = COALESCE($5::jsonb, custom_fields),
                schedule_id = COALESCE($6, schedule_id),
@@ -148,6 +152,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               nutrientsSnapshot !== null && nutrientsSnapshot !== undefined
                 ? JSON.stringify(nutrientsSnapshot)
                 : null,
+              data.source ?? null,
             ]
           );
           await client.query('COMMIT');
