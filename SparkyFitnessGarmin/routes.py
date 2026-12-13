@@ -38,6 +38,7 @@ from service import (
     mock_filename,
     meters_to_km,
     project_body_battery_fallback,
+    project_intraday_steps,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
@@ -595,6 +596,19 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 except Exception as e:
                     logger.warning(
                         f"Could not retrieve heart rate data for {current_date}: {e}"
+                    )
+
+            # Intraday steps (15-minute blocks), for Strain's brisk walking credit
+            if "steps_intraday" in metric_types_to_fetch:
+                try:
+                    steps_day = project_intraday_steps(
+                        garmin.get_steps_data(current_date), current_date
+                    )
+                    if steps_day:
+                        health_data["steps_intraday"].append(steps_day)
+                except Exception as e:
+                    logger.warning(
+                        f"Could not retrieve intraday steps for {current_date}: {e}"
                     )
 
             # Sleep

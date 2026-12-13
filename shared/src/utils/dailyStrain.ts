@@ -1,6 +1,7 @@
 import { isWarmupSetType } from './dropSetCalculator.ts';
 import {
   computeTimeInZones,
+  heartRateZoneFor,
   type HrSample,
   type HrZoneBucket,
 } from './heartRateZones.ts';
@@ -10,7 +11,9 @@ import {
  * against the person's own hardest days.
  *
  *   raw load = workout load (Edwards zone minutes, or the sets of a lifting
- *              session) + all-day heart rate in zone 2 and above, outside workouts
+ *              session) + all-day activity outside workouts: each minute is
+ *              the larger of its heart rate in zone 2 and above and brisk
+ *              walking (at least 100 steps a minute, counted as zone 2)
  *   score    = 100 x ln(1 + K x raw / anchor) / ln(1 + K), at most 100 (K = 4)
  *
  * The anchor is the person's own 95th-percentile day over the last 90 days,
@@ -152,6 +155,127 @@ export function allDayHeartRateLoad(
     );
 }
 
+/**
+ * Walking cadence from which a minute counts as moderate effort. 100 steps a
+ * minute is the cadence most studies put at moderate intensity (about 3 METs)
+ * for adults (Tudor-Locke et al., CADENCE-Adults, 2019).
+ */
+export const BRISK_WALK_STEPS_PER_MINUTE = 100;
+/** A brisk walking minute counts as this zone, the bottom of moderate effort. */
+export const BRISK_WALK_ZONE = ALL_DAY_MIN_ZONE;
+
+/** Steps counted over the interval starting at `t` and lasting `seconds`. */
+export interface StepsIntervalSample {
+  t: string;
+  steps: number;
+  seconds: number;
+}
+
+export interface AllDayActivityLoad {
+  /** Edwards points: per minute, the larger of the heart rate and walking credit. */
+  load: number;
+  /** Minutes at brisk walking cadence outside workouts. */
+  briskWalkingMinutes: number;
+}
+
+const MINUTE_MS = 60_000;
+
+function insideWindow(ms: number, windows: readonly TimeWindow[]): boolean {
+  return windows.some((w) => ms >= w.startMs && ms <= w.endMs);
+}
+
+/** Adds `weight` per minute for the part of [startMs, endMs) in each minute, keeping each minute's largest. */
+function creditSpan(
+  byMinute: Map<number, number>,
+  startMs: number,
+  endMs: number,
+  weight: number
+): void {
+  let cursor = startMs;
+  while (cursor < endMs) {
+    const minute = Math.floor(cursor / MINUTE_MS);
+    const minuteEnd = (minute + 1) * MINUTE_MS;
+    const sliceEnd = Math.min(endMs, minuteEnd);
+    const credit = ((sliceEnd - cursor) / MINUTE_MS) * weight;
+    byMinute.set(minute, (byMinute.get(minute) ?? 0) + credit);
+    cursor = sliceEnd;
+  }
+}
+
+/**
+ * All-day load outside workouts from heart rate and steps together. Heart rate
+ * is credited as `allDayHeartRateLoad` does (zone 2 and up, 5 minute gap cap);
+ * an interval walked at `BRISK_WALK_STEPS_PER_MINUTE` or faster is credited as
+ * zone 2 for its length. Each minute then counts the larger of the two, never
+ * both, so a walk the watch also saw in heart rate is not counted twice. With
+ * no steps the result equals `allDayHeartRateLoad`, up to rounding.
+ */
+export function allDayActivityLoad(
+  heartRate: readonly HrSample[],
+  steps: readonly StepsIntervalSample[],
+  floors: readonly number[],
+  workoutWindows: readonly TimeWindow[] = []
+): AllDayActivityLoad {
+  const heartByMinute = new Map<number, number>();
+  const ordered = heartRate
+    .map((sample) => ({ ms: Date.parse(sample.t), bpm: sample.bpm }))
+    .filter(
+      (sample) =>
+        Number.isFinite(sample.ms) &&
+        Number.isFinite(sample.bpm) &&
+        !insideWindow(sample.ms, workoutWindows)
+    )
+    .sort((a, b) => a.ms - b.ms);
+  const zonesUsable =
+    floors.length === 5 &&
+    floors.every((floor) => Number.isFinite(floor) && floor > 0);
+  if (zonesUsable) {
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const current = ordered[i];
+      const next = ordered[i + 1];
+      if (!current || !next || next.ms <= current.ms) continue;
+      const zone = heartRateZoneFor(current.bpm, floors);
+      if (zone < ALL_DAY_MIN_ZONE) continue;
+      const end = Math.min(
+        next.ms,
+        current.ms + ALL_DAY_MAX_GAP_SECONDS * 1000
+      );
+      creditSpan(heartByMinute, current.ms, end, zone);
+    }
+  }
+
+  const walkByMinute = new Map<number, number>();
+  for (const sample of steps) {
+    const startMs = Date.parse(sample.t);
+    const seconds = Number(sample.seconds);
+    const count = Number(sample.steps);
+    if (!Number.isFinite(startMs) || !(seconds > 0) || !(count > 0)) continue;
+    const cadence = count / (seconds / 60);
+    if (cadence < BRISK_WALK_STEPS_PER_MINUTE) continue;
+    const endMs = startMs + seconds * 1000;
+    // Only the minutes of the interval that fall outside every workout.
+    for (let ms = startMs; ms < endMs; ms += MINUTE_MS) {
+      const sliceEnd = Math.min(endMs, ms + MINUTE_MS);
+      if (insideWindow(ms, workoutWindows)) continue;
+      creditSpan(walkByMinute, ms, sliceEnd, BRISK_WALK_ZONE);
+    }
+  }
+
+  let load = 0;
+  let walkingWeight = 0;
+  const minutes = new Set([...heartByMinute.keys(), ...walkByMinute.keys()]);
+  for (const minute of minutes) {
+    const heart = Math.min(heartByMinute.get(minute) ?? 0, 5);
+    const walk = Math.min(walkByMinute.get(minute) ?? 0, BRISK_WALK_ZONE);
+    load += Math.max(heart, walk);
+    walkingWeight += walk;
+  }
+  return {
+    load,
+    briskWalkingMinutes: Math.round(walkingWeight / BRISK_WALK_ZONE),
+  };
+}
+
 /** The person's own hardest-day load: the 95th percentile of days with any load, at least the floor. */
 export function strainAnchor(dayLoads: readonly number[]): {
   anchor: number;
@@ -205,6 +329,8 @@ export interface DayStrainInput {
   hasData: boolean;
   /** Whether any strength effort was assumed rather than recorded. */
   effortAssumed?: boolean;
+  /** Minutes of brisk walking outside workouts, from `allDayActivityLoad`. */
+  briskWalkingMinutes?: number;
 }
 
 export interface DayStrain {
@@ -216,6 +342,8 @@ export interface DayStrain {
   /** Edwards points by part, rounded. */
   components: { cardio: number; muscular: number; allDay: number };
   effortAssumed: boolean;
+  /** Minutes of brisk walking outside workouts that fed the all-day part. */
+  briskWalkingMinutes: number;
 }
 
 export function computeDayStrain(input: DayStrainInput): DayStrain {
@@ -240,6 +368,7 @@ export function computeDayStrain(input: DayStrainInput): DayStrain {
       anchor,
       components,
       effortAssumed: false,
+      briskWalkingMinutes: 0,
     };
   }
   const score = strainScore(raw, anchor);
@@ -251,5 +380,9 @@ export function computeDayStrain(input: DayStrainInput): DayStrain {
     anchor: Math.round(anchor),
     components,
     effortAssumed: input.effortAssumed ?? false,
+    briskWalkingMinutes: Math.max(
+      0,
+      Math.round(input.briskWalkingMinutes ?? 0)
+    ),
   };
 }

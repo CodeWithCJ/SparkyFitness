@@ -538,6 +538,67 @@ export async function processGarminHealthAndWellnessData(
       });
     }
 
+    // 2b. Intraday steps (15-minute blocks) -> health_metric_samples
+    // (metric: 'steps'), for Strain's brisk walking credit. A block that starts
+    // inside a workout is tagged with it, so Strain leaves it to the workout.
+    const rawStepsPayload = healthData.steps_intraday || [];
+    const stepSamples: Array<{
+      entry_date: string;
+      timestamp: Date;
+      ex?: string;
+      sl?: string;
+      device_name: string;
+      steps: number;
+      seconds: number;
+    }> = [];
+    if (Array.isArray(rawStepsPayload)) {
+      for (const item of rawStepsPayload) {
+        if (!item || !Array.isArray(item.Steps)) continue;
+        for (const block of item.Steps) {
+          const timestamp = new Date(block?.time);
+          const steps = Number(block?.steps);
+          const seconds = Number(block?.seconds);
+          if (
+            Number.isNaN(timestamp.getTime()) ||
+            !Number.isInteger(steps) ||
+            steps <= 0 ||
+            steps > 100_000 ||
+            !Number.isInteger(seconds) ||
+            seconds <= 0 ||
+            seconds > 86_400
+          ) {
+            continue;
+          }
+          stepSamples.push({
+            entry_date:
+              typeof item.date === 'string'
+                ? item.date
+                : String(block.time).substring(0, 10),
+            timestamp,
+            ...tagActivity(timestamp),
+            device_name: 'Garmin Device',
+            steps,
+            seconds,
+          });
+        }
+      }
+    }
+    const stepBuckets = await upsertSamplesByDay(
+      userId,
+      actingUserId,
+      'steps',
+      'garmin',
+      stepSamples
+    );
+    if (stepBuckets > 0) {
+      processedResults.push({
+        type: 'health_metric_samples:steps',
+        status: 'success',
+        count: stepSamples.length,
+        buckets: stepBuckets,
+      });
+    }
+
     // 3. HRV -> health_metric_samples (metric: 'hrv')
     const hrvSamples: Array<{
       entry_date: string;

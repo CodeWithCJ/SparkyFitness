@@ -1,6 +1,6 @@
 import {
   addDays,
-  allDayHeartRateLoad,
+  allDayActivityLoad,
   computeDayStrain,
   mainSleepEntry,
   keepMostDetailedSleepEntries,
@@ -11,6 +11,7 @@ import {
   type DailyScoresResponse,
   type HrSample,
   type SleepScorePart,
+  type StepsIntervalSample,
   type TimeWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
@@ -86,12 +87,53 @@ async function getAllDayHeartRate(
   return best;
 }
 
+/**
+ * Per-interval steps of one day from the provider that counted the most steps,
+ * with workout samples left out. One provider only: a phone and a Garmin watch
+ * syncing the same walk would otherwise both count it.
+ */
+async function getAllDaySteps(
+  userId: string,
+  day: string
+): Promise<StepsIntervalSample[]> {
+  const buckets = await getHealthMetricSamples(
+    userId,
+    userId,
+    'steps',
+    day,
+    day
+  );
+  let best: StepsIntervalSample[] = [];
+  let bestTotal = 0;
+  for (const bucket of buckets) {
+    const samples: StepsIntervalSample[] = [];
+    let total = 0;
+    for (const sample of bucket.samples) {
+      if (!('steps' in sample) || typeof sample.steps !== 'number') continue;
+      if (!('seconds' in sample) || typeof sample.seconds !== 'number')
+        continue;
+      if (sample.ex) continue;
+      samples.push({
+        t: sample.t,
+        steps: sample.steps,
+        seconds: sample.seconds,
+      });
+      total += sample.steps;
+    }
+    if (total > bestTotal) {
+      best = samples;
+      bestTotal = total;
+    }
+  }
+  return best;
+}
+
 async function getStrain(
   userId: string,
   day: string,
   timezone: string
 ): Promise<DailyScoresResponse['strain']> {
-  const [sessions, zones, clocks, heartRate] = await Promise.all([
+  const [sessions, zones, clocks, heartRate, steps] = await Promise.all([
     reportRepository.getTrainingLoadSessions(
       userId,
       addDays(day, -STRAIN_HISTORY_DAYS),
@@ -102,6 +144,10 @@ async function getStrain(
     getAllDayHeartRate(userId, day).catch((error) => {
       log('warn', `Could not read all-day heart rate for ${userId}:`, error);
       return [] as HrSample[];
+    }),
+    getAllDaySteps(userId, day).catch((error) => {
+      log('warn', `Could not read all-day steps for ${userId}:`, error);
+      return [] as StepsIntervalSample[];
     }),
   ]);
 
@@ -124,14 +170,18 @@ async function getStrain(
     const window = workoutClockWindow(clock, timezone);
     if (window) windows.push(window);
   }
-  const allDay = allDayHeartRateLoad(heartRate, zones.floors, windows);
+  const allDay = allDayActivityLoad(heartRate, steps, zones.floors, windows);
   const strain = computeDayStrain({
     workoutLoad,
     muscularLoad: muscular,
-    allDayLoad: allDay,
+    allDayLoad: allDay.load,
     history: [...loadByDay.values()],
-    hasData: sessions.some((s) => s.day === day) || heartRate.length >= 2,
+    hasData:
+      sessions.some((s) => s.day === day) ||
+      heartRate.length >= 2 ||
+      steps.length > 0,
     effortAssumed,
+    briskWalkingMinutes: allDay.briskWalkingMinutes,
   });
   return {
     score: strain.score,
@@ -141,6 +191,7 @@ async function getStrain(
     anchor: strain.anchor,
     components: strain.components,
     effortAssumed: strain.effortAssumed,
+    briskWalkingMinutes: strain.briskWalkingMinutes,
   };
 }
 

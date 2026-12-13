@@ -118,6 +118,38 @@ describe('getDailyScores', () => {
     expect(outside.strain.components.allDay).toBeGreaterThan(0);
   });
 
+  it('credits brisk walking from steps, taking the provider with the most steps', async () => {
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 10, 2, 12, minute)).toISOString();
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps'
+          ? [
+              {
+                metric: 'steps',
+                source_provider: 'garmin',
+                samples: [{ t: at(0), steps: 1650, seconds: 900 }],
+              },
+              {
+                metric: 'steps',
+                source_provider: 'SparkyFitness Mobile',
+                samples: Array.from({ length: 20 }, (_, minute) => ({
+                  t: at(minute),
+                  steps: 115,
+                  seconds: 60,
+                })),
+              },
+            ]
+          : []
+    );
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.briskWalkingMinutes).toBe(20);
+    // 20 minutes x zone 2 = 40, held to 15% of the default 250 anchor.
+    expect(strain.components.allDay).toBe(38);
+    expect(strain.level).not.toBe('noData');
+    expect(strain.score).toBeGreaterThan(0);
+  });
+
   it("headlines the device's own sleep score and keeps Sparky's beside it", async () => {
     m.getSleepEntries.mockResolvedValue([
       {

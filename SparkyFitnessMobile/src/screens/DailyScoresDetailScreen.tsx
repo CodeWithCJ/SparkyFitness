@@ -452,7 +452,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                         strain.components.allDay,
                         t('dailyScores.explain.outside', {
                           defaultValue:
-                            'Heart rate in zone 2 and up outside your workouts. It adds at most 15% of your hardest day.',
+                            'Heart rate in zone 2 and up, or brisk walking (100 or more steps a minute), outside your workouts. It adds at most 15% of your hardest day.',
                         }),
                       ],
                     ] as [IconName, string, number, string][]

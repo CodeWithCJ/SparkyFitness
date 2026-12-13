@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allDayActivityLoad,
   allDayHeartRateLoad,
+  BRISK_WALK_STEPS_PER_MINUTE,
   computeDayStrain,
   muscularLoad,
   percentMaxFloors,
@@ -118,6 +120,74 @@ describe('allDayHeartRateLoad', () => {
     expect(
       allDayHeartRateLoad(samples, floors, [{ startMs: start, endMs: end }])
     ).toBe(0);
+  });
+});
+
+describe('allDayActivityLoad', () => {
+  const minute = (m: number) =>
+    new Date(Date.UTC(2026, 0, 1, 10, m)).toISOString();
+  const hr = (m: number, bpm: number) => ({ t: minute(m), bpm });
+  const walk = (m: number, steps: number, seconds = 60) => ({
+    t: minute(m),
+    steps,
+    seconds,
+  });
+
+  it('matches the heart rate load when there are no steps', () => {
+    const samples = [hr(0, 100), hr(5, 125), hr(10, 125), hr(15, 60)];
+    const { load, briskWalkingMinutes } = allDayActivityLoad(
+      samples,
+      [],
+      floors
+    );
+    expect(load).toBeCloseTo(allDayHeartRateLoad(samples, floors), 5);
+    expect(briskWalkingMinutes).toBe(0);
+  });
+
+  it('credits brisk walking minutes as zone 2 when heart rate stays in zone 1', () => {
+    // 100 bpm is zone 1 at max 190; 30 minutes at 110 steps a minute.
+    const heart = Array.from({ length: 31 }, (_, m) => hr(m, 100));
+    const steps = Array.from({ length: 30 }, (_, m) => walk(m, 110));
+    expect(allDayHeartRateLoad(heart, floors)).toBe(0);
+    const result = allDayActivityLoad(heart, steps, floors);
+    expect(result.briskWalkingMinutes).toBe(30);
+    expect(result.load).toBeCloseTo(60, 5);
+  });
+
+  it('ignores a slow stroll', () => {
+    const steps = Array.from({ length: 30 }, (_, m) =>
+      walk(m, BRISK_WALK_STEPS_PER_MINUTE - 1)
+    );
+    expect(allDayActivityLoad([], steps, floors)).toEqual({
+      load: 0,
+      briskWalkingMinutes: 0,
+    });
+  });
+
+  it('never counts a minute twice: the larger of heart rate and walking wins', () => {
+    // Zone 3 heart rate (140 bpm at max 190) during the same brisk walk.
+    const heart = Array.from({ length: 11 }, (_, m) => hr(m, 140));
+    const steps = Array.from({ length: 10 }, (_, m) => walk(m, 120));
+    const both = allDayActivityLoad(heart, steps, floors);
+    const heartOnly = allDayActivityLoad(heart, [], floors);
+    expect(both.load).toBeCloseTo(heartOnly.load, 5);
+    expect(both.load).toBeCloseTo(30, 5);
+  });
+
+  it('spreads a 15-minute block over its minutes', () => {
+    const result = allDayActivityLoad([], [walk(0, 1650, 900)], floors);
+    expect(result.briskWalkingMinutes).toBe(15);
+    expect(result.load).toBeCloseTo(30, 5);
+    expect(allDayActivityLoad([], [walk(0, 1200, 900)], floors).load).toBe(0);
+  });
+
+  it('leaves out walking inside a workout window', () => {
+    const steps = Array.from({ length: 10 }, (_, m) => walk(m, 130));
+    const startMs = Date.parse(minute(0));
+    const endMs = Date.parse(minute(5));
+    const result = allDayActivityLoad([], steps, floors, [{ startMs, endMs }]);
+    // Minutes 0 to 5 start inside the window; 6 to 9 count.
+    expect(result.briskWalkingMinutes).toBe(4);
   });
 });
 
