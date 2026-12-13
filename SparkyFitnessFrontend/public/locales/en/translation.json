@@ -5761,6 +5761,7 @@
     "tableTab": "Table View",
     "compareTab": "Compare",
     "customTab": "Custom",
+    "firstMeasurementDayError": "Could not find your first measurement.",
     "custom": {
       "loadListFailed": "Couldn't load your saved reports.",
       "loadDataFailed": "Couldn't load the data for this report.",
@@ -10648,7 +10649,8 @@
       "n1Year": "1 year",
       "n2Years": "2 years",
       "n3Years": "3 years",
-      "n5Years": "5 years"
+      "n5Years": "5 years",
+      "allTime": "All time"
     },
     "dialog": {
       "closeWindow": "Close Window",

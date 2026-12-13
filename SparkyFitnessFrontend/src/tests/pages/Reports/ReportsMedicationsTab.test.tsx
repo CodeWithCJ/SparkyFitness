@@ -64,6 +64,9 @@ const mockUseFastingDataRange = jest.fn(
 jest.mock('@/hooks/Fasting/useFasting', () => ({
   useFastingDataRange: () => mockUseFastingDataRange(),
 }));
+jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
+  useFirstMeasurementDay: () => ({ data: null }),
+}));
 jest.mock('@/hooks/Goals/useGoals', () => ({
   useDailyGoalsRange: () => ({ data: undefined }),
 }));

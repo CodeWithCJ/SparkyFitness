@@ -21,6 +21,7 @@ import {
   getChartConfig,
   getTimeXAxisProps,
   prepareTimeChartData,
+  withReadingTrend,
   REPORTS_CHART_SYNC_ID,
 } from '@/utils/chartUtils';
 import { useMemo } from 'react';
@@ -75,15 +76,19 @@ export default function CustomMeasurementChart({
 
   const chartData = useMemo(
     () =>
-      prepareTimeChartData(
-        formatCustomChartData(
-          category,
-          data,
-          loggingLevel,
-          convertMeasurement,
-          defaultMeasurementUnit
+      withReadingTrend(
+        prepareTimeChartData(
+          formatCustomChartData(
+            category,
+            data,
+            loggingLevel,
+            convertMeasurement,
+            defaultMeasurementUnit
+          ),
+          chartScaleMode
         ),
-        chartScaleMode
+        'value',
+        'trend'
       ),
     [
       category,
@@ -166,6 +171,7 @@ export default function CustomMeasurementChart({
                             ? defaultMeasurementUnit
                             : category.measurement_type;
                         const numericValue = Number(dataPoint?.value);
+                        const trendValue = dataPoint?.trend;
 
                         return (
                           <div className="p-2 bg-background border rounded-md shadow-md">
@@ -176,6 +182,9 @@ export default function CustomMeasurementChart({
                               <p className="intro">
                                 {t('reports.notApplicable', 'N/A')}
                               </p>
+                            )}
+                            {typeof trendValue === 'number' && (
+                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${unit}`}</p>
                             )}
                             {!!dataPoint?.notes && (
                               <p className="desc" style={{ marginTop: '5px' }}>
@@ -197,6 +206,18 @@ export default function CustomMeasurementChart({
                     dot={false}
                     isAnimationActive={false}
                   />
+                  {chartData.some((d) => 'trend' in d) && (
+                    <Line
+                      type="monotone"
+                      dataKey="trend"
+                      stroke="hsl(var(--foreground))"
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                      dot={false}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  )}
                 </LineChart>
               </ResponsiveContainer>
             </div>
