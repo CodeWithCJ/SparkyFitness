@@ -54,7 +54,10 @@ import {
   moveSessionExerciseItem,
   moveDraftExerciseItem,
   isWarmupSetType,
+  isDropSetType,
+  buildWorkingSetNumbers,
   setTypeLetter,
+  setTypeOption,
   summarizeWorkoutSpan,
   WORKOUT_LONG_GAP_MINUTES,
   buildWorkoutCompletionSummary,
@@ -3370,10 +3373,62 @@ describe('workoutSession', () => {
       expect(setTypeLetter('failure')).toBe('F');
     });
 
+    it('maps the web and MCP spellings to the same letters (#4130)', () => {
+      expect(setTypeLetter('Warmup')).toBe('W');
+      expect(setTypeLetter('Warm-up')).toBe('W');
+      expect(setTypeLetter('Drop Set')).toBe('D');
+      expect(setTypeLetter('Failure')).toBe('F');
+    });
+
+    it('returns null for working and unknown set types', () => {
+      expect(setTypeLetter('Working Set')).toBeNull();
+      expect(setTypeLetter('AMRAP')).toBeNull();
+      expect(setTypeLetter('')).toBeNull();
+    });
+
     it('returns null for numbered (working) sets', () => {
       expect(setTypeLetter('normal')).toBeNull();
       expect(setTypeLetter(null)).toBeNull();
       expect(setTypeLetter(undefined)).toBeNull();
+    });
+  });
+
+  describe('buildWorkingSetNumbers', () => {
+    it('numbers only working sets, whatever the set_type spelling (#4130)', () => {
+      expect(
+        buildWorkingSetNumbers([
+          { set_type: 'Warmup' },
+          { set_type: 'Working Set' },
+          { set_type: 'Drop Set' },
+          { set_type: 'Working Set' },
+          { set_type: 'Failure' },
+        ])
+      ).toEqual([0, 1, 1, 2, 2]);
+    });
+  });
+
+  describe('isDropSetType', () => {
+    it('matches every drop set spelling', () => {
+      for (const variant of ['drop', 'Drop Set', 'DROP']) {
+        expect(isDropSetType(variant)).toBe(true);
+      }
+      for (const variant of ['normal', 'Warmup', 'Failure', null, undefined]) {
+        expect(isDropSetType(variant)).toBe(false);
+      }
+    });
+  });
+
+  describe('setTypeOption', () => {
+    it('maps any spelling to the picker option it shows as selected', () => {
+      expect(setTypeOption('Warmup')).toBe('warmup');
+      expect(setTypeOption('Warm-up')).toBe('warmup');
+      expect(setTypeOption('Drop Set')).toBe('drop');
+      expect(setTypeOption('Failure')).toBe('failure');
+      expect(setTypeOption('warmup')).toBe('warmup');
+      expect(setTypeOption('Working Set')).toBe('normal');
+      expect(setTypeOption('AMRAP')).toBe('normal');
+      expect(setTypeOption(null)).toBe('normal');
+      expect(setTypeOption(undefined)).toBe('normal');
     });
   });
 
@@ -4279,6 +4334,12 @@ describe('workoutSession', () => {
         ).toBe('W 60 × 10');
       });
 
+      it('prefixes warmup sets with W whatever the spelling', () => {
+        expect(
+          formatRecentSessionSet(recentSet(60, 10, 'Warm-up'), 'kg', i18n.t)
+        ).toBe('W 60 × 10');
+      });
+
       it('handles weight-only and reps-only sets', () => {
         expect(formatRecentSessionSet(recentSet(80, null), 'kg', i18n.t)).toBe(
           '80'
@@ -4668,6 +4729,16 @@ describe('workoutSession', () => {
           weight: 70,
           reps: 14,
         });
+      });
+
+      it('does not progress a warm-up stored as Warm-up (#4130)', () => {
+        const sets = [makeSet(1, { set_type: 'Warm-up' }), makeSet(2)];
+        const previous = [prev(40, 10, 'warmup'), prev(100, 5)];
+        const result = resolveAssumedSetValues(sets, previous, undefined, {
+          progressionIncrementKg: 2.5,
+        });
+        expect(result[0]).toMatchObject({ weight: 40, reps: 10 });
+        expect(result[1]).toMatchObject({ weight: 102.5, reps: 5 });
       });
 
       it("pairs warm-ups with last time's warm-ups and working sets with its working sets", () => {

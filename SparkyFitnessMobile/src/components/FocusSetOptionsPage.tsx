@@ -15,7 +15,7 @@ import {
   type ActiveSetPatch,
 } from '../stores/activeWorkoutStore';
 import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
-import { SET_TYPE_OPTIONS } from '../utils/workoutSession';
+import { SET_TYPE_OPTIONS, setTypeOption } from '../utils/workoutSession';
 
 type SetType = (typeof SET_TYPE_OPTIONS)[number];
 
@@ -455,9 +455,7 @@ function FocusSetOptionsPage({
     }),
   };
   // An unknown stored type reads as a normal set, as the set number's letter does.
-  const current: SetType = TYPE_ORDER.includes(currentType as SetType)
-    ? (currentType as SetType)
-    : 'normal';
+  const current: SetType = setTypeOption(currentType);
   const effectiveMetric = clampedToRpe ? 'rpe' : metricColumn;
   const chevron = <Icon name="chevron-forward" size={18} color={textPrimary} />;
 

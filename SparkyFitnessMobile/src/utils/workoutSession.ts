@@ -24,6 +24,7 @@ import {
   adaptiveAdjustmentForProgression,
   applyAdaptiveLoadFactorKg,
   isWarmupOrDropSetType,
+  setTypeKind,
   applyDeloadFactorKg,
   carryDistanceFromKm,
   carryDistanceToKm,
@@ -1086,7 +1087,7 @@ export function formatRecentSessionSet(
   modality?: ExerciseModality,
   distanceUnit: 'km' | 'miles' = 'km'
 ): string {
-  const prefix = set.setType === 'warmup' ? 'W ' : '';
+  const prefix = isWarmupSetType(set.setType) ? 'W ' : '';
   if (modality != null && isDurationModality(modality)) {
     const seconds = effectiveSetDurationSec(
       { duration: set.duration ?? null, reps: set.reps },
@@ -1435,7 +1436,7 @@ export function resolveAssumedSetValues(
   };
   const alignedPrevious = alignPreviousSets(sets, previousSets);
   const resolved = sets.map((set, index) => {
-    const tier = set.set_type === 'warmup' ? 'warmup' : 'working';
+    const tier = isWarmupSetType(set.set_type) ? 'warmup' : 'working';
     const previous = alignedPrevious[index];
     const planned = plannedBySetId?.[String(set.id)];
     const planFirst = planned?.preferOverHistory === true;
@@ -2312,13 +2313,20 @@ export function firstSetInputField(
 }
 
 export function isDropSetType(setType: string | null | undefined): boolean {
-  return setType === 'drop';
+  return setTypeKind(setType) === 'drop';
+}
+
+/** The picker option a stored set_type shows as selected; working and unknown types read as 'normal'. */
+export function setTypeOption(
+  setType: string | null | undefined
+): (typeof SET_TYPE_OPTIONS)[number] {
+  return setTypeKind(setType) ?? 'normal';
 }
 
 export function setTypeLetter(
   setType: string | null | undefined
 ): 'W' | 'D' | 'F' | null {
-  switch (setType) {
+  switch (setTypeKind(setType)) {
     case 'warmup':
       return 'W';
     case 'drop':
@@ -2342,11 +2350,7 @@ export function buildWorkingSetNumbers(
 }
 
 export function isWarmupSetType(setType: string | null | undefined): boolean {
-  if (setType == null) return false;
-  return setType
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .startsWith('warmup');
+  return setTypeKind(setType) === 'warmup';
 }
 
 export interface PrBaselineEntry {
