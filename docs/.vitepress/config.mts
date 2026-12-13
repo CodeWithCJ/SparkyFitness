@@ -205,6 +205,7 @@ export default defineConfig({
             { text: 'Sending Workouts to Health Apps', link: '/features/exercises/workouts-to-health' },
             { text: 'Training Programs', link: '/features/exercises/training-programs' },
             { text: 'Running Trends', link: '/features/exercises/running-trends' },
+            { text: 'Mobility Statistics', link: '/features/exercises/mobility-statistics' },
             { text: 'Fitness Tests', link: '/features/exercises/fitness-tests' },
             { text: 'Zone 2 Base Program', link: '/features/exercises/zone-2-program' },
             { text: 'Zone 2 Research Notes', link: '/features/exercises/zone-2-research' },
