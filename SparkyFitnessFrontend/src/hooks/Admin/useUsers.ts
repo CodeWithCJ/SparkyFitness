@@ -132,6 +132,48 @@ export const useUpdateUserRole = () => {
   });
 };
 
+export const useSeedSampleData = () => {
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.seedSampleData(userId),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        return t('admin.userManagement.seedSampleDataSuccess', {
+          userName: userName || 'User',
+          defaultValue: `Sample data added for ${userName || 'User'}.`,
+        });
+      },
+    },
+  });
+};
+
+export const useRemoveSampleData = () => {
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.removeSampleData(userId),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        return t('admin.userManagement.removeSampleDataSuccess', {
+          userName: userName || 'User',
+          defaultValue: `Sample data removed from ${userName || 'User'}'s account.`,
+        });
+      },
+    },
+  });
+};
+
 export const useResetUserMfa = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();

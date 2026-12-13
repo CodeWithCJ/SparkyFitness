@@ -59,6 +59,23 @@ export const userManagementService = {
     await api.post(`/admin/users/${userId}/mfa/reset`);
   },
 
+  // Writes sample foods, water, workouts, sleep, weight and medication records
+  // for the account. Adds records only; it deletes nothing.
+  seedSampleData: async (
+    userId: string
+  ): Promise<{ days: number; foodEntries: number }> => {
+    return (await api.post(`/admin/users/${userId}/seed-sample-data`)) as {
+      days: number;
+      foodEntries: number;
+    };
+  },
+
+  // Clears the account's food, water, workout, sleep, weight and medication
+  // records. It cannot tell seeded records from the person's own.
+  removeSampleData: async (userId: string): Promise<void> => {
+    await api.delete(`/admin/users/${userId}/sample-data`);
+  },
+
   getUserProfile: async (): Promise<UserProfile> => {
     try {
       const response = await api.get(`/identity/profiles`);

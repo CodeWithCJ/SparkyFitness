@@ -17,6 +17,10 @@ import {
 } from '../schemas/externalProviderSchemas.js';
 import { log } from '../config/logging.js';
 import { logAdminAction } from '../services/authService.js';
+import {
+  removeSampleDataForUser,
+  seedSampleDataForUser,
+} from '../services/demoSeedService.js';
 import { requiresApiKey } from '../ai/providerDispatch.js';
 import {
   assertOutboundUrlShapeAndLiteralAllowed,
@@ -1384,6 +1388,114 @@ router.delete('/external-data-providers/global/:id', async (req, res, next) => {
     log(
       'error',
       `Error deleting global external data provider ${req.params.id}:`,
+      error
+    );
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /admin/users/{userId}/seed-sample-data:
+ *   post:
+ *     summary: Replace a user's records with fresh sample data
+ *     description: >
+ *       Clears the account's records, then writes sample foods, meals, water,
+ *       workouts, sleep, weight, fasting and medication records, and spreads
+ *       the food and water across the past three weeks so trends and reports
+ *       have history. The account, its login and its settings stay. Meant for
+ *       test and demo accounts.
+ *     tags: [System & Admin]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *         description: The ID of the user to fill with sample data.
+ *     responses:
+ *       200:
+ *         description: Sample data written.
+ *       404:
+ *         description: User not found.
+ *       500:
+ *         description: Server error.
+ */
+router.post('/users/:userId/seed-sample-data', async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    const user = await userRepository.findUserById(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const result = await seedSampleDataForUser(userId);
+    await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_SEEDED', {
+      targetUserId: userId,
+      email: user.email,
+      ...result,
+    });
+    res.status(200).json({ message: 'Sample data reset.', ...result });
+  } catch (error) {
+    log(
+      'error',
+      `Error seeding sample data for user ${req.params.userId} in adminRoutes:`,
+      error
+    );
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /admin/users/{userId}/sample-data:
+ *   delete:
+ *     summary: Remove a user's sample data
+ *     description: >
+ *       Deletes the account's food, water, workout, sleep, weight, medication,
+ *       cycle, fasting and goal records. It is the undo for the seed button,
+ *       but it cannot tell seeded records from the person's own, so it clears
+ *       all of them. The account, its login and its settings stay.
+ *     tags: [System & Admin]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *         description: The ID of the user to clear.
+ *     responses:
+ *       200:
+ *         description: Records removed.
+ *       404:
+ *         description: User not found.
+ *       500:
+ *         description: Server error.
+ */
+router.delete('/users/:userId/sample-data', async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    const user = await userRepository.findUserById(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    await removeSampleDataForUser(userId);
+    await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_REMOVED', {
+      targetUserId: userId,
+      email: user.email,
+    });
+    res.status(200).json({ message: 'Sample data removed.' });
+  } catch (error) {
+    log(
+      'error',
+      `Error removing sample data for user ${req.params.userId} in adminRoutes:`,
       error
     );
     next(error);
