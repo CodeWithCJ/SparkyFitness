@@ -53,7 +53,17 @@ vi.mock('../models/globalSettingsRepository.js', () => ({
   default: { setMfaMandatorySetting: vi.fn() },
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({ default: {} }));
-vi.mock('../auth.js', () => ({ auth: { api: {} } }));
+vi.mock('../auth.js', () => ({
+  auth: { api: { requestPasswordReset: vi.fn() } },
+}));
+vi.mock('../middleware/demoGuardMiddleware.js', () => ({
+  sampleDataGuard: (_req: Request, _res: Response, next: NextFunction) =>
+    next(),
+}));
+vi.mock('../services/demoSeedService.js', () => ({
+  seedSampleDataForUser: vi.fn(),
+  removeSampleDataForUser: vi.fn(),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/adminCheck.js', () => ({
   resolveIsAdmin: vi.fn().mockResolvedValue(true),
@@ -117,6 +127,22 @@ describe('admin audit log records the signed-in admin while a family account is 
       action: 'USER_DELETED',
       send: () => request(app).delete(`/admin/users/${TARGET_ID}`),
       target: null,
+    },
+    {
+      action: 'USER_PASSWORD_RESET_INITIATED',
+      send: () => request(app).post(`/admin/users/${TARGET_ID}/reset-password`),
+      target: TARGET_ID,
+    },
+    {
+      action: 'USER_SAMPLE_DATA_SEEDED',
+      send: () =>
+        request(app).post(`/admin/users/${TARGET_ID}/seed-sample-data`),
+      target: TARGET_ID,
+    },
+    {
+      action: 'USER_SAMPLE_DATA_REMOVED',
+      send: () => request(app).delete(`/admin/users/${TARGET_ID}/sample-data`),
+      target: TARGET_ID,
     },
     {
       action: 'GLOBAL_AI_SETTING_CREATED',
