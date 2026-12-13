@@ -132,6 +132,57 @@ export const useUpdateUserRole = () => {
   });
 };
 
+export const useSeedSampleData = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.seedSampleData(userId),
+    // The reset rewrites the account's food, water, workout, sleep, weight and
+    // health records, so every cached page can be stale. The account may be the
+    // admin's own, which is why this is not limited to the user list.
+    onSuccess: () => queryClient.invalidateQueries(),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        const name = userName || t('admin.userManagement.unknownUser', 'User');
+        return t('admin.userManagement.seedSampleDataSuccess', {
+          userName: name,
+          defaultValue: `Sample data reset for ${name}.`,
+        });
+      },
+    },
+  });
+};
+
+export const useRemoveSampleData = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.removeSampleData(userId),
+    onSuccess: () => queryClient.invalidateQueries(),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        const name = userName || t('admin.userManagement.unknownUser', 'User');
+        return t('admin.userManagement.removeSampleDataSuccess', {
+          userName: name,
+          defaultValue: `Sample data removed from ${name}'s account.`,
+        });
+      },
+    },
+  });
+};
+
 export const useResetUserMfa = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
