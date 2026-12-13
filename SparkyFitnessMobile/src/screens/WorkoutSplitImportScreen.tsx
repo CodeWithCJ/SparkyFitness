@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { getWorkoutSplit } from '@workspace/shared';
+import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FormInput from '../components/FormInput';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
@@ -12,6 +13,7 @@ import Switch from '../components/ui/Switch';
 import { useImportWorkoutSplit } from '../hooks/useImportWorkoutSplit';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
+import { createInFlightGuard } from '../utils/duplicatePress';
 import {
   sessionName,
   splitDescription,
@@ -25,6 +27,10 @@ type Props = RootStackScreenProps<'WorkoutSplitImport'>;
 const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
+  // Presses queued behind a busy JS thread run before `isPending` commits, so
+  // a latch that is read synchronously keeps them from adding the program twice.
+  const [addGuard] = useState(createInFlightGuard);
   const split = getWorkoutSplit(route.params.splitId);
   const { importSplitAsync, isPending } = useImportWorkoutSplit();
   const [planName, setPlanName] = useState(() =>
@@ -67,7 +73,7 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const canAdd = accepted && trimmedName !== '' && !isPending;
 
   const add = async () => {
-    if (!canAdd) return;
+    if (!canAdd || !addGuard.tryEnter()) return;
     try {
       await importSplitAsync({
         splitId: split.id,
@@ -85,6 +91,8 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
     } catch {
       // The mutation already showed the error toast; stay here to retry.
       return;
+    } finally {
+      addGuard.leave();
     }
     Toast.show({
       type: 'success',
@@ -103,7 +111,7 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
         className="flex-1 bg-background"
         contentContainerStyle={{
           padding: 16,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: insets.bottom + 24 + activeWorkoutBarPadding,
         }}
         keyboardShouldPersistTaps="handled"
         bottomOffset={20}

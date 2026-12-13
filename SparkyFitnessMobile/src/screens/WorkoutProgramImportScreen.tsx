@@ -4,12 +4,14 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FormInput from '../components/FormInput';
 import Button from '../components/ui/Button';
 import Switch from '../components/ui/Switch';
 import { useImportWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
+import { createInFlightGuard } from '../utils/duplicatePress';
 
 type Props = RootStackScreenProps<'WorkoutProgramImport'>;
 
@@ -22,6 +24,10 @@ type Props = RootStackScreenProps<'WorkoutProgramImport'>;
 const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
+  // Presses queued behind a busy JS thread run before `isPending` commits, so
+  // a latch that is read synchronously keeps them from adding the file twice.
+  const [addGuard] = useState(createInFlightGuard);
   const { program } = route.params;
   const { importProgramAsync, isPending } = useImportWorkoutProgram();
   const [planName, setPlanName] = useState(program.plan?.name ?? '');
@@ -40,7 +46,7 @@ const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
     accepted && !isPending && (!program.plan || trimmedName !== '');
 
   const add = async () => {
-    if (!canAdd) return;
+    if (!canAdd || !addGuard.tryEnter()) return;
     try {
       await importProgramAsync({
         program,
@@ -50,6 +56,8 @@ const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
     } catch {
       // The mutation already showed the error toast; stay here to retry.
       return;
+    } finally {
+      addGuard.leave();
     }
     Toast.show({
       type: 'success',
@@ -67,7 +75,7 @@ const WorkoutProgramImportScreen: React.FC<Props> = ({ navigation, route }) => {
         className="flex-1 bg-background"
         contentContainerStyle={{
           padding: 16,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: insets.bottom + 24 + activeWorkoutBarPadding,
         }}
         keyboardShouldPersistTaps="handled"
         bottomOffset={20}

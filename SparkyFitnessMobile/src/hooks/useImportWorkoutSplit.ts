@@ -28,6 +28,9 @@ export function useImportWorkoutSplit() {
       invalidatePlans();
     },
     onError: () => {
+      // The server keeps the exercises it added even when the presets or plan
+      // then fail, so the library caches are stale after a failed import too.
+      invalidateExerciseLibraryCaches(queryClient);
       Toast.show({
         type: 'error',
         text1: i18n.t('workoutSplits.import.error', {
