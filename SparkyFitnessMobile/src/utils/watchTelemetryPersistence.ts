@@ -523,6 +523,14 @@ function fromPersisted(
         (entry[1] === 'watch' || entry[1] === 'headphones' || entry[1] === null)
     )
   );
+  // A buffer saved before sources were recorded holds samples nothing says
+  // the origin of. Mark them unknown, so a reading added later cannot label the
+  // whole series.
+  for (const [exerciseEntryId, samples] of next.samples) {
+    if (samples.length > 0 && !next.hrSources.has(exerciseEntryId)) {
+      next.hrSources.set(exerciseEntryId, null);
+    }
+  }
   if (
     Array.isArray(session.verifiedEntryIds) &&
     session.verifiedEntryIds.length > 0
