@@ -2209,18 +2209,33 @@ async function populateExtraSampleDataForUser(
 
   // A saved meal with two of the account's own foods, so the saved-meal
   // library is not empty on a fresh account.
+  // Each ingredient takes the food's default variant and copies that variant's
+  // nutrition and serving metadata. Without the copy the meal reader returns
+  // NULL nutrients, and the meal shows zero calories.
   await client.query(
     `WITH meal AS (
        INSERT INTO meals (user_id, name, description)
        VALUES ($1, 'Chicken rice bowl', 'A saved lunch from the sample set')
        RETURNING id
      )
-     INSERT INTO meal_foods (meal_id, food_id, quantity, unit)
-     SELECT meal.id, f.id, 1, 'serving'
+     INSERT INTO meal_foods (
+       meal_id, food_id, variant_id, quantity, unit,
+       serving_size, serving_unit, calories, protein, carbs, fat,
+       dietary_fiber, sugars, alcohol_g
+     )
+     SELECT meal.id, f.id, fv.id, 1, fv.serving_unit,
+            fv.serving_size, fv.serving_unit, fv.calories, fv.protein,
+            fv.carbs, fv.fat, fv.dietary_fiber, fv.sugars, fv.alcohol_g
        FROM meal
        JOIN (
          SELECT id FROM foods WHERE user_id = $1 ORDER BY name LIMIT 2
-       ) f ON true`,
+       ) f ON true
+       JOIN LATERAL (
+         SELECT * FROM food_variants
+          WHERE food_id = f.id
+          ORDER BY is_default DESC, created_at
+          LIMIT 1
+       ) fv ON true`,
     [userId]
   );
 }
