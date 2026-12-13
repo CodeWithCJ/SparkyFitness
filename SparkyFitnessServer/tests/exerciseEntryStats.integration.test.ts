@@ -28,6 +28,7 @@ import exercisePresetEntryDb from '../models/exercisePresetEntryRepository.js';
 import { getExerciseEntryHistory } from '../services/exerciseEntryHistoryService.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import { buildExerciseTools } from '../ai/tools/exerciseTools.js';
+import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 async function statsDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
@@ -530,11 +531,10 @@ describe.runIf(RUN)('exercise stats SQL', () => {
     const tool = buildExerciseTools(U, 'UTC').sparky_manage_exercise;
     const exerciseName = 'Synthetic MCP shoulder mobility';
     const day = '2026-07-14';
-    const options = { toolCallId: 'mobility-integration', messages: [] };
 
     const created = await tool.execute!(
       { action: 'create_exercise', name: exerciseName, category: 'Mobility' },
-      options
+      toolOpts
     );
     expect(created).toContain(`Exercise "${exerciseName}" created.`);
     const logged = await tool.execute!(
@@ -544,7 +544,7 @@ describe.runIf(RUN)('exercise stats SQL', () => {
         entry_date: day,
         duration_minutes: 0.75,
       },
-      options
+      toolOpts
     );
     expect(logged).toContain(`Exercise logged for ${day}.`);
     expect(logged).toContain('entry_id:');
