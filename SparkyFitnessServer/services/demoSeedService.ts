@@ -2058,7 +2058,7 @@ async function populateExtraSampleDataForUser(
     await client.query(
       `INSERT INTO symptom_entries (user_id, symptom_name_snapshot, severity, severity_label,
          logged_at, entry_date, body_location, body_locations, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, ARRAY[$7]::text[], 'manual')`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7::text, ARRAY[$7::text], 'manual')`,
       [
         userId,
         name,
