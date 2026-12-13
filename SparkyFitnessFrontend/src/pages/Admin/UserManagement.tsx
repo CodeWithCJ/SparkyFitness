@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/tooltip';
 import { type User } from '../../api/Admin/userManagementService';
 import { useUsers } from '@/hooks/Admin/useUsers';
+import { useAuthSettings } from '@/hooks/Auth/useAuth';
 import { useDebounce } from '@/hooks/useDebounce';
 import { parseSearchTerms } from '@workspace/shared';
 
@@ -86,6 +87,11 @@ const UserManagement: React.FC = () => {
     useSeedSampleData();
   const { mutate: removeSampleData, mutateAsync: removeSampleDataAsync } =
     useRemoveSampleData();
+
+  // The sample-data buttons rewrite a whole account, so the server offers them
+  // in demo mode only and refuses the routes otherwise.
+  const { data: authSettings } = useAuthSettings();
+  const sampleDataTools = authSettings?.demo_mode === true;
 
   // --- Handlers ---
 
@@ -421,28 +427,32 @@ const UserManagement: React.FC = () => {
                       defaultValue: '{{count}} selected',
                     })}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleBulkSampleData('seed')}
-                  >
-                    <DatabaseZap className="mr-2 h-4 w-4" />
-                    {t(
-                      'admin.userManagement.seedSampleData',
-                      'Reset sample data'
-                    )}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleBulkSampleData('remove')}
-                  >
-                    <Eraser className="mr-2 h-4 w-4" />
-                    {t(
-                      'admin.userManagement.removeSampleData',
-                      'Remove sample data'
-                    )}
-                  </Button>
+                  {sampleDataTools && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleBulkSampleData('seed')}
+                      >
+                        <DatabaseZap className="mr-2 h-4 w-4" />
+                        {t(
+                          'admin.userManagement.seedSampleData',
+                          'Reset sample data'
+                        )}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleBulkSampleData('remove')}
+                      >
+                        <Eraser className="mr-2 h-4 w-4" />
+                        {t(
+                          'admin.userManagement.removeSampleData',
+                          'Remove sample data'
+                        )}
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
@@ -697,29 +707,36 @@ const UserManagement: React.FC = () => {
                                   'Reset MFA'
                                 )}
                               />
-                              <ActionButton
-                                icon={<DatabaseZap className="h-4 w-4" />}
-                                onClick={() =>
-                                  handleSeedSampleData(user.id, user.full_name)
-                                }
-                                tooltip={t(
-                                  'admin.userManagement.seedSampleData',
-                                  'Reset sample data'
-                                )}
-                              />
-                              <ActionButton
-                                icon={<Eraser className="h-4 w-4" />}
-                                onClick={() =>
-                                  handleRemoveSampleData(
-                                    user.id,
-                                    user.full_name
-                                  )
-                                }
-                                tooltip={t(
-                                  'admin.userManagement.removeSampleData',
-                                  'Remove sample data'
-                                )}
-                              />
+                              {sampleDataTools && (
+                                <>
+                                  <ActionButton
+                                    icon={<DatabaseZap className="h-4 w-4" />}
+                                    onClick={() =>
+                                      handleSeedSampleData(
+                                        user.id,
+                                        user.full_name
+                                      )
+                                    }
+                                    tooltip={t(
+                                      'admin.userManagement.seedSampleData',
+                                      'Reset sample data'
+                                    )}
+                                  />
+                                  <ActionButton
+                                    icon={<Eraser className="h-4 w-4" />}
+                                    onClick={() =>
+                                      handleRemoveSampleData(
+                                        user.id,
+                                        user.full_name
+                                      )
+                                    }
+                                    tooltip={t(
+                                      'admin.userManagement.removeSampleData',
+                                      'Remove sample data'
+                                    )}
+                                  />
+                                </>
+                              )}
                               <ActionButton
                                 icon={<Trash2 className="h-4 w-4" />}
                                 onClick={() => handleDeleteUser(user.id)}
