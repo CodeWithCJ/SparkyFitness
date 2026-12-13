@@ -30,28 +30,34 @@ jest.mock('react-i18next', () => ({
     );
   },
   useTranslation: () => ({
+    // Like i18next: t(key, options) or t(key, defaultValue, options).
     t: (
       key: string,
-      defaultValueOrOptions?: string | Record<string, unknown>
+      defaultValueOrOptions?: string | Record<string, unknown>,
+      maybeOptions?: Record<string, unknown>
     ) => {
-      if (typeof defaultValueOrOptions === 'string') {
-        return defaultValueOrOptions;
-      }
-
-      const defaultValue = defaultValueOrOptions?.['defaultValue'];
+      const options =
+        typeof defaultValueOrOptions === 'string'
+          ? maybeOptions
+          : defaultValueOrOptions;
+      const defaultValue =
+        typeof defaultValueOrOptions === 'string'
+          ? defaultValueOrOptions
+          : options?.['defaultValue'];
       if (typeof defaultValue !== 'string') return key;
 
       return defaultValue.replace(/{{(\w+)}}/g, (_match, name: string) =>
-        String(defaultValueOrOptions?.[name] ?? `{{${name}}}`)
+        String(options?.[name] ?? `{{${name}}}`)
       );
     },
   }),
 }));
 
+let mockWeightUnit: 'kg' | 'lbs' | 'st_lbs' = 'lbs';
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     formatDateInUserTimezone: (date: string | Date) => String(date),
-    weightUnit: 'lbs',
+    weightUnit: mockWeightUnit,
     convertWeight: (value: number) => value,
     timezone: 'UTC',
     dateFormat: 'yyyy-MM-dd',
@@ -62,8 +68,9 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
 
+let mockProfile: { target_weight: number } | null = null;
 jest.mock('@/hooks/Settings/useProfile', () => ({
-  useProfileQuery: () => ({ data: null }),
+  useProfileQuery: () => ({ data: mockProfile }),
 }));
 
 jest.mock('@/hooks/useMedicationDisplayPreferences', () => ({
@@ -84,7 +91,8 @@ jest.mock('recharts', () => {
     ResponsiveContainer: Container,
     LineChart: Container,
     BarChart: Container,
-    Line: Nothing,
+    // Renders the legend name, so the weight unit in it can be checked.
+    Line: ({ name }: { name?: string }) => (name ? <span>{name}</span> : null),
     Bar: Nothing,
     XAxis: Nothing,
     YAxis: Nothing,
@@ -95,6 +103,12 @@ jest.mock('recharts', () => {
 });
 
 describe('MedicationReports localization', () => {
+  afterEach(() => {
+    mockWeightUnit = 'lbs';
+    mockProfile = null;
+    unparse.mockClear();
+  });
+
   it('interpolates the selected weight unit in the weight trend title', () => {
     render(
       <MedicationReports
@@ -118,7 +132,49 @@ describe('MedicationReports localization', () => {
     expect(
       screen.getByText('Weight Trend vs. Target Weight (lbs)')
     ).toBeInTheDocument();
-    expect(screen.queryByText(/{{unit}}/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/{{\w+}}/)).not.toBeInTheDocument();
+  });
+
+  it('labels stones-and-pounds weights in pounds, the unit they are charted in', () => {
+    mockWeightUnit = 'st_lbs';
+    mockProfile = { target_weight: 70 };
+    URL.createObjectURL = jest.fn(() => 'blob:x');
+    URL.revokeObjectURL = jest.fn();
+    jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    render(
+      <MedicationReports
+        startDate="2026-08-01"
+        endDate="2026-08-01"
+        nutritionData={[]}
+        tabularData={[]}
+        exerciseEntries={[]}
+        measurementData={[]}
+        customCategories={[]}
+        customMeasurementsData={[]}
+        sleepAnalyticsData={[]}
+        medications={[]}
+        medicationEntries={[]}
+        symptomEntries={[]}
+        injections={[]}
+        titrationSteps={[]}
+      />
+    );
+
+    expect(
+      screen.getByText('Weight Trend vs. Target Weight (lbs)')
+    ).toBeInTheDocument();
+    // Chart legend and the printed report's target weight.
+    expect(screen.getByText('Weight (lbs)')).toBeInTheDocument();
+    expect(screen.getByText('Target Weight (lbs)')).toBeInTheDocument();
+    expect(screen.getByText('70.0 lbs')).toBeInTheDocument();
+    expect(screen.queryByText(/st_lbs/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Download CSV Data/ }));
+    const rows = unparse.mock.calls[0]?.[0] as Record<string, unknown>[];
+    expect(Object.keys(rows[0] ?? {})).toContain('Weight (lbs)');
+    expect(Object.keys(rows[0] ?? {}).join(' ')).not.toContain('st_lbs');
   });
 
   it('preserves emphasized recommendation labels after localization', () => {

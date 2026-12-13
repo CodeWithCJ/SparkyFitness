@@ -156,6 +156,9 @@ const MedicationReports = ({
     timezone,
     dateFormat,
   } = usePreferences();
+  // Stones and pounds are charted in pounds, so every weight label here names
+  // the unit the values are in.
+  const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   const { activeUserId } = useActiveUser();
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
 
@@ -231,9 +234,9 @@ const MedicationReports = ({
     return convertWeight(
       Number(profile.target_weight),
       'kg',
-      weightUnit === 'st_lbs' ? 'lbs' : weightUnit
+      displayWeightUnit
     );
-  }, [profile, weightUnit, convertWeight]);
+  }, [profile, displayWeightUnit, convertWeight]);
 
   // --- KPI calculations ----------------------------------------------------
   const stats = useMemo(() => {
@@ -298,11 +301,7 @@ const MedicationReports = ({
       const dStr = m.entry_date.split('T')[0];
       if (dStr && datesMap[dStr]) {
         datesMap[dStr].weight = m.weight
-          ? convertWeight(
-              Number(m.weight),
-              'kg',
-              weightUnit === 'st_lbs' ? 'lbs' : weightUnit
-            )
+          ? convertWeight(Number(m.weight), 'kg', displayWeightUnit)
           : null;
       }
     });
@@ -399,7 +398,7 @@ const MedicationReports = ({
     measurementData,
     customCategories,
     customMeasurementsData,
-    weightUnit,
+    displayWeightUnit,
     convertWeight,
     timezone,
   ]);
@@ -462,7 +461,7 @@ const MedicationReports = ({
         'Nausea Severity (1-10)': d.nauseaSeverity || 0,
         'Constipation Severity (1-10)': d.constipationSeverity || 0,
         'Fatigue Severity (1-10)': d.fatigueSeverity || 0,
-        [`Weight (${weightUnit})`]:
+        [`Weight (${displayWeightUnit})`]:
           d.weight !== null ? d.weight.toFixed(1) : '',
         'Water Intake (mL)': waterLog?.water || 0,
         'Protein (g)': waterLog?.protein || 0,
@@ -776,8 +775,9 @@ const MedicationReports = ({
               <CardTitle className="flex items-center text-md">
                 <Scale className="w-4 h-4 mr-2 text-emerald-500" />
                 {t('medications.reports.weightVsGoal', {
-                  defaultValue: 'Weight Trend vs. Target Weight ({{unit}})',
-                  unit: weightUnit,
+                  defaultValue:
+                    'Weight Trend vs. Target Weight ({{weightUnit}})',
+                  weightUnit: displayWeightUnit,
                 })}
               </CardTitle>
               <CardDescription>
@@ -810,7 +810,7 @@ const MedicationReports = ({
                   <Line
                     type="monotone"
                     dataKey="weight"
-                    name={`${t('medications.reports.chartWeight', 'Weight')} (${weightUnit})`}
+                    name={`${t('medications.reports.chartWeight', 'Weight')} (${displayWeightUnit})`}
                     stroke="#10b981"
                     strokeWidth={2.5}
                     dot={{ r: 4 }}
@@ -819,7 +819,7 @@ const MedicationReports = ({
                     <Line
                       type="monotone"
                       dataKey={() => targetWeightConverted}
-                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${weightUnit})`}
+                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${displayWeightUnit})`}
                       stroke="#94a3b8"
                       strokeDasharray="5 5"
                       strokeWidth={1.5}
@@ -1420,7 +1420,7 @@ const MedicationReports = ({
                 {t('medications.print.targetWeight', 'Target Weight:')}
               </strong>{' '}
               {targetWeightConverted
-                ? `${targetWeightConverted.toFixed(1)} ${weightUnit}`
+                ? `${targetWeightConverted.toFixed(1)} ${displayWeightUnit}`
                 : t('medications.print.notSet', 'Not set')}
             </p>
           </div>
