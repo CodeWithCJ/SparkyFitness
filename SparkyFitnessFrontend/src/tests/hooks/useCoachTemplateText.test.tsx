@@ -46,7 +46,7 @@ describe('useCoachTemplateText', () => {
     render(<TemplateText />);
     expect(
       screen.getByText(
-        'No daily calorie target is set, so there is nothing to compare your last 6 logged days with. Set one to see how closely you follow it.'
+        'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
       )
     ).toBeInTheDocument();
   });
@@ -72,7 +72,7 @@ describe('useCoachTemplateText', () => {
     render(<TemplateText />);
     expect(
       screen.getByText(
-        'No daily calorie target is set, so there is nothing to compare your last 6 logged days with. Set one to see how closely you follow it.'
+        'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
       )
     ).toBeInTheDocument();
   });

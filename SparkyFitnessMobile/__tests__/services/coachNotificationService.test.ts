@@ -177,7 +177,7 @@ describe('coachNotificationText', () => {
         template_params: { days_logged: 6 },
       })
     ).toBe(
-      'No daily calorie target is set, so there is nothing to compare your last 6 logged days with. Set one to see how closely you follow it.'
+      'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
     );
     // A message saved before that text existed, without the share it quotes.
     expect(
@@ -186,7 +186,7 @@ describe('coachNotificationText', () => {
         template_params: { days_logged: 6 },
       })
     ).toBe(
-      'No daily calorie target is set, so there is nothing to compare your last 6 logged days with. Set one to see how closely you follow it.'
+      'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
     );
     // Any other text still waiting for a number gives way to the saved text.
     expect(
