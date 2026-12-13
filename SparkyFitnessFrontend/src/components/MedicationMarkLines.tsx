@@ -5,6 +5,7 @@ import {
   type DateAxisPoint,
 } from '@/utils/yearBoundaryLines';
 import {
+  labelsCarryNames,
   layoutMarkLabels,
   marksNameSeveralMedications,
   medicationMarkLabel,
@@ -12,8 +13,10 @@ import {
 } from '@/utils/medicationMarks';
 
 /**
- * A dashed line on the days a medication's dose started or changed, with the
- * dose above it where there is room. Drawn inside a Recharts chart like
+ * A long-dashed line on the days a medication's dose started or changed, with
+ * the dose above it where there is room. Heavier and longer-dashed than the
+ * grid, and in the foreground colour, so it reads apart from both the grid and
+ * the solid red year lines in either theme. Drawn inside a Recharts chart like
  * `YearBoundaryLines`, under the year labels, and never takes the pointer.
  */
 export function MedicationMarkLines({
@@ -46,7 +49,12 @@ export function MedicationMarkLines({
   if (placed.length === 0) {
     return null;
   }
-  const withNames = marksNameSeveralMedications(placed.map((p) => p.mark));
+  // Decided from every mark in the report range, not those this chart shows,
+  // so the same mark is worded alike on every chart of the page.
+  const withNames = labelsCarryNames(
+    marksNameSeveralMedications(marks),
+    area.width
+  );
   const laidOut = layoutMarkLabels(
     placed.map(({ mark, x }) => ({
       date: mark.date,
@@ -69,9 +77,10 @@ export function MedicationMarkLines({
             x2={x}
             y1={area.y}
             y2={area.y + area.height}
-            stroke="hsl(var(--muted-foreground))"
-            strokeWidth={1}
-            strokeDasharray="4 3"
+            stroke="hsl(var(--foreground))"
+            strokeOpacity={0.55}
+            strokeWidth={1.5}
+            strokeDasharray="8 4"
           />
           {showLabel && (
             <text

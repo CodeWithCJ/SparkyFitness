@@ -46,7 +46,8 @@ it('draws a dashed line on each dose change, placed between sparse readings', as
     expect(group?.getAttribute('aria-hidden')).toBe('true');
     const lines = group!.querySelectorAll('line');
     expect(lines).toHaveLength(2);
-    expect(lines[0]?.getAttribute('stroke-dasharray')).toBe('4 3');
+    expect(lines[0]?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(lines[0]?.getAttribute('stroke')).toBe('hsl(var(--foreground))');
     expect(
       [...group!.querySelectorAll('text')].map((t) => t.textContent)
     ).toEqual(['5 mg', '10 mg']);
@@ -78,6 +79,93 @@ it('draws nothing for a change outside the chart or without marks', async () => 
     expect(container.querySelector('.recharts-xAxis')).not.toBeNull();
   });
   expect(markGroup(container)).toBeNull();
+});
+
+describe.each(['point', 'time'] as const)(
+  'a chart with one reading (%s axis)',
+  (mode) => {
+    const one = dateAxisPoints(['2026-01-14']).map((point) => ({
+      ...point,
+      value: 1,
+    }));
+    const renderOne = (markDays: string[]) =>
+      render(
+        <LineChart width={400} height={200} data={one}>
+          {mode === 'time' ? (
+            <XAxis
+              dataKey="timestamp"
+              type="number"
+              scale="time"
+              domain={['dataMin', 'dataMax']}
+            />
+          ) : (
+            <XAxis dataKey="date" />
+          )}
+          <YAxis />
+          <MedicationMarkLines
+            points={one}
+            marks={medicationDoseMarks(
+              markDays.map((day, i) => taken(day, i + 1)),
+              []
+            )}
+            mode={mode}
+          />
+          <Line dataKey="value" />
+        </LineChart>
+      );
+
+    it('does not put a change from another day on its reading', async () => {
+      const { container } = renderOne(['2026-01-10', '2026-02-20']);
+      await waitFor(() => {
+        expect(container.querySelector('.recharts-xAxis')).not.toBeNull();
+      });
+      expect(markGroup(container)).toBeNull();
+    });
+
+    it("draws a change on the reading's own day", async () => {
+      const { container } = renderOne(['2026-01-14']);
+      await waitFor(() => {
+        expect(markGroup(container)?.querySelectorAll('line')).toHaveLength(1);
+      });
+    });
+  }
+);
+
+it('words a mark the same on every chart, from all the marks in the range', async () => {
+  const both = medicationDoseMarks(
+    [
+      taken('2026-01-12', 5),
+      {
+        ...taken('2025-06-01', 1),
+        medication_id: 'med-b',
+        med_name_snapshot: 'Medication B',
+      },
+    ],
+    []
+  );
+  const labels = async (width: number) => {
+    const { container, unmount } = render(
+      <LineChart width={width} height={200} data={data}>
+        <XAxis dataKey="date" />
+        <YAxis />
+        <MedicationMarkLines points={points} marks={both} mode="point" />
+        <Line dataKey="value" />
+      </LineChart>
+    );
+    let text: string[] = [];
+    await waitFor(() => {
+      text = [...markGroup(container)!.querySelectorAll('text')].map(
+        (t) => t.textContent ?? ''
+      );
+      expect(text).toHaveLength(1);
+    });
+    unmount();
+    return text;
+  };
+  // Only the first medication's mark falls on this chart, but the range holds
+  // two medications, so a wide chart names it; a narrow card writes the dose.
+  expect(await labels(800)).toEqual(['Medication A 5 mg']);
+  expect(await labels(200)).toEqual(['5 mg']);
 });
 
 it('places a change by its day on a time axis', async () => {

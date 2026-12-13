@@ -1,4 +1,5 @@
 import {
+  labelsCarryNames,
   layoutMarkLabels,
   marksNameSeveralMedications,
   medicationDoseMarks,
@@ -175,6 +176,15 @@ describe('medicationMarkLabel', () => {
     expect(medicationMarkLabel(mark!, true)).toBe(
       'Medication A 10 mg, Medication B'
     );
+  });
+});
+
+describe('labelsCarryNames', () => {
+  it('names the medication only for several medications on a wide plot', () => {
+    expect(labelsCarryNames(true, 830)).toBe(true);
+    expect(labelsCarryNames(true, 130)).toBe(false);
+    expect(labelsCarryNames(true, 330)).toBe(false);
+    expect(labelsCarryNames(false, 830)).toBe(false);
   });
 });
 

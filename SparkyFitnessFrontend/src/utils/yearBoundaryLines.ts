@@ -43,14 +43,30 @@ export function datedAxisPoints(
 /**
  * Where a moment falls on a chart's date axis. A time axis places it itself; a
  * point axis has a slot per reading, so the moment goes on a reading of the same
- * time or between the two readings around it. Undefined outside the readings.
+ * time or between the two readings around it. Undefined outside the readings: a
+ * moment from the first reading's day up to the last reading, nothing else, so a
+ * chart with one reading places only a moment on that reading's day (its time
+ * axis has no width, and would put any moment on the reading).
  */
 export function dateAxisPosition(
   dated: readonly DatedAxisPoint[],
-  timestamp: number,
+  moment: number,
   scale: (value: string | number) => number | undefined,
   mode: 'time' | 'point'
 ): number | undefined {
+  const first = dated[0];
+  const last = dated[dated.length - 1];
+  if (!first || !last) {
+    return undefined;
+  }
+  const firstDay = new Date(first.timestamp);
+  firstDay.setHours(0, 0, 0, 0);
+  if (moment < firstDay.getTime() || moment > last.timestamp) {
+    return undefined;
+  }
+  // Earlier on the first reading's day is drawn on that reading.
+  const timestamp = Math.max(moment, first.timestamp);
+
   if (mode === 'time') {
     const position = scale(timestamp);
     return position !== undefined && Number.isFinite(position)

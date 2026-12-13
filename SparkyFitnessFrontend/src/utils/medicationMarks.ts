@@ -141,8 +141,8 @@ export function medicationDoseMarks(
 
 /**
  * The words written above a mark: the dose, or the medication's name when no
- * dose was recorded. When the marks shown belong to more than one medication,
- * the name always comes first so a dose is never read against the wrong one.
+ * dose was recorded. With `withNames` (see `labelsCarryNames`) the name comes
+ * first, so a dose is never read against the wrong medication.
  */
 export function medicationMarkLabel(
   mark: MedicationMark,
@@ -166,8 +166,33 @@ export function marksNameSeveralMedications(
   return ids.size > 1;
 }
 
-/** Roughly how wide a label is at the 10px font the marks use. */
-const labelWidth = (label: string) => label.length * 5.5 + 4;
+/**
+ * Plots narrower than this (the four-up body-metric cards, about 130px, and
+ * the two-up ones, about 330px) write the dose only: a name and dose there
+ * runs over the readings. The full-width charts (about 830px) and the
+ * maximized view keep the name.
+ */
+const NAMED_LABEL_MIN_PLOT_WIDTH = 480;
+
+/**
+ * Whether a chart writes the medication's name before the dose: only when the
+ * report's marks name more than one medication, and only where the plot is
+ * wide enough to hold it.
+ */
+export function labelsCarryNames(
+  severalMedications: boolean,
+  plotWidth: number
+): boolean {
+  return severalMedications && plotWidth >= NAMED_LABEL_MIN_PLOT_WIDTH;
+}
+
+/**
+ * How wide a label is at the 10px font the marks use, measured on the rendered
+ * labels in the app's system font: about 5.6px a digit and under 5px for other
+ * characters on average, so 5.7 and 5 keep it just above, plus a little room.
+ */
+const labelWidth = (label: string) =>
+  [...label].reduce((width, char) => width + (/\d/.test(char) ? 5.7 : 5), 2);
 
 /**
  * Where each mark's label goes, and whether there is room for it. Every mark
