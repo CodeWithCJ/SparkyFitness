@@ -26,6 +26,13 @@ jest.mock('../../src/hooks', () => ({
   useProfile: jest.fn(),
 }));
 
+// A row reads its other units through useQuery; this suite is about the list,
+// so it answers with no units rather than needing a provider.
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQuery: jest.fn(() => ({ data: undefined })),
+}));
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));

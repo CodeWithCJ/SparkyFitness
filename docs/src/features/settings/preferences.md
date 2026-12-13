@@ -57,11 +57,13 @@ SparkyFitness always stores energy in kcal and converts it for display (1 kcal =
 | Choice | Where the amount begins |
 | --- | --- |
 | The serving's size | The food's own serving, usually 100 g |
-| The food's labelled serving | The serving the label names, such as "1 slice (30 g)", when the food has one |
+| The food's labelled serving | The serving the label names, such as "1 slice (30 g)" or "cup, cooked", when the food has one |
 | The amount I logged last time | The amount and unit you last used for that food. A food you never logged, one whose unit is gone, and an online food not saved yet start as usual |
 | Empty, I type the amount | No amount at all. **Add** stays disabled until you type one above 0 |
 
 A food you edit from the diary, a meal and a recipe import keep their own amount whatever you pick.
+
+**The food's labelled serving** skips the 100 g or 100 ml reference and picks a serving with a real name, such as "slice (30 g)", "cup, cooked" or "oz, dry, yields". A serving with no name, such as "quantity not specified", does not count, and the food then starts from its usual serving.
 
 **Share new foods publicly** and **Share new exercises publicly** set where the share switch starts. You can still change the switch for each item. A food you only log, without saving it to your library, always stays private, and existing items are not changed.
 
