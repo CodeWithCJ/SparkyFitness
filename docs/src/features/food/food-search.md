@@ -17,7 +17,7 @@ Find a food for a meal, from your library or from an online provider. Open it wi
 | **Custom Food** | An empty [food form](/features/food/custom-food-form) |
 | **Scan Barcode or Label** | A barcode, or a photo of a nutrition label |
 
-An online result that offers more than one unit lists the others under its **Per …** line, such as `Other units: 1 cup, cooked · 1 oz, dry, yields`, so you can judge it before you open it. A food already in your library shows that list after you open it.
+When the provider sends more than one unit with its search, the result lists the others under its **Per …** line, such as `Other units: 1 cup, cooked · 1 oz, dry, yields`, so you can judge it before you open it. The other units of a food in your library show on its rows in the food database.
 
 Pick a food, set **Quantity** and **Unit**, then press **Add to Meal**. A provider result is copied into your library at that point. The rest of the steps are on the [Adding Food](/features/diary/adding-food) page, and the providers themselves are on [Food from Online Sources](/features/food/import-from-online).
 

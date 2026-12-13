@@ -213,8 +213,9 @@ describe('FoodResultCard', () => {
     expect(screen.getByText('Per 100 g')).toBeInTheDocument();
   });
 
-  it('loads the other units from the provider when the row carries only its reference serving', async () => {
+  it('shows the units an online result already carries and asks for no details', async () => {
     const { getFoodDetailsV2 } = jest.requireMock('@/api/Foods/foodService');
+    getFoodDetailsV2.mockClear();
     const base = {
       serving_size: 100,
       serving_unit: 'g',
@@ -223,18 +224,6 @@ describe('FoodResultCard', () => {
       carbs: 30.7,
       fat: 0.9,
     };
-    getFoodDetailsV2.mockResolvedValue({
-      name: 'Pasta, cooked',
-      provider_type: 'usda',
-      provider_external_id: '168928',
-      is_custom: false,
-      default_variant: base,
-      variants: [
-        base,
-        { ...base, serving_size: 1, serving_unit: 'cup, cooked' },
-        { ...base, serving_size: 1, serving_unit: 'oz, dry, yields' },
-      ],
-    });
 
     renderCard(
       <FoodResultCard
@@ -243,27 +232,24 @@ describe('FoodResultCard', () => {
           provider_external_id: '168928',
           is_custom: false,
           default_variant: base,
-          variants: [base],
+          variants: [
+            base,
+            { ...base, serving_size: 1, serving_unit: 'cup, cooked' },
+            { ...base, serving_size: 1, serving_unit: 'oz, dry, yields' },
+          ],
         })}
-        providerId="provider-usda"
         isOnline={true}
         nutrientConfig={nutrientConfig}
         onCardClick={jest.fn()}
       />
     );
 
-    await waitFor(
-      () =>
-        expect(
-          screen.getByText('Other units: 1 cup, cooked · 1 oz, dry, yields')
-        ).toBeInTheDocument(),
-      { timeout: 3000 }
-    );
-    expect(getFoodDetailsV2).toHaveBeenCalledWith(
-      'usda',
-      '168928',
-      'provider-usda'
-    );
+    expect(
+      screen.getByText('Other units: 1 cup, cooked · 1 oz, dry, yields')
+    ).toBeInTheDocument();
+    // A details call per row would spend the server's shared Open Food Facts
+    // product read, so an online row must not make one.
+    expect(getFoodDetailsV2).not.toHaveBeenCalled();
   });
 
   it('lists the other units of a local food from its saved variants', async () => {

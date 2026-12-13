@@ -9,24 +9,20 @@ interface FoodUnitsLineProps {
   food: Food;
   /** True for an online provider result, false for a food in the library. */
   isOnline?: boolean;
-  /** The provider row the result came from, needed for its details call. */
-  providerId?: string;
   /** Smaller text, for the Food Database table. */
   compact?: boolean;
 }
 
 /**
  * The units a food offers beside its reference serving, so a search result or a
- * library row can be judged before it is opened (#3929). Search rows and the
- * food list send only the reference serving, so the others are read from the
- * food's details (a provider result) or its saved variants (a library food).
- * The default serving and nameless portions are left out, and at most six are
- * listed.
+ * library row can be judged before it is opened (#3929). A library food's
+ * units come from its saved variants; an online result shows only the units its
+ * search response carries. The default serving and nameless portions are left
+ * out, and at most six are listed.
  */
 export const FoodUnitsLine = ({
   food,
   isOnline = false,
-  providerId,
   compact = false,
 }: FoodUnitsLineProps) => {
   const { t } = useTranslation();
@@ -40,12 +36,7 @@ export const FoodUnitsLine = ({
     return () => clearTimeout(timer);
   }, [missingUnits]);
 
-  const variants = useFoodRowUnits({
-    food,
-    isOnline,
-    providerId,
-    enabled: rowSettled,
-  });
+  const variants = useFoodRowUnits({ food, isOnline, enabled: rowSettled });
   const defaultServingLabel = food.default_variant
     ? formatServingLabel(food.default_variant)
     : '';

@@ -47,12 +47,6 @@ interface FoodResultCardProps {
   // Providers "Top Matches" section to tell sources apart at a glance).
   providerBadgeColor?: string;
   /**
-   * The provider row this result came from. A provider search row carries only
-   * its reference serving, so the row fetches the food's details (cached) to
-   * list the other units it offers.
-   */
-  providerId?: string;
-  /**
    * Explicit image override. Provider search results pass the upstream URL
    * here; local foods and meals fall back to their own stored `images`.
    */
@@ -74,7 +68,6 @@ const FoodResultCard = ({
   isOnline = false,
   providerLabel,
   providerBadgeColor,
-  providerId,
   imageUrl,
   nutrientConfig,
   onCardClick,
@@ -322,11 +315,7 @@ const FoodResultCard = ({
                     default_variant: defaultServingLabel,
                   })}
                 </p>
-                <FoodUnitsLine
-                  food={foodItem}
-                  isOnline={isOnline}
-                  providerId={providerId}
-                />
+                <FoodUnitsLine food={foodItem} isOnline={isOnline} />
                 <AllergenBadges
                   allergens={foodItem.default_variant.allergens}
                   traces={foodItem.default_variant.traces}
