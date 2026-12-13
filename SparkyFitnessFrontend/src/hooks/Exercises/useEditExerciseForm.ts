@@ -1,4 +1,3 @@
-import { exerciseCategorySelectValue } from '@/constants/exercises';
 // hooks/Exercises/useEditExerciseForm.ts
 import {
   AUTOMATIC_HEALTH_ACTIVITY_TYPE,
@@ -83,9 +82,7 @@ export function useEditExerciseForm() {
     setDialogMode('edit');
     setSelectedExercise(exercise);
     setEditExerciseName(exercise.name);
-    setEditExerciseCategory(
-      exerciseCategorySelectValue(exercise.category) || 'general'
-    );
+    setEditExerciseCategory(exercise.category || 'general');
     // Edit seeds a concrete modality so a later category change cannot
     // silently retrack an exercise the user already logged against.
     setEditExerciseModality(

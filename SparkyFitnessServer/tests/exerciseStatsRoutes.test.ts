@@ -58,13 +58,11 @@ it('accepts the mobile opt-in to include synced Mobility sessions', async () => 
 });
 
 it('passes the mobility group and legacy opt-in to the summary endpoint', async () => {
-  const res = await request(app)
-    .get('/exercise-stats/summary')
-    .query({
-      activityGroup: 'mobility',
-      category: 'Mobility',
-      includeSyncedMobility: 'true',
-    });
+  const res = await request(app).get('/exercise-stats/summary').query({
+    activityGroup: 'mobility',
+    category: 'Mobility',
+    includeSyncedMobility: 'true',
+  });
   expect(res.status).toBe(200);
   expect(exerciseStatsService.getExerciseStatsSummary).toHaveBeenCalledWith(
     'user-123',
