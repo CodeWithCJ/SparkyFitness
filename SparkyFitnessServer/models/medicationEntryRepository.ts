@@ -119,16 +119,19 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         if (duplicate) {
           // The manual log takes ownership of the row: both save orders then
           // leave a manual dose in place when Apple undoes its sample, instead
-          // of deleting the notes that were merged into an imported row. A
-          // field the request omits keeps its stored value; the imported
-          // snapshots and nutrients win when they already exist.
+          // of deleting the notes that were merged into an imported row. The
+          // consumed sample id stays in custom_fields so a later re-sync still
+          // recognises this dose after the person moves it. A field the request
+          // omits keeps its stored value; the imported snapshots and nutrients
+          // win when they already exist.
           const updated = await client.query(
             `UPDATE medication_entries SET
                status = $2,
                source = COALESCE($12, 'manual'),
                source_id = NULL,
                notes = COALESCE($4, notes),
-               custom_fields = COALESCE($5::jsonb, custom_fields),
+               custom_fields = COALESCE($5::jsonb, custom_fields, '{}'::jsonb)
+                 || jsonb_build_object('consumed_source_id', source_id),
                schedule_id = COALESCE($6, schedule_id),
                scheduled_for = COALESCE($7, scheduled_for),
                med_name_snapshot = COALESCE(med_name_snapshot, $8),
@@ -155,8 +158,13 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               data.source ?? null,
             ]
           );
-          await client.query('COMMIT');
-          return updated.rows[0];
+          if (updated.rows[0]) {
+            await client.query('COMMIT');
+            return updated.rows[0];
+          }
+          // Apple undo can delete the imported row between the lookup and the
+          // update. Fall through and insert the manual dose instead of losing
+          // it; the route would otherwise answer 201 with nothing stored.
         }
       }
     }
@@ -352,12 +360,26 @@ async function upsertSyncedEntry(
     // Re-check under the lock. The handler checked before calling, but a
     // manual dose can land in between; keep its row instead of adding a
     // second one. An existing imported row is updated by the upsert below.
+    // A manual log that merged with this sample owns the row and has no
+    // source_id any more. Match the consumed sample id too, so a later time
+    // edit cannot make the same provider dose import a second time.
     const existing = await client.query(
-      `SELECT id FROM medication_entries
-        WHERE user_id = $1 AND source = $2 AND source_id = $3`,
+      `SELECT ${ENTRY_COLS} FROM medication_entries
+        WHERE user_id = $1
+          AND ((source = $2 AND source_id = $3)
+               OR custom_fields->>'consumed_source_id' = $3)`,
       [userId, data.source, data.source_id]
     );
-    if (existing.rows.length === 0) {
+    const existingRow = existing.rows[0] as
+      (Record<string, unknown> & { source_id: string | null }) | undefined;
+    if (existingRow) {
+      if (existingRow.source_id !== data.source_id) {
+        // The person's manual log owns this sample. Keep its time, status and
+        // notes as they set them, and add no second dose.
+        await client.query('COMMIT');
+        return existingRow;
+      }
+    } else {
       const nearby = await client.query(
         `SELECT id, medication_id, status, taken_at, source
            FROM medication_entries

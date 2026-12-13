@@ -73,7 +73,10 @@ describe('createEntry imported-dose merge', () => {
     expect(update![0]).toContain('source_id = NULL');
     expect(update![0]).toContain('notes = COALESCE($4, notes)');
     expect(update![0]).toContain(
-      'custom_fields = COALESCE($5::jsonb, custom_fields)'
+      "custom_fields = COALESCE($5::jsonb, custom_fields, '{}'::jsonb)"
+    );
+    expect(update![0]).toContain(
+      "jsonb_build_object('consumed_source_id', source_id)"
     );
     expect(update![0]).toContain('schedule_id = COALESCE($6, schedule_id)');
     expect(update![0]).toContain('scheduled_for = COALESCE($7, scheduled_for)');
@@ -83,6 +86,70 @@ describe('createEntry imported-dose merge', () => {
     expect(update![1][3]).toBe('with breakfast');
     expect(update![1][4]).toBe(JSON.stringify({ mood: 'fine' }));
     expect(update![1][11]).toBe('manual');
+  });
+
+  it('inserts the manual dose when the merge target disappears', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            medication_id: 'med-1',
+            status: 'taken',
+            taken_at: new Date('2026-12-13T08:03:00.000Z'),
+            source: 'apple_health',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] }) // UPDATE found no row: Apple undo won
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-2' }] }); // INSERT
+
+    const result = await createEntry('user-1', manualDose);
+
+    expect(result).toEqual({ id: 'entry-2' });
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('does not import a consumed sample again after the manual dose moves', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            source_id: null,
+            custom_fields: { consumed_source_id: 'dose-uuid-1' },
+          },
+        ],
+      }); // existing row found by consumed sample id
+
+    const result = await upsertSyncedEntry('user-1', {
+      medication_id: 'med-1',
+      status: 'taken',
+      taken_at: '2026-12-13T11:00:00.000Z',
+      scheduled_for: null,
+      entry_date: '2026-12-13',
+      med_name_snapshot: 'Metformin',
+      dose_amount_snapshot: 1,
+      dose_amount_from_provider: false,
+      dose_unit_snapshot: 'tablet',
+      dose_unit_from_provider: false,
+      nutrients_snapshot: null,
+      notes: null,
+      source: 'apple_health',
+      source_id: 'dose-uuid-1',
+    });
+
+    expect(result).toEqual({
+      id: 'entry-1',
+      source_id: null,
+      custom_fields: { consumed_source_id: 'dose-uuid-1' },
+    });
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
   });
 
   it('inserts a second row when the imported dose is outside ten minutes', async () => {
