@@ -17,13 +17,13 @@ jest.mock('../../src/hooks/useImportWorkoutSplit', () => ({
   useImportWorkoutSplit: jest.fn(),
 }));
 
-const navigate = jest.fn();
+const replace = jest.fn();
 const goBack = jest.fn();
 const importSplitAsync = jest.fn();
 
 const renderScreen = (splitId: string) => {
   const props = {
-    navigation: { navigate, goBack },
+    navigation: { replace, goBack },
     route: {
       key: 'WorkoutSplitImport',
       name: 'WorkoutSplitImport',
@@ -82,7 +82,7 @@ describe('WorkoutSplitImportScreen', () => {
     expect(Toast.show).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' })
     );
-    expect(navigate).toHaveBeenCalledWith('WorkoutPlans');
+    expect(replace).toHaveBeenCalledWith('WorkoutPlans');
   });
 
   it('sends the edited name and the active switch', async () => {
@@ -112,7 +112,7 @@ describe('WorkoutSplitImportScreen', () => {
       fireEvent.press(screen.getByText('Add program'));
     });
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     expect(Toast.show).not.toHaveBeenCalled();
   });
 

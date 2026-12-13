@@ -22,7 +22,7 @@ jest.mock('../../src/hooks/useWorkoutProgramSharing', () => ({
   useImportWorkoutProgram: jest.fn(),
 }));
 
-const navigate = jest.fn();
+const replace = jest.fn();
 const importProgramAsync = jest.fn();
 
 const presetsOnly: WorkoutProgramFile = {
@@ -52,7 +52,7 @@ const withPlan: WorkoutProgramFile = {
 
 const renderScreen = (program: WorkoutProgramFile) => {
   const props = {
-    navigation: { navigate, goBack: jest.fn() },
+    navigation: { replace, goBack: jest.fn() },
     route: {
       key: 'WorkoutProgramImport',
       name: 'WorkoutProgramImport',
@@ -120,7 +120,7 @@ describe('WorkoutProgramImportScreen', () => {
     expect(Toast.show).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' })
     );
-    expect(navigate).toHaveBeenCalledWith('WorkoutPlans');
+    expect(replace).toHaveBeenCalledWith('WorkoutPlans');
   });
 
   it('adds presets only and opens the presets library', async () => {
@@ -135,7 +135,7 @@ describe('WorkoutProgramImportScreen', () => {
       planName: undefined,
       activate: false,
     });
-    expect(navigate).toHaveBeenCalledWith('WorkoutPresetsLibrary');
+    expect(replace).toHaveBeenCalledWith('WorkoutPresetsLibrary');
   });
 
   it('stays on the screen when the import fails', async () => {
@@ -145,6 +145,6 @@ describe('WorkoutProgramImportScreen', () => {
     await act(async () => {
       fireEvent.press(screen.getByText('Add workouts'));
     });
-    expect(navigate).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });
