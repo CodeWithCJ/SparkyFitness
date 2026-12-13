@@ -347,10 +347,8 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM food_entry_meals WHERE user_id = $1', [
     userId,
   ]);
-  await client.query(
-    'DELETE FROM food_variants WHERE food_id IN (SELECT id FROM foods WHERE user_id = $1)',
-    [userId]
-  );
+  // No separate food_variants delete: fk_food_variants_food_id cascades with
+  // the food, and a variant of a food kept for another account must stay.
   // The saved meals go with their ingredients, before the foods they point at.
   await client.query('DELETE FROM meals WHERE user_id = $1', [userId]);
 

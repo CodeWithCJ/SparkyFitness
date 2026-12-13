@@ -59,8 +59,10 @@ export const userManagementService = {
     await api.post(`/admin/users/${userId}/mfa/reset`);
   },
 
-  // Writes sample foods, water, workouts, sleep, weight and medication records
-  // for the account. Adds records only; it deletes nothing.
+  // Resets the account's sample records: it clears the account's food, water,
+  // workout, sleep, weight, medication, cycle and fasting records first, then
+  // writes a fresh three-week set. The account, its login and its settings
+  // stay, except cycle setup and display choices, which go back to defaults.
   seedSampleData: async (
     userId: string
   ): Promise<{ days: number; foodEntries: number }> => {
