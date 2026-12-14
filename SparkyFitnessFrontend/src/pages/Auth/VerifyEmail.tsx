@@ -44,14 +44,14 @@ export default function VerifyEmail() {
           } else {
             setStatus('error');
             setErrorMessage(
-              t('auth.missingVerificationToken', 'Missing verification token.')
+              t('auth.verifyEmailMissingToken', 'Missing verification token.')
             );
           }
         } catch {
           if (cancelled) return;
           setStatus('error');
           setErrorMessage(
-            t('auth.missingVerificationToken', 'Missing verification token.')
+            t('auth.verifyEmailMissingToken', 'Missing verification token.')
           );
         }
         return;

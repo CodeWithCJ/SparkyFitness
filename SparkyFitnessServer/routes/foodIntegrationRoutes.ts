@@ -1448,7 +1448,6 @@ router.post(
         if (result.interrupted) {
           return res.status(503).json({
             error: 'OpenNutrition import interrupted by server shutdown.',
-            ...result,
           });
         }
         return res.json({
