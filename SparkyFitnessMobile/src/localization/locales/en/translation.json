@@ -8367,7 +8367,7 @@
       "caloriesLabel": "Calories",
       "route": "Route",
       "routeA11y": "Route of this workout, from the green dot to the red ring",
-      "noRouteStored": "No GPS route stored. Indoor workouts do not have one. An outdoor workout only has a route if the app that recorded it shared one when it synced.",
+      "noRouteStored": "No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.",
       "heartRate": "Heart Rate",
       "average": "Avg {{value}}",
       "peak": "Max {{value}}",

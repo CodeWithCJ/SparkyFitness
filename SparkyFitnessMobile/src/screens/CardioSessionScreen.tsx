@@ -283,7 +283,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
               <Text className="text-text-secondary text-sm">
                 {t('exerciseStatistics.cardio.noRouteStored', {
                   defaultValue:
-                    'No GPS route stored. Indoor workouts do not have one. An outdoor workout only has a route if the app that recorded it shared one when it synced.',
+                    'No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.',
                 })}
               </Text>
             )}
