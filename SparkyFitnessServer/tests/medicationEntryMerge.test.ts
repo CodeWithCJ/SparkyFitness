@@ -249,7 +249,7 @@ describe('createEntry imported-dose merge', () => {
       source_id: null,
       custom_fields: { consumed_source_id: 'dose-uuid-1' },
     });
-    const mark = findCall("jsonb_build_object('consumed_source_id', $3)");
+    const mark = findCall("jsonb_build_object('consumed_source_id', $3::text)");
     expect(mark).toBeDefined();
     expect(mark![1]).toEqual(['entry-1', 'user-1', 'dose-uuid-1']);
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();

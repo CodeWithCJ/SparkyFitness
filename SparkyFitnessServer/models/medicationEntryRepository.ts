@@ -411,7 +411,7 @@ async function upsertSyncedEntry(
               SET custom_fields = CASE
                     WHEN custom_fields->>'consumed_source_id' IS NULL
                     THEN COALESCE(custom_fields, '{}'::jsonb)
-                      || jsonb_build_object('consumed_source_id', $3)
+                      || jsonb_build_object('consumed_source_id', $3::text)
                     ELSE custom_fields
                   END,
                   updated_at = NOW()
