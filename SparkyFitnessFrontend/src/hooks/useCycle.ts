@@ -438,7 +438,9 @@ export const useImportCycleHistoryMutation = () => {
   return useMutation({
     mutationFn: (body: CycleImportRequest) =>
       cycleService.importCycleHistory(body),
-    onSuccess: () => {
+    // Also after a failure: the days are saved before cycles are worked out
+    // again, so a request can fail with them already in.
+    onSettled: () => {
       for (const key of [
         'cycle-overview',
         'cycle-logs',

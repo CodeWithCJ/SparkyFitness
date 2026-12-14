@@ -70,6 +70,29 @@ async function importCycleDays(
     ]);
 
     // --- Daily logs: flow, intercourse, note ------------------------------
+    // A day with no row cannot be locked, and could be saved by hand between
+    // the read and the write. So the rows are made first, for the days that
+    // have something for the log, then read under their locks: what is read is
+    // what gets filled, and the counts are exact.
+    const loggedDates = days
+      .filter(
+        (day) =>
+          day.flow ||
+          day.intercourse ||
+          day.cervicalMucus ||
+          day.discharge?.length ||
+          day.libido ||
+          cycleImportNote(day, request.format, request.keepUnmatchedAsNotes)
+      )
+      .map((day) => day.date);
+    if (loggedDates.length > 0) {
+      await client.query(
+        `INSERT INTO cycle_daily_entries (user_id, entry_date, product_usage)
+         SELECT $1, d, '{}'::jsonb FROM unnest($2::date[]) AS t(d)
+         ON CONFLICT (user_id, entry_date) DO NOTHING`,
+        [userId, loggedDates]
+      );
+    }
     const existingRows = await client.query(
       `SELECT entry_date, flow_level, intercourse, notes, cervical_mucus,
               unusual_discharge, libido
@@ -176,9 +199,8 @@ async function importCycleDays(
       logLibido.push(libido);
     }
     if (logDates.length > 0) {
-      // A day can be saved by hand after the read above (no row, so no lock),
-      // so the conflict branch keeps whatever the row holds by then and only
-      // fills what is empty.
+      // Every row here is locked above. The conflict branch still only fills
+      // what is empty.
       await client.query(
         `INSERT INTO cycle_daily_entries
            (user_id, entry_date, flow_level, intercourse, intercourse_protected,

@@ -4,6 +4,8 @@ import { Download, Loader2 } from 'lucide-react';
 import {
   CYCLE_IMPORT_CSV_COLUMNS,
   CYCLE_IMPORT_CSV_TEMPLATE,
+  CYCLE_IMPORT_MAX_DAYS,
+  CYCLE_IMPORT_MAX_SYMPTOMS,
   DATE_FORMATS,
   MAX_CSV_FILE_SIZE_BYTES,
   parseCsv,
@@ -178,6 +180,8 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    // Resetting now would lose track of the import that is still running.
+    if (importMutation.isPending) return;
     const file = event.target.files?.[0];
     setSaved(null);
     importMutation.reset();
@@ -254,6 +258,11 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
   };
 
   const days = preview?.days ?? [];
+  // The server refuses more than this, so say so before offering to import.
+  const tooLarge =
+    days.length > CYCLE_IMPORT_MAX_DAYS ||
+    days.reduce((sum, day) => sum + day.symptoms.length, 0) >
+      CYCLE_IMPORT_MAX_SYMPTOMS;
   const firstDay = days[0]?.date;
   const lastDay = days[days.length - 1]?.date;
   const count = (pick: (d: CycleImportResult['days'][number]) => number) =>
@@ -287,6 +296,7 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
           id="cycle-import-file"
           type="file"
           accept=".json,.csv,.tsv,.txt,application/json,text/csv"
+          disabled={importMutation.isPending}
           onChange={handleFile}
         />
         {readError && (
@@ -540,7 +550,18 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
             </div>
           )}
 
-          <Button onClick={handleImport} disabled={importMutation.isPending}>
+          {tooLarge && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(
+                'cycleImport.tooLarge',
+                'This file is too large to import in one go (at most 10,000 days and 50,000 symptoms). Split it and import the parts.'
+              )}
+            </p>
+          )}
+          <Button
+            onClick={handleImport}
+            disabled={tooLarge || importMutation.isPending}
+          >
             {importMutation.isPending && (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             )}

@@ -203,6 +203,23 @@ describe('CycleHistoryImport (#1819)', () => {
     expect(mockMutate.mock.calls[0][0].days[0].note).toBe('Temperatur: 36.6');
   });
 
+  it('says a file is too large instead of offering an import that must fail', async () => {
+    const rows = Array.from({ length: 10001 }, (_, i) =>
+      [
+        new Date(Date.UTC(1980, 0, 1 + i)).toISOString().slice(0, 10),
+        'light',
+      ].join()
+    );
+    render(<CycleHistoryImport />);
+    choose(['date,flow', ...rows].join('\n'), 'cycle.csv');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This file is too large to import in one go'
+    );
+    expect(
+      screen.getByRole('button', { name: 'Import 10001 days' })
+    ).toBeDisabled();
+  });
+
   it('says so when the file is neither a Flo export nor a cycle CSV', async () => {
     render(<CycleHistoryImport />);
     choose('{"hello": "world"}', 'other.json');

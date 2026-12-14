@@ -13147,6 +13147,7 @@
       "notes": "Any text."
     },
     "otherColumns": "Other columns. Ticked ones are kept in each day's note.",
-    "ambiguousDates": "These dates could also be {{format}}. Check the preview."
+    "ambiguousDates": "These dates could also be {{format}}. Check the preview.",
+    "tooLarge": "This file is too large to import in one go (at most 10,000 days and 50,000 symptoms). Split it and import the parts."
   }
 }

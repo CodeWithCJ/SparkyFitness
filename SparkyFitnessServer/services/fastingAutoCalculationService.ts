@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import fastingRepository from '../models/fastingRepository.js';
 import fastingPreferencesRepository, {
@@ -135,14 +136,24 @@ export function applyMealDuration(
  * duration was set (or changed) may sit near the logged food rather than near
  * the adjusted start, so both are tried.
  */
-async function findFastForMeal(userId: string, meal: EatingEvent) {
+async function findFastForMeal(
+  userId: string,
+  meal: EatingEvent,
+  client?: PoolClient
+) {
   const byStart = await fastingRepository.findFastNearStartTime(
     userId,
     meal.end,
-    60
+    60,
+    client
   );
   if (byStart || !meal.loggedEnd) return byStart;
-  return fastingRepository.findFastNearStartTime(userId, meal.loggedEnd, 60);
+  return fastingRepository.findFastNearStartTime(
+    userId,
+    meal.loggedEnd,
+    60,
+    client
+  );
 }
 
 /**
@@ -632,27 +643,27 @@ export async function syncCompletedAutoFasts(
         const durationMinutes = Math.floor(
           (fastEnd.getTime() - fastStart.getTime()) / (60 * 1000)
         );
+        // Whether a gap from `start` counts as a fast: at least 12 hours, and
+        // overnight or as long as the target.
+        const isFastGap = (start: Date) => {
+          const minutes = Math.floor(
+            (fastEnd.getTime() - start.getTime()) / (60 * 1000)
+          );
+          return (
+            minutes >= 720 &&
+            (instantToDay(start, timezone) !==
+              instantToDay(fastEnd, timezone) ||
+              minutes >= targetMinutes)
+          );
+        };
 
-        // Minimum clinical fasting threshold: 12 hours (720 minutes)
-        if (durationMinutes < 720) {
+        // A fast already started is completed by the logged gap: the meal
+        // duration must not decide whether it ends.
+        if (!isFastGap(prev.loggedEnd ?? prev.end)) {
           continue;
         }
 
-        const startDayInTz = instantToDay(fastStart, timezone);
-        const endDayInTz = instantToDay(fastEnd, timezone);
-        const crossesDays = startDayInTz !== endDayInTz;
-
-        // Overnight rule: Must cross days (overnight bridge) OR achieve target fasting hours
-        if (!crossesDays && durationMinutes < targetMinutes) {
-          continue;
-        }
-
-        const existing = await fastingRepository.findFastNearStartTime(
-          userId,
-          fastStart,
-          60,
-          client
-        );
+        const existing = await findFastForMeal(userId, prev, client);
 
         if (existing) {
           if (existing.status === 'ACTIVE') {
@@ -673,6 +684,11 @@ export async function syncCompletedAutoFasts(
           }
           // If a completed fast already exists near this time (whether manually logged,
           // user-edited, or previously synced), leave it untouched to preserve user edits.
+          continue;
+        }
+
+        // A new fast is measured from the end of the meal.
+        if (!isFastGap(fastStart)) {
           continue;
         }
 

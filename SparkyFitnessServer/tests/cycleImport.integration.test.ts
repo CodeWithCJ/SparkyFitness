@@ -10,12 +10,14 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseFloExport } from '@workspace/shared';
 import { endPool } from '../db/poolManager.js';
 import cycleImportRepository from '../models/cycleImportRepository.js';
 
-const userId = randomUUID();
+// A new person for each test, so none depends on what another saved.
+let userId = randomUUID();
+const userIds: string[] = [];
 
 function client() {
   return new pg.Client({
@@ -69,6 +71,11 @@ describe.skipIf(!reachable)('cycle import (PostgreSQL)', () => {
   beforeAll(async () => {
     db = client();
     await db.connect();
+  });
+
+  beforeEach(async () => {
+    userId = randomUUID();
+    userIds.push(userId);
     await db.query(
       'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
       [userId, `cycle-import-${userId}@example.test`]
@@ -87,7 +94,9 @@ describe.skipIf(!reachable)('cycle import (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
-    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+    await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
+      userIds,
+    ]);
     await db.end();
     await endPool();
   });
@@ -180,6 +189,50 @@ describe.skipIf(!reachable)('cycle import (PostgreSQL)', () => {
       [userId]
     );
     expect(symptoms.rows[0].n).toBe(4);
+  });
+
+  it('keeps, and does not count, a day saved by hand while it runs', async () => {
+    const other = client();
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(
+        `INSERT INTO cycle_daily_entries (user_id, entry_date, notes)
+         VALUES ($1, '2025-09-01', 'Saved meanwhile')`,
+        [userId]
+      );
+      const running = cycleImportRepository.importCycleDays(userId, 'UTC', {
+        format: 'csv',
+        keepUnmatchedAsNotes: true,
+        days: [
+          {
+            date: '2025-09-01',
+            symptoms: [],
+            moods: [],
+            flow: 'heavy',
+            note: 'From the file',
+            unmatched: [],
+          },
+        ],
+      });
+      // The import waits on the unsaved row until it is committed.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await other.query('COMMIT');
+      const counts = await running;
+      expect(counts).toEqual(
+        expect.objectContaining({ flowDays: 1, notes: 0, keptExisting: 1 })
+      );
+    } finally {
+      await other.end();
+    }
+    const saved = await db.query(
+      `SELECT flow_level, notes FROM cycle_daily_entries
+        WHERE user_id = $1 AND entry_date = '2025-09-01'`,
+      [userId]
+    );
+    expect(saved.rows).toEqual([
+      { flow_level: 'heavy', notes: 'Saved meanwhile' },
+    ]);
   });
 
   it('saves discharge and sex drive only where the day has none', async () => {
