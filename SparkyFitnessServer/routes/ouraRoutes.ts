@@ -12,6 +12,7 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { exchangeOAuthCodeOnce } from '../utils/oauthCodeExchange.js';
 const router = express.Router();
 /**
  * Resolves and validates the canonical Oura redirect URI.
@@ -125,10 +126,9 @@ router.post(
       const { code, redirect_uri } = bodyResult.data;
       const userId = req.userId;
       const redirectUri = getOuraRedirectUri(redirect_uri);
-      const result = await ouraIntegrationService.exchangeCodeForTokens(
-        userId,
-        code,
-        redirectUri
+      // A repeated callback for the same code shares the first exchange.
+      const result = await exchangeOAuthCodeOnce('oura', userId, code, () =>
+        ouraIntegrationService.exchangeCodeForTokens(userId, code, redirectUri)
       );
       if (result.success) {
         res.status(200).json({ message: 'Oura account linked successfully.' });

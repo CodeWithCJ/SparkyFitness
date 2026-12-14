@@ -141,6 +141,69 @@ describe('POST /oura/callback', () => {
     expect(res.statusCode).toBe(400);
     expect(ouraIntegrationService.exchangeCodeForTokens).not.toHaveBeenCalled();
   });
+
+  describe('when the same callback arrives twice at once', () => {
+    // Holds the exchange open until both requests have reached the router, so
+    // the second one arrives while the first exchange is still running.
+    function appHoldingExchange() {
+      let arrived = 0;
+      let release!: () => void;
+      const bothArrived = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const held = express();
+      held.use(express.json());
+      held.use((_req, _res, next) => {
+        arrived += 1;
+        if (arrived === 2) setTimeout(release, 20);
+        next();
+      });
+      held.use('/oura', ouraRoutes);
+      return { held, bothArrived };
+    }
+
+    it('exchanges the code once and answers both with its success', async () => {
+      const { held, bothArrived } = appHoldingExchange();
+      vi.mocked(
+        ouraIntegrationService.exchangeCodeForTokens
+      ).mockImplementationOnce(async () => {
+        await bothArrived;
+        return { success: true, externalUserId: 'oura-user-1' };
+      });
+
+      const [first, second] = await Promise.all([
+        request(held).post('/oura/callback').send({ code: 'auth-code-twice' }),
+        request(held).post('/oura/callback').send({ code: 'auth-code-twice' }),
+      ]);
+
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(
+        ouraIntegrationService.exchangeCodeForTokens
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('exchanges the code once and answers both with its failure', async () => {
+      const { held, bothArrived } = appHoldingExchange();
+      vi.mocked(
+        ouraIntegrationService.exchangeCodeForTokens
+      ).mockImplementationOnce(async () => {
+        await bothArrived;
+        throw new Error('Request failed with status code 400');
+      });
+
+      const [first, second] = await Promise.all([
+        request(held).post('/oura/callback').send({ code: 'auth-code-failed' }),
+        request(held).post('/oura/callback').send({ code: 'auth-code-failed' }),
+      ]);
+
+      expect(first.statusCode).toBe(500);
+      expect(second.statusCode).toBe(500);
+      expect(
+        ouraIntegrationService.exchangeCodeForTokens
+      ).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('getOuraRedirectUri helper', () => {
