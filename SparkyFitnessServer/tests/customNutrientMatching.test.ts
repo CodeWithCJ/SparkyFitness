@@ -147,6 +147,28 @@ describe('applyCustomNutrientMatches', () => {
     ).toEqual({ Magnesium: 400 });
   });
 
+  it.each([
+    { amount: 5.91724e-7, from: 'g', to: 'g', expected: 5.91724e-7 },
+    { amount: 4e-10, from: 'g', to: 'g', expected: 4e-10 },
+    { amount: 4e-7, from: 'mg', to: 'g', expected: 4e-10 },
+    { amount: 4e-10, from: 'g', to: 'kg', expected: 4e-13 },
+    { amount: 4e-13, from: 'kg', to: 'ng', expected: 0.4 },
+    { amount: 11.700000000000001, from: 'mg', to: 'mg', expected: 11.7 },
+  ])(
+    'preserves significant digits for $amount $from to $to',
+    ({ amount, from, to, expected }) => {
+      const index = buildAliasIndex([{ name: 'Vitamin B12', unit: to }]);
+      const variant = {
+        provider_nutrients: { 'vitamin b12': amount },
+        provider_nutrient_units: { 'vitamin b12': from },
+      };
+      applyCustomNutrientMatches([{ default_variant: variant }], index);
+      expect(variant).toHaveProperty('custom_nutrients', {
+        'Vitamin B12': expected,
+      });
+    }
+  );
+
   it('retains the raw provider value when units are incompatible (e.g. IU)', () => {
     const index = buildAliasIndex([
       { name: 'Vitamin D', unit: 'mg', aliases: ['vitd'] },
