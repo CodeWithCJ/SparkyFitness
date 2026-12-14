@@ -130,10 +130,13 @@ describe('#2737 outbound webhook helpers', () => {
     expect(sig.startsWith('sha256=')).toBe(true);
     expect(sig.length).toBeGreaterThan(15);
 
-    expect(isUserInitiatedWebhookSource('web')).toBe(true);
+    expect(isUserInitiatedWebhookSource('manual')).toBe(true);
+    expect(isUserInitiatedWebhookSource('Manual')).toBe(true);
+    expect(isUserInitiatedWebhookSource('sparky')).toBe(true);
     expect(isUserInitiatedWebhookSource(undefined)).toBe(true);
     expect(isUserInitiatedWebhookSource('garmin')).toBe(false);
     expect(isUserInitiatedWebhookSource('health_connect')).toBe(false);
     expect(isUserInitiatedWebhookSource('apple_health')).toBe(false);
+    expect(isUserInitiatedWebhookSource('healthkit')).toBe(false);
   });
 });
