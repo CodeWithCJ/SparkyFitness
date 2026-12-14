@@ -497,6 +497,8 @@ export interface ExerciseEntryHeader {
   exercise_name: string | null;
   entry_date: string;
   entry_time: string | null;
+  /** IANA zone `entry_time` is in; null when unknown. */
+  record_timezone: string | null;
   source: string | null;
   duration_minutes: number | null;
 }
@@ -508,7 +510,7 @@ export async function getExerciseEntryHeadersByDate(
   const client = await getClient(userId);
   try {
     const res = (await client.query(
-      `SELECT id, exercise_name, entry_date, entry_time, source, duration_minutes
+      `SELECT id, exercise_name, entry_date, entry_time, record_timezone, source, duration_minutes
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date = $2
        ORDER BY entry_time ASC NULLS LAST, created_at ASC`,

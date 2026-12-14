@@ -1,12 +1,24 @@
 // Read-only view of one activity's per-sample heart rate and speed, bucketed
 // over elapsed time, for the chat and MCP tools.
 //
-// Sources, in the order the web workout charts use them: the stored
-// trackpoints, then the synced activity file (Garmin, FIT import). Trackpoints
-// without a GPS fix are not stored, so indoor activities rely on the second.
-import type { GpsTrackPoint } from '@workspace/shared';
+// Sources, in the order the web workout heart rate chart uses them
+// (extractWorkoutHeartRateSeries): the stored trackpoints, then the synced
+// activity file (Garmin, FIT import), then the day's background heart rate
+// samples (health_metric_samples) tagged with the workout or inside its
+// logged start time and duration. Trackpoints without a GPS fix are not
+// stored, so indoor activities rely on the file. Background samples carry
+// heart rate only. Heart rate comes from the first source that has it, and
+// speed from that source too when it has speed, else from the first source
+// that does.
+import {
+  addDays,
+  buildWorkoutHeartRateSeries,
+  type GpsTrackPoint,
+  type HealthMetricSamples,
+} from '@workspace/shared';
 import { getActivityDetailsForOwnedEntry } from '../models/activityDetailsRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
+import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExerciseEntryHeadersByDate,
   getGpsPointsForExerciseEntry,
@@ -40,11 +52,18 @@ export interface SampleStats {
   max_speed_mps: number | null;
 }
 
-export type SampleSource = 'stored_trackpoints' | 'activity_file';
+export type SampleSource =
+  | 'stored_trackpoints'
+  | 'activity_file'
+  /** Background heart rate samples of the day, not the activity's own recording. */
+  | 'health_samples';
 
 export interface ActivitySamples {
   entry: ExerciseEntryHeader;
-  sample_source: SampleSource | null;
+  /** Where the heart rate readings came from; null when there are none. */
+  heart_rate_source: SampleSource | null;
+  /** Where the speed readings came from; null when there are none. */
+  speed_source: SampleSource | null;
   /** Sorted by time; empty when the entry has no heart rate or speed samples. */
   samples: ActivitySample[];
 }
@@ -52,7 +71,12 @@ export interface ActivitySamples {
 export type ActivitySamplesLookup =
   | { kind: 'found'; activity: ActivitySamples }
   | { kind: 'not_found' }
-  | { kind: 'ambiguous'; candidates: ExerciseEntryHeader[] };
+  | {
+      kind: 'ambiguous';
+      candidates: ExerciseEntryHeader[];
+      /** True when none of them has its own recording, only background samples. */
+      background_only: boolean;
+    };
 
 export interface ActivitySamplesQuery {
   exercise_entry_id?: string;
@@ -156,15 +180,33 @@ export function bucketSamples(
   });
 }
 
-async function loadSamples(
+interface SourceSamples {
+  source: SampleSource;
+  samples: ActivitySample[];
+}
+
+const hasHeartRate = (samples: readonly ActivitySample[]): boolean =>
+  samples.some((s) => s.heartRate !== null);
+
+const hasSpeed = (samples: readonly ActivitySample[]): boolean =>
+  samples.some((s) => s.speedMps !== null);
+
+/**
+ * The activity's own recording: the stored trackpoints, then the activity
+ * file when the trackpoints have no heart rate. Each source with any usable
+ * sample is returned, in that order.
+ */
+async function loadRecording(
   userId: string,
   entryId: string
-): Promise<Pick<ActivitySamples, 'sample_source' | 'samples'>> {
+): Promise<SourceSamples[]> {
+  const sources: SourceSamples[] = [];
   const track = await getGpsPointsForExerciseEntry(entryId, userId);
   const stored = samplesFromTrackPoints(track?.points ?? []);
   if (stored.length > 0) {
-    return { sample_source: 'stored_trackpoints', samples: stored };
+    sources.push({ source: 'stored_trackpoints', samples: stored });
   }
+  if (hasHeartRate(stored)) return sources;
   // By entry owner, not by who wrote the file: a diary delegate may have
   // imported it.
   const details = await getActivityDetailsForOwnedEntry(
@@ -185,57 +227,199 @@ async function loadSamples(
       }))
     );
     if (fromFile.length > 0) {
-      return { sample_source: 'activity_file', samples: fromFile };
+      sources.push({ source: 'activity_file', samples: fromFile });
+      break;
     }
   }
-  return { sample_source: null, samples: [] };
+  return sources;
 }
+
+/**
+ * The day's heart rate buckets for a workout on `day`: that day and the next,
+ * as the web activity report reads them, so a workout running past midnight
+ * keeps its later samples.
+ */
+function readHeartRateBuckets(
+  userId: string,
+  day: string
+): Promise<HealthMetricSamples[]> {
+  return getHealthMetricSamples(
+    userId,
+    userId,
+    'heart_rate',
+    day,
+    addDays(day, 1)
+  );
+}
+
+/**
+ * Background heart rate for one workout, by the web's own rule
+ * (buildWorkoutHeartRateSeries): samples tagged with the entry's id win;
+ * without any, untagged samples inside the logged start time and duration,
+ * read in the entry's recorded timezone or else `tz`. An entry without a start
+ * time or a duration gets tagged samples only.
+ */
+function backgroundHeartRate(
+  buckets: readonly HealthMetricSamples[],
+  entry: ExerciseEntryHeader,
+  tz: string
+): ActivitySample[] {
+  return usable(
+    buildWorkoutHeartRateSeries(buckets, entry.id, entry, tz).map((p) => ({
+      timestampMs: p.timestamp,
+      heartRate: toHeartRate(p.bpm),
+      speedMps: null,
+    }))
+  );
+}
+
+/**
+ * Heart rate from the first source that has it; speed from that source when
+ * it has speed, else from the first source that does. Two different sources
+ * are merged on the clock.
+ */
+function combineSources(
+  entry: ExerciseEntryHeader,
+  sources: readonly SourceSamples[]
+): ActivitySamples {
+  const hr = sources.find((s) => hasHeartRate(s.samples)) ?? null;
+  const speed =
+    hr && hasSpeed(hr.samples)
+      ? hr
+      : (sources.find((s) => hasSpeed(s.samples)) ?? null);
+  let samples: ActivitySample[];
+  if (hr && speed && hr !== speed) {
+    samples = usable([
+      ...hr.samples.map((s) => ({ ...s, speedMps: null })),
+      ...speed.samples.map((s) => ({ ...s, heartRate: null })),
+    ]);
+  } else {
+    samples = (hr ?? speed)?.samples ?? [];
+  }
+  return {
+    entry,
+    heart_rate_source: hr?.source ?? null,
+    speed_source: speed?.source ?? null,
+    samples,
+  };
+}
+
+const entryDay = (entry: ExerciseEntryHeader): string =>
+  entry.entry_date ? String(entry.entry_date).slice(0, 10) : '';
 
 async function getSamplesByEntryId(
   userId: string,
-  entryId: string
+  entryId: string,
+  tz: string
 ): Promise<ActivitySamplesLookup> {
   const entry = (await getExerciseEntryById(entryId, userId)) as
     (ExerciseEntryHeader & { user_id: string }) | undefined;
   if (!entry || entry.user_id !== userId) return { kind: 'not_found' };
-  return {
-    kind: 'found',
-    activity: { entry, ...(await loadSamples(userId, entryId)) },
-  };
+  const sources = await loadRecording(userId, entryId);
+  const day = entryDay(entry);
+  if (!sources.some((s) => hasHeartRate(s.samples)) && day) {
+    const background = backgroundHeartRate(
+      await readHeartRateBuckets(userId, day),
+      entry,
+      tz
+    );
+    if (background.length > 0) {
+      sources.push({ source: 'health_samples', samples: background });
+    }
+  }
+  return { kind: 'found', activity: combineSources(entry, sources) };
+}
+
+// Daily calorie totals some providers log as exercise entries. The web heart
+// rate report leaves them out of its workouts, so a day's background samples
+// are not matched to them either.
+const isCalorieAggregate = (entry: ExerciseEntryHeader): boolean => {
+  const name = (entry.exercise_name ?? '').toLowerCase();
+  return name.includes('active calories') || name.includes('resting calories');
+};
+
+function pick(
+  sampled: ActivitySamples[],
+  backgroundOnly: boolean
+): ActivitySamplesLookup {
+  const [first, ...others] = sampled;
+  if (!first) return { kind: 'not_found' };
+  if (others.length > 0) {
+    return {
+      kind: 'ambiguous',
+      candidates: sampled.map((a) => a.entry),
+      background_only: backgroundOnly,
+    };
+  }
+  return { kind: 'found', activity: first };
 }
 
 /**
  * Looks an activity up by entry id, or by date plus an optional exercise name.
  * When several activities that day have samples they are returned for the
- * caller to choose from rather than guessed between.
+ * caller to choose from rather than guessed between. On a date, activities
+ * with their own recording (trackpoints or file) are the candidates; ones
+ * matched only by background heart rate count only when none has its own,
+ * because background samples cover the whole day and would otherwise match
+ * every entry logged with a time.
  */
 async function getActivitySamples(
   userId: string,
-  query: ActivitySamplesQuery
+  query: ActivitySamplesQuery,
+  tz: string
 ): Promise<ActivitySamplesLookup> {
   if (query.exercise_entry_id) {
-    return getSamplesByEntryId(userId, query.exercise_entry_id);
+    return getSamplesByEntryId(userId, query.exercise_entry_id, tz);
   }
   if (!query.date) return { kind: 'not_found' };
+  const day = query.date;
 
   const nameFilter = query.exercise_name?.trim().toLowerCase() ?? '';
-  const entries = (
-    await getExerciseEntryHeadersByDate(userId, query.date)
-  ).filter((e) => (e.exercise_name ?? '').toLowerCase().includes(nameFilter));
+  const entries = (await getExerciseEntryHeadersByDate(userId, day)).filter(
+    (e) => (e.exercise_name ?? '').toLowerCase().includes(nameFilter)
+  );
+
+  // Read once for the whole day, and only if some entry needs it.
+  let buckets: HealthMetricSamples[] | null = null;
+  const dayBuckets = async () =>
+    (buckets ??= await readHeartRateBuckets(userId, day));
 
   // One at a time: a day holds few entries, and each load takes a connection.
-  const sampled: ActivitySamples[] = [];
+  const recordings: { entry: ExerciseEntryHeader; sources: SourceSamples[] }[] =
+    [];
   for (const entry of entries) {
-    const loaded = await loadSamples(userId, entry.id);
-    if (loaded.samples.length > 0) sampled.push({ entry, ...loaded });
+    recordings.push({ entry, sources: await loadRecording(userId, entry.id) });
   }
 
-  const [first, ...others] = sampled;
-  if (!first) return { kind: 'not_found' };
-  if (others.length > 0) {
-    return { kind: 'ambiguous', candidates: sampled.map((a) => a.entry) };
+  const recorded = recordings.filter((r) => r.sources.length > 0);
+  if (recorded.length > 0) {
+    const sampled: ActivitySamples[] = [];
+    for (const { entry, sources } of recorded) {
+      if (!sources.some((s) => hasHeartRate(s.samples))) {
+        const background = backgroundHeartRate(await dayBuckets(), entry, tz);
+        if (background.length > 0) {
+          sources.push({ source: 'health_samples', samples: background });
+        }
+      }
+      sampled.push(combineSources(entry, sources));
+    }
+    return pick(sampled, false);
   }
-  return { kind: 'found', activity: first };
+
+  const candidates = entries.filter((e) => !isCalorieAggregate(e));
+  if (candidates.length === 0) return { kind: 'not_found' };
+  const sampled: ActivitySamples[] = [];
+  for (const entry of candidates) {
+    const background = backgroundHeartRate(await dayBuckets(), entry, tz);
+    if (background.length > 0) {
+      sampled.push(
+        combineSources(entry, [
+          { source: 'health_samples', samples: background },
+        ])
+      );
+    }
+  }
+  return pick(sampled, true);
 }
 
 export default { getActivitySamples };
