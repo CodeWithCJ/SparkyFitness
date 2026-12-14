@@ -23,6 +23,12 @@ describe('readingSourceName', () => {
     expect(readingSourceName(null)).toBeNull();
     expect(readingSourceName('  ')).toBeNull();
   });
+
+  it('names a tag that matches an Object.prototype key as text', () => {
+    expect(readingSourceName('constructor')).toBe('Constructor');
+    expect(readingSourceName('__proto__')).toBe('Proto');
+    expect(readingSourceName('toString')).toBe('toString');
+  });
 });
 
 describe('sourceMarkerPlan', () => {
@@ -51,6 +57,15 @@ describe('sourceMarkerPlan', () => {
     expect(few.sources).toEqual(expected);
     expect(many.sources).toEqual(expected);
     expect(few.showMarkers).toBe(true);
+  });
+
+  it('plans markers when a tag matches an Object.prototype key', () => {
+    const plan = sourceMarkerPlan(readings(6, ['manual', 'constructor']));
+    expect(plan.sources).toEqual([
+      { name: 'Constructor', shape: 'circle' },
+      { name: 'Sparky', shape: 'triangle' },
+    ]);
+    expect(plan.showMarkers).toBe(true);
   });
 
   it('counts tags with the same display name as one source', () => {
