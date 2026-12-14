@@ -4,6 +4,7 @@ import { authenticate } from '../../middleware/authMiddleware.js';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
+import { isValidUuid } from '../../utils/uuidUtils.js';
 import {
   createUserWebhook,
   deleteUserWebhook,
@@ -25,6 +26,13 @@ router.use(
     message: 'Forbidden: webhooks are only available for your own account.',
   })
 );
+
+router.param('id', (_req, res, next, id: string) => {
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid webhook ID' });
+  }
+  return next();
+});
 
 /**
  * @swagger
