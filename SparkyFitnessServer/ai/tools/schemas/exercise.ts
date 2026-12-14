@@ -169,6 +169,60 @@ const secondaryMusclesField = taxonomyList(
 const equipmentListField = taxonomyList(
   `Equipment used, e.g. ["barbell"]; use these names: ${CANONICAL_EQUIPMENT.join(', ')} (or the user's own named bar or machine)`
 );
+const EXERCISE_FORCE_VALUES = ['pull', 'push', 'static'] as const;
+const EXERCISE_LEVEL_VALUES = ['beginner', 'intermediate', 'expert'] as const;
+const EXERCISE_MECHANIC_VALUES = ['isolation', 'compound'] as const;
+
+type ForceValue = (typeof EXERCISE_FORCE_VALUES)[number];
+type LevelValue = (typeof EXERCISE_LEVEL_VALUES)[number];
+type MechanicValue = (typeof EXERCISE_MECHANIC_VALUES)[number];
+
+/**
+ * Accept any casing variant (e.g. "Pull", "PUSH") and normalize to the
+ * lowercase canonical form. Anything else fails: the error message lists the
+ * accepted values so the caller knows what to send.
+ */
+function forceSchema() {
+  return z
+    .string()
+    .transform((v) => v.trim().toLowerCase())
+    .refine((v) => (EXERCISE_FORCE_VALUES as readonly string[]).includes(v), {
+      message: `Invalid force. Must be one of: ${EXERCISE_FORCE_VALUES.join(', ')}`,
+    })
+    .transform((v) => v as ForceValue);
+}
+function levelSchema() {
+  return z
+    .string()
+    .transform((v) => v.trim().toLowerCase())
+    .refine((v) => (EXERCISE_LEVEL_VALUES as readonly string[]).includes(v), {
+      message: `Invalid level. Must be one of: ${EXERCISE_LEVEL_VALUES.join(', ')}`,
+    })
+    .transform((v) => v as LevelValue);
+}
+function mechanicSchema() {
+  return z
+    .string()
+    .transform((v) => v.trim().toLowerCase())
+    .refine(
+      (v) => (EXERCISE_MECHANIC_VALUES as readonly string[]).includes(v),
+      {
+        message: `Invalid mechanic. Must be one of: ${EXERCISE_MECHANIC_VALUES.join(', ')}`,
+      }
+    )
+    .transform((v) => v as MechanicValue);
+}
+
+// Step-by-step instructions: an array of steps, or one newline-separated text.
+function instructionListSchema() {
+  return z
+    .union([z.string(), z.array(z.string())])
+    .transform((v: string | string[]) =>
+      (Array.isArray(v) ? v : v.split('\n'))
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+    );
+}
 
 const createExerciseSchema = z
   .object({
@@ -196,9 +250,31 @@ const createExerciseSchema = z
       ),
     // null is Automatic, as is leaving it out.
     health_activity_type: healthActivityTypeField.nullable(),
+    force: forceSchema()
+      .optional()
+      .describe('Force (pull, push, static), case-insensitive'),
+    level: levelSchema()
+      .optional()
+      .describe('Level (beginner, intermediate, expert), case-insensitive'),
+    mechanic: mechanicSchema()
+      .optional()
+      .describe('Mechanic (isolation, compound), case-insensitive'),
     primary_muscles: primaryMusclesField,
     secondary_muscles: secondaryMusclesField,
     equipment: equipmentListField,
+    instructions: instructionListSchema()
+      .optional()
+      .describe(
+        'Step-by-step instructions (array of steps or a newline-separated text)'
+      ),
+    images: z
+      .array(z.string())
+      .optional()
+      .describe('Image URLs or local paths'),
+    shared_with_public: z
+      .boolean()
+      .optional()
+      .describe('Share the exercise publicly (default false)'),
   })
   .strict();
 
@@ -233,9 +309,31 @@ const updateExerciseSchema = z
       .describe(
         'Activity type used when writing workouts to Apple Health / Health Connect; null sets it back to automatic, omit to keep it'
       ),
+    force: forceSchema()
+      .optional()
+      .describe('Force (pull, push, static), case-insensitive'),
+    level: levelSchema()
+      .optional()
+      .describe('Level (beginner, intermediate, expert), case-insensitive'),
+    mechanic: mechanicSchema()
+      .optional()
+      .describe('Mechanic (isolation, compound), case-insensitive'),
     primary_muscles: primaryMusclesField,
     secondary_muscles: secondaryMusclesField,
     equipment: equipmentListField,
+    instructions: instructionListSchema()
+      .optional()
+      .describe(
+        'Step-by-step instructions (array of steps or a newline-separated text); [] clears them'
+      ),
+    images: z
+      .array(z.string())
+      .optional()
+      .describe('Image URLs or local paths; [] clears them'),
+    shared_with_public: z
+      .boolean()
+      .optional()
+      .describe('Share the exercise publicly'),
   })
   .strict();
 
@@ -797,6 +895,54 @@ const duplicateExerciseSchema = z
   })
   .strict();
 
+/**
+ * Search the Free Exercise DB library for an exercise sheet (read-only).
+ * `exercise_id` is the free-exercise-db id (e.g. `Barbell_Bench_Press`).
+ */
+const searchFreeExerciseDbSchema = z
+  .object({
+    action: z.literal('search_free_exercise_db'),
+    searchTerm: z
+      .string()
+      .min(1)
+      .max(200)
+      .describe('Name or part of exercise name to search for'),
+    muscleGroup: z
+      .string()
+      .optional()
+      .describe(
+        "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
+      ),
+    equipment: z
+      .string()
+      .optional()
+      .describe(
+        "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
+      ),
+    ...paginationSchema.shape,
+  })
+  .strict();
+
+/**
+ * Import an exercise sheet from the Free Exercise DB as the user's own
+ * custom exercise. `free_exercise_db_id` is the free-exercise-db id (NOT a
+ * UUID: the flat input schema types `exercise_id` as a uuid, so this action
+ * carries its own field); the import is idempotent (re-importing returns the
+ * existing copy).
+ */
+const importFreeExerciseDbSchema = z
+  .object({
+    action: z.literal('import_free_exercise_db'),
+    free_exercise_db_id: z
+      .string()
+      .min(1)
+      .max(200)
+      .describe(
+        'Free Exercise DB id of the exercise to import (e.g. "Barbell_Bench_Press"), as returned by search_free_exercise_db'
+      ),
+  })
+  .strict();
+
 const createWorkoutPresetSchema = z
   .object({
     action: z.literal('create_workout_preset'),
@@ -1011,6 +1157,8 @@ export const manageExerciseSchema = z.discriminatedUnion('action', [
   suggestAlternativesSchema,
   rateWorkoutSchema,
   getWorkoutCoachingSchema,
+  searchFreeExerciseDbSchema,
+  importFreeExerciseDbSchema,
 ]);
 
 export type ManageExerciseInput = z.infer<typeof manageExerciseSchema>;
@@ -1045,6 +1193,8 @@ export const manageExerciseInput = z.object({
       'suggest_alternatives',
       'rate_workout',
       'get_workout_coaching',
+      'search_free_exercise_db',
+      'import_free_exercise_db',
     ])
     .optional()
     .describe(
@@ -1055,6 +1205,14 @@ export const manageExerciseInput = z.object({
     .optional()
     .describe(
       'Exercise UUID. REQUIRED for "log_exercise" if exercise_name is not provided.'
+    ),
+  free_exercise_db_id: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'For import_free_exercise_db: the Free Exercise DB id (NOT a UUID), exactly as returned by search_free_exercise_db.'
     ),
   exercise_name: z
     .string()
@@ -1243,6 +1401,40 @@ export const manageExerciseInput = z.object({
     .nullable()
     .describe(
       "Activity type used when writing workouts to Apple Health / Health Connect (e.g. 'walking', 'running_treadmill', 'strength_training'); omit for automatic, or null in update_exercise to set it back to automatic"
+    ),
+  // attributes create_exercise and update_exercise both take (muscles and
+  // equipment are above, resolved by resolveExerciseMetadata)
+  force: forceSchema()
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: pull | push | static (case-insensitive, stored lowercase)'
+    ),
+  level: levelSchema()
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: beginner | intermediate | expert (case-insensitive, stored lowercase)'
+    ),
+  mechanic: mechanicSchema()
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: isolation | compound (case-insensitive, stored lowercase)'
+    ),
+  instructions: instructionListSchema()
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: step-by-step instructions (array of steps or newline-separated string)'
+    ),
+  images: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: image URLs or local paths'
+    ),
+  shared_with_public: z
+    .boolean()
+    .optional()
+    .describe(
+      'For create_exercise / update_exercise: share the exercise publicly (default false)'
     ),
   // log
   entry_date: dateSchema

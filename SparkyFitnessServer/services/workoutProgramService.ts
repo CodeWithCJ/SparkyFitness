@@ -13,6 +13,11 @@ import { log } from '../config/logging.js';
 import { describeError } from '../utils/errors.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
 import { addFreeExerciseDBExerciseToUserExercises } from './exerciseService.js';
+import {
+  isExerciseAdopted,
+  markExerciseRollbackOwned,
+  releaseExerciseRollbackOwnership,
+} from '../utils/exerciseImportOwnership.js';
 import workoutPlanTemplateService from './workoutPlanTemplateService.js';
 import workoutPresetService from './workoutPresetService.js';
 
@@ -392,6 +397,15 @@ async function removeAddedExercises(
 ): Promise<void> {
   for (const exerciseId of exerciseIds) {
     try {
+      if (isExerciseAdopted(exerciseId)) {
+        // Another request was handed this exercise while the import ran and
+        // reported it as saved; taking it back would undo that import.
+        log(
+          'info',
+          `Workout program import: keeping exercise ${exerciseId}, another request imported it meanwhile`
+        );
+        continue;
+      }
       await exerciseRepository.deleteExercise(exerciseId, userId);
     } catch (error) {
       log(
@@ -399,6 +413,9 @@ async function removeAddedExercises(
         `Workout program import: could not remove exercise ${exerciseId} after a failure: ${describeError(error)}`
       );
     }
+  }
+  for (const exerciseId of exerciseIds) {
+    releaseExerciseRollbackOwnership(exerciseId);
   }
 }
 
@@ -438,6 +455,9 @@ async function resolveLibraryExercises(
           userId,
           exercise.sourceId,
           (insertedId) => {
+            // This row can still be taken back by the rollback below, so a
+            // request handed it meanwhile has to be able to say so.
+            markExerciseRollbackOwned(insertedId);
             addedFromDatabase.push(insertedId);
             addedCount += 1;
           }
@@ -486,6 +506,10 @@ async function resolveLibraryExercises(
       await removeAddedExercises(userId, addedFromDatabase);
     }
     throw new WorkoutProgramExercisesUnavailableError(missing);
+  }
+  // Nothing is pending any more: these exercises are here to stay.
+  for (const exerciseId of addedFromDatabase) {
+    releaseExerciseRollbackOwnership(exerciseId);
   }
   return { libraryIds, addedCount };
 }
