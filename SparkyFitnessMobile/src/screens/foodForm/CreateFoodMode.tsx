@@ -11,6 +11,7 @@ import {
   getFoodPortionUnit,
   parseNamedFoodPortion,
   prefillEntryTime,
+  toStoredTotalCarbs,
   userHourMinute,
 } from '@workspace/shared';
 import Icon from '../../components/Icon';
@@ -294,7 +295,7 @@ export function CreateFoodMode({
   const [saveToDatabase, setSaveToDatabase] = useState(true);
   // Sharing (#2435): starts from the account's default and follows it until the
   // person touches the switch. A food that is only logged (not saved) stays private.
-  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const { shareFoodsPublic, carbDisplayBasis } = useFoodLoggingPreferences();
   const [shareChoice, setShareChoice] = useState<boolean | undefined>();
   const savesFood = !isLogEntryMode || saveToDatabase;
   const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
@@ -504,7 +505,11 @@ export function CreateFoodMode({
       serving_unit: data.servingUnit || 'serving',
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs: parseDecimalInput(data.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(data.carbs) || 0,
+        parseOptional(data.fiber) ?? 0,
+        carbDisplayBasis
+      ),
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),

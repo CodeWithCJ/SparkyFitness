@@ -68,6 +68,8 @@ import {
   type MacroMode,
   type UserNutrientData,
   normalizeEnergyUnit,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import type { DailyGoals, GoalPreset } from '../types/goals';
 import {
@@ -196,16 +198,27 @@ const toMacroModeDrafts = (goals: DailyGoals): Record<MacroKey, string> => ({
 
 const toDrafts = (
   goals: DailyGoals,
-  waterUnit: string
+  waterUnit: string,
+  useNetCarbs = false
 ): Record<GoalField, string> => {
   const drafts = Object.fromEntries(
-    ALL_FIELDS.map((field) => [
-      field,
-      formatGoalDraft(
-        goals[field],
-        field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
-      ),
-    ])
+    ALL_FIELDS.map((field) => {
+      const rawVal = goals[field];
+      const val =
+        field === 'carbs' &&
+        useNetCarbs &&
+        rawVal !== null &&
+        rawVal !== undefined
+          ? toDisplayCarbs(rawVal, goals.dietary_fiber ?? 0, 'excluding_fiber')
+          : rawVal;
+      return [
+        field,
+        formatGoalDraft(
+          val,
+          field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
+        ),
+      ];
+    })
   ) as Record<GoalField, string>;
   // Water is stored in ml; the field is edited in the user's water unit.
   drafts.water_goal_ml = formatGoalDraft(
@@ -367,6 +380,9 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
+  const useNetCarbs =
+    preferences?.carb_display_basis === 'excluding_fiber' ||
+    preferences?.show_net_carbs === true;
   const { profile } = useProfile();
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({ date });
   const latestWeightKg =
@@ -375,7 +391,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       : null;
   const [base, setBase] = useState(goals);
   const [initialDrafts, setInitialDrafts] = useState(() =>
-    toDrafts(goals, waterUnit)
+    toDrafts(goals, waterUnit, useNetCarbs)
   );
   const [drafts, setDrafts] = useState(initialDrafts);
   const [macroModes, setMacroModes] = useState<Record<MacroKey, MacroMode>>(
@@ -541,7 +557,10 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
   const nutrientLabel = (field: NutrientGoalField) => {
     const unit = NUTRIENT_META[field]?.unit;
-    const label = getNutrientLabel(t, field);
+    const label =
+      field === 'carbs' && useNetCarbs
+        ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
+        : getNutrientLabel(t, field);
     return unit ? `${label} (${unit})` : label;
   };
 
@@ -628,12 +647,18 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         return null;
       }
       // water_goal_ml and target_steps are integer columns on the server.
+      const parsedFiber = parseDraft(drafts.dietary_fiber);
+      const fiberForCarbs = Number.isFinite(parsedFiber)
+        ? parsedFiber
+        : (base.dietary_fiber ?? 0);
       next[field] =
         field === 'water_goal_ml'
           ? Math.round(volumeToMl(value, waterUnit))
           : field === 'target_steps'
             ? Math.round(value)
-            : value;
+            : field === 'carbs' && useNetCarbs
+              ? toStoredTotalCarbs(value, fiberForCarbs, 'excluding_fiber')
+              : value;
     }
     for (const [name, text] of Object.entries(customDrafts)) {
       if (text === (initialCustomDrafts[name] ?? '')) continue;
@@ -764,6 +789,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
     return next;
   }, [
+    useNetCarbs,
     base,
     drafts,
     initialDrafts,
@@ -930,7 +956,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     nextBase.custom_meal_percentages =
       Object.keys(custom).length > 0 ? custom : undefined;
 
-    const nextDrafts = toDrafts(nextBase, waterUnit);
+    const nextDrafts = toDrafts(nextBase, waterUnit, useNetCarbs);
     const nextCustomDrafts = toCustomDrafts(nextBase);
     const nextMeals: MealPercentages = Object.fromEntries(
       meals.map(({ key }) => [key, getMealPercentage(nextBase, key)])
@@ -1090,11 +1116,18 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     const currentVal = parseDraft(
       prevMode === 'grams' ? drafts[macro] : macroModeDrafts[macro]
     );
-    const currentGrams = Number.isFinite(currentVal)
+    const effectiveInputVal =
+      prevMode === 'grams' &&
+      macro === 'carbs' &&
+      useNetCarbs &&
+      Number.isFinite(currentVal)
+        ? toStoredTotalCarbs(currentVal, fiberNum, 'excluding_fiber')
+        : currentVal;
+    const currentGrams = Number.isFinite(effectiveInputVal)
       ? resolveMacroGrams({
           macro,
           mode: prevMode,
-          value: currentVal,
+          value: effectiveInputVal,
           calories: cal,
           dietaryFiber: fiberNum,
           referenceWeightKg: parsedRefWeightKg,
@@ -1104,7 +1137,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
     setMacroModes((prev) => ({ ...prev, [macro]: nextMode }));
     if (nextMode === 'grams') {
-      setDrafts((prev) => ({ ...prev, [macro]: String(currentGrams) }));
+      const displayGrams =
+        macro === 'carbs' && useNetCarbs
+          ? toDisplayCarbs(currentGrams, fiberNum, 'excluding_fiber')
+          : currentGrams;
+      setDrafts((prev) => ({ ...prev, [macro]: String(displayGrams) }));
     } else if (nextMode === 'percentage') {
       const macroCal = Math.max(0, cal - fiberNum * 2);
       const est =
@@ -1334,10 +1371,22 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
             mode === 'grams'
               ? parseDraft(drafts[m])
               : parseDraft(macroModeDrafts[m]);
+          const fiberVal = parseDraft(drafts.dietary_fiber);
+          const effectiveVal =
+            mode === 'grams' &&
+            m === 'carbs' &&
+            useNetCarbs &&
+            Number.isFinite(val)
+              ? toStoredTotalCarbs(
+                  val,
+                  Number.isFinite(fiberVal) ? fiberVal : 0,
+                  'excluding_fiber'
+                )
+              : val;
           return resolveMacroGrams({
             macro: m,
             mode,
-            value: Number.isFinite(val) ? val : 0,
+            value: Number.isFinite(effectiveVal) ? effectiveVal : 0,
             calories: caloriesKcal,
             referenceWeightKg: latestWeightKg,
           });

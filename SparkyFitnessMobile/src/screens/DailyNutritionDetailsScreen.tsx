@@ -9,6 +9,9 @@ import { useDailySummary } from '../hooks/useDailySummary';
 import { useNutrientDisplayPreferences } from '../hooks/useNutrientDisplayPreferences';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { useServerConnection } from '../hooks/useServerConnection';
+import { usePreferences } from '../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
+import { toDisplayCarbs } from '@workspace/shared';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -62,6 +65,11 @@ const DailyNutritionDetailsScreen: React.FC<
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { isConnected } = useServerConnection();
 
+  const { preferences: userPreferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const showNetCarbs =
+    userPreferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
   const { summary, isLoading, isError } = useDailySummary({ date });
   const { preferences } = useNutrientDisplayPreferences({
     enabled: isConnected,
@@ -216,6 +224,21 @@ const DailyNutritionDetailsScreen: React.FC<
 
   const calorieBudget =
     summary.calorieBalance.eaten + summary.calorieBalance.remaining;
+  const carbsConsumedDisplay = showNetCarbs
+    ? toDisplayCarbs(
+        summary.carbs.consumed,
+        summary.fiber.consumed,
+        'excluding_fiber'
+      )
+    : summary.carbs.consumed;
+  const carbsGoalDisplay =
+    showNetCarbs && summary.carbs.goal > 0
+      ? toDisplayCarbs(
+          summary.carbs.goal,
+          summary.fiber.goal ?? 0,
+          'excluding_fiber'
+        )
+      : summary.carbs.goal;
   const goalPercentages = {
     calories: calorieBudget > 0 ? summary.calorieBalance.progress : null,
     protein:
@@ -223,8 +246,8 @@ const DailyNutritionDetailsScreen: React.FC<
         ? Math.round((summary.protein.consumed / summary.protein.goal) * 100)
         : null,
     carbs:
-      summary.carbs.goal > 0
-        ? Math.round((summary.carbs.consumed / summary.carbs.goal) * 100)
+      carbsGoalDisplay > 0
+        ? Math.round((carbsConsumedDisplay / carbsGoalDisplay) * 100)
         : null,
     fat:
       summary.fat.goal > 0
@@ -358,10 +381,10 @@ const DailyNutritionDetailsScreen: React.FC<
           fat={summary.fat.consumed}
           fiber={summary.fiber.consumed}
           goalPercentages={goalPercentages}
-          showNetCarbs={false}
+          showNetCarbs={showNetCarbs}
           calorieGoal={calorieBudget}
           proteinGoal={summary.protein.goal}
-          carbsGoal={summary.carbs.goal}
+          carbsGoal={carbsGoalDisplay}
           fatGoal={summary.fat.goal}
           onMacroPress={(macro) =>
             navigation.navigate('NutrientTrends', {

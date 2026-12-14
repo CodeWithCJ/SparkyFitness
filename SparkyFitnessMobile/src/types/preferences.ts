@@ -67,6 +67,8 @@ export interface UserPreferences {
    *  Apple Health Active Energy total (mobile-only toggle). */
   use_move_ring_active_calories?: boolean;
   show_net_carbs?: boolean;
+  carb_display_basis?: 'total' | 'excluding_fiber';
+  default_food_serving_unit?: 'metric' | 'imperial';
   calorie_goal_adjustment_mode?: string;
   goal_mode?: GoalMode;
   goal_mode_calculation_method?: GoalModeCalculationMethod;

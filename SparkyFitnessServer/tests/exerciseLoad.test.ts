@@ -28,6 +28,15 @@ describe('effectiveLoadKg', () => {
     expect(effectiveLoadKg(null, 'bodyweight_reps', 80)).toBe(80);
   });
 
+  it('scales body weight by bodyweight_percentage (#2929)', () => {
+    expect(effectiveLoadKg(0, 'bodyweight_reps', 80, 65)).toBe(52);
+    expect(effectiveLoadKg(10, 'bodyweight_reps', 80, 65)).toBe(62);
+    expect(effectiveLoadKg(-10, 'bodyweight_reps', 80, 65)).toBe(42);
+    expect(
+      setVolumeKg({ weight: 0, reps: 10 }, 'bodyweight_reps', 80, 'total', 65)
+    ).toBe(520);
+  });
+
   it('never goes below zero, and counts only the added weight with no body weight', () => {
     expect(effectiveLoadKg(-100, 'bodyweight_reps', 80)).toBe(0);
     expect(effectiveLoadKg(20, 'bodyweight_reps', null)).toBe(20);

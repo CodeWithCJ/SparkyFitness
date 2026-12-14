@@ -28,6 +28,12 @@ import {
   deleteCnfLibraryFoods,
 } from '../services/cnfBulkImportService.js';
 import {
+  startOpenNutritionImport,
+  getOpenNutritionImportStatus,
+  deleteOpenNutritionLibraryFoods,
+  OFFICIAL_OPENNUTRITION_ARCHIVE_URL,
+} from '../services/openNutritionBulkImportService.js';
+import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
 } from '@workspace/shared';
@@ -1348,6 +1354,80 @@ router.delete(
       const result = await deleteLivsmedelsverketLibraryFoods(req.userId);
       res.json({
         message: `Deleted ${result.deletedCount} Swedish Food Agency library items.`,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/opennutrition/sync',
+  authenticate,
+  isAdmin,
+  cnfUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      const userId = req.userId!;
+      const rawUrl = req.body?.archiveUrl;
+      const archiveUrl =
+        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
+      const maxFoods =
+        req.body?.maxFoods !== undefined
+          ? Math.max(1, Number(req.body.maxFoods) || 0) || undefined
+          : undefined;
+      const uploadedFile = (
+        req as unknown as { file?: { buffer: Buffer; originalname?: string } }
+      ).file;
+
+      const input = uploadedFile?.buffer
+        ? uploadedFile.originalname?.toLowerCase().endsWith('.tsv')
+          ? { tsv: uploadedFile.buffer }
+          : { zip: uploadedFile.buffer }
+        : { url: archiveUrl || OFFICIAL_OPENNUTRITION_ARCHIVE_URL };
+
+      const started = await startOpenNutritionImport(userId, input, {
+        maxFoods,
+      });
+      if (!started) {
+        return res
+          .status(409)
+          .json({ error: 'An OpenNutrition import is already running.' });
+      }
+      if (req.query.wait === 'true') {
+        const result = await started.done;
+        return res.json({
+          message: 'OpenNutrition import completed successfully',
+          ...result,
+        });
+      }
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', 'Background OpenNutrition import failed:', err);
+      });
+      return res.status(202).json({
+        message: 'OpenNutrition import started',
+        status: await getOpenNutritionImportStatus(userId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.get('/opennutrition/status', authenticate, isAdmin, async (req, res) => {
+  res.json(await getOpenNutritionImportStatus(req.userId!));
+});
+
+router.delete(
+  '/opennutrition',
+  authenticate,
+  isAdmin,
+  async (_req, res, next) => {
+    try {
+      const result = await deleteOpenNutritionLibraryFoods();
+      res.json({
+        message: `Deleted ${result.deletedCount} OpenNutrition library items.`,
         ...result,
       });
     } catch (error) {

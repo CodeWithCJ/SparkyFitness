@@ -25,6 +25,16 @@ export interface EmailTransportConfig {
   };
 }
 
+export function isSmtpConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return Boolean(
+    env.SPARKY_FITNESS_EMAIL_HOST?.trim() &&
+    env.SPARKY_FITNESS_EMAIL_USER?.trim() &&
+    env.SPARKY_FITNESS_EMAIL_PASS?.trim()
+  );
+}
+
 export function getEmailTransportConfig(
   env: NodeJS.ProcessEnv = process.env
 ): EmailTransportConfig {
@@ -315,11 +325,49 @@ ${template.bodyText}
   }
 }
 
+async function sendVerificationEmail(
+  toEmail: string,
+  verifyUrl: string,
+  _language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<boolean> {
+  const subject = 'Verify your SparkyFitness email address';
+  const bodyText = `Click the link below to verify your email address (this link expires in ${MAGIC_LINK_EXPIRES_IN_MINUTES} minutes):\n\n${verifyUrl}\n\nIf you did not create an account, you can safely ignore this email.`;
+  const safeUrl = verifyUrl.replace(/"/g, '&quot;');
+  const bodyHtml = `<p>Click the link below to verify your email address (this link expires in ${MAGIC_LINK_EXPIRES_IN_MINUTES} minutes):</p><p><a href="${safeUrl}">Verify Email</a></p><p>If you did not create an account, you can safely ignore this email.</p>`;
+
+  if (!isTransporterConfigured()) {
+    log(
+      'warn',
+      'Email transporter is not configured. Skipping verification email send.'
+    );
+    return false;
+  }
+
+  try {
+    await transporter.sendMail({
+      from:
+        process.env.SPARKY_FITNESS_EMAIL_FROM || 'noreply@sparkyfitness.com',
+      to: toEmail,
+      subject,
+      html: bodyHtml,
+      text: bodyText,
+    });
+    log('info', `Verification email successfully sent to ${toEmail}.`);
+    return true;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('error', `Failed to send verification email to ${toEmail}: ${message}`);
+    return false;
+  }
+}
+
 export { sendPasswordResetEmail };
 export { sendEmailMfaCode };
 export { sendMagicLinkEmail };
+export { sendVerificationEmail };
 export default {
   sendPasswordResetEmail,
   sendEmailMfaCode,
   sendMagicLinkEmail,
+  sendVerificationEmail,
 };

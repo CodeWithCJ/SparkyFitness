@@ -1,4 +1,4 @@
-import { macroCalorieMismatch } from '@workspace/shared';
+import { macroCalorieMismatch, toStoredTotalCarbs } from '@workspace/shared';
 import React, {
   useEffect,
   useLayoutEffect,
@@ -340,6 +340,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
+  const useNetCarbs =
+    userPreferences?.show_net_carbs === true ||
+    userPreferences?.carb_display_basis === 'excluding_fiber';
   const aiEstimatesAvailable =
     userAiConfigAllowed === true &&
     !!activeAiServiceSetting &&
@@ -610,9 +613,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
   );
   // 4 kcal per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol
   // (#2365). Offered once a macro has a value, and never changes anything unasked.
+  const rawCarbsForKcal = macroGrams(form.carbs);
+  const effectiveCarbsForKcal =
+    useNetCarbs && rawCarbsForKcal != null
+      ? toStoredTotalCarbs(
+          rawCarbsForKcal,
+          macroGrams(form.fiber) ?? 0,
+          'excluding_fiber'
+        )
+      : rawCarbsForKcal;
   const macroKcal = caloriesFromMacros({
     protein: macroGrams(form.protein),
-    carbs: macroGrams(form.carbs),
+    carbs: effectiveCarbsForKcal,
     fat: macroGrams(form.fat),
     alcohol: macroGrams(form.alcoholG),
   });
@@ -1555,12 +1567,21 @@ const FoodForm: React.FC<FoodFormProps> = ({
               const cal = parseFloat(form.calories || '');
               const p = parseFloat(form.protein || '');
               const c = parseFloat(form.carbs || '');
+              const fib = parseFloat(form.fiber || '');
+              const effectiveC =
+                useNetCarbs && Number.isFinite(c)
+                  ? toStoredTotalCarbs(
+                      c,
+                      Number.isFinite(fib) ? fib : 0,
+                      'excluding_fiber'
+                    )
+                  : c;
               const f = parseFloat(form.fat || '');
               const a = parseFloat(form.alcoholG || '');
               const mismatch = macroCalorieMismatch({
                 calories: Number.isFinite(cal) ? cal : null,
                 protein: Number.isFinite(p) ? p : null,
-                carbs: Number.isFinite(c) ? c : null,
+                carbs: Number.isFinite(effectiveC) ? effectiveC : null,
                 fat: Number.isFinite(f) ? f : null,
                 alcohol: Number.isFinite(a) ? a : null,
               });
@@ -1590,7 +1611,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
               'carbs'
             )}
             {renderNumericField(
-              t('nutrients.carbs', { defaultValue: 'Carbs' }),
+              useNetCarbs
+                ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
+                : t('nutrients.carbs', { defaultValue: 'Carbs' }),
               'carbs',
               'g',
               false,

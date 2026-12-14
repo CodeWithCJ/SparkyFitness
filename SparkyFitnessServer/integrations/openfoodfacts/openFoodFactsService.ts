@@ -9,6 +9,8 @@ import { log } from '../../config/logging.js';
 import {
   normalizeNutrientUnit,
   alcoholGramsForServing,
+  isUkEuOpenFoodFactsProduct,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import package$0 from '../../package.json' with { type: 'json' };
 import { PARTIAL_SERVING_DATA } from '../../utils/foodRanking.js';
@@ -1344,6 +1346,24 @@ function mapOpenFoodFactsProduct(
     parseOffNumber(nutriments['alcohol_100g']) ??
     parseOffNumber(nutriments['alcohol_serving']) ??
     parseOffNumber(nutriments['alcohol']);
+  const isUkEu = isUkEuOpenFoodFactsProduct(
+    (product as { countries_tags?: string[] }).countries_tags
+  );
+  const rawCarbs =
+    Math.round(
+      getOffNutrient100g(nutriments, 'carbohydrates', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const dietaryFiber =
+    Math.round(
+      getOffNutrient100g(nutriments, 'fiber', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const normalizedCarbs = isUkEu
+    ? toStoredTotalCarbs(rawCarbs, dietaryFiber, 'net')
+    : rawCarbs;
   const defaultVariant = {
     serving_size: servingSize,
     serving_unit: servingUnit,
@@ -1356,16 +1376,7 @@ function mapOpenFoodFactsProduct(
           scale *
           10
       ) / 10,
-    carbs:
-      Math.round(
-        getOffNutrient100g(
-          nutriments,
-          'carbohydrates',
-          declaredServingQuantity
-        ) *
-          scale *
-          10
-      ) / 10,
+    carbs: normalizedCarbs,
     fat:
       Math.round(
         getOffNutrient100g(nutriments, 'fat', declaredServingQuantity) *

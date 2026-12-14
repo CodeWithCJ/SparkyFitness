@@ -80,6 +80,7 @@ import {
   isCookedWeightUnit,
   isRecipeImportProviderType,
   evaluateArithmetic,
+  convertMetricServingForPreference,
 } from '@workspace/shared';
 import CookedWeightSection, {
   type CookedWeightResult,
@@ -563,7 +564,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const { preferences } = usePreferences({
     enabled: isConnected || connectionStatus === 'unreachable',
   });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
   const [selectedMealId, setSelectedMealId] = useState<string | undefined>(
     route.params?.mealTypeId
   );
@@ -732,7 +735,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // Where the amount starts when a food is opened to log (#3929). Only a food being
   // added starts from the setting: one carrying its own amount (an entry being
   // edited), a meal, a recipe import and a unit already chosen keep theirs.
-  const { quantityMode } = useFoodLoggingPreferences();
+  const { quantityMode, foodServingUnit } = useFoodLoggingPreferences();
   // A food from search, recents or the library carries its default variant's id, which is
   // no choice of the person's; only another variant counts as one.
   const defaultVariantId =
@@ -753,6 +756,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     string | undefined
   >();
   const [appliedServingKey, setAppliedServingKey] = useState<
+    string | undefined
+  >();
+  const [appliedImperialKey, setAppliedImperialKey] = useState<
     string | undefined
   >();
   // A unit picked by the person: the late labelled-serving and last-used starts leave it alone.
@@ -1521,6 +1527,39 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     },
     [buildConvertedVariant, quantity, shownUnitVariant]
   );
+
+  // #3745: Default raw metric mass/volume servings to oz / fl oz when user prefers imperial.
+  const imperialWaitingForLast =
+    quantityMode === 'last_used' &&
+    (lastPortionQuery.isPending || Boolean(lastStart));
+  const imperialCandidateKey =
+    startsFromSetting &&
+    foodServingUnit === 'imperial' &&
+    !unitChosen &&
+    !quantityEdited &&
+    !imperialWaitingForLast &&
+    shownUnitVariant
+      ? `${activeItem.id}:${shownUnitVariant.id ?? ''}:${foodServingUnit}`
+      : undefined;
+  if (imperialCandidateKey && imperialCandidateKey !== appliedImperialKey) {
+    setAppliedImperialKey(imperialCandidateKey);
+    if (shownUnitVariant) {
+      const convertedPref = convertMetricServingForPreference(
+        shownUnitVariant.serving_size,
+        shownUnitVariant.serving_unit,
+        foodServingUnit
+      );
+      if (convertedPref.unit !== shownUnitVariant.serving_unit) {
+        const converted = buildConvertedVariant(convertedPref.unit);
+        if (converted) {
+          setSelectedVariantOverride({ ...converted, id: FORM_DRAFT_UNIT_ID });
+          if (quantityMode !== 'blank') {
+            setQuantityText(String(convertedPref.quantity));
+          }
+        }
+      }
+    }
+  }
 
   const handleVariantChange = useCallback(
     (variantId: string) => {

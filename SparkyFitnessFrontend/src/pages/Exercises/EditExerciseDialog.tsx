@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import ExerciseLoadConventionField from './ExerciseLoadConventionField';
+import BodyweightPercentageField from './BodyweightPercentageField';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -187,6 +188,13 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
               modality={form.editExerciseModality}
               value={form.editExerciseLoadConvention}
               onChange={form.setEditExerciseLoadConvention}
+            />
+            <BodyweightPercentageField
+              id="edit-bodyweight-percentage"
+              modality={form.editExerciseModality}
+              value={form.editExerciseBodyweightPercentage}
+              onChange={form.setEditExerciseBodyweightPercentage}
+              layout="row"
             />
 
             {/* Calories/Hour */}

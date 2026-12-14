@@ -1446,7 +1446,7 @@ async function _createExerciseEntryWithClient(
         [`exercise-load-convention:${entryData.exercise_id}`]
       );
       const exerciseSnapshotQuery = await client.query(
-        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention
+        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention, bodyweight_percentage
          FROM exercises WHERE id = $1`,
         [entryData.exercise_id]
       );
@@ -1500,6 +1500,7 @@ async function _createExerciseEntryWithClient(
         snapshot.health_activity_type ?? null,
         await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
         await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
+        snapshot.bodyweight_percentage ?? 100,
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1511,7 +1512,7 @@ async function _createExerciseEntryWithClient(
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
         'superset_group, entry_time, modality, load_convention';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id${idColumn}`;
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');

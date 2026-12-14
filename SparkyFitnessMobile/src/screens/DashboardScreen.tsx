@@ -5,7 +5,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import { hasSupplementNutrition, isShownByFeature } from '@workspace/shared';
+import {
+  hasSupplementNutrition,
+  isShownByFeature,
+  toDisplayCarbs,
+} from '@workspace/shared';
 import React, {
   useCallback,
   useEffect,
@@ -787,7 +791,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }
 
     const { eaten, burned, remaining, goal, progress } = summary.calorieBalance;
-    const showNetCarbs = preferences.show_net_carbs === true;
+    const showNetCarbs =
+      preferences.show_net_carbs === true ||
+      preferences.carb_display_basis === 'excluding_fiber';
 
     return (
       <ScrollView
@@ -967,7 +973,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           if (nutrientKey === 'protein')
                             goal = summary.protein.goal || undefined;
                           else if (nutrientKey === 'carbs')
-                            goal = summary.carbs.goal || undefined;
+                            goal =
+                              summary.carbs.goal > 0
+                                ? showNetCarbs
+                                  ? toDisplayCarbs(
+                                      summary.carbs.goal,
+                                      summary.fiber.goal ?? 0,
+                                      'excluding_fiber'
+                                    )
+                                  : summary.carbs.goal
+                                : undefined;
                           else if (nutrientKey === 'fat')
                             goal = summary.fat.goal || undefined;
                           else if (nutrientKey === 'dietary_fiber')

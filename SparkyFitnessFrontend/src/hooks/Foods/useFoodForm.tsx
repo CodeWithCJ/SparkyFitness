@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { toDisplayCarbs, toStoredTotalCarbs } from '@workspace/shared';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
@@ -518,7 +519,7 @@ export function useCustomFoodForm({
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
   // New foods start shared or private by the person's default (#2435).
-  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const { shareFoodsPublic, carbDisplayBasis } = useFoodLoggingPreferences();
   // Read through a ref so a preference that arrives late changes the sharing
   // control alone and never re-runs the form's initialization (which would
   // clear a draft the person has started).
@@ -588,7 +589,14 @@ export function useCustomFoodForm({
       grouped: GroupedFormFoodVariant[],
       options: { autoScaleIntent: boolean; hasTrustedBase: boolean }
     ) => {
-      const withMatches = applyProviderMatchesToVariants(grouped);
+      const rawMatches = applyProviderMatchesToVariants(grouped);
+      const withMatches =
+        carbDisplayBasis === 'excluding_fiber'
+          ? rawMatches.map((v) => ({
+              ...v,
+              carbs: toDisplayCarbs(v.carbs, v.dietary_fiber, carbDisplayBasis),
+            }))
+          : rawMatches;
       const reference =
         withMatches.find(
           (variant) =>
@@ -626,7 +634,7 @@ export function useCustomFoodForm({
         }))
       );
     },
-    [applyProviderMatchesToVariants]
+    [applyProviderMatchesToVariants, carbDisplayBasis]
   );
 
   const initializeVariantState = useCallback(
@@ -1664,7 +1672,19 @@ export function useCustomFoodForm({
 
       const savedFood = await saveFood({
         foodData,
-        variants: expandedVariants.map(formVariantToFoodVariant),
+        variants: expandedVariants.map((v) => {
+          const mapped = formVariantToFoodVariant(v);
+          return carbDisplayBasis === 'excluding_fiber'
+            ? {
+                ...mapped,
+                carbs: toStoredTotalCarbs(
+                  mapped.carbs,
+                  mapped.dietary_fiber,
+                  carbDisplayBasis
+                ),
+              }
+            : mapped;
+        }),
         userId: user.id,
         foodId: food?.id || partiallySavedFoodRef.current?.id,
         createProgress: !food?.id ? createProgressRef.current : undefined,
@@ -1705,6 +1725,7 @@ export function useCustomFoodForm({
     user,
     resolvedVariants,
     managedPortionRows,
+    carbDisplayBasis,
   ]);
 
   const handleBarcodeConflictConfirm = async () => {
