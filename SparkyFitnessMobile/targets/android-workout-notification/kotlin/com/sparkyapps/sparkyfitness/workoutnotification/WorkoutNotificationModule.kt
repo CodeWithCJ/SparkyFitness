@@ -31,10 +31,10 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
     fun finishRestChime(endsAt: Double, foreground: Boolean, promise: Promise) {
         val context = reactApplicationContext
         val owner = RestChime.claim(context, endsAt.toLong(), fromJs = true, jsActive = foreground)
-        if (owner == RestChime.Owner.RECEIVER) {
+        if (owner == RestChime.Owner.NATIVE) {
             RestChime.play(context.applicationContext) {}
         }
-        promise.resolve(owner == RestChime.Owner.APP)
+        promise.resolve(owner == RestChime.Owner.JAVASCRIPT)
     }
 
     @ReactMethod
@@ -147,18 +147,17 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
         manager.createNotificationChannel(channel)
     }
 
-    private fun restDeadlineIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun restDeadlineIntent(context: Context, endsAt: Long = 0L): PendingIntent = PendingIntent.getBroadcast(
         context,
         1,
-        Intent(context, RestDeadlineReceiver::class.java),
+        Intent(context, RestDeadlineReceiver::class.java).putExtra("restEndsAt", endsAt),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
     private fun cancelRestDeadline(context: Context) {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarm.cancel(restDeadlineIntent(context))
-        context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-            .edit().remove("restEndsAt").remove("startedAt").remove("playChime").apply()
+        restDeadlinePreferences(context).clearRestDeadline()
     }
 
     private fun scheduleRestDeadline(context: Context, payload: ReadableMap) {
@@ -166,18 +165,14 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
         if (payload.getString("phase") != "resting" || payload.isNull("restEndsAt")) return
         val endsAt = payload.getDouble("restEndsAt").toLong()
         if (endsAt <= System.currentTimeMillis()) return
-        context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
+        restDeadlinePreferences(context)
             .edit()
             .putLong("restEndsAt", endsAt)
             .putLong("startedAt", payload.getDouble("startedAt").toLong())
             .putBoolean("playChime", payload.hasKey("playRestChime") && payload.getBoolean("playRestChime"))
             .apply()
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = PendingIntent.getBroadcast(
-            context, 1,
-            Intent(context, RestDeadlineReceiver::class.java).putExtra("restEndsAt", endsAt),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pending = restDeadlineIntent(context, endsAt)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarm.canScheduleExactAlarms()) {
                 alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAt, pending)

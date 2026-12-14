@@ -110,31 +110,25 @@ describe('Android workout notification projection', () => {
   });
 
   it('arms background audio only for an enabled, running rest', () => {
-    const prefs = useAppPreferencesStore.getState();
     const workout = state();
     const isArmed = () =>
       computeAndroidWorkoutNotification(workout)?.playRestChime;
-    expect(isArmed()).toBe(false);
-    prefs.setRestChimeThroughSilent(true);
-    expect(isArmed()).toBe(true);
-    prefs.setRestTimerSoundEnabled(false);
-    expect(isArmed()).toBe(false);
-    prefs.setRestTimerSoundEnabled(true);
-    prefs.setRestTimerNotificationsEnabled(false);
-    expect(isArmed()).toBe(false);
-    prefs.setRestTimerNotificationsEnabled(true);
-    prefs.setNotificationsEnabled(false);
-    expect(isArmed()).toBe(false);
-    prefs.setNotificationsEnabled(true);
-    workout.rest = {
-      ...workout.rest,
-      state: 'paused',
-      endsAt: null,
-      pausedRemainingMs: 1000,
+    const enabled = {
+      restChimeThroughSilent: true,
+      restTimerSoundEnabled: true,
+      restTimerNotificationsEnabled: true,
+      notificationsEnabled: true,
     };
-    expect(isArmed()).toBe(false);
-    workout.rest = { ...workout.rest, state: 'ready', pausedRemainingMs: null };
-    expect(isArmed()).toBe(false);
+    for (const preference of Object.keys(enabled)) {
+      useAppPreferencesStore.setState({ ...enabled, [preference]: false });
+      expect(isArmed()).toBe(false);
+    }
+    useAppPreferencesStore.setState(enabled);
+    expect(isArmed()).toBe(true);
+    for (const phase of ['paused', 'ready'] as const) {
+      workout.rest = { ...workout.rest, state: phase, endsAt: null };
+      expect(isArmed()).toBe(false);
+    }
   });
 
   it('reports the current set and exercise segment sizes', () => {

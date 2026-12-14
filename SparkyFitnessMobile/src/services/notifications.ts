@@ -1172,28 +1172,25 @@ export async function cancelAllScheduledNotifications(): Promise<void> {
 /** Haptic + optional foreground chime for the resting → ready flip. */
 export function fireRestCompleteCue(endsAt?: number): void {
   const bridge = androidRestChime();
-  if (bridge && endsAt != null) {
-    // Android can finish the rest while JS is suspended. A late resume
-    // updates the workout UI without replaying the sound or haptic.
-    if (Date.now() - endsAt > 2500) return;
-    const foreground = AppState.currentState === 'active';
-    void bridge.finishRestChime(endsAt, foreground).then(
-      (playInApp) => {
-        if (playInApp && AppState.currentState === 'active') {
-          fireSuccessHaptic();
-          playRestCompleteSound();
-        }
-      },
-      (error: unknown) => {
-        void addLog(`[RestChime] ${String(error)}`, 'WARNING');
-        if (foreground && AppState.currentState === 'active') {
-          fireSuccessHaptic();
-          playRestCompleteSound();
-        }
-      }
-    );
+  if (!bridge || endsAt == null) {
+    playRestCue();
     return;
   }
+  // The native receiver can finish the rest while JS is suspended.
+  if (Date.now() - endsAt > 2500) return;
+  const foreground = AppState.currentState === 'active';
+  void bridge
+    .finishRestChime(endsAt, foreground)
+    .catch((error: unknown) => {
+      void addLog(`[RestChime] ${String(error)}`, 'WARNING');
+      return foreground;
+    })
+    .then((playInApp) => {
+      if (playInApp && AppState.currentState === 'active') playRestCue();
+    });
+}
+
+function playRestCue(): void {
   fireSuccessHaptic();
   playRestCompleteSound();
 }

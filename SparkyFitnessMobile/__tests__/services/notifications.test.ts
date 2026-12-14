@@ -427,33 +427,28 @@ describe('notifications service', () => {
       }
     });
 
-    it('keeps the rest action and vibration without a second notification sound', async () => {
-      await initNotifications();
-      expect(mockSetChannel).toHaveBeenCalledWith(
-        'workout-rest-alert',
-        expect.objectContaining({ sound: null, enableVibrate: true })
-      );
-      await scheduleRestNotification('Squat', 45);
-      expect(mockSchedule).toHaveBeenCalledWith({
-        content: expect.objectContaining({
+    it.each([true, false])(
+      'keeps the rest alert soundless with haptics enabled %s',
+      async (hapticsEnabled) => {
+        useAppPreferencesStore.setState({ hapticsEnabled });
+        await initNotifications();
+        expect(mockSetChannel).toHaveBeenCalledWith(
+          'workout-rest-alert',
+          expect.objectContaining({ sound: null, enableVibrate: true })
+        );
+        await scheduleRestNotification('Squat', 45);
+        const [{ content, trigger }] = mockSchedule.mock.calls[0];
+        expect(content).toMatchObject({
           sound: false,
-          vibrate: [0, 180],
           categoryIdentifier: 'rest-complete',
-        }),
-        trigger: expect.objectContaining({
+        });
+        expect(content.vibrate).toEqual(hapticsEnabled ? [0, 180] : undefined);
+        expect(trigger).toMatchObject({
           seconds: 45,
           channelId: 'workout-rest-alert',
-        }),
-      });
-    });
-
-    it('keeps the native alert quiet on the vibration motor when haptics are off', async () => {
-      useAppPreferencesStore.getState().setHapticsEnabled(false);
-      await scheduleRestNotification('Squat', 45);
-      expect(mockSchedule.mock.calls[0][0].content).not.toHaveProperty(
-        'vibrate'
-      );
-    });
+        });
+      }
+    );
 
     it('uses the regular channel when the native bridge is absent or the option is off', async () => {
       useAppPreferencesStore.getState().setRestChimeThroughSilent(false);

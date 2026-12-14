@@ -19,6 +19,7 @@ internal object RestChime {
     private const val TAG = "SparkyRestChime"
     private const val CHANNEL = "workout-rest-alert"
     private const val MAX_DELAY_MS = 2500L
+    private const val PLAYBACK_TIMEOUT_MS = 4000L
     private val handler = Handler(Looper.getMainLooper())
     private var lastClaimed = 0L
     @Volatile private var host = WeakReference<ReactApplicationContext>(null)
@@ -35,24 +36,24 @@ internal object RestChime {
     /** Only the JS timer may claim the in-app sound. A screen-off alarm can
      * start the process without a React context or an activity. */
     @Synchronized
-    fun claim(context: Context, deadline: Long, fromJs: Boolean, jsActive: Boolean): Owner {
+    fun claim(context: Context, deadline: Long, fromJs: Boolean, jsActive: Boolean = false): Owner {
         if (deadline == lastClaimed || System.currentTimeMillis() - deadline !in 0..MAX_DELAY_MS) {
             return Owner.NONE
         }
         val visible = foreground(context)
         if (!fromJs && visible) return Owner.NONE
-        val prefs = context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-        val armed = prefs.getLong("restEndsAt", 0L) == deadline && prefs.getBoolean("playChime", false)
-        if (fromJs && visible && jsActive) {
-            lastClaimed = deadline
-            return Owner.APP
-        }
-        if (!armed) return Owner.NONE
+        val owner = if (fromJs && visible && jsActive) Owner.JAVASCRIPT else Owner.NATIVE
+        if (owner == Owner.NATIVE && !isArmed(context, deadline)) return Owner.NONE
         lastClaimed = deadline
-        return Owner.RECEIVER
+        return owner
     }
 
-    enum class Owner { NONE, APP, RECEIVER }
+    private fun isArmed(context: Context, deadline: Long): Boolean {
+        val prefs = restDeadlinePreferences(context)
+        return prefs.getLong("restEndsAt", 0L) == deadline && prefs.getBoolean("playChime", false)
+    }
+
+    enum class Owner { NONE, JAVASCRIPT, NATIVE }
 
     private fun canPlay(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -67,13 +68,14 @@ internal object RestChime {
     }
 
     fun play(context: Context, finished: () -> Unit) {
-        // Keep a strong reference until completion, including on a cold start.
         handler.post {
             var player: MediaPlayer? = null
             var ended = false
-            val finish = Runnable {
-                if (!ended) {
+            val finish = object : Runnable {
+                override fun run() {
+                    if (ended) return
                     ended = true
+                    handler.removeCallbacks(this)
                     try {
                         player?.release()
                     } finally {
@@ -82,11 +84,7 @@ internal object RestChime {
                 }
             }
             try {
-                if (!canPlay(context)) {
-                    Log.i(TAG, "Skipped by alarm or notification settings")
-                    finish.run()
-                    return@post
-                }
+                if (!canPlay(context)) return@post finish.run()
                 val resource = context.resources.getIdentifier("workout_rest_chime", "raw", context.packageName)
                 val attributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
@@ -101,33 +99,24 @@ internal object RestChime {
                 // player so a cold speaker route has time to open.
                 var secondNote = false
                 sound.setOnCompletionListener { current ->
-                    if (!secondNote && !ended) {
-                        secondNote = true
-                        try {
-                            current.start()
-                        } catch (error: IllegalStateException) {
-                            Log.w(TAG, "Unable to repeat the rest chime", error)
-                            finish.run()
-                        }
-                    } else {
-                        Log.i(TAG, "Native rest chime completed")
-                        handler.removeCallbacks(finish)
+                    if (secondNote || ended) return@setOnCompletionListener finish.run()
+                    secondNote = true
+                    try {
+                        current.start()
+                    } catch (error: IllegalStateException) {
+                        Log.w(TAG, "Unable to repeat the rest chime", error)
                         finish.run()
                     }
                 }
                 sound.setOnErrorListener { _, what, extra ->
                     Log.w(TAG, "Rest chime playback failed: $what/$extra")
-                    handler.removeCallbacks(finish)
                     finish.run()
                     true
                 }
-                handler.postDelayed(finish, 4000)
+                handler.postDelayed(finish, PLAYBACK_TIMEOUT_MS)
                 sound.start()
-                Log.i(TAG, "Native rest chime started, interactive=" +
-                    context.getSystemService(PowerManager::class.java).isInteractive)
             } catch (error: RuntimeException) {
                 Log.e(TAG, "Unable to play native rest chime", error)
-                handler.removeCallbacks(finish)
                 finish.run()
             }
         }
