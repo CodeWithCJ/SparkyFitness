@@ -2,6 +2,7 @@ import {
   MICRONUTRIENT_CATALOG,
   convertNutrientAmount,
   normalizeNutrientName,
+  normalizeNutrientUnit,
   type FoodVariantNutrientField,
   type MicronutrientCatalogEntry,
   type SupplementLabelExtraction,
@@ -150,17 +151,20 @@ const CATALOG_BY_NAME = (() => {
 
 /** The label's unit as one the converter understands, or null. */
 function normalizeUnit(unit: string | null | undefined): string | null {
-  if (!unit) return null;
-  const u = unit.trim().toLowerCase();
-  if (u === 'np' || u === 'not present') return null;
-  if (u.startsWith('microgram') || u.startsWith('mcg') || u.startsWith('µg'))
-    return 'µg';
-  if (u.startsWith('milligram') || u === 'mg' || u.startsWith('mg '))
-    return 'mg';
-  if (u.startsWith('gram') || u === 'g') return 'g';
-  if (u.startsWith('calorie') || u === 'kcal' || u === '{calories}')
-    return 'kcal';
-  if (u === 'iu') return 'IU';
+  const u = unit?.trim().toLowerCase();
+  if (!u || u === 'np' || u === 'not present') return null;
+
+  const normalized = normalizeNutrientUnit(u);
+  if (['g', 'mg', 'µg', 'kcal', 'IU'].includes(normalized)) return normalized;
+
+  // DSLD labels also use spelled-out units and qualifiers such as "mcg DFE".
+  if (u.startsWith('microgram')) return 'µg';
+  if (u.startsWith('milligram')) return 'mg';
+  if (u.startsWith('gram')) return 'g';
+  if (u.startsWith('calorie') || u === '{calories}') return 'kcal';
+  const symbol = normalizeNutrientUnit(u.split(/[\s(]/, 1)[0] ?? '');
+  if (symbol === 'µg' || (symbol === 'mg' && u.startsWith('mg ')))
+    return symbol;
   return null;
 }
 
