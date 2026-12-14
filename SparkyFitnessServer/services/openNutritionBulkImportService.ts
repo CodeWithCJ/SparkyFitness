@@ -76,6 +76,7 @@ async function extractTsvText(input: {
       redirects += 1
     ) {
       const location = response.headers.get('location');
+      await response.body?.cancel();
       if (!location) break;
       const nextUrl = new URL(location, currentUrl).toString();
       currentUrl = assertOutboundUrlShapeAndLiteralAllowed(
@@ -94,6 +95,7 @@ async function extractTsvText(input: {
     const buf = Buffer.from(arrayBuf);
     if (
       contentType.includes('text/tab-separated-values') ||
+      input.url.endsWith('.tsv') ||
       currentUrl.endsWith('.tsv')
     ) {
       return buf.toString('utf8');

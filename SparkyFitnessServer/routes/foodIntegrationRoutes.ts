@@ -1365,11 +1365,46 @@ router.delete(
 
 const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
 
-// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit) is this
-// repo's DB-backed per-IP rate limiter; CodeQL only recognizes express-rate-limit.
+/**
+ * @swagger
+ * /foods/opennutrition/sync:
+ *   post:
+ *     summary: Start OpenNutrition bulk food import
+ *     tags: [External Integrations]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *               archiveUrl:
+ *                 type: string
+ *               maxFoods:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Import completed synchronously (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An OpenNutrition import is already running
+ */
 router.post(
   '/opennutrition/sync',
   openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
   authenticate,
   isAdmin,
   cnfUpload.single('file'),
@@ -1421,10 +1456,22 @@ router.post(
   }
 );
 
-// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit)
+/**
+ * @swagger
+ * /foods/opennutrition/status:
+ *   get:
+ *     summary: Get status of OpenNutrition bulk import
+ *     tags: [External Integrations]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Current OpenNutrition bulk import status
+ */
 router.get(
   '/opennutrition/status',
   openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
   authenticate,
   isAdmin,
   async (req, res) => {
@@ -1432,10 +1479,22 @@ router.get(
   }
 );
 
-// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit)
+/**
+ * @swagger
+ * /foods/opennutrition:
+ *   delete:
+ *     summary: Delete OpenNutrition library items
+ *     tags: [External Integrations]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Items deleted successfully
+ */
 router.delete(
   '/opennutrition',
   openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
   authenticate,
   isAdmin,
   async (_req, res, next) => {

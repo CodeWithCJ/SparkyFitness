@@ -3843,7 +3843,7 @@
       "shareFoods": "Share new foods publicly by default",
       "shareFoodsHint": "The switch on a new food starts on. You can still change it for each food.",
       "shareExercises": "Share new exercises publicly by default",
-      "shareExercisesHint": "The switch on a new exercise starts on. You can still change it for each exercise.",
+      "shareExercisesHint": "New exercises use this saved sharing default. You can change sharing for each exercise from the exercise list after creation.",
       "carbBasisLabel": "Carbohydrate nutrition label format",
       "carbBasis": {
         "total": "Total carbohydrates (US)",

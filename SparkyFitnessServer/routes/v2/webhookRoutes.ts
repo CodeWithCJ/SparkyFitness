@@ -14,9 +14,9 @@ import {
 
 const router = express.Router();
 
-// codeql[js/missing-rate-limiting] makeIpRateLimit('webhooks', ...) is this repo's
-// DB-backed per-IP rate limiter; CodeQL only recognizes express-rate-limit.
 router.use(makeIpRateLimit('webhooks', 120, 60_000));
+// codeql[js/missing-rate-limiting] makeIpRateLimit('webhooks', ...) above is this repo's
+// DB-backed per-IP rate limiter; CodeQL only recognizes express-rate-limit.
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(
@@ -26,6 +26,18 @@ router.use(
   })
 );
 
+/**
+ * @swagger
+ * /v2/webhooks:
+ *   get:
+ *     summary: List user webhooks
+ *     tags: [Webhooks]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of configured webhooks for the authenticated user
+ */
 router.get('/', async (req, res, next) => {
   try {
     const items = await listUserWebhooks(req.userId!);
@@ -35,6 +47,20 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/webhooks:
+ *   post:
+ *     summary: Create a webhook
+ *     tags: [Webhooks]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Webhook created
+ *       400:
+ *         description: Invalid payload or webhook URL
+ */
 router.post('/', async (req, res, next) => {
   try {
     const parsed = createWebhookSchema.safeParse(req.body);
@@ -54,6 +80,26 @@ router.post('/', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/webhooks/{id}:
+ *   patch:
+ *     summary: Update a webhook
+ *     tags: [Webhooks]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Webhook updated
+ *       404:
+ *         description: Webhook not found
+ */
 router.patch('/:id', async (req, res, next) => {
   try {
     const parsed = updateWebhookSchema.safeParse(req.body);
@@ -78,6 +124,26 @@ router.patch('/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/webhooks/{id}:
+ *   delete:
+ *     summary: Delete a webhook
+ *     tags: [Webhooks]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Webhook deleted
+ *       404:
+ *         description: Webhook not found
+ */
 router.delete('/:id', async (req, res, next) => {
   try {
     const deleted = await deleteUserWebhook(req.userId!, req.params.id);
@@ -88,6 +154,26 @@ router.delete('/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/webhooks/{id}/test:
+ *   post:
+ *     summary: Send a test webhook delivery
+ *     tags: [Webhooks]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Delivery attempt result
+ *       404:
+ *         description: Webhook not found
+ */
 router.post('/:id/test', async (req, res, next) => {
   try {
     const result = await sendTestWebhook(req.userId!, req.params.id);
