@@ -52,13 +52,21 @@ jest.mock('../../src/services/api/measurementsApi', () => ({
   updateWaterIntakeLogTime: jest.fn(),
 }));
 
+let mockPreferences:
+  | {
+      timezone?: string | null;
+      time_format?: string;
+      water_display_unit?: string;
+    }
+  | undefined = {
+  timezone: 'UTC',
+  time_format: 'HH:mm',
+  water_display_unit: 'ml',
+};
+
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({
-    preferences: {
-      timezone: 'UTC',
-      time_format: 'HH:mm',
-      water_display_unit: 'ml',
-    },
+    preferences: mockPreferences,
   }),
 }));
 
@@ -133,6 +141,11 @@ describe('WaterLogScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPreferences = {
+      timezone: 'UTC',
+      time_format: 'HH:mm',
+      water_display_unit: 'ml',
+    };
     appState = jest
       .spyOn(AppState, 'addEventListener')
       .mockImplementation((_, cb) => {
@@ -261,6 +274,52 @@ describe('WaterLogScreen', () => {
         type: 'error',
         text1: 'Could not update drink time',
       })
+    );
+  });
+
+  it('does not allow editing drink times when account timezone is unavailable', async () => {
+    mockPreferences = undefined;
+    mockFetch.mockResolvedValue([entry({ id: 'log-1' })]);
+    const { findAllByTestId, queryAllByLabelText } = renderScreen();
+
+    expect(await findAllByTestId('water-log-row')).toHaveLength(1);
+    expect(queryAllByLabelText(/^Edit time for /)).toHaveLength(0);
+    expect(mockTimeSheetPresent).not.toHaveBeenCalled();
+    expect(mockUpdateTime).not.toHaveBeenCalled();
+  });
+
+  it('uses the resolved account timezone when seeding and saving edited drink times', async () => {
+    mockPreferences = {
+      timezone: 'America/New_York',
+      time_format: 'HH:mm',
+      water_display_unit: 'ml',
+    };
+    const item = entry({
+      id: 'log-1',
+      container_name: 'Matcha',
+      logged_at: '2026-11-02T14:15:00.000Z',
+    });
+    mockFetch.mockResolvedValue([item]);
+    mockUpdateTime.mockResolvedValue({
+      ...item,
+      logged_at: '2026-11-02T13:30:00.000Z',
+    });
+    const { findByLabelText } = renderScreen();
+
+    fireEvent.press(
+      await findByLabelText('Edit time for Matcha, currently 09:15')
+    );
+    expect(mockTimeSheetPresent).toHaveBeenCalledWith('09:15');
+
+    await act(async () => {
+      mockTimeSheetProps.onSelectTime('08:30');
+    });
+
+    await waitFor(() =>
+      expect(mockUpdateTime).toHaveBeenCalledWith(
+        'log-1',
+        '2026-11-02T13:30:00.000Z'
+      )
     );
   });
 

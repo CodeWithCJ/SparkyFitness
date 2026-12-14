@@ -71,16 +71,18 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
   const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const [editingEntry, setEditingEntry] = useState<WaterIntakeLogEntry | null>(
-    null
-  );
+  const [editingTarget, setEditingTarget] = useState<{
+    entry: WaterIntakeLogEntry;
+    timezone: string;
+  } | null>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
   const { preferences } = usePreferences();
-  const timezone =
+  const accountTimezone =
     preferences?.timezone && isValidTimeZone(preferences.timezone)
       ? preferences.timezone
-      : getDeviceTimezone();
+      : null;
+  const timezone = accountTimezone ?? getDeviceTimezone();
   const unit = preferences?.water_display_unit ?? 'ml';
   const unitLabel = WATER_UNIT_LABELS[unit] ?? unit;
 
@@ -115,10 +117,10 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
     }
   }, [refetch]);
 
-  const entryTimeHHMM = (entry: WaterIntakeLogEntry) => {
+  const entryTimeHHMM = (entry: WaterIntakeLogEntry, tz: string = timezone) => {
     const { hour, minute } = instantHourMinute(
       entry.logged_at || entry.created_at,
-      timezone
+      tz
     );
     return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   };
@@ -129,20 +131,21 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
   };
 
   const openTimeEditor = (entry: WaterIntakeLogEntry) => {
-    setEditingEntry(entry);
-    timeSheetRef.current?.present(entryTimeHHMM(entry));
+    if (!accountTimezone) return;
+    setEditingTarget({ entry, timezone: accountTimezone });
+    timeSheetRef.current?.present(entryTimeHHMM(entry, accountTimezone));
   };
 
   const handleSelectTime = async (hhmm: string) => {
-    if (!editingEntry) return;
-    const target = editingEntry;
-    setEditingEntry(null);
-    if (hhmm === entryTimeHHMM(target)) return;
+    if (!editingTarget) return;
+    const { entry: target, timezone: editTimezone } = editingTarget;
+    setEditingTarget(null);
+    if (hhmm === entryTimeHHMM(target, editTimezone)) return;
 
     const entryDay = target.entry_date ? target.entry_date.slice(0, 10) : date;
     const loggedAt = localDateTimeToUtc(
       `${entryDay}T${hhmm}`,
-      timezone
+      editTimezone
     ).toISOString();
 
     setUpdatingIds((prev) => new Set(prev).add(target.id));
@@ -219,6 +222,7 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
     const name =
       item.container_name || t('waterLog.drink', { defaultValue: 'Drink' });
     const manual = isManualSource(item.source);
+    const canEditTime = manual && accountTimezone !== null;
     const busy = deletingIds.has(item.id) || updatingIds.has(item.id);
     const formattedTime = formatTime(item);
     return (
@@ -226,7 +230,7 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
         testID="water-log-row"
         className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 shadow-sm"
       >
-        {manual ? (
+        {canEditTime ? (
           <Pressable
             onPress={() => openTimeEditor(item)}
             disabled={busy}
@@ -397,7 +401,11 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
       {content()}
       <TimeSheet
         ref={timeSheetRef}
-        value={editingEntry ? entryTimeHHMM(editingEntry) : ''}
+        value={
+          editingTarget
+            ? entryTimeHHMM(editingTarget.entry, editingTarget.timezone)
+            : ''
+        }
         commitOn="done"
         onSelectTime={(hhmm) => void handleSelectTime(hhmm)}
       />
