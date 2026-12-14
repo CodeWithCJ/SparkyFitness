@@ -141,19 +141,14 @@ async function findFastForMeal(
   meal: EatingEvent,
   client?: PoolClient
 ) {
-  const byStart = await fastingRepository.findFastNearStartTime(
-    userId,
-    meal.end,
-    60,
-    client
-  );
-  if (byStart || !meal.loggedEnd) return byStart;
-  return fastingRepository.findFastNearStartTime(
-    userId,
-    meal.loggedEnd,
-    60,
-    client
-  );
+  // A cancelled fast never stands in front of a running or finished one.
+  const near = (start: Date) =>
+    fastingRepository.findFastNearStartTime(userId, start, 60, client, true);
+  const byStart = await near(meal.end);
+  if (!meal.loggedEnd || (byStart && byStart.status !== 'CANCELLED')) {
+    return byStart;
+  }
+  return (await near(meal.loggedEnd)) ?? byStart;
 }
 
 /**

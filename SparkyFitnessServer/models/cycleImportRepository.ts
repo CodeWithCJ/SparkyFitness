@@ -199,8 +199,8 @@ async function importCycleDays(
       logLibido.push(libido);
     }
     if (logDates.length > 0) {
-      // Every row here is locked above. The conflict branch still only fills
-      // what is empty.
+      // Every row here was locked before it was read, so what was merged
+      // above is what is written: what is "empty" is decided in one place.
       await client.query(
         `INSERT INTO cycle_daily_entries
            (user_id, entry_date, flow_level, intercourse, intercourse_protected,
@@ -211,25 +211,17 @@ async function importCycleDays(
                        $7::text[], $8::text[], $9::smallint[])
              AS t(d, f, i, p, n, m, u, l)
          ON CONFLICT (user_id, entry_date) DO UPDATE SET
-           flow_level = COALESCE(cycle_daily_entries.flow_level, EXCLUDED.flow_level),
-           intercourse = COALESCE(cycle_daily_entries.intercourse, EXCLUDED.intercourse),
+           flow_level = EXCLUDED.flow_level,
+           intercourse = EXCLUDED.intercourse,
            intercourse_protected = CASE
              WHEN cycle_daily_entries.intercourse IS NULL
                THEN EXCLUDED.intercourse_protected
              ELSE cycle_daily_entries.intercourse_protected
            END,
-           notes = CASE
-             WHEN btrim(COALESCE(cycle_daily_entries.notes, '')) = ''
-               THEN EXCLUDED.notes
-             ELSE cycle_daily_entries.notes
-           END,
-           cervical_mucus = COALESCE(cycle_daily_entries.cervical_mucus, EXCLUDED.cervical_mucus),
-           unusual_discharge = CASE
-             WHEN COALESCE(cardinality(cycle_daily_entries.unusual_discharge), 0) = 0
-               THEN EXCLUDED.unusual_discharge
-             ELSE cycle_daily_entries.unusual_discharge
-           END,
-           libido = COALESCE(cycle_daily_entries.libido, EXCLUDED.libido),
+           notes = EXCLUDED.notes,
+           cervical_mucus = EXCLUDED.cervical_mucus,
+           unusual_discharge = EXCLUDED.unusual_discharge,
+           libido = EXCLUDED.libido,
            updated_at = NOW()`,
         [
           userId,

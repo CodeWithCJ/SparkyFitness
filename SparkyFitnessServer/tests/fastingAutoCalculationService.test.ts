@@ -1106,6 +1106,42 @@ describe('fastingAutoCalculationService', () => {
       }
     );
 
+    it('completes the running fast when a cancelled one is nearer the adjusted start', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T23:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockImplementation(
+          async (_userId, anchor) =>
+            new Date(anchor).toISOString() === '2026-10-03T20:00:00.000Z'
+              ? {
+                  id: 'cancelled',
+                  status: 'CANCELLED',
+                  start_time: '2026-10-03T20:00:00.000Z',
+                  end_time: null,
+                }
+              : {
+                  id: 'running',
+                  status: 'ACTIVE',
+                  start_time: '2026-10-03T18:30:00.000Z',
+                  end_time: null,
+                }
+        );
+        vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+        vi.mocked(fastingRepository.endFast).mockClear();
+
+        await syncCompletedAutoFasts('user-123', 'UTC', prefs(60));
+        expect(vi.mocked(fastingRepository.endFast).mock.calls[0]?.[0]).toBe(
+          'running'
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('still finds the finished fast of a meal after the duration changes', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-10-04T13:00:00Z'));
@@ -1210,7 +1246,8 @@ describe('fastingAutoCalculationService', () => {
           'user-123',
           new Date('2026-10-03T20:00:00.000Z'),
           60,
-          expect.anything()
+          expect.anything(),
+          true
         );
         expect(fastingRepository.createCompletedFast).not.toHaveBeenCalled();
       } finally {
