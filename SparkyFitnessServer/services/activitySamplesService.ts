@@ -13,6 +13,8 @@
 import {
   addDays,
   buildWorkoutHeartRateSeries,
+  instantToDay,
+  workoutClockWindow,
   type GpsTrackPoint,
   type HealthMetricSamples,
 } from '@workspace/shared';
@@ -235,24 +237,30 @@ async function loadRecording(
 }
 
 /**
- * The heart rate buckets for a workout logged on `day`: the day before, that
- * day and the next. Buckets are dated in the user's timezone and the entry in
- * the one it was recorded in, so a workout just after midnight in a zone ahead
- * of the user's sits on the previous bucket, and one running past midnight
- * continues on the next. buildWorkoutHeartRateSeries keeps only the workout's
- * own samples.
+ * The heart rate buckets for workouts logged on `day`. Buckets are dated in
+ * the user's timezone (`tz`) and an entry in the one it was recorded in, so
+ * the range is the days each entry's start-to-end window falls on in `tz`,
+ * and never less than the day before through the day after, which covers an
+ * entry with no start time whose samples are tagged with it.
+ * buildWorkoutHeartRateSeries keeps only each workout's own samples.
  */
 function readHeartRateBuckets(
   userId: string,
-  day: string
+  day: string,
+  entries: readonly ExerciseEntryHeader[],
+  tz: string
 ): Promise<HealthMetricSamples[]> {
-  return getHealthMetricSamples(
-    userId,
-    userId,
-    'heart_rate',
-    addDays(day, -1),
-    addDays(day, 1)
-  );
+  let from = addDays(day, -1);
+  let to = addDays(day, 1);
+  for (const entry of entries) {
+    const window = workoutClockWindow(entry, tz);
+    if (!window || !Number.isFinite(window.endMs)) continue;
+    const first = instantToDay(window.startMs, tz);
+    const last = instantToDay(window.endMs, tz);
+    if (first < from) from = first;
+    if (last > to) to = last;
+  }
+  return getHealthMetricSamples(userId, userId, 'heart_rate', from, to);
 }
 
 /**
@@ -322,7 +330,7 @@ async function getSamplesByEntryId(
   const day = entryDay(entry);
   if (!sources.some((s) => hasHeartRate(s.samples)) && day) {
     const background = backgroundHeartRate(
-      await readHeartRateBuckets(userId, day),
+      await readHeartRateBuckets(userId, day, [entry], tz),
       entry,
       tz
     );
@@ -385,7 +393,7 @@ async function getActivitySamples(
   // Read once for the whole day, and only if some entry needs it.
   let buckets: HealthMetricSamples[] | null = null;
   const dayBuckets = async () =>
-    (buckets ??= await readHeartRateBuckets(userId, day));
+    (buckets ??= await readHeartRateBuckets(userId, day, entries, tz));
 
   // One at a time: a day holds few entries, and each load takes a connection.
   const recordings: { entry: ExerciseEntryHeader; sources: SourceSamples[] }[] =
