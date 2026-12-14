@@ -405,19 +405,32 @@ async function upsertSyncedEntry(
       if (duplicate) {
         // Keep the manual row and record the Apple sample on it. The marker
         // lets a later re-sync recognise the sample after the person moves
-        // the dose, so it is never imported a second time.
+        // the dose, so it is never imported a second time. The WHERE rechecks
+        // the row the nearby SELECT saw: an unclaimed dose that still has the
+        // same status, medication and time. A second Apple sample, or a dose
+        // edited during the sync, falls through to the INSERT instead.
         const kept = await client.query(
           `UPDATE medication_entries
-              SET custom_fields = CASE
-                    WHEN custom_fields->>'consumed_source_id' IS NULL
-                    THEN COALESCE(custom_fields, '{}'::jsonb)
-                      || jsonb_build_object('consumed_source_id', $3::text)
-                    ELSE custom_fields
-                  END,
+              SET custom_fields = COALESCE(custom_fields, '{}'::jsonb)
+                || jsonb_build_object('consumed_source_id', $3::text),
                   updated_at = NOW()
             WHERE id = $1 AND user_id = $2
+              AND custom_fields->>'consumed_source_id' IS NULL
+              AND status = $4
+              AND medication_id = $5
+              AND (source IS NULL OR source <> $6)
+              AND taken_at BETWEEN $7::timestamptz - interval '10 minutes'
+                                AND $7::timestamptz + interval '10 minutes'
             RETURNING ${ENTRY_COLS}`,
-          [duplicate.id, userId, data.source_id]
+          [
+            duplicate.id,
+            userId,
+            data.source_id,
+            data.status,
+            data.medication_id,
+            data.source,
+            data.taken_at,
+          ]
         );
         if (kept.rows.length > 0) {
           await client.query('COMMIT');

@@ -251,7 +251,18 @@ describe('createEntry imported-dose merge', () => {
     });
     const mark = findCall("jsonb_build_object('consumed_source_id', $3::text)");
     expect(mark).toBeDefined();
-    expect(mark![1]).toEqual(['entry-1', 'user-1', 'dose-uuid-1']);
+    expect(mark![0]).toContain("custom_fields->>'consumed_source_id' IS NULL");
+    expect(mark![0]).toContain('status = $4');
+    expect(mark![0]).toContain('taken_at BETWEEN $7::timestamptz');
+    expect(mark![1]).toEqual([
+      'entry-1',
+      'user-1',
+      'dose-uuid-1',
+      'taken',
+      'med-1',
+      'apple_health',
+      '2026-12-13T08:03:00.000Z',
+    ]);
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
 
     // The person moved the manual dose outside the ten-minute window. The
@@ -280,6 +291,37 @@ describe('createEntry imported-dose merge', () => {
       custom_fields: { consumed_source_id: 'dose-uuid-1' },
     });
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('imports a second Apple sample when the manual dose already consumed one', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row for this sample
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            medication_id: 'med-1',
+            status: 'taken',
+            taken_at: new Date('2026-12-13T08:01:00.000Z'),
+            source: 'manual',
+          },
+        ],
+      }) // nearby manual row, already claimed by sample A
+      .mockResolvedValueOnce({ rows: [] }) // marker update claims nothing
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-2', source_id: 'dose-uuid-2' }],
+      }); // INSERT sample B
+
+    const result = await upsertSyncedEntry('user-1', {
+      ...syncedDose,
+      taken_at: '2026-12-13T08:05:00.000Z',
+      source_id: 'dose-uuid-2',
+    });
+
+    expect(result).toEqual({ id: 'entry-2', source_id: 'dose-uuid-2' });
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });
 
   it('imports a dose when the nearest manual one is outside ten minutes', async () => {
