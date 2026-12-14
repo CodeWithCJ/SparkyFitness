@@ -9,6 +9,7 @@ import {
   type WorkoutSessionStatusSet,
   classifyActivitySport,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -1443,7 +1444,7 @@ async function _createExerciseEntryWithClient(
       // family-shared exercise only needs SELECT access to it.
       await client.query(
         'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${entryData.exercise_id}`]
+        [exerciseLockKey(String(entryData.exercise_id))]
       );
       const exerciseSnapshotQuery = await client.query(
         `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention

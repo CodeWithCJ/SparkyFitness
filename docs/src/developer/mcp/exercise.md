@@ -31,6 +31,27 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `category` (string, optional): Category (e.g., "Strength", "Cardio").
   - `calories_per_hour` (number, optional): Estimated calories burned per hour.
   - `description` (string, optional): Description of the exercise.
+  - `modality` (string, optional): Which set editor the exercise uses.
+  - `health_activity_type` (string, optional): The activity type used when the exercise is written to Apple Health or Health Connect, one of the shared list (e.g. `walking`, `running_treadmill`, `strength_training`). Left out, it is Automatic (guessed from the name and category).
+  - `primary_muscles`, `secondary_muscles` (string[], optional): Muscles worked. Names are resolved as the web and mobile exercise editors do: a standard name or a synonym of one ("Latissimus dorsi" is `lats`) is stored in its standard form, anything else as written. Only standard names count in `training_review` and `suggest_alternatives`. A comma-separated or JSON array string is accepted.
+  - `equipment` (string[], optional): Equipment, resolved the same way ("Pull-up bar" is `body only`); a name of the user's own bar or machine is kept as written.
+- **Returns:** a confirmation with the new exercise's ID. If an exercise with that name (case ignored) that exercise searches find already exists, its ID is returned and nothing is created or changed; a hidden exercise is not found, so one of the same name can be created. Without primary muscles, the reply names up to three exercises with similar names that have muscles.
+
+### `update_exercise`
+
+- **Description:** Changes the user's own exercise. Fields left out stay as they are; a list replaces the stored one, and `[]` clears it. When muscles change, the user's logged entries of the exercise that have no primary muscles take the exercise's muscles (the training review reads muscles from the entries): its primary muscles, and its secondary muscles where the entry has none. An entry with primary muscles is left as logged, even without secondary muscles, and an entry's own muscles are never replaced.
+- **Parameters:**
+  - `exercise_id` (string, optional) or `exercise_name` (string, optional): The exercise; by name, the user's own one of that name is used, hidden ones included.
+  - `name`, `category`, `calories_per_hour`, `description`, `modality`, `health_activity_type`, `primary_muscles`, `secondary_muscles`, `equipment` (optional): As for `create_exercise`. Left out, a field keeps its saved value; `health_activity_type: null` sets a saved choice back to Automatic.
+- **Limits:** Library, public and family-shared exercises of other accounts can't be edited (`FORBIDDEN`); `duplicate_exercise` makes an own copy. A name that matches several of the user's exercises, or a new name another of them already has, is refused with the IDs. Entries logged before a rename keep their old name. "Active Calories" can't be renamed, and no other exercise can take that name. A modality other than a bodyweight one is refused while one of the user's presets or plans has a negative (assisted) weight for the exercise. Not available in a family member's account.
+
+### `merge_exercises`
+
+- **Description:** Folds duplicate exercises into one, in one transaction. Diary entries (with their sets and other details), workout preset items and workout plan items that point at a removed exercise point at the kept one, and the removed exercises are deleted. The moved entries take the kept exercise's name, so progress shows one series and personal records (grouped by the logged name) count them with the kept exercise's entries of that name; entries logged under an earlier name of the kept exercise keep it. Entries without primary muscles take the kept exercise's muscles by the same rule as `update_exercise` (as do its own entries without primary muscles). Sets, calories, modality and volume counting stay as logged: an entry without a modality of its own keeps its old exercise's, and the reply says how many were logged with another modality than the kept exercise's.
+- **Parameters:**
+  - `keep_exercise_id` (string): UUID of the exercise to keep: the user's own or a library (public) exercise.
+  - `remove_exercise_ids` (string[]): UUIDs of the duplicates, 1 to 20. A comma-separated or JSON array string is accepted.
+- **Limits:** Only the user's own exercises that are not shared publicly can be removed; the kept exercise can't be one hidden from the exercise list, and "Active Calories" (the exercise health imports log the daily calories against, or any exercise with such entries) can't be merged. Not available in a family member's account, and refused with `FORBIDDEN` when another account (a family member) logged a removed exercise in their own diary or put it in their own preset or plan; nothing is merged then. Runs under the user's row-level security. It waits up to five seconds for another request changing the same exercises; if that request still holds them, or the two deadlock, it fails with `BUSY` and changes nothing, as it does when a kept library exercise is renamed or its modality or muscles change while it runs. A preset or plan set with a negative (assisted) weight on a removed exercise is refused unless the kept exercise is a bodyweight one. There is no undo; an in-app chat that can show approval cards asks first, while a client that can't show one runs it without asking.
 
 ### `log_exercise`
 
