@@ -1,3 +1,5 @@
+import { keepMostDetailedSleepEntries } from '@workspace/shared';
+
 import type { SleepEntry } from '../types/sleep';
 
 /**
@@ -23,9 +25,18 @@ export const compareByMainSleepRank = (
 };
 
 /**
+ * One day's sleeps, main sleep first. A night two sources recorded counts once,
+ * from the more detailed record (the shared same-night rule the server and the web
+ * report use, #4126), so a longer unstaged phone estimate never replaces a staged
+ * watch night, nor shows up beside it as a nap.
+ */
+export const rankDaySleep = (entriesForDay: SleepEntry[]): SleepEntry[] =>
+  keepMostDetailedSleepEntries(entriesForDay).sort(compareByMainSleepRank);
+
+/**
  * The main sleep among sessions already filtered to one day, or null when there are none.
  *
- * The longest session wins, with deliberately no minimum-duration floor: any threshold
+ * The longest session of `rankDaySleep` wins, with deliberately no minimum-duration floor: any threshold
  * would misclassify shift workers and polyphasic sleepers. The trade-off is that a day
  * holding only two short naps promotes the longer one, which is accepted as the simpler
  * rule.
@@ -35,8 +46,4 @@ export const compareByMainSleepRank = (
  */
 export const selectMainSleep = (
   entriesForDay: SleepEntry[]
-): SleepEntry | null => {
-  if (entriesForDay.length === 0) return null;
-
-  return [...entriesForDay].sort(compareByMainSleepRank)[0];
-};
+): SleepEntry | null => rankDaySleep(entriesForDay)[0] ?? null;

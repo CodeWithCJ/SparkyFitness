@@ -7,22 +7,8 @@ import {
   scoredStageRemaindersOutsideWindow,
 } from '../utils/sleepStageAggregates.js';
 
-/**
- * Orders sleep rows so `DISTINCT ON (entry_date)` keeps each day's main sleep:
- * the longest record, the earlier bedtime on a tie. A day can hold several
- * rows (one per source, and a nap beside the night), so a per-day sleep value
- * read this way never counts a night two sources recorded twice, nor a nap as
- * the night.
- *
- * This is deliberately not the reports' `keepMostDetailedSleepEntries` rule.
- * One value per day has to pick the night over a nap from another source,
- * which ranking by detail could get wrong (a staged nap over an unstaged
- * night). So when the same night's more detailed record is the shorter one,
- * these per-day values can differ from the report's by up to the 20% that rule
- * allows.
- */
-export const MAIN_SLEEP_ORDER_SQL =
-  'entry_date, duration_in_seconds DESC, bedtime ASC, id';
+/** The day's main sleep order (#4126); see `utils/mainSleepOrderSql.ts`. */
+export { MAIN_SLEEP_ORDER_SQL } from '../utils/mainSleepOrderSql.js';
 
 export interface SleepEntryUpsertInput {
   id?: string;
