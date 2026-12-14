@@ -1520,6 +1520,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     labelledStart && labelledStartKey !== appliedServingKey
   );
   const imperialWaitingForLast =
+    isLocalFood &&
     quantityMode === 'last_used' &&
     (lastPortionQuery.isPending || Boolean(lastStart));
   const imperialSourceVariant =
@@ -1547,10 +1548,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           caffeine_mg: activeVariant.caffeineMg,
           water_ml: activeVariant.waterMl,
           alcohol_g: activeVariant.alcoholG,
+          custom_nutrients:
+            selectedExternalVariant?.custom_nutrients ??
+            activeItem.customNutrients,
         }
       : null);
   const imperialCandidateKey =
     startsFromSetting &&
+    !isSelectionMode &&
     !labelledAppliedThisRender &&
     foodServingUnit === 'imperial' &&
     !unitChosen &&
@@ -1585,6 +1590,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             const ratio = factor / imperialSourceVariant.serving_size;
             const scaleOpt = (v: number | undefined) =>
               v != null ? v * ratio : undefined;
+            const scaledCustomNutrients = imperialSourceVariant.custom_nutrients
+              ? Object.fromEntries(
+                  Object.entries(imperialSourceVariant.custom_nutrients).map(
+                    ([k, v]) => [k, typeof v === 'number' ? v * ratio : v]
+                  )
+                )
+              : undefined;
             converted = {
               serving_size: 1,
               serving_unit: convertedPref.unit,
@@ -1606,6 +1618,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               caffeine_mg: scaleOpt(imperialSourceVariant.caffeine_mg),
               water_ml: scaleOpt(imperialSourceVariant.water_ml),
               alcohol_g: scaleOpt(imperialSourceVariant.alcohol_g),
+              ...(scaledCustomNutrients
+                ? { custom_nutrients: scaledCustomNutrients }
+                : {}),
             };
           }
         }

@@ -383,12 +383,6 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
     const client = await getSystemClient();
     try {
       await client.query('BEGIN');
-      await client.query(
-        `SELECT id FROM public.foods
-         WHERE provider_type = $1 AND user_id IS NULL
-         FOR UPDATE`,
-        [OPENNUTRITION_SOURCE]
-      );
       const allRes = await client.query(
         `SELECT f.id,
                 (
@@ -417,11 +411,32 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
         affected += hideRes.rowCount ?? 0;
       }
       if (unreferencedIds.length > 0) {
-        const delRes = await client.query(
-          'DELETE FROM public.foods WHERE id = ANY($1::uuid[])',
+        // Lock only still-unreferenced rows with SKIP LOCKED to avoid deadlocking
+        // with concurrent meal saves taking FOR KEY SHARE on foods.id.
+        const lockableRes = await client.query(
+          `SELECT f.id
+           FROM public.foods f
+           WHERE f.id = ANY($1::uuid[])
+             AND NOT (
+               EXISTS (SELECT 1 FROM public.meal_foods mf WHERE mf.food_id = f.id)
+               OR EXISTS (SELECT 1 FROM public.food_entries fe WHERE fe.food_id = f.id)
+               OR EXISTS (SELECT 1 FROM public.food_favorites ff WHERE ff.food_id = f.id)
+               OR EXISTS (SELECT 1 FROM public.meal_plans mp WHERE mp.food_id = f.id)
+               OR EXISTS (SELECT 1 FROM public.meal_plan_template_assignments mpta WHERE mpta.food_id = f.id)
+             )
+           FOR UPDATE OF f SKIP LOCKED`,
           [unreferencedIds]
         );
-        affected += delRes.rowCount ?? 0;
+        const deletableIds = (lockableRes.rows as { id: string }[]).map(
+          (r) => r.id
+        );
+        if (deletableIds.length > 0) {
+          const delRes = await client.query(
+            'DELETE FROM public.foods WHERE id = ANY($1::uuid[])',
+            [deletableIds]
+          );
+          affected += delRes.rowCount ?? 0;
+        }
       }
       await client.query('COMMIT');
       return { deletedCount: affected };

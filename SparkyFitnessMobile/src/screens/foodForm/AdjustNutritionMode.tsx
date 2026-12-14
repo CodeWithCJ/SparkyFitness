@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
-import { toStoredTotalCarbs } from '@workspace/shared';
+import { toDisplayCarbs, toStoredTotalCarbs } from '@workspace/shared';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -179,14 +179,22 @@ export function AdjustNutritionMode({
       snapshot: FoodVariantDetail | undefined
     ): Partial<FoodVariantDetail> => {
       const fiber = parseOptional(data.fiber);
+      const enteredCarbs = parseDecimalInput(data.carbs) || 0;
+      const carbsUnchanged =
+        snapshot != null &&
+        enteredCarbs ===
+          toDisplayCarbs(
+            snapshot.carbs,
+            snapshot.dietary_fiber ?? 0,
+            carbDisplayBasis
+          ) &&
+        (fiber ?? undefined) === (snapshot.dietary_fiber ?? undefined);
       return {
         calories: parseDecimalInput(data.calories) || 0,
         protein: parseDecimalInput(data.protein) || 0,
-        carbs: toStoredTotalCarbs(
-          parseDecimalInput(data.carbs) || 0,
-          fiber ?? 0,
-          carbDisplayBasis
-        ),
+        carbs: carbsUnchanged
+          ? snapshot.carbs
+          : toStoredTotalCarbs(enteredCarbs, fiber ?? 0, carbDisplayBasis),
         fat: parseDecimalInput(data.fat) || 0,
         dietary_fiber: fiber,
         saturated_fat: parseOptional(data.saturatedFat),
