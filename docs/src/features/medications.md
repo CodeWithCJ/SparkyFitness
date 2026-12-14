@@ -103,6 +103,14 @@ A change refreshes the dashboard card, the checklist, the adherence numbers and 
 
 Open the Dashboard card (**View all**) or **Library → Medications**, then **Adherence & log**. The screen holds the overview, the checklist, today's medicines, the month calendar and the day log. Pull down to refresh, and choose **Back to today** after another day. The GLP-1 daily check-in opens from the medicine itself.
 
+## Apple Health medications
+
+On an iPhone with iOS 26 or later, turn on **Medications** in **Health Sync**. SparkyFitness copies the medicines in Apple Health, their stopped state and every logged dose. A dose taken on an as-needed medicine is logged as needed.
+
+The copy is one way. Apple Health shares no schedule times, so an imported medicine starts with **No schedule. Doses are logged as needed**; add times in SparkyFitness if you want them in the checklist. A change in SparkyFitness does not go back to Apple Health. A dose you also logged by hand within 10 minutes is not counted twice, and it stays yours if you undo it in Apple Health. Deleting an imported medicine also deletes its SparkyFitness schedules and notes; the next sync adds the medicine back without them.
+
+An imported medicine shows an **Apple Health** chip. To fill history, use **Import Full History** in Health Sync.
+
 ## Privacy
 
 Medications are your own data. Acting for someone else needs the medications permission, and symptom dots need the symptom permission or **View Reports**, or they stay off. Cycle and pregnancy data never appears in a medication view. See [Family & Friends Sharing](/features/family-friends-sharing).

@@ -1490,7 +1490,10 @@ async function addNutritionixExerciseToUserExercises(
 }
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
-  freeExerciseDBId: string
+  freeExerciseDBId: string,
+  // Called with the new exercise's id only when this call inserted it (not when
+  // an existing copy was returned), so a caller can undo just its own inserts.
+  onCreated?: (exerciseId: string) => void
 ) {
   const { default: freeExerciseDBService } =
     await import('../integrations/freeexercisedb/FreeExerciseDBService.js');
@@ -1599,6 +1602,7 @@ async function addFreeExerciseDBExerciseToUserExercises(
       shared_with_public: false, // Imported exercises are private by default
     };
     const newExercise = await exerciseDb.createExercise(exerciseData);
+    onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
     log(

@@ -207,6 +207,20 @@ describe('engagementRepository', () => {
     expect(params).toEqual(['user-1', '2026-06-11']);
   });
 
+  it('getLoggedDates returns all distinct logged dates newest first without a lookback cap', async () => {
+    const rows = [{ entry_date: '2026-06-11' }, { entry_date: '2026-06-10' }];
+    mockClient.query.mockResolvedValueOnce({ rows });
+
+    const result = await engagementRepository.getLoggedDates('user-1');
+
+    expect(result).toBe(rows);
+    const [sql, params] = mockClient.query.mock.calls[0];
+    expect(sql).toContain('SELECT DISTINCT entry_date');
+    expect(sql).toContain('ORDER BY entry_date DESC');
+    expect(sql).not.toContain('entry_date >=');
+    expect(params).toEqual(['user-1']);
+  });
+
   it('getTodayActivityCounts maps the three count queries and defaults to 0', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [{ count: 3 }] })
@@ -334,6 +348,17 @@ describe('habitRepository', () => {
     expect(sql).toContain('entry_date >= $3');
     expect(sql).toContain('entry_date <= $4');
     expect(params).toEqual(['user-1', 'habit-1', '2026-06-01', '2026-06-11']);
+
+    await habitRepository.getHabitHistory(
+      'user-1',
+      'habit-1',
+      undefined,
+      '2026-06-11'
+    );
+    [sql, params] = mockClient.query.mock.calls[2];
+    expect(sql).not.toContain('entry_date >=');
+    expect(sql).toContain('entry_date <= $3');
+    expect(params).toEqual(['user-1', 'habit-1', '2026-06-11']);
   });
 });
 

@@ -1,4 +1,8 @@
 import { Platform, ImageSourcePropType } from 'react-native';
+import {
+  iosMajorVersion,
+  MEDICATION_SYNC_MIN_IOS_MAJOR,
+} from './utils/iosVersion';
 
 export interface HealthMetricPermission {
   accessType: 'read' | 'write';
@@ -41,6 +45,8 @@ export interface HealthMetric {
   // Day-aligned rolling lookback floor (in days) for raw reads, so records logged
   // after the fact — event time in the past, entered recently — are still picked up.
   rollingLookbackDays?: number;
+  /** Hidden when this build cannot read the type (e.g. a medication API that needs iOS 26). */
+  isAvailable?: () => boolean;
 }
 
 export const metricReadKind = (
@@ -1149,6 +1155,27 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     backgroundDeliveryFrequency: 'none',
     aggregationStrategy: 'sum',
   },
+  // Apple Health medications (#2564). Read-only: Apple shares the list, the
+  // archive state, whether a reminder schedule exists and the logged doses —
+  // never the schedule times. Imported rows therefore start with no Sparky
+  // schedule and the server never writes anything back to Apple Health.
+  {
+    id: 'medications',
+    labelKey: 'healthMetrics.medications',
+    defaultLabel: 'Medications',
+    stateKey: 'isMedicationsSyncEnabled',
+    preferenceKey: 'syncMedicationsEnabled',
+    recordType: 'MedicationSync',
+    unit: 'dose',
+    icon: require('../assets/icons/health-metrics/placeholder.png'),
+    permissions: [{ accessType: 'read', recordType: 'MedicationSync' }],
+    type: 'medication',
+    platforms: ['ios'],
+    category: 'Medications',
+    backgroundDeliveryFrequency: 'none',
+    rollingLookbackDays: 7,
+    isAvailable: () => iosMajorVersion() >= MEDICATION_SYNC_MIN_IOS_MAJOR,
+  },
   // End of added metrics
 ];
 
@@ -1158,9 +1185,12 @@ const HEALTH_METRICS: HealthMetric[] = ALL_HEALTH_METRICS.filter((metric) => {
     return false;
   }
   if (metric.platforms) {
-    return metric.platforms.includes(Platform.OS as 'android' | 'ios');
+    if (!metric.platforms.includes(Platform.OS as 'android' | 'ios')) {
+      return false;
+    }
   }
-  return true;
+  // A type the OS does not have is hidden, not shown and failing.
+  return metric.isAvailable?.() ?? true;
 });
 
 export const CATEGORY_ORDER = [
@@ -1169,6 +1199,7 @@ export const CATEGORY_ORDER = [
   'Vitals',
   'Body Measurements',
   'Nutrition',
+  'Medications',
   'Reproductive',
   'Mobility',
   'Hygiene',
@@ -1402,6 +1433,10 @@ export function getHealthMetricLabel(
       return t('healthMetrics.appleStandTime', {
         defaultValue: 'Apple Stand Time',
       });
+    case 'medications':
+      return t('healthMetrics.medications', {
+        defaultValue: 'Medications',
+      });
     default:
       return t('healthMetrics.unknown', { defaultValue: 'Health metric' });
   }
@@ -1440,6 +1475,10 @@ export function getHealthCategoryLabel(
       return t('healthCategories.Apple', { defaultValue: 'Apple' });
     case 'Hygiene':
       return t('healthCategories.Hygiene', { defaultValue: 'Hygiene' });
+    case 'Medications':
+      return t('healthCategories.Medications', {
+        defaultValue: 'Medications',
+      });
     case 'Exercise':
       return t('healthCategories.Exercise', { defaultValue: 'Exercise' });
     default:

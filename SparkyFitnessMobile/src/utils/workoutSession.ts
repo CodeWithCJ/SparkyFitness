@@ -18,6 +18,7 @@ import type {
   WarmupOptions,
   WorkoutFormat,
   EnergyUnit,
+  MachineWeightStack,
 } from '@workspace/shared';
 import {
   HEART_RATE_SOURCES,
@@ -26,6 +27,7 @@ import {
   adaptiveAdjustmentForProgression,
   applyAdaptiveLoadFactorKg,
   isWarmupOrDropSetType,
+  setTypeKind,
   applyDeloadFactorKg,
   carryDistanceFromKm,
   carryDistanceToKm,
@@ -42,6 +44,8 @@ import {
   isWeightDistanceModality,
   isWeightDurationModality,
   isWeightRampActive,
+  keptWeightOnMachineStackKg,
+  progressOnMachineStackKg,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
   volumeMultiplier,
@@ -1090,7 +1094,7 @@ export function formatRecentSessionSet(
   modality?: ExerciseModality,
   distanceUnit: 'km' | 'miles' = 'km'
 ): string {
-  const prefix = set.setType === 'warmup' ? 'W ' : '';
+  const prefix = isWarmupSetType(set.setType) ? 'W ' : '';
   if (modality != null && isDurationModality(modality)) {
     const seconds = effectiveSetDurationSec(
       { duration: set.duration ?? null, reps: set.reps },
@@ -1274,6 +1278,14 @@ export interface AssumedSetOverrides {
    * Defaults to the plate step and no bar.
    */
   warmupOptions?: Pick<WarmupOptions, 'increment' | 'barWeightKg'>;
+  /**
+   * The weight stack of the machine the exercise is linked to (#3990). With
+   * one, progression goes up to the next weight the machine has, a deload or
+   * lighter day comes down to one, planned warm-ups are lowered to one, each
+   * step of a ramp lands on one, and a weight taken over as it is (planned, or
+   * last time's) goes to the nearest one.
+   */
+  machineStack?: MachineWeightStack | null;
 }
 
 /**
@@ -1307,7 +1319,7 @@ function scaledPlannedWarmupKg(
     plannedWorkingKg,
     workingKg,
     overrides?.weightUnit ?? 'kg',
-    overrides?.warmupOptions
+    { ...overrides?.warmupOptions, machineStack: overrides?.machineStack }
   );
 }
 
@@ -1340,6 +1352,29 @@ function scaledPlannedWarmupKg(
  * its placeholder), so saved warm-ups move with progression instead of
  * repeating last session's numbers (#3835).
  */
+/**
+ * A working set's prior weight plus the progression increment, raised to the
+ * next weight the linked machine has when it has a weight stack (#3990).
+ * Both are added as they read in the display unit, as the progression engine
+ * does: stored pound weights carry kg rounding (10 lb is 4.54 kg), which an
+ * AMRAP multiplier can grow past the stack's tolerance (35.03 lb would be
+ * raised to the next position instead of reading as 35 lb).
+ */
+function progressedWeightKg(
+  previousKg: number,
+  incrementKg: number,
+  machineStack: MachineWeightStack | null | undefined,
+  weightUnit: 'kg' | 'lbs'
+): number {
+  const raised = previousKg + incrementKg;
+  const target = weightToKg(
+    storedWeightInUnit(previousKg, weightUnit) +
+      storedWeightInUnit(incrementKg, weightUnit),
+    weightUnit
+  );
+  return progressOnMachineStackKg(machineStack, target, previousKg) ?? raised;
+}
+
 /**
  * Pairs each current set with its counterpart in the last session, warm-ups
  * with warm-ups, drop sets with drop sets and working sets with working sets,
@@ -1439,7 +1474,7 @@ export function resolveAssumedSetValues(
   };
   const alignedPrevious = alignPreviousSets(sets, previousSets);
   const resolved = sets.map((set, index) => {
-    const tier = set.set_type === 'warmup' ? 'warmup' : 'working';
+    const tier = isWarmupSetType(set.set_type) ? 'warmup' : 'working';
     const previous = alignedPrevious[index];
     const planned = plannedBySetId?.[String(set.id)];
     const planFirst = planned?.preferOverHistory === true;
@@ -1460,12 +1495,18 @@ export function resolveAssumedSetValues(
         ? applyDeloadFactorKg(
             previous.weight as number,
             progressionLoadFactor,
-            overrides?.weightUnit ?? 'kg'
+            overrides?.weightUnit ?? 'kg',
+            overrides?.machineStack
           )
         : hasPreviousWorkingWeight &&
             progressionIncrementKg != null &&
             progressionIncrementKg > 0
-          ? (previous.weight as number) + progressionIncrementKg
+          ? progressedWeightKg(
+              previous.weight as number,
+              progressionIncrementKg,
+              overrides?.machineStack,
+              overrides?.weightUnit ?? 'kg'
+            )
           : (deloadCarryKg ?? previous?.weight);
     if (
       progressionLoadFactor != null &&
@@ -1488,11 +1529,24 @@ export function resolveAssumedSetValues(
         ? applyAdaptiveLoadFactorKg(
             sourceWeight,
             adaptiveLoadFactor,
-            overrides?.weightUnit ?? 'kg'
+            overrides?.weightUnit ?? 'kg',
+            overrides?.machineStack
           )
         : sourceWeight;
 
     let weight = adaptedSourceWeight ?? lastEffective[tier].weight;
+    // On a machine with a weight stack (#3990), a weight taken over as it is
+    // (planned, or last time's) goes onto the stack: a working set to the
+    // nearest position, a warm-up or drop set only down, so it never rounds
+    // up onto the working weight. Computed ones are already on it.
+    if (weight != null && weight > 0) {
+      weight =
+        keptWeightOnMachineStackKg(
+          overrides?.machineStack,
+          weight,
+          isWarmupOrDropSetType(set.set_type)
+        ) ?? weight;
+    }
     const rampStep = rampSteps?.[index] ?? null;
     if (rampStep === 0) {
       rampBaseKg = weight != null && weight > 0 ? weight : null;
@@ -1505,7 +1559,8 @@ export function resolveAssumedSetValues(
         rampBaseKg,
         rampStep,
         rampIncrementKg,
-        overrides?.weightUnit ?? 'kg'
+        overrides?.weightUnit ?? 'kg',
+        overrides?.machineStack
       );
     }
 
@@ -1696,6 +1751,7 @@ export function evaluateExerciseProgression(
       amrapBonusReps: config.amrap_bonus_reps ?? null,
       amrapBonusMultiplier: config.amrap_bonus_multiplier ?? null,
       weightUnit,
+      machineStack: config.machine?.weight_stack ?? null,
     },
     workingPreviousSets.length > 0
       ? {
@@ -1846,6 +1902,7 @@ export function resolveLiveAssumedSetValues(
         barWeightKg: config?.warmup_bar_kg ?? undefined,
       },
       progressionLoadFactor,
+      machineStack: config?.machine?.weight_stack ?? null,
     }
   );
 }
@@ -2316,13 +2373,20 @@ export function firstSetInputField(
 }
 
 export function isDropSetType(setType: string | null | undefined): boolean {
-  return setType === 'drop';
+  return setTypeKind(setType) === 'drop';
+}
+
+/** The picker option a stored set_type shows as selected; working and unknown types read as 'normal'. */
+export function setTypeOption(
+  setType: string | null | undefined
+): (typeof SET_TYPE_OPTIONS)[number] {
+  return setTypeKind(setType) ?? 'normal';
 }
 
 export function setTypeLetter(
   setType: string | null | undefined
 ): 'W' | 'D' | 'F' | null {
-  switch (setType) {
+  switch (setTypeKind(setType)) {
     case 'warmup':
       return 'W';
     case 'drop':
@@ -2346,11 +2410,7 @@ export function buildWorkingSetNumbers(
 }
 
 export function isWarmupSetType(setType: string | null | undefined): boolean {
-  if (setType == null) return false;
-  return setType
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .startsWith('warmup');
+  return setTypeKind(setType) === 'warmup';
 }
 
 export interface PrBaselineEntry {
@@ -3209,6 +3269,8 @@ function withSavedWarmupShares(
   const options = {
     increment: config?.warmup_increment ?? undefined,
     barWeightKg: config?.warmup_bar_kg ?? undefined,
+    // A warm-up saved back stays on the linked machine's stack (#3990).
+    machineStack: config?.machine?.weight_stack ?? undefined,
   };
 
   return sets.map((canonical, index) => {
@@ -3218,6 +3280,18 @@ function withSavedWarmupShares(
     const placeholderKg = assumed?.[index]?.weight ?? null;
     const asScaled =
       set.weight == null || sameLoggedValue(set.weight, placeholderKg);
+    // An untouched warm-up against an unchanged working weight keeps the
+    // plan as saved: snapping it onto a machine's stack is for the live
+    // suggestion, not for rewriting the preset's share.
+    if (
+      asScaled &&
+      plannedKg != null &&
+      plannedWorkingKg != null &&
+      savedWorkingKg != null &&
+      sameLoggedValue(plannedWorkingKg, savedWorkingKg)
+    ) {
+      return { ...canonical, weight: canonicalDecimal(plannedKg) };
+    }
     const weight =
       asScaled && plannedKg != null
         ? scaleSavedWarmupKg(

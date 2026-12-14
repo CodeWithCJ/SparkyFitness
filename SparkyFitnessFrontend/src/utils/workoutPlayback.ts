@@ -10,6 +10,8 @@ import {
   isWarmupOrDropSetType,
   isWarmupSetType,
   isWeightRampActive,
+  keptWeightOnMachineStackKg,
+  progressOnMachineStackKg,
   resolveExerciseModality,
   scaleSavedWarmupKg,
   setsDurationMinutes,
@@ -817,7 +819,8 @@ function nextRampedWeight(
     base,
     step,
     ramp,
-    weightUnit === 'kg' ? 'kg' : 'lbs'
+    weightUnit === 'kg' ? 'kg' : 'lbs',
+    exercise.machine?.weight_stack
   );
 }
 
@@ -882,6 +885,34 @@ export function addWorkoutSetToExercise(
 }
 
 /**
+ * On a machine with a weight stack (#3990): every set's weight not yet
+ * lifted (a weight planned before the stack was entered, or last time's) put
+ * on the stack: a working set on the nearest position, a warm-up or drop set
+ * only down, so it never rounds up onto the working weight. Weights already
+ * on the stack, and weights outside it, stay. Returns the same object when
+ * nothing changes.
+ */
+export function snapDraftExerciseToMachineStack(
+  exercise: WorkoutPlaybackExerciseDraft
+): WorkoutPlaybackExerciseDraft {
+  const stack = exercise.machine?.weight_stack;
+  if (stack == null) return exercise;
+  let changed = false;
+  const sets = exercise.sets.map((set) => {
+    if (set.completed || set.weight == null || !(set.weight > 0)) return set;
+    const weight = keptWeightOnMachineStackKg(
+      stack,
+      set.weight,
+      isWarmupOrDropSetType(set.set_type)
+    );
+    if (weight == null || weight === set.weight) return set;
+    changed = true;
+    return { ...set, weight };
+  });
+  return changed ? { ...exercise, sets } : exercise;
+}
+
+/**
  * Pre-fill the exercise's per-set ramp: the first working set keeps its
  * weight (the preset's, or the progression-bumped one) and each later working
  * set steps by `ramp_increment` kg from it, rounded to a loadable weight in
@@ -910,7 +941,14 @@ export function applyWeightRampToDraftExercise(
     if (step == null || step === 0 || set.completed) {
       return set;
     }
-    const weight = calculateRampedWeightKg(baseWeight, step, ramp, unit);
+    // On a machine with a weight stack, each step lands on its weights (#3990).
+    const weight = calculateRampedWeightKg(
+      baseWeight,
+      step,
+      ramp,
+      unit,
+      exercise.machine?.weight_stack
+    );
     if (weight === set.weight) {
       return set;
     }
@@ -1008,6 +1046,8 @@ export function scaleDraftWarmups(
       ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
       : DEFAULT_WARMUP_PLATE_ROUNDING[unit],
     barWeightKg: warmupBarWeightKg(exercise.equipment, inventory),
+    // On a machine with a weight stack (#3990), warm-ups land on its weights.
+    machineStack: exercise.machine?.weight_stack ?? null,
   };
   const savedWorkingKg = saved.sets[workingIndex]?.weight;
   const workingKg = exercise.sets[workingIndex]?.weight;
@@ -1219,10 +1259,22 @@ export function adaptDraftExerciseSets(
     if (set.completed || isWarmupSet(set.set_type)) return set;
     if (set.weight == null || set.weight <= 0) return set;
     let weightKg = set.weight;
+    const machineStack = exercise.machine?.weight_stack ?? null;
     if (addIncrementKg != null && addIncrementKg > 0) {
-      weightKg += addIncrementKg;
+      // On a machine, up to the next weight it has (#3990).
+      weightKg =
+        progressOnMachineStackKg(
+          machineStack,
+          weightKg + addIncrementKg,
+          weightKg
+        ) ?? weightKg + addIncrementKg;
     }
-    weightKg = applyAdaptiveLoadFactorKg(weightKg, adjustment.loadFactor, unit);
+    weightKg = applyAdaptiveLoadFactorKg(
+      weightKg,
+      adjustment.loadFactor,
+      unit,
+      machineStack
+    );
     if (weightKg === set.weight) return set;
     changed = true;
     return { ...set, weight: weightKg };

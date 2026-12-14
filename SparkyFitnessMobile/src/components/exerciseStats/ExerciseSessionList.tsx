@@ -8,27 +8,32 @@ import {
   type ExerciseActivityQueryItem,
   EnergyUnit,
 } from '@workspace/shared';
-import { formatLocalizedNumber, getAppLocale } from '../../localization';
+import { formatLocalizedNumber, useAppLocale } from '../../localization';
 import Icon from '../Icon';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../../utils/energyUnit';
 
-interface CardioSessionListProps {
+type ExerciseSessionListProps = {
   sessions: readonly ExerciseActivityQueryItem[];
-  distanceUnit: 'km' | 'miles';
   today: string;
   hasMore: boolean;
   isLoadingMore: boolean;
   onLoadMore: () => void;
-  onOpen: (session: ExerciseActivityQueryItem) => void;
-}
+} & (
+  | {
+      kind: 'cardio';
+      distanceUnit: 'km' | 'miles';
+      onOpen: (session: ExerciseActivityQueryItem) => void;
+    }
+  | { kind: 'mobility' }
+);
 
 const dateFromDay = (day: string) => {
   const [year, month, date] = day.slice(0, 10).split('-').map(Number);
   return new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1);
 };
 
-const dayLabel = (t: TFunction, day: string, today: string) => {
+const dayLabel = (t: TFunction, day: string, today: string, locale: string) => {
   const age = daysBetween(day.slice(0, 10), today);
   if (age <= 0) {
     return t('exerciseStatistics.recovery.today', { defaultValue: 'Today' });
@@ -38,7 +43,6 @@ const dayLabel = (t: TFunction, day: string, today: string) => {
       defaultValue: 'Yesterday',
     });
   }
-  const locale = getAppLocale();
   return age < 7
     ? dateFromDay(day).toLocaleDateString(locale, { weekday: 'long' })
     : dateFromDay(day).toLocaleDateString(locale, {
@@ -81,21 +85,14 @@ const headlineText = (
   });
 };
 
-/** Cardio sessions newest first, grouped by month. Strength is left out. */
-const CardioSessionList: React.FC<CardioSessionListProps> = ({
-  sessions,
-  distanceUnit,
-  today,
-  hasMore,
-  isLoadingMore,
-  onLoadMore,
-  onOpen,
-}) => {
+/** Sessions are shown in query order and grouped by calendar month. */
+const ExerciseSessionList: React.FC<ExerciseSessionListProps> = (props) => {
+  const { sessions, today, hasMore, isLoadingMore, onLoadMore } = props;
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const locale = useAppLocale();
 
   const groups = useMemo(() => {
-    const locale = getAppLocale();
     const result: { label: string; items: ExerciseActivityQueryItem[] }[] = [];
     for (const session of sessions) {
       const label = dateFromDay(session.entryDate).toLocaleDateString(locale, {
@@ -110,7 +107,7 @@ const CardioSessionList: React.FC<CardioSessionListProps> = ({
       }
     }
     return result;
-  }, [sessions]);
+  }, [locale, sessions]);
 
   return (
     <View>
@@ -120,32 +117,60 @@ const CardioSessionList: React.FC<CardioSessionListProps> = ({
             {group.label}
           </Text>
           <View className="bg-surface rounded-xl shadow-sm overflow-hidden">
-            {group.items.map((session, index) => (
-              <Pressable
-                key={session.id}
-                onPress={() => onOpen(session)}
-                accessibilityRole="button"
-                className={`px-4 py-3 flex-row items-center justify-between ${
-                  index < group.items.length - 1
-                    ? 'border-b border-border-subtle'
-                    : ''
-                }`}
-                style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-              >
-                <View className="flex-1 mr-3">
-                  <Text className="text-text-primary text-sm" numberOfLines={1}>
-                    {session.exerciseName}
+            {group.items.map((session, index) => {
+              const rowClassName = `px-4 py-3 flex-row items-center justify-between ${
+                index < group.items.length - 1
+                  ? 'border-b border-border-subtle'
+                  : ''
+              }`;
+              const headline =
+                props.kind === 'cardio'
+                  ? headlineText(t, session, props.distanceUnit, energyUnit)
+                  : session.durationMinutes > 0
+                    ? t('exerciseStatistics.mobility.duration', {
+                        defaultValue: '{{value}} min',
+                        value: formatLocalizedNumber(session.durationMinutes, {
+                          maximumFractionDigits: 2,
+                        }),
+                      })
+                    : null;
+              const content = (
+                <>
+                  <View className="flex-1 mr-3">
+                    <Text
+                      className="text-text-primary text-sm"
+                      numberOfLines={1}
+                    >
+                      {session.exerciseName}
+                    </Text>
+                    {headline ? (
+                      <Text className="text-text-primary text-lg font-semibold">
+                        {headline}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text className="text-text-secondary text-sm">
+                    {dayLabel(t, session.entryDate, today, locale)}
                   </Text>
-                  <Text className="text-text-primary text-lg font-semibold">
-                    {headlineText(t, session, distanceUnit, energyUnit)}
-                  </Text>
+                </>
+              );
+              return props.kind === 'cardio' ? (
+                <Pressable
+                  key={session.id}
+                  onPress={() => props.onOpen(session)}
+                  accessibilityRole="button"
+                  className={`${rowClassName} gap-2`}
+                  style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+                >
+                  {content}
+                  <Icon name="chevron-forward" size={16} color="#999" />
+                </Pressable>
+              ) : (
+                <View key={session.id} className={rowClassName}>
+                  {content}
                 </View>
-                <Text className="text-text-secondary text-sm mr-2">
-                  {dayLabel(t, session.entryDate, today)}
-                </Text>
-                <Icon name="chevron-forward" size={16} color="#999" />
-              </Pressable>
-            ))}
+              );
+            })}
           </View>
         </View>
       ))}
@@ -171,4 +196,4 @@ const CardioSessionList: React.FC<CardioSessionListProps> = ({
   );
 };
 
-export default CardioSessionList;
+export default ExerciseSessionList;

@@ -226,6 +226,41 @@ describe('ExerciseFormScreen — buildEditPayload', () => {
     ).toEqual({});
   });
 
+  it('preserves the stored category when its picker label is normalized', () => {
+    const exercise: Exercise = {
+      ...baseExercise,
+      category: ' Mobility ',
+      modality: 'duration',
+    };
+    const state = {
+      name: exercise.name,
+      category: 'mobility',
+      modality: 'duration',
+      modalityManuallySet: true,
+      caloriesPerHourText: String(exercise.calories_per_hour),
+      description: exercise.description ?? '',
+      equipment: exercise.equipment ?? [],
+      primaryMuscles: exercise.primary_muscles ?? [],
+      secondaryMuscles: exercise.secondary_muscles ?? [],
+      instructions: joinLines(exercise.instructions),
+      level: exercise.level ?? null,
+      force: exercise.force ?? null,
+      mechanic: exercise.mechanic ?? null,
+    };
+    expect(
+      buildEditPayload(exercise, state, exercise.calories_per_hour)
+    ).toEqual({});
+    expect(
+      buildEditPayload(
+        exercise,
+        { ...state, category: 'cardio' },
+        exercise.calories_per_hour
+      )
+    ).toEqual({
+      category: 'cardio',
+    });
+  });
+
   it('includes only fields that changed', () => {
     const state = {
       name: 'Bench Press Variation',

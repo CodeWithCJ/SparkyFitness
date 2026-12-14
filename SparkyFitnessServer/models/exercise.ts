@@ -7,6 +7,7 @@ import {
   isHealthActivityType,
   resolveExerciseModality,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import type { PoolClient } from 'pg';
 
 import { getClient, getSystemClient } from '../db/poolManager.js';
@@ -778,7 +779,7 @@ async function updateExercise(
       // person logging a shared exercise can read it but not update it.
       await client.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${id}`]
+        [exerciseLockKey(id)]
       );
     }
     const result = await client.query(

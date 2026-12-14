@@ -370,7 +370,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       if (
         ex?.sets.some(
           (s) =>
-            s.set_type === 'warmup' &&
+            isWarmupSetType(s.set_type) &&
             (completedSetIds[String(s.id)] != null || s.completed_at != null)
         )
       ) {
@@ -386,7 +386,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
             weightUnit,
             ex?.exercise_snapshot?.equipment,
-            plateInventory
+            plateInventory,
+            exerciseConfigs[entryId]?.machine?.weight_stack
           )
         ).length > 0
       );
@@ -401,6 +402,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupPlateRounding,
       warmupDumbbellRounding,
       plateInventory,
+      exerciseConfigs,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -418,11 +420,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             useAppPreferencesStore.getState(),
             weightUnit,
             ex?.exercise_snapshot?.equipment,
-            plateInventory
+            plateInventory,
+            exerciseConfigs[entryId]?.machine?.weight_stack
           )
         );
     },
-    [warmupWeightKg, weightUnit, session, plateInventory]
+    [warmupWeightKg, weightUnit, session, plateInventory, exerciseConfigs]
   );
 
   const handleReorderMove = useCallback((from: number, to: number) => {
