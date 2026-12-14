@@ -2824,8 +2824,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (AppState.currentState === 'active') {
           cancelCurrentRestNotification(rest);
         }
+        // Claim this deadline before changing the ongoing notification,
+        // which cancels its native wake-up alarm.
+        fireRestCompleteCue(rest.endsAt);
         set({ rest: READY_REST, restExpiredAt: Date.now() });
-        fireRestCompleteCue();
       },
 
       dismissRest: () => {

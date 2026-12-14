@@ -178,7 +178,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
                   })
                 : t('workoutSettings.restSoundSilentSubtitle', {
                     defaultValue:
-                      'Play the rest chime even when your phone is on silent or vibrate.',
+                      'Play the rest chime in silent or vibrate mode. Background alerts use your alarm volume when Rest Timer notifications are on.',
                   })
             }
             subtitleNumberOfLines={0}

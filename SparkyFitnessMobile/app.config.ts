@@ -100,6 +100,8 @@ const androidPermissions = [
   // "Alarms & reminders" on Android 13+), expo-notifications falls back to
   // inexact alarms that the OS batches ~15s late.
   'android.permission.SCHEDULE_EXACT_ALARM',
+  // Keep the CPU awake only while the native rest chime is playing.
+  'android.permission.WAKE_LOCK',
 ];
 
 const devAndroidPermissions = [

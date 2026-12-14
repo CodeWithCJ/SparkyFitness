@@ -1,4 +1,10 @@
-import { Alert, AppState, Linking, Platform } from 'react-native';
+import {
+  Alert,
+  AppState,
+  Linking,
+  NativeModules,
+  Platform,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -15,6 +21,7 @@ import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
+  isRestChimeThroughSilentEnabled,
   willBackgroundRestChimeSound,
   playRestCompleteSound,
   willPlayRestCompleteSound,
@@ -27,6 +34,7 @@ import {
 } from '../stores/appPreferencesStore';
 
 const CHANNEL_ID = 'workout-timer';
+const NATIVE_REST_CHANNEL_ID = 'workout-rest-alert';
 export const FASTING_CHANNEL_ID = 'fasting';
 /** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
  * clear every one already shown (#3487). */
@@ -42,6 +50,17 @@ export const CHALLENGES_CHANNEL_ID = 'challenges';
 export const COACHES_CHANNEL_ID = 'coaches';
 export const COACH_MESSAGE_KIND = 'coach-message';
 const EXACT_ALARM_PROMPT_KEY = '@SparkyFitness/exactAlarmPromptShown';
+
+interface AndroidRestChime {
+  finishRestChime(endsAt: number, foreground: boolean): Promise<boolean>;
+}
+
+function androidRestChime(): AndroidRestChime | undefined {
+  if (Platform.OS !== 'android' || !isRestChimeThroughSilentEnabled()) return;
+  const bridge = NativeModules.WorkoutNotification as
+    AndroidRestChime | undefined;
+  if (typeof bridge?.finishRestChime === 'function') return bridge;
+}
 
 export function notificationCopy(
   key: string,
@@ -107,6 +126,17 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
       ),
       importance: AndroidImportance.HIGH,
       enableVibrate: true,
+    });
+    // Android owns the chime at the deadline. The notification keeps its
+    // vibration, exercise details and Complete Set action.
+    await Notifications.setNotificationChannelAsync(NATIVE_REST_CHANNEL_ID, {
+      name: notificationCopy(
+        'notifications.channels.workoutRestAlert',
+        'Workout rest alerts'
+      ),
+      importance: AndroidImportance.HIGH,
+      enableVibrate: true,
+      sound: null,
     });
     await Notifications.setNotificationChannelAsync(FASTING_CHANNEL_ID, {
       name: notificationCopy('notifications.channels.fasting', 'Fasting'),
@@ -651,7 +681,9 @@ export async function scheduleRestNotification(
   // anchors its fire time at native construction.
   void dismissDeliveredRestNotifications();
 
-  const chimeSounds = await willBackgroundRestChimeSound();
+  const nativeChime = androidRestChime();
+  const chimeSounds =
+    nativeChime != null || (await willBackgroundRestChimeSound());
 
   try {
     const id = await Notifications.scheduleNotificationAsync({
@@ -663,6 +695,9 @@ export async function scheduleRestNotification(
         // With the background chime on, the chime is the sound and the ping
         // only shows the banner, so the two never ding together.
         sound: !chimeSounds,
+        // Expo otherwise marks a soundless notification as fully silent,
+        // suppressing the channel's vibration as well.
+        ...(nativeChime && prefs.hapticsEnabled ? { vibrate: [0, 180] } : {}),
         categoryIdentifier: REST_COMPLETE_CATEGORY,
         // At the default `active` level a Focus mode delivers the alert
         // silently, which defeats the point of a rest timer. Needs the
@@ -672,7 +707,7 @@ export async function scheduleRestNotification(
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
         seconds,
-        channelId: CHANNEL_ID,
+        channelId: nativeChime ? NATIVE_REST_CHANNEL_ID : CHANNEL_ID,
       },
     });
     return id;
@@ -1135,7 +1170,30 @@ export async function cancelAllScheduledNotifications(): Promise<void> {
 }
 
 /** Haptic + optional foreground chime for the resting → ready flip. */
-export function fireRestCompleteCue(): void {
+export function fireRestCompleteCue(endsAt?: number): void {
+  const bridge = androidRestChime();
+  if (bridge && endsAt != null) {
+    // Android can finish the rest while JS is suspended. A late resume
+    // updates the workout UI without replaying the sound or haptic.
+    if (Date.now() - endsAt > 2500) return;
+    const foreground = AppState.currentState === 'active';
+    void bridge.finishRestChime(endsAt, foreground).then(
+      (playInApp) => {
+        if (playInApp && AppState.currentState === 'active') {
+          fireSuccessHaptic();
+          playRestCompleteSound();
+        }
+      },
+      (error: unknown) => {
+        void addLog(`[RestChime] ${String(error)}`, 'WARNING');
+        if (foreground && AppState.currentState === 'active') {
+          fireSuccessHaptic();
+          playRestCompleteSound();
+        }
+      }
+    );
+    return;
+  }
   fireSuccessHaptic();
   playRestCompleteSound();
 }

@@ -9,12 +9,16 @@ import android.content.Context
 import android.content.Intent
 import com.sparkyapps.sparkyfitness.workoutnotification.WorkoutNotificationModule.Companion.NOTIFICATION_ID
 
-/** Clears the expired countdown even when the React Native process is asleep. */
+/** Delivers the off-screen chime and clears the countdown while JS is suspended. */
 class RestDeadlineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        synchronized(RestChime) { finishDeadline(context, intent) }
+    }
+
+    private fun finishDeadline(context: Context, intent: Intent) {
         val expected = intent.getLongExtra("restEndsAt", 0L)
-        val stored = context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-            .getLong("restEndsAt", 0L)
+        val prefs = context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
+        val stored = prefs.getLong("restEndsAt", 0L)
         if (expected == 0L || expected != stored) return
         if (System.currentTimeMillis() < expected) {
             val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -27,17 +31,20 @@ class RestDeadlineReceiver : BroadcastReceiver() {
             return
         }
 
+        val owner = RestChime.claim(context, expected, fromJs = false, jsActive = false)
+        val startedAt = prefs.getLong("startedAt", 0L)
+        prefs.edit().remove("restEndsAt").remove("startedAt").remove("playChime").apply()
+        if (owner == RestChime.Owner.RECEIVER) {
+            val pendingResult = goAsync()
+            RestChime.play(context.applicationContext) { pendingResult.finish() }
+        }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notification = manager.activeNotifications
             .firstOrNull { it.id == NOTIFICATION_ID }?.notification ?: return
-        val startedAt = context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-            .getLong("startedAt", 0L)
         val resumed = Notification.Builder.recoverBuilder(context, notification)
             .setWhen(startedAt)
             .setChronometerCountDown(false)
             .build()
         manager.notify(NOTIFICATION_ID, resumed)
-        context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-            .edit().remove("restEndsAt").remove("startedAt").apply()
     }
 }

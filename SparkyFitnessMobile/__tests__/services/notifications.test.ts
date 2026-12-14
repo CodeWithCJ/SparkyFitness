@@ -3,7 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import { Alert, AppState, Platform } from 'react-native';
+import { Alert, AppState, NativeModules, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { catalogText } from '../helpers/catalogText';
 import {
@@ -393,6 +393,107 @@ describe('notifications service', () => {
       expect(medReminder.shouldPlaySound).toBe(true);
       const uncategorized = await handler(notificationWith(null));
       expect(uncategorized.shouldPlaySound).toBe(true);
+    });
+  });
+
+  describe('Android native rest chime', () => {
+    const finishRestChime = jest.fn<Promise<boolean>, [number, boolean]>();
+    const original = Object.getOwnPropertyDescriptor(
+      NativeModules,
+      'WorkoutNotification'
+    );
+
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        get: () => 'android',
+        configurable: true,
+      });
+      finishRestChime.mockReset().mockResolvedValue(false);
+      Object.defineProperty(NativeModules, 'WorkoutNotification', {
+        value: { finishRestChime },
+        configurable: true,
+      });
+      __resetSoundsForTests();
+      jest.mocked(createAudioPlayer).mockClear();
+      jest.mocked(Haptics.notificationAsync).mockClear();
+      useAppPreferencesStore.getState().setRestChimeThroughSilent(true);
+    });
+
+    afterEach(() => {
+      if (original) {
+        Object.defineProperty(NativeModules, 'WorkoutNotification', original);
+      } else {
+        delete NativeModules.WorkoutNotification;
+      }
+    });
+
+    it('keeps the rest action and vibration without a second notification sound', async () => {
+      await initNotifications();
+      expect(mockSetChannel).toHaveBeenCalledWith(
+        'workout-rest-alert',
+        expect.objectContaining({ sound: null, enableVibrate: true })
+      );
+      await scheduleRestNotification('Squat', 45);
+      expect(mockSchedule).toHaveBeenCalledWith({
+        content: expect.objectContaining({
+          sound: false,
+          vibrate: [0, 180],
+          categoryIdentifier: 'rest-complete',
+        }),
+        trigger: expect.objectContaining({
+          seconds: 45,
+          channelId: 'workout-rest-alert',
+        }),
+      });
+    });
+
+    it('keeps the native alert quiet on the vibration motor when haptics are off', async () => {
+      useAppPreferencesStore.getState().setHapticsEnabled(false);
+      await scheduleRestNotification('Squat', 45);
+      expect(mockSchedule.mock.calls[0][0].content).not.toHaveProperty(
+        'vibrate'
+      );
+    });
+
+    it('uses the regular channel when the native bridge is absent or the option is off', async () => {
+      useAppPreferencesStore.getState().setRestChimeThroughSilent(false);
+      await scheduleRestNotification('Squat', 30);
+      useAppPreferencesStore.getState().setRestChimeThroughSilent(true);
+      delete NativeModules.WorkoutNotification;
+      await scheduleRestNotification('Squat', 30);
+      expect(mockSchedule).toHaveBeenCalledTimes(2);
+      for (const [request] of mockSchedule.mock.calls) {
+        expect(request.content.sound).toBe(true);
+        expect(request.trigger).toMatchObject({ channelId: 'workout-timer' });
+      }
+    });
+
+    it('leaves off-screen playback to native code and skips a repeated cue on resume', async () => {
+      const deadline = Date.now();
+      setAppState('background');
+      fireRestCompleteCue(deadline);
+      expect(finishRestChime).toHaveBeenCalledWith(deadline, false);
+      setAppState('active');
+      fireRestCompleteCue(deadline);
+      expect(finishRestChime).toHaveBeenCalledWith(deadline, true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(createAudioPlayer).not.toHaveBeenCalled();
+      expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    });
+
+    it('advances a stale timer without chiming when the phone wakes', () => {
+      fireRestCompleteCue(Date.now() - 15_000);
+      expect(finishRestChime).not.toHaveBeenCalled();
+      expect(createAudioPlayer).not.toHaveBeenCalled();
+      expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    });
+
+    it('plays the in-app chime when the foreground timer owns the deadline', async () => {
+      finishRestChime.mockResolvedValueOnce(true);
+      fireRestCompleteCue(Date.now());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(createAudioPlayer).toHaveBeenCalledTimes(1);
+      expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -2,6 +2,10 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { ActiveWorkoutState } from '../../src/stores/activeWorkoutStore';
 import { computeAndroidWorkoutNotification } from '../../src/services/workoutLiveActivity.android';
+import {
+  __resetAppPreferencesStoreForTests,
+  useAppPreferencesStore,
+} from '../../src/stores/appPreferencesStore';
 
 jest.mock('../../src/services/notifications', () => ({
   scheduleRestNotification: jest.fn(async () => 'rest-notification'),
@@ -99,6 +103,38 @@ function state(): Pick<
 describe('Android workout notification projection', () => {
   beforeAll(async () => {
     await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('arms background audio only for an enabled, running rest', () => {
+    const prefs = useAppPreferencesStore.getState();
+    const workout = state();
+    const isArmed = () =>
+      computeAndroidWorkoutNotification(workout)?.playRestChime;
+    expect(isArmed()).toBe(false);
+    prefs.setRestChimeThroughSilent(true);
+    expect(isArmed()).toBe(true);
+    prefs.setRestTimerSoundEnabled(false);
+    expect(isArmed()).toBe(false);
+    prefs.setRestTimerSoundEnabled(true);
+    prefs.setRestTimerNotificationsEnabled(false);
+    expect(isArmed()).toBe(false);
+    prefs.setRestTimerNotificationsEnabled(true);
+    prefs.setNotificationsEnabled(false);
+    expect(isArmed()).toBe(false);
+    prefs.setNotificationsEnabled(true);
+    workout.rest = {
+      ...workout.rest,
+      state: 'paused',
+      endsAt: null,
+      pausedRemainingMs: 1000,
+    };
+    expect(isArmed()).toBe(false);
+    workout.rest = { ...workout.rest, state: 'ready', pausedRemainingMs: null };
+    expect(isArmed()).toBe(false);
   });
 
   it('reports the current set and exercise segment sizes', () => {
