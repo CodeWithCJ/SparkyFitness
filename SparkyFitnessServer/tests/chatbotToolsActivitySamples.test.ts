@@ -77,7 +77,6 @@ const track = (points: ReturnType<typeof point>[]) =>
 const activityFile = (rows: number[][]) =>
   [
     {
-      detail_type: 'full_activity_data',
       detail_data: {
         details: {
           metricDescriptors: [
@@ -204,14 +203,14 @@ describe('sparky_get_activity_samples', () => {
     expect(out).toContain('(synced activity file)');
     expect(out).toContain('0 | 131 | 132 | 9.0 | 2');
     // Looked up by the entry's owner, so a file a diary delegate imported
-    // is found too.
-    expect(details).toHaveBeenCalledWith(USER, ENTRY_A);
+    // is found too, and by detail type, so other detail rows are not read.
+    expect(details).toHaveBeenCalledWith(USER, ENTRY_A, 'full_activity_data');
   });
 
   it("ignores another provider's activity data", async () => {
     gpsRow.mockResolvedValue(null);
     details.mockResolvedValue([
-      { detail_type: 'full_activity_data', detail_data: { workout: {} } },
+      { detail_data: { workout: {} } },
     ] as unknown as Awaited<
       ReturnType<typeof getActivityDetailsForOwnedEntry>
     >);
