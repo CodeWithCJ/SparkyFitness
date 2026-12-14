@@ -1202,9 +1202,19 @@ async function getTrainingLoadSessions(
  * heart rate recorded during a workout out of the all-day strain (the workout
  * already counts it). Same entries and length as the training-load report.
  */
+/** Workout clocks of one day, plus the day before for workouts that cross midnight. */
 async function getDayWorkoutClocks(
   userId: string,
   day: string
+): ReturnType<typeof getWorkoutClocks> {
+  return getWorkoutClocks(userId, addDays(day, -1), day);
+}
+
+/** Start time and duration of every timed workout from `startDay` to `endDay`. */
+async function getWorkoutClocks(
+  userId: string,
+  startDay: string,
+  endDay: string
 ): Promise<
   {
     entry_date: string;
@@ -1216,8 +1226,6 @@ async function getDayWorkoutClocks(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      // Include the previous day so workouts that cross midnight into `day`
-      // still exclude their post-midnight heart-rate samples from all-day load.
       `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
               ee.entry_time,
               ee.record_timezone,
@@ -1227,7 +1235,7 @@ async function getDayWorkoutClocks(
          AND ee.entry_date BETWEEN $2 AND $3
          AND ee.exercise_name != 'Active Calories'
          AND ee.entry_time IS NOT NULL`,
-      [userId, addDays(day, -1), day]
+      [userId, startDay, endDay]
     );
     return result.rows.map(
       (row: {
@@ -1824,6 +1832,7 @@ async function getRunCandidates(
 export { getNutritionData };
 export { getTrainingLoadSessions, mergeLinkedWatchSessions };
 export { getDayWorkoutClocks };
+export { getWorkoutClocks };
 export { getCalendarEntries };
 export { getEntryDays };
 export type { CalendarEntryRow };
@@ -1851,6 +1860,7 @@ export default {
   getExerciseEntries,
   getTrainingLoadSessions,
   getDayWorkoutClocks,
+  getWorkoutClocks,
   getCalendarEntries,
   getEntryDays,
   getReadinessVitals,

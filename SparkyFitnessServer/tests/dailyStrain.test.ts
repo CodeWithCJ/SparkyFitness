@@ -4,7 +4,7 @@ import {
   allDayHeartRateLoad,
   BRISK_WALK_STEPS_PER_MINUTE,
   LIGHT_WALK_STEPS_PER_MINUTE,
-  STRAIN_LIGHT_WALK_MAX_SHARE,
+  STRAIN_ALL_DAY_MAX_SHARE,
   computeDayStrain,
   muscularLoad,
   percentMaxFloors,
@@ -154,17 +154,19 @@ describe('allDayActivityLoad', () => {
     const result = allDayActivityLoad(heart, steps, floors);
     expect(result.briskWalkingMinutes).toBe(30);
     expect(result.load).toBeCloseTo(60, 5);
+    expect(result.walkingLoad).toBeCloseTo(60, 5);
+    expect(result.heartRateLoad).toBe(0);
   });
 
-  it('counts slower walking apart, one point per 100 steps', () => {
+  it('counts slower walking like zone 1, one point per 100 steps', () => {
     const steps = Array.from({ length: 30 }, (_, m) =>
       walk(m, BRISK_WALK_STEPS_PER_MINUTE - 1)
     );
     const result = allDayActivityLoad([], steps, floors);
-    expect(result.load).toBe(0);
+    expect(result.load).toBeCloseTo(30 * 0.99, 5);
+    expect(result.walkingLoad).toBeCloseTo(30 * 0.99, 5);
     expect(result.briskWalkingMinutes).toBe(0);
     expect(result.lightWalkingMinutes).toBe(30);
-    expect(result.lightWalkingLoad).toBeCloseTo(30 * 0.99, 5);
   });
 
   it('ignores moving about below the light walking floor', () => {
@@ -173,19 +175,21 @@ describe('allDayActivityLoad', () => {
     );
     expect(allDayActivityLoad([], steps, floors)).toEqual({
       load: 0,
+      walkingLoad: 0,
+      heartRateLoad: 0,
       briskWalkingMinutes: 0,
-      lightWalkingLoad: 0,
       lightWalkingMinutes: 0,
     });
   });
 
-  it('gives light walking nothing in a minute heart rate already counts', () => {
+  it('splits a minute into walking and the heart rate above it', () => {
     // Zone 2 heart rate (125 bpm at max 190) for 10 minutes of slow walking.
     const heart = Array.from({ length: 11 }, (_, m) => hr(m, 125));
     const steps = Array.from({ length: 10 }, (_, m) => walk(m, 70));
     const result = allDayActivityLoad(heart, steps, floors);
     expect(result.load).toBeCloseTo(20, 5);
-    expect(result.lightWalkingLoad).toBe(0);
+    expect(result.walkingLoad).toBeCloseTo(7, 5);
+    expect(result.heartRateLoad).toBeCloseTo(13, 5);
   });
 
   it('never counts a minute twice: the larger of heart rate and walking wins', () => {
@@ -203,10 +207,10 @@ describe('allDayActivityLoad', () => {
     expect(result.briskWalkingMinutes).toBe(15);
     expect(result.load).toBeCloseTo(30, 5);
     const slow = allDayActivityLoad([], [walk(0, 1200, 900)], floors);
-    expect(slow.load).toBe(0);
     // 80 steps a minute: light walking, 0.8 points a minute.
     expect(slow.lightWalkingMinutes).toBe(15);
-    expect(slow.lightWalkingLoad).toBeCloseTo(12, 5);
+    expect(slow.load).toBeCloseTo(12, 5);
+    expect(slow.walkingLoad).toBeCloseTo(12, 5);
   });
 
   it('leaves out walking inside a workout window', () => {
@@ -288,29 +292,29 @@ describe('computeDayStrain', () => {
     expect(result.score).toBeGreaterThan(80);
   });
 
-  it('holds light walking to its own share, inside the all-day cap', () => {
-    // Anchor 200: light walking adds at most 10, all-day at most 30.
-    const light = computeDayStrain({
+  it('caps heart rate beyond walking, never walking itself', () => {
+    // Anchor 200: heart rate beyond walking adds at most 30.
+    const walking = computeDayStrain({
       workoutLoad: 0,
       muscularLoad: 0,
       allDayLoad: 0,
-      lightWalkingLoad: 80,
+      walkingLoad: 120,
       lightWalkingMinutes: 120,
       history,
       hasData: true,
     });
-    expect(light.components.allDay).toBe(200 * STRAIN_LIGHT_WALK_MAX_SHARE);
-    expect(light.lightWalkingMinutes).toBe(120);
-    expect(light.score).toBeGreaterThan(0);
+    expect(walking.components.allDay).toBe(120);
+    expect(walking.lightWalkingMinutes).toBe(120);
+    expect(walking.score).toBeGreaterThan(70);
     const both = computeDayStrain({
       workoutLoad: 0,
       muscularLoad: 0,
-      allDayLoad: 28,
-      lightWalkingLoad: 80,
+      allDayLoad: 80,
+      walkingLoad: 50,
       history,
       hasData: true,
     });
-    expect(both.components.allDay).toBe(30);
+    expect(both.components.allDay).toBe(200 * STRAIN_ALL_DAY_MAX_SHARE + 50);
   });
 
   it('marks a short history as learning', () => {

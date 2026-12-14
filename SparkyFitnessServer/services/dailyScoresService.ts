@@ -88,24 +88,29 @@ async function getAllDayHeartRate(
 }
 
 /**
- * Per-interval steps of one day from the provider that counted the most steps,
- * with workout samples left out. One provider only: a phone and a Garmin watch
- * syncing the same walk would otherwise both count it.
+ * Per-interval steps of each day from `startDay` to `endDay`, from the provider
+ * that counted the most steps that day, with workout samples left out. One
+ * provider a day: a phone and a Garmin watch syncing the same walk would
+ * otherwise both count it.
  */
-async function getAllDaySteps(
+async function getAllDayStepsByDay(
   userId: string,
-  day: string
-): Promise<StepsIntervalSample[]> {
+  startDay: string,
+  endDay: string
+): Promise<Map<string, StepsIntervalSample[]>> {
   const buckets = await getHealthMetricSamples(
     userId,
     userId,
     'steps',
-    day,
-    day
+    startDay,
+    endDay
   );
-  let best: StepsIntervalSample[] = [];
-  let bestTotal = 0;
+  const best = new Map<
+    string,
+    { samples: StepsIntervalSample[]; total: number }
+  >();
   for (const bucket of buckets) {
+    const day = String(bucket.entry_date).slice(0, 10);
     const samples: StepsIntervalSample[] = [];
     let total = 0;
     for (const sample of bucket.samples) {
@@ -120,12 +125,9 @@ async function getAllDaySteps(
       });
       total += sample.steps;
     }
-    if (total > bestTotal) {
-      best = samples;
-      bestTotal = total;
-    }
+    if (total > (best.get(day)?.total ?? 0)) best.set(day, { samples, total });
   }
-  return best;
+  return new Map([...best].map(([day, { samples }]) => [day, samples]));
 }
 
 async function getStrain(
@@ -133,21 +135,19 @@ async function getStrain(
   day: string,
   timezone: string
 ): Promise<DailyScoresResponse['strain']> {
-  const [sessions, zones, clocks, heartRate, steps] = await Promise.all([
-    reportRepository.getTrainingLoadSessions(
-      userId,
-      addDays(day, -STRAIN_HISTORY_DAYS),
-      day
-    ),
+  const historyStart = addDays(day, -STRAIN_HISTORY_DAYS);
+  const [sessions, zones, clocks, heartRate, stepsByDay] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, historyStart, day),
     heartRateZoneService.resolveZonesForUser(userId),
-    reportRepository.getDayWorkoutClocks(userId, day),
+    // The day before the history too, for workouts that cross midnight.
+    reportRepository.getWorkoutClocks(userId, addDays(historyStart, -1), day),
     getAllDayHeartRate(userId, day).catch((error) => {
       log('warn', `Could not read all-day heart rate for ${userId}:`, error);
       return [] as HrSample[];
     }),
-    getAllDaySteps(userId, day).catch((error) => {
+    getAllDayStepsByDay(userId, historyStart, day).catch((error) => {
       log('warn', `Could not read all-day steps for ${userId}:`, error);
-      return [] as StepsIntervalSample[];
+      return new Map<string, StepsIntervalSample[]>();
     }),
   ]);
 
@@ -170,11 +170,27 @@ async function getStrain(
     const window = workoutClockWindow(clock, timezone);
     if (window) windows.push(window);
   }
+  // Past walking days join the history, so a big walking day is judged against
+  // the person's own walking, not only their workouts. Walking only: 90 days
+  // of all-day heart rate is too much to read for a reference.
+  for (const [stepsDay, samples] of stepsByDay) {
+    if (stepsDay === day) continue;
+    const walking = allDayActivityLoad(
+      [],
+      samples,
+      zones.floors,
+      windows
+    ).walkingLoad;
+    if (walking > 0)
+      loadByDay.set(stepsDay, (loadByDay.get(stepsDay) ?? 0) + walking);
+  }
+  const steps = stepsByDay.get(day) ?? [];
   const allDay = allDayActivityLoad(heartRate, steps, zones.floors, windows);
   const strain = computeDayStrain({
     workoutLoad,
     muscularLoad: muscular,
-    allDayLoad: allDay.load,
+    allDayLoad: allDay.heartRateLoad,
+    walkingLoad: allDay.walkingLoad,
     history: [...loadByDay.values()],
     hasData:
       sessions.some((s) => s.day === day) ||
@@ -182,7 +198,6 @@ async function getStrain(
       steps.length > 0,
     effortAssumed,
     briskWalkingMinutes: allDay.briskWalkingMinutes,
-    lightWalkingLoad: allDay.lightWalkingLoad,
     lightWalkingMinutes: allDay.lightWalkingMinutes,
   });
   return {

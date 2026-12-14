@@ -38,10 +38,12 @@ export const ALL_DAY_MIN_ZONE = 2;
 /** A strength entry longer than this counts as this long (a forgotten stop), as `sessionLoad` does for other workouts. */
 export const MUSCULAR_MAX_MINUTES = 600;
 /**
- * All-day heart rate can add at most this share of the person's anchor. Its
- * history is not part of the anchor (which is built from workout days), so
- * without a cap a day of brisk walking could score as high as a hard workout
- * for someone who rarely trains.
+ * All-day heart rate (beyond what walking already counts) can add at most this
+ * share of the person's anchor. Its history is not part of the anchor, so
+ * without a cap a day of raised heart rate could score as high as a hard
+ * workout for someone who rarely trains. Walking is not capped: each past
+ * day's walking is in the anchor history, so a big walking day is judged
+ * against the person's own walking days.
  */
 export const STRAIN_ALL_DAY_MAX_SHARE = 0.15;
 /**
@@ -164,15 +166,14 @@ export const BRISK_WALK_STEPS_PER_MINUTE = 100;
 /** A brisk walking minute counts as this zone, the bottom of moderate effort. */
 export const BRISK_WALK_ZONE = ALL_DAY_MIN_ZONE;
 /**
- * Slower walking, below brisk cadence, counts a little: one point per 100
- * steps. Garmin and Apple Health give steps in 15-minute blocks, whose average
- * hides the pauses of a real walk, so the floor is low: 40 a minute is 600
- * steps in a block, more than moving about the house. This is an app
- * convention, not a published threshold.
+ * Slower walking, below brisk cadence, counts like Edwards zone 1: up to one
+ * point a minute, scaled by cadence (one point per 100 steps). Garmin and
+ * Apple Health give steps in 15-minute blocks, whose average hides the pauses
+ * of a real walk, so the floor is low: 40 a minute is 600 steps in a block,
+ * more than moving about the house. This is an app convention, not a
+ * published threshold.
  */
 export const LIGHT_WALK_STEPS_PER_MINUTE = 40;
-/** Light walking can add at most this share of the anchor, inside the all-day cap. */
-export const STRAIN_LIGHT_WALK_MAX_SHARE = 0.05;
 
 /** Steps counted over the interval starting at `t` and lasting `seconds`. */
 export interface StepsIntervalSample {
@@ -184,11 +185,13 @@ export interface StepsIntervalSample {
 export interface AllDayActivityLoad {
   /** Edwards points: per minute, the larger of the heart rate and walking credit. */
   load: number;
+  /** The walking share of `load`: each minute's walking credit. */
+  walkingLoad: number;
+  /** The rest of `load`: what heart rate added above walking in each minute. */
+  heartRateLoad: number;
   /** Minutes at brisk walking cadence outside workouts. */
   briskWalkingMinutes: number;
-  /** Points from light walking in minutes with no other credit; capped apart in `computeDayStrain`. */
-  lightWalkingLoad: number;
-  /** Minutes of light walking outside workouts that earned those points. */
+  /** Minutes of slower walking outside workouts. */
   lightWalkingMinutes: number;
 }
 
@@ -280,28 +283,30 @@ export function allDayActivityLoad(
   }
 
   let load = 0;
-  let walkingWeight = 0;
-  const minutes = new Set([...heartByMinute.keys(), ...walkByMinute.keys()]);
+  let walkingLoad = 0;
+  let briskWeight = 0;
+  let lightMinutes = 0;
+  const minutes = new Set([
+    ...heartByMinute.keys(),
+    ...walkByMinute.keys(),
+    ...lightByMinute.keys(),
+  ]);
   for (const minute of minutes) {
     const heart = Math.min(heartByMinute.get(minute) ?? 0, 5);
-    const walk = Math.min(walkByMinute.get(minute) ?? 0, BRISK_WALK_ZONE);
+    const brisk = Math.min(walkByMinute.get(minute) ?? 0, BRISK_WALK_ZONE);
+    // A minute with any brisk credit counts as brisk; light walking fills the rest.
+    const walk =
+      brisk > 0 ? brisk : Math.min(lightByMinute.get(minute) ?? 0, 1);
     load += Math.max(heart, walk);
-    walkingWeight += walk;
-  }
-  // Light walking counts only in minutes nothing else credited.
-  let lightWalkingLoad = 0;
-  let lightMinutes = 0;
-  for (const [minute, light] of lightByMinute) {
-    if ((heartByMinute.get(minute) ?? 0) > 0) continue;
-    if ((walkByMinute.get(minute) ?? 0) > 0) continue;
-    const points = Math.min(light, 1);
-    lightWalkingLoad += points;
-    lightMinutes += 1;
+    walkingLoad += walk;
+    briskWeight += brisk;
+    if (brisk === 0 && walk > 0) lightMinutes += 1;
   }
   return {
     load,
-    briskWalkingMinutes: Math.round(walkingWeight / BRISK_WALK_ZONE),
-    lightWalkingLoad,
+    walkingLoad,
+    heartRateLoad: Math.max(0, load - walkingLoad),
+    briskWalkingMinutes: Math.round(briskWeight / BRISK_WALK_ZONE),
     lightWalkingMinutes: lightMinutes,
   };
 }
@@ -351,9 +356,14 @@ export interface DayStrainInput {
   workoutLoad: number;
   /** Strength share of `workoutLoad`, for the breakdown. */
   muscularLoad: number;
-  /** Heart rate outside workouts, from `allDayHeartRateLoad`. */
+  /**
+   * Heart rate outside workouts beyond what walking already credited (`heartRateLoad`
+   * of `allDayActivityLoad`), held to `STRAIN_ALL_DAY_MAX_SHARE` of the anchor.
+   */
   allDayLoad: number;
-  /** Raw load of each recent day, for the personal anchor (today excluded). */
+  /** Walking outside workouts (`walkingLoad` of `allDayActivityLoad`); not capped, since walking is in the history. */
+  walkingLoad?: number;
+  /** Raw load of each recent day, workouts plus walking, for the personal anchor (today excluded). */
   history: readonly number[];
   /** Whether any workout or heart rate data existed, so rest is told apart from no data. */
   hasData: boolean;
@@ -361,8 +371,6 @@ export interface DayStrainInput {
   effortAssumed?: boolean;
   /** Minutes of brisk walking outside workouts, from `allDayActivityLoad`. */
   briskWalkingMinutes?: number;
-  /** Light walking points from `allDayActivityLoad`, held to `STRAIN_LIGHT_WALK_MAX_SHARE` of the anchor. */
-  lightWalkingLoad?: number;
   /** Minutes of light walking outside workouts, from `allDayActivityLoad`. */
   lightWalkingMinutes?: number;
 }
@@ -385,14 +393,11 @@ export interface DayStrain {
 export function computeDayStrain(input: DayStrainInput): DayStrain {
   const cardio = Math.max(0, input.workoutLoad - input.muscularLoad);
   const { anchor, learning } = strainAnchor(input.history);
-  const lightWalking = Math.min(
-    Math.max(0, input.lightWalkingLoad ?? 0),
-    anchor * STRAIN_LIGHT_WALK_MAX_SHARE
-  );
-  const allDay = Math.min(
-    Math.max(0, input.allDayLoad) + lightWalking,
+  const heartRate = Math.min(
+    Math.max(0, input.allDayLoad),
     anchor * STRAIN_ALL_DAY_MAX_SHARE
   );
+  const allDay = heartRate + Math.max(0, input.walkingLoad ?? 0);
   const raw = Math.max(0, input.workoutLoad) + allDay;
   const components = {
     cardio: Math.round(cardio),
