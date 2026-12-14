@@ -298,18 +298,7 @@ describe('createEntry imported-dose merge', () => {
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [] }) // no imported row for this sample
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'entry-1',
-            medication_id: 'med-1',
-            status: 'taken',
-            taken_at: new Date('2026-12-13T08:01:00.000Z'),
-            source: 'manual',
-          },
-        ],
-      }) // nearby manual row, already claimed by sample A
-      .mockResolvedValueOnce({ rows: [] }) // marker update claims nothing
+      .mockResolvedValueOnce({ rows: [] }) // the only nearby dose is claimed, so none
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-2', source_id: 'dose-uuid-2' }],
       }); // INSERT sample B
@@ -321,7 +310,81 @@ describe('createEntry imported-dose merge', () => {
     });
 
     expect(result).toEqual({ id: 'entry-2', source_id: 'dose-uuid-2' });
+    const nearby = findCall('SELECT id, medication_id, status, taken_at');
+    expect(nearby![0]).toContain(
+      "custom_fields->>'consumed_source_id' IS NULL"
+    );
+    expect(
+      findCall("jsonb_build_object('consumed_source_id', $3::text)")
+    ).toBeUndefined();
     expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('merges a second Apple sample into another unclaimed manual dose nearby', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row for sample B
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-2',
+            medication_id: 'med-1',
+            status: 'taken',
+            taken_at: new Date('2026-12-13T08:04:00.000Z'),
+            source: 'manual',
+          },
+        ],
+      }) // claimed entry-1 is filtered out; entry-2 is unclaimed
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-2', source_id: null }],
+      }) // marker update claims entry-2
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await upsertSyncedEntry('user-1', {
+      ...syncedDose,
+      taken_at: '2026-12-13T08:05:00.000Z',
+      source_id: 'dose-uuid-2',
+    });
+
+    expect(result).toEqual({ id: 'entry-2', source_id: null });
+    const mark = findCall("jsonb_build_object('consumed_source_id', $3::text)");
+    expect(mark![1][0]).toBe('entry-2');
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('merges an as-needed Apple dose into a manual taken dose', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            medication_id: 'med-1',
+            status: 'taken',
+            taken_at: new Date('2026-12-13T08:01:00.000Z'),
+            source: 'manual',
+          },
+        ],
+      }) // nearby manual row
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', source_id: null }],
+      }) // marker update
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await upsertSyncedEntry('user-1', {
+      ...syncedDose,
+      status: 'prn_taken',
+      taken_at: '2026-12-13T08:03:00.000Z',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', source_id: null });
+    const mark = findCall("jsonb_build_object('consumed_source_id', $3::text)");
+    // The guard rechecks the manual row's own status, not the Apple one.
+    expect(mark![1][3]).toBe('taken');
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
   });
 
   it('imports a dose when the nearest manual one is outside ten minutes', async () => {

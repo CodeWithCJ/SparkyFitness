@@ -385,6 +385,7 @@ async function upsertSyncedEntry(
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2
             AND (source IS NULL OR source <> $3)
+            AND custom_fields->>'consumed_source_id' IS NULL
             AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
                               AND $4::timestamptz + interval '10 minutes'`,
         [userId, data.medication_id, data.source, data.taken_at]
@@ -407,8 +408,11 @@ async function upsertSyncedEntry(
         // lets a later re-sync recognise the sample after the person moves
         // the dose, so it is never imported a second time. The WHERE rechecks
         // the row the nearby SELECT saw: an unclaimed dose that still has the
-        // same status, medication and time. A second Apple sample, or a dose
-        // edited during the sync, falls through to the INSERT instead.
+        // status it had then (the shared matcher already accepted its status
+        // family, so a manual `taken` matches an Apple `prn_taken`), and the
+        // same medication and time. Claimed doses are left out of the SELECT,
+        // so another unclaimed dose nearby is tried first; a dose edited
+        // during the sync falls through to the INSERT instead.
         const kept = await client.query(
           `UPDATE medication_entries
               SET custom_fields = COALESCE(custom_fields, '{}'::jsonb)
@@ -426,7 +430,7 @@ async function upsertSyncedEntry(
             duplicate.id,
             userId,
             data.source_id,
-            data.status,
+            duplicate.status,
             data.medication_id,
             data.source,
             data.taken_at,
