@@ -281,9 +281,9 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
               </>
             ) : (
               <Text className="text-text-secondary text-sm">
-                {t('exerciseStatistics.cardio.noRoute', {
+                {t('exerciseStatistics.cardio.noRouteStored', {
                   defaultValue:
-                    'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.',
+                    'No GPS route stored. Indoor workouts do not have one. An outdoor workout only has a route if the app that recorded it shared one when it synced.',
                 })}
               </Text>
             )}
