@@ -121,6 +121,25 @@ The `sparky_manage_food` tool supports the following actions:
   - `unit` (string, optional): Unit for the meal template multiplier.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
 
+### `create_meal`
+
+- **Description:** Creates a reusable meal template directly from saved foods (or linked sub-meals) with full-batch ingredient quantities and configurable servings, without logging anything to the diary.
+- **Parameters:**
+  - `meal_name` (string): The name for the new meal template.
+  - `ingredients` (array or JSON string, 1–100 items): Full-batch ingredient entries. Each item accepts:
+    - `food_id` (string, optional): Internal food UUID from `search_food` (never a provider External ID).
+    - `food_name` (string, optional): Exact case-insensitive name of a saved food (alternative to `food_id`; on a miss, close matches are returned without creating the meal).
+    - `variant_id` (string, optional): Serving variant UUID for the food.
+    - `child_meal_id` (string, optional): UUID of an existing meal template to nest as a sub-meal (mutually exclusive with `food_id`, `food_name`, and `variant_id`).
+    - `quantity` (number): Positive amount for the whole recipe batch.
+    - `unit` (string, optional): Unit for `quantity` (defaults to `"serving"`). Convertible units (such as `kg` to `g`) are converted to the resolved variant's reference unit; incompatible units are rejected without guessing density.
+  - `total_servings` (number, optional, default `1`): How many servings the recipe yields (`> 0`). Logging 1 serving scales all ingredients by `1 / total_servings`.
+  - `serving_unit` (enum, optional, default `"serving"`): Unit for one meal serving — one of `serving`, `g`, `ml`, `oz`, `cup`, `tbsp`, `tsp`, or `piece`.
+  - `serving_size` (number, optional, default `1`): Size of one serving in `serving_unit` (`> 0`; normalized to `1` when `serving_unit` is `"serving"`).
+  - `description` (string, optional): Short label for the meal template.
+  - `notes` (string, optional): Markdown reference note (e.g., recipe or preparation steps).
+- **Validation & Returns:** All ingredients are validated before saving so a partial meal is never created. Returns a confirmation with ingredient count, serving yield, per-serving macro summary, and `meal_id`. Read-only API keys cannot run this action.
+
 ### `list_diary`
 
 - **Description:** Retrieves all logged food and meal entries for a specific date.
@@ -165,5 +184,9 @@ The `sparky_manage_food` tool supports the following actions:
   - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
   - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
   - `meal_name` (string): The name for the new meal template.
+  - `total_servings` (number, optional, default `1`): How many servings the saved diary entries yield as a recipe (`> 0`).
+  - `serving_unit` (enum, optional, default `"serving"`): Unit for one meal serving — one of `serving`, `g`, `ml`, `oz`, `cup`, `tbsp`, `tsp`, or `piece`.
+  - `serving_size` (number, optional, default `1`): Size of one serving in `serving_unit` (`> 0`; normalized to `1` when `serving_unit` is `"serving"`).
   - `description` (string, optional): A description for the meal template.
+  - `notes` (string, optional): Markdown reference note (e.g., recipe or preparation steps).
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
