@@ -258,6 +258,8 @@ const VALID_SLEEP_STAGE_TYPES = new Set([
   'rem',
   'light',
   'deep',
+  // Asleep, stage unspecified (#4126).
+  'asleep',
   'in_bed',
   'unknown',
 ]);

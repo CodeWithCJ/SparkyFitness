@@ -1710,17 +1710,19 @@ async function processSleepEntry(
       awake_sleep_seconds,
       ...rest
     } = sleepEntryData;
-    // If no stage events are provided, create a default "light sleep" stage. We do NOT
+    // If no stage events are provided, create one "asleep, stage unspecified"
+    // stage for the night (#4126): the source said the person slept but not
+    // how, so it counts as time asleep without claiming light sleep. We do NOT
     // run overlap-delete in this path — the synthetic default would wipe legitimate
     // pre-existing stages stored from earlier real syncs.
     if (!stage_events || stage_events.length === 0) {
       log(
         'info',
-        `No sleep stage events provided for entry on ${entry_date}. Creating default 'light' sleep stage.`
+        `No sleep stage events provided for entry on ${entry_date}. Creating default 'asleep' sleep stage.`
       );
       stage_events = [
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: bedtime,
           end_time: wake_time,
           duration_in_seconds: duration_in_seconds,
