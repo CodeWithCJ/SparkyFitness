@@ -228,6 +228,25 @@ describe('sparky_get_activity_samples', () => {
     expect(details).toHaveBeenCalledWith(USER, ENTRY_A, 'full_activity_data');
   });
 
+  it('takes speed from the activity file when the trackpoints have heart rate only', async () => {
+    gpsRow.mockResolvedValue(track([point(0, 120), point(1, 122)]));
+    details.mockResolvedValue(
+      activityFile([
+        [T0, 130, SPEED],
+        [T0 + 1000, 132, SPEED],
+      ])
+    );
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain(
+      '(heart rate from stored trackpoints; speed from synced activity file)'
+    );
+    // Heart rate stays the trackpoints' own.
+    expect(out).toContain('- Heart rate: avg 121, max 122 bpm');
+    expect(out).toContain('- Speed: avg 9.0, max 9.0 km/h');
+  });
+
   it("ignores another provider's activity data", async () => {
     gpsRow.mockResolvedValue(null);
     details.mockResolvedValue([

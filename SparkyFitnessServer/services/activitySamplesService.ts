@@ -193,8 +193,8 @@ const hasSpeed = (samples: readonly ActivitySample[]): boolean =>
 
 /**
  * The activity's own recording: the stored trackpoints, then the activity
- * file when the trackpoints have no heart rate. Each source with any usable
- * sample is returned, in that order.
+ * file when the trackpoints lack heart rate or speed. Each source with any
+ * usable sample is returned, in that order.
  */
 async function loadRecording(
   userId: string,
@@ -206,7 +206,7 @@ async function loadRecording(
   if (stored.length > 0) {
     sources.push({ source: 'stored_trackpoints', samples: stored });
   }
-  if (hasHeartRate(stored)) return sources;
+  if (hasHeartRate(stored) && hasSpeed(stored)) return sources;
   // By entry owner, not by who wrote the file: a diary delegate may have
   // imported it.
   const details = await getActivityDetailsForOwnedEntry(
