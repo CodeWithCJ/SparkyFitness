@@ -1,0 +1,85 @@
+import {
+  addDays,
+  dayWalkingLoad,
+  LIGHT_WALK_STEPS_PER_MINUTE,
+  workoutClockWindow,
+  type DayLoad,
+  type TimeWindow,
+} from '@workspace/shared';
+import { log } from '../config/logging.js';
+import { getWalkingStepsByDay } from '../models/genericHealthRepository.js';
+import reportRepository, {
+  type WorkoutClockRow,
+} from '../models/reportRepository.js';
+
+/**
+ * Walking outside workouts as training load: the same per-day walking load
+ * Strain credits (`dayWalkingLoad`, brisk and light walking from the `steps`
+ * samples), for the training load and the fitness / fatigue curve.
+ *
+ * Never counted twice with a workout: the minutes of each interval inside a
+ * logged workout's clock window are dropped by `dayWalkingLoad`, as for Strain
+ * (the stored `ex` tag is not read; the current workout windows decide).
+ */
+
+/** Each local day's workout windows: those logged that day and the day before (a workout that crosses midnight). */
+function windowsByDay(
+  clocks: readonly WorkoutClockRow[],
+  timezone: string
+): Map<string, TimeWindow[]> {
+  const byDay = new Map<string, TimeWindow[]>();
+  for (const clock of clocks) {
+    const window = workoutClockWindow(clock, timezone);
+    if (!window) continue;
+    for (const day of [clock.entry_date, addDays(clock.entry_date, 1)]) {
+      const list = byDay.get(day);
+      if (list) list.push(window);
+      else byDay.set(day, [window]);
+    }
+  }
+  return byDay;
+}
+
+/**
+ * The walking load of each day from `startDate` to `endDate` (local days),
+ * only days with some. One SQL read of the steps (reduced to the walking
+ * intervals of each day's main provider) and one of the workout clocks, so a
+ * 174-day curve costs two queries. A failure is logged and reads as no
+ * walking, so the reports still show the workouts.
+ */
+async function getDailyWalkingLoads(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  timezone: string
+): Promise<DayLoad[]> {
+  try {
+    const [days, clocks] = await Promise.all([
+      getWalkingStepsByDay(
+        userId,
+        startDate,
+        endDate,
+        LIGHT_WALK_STEPS_PER_MINUTE
+      ),
+      reportRepository.getWorkoutClocks(
+        userId,
+        addDays(startDate, -1),
+        endDate
+      ),
+    ]);
+    const windows = windowsByDay(clocks, timezone);
+    const loads: DayLoad[] = [];
+    for (const day of days) {
+      if (day.samples.length === 0) continue;
+      const load = dayWalkingLoad(day.samples, windows.get(day.day) ?? []);
+      if (load > 0) loads.push({ day: day.day, load });
+    }
+    return loads;
+  } catch (error) {
+    log('warn', `Could not read walking load for ${userId}:`, error);
+    return [];
+  }
+}
+
+export { getDailyWalkingLoads };
+export default { getDailyWalkingLoads };

@@ -375,6 +375,21 @@ export function allDayActivityLoad(
   };
 }
 
+/**
+ * Walking load of one day outside workouts: the `walkingLoad` of
+ * `allDayActivityLoad` (brisk walking as zone 2, slower walking as zone 1)
+ * with no heart rate. Strain adds it to each past day of its anchor history,
+ * and the training load and the fitness / fatigue curve count it per day, so
+ * all three see the same walking. `workoutWindows` are left out, so a walk
+ * logged as a workout is counted once, by the workout.
+ */
+export function dayWalkingLoad(
+  steps: readonly StepsIntervalSample[],
+  workoutWindows: readonly TimeWindow[] = []
+): number {
+  return allDayActivityLoad([], steps, [], workoutWindows).walkingLoad;
+}
+
 /** The person's own hardest-day load: the 95th percentile of days with any load, at least the floor. */
 export function strainAnchor(dayLoads: readonly number[]): {
   anchor: number;

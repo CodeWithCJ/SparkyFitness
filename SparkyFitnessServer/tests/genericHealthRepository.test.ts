@@ -839,3 +839,51 @@ describe('deleting a blood pressure reading', () => {
     expect(client.release).toHaveBeenCalled();
   });
 });
+
+describe('getWalkingStepsByDay', () => {
+  const mockQuery = vi.fn();
+  const mockClient = { query: mockQuery, release: vi.fn() };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
+  });
+
+  it('getWalkingStepsByDay reads one row per day, under the user, and maps the walking intervals', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          day: '2026-12-01',
+          total: '1950',
+          walking: [['2026-12-01T12:00:00Z', 1650, 900]],
+        },
+        { day: '2026-12-03', total: 200, walking: [] },
+      ],
+    });
+
+    const days = await genericHealthRepo.getWalkingStepsByDay(
+      'user-1',
+      '2026-11-30',
+      '2026-12-03',
+      40
+    );
+
+    expect(getClient).toHaveBeenCalledWith('user-1');
+    const [sql, params] = mockQuery.mock.calls[0]!;
+    expect(params).toEqual(['user-1', '2026-11-30', '2026-12-03', 40]);
+    // One provider per day, workout samples out, the cadence test in SQL.
+    expect(sql).toContain("metric = 'steps'");
+    expect(sql).toContain("s->>'ex' IS NULL");
+    expect(sql).toContain('DISTINCT ON (day)');
+    expect(sql).toContain('i.steps * 60 >= $4 * i.seconds');
+    expect(days).toEqual([
+      {
+        day: '2026-12-01',
+        totalSteps: 1950,
+        samples: [{ t: '2026-12-01T12:00:00Z', steps: 1650, seconds: 900 }],
+      },
+      { day: '2026-12-03', totalSteps: 200, samples: [] },
+    ]);
+    expect(mockClient.release).toHaveBeenCalled();
+  });
+});
