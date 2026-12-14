@@ -8,6 +8,10 @@ import { getTodayDate, addDays } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({ visible: false, enabled: false, change: jest.fn() }),
+}));
+
 jest.mock('../../src/hooks/useMealTypes', () => ({
   useMealTypes: jest.fn(),
 }));

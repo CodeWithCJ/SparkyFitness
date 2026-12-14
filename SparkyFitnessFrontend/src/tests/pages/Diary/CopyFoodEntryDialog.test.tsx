@@ -40,6 +40,26 @@ const renderDialog = (foodName?: string) => {
 };
 
 describe('CopyFoodEntryDialog', () => {
+  it('offers the remembered meal time switch only for today', () => {
+    const change = jest.fn();
+    render(
+      <CopyFoodEntryDialog
+        isOpen
+        onClose={jest.fn()}
+        onCopy={jest.fn()}
+        sourceMealType="lunch"
+        copyTimeChoice={{ enabled: false, change }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Set eaten time to now' })
+    );
+    expect(change).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
   it('offers Now only when copying a single food', () => {
     renderDialog();
     expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
