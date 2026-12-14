@@ -51,7 +51,14 @@ const exerciseSetSchema = z
       .min(0)
       .optional()
       .describe('Number of repetitions'),
-    weight: z.coerce.number().min(0).optional().describe('Weight in kg'),
+    weight: z.coerce
+      .number()
+      .min(-SET_WEIGHT_MAX)
+      .max(SET_WEIGHT_MAX)
+      .optional()
+      .describe(
+        'Weight in kg; negative is assistance on a bodyweight exercise'
+      ),
     duration: z.coerce
       .number()
       .int()
@@ -116,7 +123,7 @@ const createExerciseSchema = z
     category: z
       .string()
       .optional()
-      .describe("Category (e.g., 'Strength', 'Cardio')"),
+      .describe("Category (e.g., 'Strength', 'Cardio', 'Mobility')"),
     calories_per_hour: z.coerce
       .number()
       .min(0)
@@ -1083,7 +1090,9 @@ export const manageExerciseInput = z.object({
   category: z
     .string()
     .optional()
-    .describe("Exercise category (e.g., 'Strength', 'Cardio')"),
+    .describe(
+      "Exercise category (e.g., 'Strength', 'Cardio', 'Mobility'). Use Mobility for stretching and mobility drills."
+    ),
   calories_per_hour: z.coerce
     .number()
     .min(0)
@@ -1154,7 +1163,15 @@ export const manageExerciseInput = z.object({
           reps: z
             .union([blankSchema, z.coerce.number().int().min(0)])
             .nullish(),
-          weight: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
+          weight: z
+            .union([
+              blankSchema,
+              z.coerce.number().min(-SET_WEIGHT_MAX).max(SET_WEIGHT_MAX),
+            ])
+            .nullish()
+            .describe(
+              'Weight in kg; negative is assistance, only on a bodyweight_reps exercise'
+            ),
           duration: z
             .union([blankSchema, z.coerce.number().int().min(0)])
             .nullish(),

@@ -519,10 +519,14 @@ export const useDeletePenMutation = (medId: string) => {
 
 // --- Entries & Adherence Queries & Mutations ------------------------------
 
-export const useMedicationEntries = (opts?: ListMedicationEntriesOptions) =>
+export const useMedicationEntries = (
+  opts?: ListMedicationEntriesOptions,
+  options?: { enabled?: boolean }
+) =>
   useQuery({
     queryKey: medKeys.entries(opts),
     queryFn: () => medicationService.listMedicationEntries(opts),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'hooks.useMedications.failedToLoadLoggedDoses',

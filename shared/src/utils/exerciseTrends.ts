@@ -71,7 +71,9 @@ function trendValueKg(
   const modality = resolveExerciseModality(entry.modality, entry.category);
   if (metric === 'volume') {
     return sets.reduce(
-      (sum, set) => sum + setVolumeKg(set, modality, entry.body_weight_kg),
+      (sum, set) =>
+        sum +
+        setVolumeKg(set, modality, entry.body_weight_kg, entry.load_convention),
       0
     );
   }

@@ -654,8 +654,20 @@ async function updateExerciseEntry(
         (resolvedRequest.exercise_id !== undefined ||
           existingEntry.exercise_id === estimateExerciseId)
       ) {
+        // An edit of the same exercise rates the sets by the volume counting
+        // the entry holds under the lock, which another person's later change
+        // to a shared exercise has not reached, whether the request leaves the
+        // exercise out or repeats its id. A replaced exercise uses the
+        // library's.
+        const loggedConvention =
+          (resolvedRequest.exercise_id === undefined ||
+            resolvedRequest.exercise_id === existingEntry.exercise_id) &&
+          typeof existingEntry.load_convention === 'string'
+            ? existingEntry.load_convention
+            : undefined;
         const caloriesPerHour = estimateCaloriesFromSets?.(
-          resolvedRequest.sets
+          resolvedRequest.sets,
+          loggedConvention
         );
         // A watch-measured figure (active_calories) beats the formula, same
         // rule as the grouped-session edit path.
@@ -1478,7 +1490,10 @@ async function addNutritionixExerciseToUserExercises(
 }
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
-  freeExerciseDBId: string
+  freeExerciseDBId: string,
+  // Called with the new exercise's id only when this call inserted it (not when
+  // an existing copy was returned), so a caller can undo just its own inserts.
+  onCreated?: (exerciseId: string) => void
 ) {
   const { default: freeExerciseDBService } =
     await import('../integrations/freeexercisedb/FreeExerciseDBService.js');
@@ -1587,6 +1602,7 @@ async function addFreeExerciseDBExerciseToUserExercises(
       shared_with_public: false, // Imported exercises are private by default
     };
     const newExercise = await exerciseDb.createExercise(exerciseData);
+    onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
     log(
@@ -2811,6 +2827,7 @@ async function updateExerciseEntriesSnapshot(
       calories_per_hour: exercise.calories_per_hour,
       modality: exercise.modality,
       health_activity_type: exercise.health_activity_type ?? null,
+      load_convention: exercise.load_convention,
     };
     // Update all relevant exercise entries for the authenticated user
     await exerciseRepository.updateExerciseEntriesSnapshot(

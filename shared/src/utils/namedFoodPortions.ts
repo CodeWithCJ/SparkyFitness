@@ -67,21 +67,57 @@ export interface LabelledServingCandidate {
   serving_description?: string | null;
 }
 
+/** Unit names that say nothing about the portion, so they are no labelled serving. */
+const GENERIC_PORTION_NAMES = new Set([
+  'serving',
+  'servings',
+  'portion',
+  'portions',
+  'quantity not specified',
+  'not specified',
+  'undetermined',
+  'unknown',
+  'unit',
+]);
+
+/**
+ * True for a unit name that names no real portion ("serving", "quantity not
+ * specified"), so a list of a food's units can leave it out and
+ * `labelledServingOf` never starts from it.
+ */
+export function isGenericPortionName(unit: string | null | undefined): boolean {
+  return GENERIC_PORTION_NAMES.has(
+    String(unit ?? '')
+      .trim()
+      .toLowerCase()
+  );
+}
+
+/**
+ * True for a serving the label names rather than the 100 g / 100 ml reference:
+ * a described serving, a named portion such as "slice (30 g)", or a provider's
+ * portion written as a name only, such as "1 cup, cooked" (which is not a
+ * weight or volume unit we convert).
+ */
+function isLabelledServing(variant: LabelledServingCandidate): boolean {
+  const unit = String(variant.serving_unit ?? '').trim();
+  if (variant.serving_size === 100 && ['g', 'ml'].includes(unit)) return false;
+  if (variant.serving_description?.trim()) return true;
+  if (!unit) return false;
+  if (parseNamedFoodPortion(unit)) return true;
+  return getUnitCategory(unit) === null && !isGenericPortionName(unit);
+}
+
 /**
  * The serving a label names (not the 100 g / 100 ml reference), if any: a
- * variant with a described serving, or a named portion such as "slice (30 g)".
- * The "labelled serving" starting quantity (#3929) begins from it.
+ * variant with a described serving, a named portion such as "slice (30 g)", or
+ * a provider portion named in words such as "cup, cooked". The "labelled
+ * serving" starting quantity (#3929) begins from it.
  */
 export function labelledServingOf<T extends LabelledServingCandidate>(
   variants: readonly T[]
 ): T | undefined {
-  return variants.find(
-    (v) =>
-      Boolean(
-        v.serving_description || parseNamedFoodPortion(String(v.serving_unit))
-      ) &&
-      !(v.serving_size === 100 && ['g', 'ml'].includes(String(v.serving_unit)))
-  );
+  return variants.find(isLabelledServing);
 }
 
 /**

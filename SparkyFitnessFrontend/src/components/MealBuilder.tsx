@@ -667,7 +667,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     toast({
       title: t('mealBuilder.successTitle', 'Success'),
       description: t('mealBuilder.mealAddedToMeal', {
-        mealName: meal.name,
+        name: meal.name,
         defaultValue: `${meal.name} added to meal.`,
       }),
     });
@@ -773,7 +773,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       toast({
         title: t('mealBuilder.successTitle', 'Success'),
         description: t('mealBuilder.foodUpdatedInMeal', {
-          foodName: food.name,
+          name: food.name,
           defaultValue: `${food.name} updated in meal.`,
         }),
       });
@@ -1927,11 +1927,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           title={
             editingMealComponent
               ? t('mealBuilder.editLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Edit ${selectedMealForQuantitySelection.name}`,
                 })
               : t('mealBuilder.addLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Add ${selectedMealForQuantitySelection.name} to meal`,
                 })
           }

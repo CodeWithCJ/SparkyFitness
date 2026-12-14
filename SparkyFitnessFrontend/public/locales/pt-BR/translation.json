@@ -1932,7 +1932,8 @@
       "days2": "{{daysOfData}} dias",
       "remaining2": "{{energyUnitString}} restantes",
       "bmrMeasured": "TMB: {{bmr}} {{energyUnit}} (medida)",
-      "bmrAlgorithm": "TMB: {{bmr}} {{energyUnit}} (algoritmo)"
+      "bmrAlgorithm": "TMB: {{bmr}} {{energyUnit}} (algoritmo)",
+      "goalWithBurned": "{{base}} + {{burned}} queimadas"
     },
     "editExerciseEntryDialog": {
       "setLabel": "Série",
@@ -2534,7 +2535,17 @@
     "resumeWorkoutButton": "Continuar treino",
     "resumeWorkoutFailed": "Falha ao continuar este treino. Tente novamente.",
     "resumeEmptySession": "Não há nada para continuar nesta sessão.",
-    "sessionUpdatedElsewhere": "Este treino foi atualizado em outro dispositivo ou aba. Recarregue o diário e tente novamente."
+    "sessionUpdatedElsewhere": "Este treino foi atualizado em outro dispositivo ou aba. Recarregue o diário e tente novamente.",
+    "copyWorkoutAsText": "Copiar treino como texto",
+    "workoutTextCopied": "Treino copiado como texto",
+    "workoutTextCopyFailed": "Não foi possível copiar",
+    "workoutText": {
+      "set": "Série {{number}}",
+      "warmup": "Aquecimento",
+      "reps_one": "{{count}} repetição",
+      "reps_other": "{{count}} repetições",
+      "reps_many": "{{count}} repetições"
+    }
   },
   "reports": {
     "exerciseEntriesExportHeaders": {
@@ -3796,7 +3807,8 @@
       "macroCaloriesSummary": "Total dos macros: {{energy}} {{unit}}",
       "calculatedMacroGrams": "= {{grams}} g",
       "referenceWeightRequired": "Informe um peso de referência para calcular as metas em g/kg.",
-      "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})"
+      "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})",
+      "macroCalorieMismatch": "As calorias não batem com os macros (~{{expected}} {{energyUnit}})."
     },
     "mealDistribution": {
       "selectTemplate": "Selecione um modelo de distribuição",
@@ -4670,7 +4682,13 @@
       "loggedEarlier": "Registrado há mais de {{days}} dias",
       "trend": "Tendência",
       "unavailable": "Não foi possível carregar o peso."
-    }
+    },
+    "details": "Detalhes",
+    "noContributingFoods": "Nenhum alimento registrado contribuiu para este nutriente hoje.",
+    "nutrientBreakdown": "Detalhamento diário de nutrientes",
+    "nutrientBreakdownDescription": "Progresso de todos os macros e micronutrientes em {{date}}. Clique em um nutriente para ver os alimentos que contribuíram.",
+    "setTimeForEntries": "Definir horário dos registros",
+    "setTimeForEntriesDescription": "Escolha quais registros desta refeição atualizar e defina o horário deles."
   },
   "foodDiary": {
     "title": "Diário de alimentação",
@@ -5507,7 +5525,8 @@
     "notice": "Aviso",
     "type": "Tipo",
     "unit": "Unidade",
-    "value": "Valor"
+    "value": "Valor",
+    "apply": "Aplicar"
   },
   "documentationViewer": {
     "loadingAiContext": "Carregando o contexto de IA...",
@@ -6952,7 +6971,9 @@
     "recordsLoaded": "{{length}} linhas carregadas.",
     "aggregateLabel": "Importar como totais da refeição (agregado por refeição)",
     "aggregateDescription": "Este arquivo tem uma linha por refeição, sem nome de alimento nem quantidade. Os nutrientes de cada linha serão registrados como uma única porção de uma refeição com o nome do tipo dela.",
-    "unit": "Unidade"
+    "unit": "Unidade",
+    "perServingDescription": "Ative esta opção se o seu CSV informa os nutrientes de 1 unidade em vez da quantidade total registrada.",
+    "perServingLabel": "Os valores nutricionais do CSV são de 1 unidade (por porção)"
   },
   "cycle": {
     "history": {
@@ -8056,7 +8077,7 @@
     "e-z curl bar": "Barra W",
     "other": "Outro",
     "title": "Equipamento",
-    "subtitle": "Seus tênis de corrida, anilhas e barras, e máquinas da academia."
+    "subtitle": "Seus tênis de corrida, bicicletas, anilhas e barras, e máquinas da academia."
   },
   "sleepScience": {
     "title": "Ciência do sono",
@@ -8848,7 +8869,8 @@
       "low": "aproximada"
     },
     "aboutThisFood": "Sobre este alimento",
-    "entryNotes": "Observação deste registro (opcional)"
+    "entryNotes": "Observação deste registro (opcional)",
+    "date": "Data"
   },
   "release": {
     "whatsNew": "Novidades"
@@ -9000,6 +9022,24 @@
         "treadmill": "Esteira",
         "treadmillIncline": "Esteira, {{incline}}% de inclinação",
         "treadmillInclineAdjusted": "Esteira, {{incline}}% de inclinação, ajustado"
+      },
+      "bestEfforts": {
+        "title": "Melhores esforços",
+        "subtitle": "Seu trecho mais rápido em cada distância, encontrado dentro de qualquer corrida.",
+        "empty": "Grave ou sincronize uma corrida com rota de GPS de pelo menos 1 km para ver seus melhores esforços.",
+        "hint_one": "Busca feita em {{count}} corrida com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_other": "Busca feita em {{count}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_many": "Busca feita em {{count}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "truncated_one": "Busca feita na sua corrida com rota mais recente ({{count}}).",
+        "truncated_other": "Busca feita nas suas {{count}} corridas com rota mais recentes.",
+        "truncated_many": "Busca feita nas suas {{count}} corridas com rota mais recentes.",
+        "d1k": "1 km",
+        "d1mi": "1 milha",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Meia maratona",
+        "perKm": "/km",
+        "perMile": "/mi"
       }
     },
     "matchedCourses": {
@@ -10185,7 +10225,8 @@
       "saltShort": "sal",
       "sodiumOption": "Sódio (mg)",
       "saltOption": "Sal (g)",
-      "calculateFromMacros": "Calcular a partir dos macros"
+      "calculateFromMacros": "Calcular a partir dos macros",
+      "macroCalorieMismatch": "A energia informada não bate com os macros (~{{expected}} {{energyUnit}})."
     },
     "nutrientGrid": {
       "protein": "proteína",
@@ -12876,5 +12917,44 @@
     "photoOf": "Foto de {{name}}",
     "photoHint": "Uma foto por máquina. Remova-a para escolher outra.",
     "failedToSavePhoto": "Falha ao salvar a foto."
+  },
+  "bikes": {
+    "title": "Bicicletas",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "bike": "Bicicleta",
+    "noBike": "Sem bicicleta",
+    "addBike": "Adicionar bicicleta",
+    "editBike": "Editar bicicleta",
+    "formDescription": "Acompanhe a distância percorrida com uma bicicleta. Os componentes e o desgaste deles são gerenciados no app para celular.",
+    "name": "Nome",
+    "brand": "Marca",
+    "model": "Modelo",
+    "startingDistance": "Distância inicial ({{unit}})",
+    "useAsDefault": "Usar como minha bicicleta padrão",
+    "default": "Bicicleta padrão",
+    "retire": "Aposentar",
+    "reactivate": "Reativar",
+    "retired": "Aposentada",
+    "retiredSection": "Aposentadas",
+    "rideCount_one": "{{count}} pedalada",
+    "rideCount_other": "{{count}} pedaladas",
+    "rideCount_many": "{{count}} pedaladas",
+    "lastUsed": "último uso em {{date}}",
+    "componentsDueNow_one": "{{count}} peça para trocar agora",
+    "componentsDueNow_other": "{{count}} peças para trocar agora",
+    "componentsDueNow_many": "{{count}} peças para trocar agora",
+    "componentsDueSoon_one": "{{count}} peça para trocar em breve",
+    "componentsDueSoon_other": "{{count}} peças para trocar em breve",
+    "componentsDueSoon_many": "{{count}} peças para trocar em breve",
+    "empty": "Nenhuma bicicleta ainda. Adicione uma bicicleta e escolha-a numa pedalada para contar a distância dela.",
+    "deleteTitle": "Excluir esta bicicleta?",
+    "deleteDescription": "Os componentes dela serão excluídos. As pedaladas registradas com esta bicicleta continuam no seu Diário, mas deixarão de estar vinculadas a uma bicicleta.",
+    "added": "Bicicleta adicionada.",
+    "updated": "Bicicleta atualizada.",
+    "deleted": "Bicicleta excluída.",
+    "failedToLoad": "Falha ao carregar as bicicletas.",
+    "failedToSave": "Falha ao salvar a bicicleta.",
+    "failedToDelete": "Falha ao excluir a bicicleta.",
+    "failedToAssign": "Falha ao atualizar a bicicleta desta pedalada."
   }
 }

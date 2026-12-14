@@ -406,6 +406,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Imported medications and doses carry their own fields, never a
+      // scalar `value` (see healthDataHandlers' synced medication handlers).
+      'Medication',
+      'MedicationDose',
     ];
     const isComplexType = complexTypes.includes(type);
     if (
@@ -2230,7 +2234,21 @@ async function updateWaterIntakeLogTime(
 
 export { updateWaterIntakeLogTime };
 
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  try {
+    return await measurementRepository.getFirstMeasurementDay(userId);
+  } catch (error) {
+    log(
+      'error',
+      `Error fetching the first measurement day for user ${userId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   processHealthData,
   getWaterIntake,
   getWaterIntakeByDateRange,

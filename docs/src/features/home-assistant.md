@@ -1,59 +1,63 @@
 # Home Assistant
 
-The SparkyFitness integration puts today's numbers into [Home Assistant](https://www.home-assistant.io/) as sensors and lets your automations log things back. It talks to your server's normal API with an API key; nothing runs on the server and nothing needs to be installed there.
+![The API Key Management section](/screenshots/settings/api-keys.png)
 
-What people use it for: a notification at 8 pm when no workout is logged, a physical button that logs a medication, a toothbrush that records its own brushing, a light that shows when a fast ends.
+Today's numbers as sensors in [Home Assistant](https://www.home-assistant.io/), plus actions that log back to your server. It uses the normal API with an API key, and it installs nothing on the server.
+
+People use it for a notification at 8 pm when no workout is logged, a button that logs a medication, a toothbrush that records its own brushing, or a light that shows when a fast ends.
 
 ## Install
 
-1. In SparkyFitness, open **Settings → API Key Management** and generate a key. Choose **Read-only** if you only want sensors, or **Full access** if you also want Home Assistant to log things. A read-only key is refused by every action.
-2. In Home Assistant (2026.11 or later), open **Settings → Marketplace**, open the menu and choose **Custom repositories**, add `https://github.com/CodeWithCJ/SparkyFitness` with type **Integration**, then install **SparkyFitness**. The integration is not in the Marketplace catalog yet, so it won't appear in a normal search: use the custom repository until it is added to the catalog, after which you can find it by name and the custom repository entry is no longer needed.
-3. Restart Home Assistant, then go to **Settings → Devices & services → Add integration → SparkyFitness**.
-4. Enter your server address (for example `https://sparky.example.com`) and the API key. The integration tests them before saving.
+1. In SparkyFitness, open **Settings → API Key Management** and make a key. **Read-only** gives the sensors only. **Full access** also allows the actions, and every action refuses a read-only key.
+2. In Home Assistant 2026.11 or later, open **Settings → Marketplace**, open its menu, choose **Custom repositories**, and add `https://github.com/CodeWithCJ/SparkyFitness` as an **Integration**. Install **SparkyFitness**. It is not in the catalog yet, so a normal search finds nothing; once it is listed you can install it by name and drop the custom repository.
+3. Restart Home Assistant, then open **Settings → Devices & services → Add integration → SparkyFitness**.
+4. Enter the server address, such as `https://sparky.example.com`, and the key. Both are tested before saving, and one server is allowed per Home Assistant. A key that is later refused makes Home Assistant ask for a new one.
 
-If the server later rejects the key (you revoked it, or it expired), Home Assistant asks you for a new one. **Configure** on the integration sets how often it checks the server (1 to 60 minutes, 5 by default).
+## What it shows
 
-## Sensors
+A sensor reads *unknown* when the server has nothing for it or its feature is off. The other sensors keep working.
 
-All values are for today unless noted. A sensor shows _unknown_ when the server has nothing for it, or when that feature is switched off or not allowed for your key; the others keep working.
-
-| Sensor                                                                         | Shows                                                                     |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| Calories eaten, remaining, burned, Calorie goal                                | kcal, the same numbers as the Dashboard                                   |
-| Protein, Carbs, Fat                                                            | grams eaten                                                               |
-| Water                                                                          | millilitres                                                               |
-| Workouts today                                                                 | how many sessions are logged                                              |
-| Last workout                                                                   | its name; the date, duration and calories are attributes                  |
-| Last workout date, Days since last workout                                     | for "no workout in 3 days"                                                |
-| Weight, Body fat, Waist, Muscle mass, Bone mass, Body water, Resting heart rate | your newest Check-In values, even when they were logged on an earlier day |
-| Steps                                                                          | from today's Check-In                                                     |
-| Sleep duration, Sleep score                                                    | your latest night                                                         |
-| Mood                                                                           | today's mood, 10 to 100                                                   |
-| Brushing today, Brushing streak, Brushing goal met                             | from Oral care                                                            |
-| Medications taken today                                                        | doses logged as taken                                                     |
-| Fasting, Fast started, Fast target end                                         | on while a fast runs; the two times are timestamps                        |
+| Sensor | Shows |
+| --- | --- |
+| Calories eaten, remaining, burned and goal | kcal, as on the Diary |
+| Protein, carbs and fat | Grams eaten. Supplement doses count |
+| Water and Steps | Millilitres drunk today, and today's steps from Check-In |
+| Workouts today | The count. **Last workout** is its name, with the date, length and calories as attributes. **Last workout date** and **Days since workout** sit beside it |
+| Weight, Body fat, Waist, Muscle mass, Bone mass, Body water, Resting heart rate | The newest Check-In values, even from an earlier day |
+| Sleep duration and Sleep score | The latest night. The score is the device's own when it gave one, else Sparky's |
+| Mood | Today's mood, 10 to 100 |
+| Brushes today, Brushing streak, Medications taken today | From Oral care and the medication log |
+| Fast started and Fast target end | Timestamps while a fast runs |
+| **Fasting** (switch) | On while a fast runs. Its start, target end and protocol are attributes |
+| **Brushing goal met** (switch) | On when today's goal is reached. Unknown while oral care is off |
 
 ## Actions
 
-Actions need a **Full access** key.
+| Action | Fields |
+| --- | --- |
+| `sparkyfitness.log_water` | `amount_ml`, 1 or more |
+| `sparkyfitness.log_medication` | `medication`, a name or an id; `once_per_day`, off by default |
+| `sparkyfitness.log_oral_care` | `care_type`, `brushing` by default |
+| `sparkyfitness.log_weight` | `weight_kg`, 1 to 700 |
+| `sparkyfitness.log_mood` | `mood_value`, 10 to 100; `notes` |
+| `sparkyfitness.start_fast` | `hours`, 1 to 72, or `fasting_type` such as `16:8`. With `hours` and no type, the fast is named **Custom Fast** |
+| `sparkyfitness.end_fast` | None |
 
-| Action           | Fields                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `sparkyfitness.log_water`      | `amount_ml`                                                              |
-| `sparkyfitness.log_medication` | `medication` (name or id), `once_per_day` (optional, off by default)      |
-| `sparkyfitness.log_oral_care`  | `care_type` (default `brushing`)                                          |
-| `sparkyfitness.log_weight`     | `weight_kg`                                                              |
-| `sparkyfitness.log_mood`       | `mood_value` (10 to 100), `notes` (optional)                              |
-| `sparkyfitness.start_fast`     | `hours` or `fasting_type` (for example `16:8`, the 16 is the length); sets the end goal |
-| `sparkyfitness.end_fast`       | none; ends the running fast                                              |
+**once_per_day** skips the dose when that medication is already logged today, so a button pressed twice logs one dose. Two calls in the same moment can still both log.
 
-`once_per_day` skips the dose when that medication is already logged as taken today, so a button pressed twice usually logs one dose (two calls at the very same moment can still both log).
+## Good to know
+
+- It reads and writes your own account only, never a family member's. Weight goes in kilograms and shows in your unit system.
+- The day is Home Assistant's, so set its time zone to match your profile. Entity ids come from the device name; check yours under **Settings → Devices & services → SparkyFitness**.
+- A sensor can trail the app by one poll, and an action refreshes every sensor at once. **Configure** sets the interval, 1 to 60 minutes, 5 by default.
+- **Configure → Download diagnostics** gives a file for a bug report. It lists which sources returned data, and a source that is off, empty or not allowed for your key looks the same as any other. The file holds no health data, address or key.
+- Home Assistant checks the server on a timer, so a sensor can trail the app by a few minutes.
 
 ## Automation examples
 
-Entity ids come from the device name, so yours may differ slightly; check them under **Settings → Devices & services → SparkyFitness**.
+Entity ids come from the device name, so yours may differ. Check them under **Settings → Devices & services → SparkyFitness**.
 
-**Log brushing when the toothbrush finishes** (replace the trigger with your toothbrush's entity):
+**Log brushing when the toothbrush finishes** (use your toothbrush's own entity):
 
 ```yaml
 triggers:
@@ -110,10 +114,8 @@ actions:
       message: Your fast ends within the hour.
 ```
 
-## Things to know
+## If it does not work
 
-- The integration reads and writes your own account only; it does not act for a family member.
-- Weight is sent in kilograms and shown in your Home Assistant unit system.
-- The calendar day is Home Assistant's, so set Home Assistant's time zone to match your SparkyFitness profile.
-- Home Assistant checks the server on a timer (5 minutes by default), so a sensor can be a few minutes behind the app; an action refreshes the sensors straight away.
-- **Configure → Download diagnostics** gives a file for a bug report that lists which sources returned data (a source that is off, empty or not allowed for your key looks the same) and contains no health data, address or key.
+A sensor shows **Unavailable**. Check the API key in the integration, and that the server address ends with no path. A read-only key also refuses every action, and the action then reports an error.
+
+Next step: [NFC Tags](/features/nfc-tags) to carry on from here.

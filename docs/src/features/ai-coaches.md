@@ -1,5 +1,7 @@
 # AI Coaches
 
+![The Coaches section](/screenshots/settings/coaches.png)
+
 AI Coaches look at the data you already log (food, training, sleep, weight, habits) at times you choose, and leave a short message in Sparky chat **only when something is worth saying**. They are off until you turn them on, and they never change anything without your tap.
 
 They work on the website and in the mobile app.
@@ -89,3 +91,5 @@ Everything stays on your server. Only the wording of a message is sent to the AI
 - It already said that today.
 - Coaches are paused, or the Coaches feature is off in that app.
 - The check-in time passed while the server was down (more than an hour ago).
+
+Next step: [Daily Scores](/features/daily-scores) to carry on from here.

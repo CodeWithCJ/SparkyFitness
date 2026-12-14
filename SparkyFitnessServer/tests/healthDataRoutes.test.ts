@@ -65,6 +65,23 @@ describe('Health Data Routes - permission gating', () => {
   });
 });
 
+describe('Health Data Routes - GET /capabilities', () => {
+  it('lists the medication record types the server stores', async () => {
+    const res = await request(app).get('/api/health-data/capabilities');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      recordTypes: ['Medication', 'MedicationDose'],
+    });
+  });
+
+  it('requires diary permission', async () => {
+    permissionState.allow = false;
+    const res = await request(app).get('/api/health-data/capabilities');
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 describe('Health Data Routes - POST /api/health-data', () => {
   beforeEach(() => {
     vi.clearAllMocks();

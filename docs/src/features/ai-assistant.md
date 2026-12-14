@@ -1,4 +1,15 @@
-## Sparky Buddy (AI Assistant)
+# AI Nutrition Assistant
+
+Ask for a food, a workout, a measurement or an opinion on your data in plain words, and let Sparky write the entry for you. The panel is called **Sparky AI Coach**.
+
+![Sparky AI Coach, the chat panel](/screenshots/ai-assistant/chat.png)
+
+1. Press the chat button in the bottom right corner, on any page.
+2. Type the request, or press the microphone and speak it.
+3. Read the answer, and confirm any entry before it reaches the diary.
+4. Press the trash icon to clear the thread.
+
+If the reply says no AI service is set, check **Settings → Developer & Integrations → AI Service** for an active provider; that is the one thing to check.
 
 ### Core AI Features
 
@@ -37,7 +48,7 @@ Open **Settings → Developer & Integrations → AI Service Settings → Voice i
 - **Foreground only:** leaving the chat, switching browser tabs, backgrounding the app, disabling voice, or changing recognition mode cancels capture/transcription. The web also supports Cancel and Escape. Sending and editing are temporarily disabled during capture/transcription so a late result cannot overwrite another message. Failed recognition leaves the existing draft intact.
 - **Browser requirements:** microphone recording requires HTTPS (or localhost for development), microphone permission, and a supported MediaRecorder format. WebM/Opus, MP4, and Ogg/Opus are supported when offered by the browser. A missing recognizer or denied permission never enables a paid provider automatically.
 
-AI transcription requires an updated client and server, with the database migrations applied. Native microphone/speech-recognition dependencies require a rebuilt mobile app, not just an over-the-air JavaScript update.
+AI transcription requires an updated client and server, with the database migrations applied. Native microphone/speech-recognition dependencies require a rebuilt mobile app, not only an over-the-air JavaScript update.
 
 ### Food Integration
 
@@ -166,3 +177,5 @@ Small local models (roughly 3B–8B, e.g. an 8 GB Mac) can drive the chatbot's t
 2. **Use the `core` tool profile.** When you add an Ollama service, SparkyFitness now preselects the **core** tool profile (in the service's settings). Core exposes the everyday logging tools plus goals (~20 tools) instead of the full ~35, which small models select from far more reliably and which fits a smaller context window. Pick **full** only on a strong local machine with a raised context window.
 
 The server logs a warning when an Ollama service runs the `full` profile, since that combination most often overflows the default context. Also prefer models trained for tool calling (e.g. `qwen2.5:7b-instruct`, `llama3.1:8b`) — plain small chat models make unreliable tool calls.
+
+Next step: [AI Coaches](/features/ai-coaches) to carry on from here.

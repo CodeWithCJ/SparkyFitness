@@ -90,6 +90,7 @@ jest.mock('react-native-nitro-modules', () => ({
 // Mock @kingstinct/react-native-healthkit
 jest.mock('@kingstinct/react-native-healthkit', () => ({
   requestAuthorization: jest.fn().mockResolvedValue(true),
+  requestPerObjectReadAuthorization: jest.fn().mockResolvedValue(undefined),
   queryQuantitySamples: jest.fn(),
   queryQuantitySamplesWithAnchor: jest.fn().mockResolvedValue({
     samples: [],

@@ -97,6 +97,45 @@ describe('exercise model search query builder', () => {
     });
   });
 
+  it('uses the same case-insensitive library category and muscle filters for rows and counts', async () => {
+    await exerciseDb.getExercisesWithPagination(
+      'user-1',
+      null,
+      'mobility',
+      'mine',
+      [],
+      ['shoulders'],
+      10,
+      0
+    );
+    await exerciseDb.countExercises(
+      'user-1',
+      null,
+      'mobility',
+      'mine',
+      [],
+      ['shoulders']
+    );
+    for (const [sql] of mockClient.query.mock.calls) {
+      expect(sql).toContain('LOWER(BTRIM(category)) = LOWER(BTRIM($1))');
+      expect(sql).toContain(
+        'primary_muscles::jsonb ?| ARRAY[$3] OR secondary_muscles::jsonb ?| ARRAY[$3]'
+      );
+    }
+    expect(mockClient.query.mock.calls[0]?.[1]).toEqual([
+      'mobility',
+      'user-1',
+      'shoulders',
+      10,
+      0,
+    ]);
+    expect(mockClient.query.mock.calls[1]?.[1]).toEqual([
+      'mobility',
+      'user-1',
+      'shoulders',
+    ]);
+  });
+
   describe('countExercises', () => {
     it('uses split terms but does not push exact match parameter for counting', async () => {
       await exerciseDb.countExercises(

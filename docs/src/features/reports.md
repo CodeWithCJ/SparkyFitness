@@ -1,12 +1,20 @@
 # Reports
 
-The **Reports** page gives you insights into the data you record in SparkyFitness. It covers your food diary, water intake, exercise, body measurements, fasting, medications, and metrics synced from your health platform or fitness tracker. You can view this information for any date range, explore it through charts, and export it for analysis in other applications.
+![The Reports page](/screenshots/reports/reports.png)
 
-The Reports page is available from the top navigation bar when using SparkyFitness in a web browser.
+**Reports** turns what you log into charts and tables for any date range, and you can export the numbers.
 
-<p align="center">
-  <img src="/reports/overview.jpg" alt="Reports tab" />
-</p>
+It covers your food diary, water, alcohol, exercise, body measurements, fasting, oral care, medications, symptoms, heart rate, sleep and stress, plus the metrics synced from your watch or phone. On the web it sits in the top bar, between **Immunizations** and **Foods**.
+
+## Start here
+
+1. Open **Reports** in the top bar.
+2. Set the dates with the date picker on the right. **Quick select** offers 7 days up to 5 years.
+3. Pick a pill, such as **Nutrients** or **Exercise Progress**.
+
+The page draws that report for the dates you chose. Every chart has a tooltip, and the tables offer a CSV download.
+
+If it does not work, a chart stays empty. Then check that the range covers a day with data, and that the feature is still on in **Settings → Features**. A pill for a feature that is off leaves the row.
 
 ## Mobile app
 The Android and iOS apps display health trends for your steps, weight, sleep, and hydration. These trends appear at the bottom of the Dashboard screen for 7-, 30-, and 90-day periods.
@@ -19,12 +27,15 @@ The below reports are available when using SparkyFitness in a web browser.
 | **[Nutrients](#nutrients)** | Nutrition insights from food, water and alcohol intake | [Food diary](/features/diary/meals), [water intake](/features/diary/water-intake), alcohol intake |
 | **[Measurements](#measurements)** | Body measurements, including metrics from synced health platforms | [Measurements](/features/measurements), health sync |
 | **[Fasting](#fasting)** | Insights on intermittent fasting sessions | Logged fasting sessions |
-| **[Exercise Progress](#exercise)** | Strength, resistance and cardio workouts | [Exercise entries](/features/diary/exercise) |
+| **[Exercise Progress](#exercise-progress)** | Strength, resistance and cardio workouts | [Exercise entries](/features/diary/exercise) |
 | **[Sleep](#sleep)** | Sleep insights | Wearable / health sync |
 | **[Stress](#stress)** | Stress and mood trends | Wearable / health sync |
 | **[Medications](#medications)** | Medication adherence, symptoms, and reporting for your health professionals | Medication and symptom logs |
+| **[Heart Rate Analytics](#heart-rate-analytics)** | Resting heart rate, the 24-hour curve and time in zone per workout | Heart rate from your watch or strap |
+| **[Symptoms](#symptoms)** | Symptom days, episodes and what came before them | [Symptom tracking](/features/symptom-tracking) |
 | **[Oral care](#oral-care)** | Brushing against your goal, streaks and time | [Oral care](/features/oral-care) sessions |
-| **[Table View](#table)** | Raw food diary, exercise, body measurement, and custom measurement data, ready for export | Food diary, exercise entries, body measurements (including synced metrics), and custom measurement categories |
+| **[Table View](#table-view)** | Raw food diary, exercise, body measurement, and custom measurement data, ready for export | Food diary, exercise entries, body measurements (including synced metrics), and custom measurement categories |
+| **[Compare](#compare)** | Whether one thing goes with another, such as sleep and energy | Everything you log |
 
 > [!TIP]
 > Reports always show information from the **active profile**. If someone has given you **view reports** access in [Family & Friends Sharing](/features/family-friends-sharing), you can view their reports by selecting their profile from the top right corner.
@@ -48,9 +59,7 @@ The **Nutrients** page shows information over the selected range:
 
 The nutrient columns and charts you see here are controlled by [Settings → Nutrient Display Settings](/features/settings/nutrient-display-settings), and the nutrients of your supplements are included in these totals, so your numbers reflect everything you actually consume.
 
-<p align="center">
-  <img src="/reports/nutrients.jpg" alt="Nutrients view" />
-</p>
+![The Nutrients report: weekly alcohol, hydration and the nutrient charts](/screenshots/reports/nutrients.png)
 
 - - -
 
@@ -67,11 +76,21 @@ The **Measurements** tab shows your body measurements and synced health metrics,
 
 The grid is **resizable**: drag widgets to rearrange or resize them, and your layout is saved, so the tab looks the same way next time you visit.
 
-<p align="center">
-  <img src="/reports/measurements.jpg" alt="Measurements view" />
-</p>
+![The Measurements report: one chart per measure, in a grid you can rearrange](/screenshots/reports/measurements.png)
 
 - - -
+
+### Heart Rate Analytics
+
+The **Heart Rate Analytics** tab shows the heart rate your watch or strap recorded. The pills at the top pick the window: **24H**, **3D**, **7D** or **All**, and the arrows step one day back or forward.
+
+![The Heart Rate report](/screenshots/reports/heart-rate-analytics.png)
+
+- **24-hour timeline:** the heart rate for one day. Click a day on the resting trend to move the timeline to that day.
+- **Resting Heart Rate Trend:** your daily baseline heart rate over the range, with the number of days it covers.
+- **Exercise & Workout Heart Rate:** one card per session, with the cardiovascular response, the active zone minutes and the intensity distribution. Use **Filter** to look at one workout.
+
+The zones are the five zones from [Heart Rate Zones](/features/exercises/heart-rate-zones). A workout whose own device reported zones keeps those, so the chart matches your watch.
 
 ### Fasting
 
@@ -84,17 +103,15 @@ The **Fasting** tab turns your logged fasting sessions into a consistency report
 - **Fasting Heatmap (Last 90 Days):** a GitHub-style grid where each square is a day and the shade of green grows with the hours fasted (under 12h, 12–16h, 16–20h, and 20h+). This is the one report that always shows the last 90 days, regardless of your selected range.
 - **Fasting Trends:** a line chart of the 3-day moving average of daily fasting hours, which smooths out single-day noise so you can see the real trend.
 
-<p align="center">
-  <img src="/reports/fasting.jpg" alt="Fasting view" />
-</p>
+![The Fasting report: the four summary cards and the daily hours](/screenshots/reports/fasting.png)
 
 While Fasting is turned off on the website (**Settings → Features**), the **Fasting** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow. In the mobile app, the fasting report is the **Report** tab of the Fasting screen; while Fasting is off in the app, that screen offers to turn it back on instead.
 
 - - -
 
-### Exercise
+### Exercise Progress
 
-The **Exercise** tab analyzes your [exercise entries](/features/diary/exercise) over the range. The **view switcher** at the top lets you see **All Workouts**, just **Strength & Resistance**, or just **Cardio & GPS**, and the **Group by** selector aggregates data by day, week, month, or year.
+The **Exercise Progress** tab analyzes your [exercise entries](/features/diary/exercise) over the range. The **view switcher** at the top lets you see **All Workouts**, **Strength & Resistance** only, or **Cardio & GPS** only, and the **Group by** selector aggregates data by day, week, month, or year.
 
 The **All Workouts** view brings everything together: the **Exercise Volume & Interval Totals** chart, snapshot charts (**Muscle Heat Map**, **Muscle Group Recovery**, **Exercise Variety Score**, and **Training Volume by Muscle Group**), and the same analysis charts as the Strength & Resistance view.
 
@@ -113,13 +130,13 @@ A **More analysis** button expands the full set of advanced charts, and **filter
 
 **Cardio & GPS** shows the activity sessions synced from your phone or watch: pace, cadence, heart rate (including heart-rate zones when your provider reports them), elevation, per-session stats, a lap-by-lap table, and a map of your route.
 
-<p align="center">
-  <img src="/reports/exercise.jpg" alt="Exercise view" />
-</p>
+![The Exercise Progress report](/screenshots/reports/exercise-progress.png)
 
 - - -
 
 ### Sleep
+
+![The Sleep report](/screenshots/reports/sleep.png)
 
 The **Sleep** tab requires sleep data from your wearable or health sync — see [External Providers](/features/settings/external-providers), [Google Health](/features/settings/google-health), [COROS](/features/settings/coros), or [Polar](/features/settings/polar). If no sleep data falls in your selected range, the tab says so instead of showing empty charts.
 
@@ -134,6 +151,8 @@ When data is available you get:
 
 ### Stress
 
+![The Stress report](/screenshots/reports/stress.png)
+
 The **Stress** tab covers the two stress-related signals the app can track:
 
 - **Raw stress:** the stress levels your wearable reports over the range. If your device doesn't report stress data, the chart shows *No raw stress data available.*
@@ -142,6 +161,8 @@ The **Stress** tab covers the two stress-related signals the app can track:
 - - -
 
 ### Medications
+
+![The Medications report](/screenshots/reports/medications.png)
 
 The **Medications** tab (*Medications Report* — "Analyze dose correlations, side effects, and adherence trends") is built for people managing a medication regimen, with particular depth for GLP-1 therapy:
 
@@ -166,7 +187,25 @@ While Medications is turned off on the website (**Settings → Features**), the 
 
 - - -
 
+### Symptoms
+
+The **Symptoms** tab reads the episodes you logged in [Symptom Tracking](/features/symptom-tracking). Pick one symptom with the **Symptom** menu, or keep **All symptoms**.
+
+![The Symptoms report](/screenshots/reports/symptoms.png)
+
+| Part | What it shows |
+| --- | --- |
+| Cards | **Symptom days**, **Episodes**, **Symptom-free days**, **Average episode** and **Days with medication** for the range |
+| Recent episodes | Each episode beside what your diary holds around it: started, where, duration, peak, relief, triggers, water, sleep and food. **Last 5**, **10** or **20** |
+| What came before | How many of the recent episodes followed short sleep, low water, alcohol, caffeine or the menstrual phase. It says what happened, not what caused it |
+| Time of day | When symptoms were logged or started |
+| **Export CSV**, **Print for a doctor** | The rows as a file, or a clean page to hand to a clinician |
+
+The menstrual-phase row leaves the list while cycle tracking is off in **Settings → Features**.
+
 ### Oral care
+
+![The Oral Care report](/screenshots/reports/oral-care.png)
 
 The **Oral care** tab shows, for the chosen range, the days you met your brushing goal, your streaks, brushes and minutes per day against your goal, and how often you flossed or logged other care. See [Oral Care](/features/oral-care#reports).
 
@@ -176,6 +215,8 @@ While Oral care is turned off on the website (**Settings → Features**), the **
 - - -
 
 ### Custom
+
+![A custom report built from a formula](/screenshots/reports/custom.png)
 
 The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added:
 
@@ -194,14 +235,24 @@ The **Custom** tab (web only) lets you build your own chart instead of waiting f
 
 - - -
 
-### Table
+### Compare
+
+The **Compare** tab answers one question: does one thing go with another? Build the question with the menus, as in **Does** sleep **go with** energy, or pick one from **Try one of these**. Your last five questions stay under **Your recent questions**.
+
+![The Compare report](/screenshots/reports/compare.png)
+
+The answer is a plain sentence, a chart over time and a table of the days behind it, with a note on how sure the answer is. A question about something that is turned off leaves both lists while it is off, and comes back with the feature.
+
+### Table View
+
+![The Table View report: one table per kind of entry, with a CSV download](/screenshots/reports/table-view.png)
 
 The **Table** tab gives you the raw data behind everything above:
 
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
 - **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool. A cell that starts with a character a spreadsheet reads as a formula (`=`, `+`, `-` or `@`, among others) and is not a single number, such as a food name or a negative sleep debt, is written with an apostrophe in front, so it opens as text instead of running as a formula; some programs, such as LibreOffice, show that apostrophe. The Sleep download works the same way.
-- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or just *Data series* when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
+- **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or *Data series* alone when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 
 
 ## Related pages
@@ -217,4 +268,6 @@ The **Table** tab gives you the raw data behind everything above:
 - [Settings → Nutrient Display Settings](/features/settings/nutrient-display-settings)
 - [Settings → Preferences](/features/settings/preferences)
 - [Settings → Calculation Settings](/features/settings/calculation-settings)
-- [Settings → External Providers](/features/settings/external-providers)
+- [Settings → Developer & Integrations → Food & Exercise Data Providers](/features/settings/external-providers)
+
+Next step: [Daily Scores](/features/daily-scores) to carry on from here.

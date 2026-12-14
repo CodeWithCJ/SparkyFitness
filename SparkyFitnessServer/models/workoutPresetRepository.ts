@@ -285,6 +285,7 @@ async function getWorkoutPresetByName(
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,
+               e.load_convention as load_convention,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -363,6 +364,7 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
+                e.load_convention as load_convention,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -434,6 +436,7 @@ async function getWorkoutPresetById(
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
+                e.load_convention as load_convention,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -797,6 +800,7 @@ async function searchWorkoutPresets(
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,
+               e.load_convention as load_convention,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)

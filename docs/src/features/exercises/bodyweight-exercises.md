@@ -1,5 +1,7 @@
 # Bodyweight Exercises
 
+![The Exercises library](/screenshots/exercises/exercises.png)
+
 Pull-ups, dips, push-ups and similar movements move your own body. SparkyFitness has a **Bodyweight (+/− weight)** set type for them, so a weighted or assisted set is logged as what it is and counts correctly in your stats.
 
 ## Marking an exercise as bodyweight
@@ -7,6 +9,14 @@ Pull-ups, dips, push-ups and similar movements move your own body. SparkyFitness
 Pick **Bodyweight (+/− weight)** as the set type when you create or edit an exercise, on the web or in the mobile app. Exercises imported from the exercise databases whose only equipment is "body only" start with this set type already selected. You can change it at any time.
 
 ## Logging sets
+
+1. Open the exercise in a workout or on the **Diary**.
+2. Add a set. If the exercise does not already use it, pick **Bodyweight (+/− weight)** as the set type.
+3. Type the reps.
+4. Type a positive number for added weight, or a negative number for assistance. Leave it empty for a plain set.
+5. Save the set. The diary shows a weighted set as `+20`, so it reads as a change to your body weight.
+
+If it does not work, a bodyweight set counts nothing. Then check two things: the exercise uses **Bodyweight (+/− weight)**, and you have a weight on a check-in. With no body weight, only the added weight counts.
 
 Each set has reps and a signed weight:
 
@@ -31,4 +41,6 @@ Live PRs in the mobile app compare the added weight, and then reps, against your
 
 ## Limitations
 
-- On the Apple Watch a bodyweight exercise shows its weight as `BW +10` (added), `BW −20` (assisted) or just `BW`. The weight keypad has a ± key for entering an assisted set. The watch learns an exercise is a bodyweight one when the workout starts, so start the workout from a phone build that includes this.
+- On the Apple Watch a bodyweight exercise shows its weight as `BW +10` (added), `BW −20` (assisted) or only `BW`. The weight keypad has a ± key for entering an assisted set. The watch learns an exercise is a bodyweight one when the workout starts, so start the workout from a phone build that includes this.
+
+Next step: [Exercise Database Manager](/features/exercises/exercise-database-manager) to carry on from here.

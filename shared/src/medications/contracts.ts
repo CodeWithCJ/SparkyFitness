@@ -59,6 +59,11 @@ export interface Medication {
   nutrients?: MedicationNutrients;
   notes: string | null;
   source: string;
+  /**
+   * Provider-stable id for an imported medication (Apple Health's medication
+   * concept identifier). NULL for a row made in SparkyFitness.
+   */
+  source_id?: string | null;
   rxnorm_rxcui?: string | null;
   ndc?: string | null;
   prescriber?: string | null;
@@ -167,6 +172,11 @@ export interface MedicationEntry {
   dose_unit_snapshot: string | null;
   notes: string | null;
   source: string;
+  /**
+   * Provider-stable id for an imported dose (the health store's sample id), so
+   * a re-sync updates this row instead of adding a second one.
+   */
+  source_id?: string | null;
   custom_fields: Record<string, unknown>;
   created_at: string;
   updated_at: string;
