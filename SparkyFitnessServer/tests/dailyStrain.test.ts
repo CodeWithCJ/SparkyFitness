@@ -3,6 +3,8 @@ import {
   allDayActivityLoad,
   allDayHeartRateLoad,
   BRISK_WALK_STEPS_PER_MINUTE,
+  LIGHT_WALK_STEPS_PER_MINUTE,
+  STRAIN_LIGHT_WALK_MAX_SHARE,
   computeDayStrain,
   muscularLoad,
   percentMaxFloors,
@@ -154,14 +156,36 @@ describe('allDayActivityLoad', () => {
     expect(result.load).toBeCloseTo(60, 5);
   });
 
-  it('ignores a slow stroll', () => {
+  it('counts slower walking apart, one point per 100 steps', () => {
     const steps = Array.from({ length: 30 }, (_, m) =>
       walk(m, BRISK_WALK_STEPS_PER_MINUTE - 1)
+    );
+    const result = allDayActivityLoad([], steps, floors);
+    expect(result.load).toBe(0);
+    expect(result.briskWalkingMinutes).toBe(0);
+    expect(result.lightWalkingMinutes).toBe(30);
+    expect(result.lightWalkingLoad).toBeCloseTo(30 * 0.99, 5);
+  });
+
+  it('ignores moving about below the light walking floor', () => {
+    const steps = Array.from({ length: 30 }, (_, m) =>
+      walk(m, LIGHT_WALK_STEPS_PER_MINUTE - 1)
     );
     expect(allDayActivityLoad([], steps, floors)).toEqual({
       load: 0,
       briskWalkingMinutes: 0,
+      lightWalkingLoad: 0,
+      lightWalkingMinutes: 0,
     });
+  });
+
+  it('gives light walking nothing in a minute heart rate already counts', () => {
+    // Zone 2 heart rate (125 bpm at max 190) for 10 minutes of slow walking.
+    const heart = Array.from({ length: 11 }, (_, m) => hr(m, 125));
+    const steps = Array.from({ length: 10 }, (_, m) => walk(m, 70));
+    const result = allDayActivityLoad(heart, steps, floors);
+    expect(result.load).toBeCloseTo(20, 5);
+    expect(result.lightWalkingLoad).toBe(0);
   });
 
   it('never counts a minute twice: the larger of heart rate and walking wins', () => {
@@ -178,7 +202,11 @@ describe('allDayActivityLoad', () => {
     const result = allDayActivityLoad([], [walk(0, 1650, 900)], floors);
     expect(result.briskWalkingMinutes).toBe(15);
     expect(result.load).toBeCloseTo(30, 5);
-    expect(allDayActivityLoad([], [walk(0, 1200, 900)], floors).load).toBe(0);
+    const slow = allDayActivityLoad([], [walk(0, 1200, 900)], floors);
+    expect(slow.load).toBe(0);
+    // 80 steps a minute: light walking, 0.8 points a minute.
+    expect(slow.lightWalkingMinutes).toBe(15);
+    expect(slow.lightWalkingLoad).toBeCloseTo(12, 5);
   });
 
   it('leaves out walking inside a workout window', () => {
@@ -258,6 +286,31 @@ describe('computeDayStrain', () => {
     expect(result.status).toBe('ok');
     expect(result.effortAssumed).toBe(true);
     expect(result.score).toBeGreaterThan(80);
+  });
+
+  it('holds light walking to its own share, inside the all-day cap', () => {
+    // Anchor 200: light walking adds at most 10, all-day at most 30.
+    const light = computeDayStrain({
+      workoutLoad: 0,
+      muscularLoad: 0,
+      allDayLoad: 0,
+      lightWalkingLoad: 80,
+      lightWalkingMinutes: 120,
+      history,
+      hasData: true,
+    });
+    expect(light.components.allDay).toBe(200 * STRAIN_LIGHT_WALK_MAX_SHARE);
+    expect(light.lightWalkingMinutes).toBe(120);
+    expect(light.score).toBeGreaterThan(0);
+    const both = computeDayStrain({
+      workoutLoad: 0,
+      muscularLoad: 0,
+      allDayLoad: 28,
+      lightWalkingLoad: 80,
+      history,
+      hasData: true,
+    });
+    expect(both.components.allDay).toBe(30);
   });
 
   it('marks a short history as learning', () => {

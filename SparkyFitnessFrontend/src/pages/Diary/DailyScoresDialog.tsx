@@ -371,7 +371,7 @@ const DailyScoresDialog = ({
                       strain.components.allDay,
                       t(
                         'dailyScores.explain.outside',
-                        'Heart rate in zone 2 and up, or brisk walking (100 or more steps a minute), outside your workouts. It adds at most 15% of your hardest day.'
+                        'Heart rate in zone 2 and up, or walking, outside your workouts. Brisk walking (100 or more steps a minute) counts as zone 2; slower walking counts a little, at most 5% of your hardest day. Together they add at most 15% of your hardest day.'
                       ),
                     ],
                   ] as [LucideIcon, string, number, string][]

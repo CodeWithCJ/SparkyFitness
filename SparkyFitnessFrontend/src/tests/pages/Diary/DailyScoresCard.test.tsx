@@ -122,7 +122,7 @@ describe('DailyScoresView', () => {
     expect(screen.getByText(/counted as hard \(RPE 8\)/)).toBeInTheDocument();
     expect(screen.getByText(/about 250 load points/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Heart rate in zone 2 and up, or brisk walking/)
+      screen.getByText(/Heart rate in zone 2 and up, or walking/)
     ).toBeInTheDocument();
     expect(screen.getByText(/times minutes times 0.5/)).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Sleep/ }));

@@ -182,6 +182,8 @@ async function getStrain(
       steps.length > 0,
     effortAssumed,
     briskWalkingMinutes: allDay.briskWalkingMinutes,
+    lightWalkingLoad: allDay.lightWalkingLoad,
+    lightWalkingMinutes: allDay.lightWalkingMinutes,
   });
   return {
     score: strain.score,
@@ -192,6 +194,7 @@ async function getStrain(
     components: strain.components,
     effortAssumed: strain.effortAssumed,
     briskWalkingMinutes: strain.briskWalkingMinutes,
+    lightWalkingMinutes: strain.lightWalkingMinutes,
   };
 }
 

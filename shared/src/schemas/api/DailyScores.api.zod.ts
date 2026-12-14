@@ -34,6 +34,7 @@ export const strainScoreSchema = z.object({
   effortAssumed: z.boolean(),
   /** Minutes walked at 100 steps a minute or faster outside workouts (absent from older servers). */
   briskWalkingMinutes: z.number().int().min(0).optional(),
+  lightWalkingMinutes: z.number().int().min(0).optional(),
 });
 
 export const sleepScorePartSchema = z.object({
