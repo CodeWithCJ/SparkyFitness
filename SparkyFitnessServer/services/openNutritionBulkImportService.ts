@@ -1,6 +1,11 @@
 import Papa from 'papaparse';
 import { getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import {
+  assertOutboundUrlShapeAndLiteralAllowed,
+  createGuardedFetch,
+  PUBLIC_ONLY_AI_NETWORK_POLICY,
+} from '../utils/outboundUrlPolicy.js';
 import { parseZipArchive } from '../utils/zipUtils.js';
 import { beginBulkImport, readBulkImport } from './bulkImports.js';
 import {
@@ -59,7 +64,26 @@ async function extractTsvText(input: {
   }
   let zipBuffer = input.zip;
   if (!zipBuffer && input.url) {
-    const response = await fetch(input.url);
+    const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
+    let currentUrl = assertOutboundUrlShapeAndLiteralAllowed(
+      input.url,
+      PUBLIC_ONLY_AI_NETWORK_POLICY
+    ).toString();
+    let response = await guardedFetch(currentUrl);
+    for (
+      let redirects = 0;
+      redirects < 5 && response.status >= 300 && response.status < 400;
+      redirects += 1
+    ) {
+      const location = response.headers.get('location');
+      if (!location) break;
+      const nextUrl = new URL(location, currentUrl).toString();
+      currentUrl = assertOutboundUrlShapeAndLiteralAllowed(
+        nextUrl,
+        PUBLIC_ONLY_AI_NETWORK_POLICY
+      ).toString();
+      response = await guardedFetch(currentUrl);
+    }
     if (!response.ok) {
       throw new Error(
         `Failed to download OpenNutrition archive (${response.status})`
@@ -70,7 +94,7 @@ async function extractTsvText(input: {
     const buf = Buffer.from(arrayBuf);
     if (
       contentType.includes('text/tab-separated-values') ||
-      input.url.endsWith('.tsv')
+      currentUrl.endsWith('.tsv')
     ) {
       return buf.toString('utf8');
     }

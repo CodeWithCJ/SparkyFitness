@@ -1,6 +1,12 @@
 import crypto from 'crypto';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import {
+  assertOutboundUrlShapeAndLiteralAllowed,
+  createGuardedFetch,
+  OutboundUrlBlockedError,
+  PUBLIC_ONLY_AI_NETWORK_POLICY,
+} from '../utils/outboundUrlPolicy.js';
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
@@ -10,23 +16,28 @@ import type {
 
 export type WebhookSource = 'web' | 'mobile' | 'chat' | 'mcp';
 
+const guardedWebhookFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
+
 /**
- * Validates that a webhook URL uses http(s) and does not target cloud metadata endpoints.
+ * Validates that a webhook URL uses http(s) and targets a public network address.
  */
 export function validateWebhookUrl(rawUrl: string): string {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Webhook URL must use http or https.');
+  try {
+    const parsed = assertOutboundUrlShapeAndLiteralAllowed(
+      rawUrl,
+      PUBLIC_ONLY_AI_NETWORK_POLICY
+    );
+    return parsed.toString();
+  } catch (err) {
+    if (err instanceof OutboundUrlBlockedError) {
+      throw new Error(
+        'Webhook URL cannot target private, loopback, or internal network addresses.',
+        { cause: err }
+      );
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Invalid Webhook URL: ${msg}`, { cause: err });
   }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === '169.254.169.254' ||
-    host === 'metadata.google.internal' ||
-    host === '100.100.100.200'
-  ) {
-    throw new Error('Webhook URL cannot target cloud metadata endpoints.');
-  }
-  return parsed.toString();
 }
 
 export function signWebhookPayload(
@@ -170,7 +181,7 @@ async function deliverWebhook(
   let ok = false;
 
   try {
-    const response = await fetch(webhook.url, {
+    const response = await guardedWebhookFetch(webhook.url, {
       method: 'POST',
       headers,
       body: envelope,
@@ -185,18 +196,20 @@ async function deliverWebhook(
     error = err instanceof Error ? err.message : String(err);
   }
 
-  const client = await getSystemClient();
   try {
-    await client.query(
-      `UPDATE public.user_webhooks
-       SET last_triggered_at = now(), last_status = $1, last_error = $2
-       WHERE id = $3`,
-      [status, error, webhook.id]
-    );
+    const client = await getSystemClient();
+    try {
+      await client.query(
+        `UPDATE public.user_webhooks
+         SET last_triggered_at = now(), last_status = $1, last_error = $2
+         WHERE id = $3`,
+        [status, error, webhook.id]
+      );
+    } finally {
+      client.release();
+    }
   } catch (dbErr) {
     log('warn', 'Failed to record webhook delivery status:', dbErr);
-  } finally {
-    client.release();
   }
 
   return { ok, status, error };
@@ -262,23 +275,25 @@ export function emitWebhookEvent(
   source: WebhookSource = 'web'
 ): void {
   void (async () => {
-    const client = await getSystemClient();
     try {
-      const res = await client.query(
-        `SELECT * FROM public.user_webhooks
-         WHERE user_id = $1 AND enabled = true AND $2 = ANY(events)`,
-        [userId, event]
-      );
-      if (res.rows.length === 0) return;
+      let webhooks: UserWebhooks[] = [];
+      const client = await getSystemClient();
+      try {
+        const res = await client.query(
+          `SELECT * FROM public.user_webhooks
+           WHERE user_id = $1 AND enabled = true AND $2 = ANY(events)`,
+          [userId, event]
+        );
+        webhooks = res.rows as UserWebhooks[];
+      } finally {
+        client.release();
+      }
+      if (webhooks.length === 0) return;
       await Promise.allSettled(
-        (res.rows as UserWebhooks[]).map((wh) =>
-          deliverWebhook(wh, event, data, source)
-        )
+        webhooks.map((wh) => deliverWebhook(wh, event, data, source))
       );
     } catch (err) {
       log('warn', `Failed to emit webhook ${event} for user ${userId}:`, err);
-    } finally {
-      client.release();
     }
   })();
 }

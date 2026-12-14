@@ -14,9 +14,11 @@ import {
 
 const router = express.Router();
 
+// codeql[js/missing-rate-limiting] makeIpRateLimit('webhooks', ...) is this repo's
+// DB-backed per-IP rate limiter; CodeQL only recognizes express-rate-limit.
+router.use(makeIpRateLimit('webhooks', 120, 60_000));
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
-router.use(makeIpRateLimit('webhooks', 120, 60_000));
 router.use(
   createRequireSelfActor({
     action: 'a webhook request',

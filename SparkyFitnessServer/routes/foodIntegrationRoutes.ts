@@ -2,6 +2,7 @@ import express from 'express';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'multer'
 import multer from 'multer';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
+import { makeIpRateLimit } from '../middleware/ipRateLimit.js';
 import preferenceService from '../services/preferenceService.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import foodService from '../services/foodService.js';
@@ -1362,8 +1363,13 @@ router.delete(
   }
 );
 
+const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
+
+// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit) is this
+// repo's DB-backed per-IP rate limiter; CodeQL only recognizes express-rate-limit.
 router.post(
   '/opennutrition/sync',
+  openNutritionRateLimit,
   authenticate,
   isAdmin,
   cnfUpload.single('file'),
@@ -1415,12 +1421,21 @@ router.post(
   }
 );
 
-router.get('/opennutrition/status', authenticate, isAdmin, async (req, res) => {
-  res.json(await getOpenNutritionImportStatus(req.userId!));
-});
+// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit)
+router.get(
+  '/opennutrition/status',
+  openNutritionRateLimit,
+  authenticate,
+  isAdmin,
+  async (req, res) => {
+    res.json(await getOpenNutritionImportStatus(req.userId!));
+  }
+);
 
+// codeql[js/missing-rate-limiting] openNutritionRateLimit (makeIpRateLimit)
 router.delete(
   '/opennutrition',
+  openNutritionRateLimit,
   authenticate,
   isAdmin,
   async (_req, res, next) => {
