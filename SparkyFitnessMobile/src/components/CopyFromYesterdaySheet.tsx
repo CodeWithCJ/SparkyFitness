@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import {
   forwardRef,
   useCallback,
@@ -56,6 +58,7 @@ const CopyFromYesterdaySheet = forwardRef<
   ]) as [string, string, string, string];
 
   const [targetDate, setTargetDate] = useState<string>('');
+  const copyTime = useCopyTime(targetDate);
   const [checkedMealIds, setCheckedMealIds] = useState<Set<string>>(new Set());
 
   const [isOpen, setIsOpen] = useState(false);
@@ -169,8 +172,14 @@ const CopyFromYesterdaySheet = forwardRef<
     // the pre-checked meal keeps checkedIds nonempty and the button would copy
     // a possibly-empty meal. Wait until availability is known.
     if (summaryLoading || checkedIds.length === 0) return;
-    onCopy({ kind: 'selected', mealIds: checkedIds, targetDate });
-  }, [summaryLoading, checkedIds, targetDate, onCopy]);
+    onCopy({
+      kind: 'selected',
+      mealIds: checkedIds,
+      targetDate,
+      ...(checkedIds.length === 1 &&
+        copyTime.enabled && { useCurrentTime: true }),
+    });
+  }, [summaryLoading, checkedIds, targetDate, onCopy, copyTime.enabled]);
 
   const handleCopyAll = useCallback(() => {
     if (!hasAnySourceEntries) return;
@@ -276,6 +285,7 @@ const CopyFromYesterdaySheet = forwardRef<
                 </View>
               )}
 
+              {checkedIds.length === 1 && <CopyTimeToggle {...copyTime} />}
               <View className="flex-row gap-3">
                 <View className="flex-1">
                   <Button

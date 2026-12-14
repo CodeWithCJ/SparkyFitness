@@ -13,6 +13,9 @@ import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: async () => 'America/Los_Angeles',
+}));
 vi.mock('../models/familyAccessRepository');
 vi.mock('../models/foodRepository');
 vi.mock('../models/foodEntryMealRepository');
@@ -369,6 +372,49 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       undefined
     );
   });
+
+  it.each([
+    ['2026-06-09', true, '20:45:00'],
+    ['2026-06-09', false, '07:30:00'],
+    ['2026-06-10', true, '07:30:00'],
+    ['2026-06-08', true, '07:30:00'],
+  ] as const)(
+    'copies to %s with useCurrentTime=%s',
+    async (day, enabled, expected) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-06-10T03:45:21Z'));
+        vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
+          { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
+        ]);
+        vi.mocked(
+          foodRepository.getFoodEntriesByDateAndMealType
+        ).mockResolvedValue(
+          ['a', 'b'].map((food_id) => ({
+            ...mockEntry,
+            food_id,
+            entry_time: '07:30:00',
+          }))
+        );
+        vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([]);
+        await copyFoodEntriesFromYesterday(
+          'user-1',
+          'user-1',
+          'Lunch',
+          day,
+          enabled
+        );
+        expect(
+          vi.mocked(foodRepository.bulkCreateFoodEntries).mock.calls[0]?.[0]
+        ).toEqual([
+          expect.objectContaining({ entry_time: expected }),
+          expect.objectContaining({ entry_time: expected }),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it('copyFoodEntries resolves a custom type by its name and queries by canonical id', async () => {
     vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([

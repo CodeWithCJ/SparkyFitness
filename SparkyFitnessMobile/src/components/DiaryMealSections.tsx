@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import { useRef } from 'react';
 import { Text, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +28,7 @@ export default function DiaryMealSections({
   const { t } = useTranslation();
   const accent = useCSSVariable('--color-accent-primary') as string;
   const previousDay = addDays(date, -1);
+  const copyTime = useCopyTime(date);
   const source = useFoodEntriesRange({
     enabled: !offline,
     startDate: previousDay,
@@ -42,7 +45,12 @@ export default function DiaryMealSections({
     if (copying.current) return;
     copying.current = true;
     copyFromYesterday(
-      { kind: 'selected', mealIds: [id], targetDate: date },
+      {
+        kind: 'selected',
+        mealIds: [id],
+        targetDate: date,
+        ...(copyTime.enabled && { useCurrentTime: true }),
+      },
       {
         onSettled: async () => {
           try {
@@ -82,29 +90,32 @@ export default function DiaryMealSections({
           defaultValue: 'Copy from yesterday',
         });
         return (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={[copyLabel, names].filter(Boolean).join(', ')}
-            disabled={isPending}
-            onPress={() => copyMeal(id)}
-            className="ml-11 min-h-11 flex-row items-center gap-2 border-t border-border"
-          >
-            <Icon name="copy" size={16} color={accent} />
-            <Text
-              className="shrink text-sm font-semibold text-accent-primary"
-              numberOfLines={1}
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={[copyLabel, names].filter(Boolean).join(', ')}
+              disabled={isPending}
+              onPress={() => copyMeal(id)}
+              className="ml-11 min-h-11 flex-row items-center gap-2 border-t border-border"
             >
-              {copyLabel}
-            </Text>
-            {names ? (
+              <Icon name="copy" size={16} color={accent} />
               <Text
-                className="flex-1 text-sm text-text-muted"
+                className="shrink text-sm font-semibold text-accent-primary"
                 numberOfLines={1}
               >
-                {names}
+                {copyLabel}
               </Text>
-            ) : null}
-          </Pressable>
+              {names ? (
+                <Text
+                  className="flex-1 text-sm text-text-muted"
+                  numberOfLines={1}
+                >
+                  {names}
+                </Text>
+              ) : null}
+            </Pressable>
+            <CopyTimeToggle {...copyTime} />
+          </>
         );
       }}
     />

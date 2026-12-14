@@ -6,6 +6,10 @@ import type { FoodEntry } from '../../src/types/foodEntries';
 import { useFoodEntriesRange } from '../../src/hooks/useFoodEntriesRange';
 
 const mockCopy = jest.fn();
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({ visible: false, enabled: false, change: jest.fn() }),
+}));
+
 jest.mock('../../src/hooks/useCopyFromYesterday', () => ({
   useCopyFromYesterday: () => ({
     copyFromYesterday: mockCopy,

@@ -4881,6 +4881,7 @@
       "stepGoal": "Daily calorie goal"
     },
     "copyAllError": "Failed to copy entire day.",
+    "copyAtCurrentTime": "Set eaten time to now",
     "copyAllFromYesterday": "Copy all from yesterday",
     "copyAllSuccess": "Entire day copied successfully.",
     "copyAllToDate": "Copy entire day to date",

@@ -5,6 +5,10 @@ import CopyFromYesterdaySheet, {
 } from '../../src/components/CopyFromYesterdaySheet';
 import { initializeI18n } from '../../src/localization/i18n';
 
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({ visible: true, enabled: true, change: jest.fn() }),
+}));
+
 jest.mock('../../src/hooks/useMealTypes', () => ({
   useMealTypes: jest.fn(),
 }));
@@ -62,6 +66,21 @@ describe('CopyFromYesterdaySheet', () => {
     ).toEqual({
       checked: false,
       disabled: false,
+    });
+  });
+
+  it('applies the remembered time choice to one meal only', () => {
+    const onCopy = jest.fn();
+    const ref = createRef<CopyFromYesterdaySheetRef>();
+    const view = render(<CopyFromYesterdaySheet ref={ref} onCopy={onCopy} />);
+    act(() => ref.current?.present('2026-11-20'));
+    expect(view.getByText('Set eaten time to now')).toBeTruthy();
+    fireEvent.press(view.getByLabelText('Copy Selected'));
+    expect(onCopy).toHaveBeenCalledWith({
+      kind: 'selected',
+      mealIds: ['breakfast-id'],
+      targetDate: '2026-11-20',
+      useCurrentTime: true,
     });
   });
 
@@ -149,6 +168,7 @@ describe('CopyFromYesterdaySheet', () => {
     expect(onCopy).toHaveBeenCalledWith({
       kind: 'selected',
       mealIds: ['breakfast-id'],
+      useCurrentTime: true,
       targetDate: '2026-11-20',
     });
   });

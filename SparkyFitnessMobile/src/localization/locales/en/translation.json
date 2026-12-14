@@ -6812,6 +6812,7 @@
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
+    "useCurrentTime": "Set eaten time to now",
     "title": "Copy from yesterday",
     "subtitle": "Bring yesterday’s meals into this day",
     "emptySource": "There is nothing to copy from yesterday.",

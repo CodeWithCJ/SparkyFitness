@@ -1,3 +1,4 @@
+import { useCopyTime } from '@/hooks/Diary/useCopyTime';
 import { useState, useEffect, useMemo } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
@@ -130,6 +131,7 @@ const Diary = () => {
     useState<HTMLDivElement | null>(null);
 
   const currentUserId = activeUserId;
+  const copyTimeChoice = useCopyTime(activeUserId);
   const { data: customNutrients, isLoading: customNutrientsLoading } =
     useCustomNutrients();
   const { data: availableMealTypes, isLoading: mealTypesLoading } =
@@ -270,6 +272,8 @@ const Diary = () => {
       await copyFoodEntries({
         sourceDate: selectedDate,
         sourceMealType: copySourceMealType,
+        ...(copyTimeChoice.enabled &&
+          targetDate === todayInZone(timezone) && { useCurrentTime: true }),
         targetDate,
         targetMealType,
       });
@@ -523,6 +527,7 @@ const Diary = () => {
         seamless: true,
         render: () => (
           <MealCard
+            copyTimeChoice={copyTimeChoice}
             meal={{
               ...getMealData(
                 mealTypeObj.name,
@@ -624,6 +629,7 @@ const Diary = () => {
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    copyTimeChoice,
     selectedDate,
     dayTotals,
     foodEntries,
@@ -712,6 +718,7 @@ const Diary = () => {
           isOpen={isCopyDialogOpen}
           onClose={() => setIsCopyDialogOpen(false)}
           onCopy={handleCopyFoodEntries}
+          copyTimeChoice={copyTimeChoice}
           sourceMealType={copySourceMealType}
         />
       )}

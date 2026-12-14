@@ -16,7 +16,12 @@ import { invalidateFoodCache } from './invalidateFoodCache';
  * name, so sending the id avoids resolving to the wrong meal.
  */
 export type CopyFromYesterdayPayload =
-  | { kind: 'selected'; mealIds: string[]; targetDate: string }
+  | {
+      kind: 'selected';
+      mealIds: string[];
+      targetDate: string;
+      useCurrentTime?: boolean;
+    }
   | { kind: 'all'; targetDate: string };
 
 export function useCopyFromYesterday() {
@@ -42,6 +47,8 @@ export function useCopyFromYesterday() {
         await copyFoodEntriesFromYesterday(
           {
             mealType: mealId,
+            ...(payload.mealIds.length === 1 &&
+              payload.useCurrentTime && { useCurrentTime: true }),
             targetDate: payload.targetDate,
           },
           serverConfig ?? undefined

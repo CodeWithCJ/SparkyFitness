@@ -5,6 +5,10 @@ import CopyMealSheet, {
 } from '../../src/components/CopyMealSheet';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({ visible: false, enabled: false, change: jest.fn() }),
+}));
+
 jest.mock('../../src/hooks/useMealTypes', () => ({
   useMealTypes: () => ({
     mealTypes: [

@@ -1,3 +1,4 @@
+import { CopyTimeToggle, type CopyTimeChoice } from './CopyTimeToggle';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -247,6 +248,7 @@ interface MealCardProps {
     itemType: 'foodEntry' | 'foodEntryMeal'
   ) => Promise<void>;
   getEntryNutrition: (entry: FoodEntry | FoodEntryMeal) => MealTotals;
+  copyTimeChoice?: CopyTimeChoice;
   onCopyClick: (mealType: string) => void;
   /** Copies one logged food; omitted where copying isn't offered. */
   onCopyEntry?: (entry: FoodEntry) => void;
@@ -270,6 +272,7 @@ const MealCard = ({
   onEditEntry,
   onRemoveEntry,
   getEntryNutrition,
+  copyTimeChoice,
   onCopyClick,
   onCopyEntry,
   onCopyFamilyClick,
@@ -463,6 +466,8 @@ const MealCard = ({
     copyFoodEntriesFromYesterday({
       mealType: meal.type,
       targetDate: selectedDate,
+      ...(copyTimeChoice?.enabled &&
+        selectedDateRelation === 'today' && { useCurrentTime: true }),
     });
   };
 
@@ -629,6 +634,9 @@ const MealCard = ({
               >
                 <History className="w-4 h-4" />
               </Button>
+              {selectedDateRelation === 'today' && copyTimeChoice && (
+                <CopyTimeToggle {...copyTimeChoice} />
+              )}
               <Button
                 size="default"
                 onClick={() => onConvertToMealClick(meal.type)}

@@ -238,6 +238,7 @@ export async function moveDiaryEntries(
 }
 
 export interface CopyFoodEntriesPayload {
+  useCurrentTime?: boolean;
   sourceDate: string;
   sourceMealType: string;
   targetDate: string;
@@ -265,6 +266,7 @@ export const copyFoodEntries = async (
 };
 
 export interface CopyFoodEntriesFromYesterdayPayload {
+  useCurrentTime?: boolean;
   mealType: string;
   targetDate: string;
 }

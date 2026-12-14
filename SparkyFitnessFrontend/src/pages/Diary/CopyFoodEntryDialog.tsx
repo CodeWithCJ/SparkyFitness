@@ -1,3 +1,4 @@
+import { CopyTimeToggle, type CopyTimeChoice } from './CopyTimeToggle';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -40,6 +41,7 @@ import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 export type CopyQuickTarget = 'now' | 'today' | 'tomorrow';
 
 interface CopyFoodEntryDialogProps {
+  copyTimeChoice?: CopyTimeChoice;
   isOpen: boolean;
   onClose: () => void;
   /** `quickTarget` is the quick choice behind the date, if one was used. */
@@ -54,6 +56,7 @@ interface CopyFoodEntryDialogProps {
 }
 
 const CopyFoodEntryDialog = ({
+  copyTimeChoice,
   isOpen,
   onClose,
   onCopy,
@@ -73,8 +76,7 @@ const CopyFoodEntryDialog = ({
   const isAllDayCopy = sourceMealType === 'all';
   const isSingleFood = foodName !== undefined;
   const [quickTarget, setQuickTarget] = useState<CopyQuickTarget | null>(null);
-  // Now logs a single food at the current time. Copying a meal or a day keeps
-  // each entry's own time, so those get Today and Tomorrow only.
+  // Single foods have their own Now shortcut.
   const quickTargets: CopyQuickTarget[] = isSingleFood
     ? ['now', 'today', 'tomorrow']
     : ['today', 'tomorrow'];
@@ -114,16 +116,20 @@ const CopyFoodEntryDialog = ({
     }
   }
 
+  const targetDay = (selectedDate: Date) => {
+    // Quick targets resolve against the preference timezone's calendar day,
+    // so a browser in another zone (or a DST change) can't shift them.
+    const formattedDate = quickTarget
+      ? addCalendarDays(
+          todayInZone(timezone),
+          quickTarget === 'tomorrow' ? 1 : 0
+        )
+      : formatDateInUserTimezone(selectedDate, 'yyyy-MM-dd');
+    return formattedDate;
+  };
   const handleCopyClick = () => {
     if (selectedDate) {
-      // Quick targets resolve against the preference timezone's calendar day,
-      // so a browser in another zone (or a DST change) can't shift them.
-      const formattedDate = quickTarget
-        ? addCalendarDays(
-            todayInZone(timezone),
-            quickTarget === 'tomorrow' ? 1 : 0
-          )
-        : formatDateInUserTimezone(selectedDate, 'yyyy-MM-dd');
+      const formattedDate = targetDay(selectedDate);
       info(
         loggingLevel,
         `Attempting to copy to date: ${formattedDate}, meal type: ${selectedMealType}`
@@ -264,6 +270,13 @@ const CopyFoodEntryDialog = ({
             </div>
           )}
         </div>
+        {copyTimeChoice &&
+          !isSingleFood &&
+          !isAllDayCopy &&
+          selectedDate &&
+          targetDay(selectedDate) === todayInZone(timezone) && (
+            <CopyTimeToggle {...copyTimeChoice} />
+          )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel', 'Cancel')}
