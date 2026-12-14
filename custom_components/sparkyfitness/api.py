@@ -209,6 +209,7 @@ class SparkyFitnessClient:
             if isinstance(container, int)
             else (int(raw) if raw.isascii() and raw.isdigit() else None)
         )
+        name_matches: list[int] = []
         by_id: int | None = None
         for item in containers:
             if not isinstance(item, dict):
@@ -222,9 +223,15 @@ class SparkyFitnessClient:
                 and isinstance(name, str)
                 and name.strip().casefold() == wanted_name
             ):
-                return cid
+                name_matches.append(cid)
             if wanted_id is not None and cid == wanted_id:
                 by_id = cid
+        if len(name_matches) == 1:
+            return name_matches[0]
+        if len(name_matches) > 1:
+            raise SparkyFitnessError(
+                f"Multiple drink containers match '{container}'; use the integer container id instead"
+            )
         if by_id is not None:
             return by_id
         raise SparkyFitnessError(f"No drink container named '{container}'")

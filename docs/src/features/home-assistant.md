@@ -46,7 +46,7 @@ A sensor reads *unknown* when the server has nothing for it or its feature is of
 
 **once_per_day** skips the dose when that medication is already logged today, so a button pressed twice logs one dose. Two calls in the same moment can still both log.
 
-`sparkyfitness.log_drink` logs a saved water container or quick-add drink preset (including any linked food entry and hydration factor), rather than a raw millilitre amount.
+**Log drink.** `sparkyfitness.log_drink` logs a saved water container or quick-add drink preset (including any linked food entry and hydration factor), rather than a raw millilitre amount.
 
 ## Good to know
 

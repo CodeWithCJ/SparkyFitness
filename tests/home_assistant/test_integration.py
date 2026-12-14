@@ -114,14 +114,21 @@ async def test_resolve_container_by_name_or_id(client, fake):
     fake.responses[("GET", "/api/water-containers")] = [
         {"id": 2, "name": "12oz Can"},
         {"id": 5, "name": "Drip Coffee"},
+        {"id": 6, "name": "Coffee"},
+        {"id": 7, "name": "coffee"},
         {"id": 9, "name": "5"},
     ]
     assert await client.resolve_container_id("  drip coffee ") == 5
     assert await client.resolve_container_id("2") == 2
     assert await client.resolve_container_id(" 2 ") == 2
     assert await client.resolve_container_id(5) == 5
+    assert await client.resolve_container_id(6) == 6
+    assert await client.resolve_container_id(7) == 7
     # A literal name match wins over a numeric id when a string is passed.
     assert await client.resolve_container_id("5") == 9
+    # Ambiguous case-insensitive names must fail and ask for an integer id.
+    with pytest.raises(SparkyFitnessError, match="integer container id"):
+        await client.resolve_container_id("Coffee")
     # Unknown ids must raise rather than letting the server silently log 250 mL.
     for bad in ("Tea", "999", 999, "0", 0, "-1", "", "   ", True):
         with pytest.raises(SparkyFitnessError):
@@ -461,6 +468,8 @@ async def test_log_drink_service_resolves_logs_and_refreshes(client, fake):
 
     fake.responses[("GET", "/api/water-containers")] = [
         {"id": 5, "name": "Drip Coffee"},
+        {"id": 6, "name": "Coffee"},
+        {"id": 7, "name": "coffee"},
         {"id": 9, "name": "5"},
     ]
     handlers = {}
@@ -535,11 +544,12 @@ async def test_log_drink_service_resolves_logs_and_refreshes(client, fake):
         with pytest.raises(integration.vol.Invalid):
             schemas["log_drink"](bad_payload)
 
-    # Unknown container raises HomeAssistantError without writing.
+    # Unknown or ambiguous container raises HomeAssistantError without writing.
     writes_before = len(fake.writes())
-    call.data = schemas["log_drink"]({"container": "999"})
-    with pytest.raises(HomeAssistantError):
-        await handlers["log_drink"](call)
+    for unresolved in ("999", "Coffee"):
+        call.data = schemas["log_drink"]({"container": unresolved})
+        with pytest.raises(HomeAssistantError):
+            await handlers["log_drink"](call)
     assert len(fake.writes()) == writes_before
 
 
