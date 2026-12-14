@@ -22434,7 +22434,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           energy: new Map([[ownedEntry2, 22]]),
           durations: new Map(),
           durationFromTimeline: false,
-          hrSources: new Map(),
+          hrSources: new Map([[ownedEntry2, 'watch']]),
           handledBatchClientIds: new Set(['pre-restore-2']),
           entryDate: '2026-12-10',
           unposted: true,
