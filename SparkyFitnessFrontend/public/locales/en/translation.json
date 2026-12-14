@@ -3041,7 +3041,11 @@
         "readFailed": "Failed to read clinical health document"
       },
       "importButton": "Import",
-      "title": "Data Import"
+      "title": "Data Import",
+      "cycle": {
+        "title": "Period History (Flo or CSV)",
+        "description": "Bring your periods, symptoms, moods and tests from Flo's data export or a CSV file."
+      }
     },
     "developerResources": {
       "description": "Access API documentation and resources",
@@ -6734,6 +6738,7 @@
     "rem": "REM",
     "light": "Light",
     "awake": "Awake",
+    "asleep": "Asleep (unspecified)",
     "core": "Core",
     "sleepConsistency": "Sleep Consistency",
     "bedtime": "Bedtime",
@@ -8303,6 +8308,10 @@
       "calorieThresholdHint": "Snacks or drinks below this value (e.g. black coffee, water, electrolytes) will not break or restart your fast.",
       "preEndAlert": "Pre-Goal Warning (minutes)",
       "preEndAlertHint": "How many minutes before reaching your target fasting goal to receive a reminder notification.",
+      "mealDuration": "Meal duration",
+      "mealDurationOff": "Off",
+      "mealDurationMinutes": "{{minutes}} min",
+      "mealDurationHint": "How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.",
       "notifications": "Fasting Alerts",
       "eatingWindowAlert": "Goal & Eating Window Notifications",
       "eatingWindowAlertDesc": "Receive alerts when your fasting goal is reached and when your eating window opens.",
@@ -13117,5 +13126,58 @@
       "success": "Workouts added. Find them under your presets and plans.",
       "fromFile": "Import from file"
     }
+  },
+  "cycleImport": {
+    "skip": {
+      "periodBadStart": "Periods with an unreadable start date",
+      "periodEndsBeforeStart": "Periods that end before they start",
+      "periodTooLong": "Periods longer than 15 days (only the first 15 days are imported)",
+      "badDate": "Entries with an unreadable date",
+      "noCategory": "Entries with no type",
+      "futureDate": "Days in the future"
+    },
+    "intro": "Bring your period history from another app. Choose the JSON file Flo sends when you ask it for your data (unzip it first), or a CSV file; you can pick its columns and date format. Nothing you've already logged is changed.",
+    "downloadTemplate": "Download the CSV template",
+    "chooseFile": "File (Flo .json or .csv)",
+    "unreadable": "{{file}} isn't a Flo export or a CSV, or it has nothing to import.",
+    "previewFlo": "Flo export",
+    "previewCsv": "CSV file",
+    "range_one": "{{count}} day, {{from}} to {{to}}",
+    "range_other": "{{count}} days, {{from}} to {{to}}",
+    "periods": "Periods: {{count}}",
+    "flowDays": "Days with flow: {{count}}",
+    "symptoms": "Symptoms: {{count}}",
+    "moods": "Days with a mood: {{count}}",
+    "tests": "Ovulation and pregnancy tests: {{count}}",
+    "unmatchedTitle": "Logged in the file but not tracked in SparkyFitness",
+    "unmatchedItem": "{{name}} × {{count}}",
+    "unmatchedMore": "and {{count}} more",
+    "keepUnmatched": "Keep these in each day's note",
+    "skippedTitle": "Left out",
+    "skippedItem": "{{reason}}: {{count}}",
+    "import_one": "Import {{count}} day",
+    "import_other": "Import {{count}} days",
+    "failed": "The import didn't finish. Check your cycle history, then try again: importing twice adds nothing.",
+    "done": "Import finished",
+    "doneSummary": "Added {{flowDays}} days with flow, {{symptoms}} symptoms, {{moods}} moods, {{tests}} tests, {{bodySigns}} discharge or sex-drive entries and {{notes}} notes.",
+    "keptExisting_one": "{{count}} value was already logged and was kept as it was.",
+    "keptExisting_other": "{{count}} values were already logged and were kept as they were.",
+    "bodySigns": "Discharge and sex drive: {{count}}",
+    "changeColumns": "Choose columns",
+    "noDays": "No days could be read. Check the date format and the columns.",
+    "needDateColumn": "Choose which column holds the date.",
+    "field": {
+      "date": "Required. The day, in the date format chosen above.",
+      "flow": "spotting, light, medium or heavy. yes means medium.",
+      "symptoms": "Names such as cramps or headache, split by ;",
+      "moods": "Names such as happy or sad, split by ;",
+      "ovulation_test": "negative, low, high or peak.",
+      "pregnancy_test": "negative, faint or positive.",
+      "intercourse": "protected, unprotected or yes.",
+      "notes": "Any text."
+    },
+    "otherColumns": "Other columns. Ticked ones are kept in each day's note.",
+    "ambiguousDates": "These dates could also be {{format}}. Check the preview.",
+    "tooLarge": "This file is too large to import in one go (at most 10,000 days and 50,000 symptoms). Split it and import the parts."
   }
 }

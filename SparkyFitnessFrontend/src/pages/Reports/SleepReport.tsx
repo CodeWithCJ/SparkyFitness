@@ -17,6 +17,7 @@ import {
   keepMostDetailedSleepEntries,
   mainSleepEntry,
   sleepScoreOf,
+  hasMeasuredSleepStages,
 } from '@workspace/shared';
 import {
   formatSecondsToHHMM,
@@ -151,7 +152,14 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
         let totalTimeAsleepInSeconds = 0;
 
         const allStageEvents: SleepStageEvent[] = [];
-        const aggregatedStages = { deep: 0, rem: 0, light: 0, awake: 0 };
+        const aggregatedStages = {
+          deep: 0,
+          rem: 0,
+          light: 0,
+          awake: 0,
+          // Asleep, stage unspecified (#4126).
+          unspecified: 0,
+        };
 
         entries.forEach((entry) => {
           totalDurationInSeconds += entry.duration_in_seconds;
@@ -168,14 +176,26 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
                 aggregatedStages.light += event.duration_in_seconds / 60;
               if (event.stage_type === 'awake')
                 aggregatedStages.awake += event.duration_in_seconds / 60;
+              if (event.stage_type === 'asleep')
+                aggregatedStages.unspecified += event.duration_in_seconds / 60;
             });
           }
+          if (entry.stage_events?.length) return;
+          // No timeline. A source may still send totals (Oura does); with
+          // neither, the time asleep is sleep nobody staged (#4126): shown as
+          // unspecified, never as light sleep.
+          if (hasMeasuredSleepStages(entry)) {
+            aggregatedStages.deep += Number(entry.deep_sleep_seconds ?? 0) / 60;
+            aggregatedStages.rem += Number(entry.rem_sleep_seconds ?? 0) / 60;
+            aggregatedStages.light +=
+              Number(entry.light_sleep_seconds ?? 0) / 60;
+            aggregatedStages.awake +=
+              Number(entry.awake_sleep_seconds ?? 0) / 60;
+          } else {
+            aggregatedStages.unspecified +=
+              (entry.time_asleep_in_seconds || 0) / 60;
+          }
         });
-
-        // If no detailed stage events, consider the entire timeAsleep as light sleep
-        if (allStageEvents.length === 0 && totalTimeAsleepInSeconds > 0) {
-          aggregatedStages.light = totalTimeAsleepInSeconds / 60;
-        }
 
         // The day's score is its main sleep's (device's own when it gave one,
         // else Sparky's), the same night the Daily Scores ring shows; a nap
@@ -212,7 +232,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
             rem: aggregatedStages.rem,
             light: aggregatedStages.light,
             awake: aggregatedStages.awake,
-            unspecified: 0,
+            unspecified: aggregatedStages.unspecified,
           },
           awakePeriods:
             entries.reduce((acc, e) => acc + (e.awake_count || 0), 0) ||

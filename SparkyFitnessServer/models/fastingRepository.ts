@@ -232,7 +232,8 @@ async function findFastNearStartTime(
   userId: string,
   startTime: string | Date,
   toleranceMinutes = 60,
-  dbClient?: PoolClient
+  dbClient?: PoolClient,
+  cancelledLast = false
 ): Promise<{
   id: string;
   status: string;
@@ -246,9 +247,10 @@ async function findFastNearStartTime(
        WHERE user_id = $1
          AND start_time >= ($2::timestamptz - ($3 || ' minutes')::interval)
          AND start_time <= ($2::timestamptz + ($3 || ' minutes')::interval)
-       ORDER BY ABS(EXTRACT(EPOCH FROM (start_time - $2::timestamptz))) ASC
+       ORDER BY ($4::boolean AND status = 'CANCELLED'),
+         ABS(EXTRACT(EPOCH FROM (start_time - $2::timestamptz))) ASC
        LIMIT 1`,
-      [userId, startTime, toleranceMinutes]
+      [userId, startTime, toleranceMinutes, cancelledLast]
     );
     return (
       (result.rows[0] as {

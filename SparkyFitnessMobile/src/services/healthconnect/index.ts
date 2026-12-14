@@ -1947,7 +1947,8 @@ export const keepMostDetailedSleepSessions = (
         start: w.startMs,
         end: w.endMs,
         detail: {
-          stageKinds: new Set(kinds).size,
+          // As the shared rule: unstaged sleep is not a kind of staging.
+          stageKinds: new Set(kinds.filter((kind) => kind !== 'asleep')).size,
           measures: 0,
           segments: kinds.length,
           durationSeconds: (w.endMs - w.startMs) / 1000,
