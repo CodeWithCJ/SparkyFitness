@@ -235,9 +235,12 @@ async function loadRecording(
 }
 
 /**
- * The day's heart rate buckets for a workout on `day`: that day and the next,
- * as the web activity report reads them, so a workout running past midnight
- * keeps its later samples.
+ * The heart rate buckets for a workout logged on `day`: the day before, that
+ * day and the next. Buckets are dated in the user's timezone and the entry in
+ * the one it was recorded in, so a workout just after midnight in a zone ahead
+ * of the user's sits on the previous bucket, and one running past midnight
+ * continues on the next. buildWorkoutHeartRateSeries keeps only the workout's
+ * own samples.
  */
 function readHeartRateBuckets(
   userId: string,
@@ -247,7 +250,7 @@ function readHeartRateBuckets(
     userId,
     userId,
     'heart_rate',
-    day,
+    addDays(day, -1),
     addDays(day, 1)
   );
 }

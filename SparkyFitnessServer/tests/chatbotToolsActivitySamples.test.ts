@@ -411,12 +411,12 @@ describe('sparky_get_activity_samples background heart rate', () => {
     );
     expect(out).toContain('0 | 101 | 101 | - | 1');
     expect(out).toContain('1 | 103 | 103 | - | 1');
-    // The entry day and the next, as the web activity report reads them.
+    // The day before the entry day through the day after.
     expect(healthSamples).toHaveBeenCalledWith(
       USER,
       USER,
       'heart_rate',
-      DAY,
+      '2030-01-14',
       '2030-01-16'
     );
   });
@@ -516,6 +516,33 @@ describe('sparky_get_activity_samples background heart rate', () => {
     healthSamples.mockResolvedValue(background(inWindow));
 
     expect(await run({ exercise_entry_id: ENTRY_A })).toContain(
+      '- Heart rate: avg 102, max 103 bpm'
+    );
+  });
+
+  it('reads the day before when the workout started before midnight in the user timezone', async () => {
+    // 00:30 in Berlin on the entry day is 18:30 the day before in New York,
+    // so the samples sit on the previous day's row.
+    const lateEntry = {
+      ...header(ENTRY_A, 'Rowing'),
+      entry_time: '00:30:00',
+      record_timezone: 'Europe/Berlin',
+    };
+    entryById.mockResolvedValue({ ...lateEntry, user_id: USER });
+    headersByDate.mockResolvedValue([lateEntry]);
+    healthSamples.mockImplementation(async (_u, _a, _m, start, end) =>
+      start <= '2030-01-14' && '2030-01-14' <= end
+        ? background([
+            { t: '2030-01-14T23:31:00.000Z', bpm: 101 },
+            { t: '2030-01-14T23:32:00.000Z', bpm: 103 },
+          ])
+        : []
+    );
+
+    expect(await run({ exercise_entry_id: ENTRY_A })).toContain(
+      '- Heart rate: avg 102, max 103 bpm'
+    );
+    expect(await run({ date: DAY })).toContain(
       '- Heart rate: avg 102, max 103 bpm'
     );
   });
