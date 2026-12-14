@@ -448,6 +448,9 @@ export function useCustomFoodForm({
   const partiallySavedFoodRef = useRef<Food | null>(null);
   const createProgressRef = useRef<FoodCreateProgress>({});
   const [initialPortionReference, setInitialPortionReference] = useState('');
+  const canonicalCarbsByIdRef = useRef<
+    Map<string, { carbs?: number; dietary_fiber?: number }>
+  >(new Map());
   const [variantMeta, setVariantMeta] = useState<VariantMeta[]>([]);
   const [variants, setVariants] = useState<GroupedFormFoodVariant[]>([]);
   const portionReference =
@@ -592,6 +595,19 @@ export function useCustomFoodForm({
       options: { autoScaleIntent: boolean; hasTrustedBase: boolean }
     ) => {
       const rawMatches = applyProviderMatchesToVariants(grouped);
+      const nextCanonical = new Map<
+        string,
+        { carbs?: number; dietary_fiber?: number }
+      >();
+      for (const raw of rawMatches) {
+        if (raw.id) {
+          nextCanonical.set(raw.id, {
+            carbs: raw.carbs,
+            dietary_fiber: raw.dietary_fiber,
+          });
+        }
+      }
+      canonicalCarbsByIdRef.current = nextCanonical;
       const withMatches =
         carbDisplayBasis === 'excluding_fiber'
           ? rawMatches.map((v) => ({
@@ -1714,16 +1730,33 @@ export function useCustomFoodForm({
         foodData,
         variants: expandedVariants.map((v) => {
           const mapped = formVariantToFoodVariant(v);
-          return carbDisplayBasis === 'excluding_fiber'
-            ? {
-                ...mapped,
-                carbs: toStoredTotalCarbs(
-                  mapped.carbs,
-                  mapped.dietary_fiber,
-                  carbDisplayBasis
-                ),
-              }
-            : mapped;
+          if (carbDisplayBasis !== 'excluding_fiber') return mapped;
+          const canonical = mapped.id
+            ? canonicalCarbsByIdRef.current.get(mapped.id)
+            : undefined;
+          if (
+            canonical &&
+            mapped.carbs ===
+              toDisplayCarbs(
+                canonical.carbs,
+                canonical.dietary_fiber,
+                carbDisplayBasis
+              ) &&
+            mapped.dietary_fiber === canonical.dietary_fiber
+          ) {
+            return {
+              ...mapped,
+              carbs: canonical.carbs ?? mapped.carbs,
+            };
+          }
+          return {
+            ...mapped,
+            carbs: toStoredTotalCarbs(
+              mapped.carbs,
+              mapped.dietary_fiber,
+              carbDisplayBasis
+            ),
+          };
         }),
         userId: user.id,
         foodId: food?.id || partiallySavedFoodRef.current?.id,

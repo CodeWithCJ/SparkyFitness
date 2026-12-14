@@ -7,6 +7,7 @@ import {
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../utils/outboundUrlPolicy.js';
 import { parseZipArchive } from '../utils/zipUtils.js';
+import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { beginBulkImport, readBulkImport } from './bulkImports.js';
 import {
   mapOpenNutritionRow,
@@ -167,6 +168,18 @@ export async function startOpenNutritionImport(
         skipEmptyLines: true,
       });
 
+      const headerFields = (parsed.meta.fields ?? []).map((f) =>
+        f.trim().toLowerCase()
+      );
+      if (
+        !headerFields.includes('name') ||
+        (!headerFields.includes('id') && !headerFields.includes('food_id'))
+      ) {
+        throw new Error(
+          'Invalid OpenNutrition TSV headers: expected "name" and "id" (or "food_id").'
+        );
+      }
+
       const mapped: OpenNutritionMappedFood[] = [];
       for (const row of parsed.data) {
         const item = mapOpenNutritionRow(row);
@@ -183,8 +196,13 @@ export async function startOpenNutritionImport(
         startedAt,
       });
 
+      let interrupted = false;
       await withOpenNutritionMutationLock(async () => {
         for (const food of mapped) {
+          if (isShuttingDown()) {
+            interrupted = true;
+            break;
+          }
           await client.query('BEGIN');
           try {
             const existing = await client.query(
@@ -313,12 +331,18 @@ export async function startOpenNutritionImport(
       await handle.finish({
         ...defaultStatus(userId),
         isRunning: false,
-        status: 'completed',
+        status: interrupted ? 'failed' : 'completed',
         total,
         processed,
         imported,
         updated,
-        progress: 100,
+        progress:
+          interrupted && total > 0
+            ? Math.round((processed / total) * 100)
+            : 100,
+        ...(interrupted
+          ? { error: 'Import interrupted by server shutdown.' }
+          : {}),
         startedAt,
         completedAt: new Date().toISOString(),
       });
@@ -352,11 +376,45 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
   return withOpenNutritionMutationLock(async () => {
     const client = await getSystemClient();
     try {
-      const res = await client.query(
-        'DELETE FROM public.foods WHERE provider_type = $1 AND user_id IS NULL',
+      await client.query('BEGIN');
+      const allRes = await client.query(
+        `SELECT f.id,
+                (
+                  EXISTS (SELECT 1 FROM public.meal_foods mf WHERE mf.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.food_entries fe WHERE fe.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.user_favorite_foods uff WHERE uff.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.meal_plan_assignments mpa WHERE mpa.food_id = f.id)
+                ) AS has_refs
+         FROM public.foods f
+         WHERE f.provider_type = $1 AND f.user_id IS NULL`,
         [OPENNUTRITION_SOURCE]
       );
-      return { deletedCount: res.rowCount ?? 0 };
+      const rows = allRes.rows as { id: string; has_refs: boolean }[];
+      const referencedIds = rows.filter((r) => r.has_refs).map((r) => r.id);
+      const unreferencedIds = rows.filter((r) => !r.has_refs).map((r) => r.id);
+
+      let affected = 0;
+      if (referencedIds.length > 0) {
+        const hideRes = await client.query(
+          `UPDATE public.foods
+           SET is_quick_food = true, shared_with_public = false, updated_at = now()
+           WHERE id = ANY($1::uuid[]) AND (is_quick_food = false OR shared_with_public = true)`,
+          [referencedIds]
+        );
+        affected += hideRes.rowCount ?? 0;
+      }
+      if (unreferencedIds.length > 0) {
+        const delRes = await client.query(
+          'DELETE FROM public.foods WHERE id = ANY($1::uuid[])',
+          [unreferencedIds]
+        );
+        affected += delRes.rowCount ?? 0;
+      }
+      await client.query('COMMIT');
+      return { deletedCount: affected };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
     } finally {
       client.release();
     }

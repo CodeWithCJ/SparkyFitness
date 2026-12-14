@@ -36,16 +36,6 @@ ALTER TABLE public.user_preferences
   ADD CONSTRAINT user_preferences_carb_display_basis_check
   CHECK (carb_display_basis IN ('total', 'excluding_fiber'));
 
-ALTER TABLE public.foods
-  ADD COLUMN IF NOT EXISTS carb_basis TEXT;
-
-ALTER TABLE public.foods
-  DROP CONSTRAINT IF EXISTS foods_carb_basis_check;
-
-ALTER TABLE public.foods
-  ADD CONSTRAINT foods_carb_basis_check
-  CHECK (carb_basis IS NULL OR carb_basis IN ('total', 'net'));
-
 -- #3745: Global food serving unit preference (metric g/ml vs imperial oz/fl oz)
 ALTER TABLE public.user_preferences
   ADD COLUMN IF NOT EXISTS default_food_serving_unit TEXT NOT NULL DEFAULT 'metric';

@@ -1583,10 +1583,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
               </TouchableOpacity>
             ) : null}
             {(() => {
-              const cal = parseFloat(form.calories || '');
-              const p = parseFloat(form.protein || '');
-              const c = parseFloat(form.carbs || '');
-              const fib = parseFloat(form.fiber || '');
+              const cal = parseDecimalInput(form.calories || '');
+              const p = parseDecimalInput(form.protein || '');
+              const c = parseDecimalInput(form.carbs || '');
+              const fib = parseDecimalInput(form.fiber || '');
               const effectiveC =
                 useNetCarbs && Number.isFinite(c)
                   ? toStoredTotalCarbs(
@@ -1595,8 +1595,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
                       'excluding_fiber'
                     )
                   : c;
-              const f = parseFloat(form.fat || '');
-              const a = parseFloat(form.alcoholG || '');
+              const f = parseDecimalInput(form.fat || '');
+              const a = parseDecimalInput(form.alcoholG || '');
               const mismatch = macroCalorieMismatch({
                 calories: Number.isFinite(cal) ? cal : null,
                 protein: Number.isFinite(p) ? p : null,

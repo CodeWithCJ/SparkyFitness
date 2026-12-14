@@ -1081,15 +1081,17 @@ async function logWaterIntakeAmount(
       actingUserId,
       entryDate
     );
-    emitWebhookEvent(
-      authenticatedUserId,
-      'water.logged',
-      {
-        entry_date: entryDate,
-        water_ml: totals?.water_ml ?? null,
-      },
-      'web'
-    );
+    if (isUserInitiatedWebhookSource(source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'water.logged',
+        {
+          entry_date: entryDate,
+          water_ml: totals?.water_ml ?? null,
+        },
+        'web'
+      );
+    }
     return totals;
   } catch (error) {
     log(

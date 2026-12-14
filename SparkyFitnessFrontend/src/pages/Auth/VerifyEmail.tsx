@@ -12,14 +12,20 @@ export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const token = searchParams.get('token');
+  const errorParam = searchParams.get('error');
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>(
-    token ? 'verifying' : 'error'
+    errorParam ? 'error' : token ? 'verifying' : 'success'
   );
-  const [errorMessage, setErrorMessage] = useState<string>(() =>
-    token
-      ? ''
-      : t('auth.verifyEmailMissingToken', 'Missing verification token.')
-  );
+  const [errorMessage, setErrorMessage] = useState<string>(() => {
+    if (!errorParam) return '';
+    if (errorParam === 'token_expired' || errorParam === 'invalid_token') {
+      return t(
+        'auth.verifyEmailFailed',
+        'Verification link is invalid or expired.'
+      );
+    }
+    return errorParam;
+  });
   const [resendEmail, setResendEmail] = useState('');
   const [resending, setResending] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);

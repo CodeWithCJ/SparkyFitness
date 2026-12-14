@@ -596,6 +596,7 @@ const auth = betterAuth({
   },
   emailVerification: {
     sendOnSignUp: isSmtpConfigured(),
+    sendOnSignIn: isSmtpConfigured(),
     autoSignInAfterVerification: true,
     expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
     sendVerificationEmail: async ({ user, url }) => {
@@ -609,9 +610,7 @@ const auth = betterAuth({
   account: {
     accountLinking: {
       enabled: true,
-      // Existing users are backfilled (`email_verified = true`) and new SMTP
-      // users verify via emailVerification above; Better Auth's default gate
-      // (true) is kept so upgrading past 1.7 works cleanly (#2447).
+      requireLocalEmailVerified: isSmtpConfigured(),
       // Use a getter to ensure Better Auth always checks the current state of our dynamic list
       get trustedProviders() {
         log(

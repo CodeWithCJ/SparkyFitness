@@ -86,6 +86,7 @@ const OFF_FIELDS = [
   'serving_quantity_unit',
   'product_quantity_unit',
   'nutriments',
+  'countries_tags',
   'allergens_tags',
   'traces_tags',
   // Product photos: front image preferred, plain image_url as fallback.

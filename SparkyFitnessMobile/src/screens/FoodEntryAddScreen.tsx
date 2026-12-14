@@ -81,6 +81,8 @@ import {
   isRecipeImportProviderType,
   evaluateArithmetic,
   convertMetricServingForPreference,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import CookedWeightSection, {
   type CookedWeightResult,
@@ -586,7 +588,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         servingUnit: item.servingUnit,
         calories: item.calories != null ? String(item.calories) : '',
         protein: item.protein != null ? String(item.protein) : '',
-        carbs: item.carbs != null ? String(item.carbs) : '',
+        carbs:
+          item.carbs != null
+            ? String(
+                toDisplayCarbs(
+                  item.carbs,
+                  item.fiber ?? 0,
+                  showNetCarbs ? 'excluding_fiber' : 'total'
+                )
+              )
+            : '',
         fat: item.fat != null ? String(item.fat) : '',
         fiber: toFormString(item.fiber),
         saturatedFat: toFormString(item.saturatedFat),
@@ -1063,7 +1074,11 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       servingUnit: adjustedValues.servingUnit || activeVariant.servingUnit,
       calories: parseDecimalInput(adjustedValues.calories) || 0,
       protein: parseDecimalInput(adjustedValues.protein) || 0,
-      carbs: parseDecimalInput(adjustedValues.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(adjustedValues.carbs) || 0,
+        parseOptional(adjustedValues.fiber) ?? 0,
+        showNetCarbs ? 'excluding_fiber' : 'total'
+      ),
       fat: parseDecimalInput(adjustedValues.fat) || 0,
       fiber: parseOptional(adjustedValues.fiber),
       saturatedFat: parseOptional(adjustedValues.saturatedFat),
@@ -1082,6 +1097,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     };
   }, [
     adjustedValues,
+    showNetCarbs,
     activeVariant,
     isMealItem,
     effectiveMealFoods,

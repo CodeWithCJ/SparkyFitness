@@ -328,12 +328,15 @@ ${template.bodyText}
 async function sendVerificationEmail(
   toEmail: string,
   verifyUrl: string,
-  _language: string = DEFAULT_EMAIL_LANGUAGE
+  language: string = DEFAULT_EMAIL_LANGUAGE
 ): Promise<boolean> {
-  const subject = 'Verify your SparkyFitness email address';
-  const bodyText = `Click the link below to verify your email address (this link expires in ${MAGIC_LINK_EXPIRES_IN_MINUTES} minutes):\n\n${verifyUrl}\n\nIf you did not create an account, you can safely ignore this email.`;
-  const safeUrl = verifyUrl.replace(/"/g, '&quot;');
-  const bodyHtml = `<p>Click the link below to verify your email address (this link expires in ${MAGIC_LINK_EXPIRES_IN_MINUTES} minutes):</p><p><a href="${safeUrl}">Verify Email</a></p><p>If you did not create an account, you can safely ignore this email.</p>`;
+  const template = getEmailTemplate('emailVerification', language, {
+    verifyUrl,
+    expiresInMinutes: String(MAGIC_LINK_EXPIRES_IN_MINUTES),
+  });
+  const subject = template.subject;
+  const bodyText = template.bodyText;
+  const bodyHtml = template.bodyHtml;
 
   if (!isTransporterConfigured()) {
     log(

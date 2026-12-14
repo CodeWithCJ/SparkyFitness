@@ -7,11 +7,12 @@ import {
   OutboundUrlBlockedError,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../utils/outboundUrlPolicy.js';
-import type {
-  CreateWebhookInput,
-  UpdateWebhookInput,
-  UserWebhooks,
-  WebhookEventType,
+import {
+  isUserOriginatedSource,
+  type CreateWebhookInput,
+  type UpdateWebhookInput,
+  type UserWebhooks,
+  type WebhookEventType,
 } from '@workspace/shared';
 
 export type WebhookSource = 'web' | 'mobile' | 'chat' | 'mcp';
@@ -243,25 +244,9 @@ export async function sendTestWebhook(
   );
 }
 
-const EXTERNAL_SYNC_SOURCES = new Set([
-  'garmin',
-  'apple_health',
-  'health_connect',
-  'fitbit',
-  'withings',
-  'coros',
-  'oura',
-  'strava',
-  'hevy',
-  'polar',
-  'zepp',
-  'import',
-  'csv',
-]);
-
 export function isUserInitiatedWebhookSource(source: unknown): boolean {
   if (typeof source !== 'string' || !source.trim()) return true;
-  return !EXTERNAL_SYNC_SOURCES.has(source.trim().toLowerCase());
+  return isUserOriginatedSource(source);
 }
 
 /**
