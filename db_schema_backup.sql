@@ -5744,9 +5744,11 @@ CREATE TABLE public.user_fasting_preferences (
     eating_window_alert boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    meal_duration_minutes integer DEFAULT 0 NOT NULL,
     CONSTRAINT user_fasting_preferences_calorie_threshold_check CHECK (((calorie_threshold >= 0) AND (calorie_threshold <= 500))),
     CONSTRAINT user_fasting_preferences_eating_hours_check CHECK (((target_eating_hours >= (0)::numeric) AND (target_eating_hours <= (24)::numeric))),
     CONSTRAINT user_fasting_preferences_fasting_hours_check CHECK (((target_fasting_hours > (0)::numeric) AND (target_fasting_hours <= (168)::numeric))),
+    CONSTRAINT user_fasting_preferences_meal_duration_check CHECK (((meal_duration_minutes >= 0) AND (meal_duration_minutes <= 60))),
     CONSTRAINT user_fasting_preferences_pre_end_alert_check CHECK (((pre_end_alert_minutes >= 0) AND (pre_end_alert_minutes <= 180)))
 );
 
@@ -5777,6 +5779,13 @@ COMMENT ON COLUMN public.user_fasting_preferences.calorie_threshold IS 'Minimum 
 --
 
 COMMENT ON COLUMN public.user_fasting_preferences.pre_end_alert_minutes IS 'Advance warning notification in minutes before the target fasting goal is reached.';
+
+
+--
+-- Name: COLUMN user_fasting_preferences.meal_duration_minutes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_fasting_preferences.meal_duration_minutes IS 'Minutes after the last food of a meal before an automatically calculated fast starts (0 to 60). The meal keeps its own time.';
 
 
 --
