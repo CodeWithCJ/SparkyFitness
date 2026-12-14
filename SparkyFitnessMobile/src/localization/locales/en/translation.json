@@ -8370,7 +8370,7 @@
       "caloriesLabel": "Calories",
       "route": "Route",
       "routeA11y": "Route of this workout, from the green dot to the red ring",
-      "noRoute": "No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.",
+      "noRouteStored": "No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.",
       "heartRate": "Heart Rate",
       "average": "Avg {{value}}",
       "peak": "Max {{value}}",
