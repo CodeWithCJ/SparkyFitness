@@ -250,6 +250,21 @@ export function isUserInitiatedWebhookSource(source: unknown): boolean {
 }
 
 /**
+ * Resolves the webhook envelope `interface` value from an explicit caller
+ * interface or the entry's source tag, keeping it separate from sync source.
+ */
+export function resolveWebhookInterface(
+  source?: unknown,
+  explicitInterface?: WebhookSource
+): WebhookSource {
+  if (explicitInterface) return explicitInterface;
+  if (typeof source === 'string' && source.trim().toLowerCase() === 'sparky') {
+    return 'chat';
+  }
+  return 'web';
+}
+
+/**
  * Fires matching enabled webhooks asynchronously for user-initiated events (#2737).
  * Never throws or blocks the caller's request.
  */

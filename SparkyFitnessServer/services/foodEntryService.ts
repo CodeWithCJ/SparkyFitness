@@ -20,6 +20,7 @@ import goalService from './goalService.js';
 import {
   emitWebhookEvent,
   isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
 } from './webhookService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
@@ -939,7 +940,7 @@ async function createFoodEntry(
           carbs: newEntry?.carbs ?? entryWithUser.carbs,
           fat: newEntry?.fat ?? entryWithUser.fat,
         },
-        'web'
+        resolveWebhookInterface(entryWithUser.source)
       );
     }
     return newEntry;

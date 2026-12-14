@@ -19,6 +19,7 @@ import calorieCalculationService, {
 import {
   emitWebhookEvent,
   isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
 } from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
@@ -548,7 +549,7 @@ async function createExerciseEntry(
           calories_burned:
             newEntry?.calories_burned ?? entryData?.calories_burned,
         },
-        'web'
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
       );
     }
     return newEntry;

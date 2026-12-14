@@ -1445,6 +1445,12 @@ router.post(
       }
       if (req.query.wait === 'true') {
         const result = await started.done;
+        if (result.interrupted) {
+          return res.status(503).json({
+            error: 'OpenNutrition import interrupted by server shutdown.',
+            ...result,
+          });
+        }
         return res.json({
           message: 'OpenNutrition import completed successfully',
           ...result,

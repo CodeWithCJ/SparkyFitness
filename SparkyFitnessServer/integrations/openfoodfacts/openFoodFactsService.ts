@@ -404,8 +404,20 @@ function offCodeAliases(code: string): string[] {
 
 /** Converts a Search-a-licious hit into the Product Opener product shape. */
 function productFromSearchHit(hit: SearchALiciousHit): OffProduct {
+  const rawCountries = (hit as { countries?: unknown }).countries;
+  const countriesTags =
+    hit.countries_tags ??
+    (Array.isArray(rawCountries)
+      ? rawCountries.filter((c): c is string => typeof c === 'string')
+      : typeof rawCountries === 'string'
+        ? rawCountries
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : undefined);
   return {
     ...hit,
+    ...(countriesTags ? { countries_tags: countriesTags } : {}),
     brands: Array.isArray(hit.brands) ? hit.brands.join(', ') : hit.brands,
   };
 }
@@ -772,16 +784,24 @@ async function searchOpenFoodFacts(
       );
     }
 
+    const searchALiciousFields = fields.map((f) =>
+      f === 'countries_tags' ? 'countries' : f
+    );
     const data = await requestSearchALicious(
       query,
       page,
       pageSize,
       language,
-      fields
+      searchALiciousFields
     );
     const brandHits =
       page === 1
-        ? await searchBrandHits(data.hits, query, language, fields)
+        ? await searchBrandHits(
+            data.hits,
+            query,
+            language,
+            searchALiciousFields
+          )
         : [];
     // Brand hits are added to page 1 on top of its own hits, so no plain hit is
     // pushed off the page: page 2 starts at the plain offset as usual. A brand

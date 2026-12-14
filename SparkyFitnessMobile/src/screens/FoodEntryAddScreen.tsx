@@ -575,47 +575,49 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // When editing an existing meal ingredient, pre-populate adjustedValues from
   // the ingredient's stored nutrition snapshot so the form shows the actual
   // saved values, not the API variant which may differ.
-  const [adjustedValues, setAdjustedValues] = useState<FoodFormData | null>(
-    () => {
-      if (ingredientIndex === undefined) return null;
-      return {
-        name: item.name,
-        brand: item.brand ?? '',
-        // A meal ingredient carries a nutrition snapshot, not a note; the note
-        // belongs to the food and to the diary entry, not to this row.
-        notes: '',
-        servingSize: item.servingSize != null ? String(item.servingSize) : '',
-        servingUnit: item.servingUnit,
-        calories: item.calories != null ? String(item.calories) : '',
-        protein: item.protein != null ? String(item.protein) : '',
-        carbs:
-          item.carbs != null
-            ? String(
-                toDisplayCarbs(
-                  item.carbs,
-                  item.fiber ?? 0,
-                  showNetCarbs ? 'excluding_fiber' : 'total'
-                )
-              )
-            : '',
-        fat: item.fat != null ? String(item.fat) : '',
-        fiber: toFormString(item.fiber),
-        saturatedFat: toFormString(item.saturatedFat),
-        transFat: toFormString(item.transFat),
-        sodium: toFormString(item.sodium),
-        sugars: toFormString(item.sugars),
-        potassium: toFormString(item.potassium),
-        cholesterol: toFormString(item.cholesterol),
-        calcium: toFormString(item.calcium),
-        iron: toFormString(item.iron),
-        vitaminA: toFormString(item.vitaminA),
-        vitaminC: toFormString(item.vitaminC),
-        caffeineMg: toFormString(item.caffeineMg),
-        waterMl: toFormString(item.waterMl),
-        alcoholG: toFormString(item.alcoholG),
-      };
-    }
+  const [userAdjustedValues, setAdjustedValues] = useState<FoodFormData | null>(
+    null
   );
+  const initialIngredientSnapshot = useMemo<FoodFormData | null>(() => {
+    if (ingredientIndex === undefined) return null;
+    return {
+      name: item.name,
+      brand: item.brand ?? '',
+      // A meal ingredient carries a nutrition snapshot, not a note; the note
+      // belongs to the food and to the diary entry, not to this row.
+      notes: '',
+      servingSize: item.servingSize != null ? String(item.servingSize) : '',
+      servingUnit: item.servingUnit,
+      calories: item.calories != null ? String(item.calories) : '',
+      protein: item.protein != null ? String(item.protein) : '',
+      carbs:
+        item.carbs != null
+          ? String(
+              toDisplayCarbs(
+                item.carbs,
+                item.fiber ?? 0,
+                showNetCarbs ? 'excluding_fiber' : 'total'
+              )
+            )
+          : '',
+      fat: item.fat != null ? String(item.fat) : '',
+      fiber: toFormString(item.fiber),
+      saturatedFat: toFormString(item.saturatedFat),
+      transFat: toFormString(item.transFat),
+      sodium: toFormString(item.sodium),
+      sugars: toFormString(item.sugars),
+      potassium: toFormString(item.potassium),
+      cholesterol: toFormString(item.cholesterol),
+      calcium: toFormString(item.calcium),
+      iron: toFormString(item.iron),
+      vitaminA: toFormString(item.vitaminA),
+      vitaminC: toFormString(item.vitaminC),
+      caffeineMg: toFormString(item.caffeineMg),
+      waterMl: toFormString(item.waterMl),
+      alcoholG: toFormString(item.alcoholG),
+    };
+  }, [ingredientIndex, item, showNetCarbs]);
+  const adjustedValues = userAdjustedValues ?? initialIngredientSnapshot;
   // Custom-nutrient overrides returned from the adjust screen. `undefined`
   // means "not adjusted" (fall back to the variant/item snapshot).
   const [adjustedCustomNutrients, setAdjustedCustomNutrients] = useState<
@@ -2436,7 +2438,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         servingUnit: displayValues.servingUnit,
         calories: String(displayValues.calories),
         protein: String(displayValues.protein),
-        carbs: String(displayValues.carbs),
+        carbs: String(
+          toDisplayCarbs(
+            displayValues.carbs,
+            displayValues.fiber ?? 0,
+            showNetCarbs ? 'excluding_fiber' : 'total'
+          )
+        ),
         fat: String(displayValues.fat),
         fiber: toFormString(displayValues.fiber),
         saturatedFat: toFormString(displayValues.saturatedFat),
@@ -2468,6 +2476,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedValues,
     displayValues,
     displayVariantNutrition,
+    showNetCarbs,
   ]);
 
   const showHeaderActions = activeItem.source !== 'meal' && !recipeImportTarget;

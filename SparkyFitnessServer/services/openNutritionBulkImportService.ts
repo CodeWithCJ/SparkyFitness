@@ -139,7 +139,12 @@ export async function startOpenNutritionImport(
   input: { zip?: Buffer; tsv?: Buffer; url?: string },
   options: { maxFoods?: number } = {}
 ): Promise<{
-  done: Promise<{ imported: number; updated: number; total: number }>;
+  done: Promise<{
+    imported: number;
+    updated: number;
+    total: number;
+    interrupted: boolean;
+  }>;
 } | null> {
   const startedAt = new Date().toISOString();
   const handle = await beginBulkImport<OpenNutritionJobStatus>(
@@ -347,7 +352,7 @@ export async function startOpenNutritionImport(
         completedAt: new Date().toISOString(),
       });
 
-      return { imported, updated, total };
+      return { imported, updated, total, interrupted };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       log('error', `OpenNutrition import failed for user ${userId}:`, error);
@@ -382,8 +387,9 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
                 (
                   EXISTS (SELECT 1 FROM public.meal_foods mf WHERE mf.food_id = f.id)
                   OR EXISTS (SELECT 1 FROM public.food_entries fe WHERE fe.food_id = f.id)
-                  OR EXISTS (SELECT 1 FROM public.user_favorite_foods uff WHERE uff.food_id = f.id)
-                  OR EXISTS (SELECT 1 FROM public.meal_plan_assignments mpa WHERE mpa.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.food_favorites ff WHERE ff.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.meal_plans mp WHERE mp.food_id = f.id)
+                  OR EXISTS (SELECT 1 FROM public.meal_plan_template_assignments mpta WHERE mpta.food_id = f.id)
                 ) AS has_refs
          FROM public.foods f
          WHERE f.provider_type = $1 AND f.user_id IS NULL`,

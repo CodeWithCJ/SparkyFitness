@@ -90,6 +90,11 @@ export function AdjustNutritionMode({
   const { preferences } = usePreferences();
   const initialAutoScaleNutritionEnabled =
     preferences?.auto_scale_online_imports ?? false;
+  const carbDisplayBasis =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber'
+      ? ('excluding_fiber' as const)
+      : ('total' as const);
 
   const [pendingUnitSelection, setPendingUnitSelection] =
     useState<FoodUnitSelectionResult | null>(selectedUnitSelection ?? null);
@@ -402,7 +407,10 @@ export function AdjustNutritionMode({
                 ? pendingUnitSelection
                 : null;
             const variantValues = existingSelection
-              ? buildFormValuesFromVariant(existingSelection.variant)
+              ? buildFormValuesFromVariant(
+                  existingSelection.variant,
+                  carbDisplayBasis
+                )
               : null;
             // Custom nutrients sit outside the form fields; a change to them
             // alone still differs from the stored variant.
@@ -540,8 +548,10 @@ export function AdjustNutritionMode({
                 invalidateFoodCaches(queryClient, foodId);
               } else {
                 // Matching variant exists — update it if nutrition changed.
-                const dbVariantValues =
-                  buildFormValuesFromVariant(matchingDbVariant);
+                const dbVariantValues = buildFormValuesFromVariant(
+                  matchingDbVariant,
+                  carbDisplayBasis
+                );
                 const saved = await persistFoodEdits({
                   queryClient,
                   foodId,

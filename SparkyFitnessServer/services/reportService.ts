@@ -1261,7 +1261,20 @@ async function getStrengthVolume(
       range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
       muscles: volume.rows,
       deload: suggestDeload({
-        entries,
+        entries: entries.map(
+          (
+            entry: PlannedCheckEntry & {
+              bodyweight_percentage?: number | null;
+              exercise_bodyweight_percentage?: number | null;
+            }
+          ) => ({
+            ...entry,
+            bodyweight_percentage:
+              entry.bodyweight_percentage ??
+              entry.exercise_bodyweight_percentage ??
+              null,
+          })
+        ),
         today,
         firstDayOfWeek,
         bodyWeights,

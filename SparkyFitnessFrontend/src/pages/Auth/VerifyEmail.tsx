@@ -14,7 +14,7 @@ export default function VerifyEmail() {
   const token = searchParams.get('token');
   const errorParam = searchParams.get('error');
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>(
-    errorParam ? 'error' : token ? 'verifying' : 'success'
+    errorParam ? 'error' : 'verifying'
   );
   const [errorMessage, setErrorMessage] = useState<string>(() => {
     if (!errorParam) return '';
@@ -31,10 +31,32 @@ export default function VerifyEmail() {
   const [resendSuccess, setResendSuccess] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
+    if (errorParam) return;
 
     let cancelled = false;
     (async () => {
+      if (!token) {
+        try {
+          const session = await authClient.getSession();
+          if (cancelled) return;
+          if (session?.data?.user?.emailVerified) {
+            setStatus('success');
+          } else {
+            setStatus('error');
+            setErrorMessage(
+              t('auth.missingVerificationToken', 'Missing verification token.')
+            );
+          }
+        } catch {
+          if (cancelled) return;
+          setStatus('error');
+          setErrorMessage(
+            t('auth.missingVerificationToken', 'Missing verification token.')
+          );
+        }
+        return;
+      }
+
       try {
         const res = await authClient.verifyEmail({
           query: { token },
@@ -69,7 +91,7 @@ export default function VerifyEmail() {
     return () => {
       cancelled = true;
     };
-  }, [token, t]);
+  }, [token, errorParam, t]);
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">

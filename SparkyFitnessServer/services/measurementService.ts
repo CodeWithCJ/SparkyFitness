@@ -28,6 +28,7 @@ import sleepRepository from '../models/sleepRepository.js';
 import {
   emitWebhookEvent,
   isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
 } from './webhookService.js';
 import type {
   SleepEntryInput,
@@ -1089,7 +1090,7 @@ async function logWaterIntakeAmount(
           entry_date: entryDate,
           water_ml: totals?.water_ml ?? null,
         },
-        'web'
+        resolveWebhookInterface(source)
       );
     }
     return totals;
@@ -1225,7 +1226,7 @@ async function upsertCheckInMeasurements(
       entryDate,
       measurements
     );
-    if (isUserInitiatedWebhookSource(measurements?.source)) {
+    if (result && isUserInitiatedWebhookSource(measurements?.source)) {
       emitWebhookEvent(
         authenticatedUserId,
         'checkin.logged',
@@ -1233,7 +1234,7 @@ async function upsertCheckInMeasurements(
           entry_date: entryDate,
           weight: result?.weight ?? measurements?.weight ?? null,
         },
-        'web'
+        resolveWebhookInterface(measurements?.source)
       );
     }
     return result;
