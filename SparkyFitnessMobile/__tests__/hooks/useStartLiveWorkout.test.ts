@@ -1151,7 +1151,7 @@ describe('useStartLiveWorkout', () => {
     });
     expect(mockStartWorkout).toHaveBeenCalledTimes(1);
 
-    // Exhaust the 4 bounded backoff retries (1.5s, 4s, 10s, 20s), verifying each exact deadline.
+    // Verify the 4 initial backoff intervals (1.5s, 4s, 10s, 20s) at exact deadlines.
     let expectedAttempts = 1;
     for (const delayMs of [1_500, 4_000, 10_000, 20_000]) {
       await act(async () => {
@@ -1167,15 +1167,21 @@ describe('useStartLiveWorkout', () => {
       expect(mockStartWorkout).toHaveBeenCalledTimes(expectedAttempts);
     }
 
-    // Further time and unrelated edits stay quiet once the budget is exhausted.
+    // Subsequent retries continue at the capped 20s interval while paired, and
+    // unrelated store edits still do not bypass the scheduled timer.
     await act(async () => {
-      jest.advanceTimersByTime(60_000);
+      jest.advanceTimersByTime(19_999);
       useActiveWorkoutStore.getState().resumeInterval();
       await Promise.resolve();
     });
     expect(mockStartWorkout).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(6);
 
-    // A connectivity change resets the retry budget and retries immediately.
+    // A connectivity change resets the retry delay and retries immediately.
     mockStartWorkout.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await act(async () => {
       for (const listener of Array.from(mockWatchReachabilityListeners)) {
@@ -1183,14 +1189,14 @@ describe('useStartLiveWorkout', () => {
       }
       await Promise.resolve();
     });
-    expect(mockStartWorkout).toHaveBeenCalledTimes(6);
+    expect(mockStartWorkout).toHaveBeenCalledTimes(7);
 
     // Deliberate re-arm also retries immediately and completes when accepted.
     await act(async () => {
       armWatchForActiveSession(t);
       await Promise.resolve();
     });
-    expect(mockStartWorkout).toHaveBeenCalledTimes(7);
+    expect(mockStartWorkout).toHaveBeenCalledTimes(8);
     expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
       expect.any(Number)
     );

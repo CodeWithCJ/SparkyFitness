@@ -206,4 +206,20 @@ class WatchConnectivityHubTest {
       )
     )
   }
+
+  @Test
+  fun shouldApplyPositiveReachabilitySnapshotRejectsStaleDisconnectEpoch() {
+    assertTrue(
+      WatchConnectivityHub.shouldApplyPositiveReachabilitySnapshot(
+        disconnectEpochAtStart = 5L,
+        currentDisconnectEpoch = 5L
+      )
+    )
+    assertFalse(
+      WatchConnectivityHub.shouldApplyPositiveReachabilitySnapshot(
+        disconnectEpochAtStart = 5L,
+        currentDisconnectEpoch = 6L
+      )
+    )
+  }
 }

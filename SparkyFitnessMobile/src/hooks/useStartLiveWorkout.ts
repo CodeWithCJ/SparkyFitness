@@ -816,8 +816,11 @@ export function armWatchForActiveSession(t: TFunction): void {
     if (pendingWatchArm !== entry) return;
     if (!isWatchPairedForSend()) return;
     if (entry.retryTimer != null) return;
-    if (entry.retryAttempt >= WATCH_ARM_RETRY_DELAYS_MS.length) return;
-    const delayMs = WATCH_ARM_RETRY_DELAYS_MS[entry.retryAttempt];
+    const delayIndex = Math.min(
+      entry.retryAttempt,
+      WATCH_ARM_RETRY_DELAYS_MS.length - 1
+    );
+    const delayMs = WATCH_ARM_RETRY_DELAYS_MS[delayIndex];
     entry.retryAttempt += 1;
     entry.retryTimer = setTimeout(() => {
       entry.retryTimer = null;
