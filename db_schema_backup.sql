@@ -4236,6 +4236,7 @@ CREATE TABLE public.medication_entries (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     nutrients_snapshot jsonb,
+    source_id text,
     CONSTRAINT medication_entries_nutrients_snapshot_is_object CHECK (((nutrients_snapshot IS NULL) OR (jsonb_typeof(nutrients_snapshot) = 'object'::text)))
 );
 
@@ -4245,6 +4246,13 @@ CREATE TABLE public.medication_entries (
 --
 
 COMMENT ON COLUMN public.medication_entries.nutrients_snapshot IS 'Per-dose nutrient payload snapshotted at log time so daily nutrient history is immutable and independent of later edits to the medication. NULL for non-supplement entries (e.g. GLP-1 injections).';
+
+
+--
+-- Name: COLUMN medication_entries.source_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.source_id IS 'Provider-stable record id for an imported dose (e.g. Apple Health dose event uuid). Re-syncing the same sample updates this row. NULL for a dose logged by hand or by an API client.';
 
 
 --
@@ -4403,6 +4411,7 @@ CREATE TABLE public.medications (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     is_supplement boolean DEFAULT false NOT NULL,
     nutrients jsonb DEFAULT '{}'::jsonb NOT NULL,
+    source_id text,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -4412,6 +4421,13 @@ CREATE TABLE public.medications (
 --
 
 COMMENT ON COLUMN public.medications.nutrients IS 'Fixed-key and custom nutrient amounts per one dose; custom nutrients are stored under custom_nutrients.';
+
+
+--
+-- Name: COLUMN medications.source_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.source_id IS 'Provider-stable record id for an imported medication (e.g. Apple Health medication concept identifier). NULL for a row made in SparkyFitness.';
 
 
 --
@@ -9676,6 +9692,13 @@ CREATE INDEX idx_medication_entries_user_id ON public.medication_entries USING b
 
 
 --
+-- Name: idx_medication_entries_user_source_source_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_medication_entries_user_source_source_id ON public.medication_entries USING btree (user_id, source, source_id) WHERE ((source IS NOT NULL) AND (source_id IS NOT NULL));
+
+
+--
 -- Name: idx_medication_pens_medication_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9736,6 +9759,13 @@ CREATE INDEX idx_medications_is_supplement ON public.medications USING btree (us
 --
 
 CREATE INDEX idx_medications_user_id ON public.medications USING btree (user_id);
+
+
+--
+-- Name: idx_medications_user_source_source_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_medications_user_source_source_id ON public.medications USING btree (user_id, source, source_id) WHERE ((source IS NOT NULL) AND (source_id IS NOT NULL));
 
 
 --
