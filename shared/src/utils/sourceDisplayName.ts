@@ -32,7 +32,11 @@ export const SOURCE_BRAND_NAMES: Readonly<Record<string, string>> = {
 export function sourceDisplayName(source: string): string {
   if (isUserOriginatedSource(source)) return APP_SOURCE_NAME;
   const trimmed = source.trim();
-  const brand = SOURCE_BRAND_NAMES[trimmed.toLowerCase()];
+  const tag = trimmed.toLowerCase();
+  // Own keys only: a tag such as `constructor` must not read Object.prototype.
+  const brand = Object.hasOwn(SOURCE_BRAND_NAMES, tag)
+    ? SOURCE_BRAND_NAMES[tag]
+    : undefined;
   if (brand) return brand;
   if (/[A-Z.]/.test(trimmed)) return trimmed;
   return trimmed
