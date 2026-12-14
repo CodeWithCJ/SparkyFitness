@@ -1,8 +1,10 @@
 import {
+  applyTrainerOptions,
   getWorkoutSplit,
   WORKOUT_PROGRAM_FILE_FORMAT,
   WORKOUT_PROGRAM_FILE_VERSION,
   WORKOUT_SPLIT_EXERCISE_SOURCE,
+  splitFitsVenue,
   type ImportWorkoutSplitRequest,
   type ImportWorkoutSplitResponse,
   type WorkoutProgramFile,
@@ -130,8 +132,17 @@ export async function importWorkoutSplit(
   splitId: string,
   request: ImportWorkoutSplitRequest
 ): Promise<ImportWorkoutSplitResponse> {
-  const split = getWorkoutSplit(splitId);
-  if (!split) throw new UnknownWorkoutSplitError(splitId);
+  const catalogSplit = getWorkoutSplit(splitId);
+  if (!catalogSplit) throw new UnknownWorkoutSplitError(splitId);
+  if (request.trainer && !splitFitsVenue(catalogSplit, request.trainer.venue)) {
+    throw new ValidationError(
+      'This program needs more equipment than where the person trains has.'
+    );
+  }
+  // Rebuilt here from the answers, so a client cannot send its own exercises.
+  const split = request.trainer
+    ? applyTrainerOptions(catalogSplit, request.trainer)
+    : catalogSplit;
   assertSessionNames(split, request.sessionNames);
 
   const result = await importWorkoutProgram(

@@ -365,6 +365,7 @@ export * from './utils/heartRateTimeline.ts';
 export * from './utils/zone2Guidance.ts';
 export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
+export * from './utils/workoutTrainer.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
