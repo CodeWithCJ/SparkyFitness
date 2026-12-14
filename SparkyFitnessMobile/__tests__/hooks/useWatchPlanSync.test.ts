@@ -10,6 +10,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     updateWorkoutPlan: jest.fn(),
   },
 }));
@@ -23,11 +24,16 @@ jest.mock('../../src/hooks/useActiveWorkoutAutosave', () => ({
   saveActiveWorkoutSession: () => mockSave(),
 }));
 
-const mockUpdateWorkoutPlan = (
+const mockWatch = (
   jest.requireMock('../../modules/watch-connectivity') as {
-    default: { updateWorkoutPlan: jest.Mock };
+    default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
+      updateWorkoutPlan: jest.Mock;
+    };
   }
-).default.updateWorkoutPlan;
+).default;
+const mockUpdateWorkoutPlan = mockWatch.updateWorkoutPlan;
 
 function makeSet(id: number) {
   return {
@@ -79,6 +85,8 @@ function startArmed() {
 describe('useWatchPlanSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWatch.isSupported.mockReturnValue(true);
+    mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
   });
 
@@ -283,6 +291,16 @@ describe('useWatchPlanSync', () => {
     act(() => {
       useActiveWorkoutStore.getState().startWorkout(makeSession());
     });
+    renderHook(() => useWatchPlanSync(true));
+    act(() => {
+      useActiveWorkoutStore.getState().supersetWith('entry-1', 'entry-3');
+    });
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when no watch is paired', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    startArmed();
     renderHook(() => useWatchPlanSync(true));
     act(() => {
       useActiveWorkoutStore.getState().supersetWith('entry-1', 'entry-3');

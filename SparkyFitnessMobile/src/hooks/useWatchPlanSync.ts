@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import WatchConnectivity, {
@@ -11,6 +11,7 @@ import { plateInventoryQueryKey } from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
 import { buildWatchWorkoutStartPayload } from './useStartLiveWorkout';
 import { sendWatchExerciseImages } from '../services/watchExerciseImages';
+import { useWatchConnectivity } from './useWatchConnectivity';
 
 type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 
@@ -61,18 +62,17 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
  */
 export function useWatchPlanSync(enabled: boolean): void {
   const { t } = useTranslation();
+  const { isSupported, isPaired } = useWatchConnectivity(enabled);
+  const active = enabled && isSupported && isPaired;
+  // Preserve the last-sent plan structure across temporary pairing/session
+  // transitions (e.g. iOS watch switch) so structural edits made while
+  // inactive still sync when active resumes.
+  const knownRef = useRef<{ armedAt: number; key: string | null } | null>(null);
+  const lastRevisionRef = useRef(0);
+  const flushedForRef = useRef('');
   useEffect(() => {
-    if (!enabled || !WatchConnectivity?.isSupported()) return;
+    if (!active || !WatchConnectivity) return;
     const watch = WatchConnectivity;
-    // The structure the watch has for this arm, so only a change is sent.
-    // `key` is null when the arm went out while a set still had a temporary
-    // id: the watch's plan then has that id, so the first plan with server
-    // ids must be sent even though nothing else changed.
-    let known: { armedAt: number; key: string | null } | null = null;
-    let lastRevision = 0;
-    // The temporary ids a save was last asked for, so a store update that
-    // changes nothing about them does not ask again.
-    let flushedFor = '';
 
     const sync = (state: ActiveWorkoutState): void => {
       const { session, watchArmedAt } = state;
@@ -83,15 +83,15 @@ export function useWatchPlanSync(enabled: boolean): void {
           exercise.sets.some((set) => isTempSetId(set.id))
         )
       ) {
-        if (known?.armedAt !== watchArmedAt) {
-          known = { armedAt: watchArmedAt, key: null };
+        if (knownRef.current?.armedAt !== watchArmedAt) {
+          knownRef.current = { armedAt: watchArmedAt, key: null };
         }
         const tempIds = session.exercises
           .flatMap((exercise) => exercise.sets.map((set) => set.id))
           .filter(isTempSetId)
           .join(',');
-        if (tempIds !== flushedFor) {
-          flushedFor = tempIds;
+        if (tempIds !== flushedForRef.current) {
+          flushedForRef.current = tempIds;
           // The store updates with server ids when it lands, which runs this
           // again and sends the plan. A failure is logged by the save itself
           // and retried by the autosave.
@@ -101,17 +101,23 @@ export function useWatchPlanSync(enabled: boolean): void {
       }
       const plan = buildWatchWorkoutStartPayload(session, t, watchArmedAt);
       const key = watchPlanStructureKey(plan);
-      if (known?.armedAt !== watchArmedAt) {
+      if (knownRef.current?.armedAt !== watchArmedAt) {
         // A new arm: the start just sent already carries this structure.
-        known = { armedAt: watchArmedAt, key };
+        knownRef.current = { armedAt: watchArmedAt, key };
         return;
       }
-      if (known.key === key) return;
-      known = { armedAt: watchArmedAt, key };
+      if (knownRef.current.key === key) return;
+      knownRef.current = { armedAt: watchArmedAt, key };
       // Wall-clock based so a JS restart cannot send a revision the watch
       // already has; bumped past the last one for sends in the same ms.
-      lastRevision = Math.max(lastRevision + 1, Date.now());
-      void watch.updateWorkoutPlan({ ...plan, revision: lastRevision });
+      lastRevisionRef.current = Math.max(
+        lastRevisionRef.current + 1,
+        Date.now()
+      );
+      void watch.updateWorkoutPlan({
+        ...plan,
+        revision: lastRevisionRef.current,
+      });
     };
 
     // The exercises' demo pictures follow the plan as queued payloads, once per arm
@@ -157,5 +163,5 @@ export function useWatchPlanSync(enabled: boolean): void {
       unsubscribeInventory();
       unsubscribeStore();
     };
-  }, [enabled, t]);
+  }, [active, t]);
 }

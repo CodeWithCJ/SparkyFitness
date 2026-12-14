@@ -45,6 +45,11 @@ import WatchConnectivity, {
   type WatchWorkoutStartPayload,
 } from '../../modules/watch-connectivity';
 import {
+  finiteNumberOr,
+  finiteNumberOrNull,
+  isWatchPairedForSend,
+} from '../utils/watchPayload';
+import {
   ensureNotificationPermission,
   maybePromptForExactAlarmPermission,
 } from '../services/notifications';
@@ -263,9 +268,13 @@ export function buildWatchWorkoutStartPayload(
   const restSecBySetId = new Map(
     steps.map((step) => [step.setId, step.restSec])
   );
+  const finitePhaseEnds = intervalPhases
+    .map((phase) => phase.endsAt)
+    .filter(Number.isFinite);
+  const safeTimeCapSeconds = finiteNumberOrNull(timeCapSeconds);
   const capEndsAtMs =
-    timeCapSeconds != null && intervalPhases.length > 0
-      ? Math.max(...intervalPhases.map((phase) => phase.endsAt))
+    safeTimeCapSeconds != null && finitePhaseEnds.length > 0
+      ? Math.max(...finitePhaseEnds)
       : null;
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
@@ -309,18 +318,21 @@ export function buildWatchWorkoutStartPayload(
         const carry = isWeightDistanceModality(modality);
         return {
           setId,
-          targetReps: target?.reps ?? null,
-          targetWeightKg: target?.weightKg ?? null,
-          targetDurationSec: target?.durationSec ?? null,
-          previousDurationSec: target?.previousDurationSec ?? null,
+          targetReps: finiteNumberOrNull(target?.reps),
+          targetWeightKg: finiteNumberOrNull(target?.weightKg),
+          targetDurationSec: finiteNumberOrNull(target?.durationSec),
+          previousDurationSec: finiteNumberOrNull(target?.previousDurationSec),
           ...(timed ? { timed: true } : {}),
           ...(carry ? { carry: true } : {}),
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
-          targetDistanceKm: target?.distanceKm ?? null,
-          restSeconds: restSecBySetId.get(setId) ?? 0,
+          targetDistanceKm: finiteNumberOrNull(target?.distanceKm),
+          restSeconds: finiteNumberOr(restSecBySetId.get(setId), 0),
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds: set.rest_time ?? getDefaultRestSec(),
+          restAfterSeconds: finiteNumberOr(
+            set.rest_time,
+            finiteNumberOr(getDefaultRestSec(), 0)
+          ),
           sideSwitchSetId,
           setType: set.set_type ?? null,
           side: set.side ?? null,
@@ -329,9 +341,12 @@ export function buildWatchWorkoutStartPayload(
     })),
     setOrder: steps.map((step) => step.setId),
     workoutFormat,
-    timeCapSeconds,
-    startedAt: startedAt != null ? new Date(startedAt).toISOString() : null,
-    armedAt: new Date(armedAtMs).toISOString(),
+    timeCapSeconds: safeTimeCapSeconds,
+    startedAt:
+      startedAt != null && Number.isFinite(startedAt)
+        ? new Date(startedAt).toISOString()
+        : null,
+    armedAt: new Date(finiteNumberOr(armedAtMs, Date.now())).toISOString(),
     capEndsAt: capEndsAtMs != null ? new Date(capEndsAtMs).toISOString() : null,
     ...(state.sourcePresetId != null ? { fromPreset: true } : {}),
     watchAddEntryId: true,
@@ -345,7 +360,7 @@ export function buildWatchWorkoutStartPayload(
  * the watch on "Start a workout on your phone".
  */
 export function armWatchForActiveSession(t: TFunction): void {
-  if (!WatchConnectivity?.isSupported()) return;
+  if (!WatchConnectivity || !isWatchPairedForSend()) return;
   const { session } = useActiveWorkoutStore.getState();
   if (session == null || session.type !== 'preset') return;
   const armedAtMs = Date.now();

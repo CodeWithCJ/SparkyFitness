@@ -17,6 +17,7 @@ import WatchConnectivity, {
   type WatchWorkoutStopPayload,
   type WatchWorkoutDiscardPayload,
 } from '../../modules/watch-connectivity';
+import { isWatchPairedForSend } from '../utils/watchPayload';
 import {
   activeWorkoutRunKey,
   consumeWorkoutDiscarded,
@@ -12986,11 +12987,13 @@ export function useWatchWorkoutBridge(
         ) {
           void handlersRef.current.flushAllDetachedOps();
         }
-        void WatchConnectivity?.stopWorkout(
-          ended,
-          new Date().toISOString(),
-          true
-        );
+        if (isWatchPairedForSend()) {
+          void WatchConnectivity?.stopWorkout(
+            ended,
+            new Date().toISOString(),
+            true
+          );
+        }
         if (retryDetachedSessionsRef.current.size > 0) {
           void replayPendingRef.current();
         }
@@ -13007,7 +13010,10 @@ export function useWatchWorkoutBridge(
             activeSetId: prevState.activeSetId,
           };
         }
-        if (!watchStoppedSessionsRef.current.delete(ended)) {
+        if (
+          !watchStoppedSessionsRef.current.delete(ended) &&
+          isWatchPairedForSend()
+        ) {
           void WatchConnectivity?.stopWorkout(
             ended,
             new Date().toISOString(),

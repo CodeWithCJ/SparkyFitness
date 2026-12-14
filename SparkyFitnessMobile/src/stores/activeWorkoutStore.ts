@@ -25,6 +25,7 @@ import {
   isWarmupSetType,
   WARMUP_REST_SEC,
   shiftPhasesForPause,
+  workoutWeightUnit,
 } from '@workspace/shared';
 import type { Exercise } from '../types/exercise';
 import {
@@ -72,6 +73,7 @@ import { setRestKeepAlive } from '../services/sounds';
 import { useAppPreferencesStore } from './appPreferencesStore';
 import { addLog } from '../services/LogService';
 import WatchConnectivity from '../../modules/watch-connectivity';
+import { finiteNumberOr, isWatchPairedForSend } from '../utils/watchPayload';
 
 const STORAGE_KEY = '@SparkyFitness/active-workout';
 
@@ -137,14 +139,22 @@ export function syncWatchIntervalTiming(timing: {
   pausedAtMs?: number;
   pauseDurationMs?: number;
 }): void {
-  if (!WatchConnectivity?.isSupported()) return;
   const state = useActiveWorkoutStore.getState();
   if (state.sessionId == null) return;
-  const revision = state.watchIntervalRevision + 1;
   const addedPauseMs = timing.paused
     ? 0
-    : Math.max(0, timing.pauseDurationMs ?? 0);
-  const excludedPauseMs = state.watchExcludedPauseMs + addedPauseMs;
+    : Math.max(0, finiteNumberOr(timing.pauseDurationMs, 0));
+  const currentExcludedPauseMs = finiteNumberOr(state.watchExcludedPauseMs, 0);
+  const excludedPauseMs = currentExcludedPauseMs + addedPauseMs;
+  if (!WatchConnectivity || !isWatchPairedForSend()) {
+    // Retain cumulative pause accounting locally even if the watch is not yet
+    // paired/activated so a later timing sync cannot undercount earlier pauses.
+    if (excludedPauseMs !== state.watchExcludedPauseMs) {
+      useActiveWorkoutStore.setState({ watchExcludedPauseMs: excludedPauseMs });
+    }
+    return;
+  }
+  const revision = finiteNumberOr(state.watchIntervalRevision, 0) + 1;
   useActiveWorkoutStore.setState({
     watchIntervalRevision: revision,
     watchExcludedPauseMs: excludedPauseMs,
@@ -154,7 +164,9 @@ export function syncWatchIntervalTiming(timing: {
     revision,
     paused: timing.paused,
     excludedPauseMs,
-    ...(timing.paused && timing.pausedAtMs != null
+    ...(timing.paused &&
+    timing.pausedAtMs != null &&
+    Number.isFinite(timing.pausedAtMs)
       ? { pausedAt: new Date(timing.pausedAtMs).toISOString() }
       : {}),
   });
@@ -4398,6 +4410,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...current,
           ...(persisted as Partial<ActiveWorkoutState>),
         };
+        // Normalize persisted weightUnit so an older stored value (e.g. "lb"
+        // from before #4069) never produces NaN in weight-ramp / warm-up math.
+        merged.weightUnit = workoutWeightUnit(merged.weightUnit);
         // If rehydration brings back a running rest whose deadline has
         // already passed, snap it to 'ready'. The OS notification either
         // already fired or will never fire — no haptic here because the merge

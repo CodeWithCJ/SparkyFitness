@@ -27,6 +27,7 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private const val TAG = "WatchConnectivity"
+private const val WEAR_COMPANION_CAPABILITY = "sparky_wear_companion"
 private const val PREFS_NAME = "sparky_watch_connectivity"
 private const val TELEMETRY_OWNER_KEY = "sparky.watchTelemetryOwner"
 private const val PAIRED_CACHE_KEY = "sparky.watchPairedCache"
@@ -133,7 +135,11 @@ internal object WatchConnectivityHub {
     val dispatchedAtMs: Long
   )
 
-  val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val coroutineExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.e(TAG, "Uncaught exception in WatchConnectivityHub coroutine", throwable)
+  }
+
+  val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineExceptionHandler)
   private val remoteExecutor = Executors.newSingleThreadExecutor()
 
   val isSupportedFlag = AtomicBoolean(false)
@@ -1181,6 +1187,7 @@ internal object WatchConnectivityHub {
           }
 
           if (
+            isPairedFlag.get() &&
             hasValidCredentials &&
             !alreadyAcked &&
             (forceRemaining ||
@@ -1339,7 +1346,7 @@ internal object WatchConnectivityHub {
             forceRemaining = false
           }
 
-          if (!revocationIncomplete) {
+          if (!revocationIncomplete && isPairedFlag.get()) {
             publishDeferredContextUnderMutexIfReady(appCtx)
           }
 
@@ -1389,7 +1396,8 @@ internal object WatchConnectivityHub {
                 cur.generation != attemptedGenInPass ||
                 curRev != attemptedRevInPass ||
                 curRequiresMtls != attemptedMtlsInPass
-            newerRevokeArrived || (!revocationIncomplete && curValid && unpublishedChange && canRetryNow)
+            newerRevokeArrived ||
+              (isPairedFlag.get() && !revocationIncomplete && curValid && unpublishedChange && canRetryNow)
           }
           lastDurableFailed = durableFailedInPass
           lastFailedGen = if (durableFailedInPass) attemptedGenInPass else 0L
@@ -1426,9 +1434,9 @@ internal object WatchConnectivityHub {
           scheduleRevocationRetry(appCtx, finalWm.pending)
         } else {
           cancelRevocationRetry()
-          if (forcedRetryTarget != null) {
+          if (isPairedFlag.get() && forcedRetryTarget != null) {
             scheduleCredentialPublishRetry(appCtx, forcedRetryTarget.first, forcedRetryTarget.second)
-          } else if (lastDurableFailed && lastFailedGen > 0L && lastFailedRev > 0L) {
+          } else if (isPairedFlag.get() && lastDurableFailed && lastFailedGen > 0L && lastFailedRev > 0L) {
             scheduleCredentialPublishRetry(appCtx, lastFailedGen, lastFailedRev)
           } else {
             cancelCredentialPublishRetry()
@@ -1438,23 +1446,56 @@ internal object WatchConnectivityHub {
     }
   }
 
+  internal fun markNodePaired(context: Context, nodeId: String = ""): Boolean {
+    val appCtx = context.applicationContext
+    val wasPaired = isPairedFlag.getAndSet(true)
+    if (!wasPaired) {
+      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PAIRED_CACHE_KEY, true)
+        .apply()
+      activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to isReachableFlag.get()))
+      scope.launch {
+        resetRevocationRetryBudgetOnReconnect()
+        syncCredentialsTransport(appCtx, forcePublish = false)
+      }
+    }
+    return !wasPaired
+  }
+
   fun refreshNodes(context: Context) {
     val appCtx = context.applicationContext
     scope.launch {
       try {
         val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
         val connected = nodes.isNotEmpty()
-        val prevReachable = isReachableFlag.getAndSet(connected)
-        if (connected) {
-          isPairedFlag.set(true)
-          appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(PAIRED_CACHE_KEY, true)
-            .apply()
+        var pairedDetected = connected
+        if (!pairedDetected && !isPairedFlag.get()) {
+          pairedDetected = try {
+            val capability = Wearable.getCapabilityClient(appCtx)
+              .getCapability(WEAR_COMPANION_CAPABILITY, CapabilityClient.FILTER_ALL)
+              .await()
+            capability.nodes.isNotEmpty()
+          } catch (_: Throwable) {
+            false
+          }
         }
-        if (prevReachable != connected) {
+        val prevReachable = isReachableFlag.getAndSet(connected)
+        val pairedBecameTrue = if (pairedDetected) {
+          val wasPaired = isPairedFlag.getAndSet(true)
+          if (!wasPaired) {
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+              .edit()
+              .putBoolean(PAIRED_CACHE_KEY, true)
+              .apply()
+          }
+          !wasPaired
+        } else {
+          false
+        }
+        if (prevReachable != connected || pairedBecameTrue) {
           activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
-          if (connected) {
+          if (connected || pairedBecameTrue) {
             resetRevocationRetryBudgetOnReconnect()
             syncCredentialsTransport(appCtx, forcePublish = false)
           }
@@ -1468,13 +1509,15 @@ internal object WatchConnectivityHub {
   fun onNodeSeen(context: Context, nodeId: String) {
     val appCtx = context.applicationContext
     if (nodeId.isNotEmpty()) {
-      isPairedFlag.set(true)
+      val wasPaired = isPairedFlag.getAndSet(true)
       val changed = !isReachableFlag.getAndSet(true)
-      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean(PAIRED_CACHE_KEY, true)
-        .apply()
-      if (changed) {
+      if (!wasPaired) {
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(PAIRED_CACHE_KEY, true)
+          .apply()
+      }
+      if (changed || !wasPaired) {
         activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to true))
         scope.launch {
           resetRevocationRetryBudgetOnReconnect()
@@ -1490,16 +1533,41 @@ internal object WatchConnectivityHub {
     ingressSeq: Long = nextContextIngressSeq.incrementAndGet()
   ) {
     val appCtx = context.applicationContext
-    val cleaned = withoutNulls(payload).toMutableMap()
+    val cleaned = try {
+      withoutNulls(payload).toMutableMap()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "putApplicationContext payload clean failed: ${e.message}")
+      return
+    }
     cleaned["type"] = "context"
     val contextOwner = (cleaned["workoutServerId"] as? String)?.trim() ?: ""
+    if (!isPairedFlag.get()) {
+      if (contextOwner.isEmpty()) {
+        synchronized(credentialsStateLock) {
+          val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          if (
+            prefs.contains(LAST_CONTEXT_JSON_KEY) ||
+            prefs.contains(LAST_CACHED_FAST_SNAPSHOT_KEY)
+          ) {
+            prefs.edit()
+              .remove(LAST_CONTEXT_JSON_KEY)
+              .remove(LAST_CACHED_FAST_SNAPSHOT_KEY)
+              .putLong(LAST_CACHED_FAST_REV_KEY, prefs.getLong(LAST_CACHED_FAST_REV_KEY, 0L) + 1L)
+              .apply()
+          }
+        }
+      }
+      return
+    }
     val authorizedSnapshot = synchronized(credentialsStateLock) {
       if (ingressSeq < highestAcceptedIngressSeq) {
         return@synchronized null
       }
-      highestAcceptedIngressSeq = ingressSeq
       val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       if (contextOwner.isEmpty()) {
+        highestAcceptedIngressSeq = ingressSeq
         prefs.edit()
           .remove(LAST_CONTEXT_JSON_KEY)
           .remove(LAST_CACHED_FAST_SNAPSHOT_KEY)
@@ -1509,13 +1577,22 @@ internal object WatchConnectivityHub {
       }
       val expectedGeneration = prefs.getLong(CREDENTIALS_GENERATION_KEY, 0L)
       if (!isContextCacheAuthorizedLocked(appCtx, contextOwner, expectedGeneration)) {
+        highestAcceptedIngressSeq = ingressSeq
         return@synchronized null
       }
       val nextSeq = prefs.getLong(LAST_CACHED_CONTEXT_SEQ_KEY, 0L) + 1L
       cleaned["contextGeneration"] = expectedGeneration
       cleaned["contextSeq"] = nextSeq
-      val nextObj = mapToJsonObject(cleaned)
-      val json = nextObj.toString()
+      val nextObj: JSONObject
+      val json: String
+      try {
+        nextObj = mapToJsonObject(cleaned)
+        json = nextObj.toString()
+      } catch (e: Throwable) {
+        Log.w(TAG, "putApplicationContext serialization failed: ${e.message}")
+        return@synchronized null
+      }
+      highestAcceptedIngressSeq = ingressSeq
       val prevRaw = prefs.getString(LAST_CONTEXT_JSON_KEY, null)
       val hadFastSnapshot = !prefs.getString(LAST_CACHED_FAST_SNAPSHOT_KEY, null).isNullOrEmpty()
       val editor = prefs.edit()
@@ -1665,19 +1742,21 @@ internal object WatchConnectivityHub {
 
       var ackDelivered = true
       if (!ackClientId.isNullOrEmpty()) {
-        val ackPayload = withoutNulls(
-          buildFastAckPayload(
-            clientId = ackClientId,
-            ok = true,
-            fastKnown = true,
-            fast = ackFast
+        val ackBytes = try {
+          val ackPayload = withoutNulls(
+            buildFastAckPayload(
+              clientId = ackClientId,
+              ok = true,
+              fastKnown = true,
+              fast = ackFast
+            )
           )
-        )
-        val liveAckSent = sendLiveBytes(
-          appCtx,
-          "/sparky/message",
           mapToJsonObject(ackPayload).toString().toByteArray(Charsets.UTF_8)
-        )
+        } catch (e: Throwable) {
+          Log.w(TAG, "publishFastContextAndAckUnderMutex ack serialization failed: ${e.message}")
+          null
+        }
+        val liveAckSent = ackBytes != null && sendLiveBytes(appCtx, "/sparky/message", ackBytes)
         ackDelivered = if (json.isEmpty()) liveAckSent else (durableContextPublished || liveAckSent)
       }
       ackDelivered
@@ -1700,9 +1779,17 @@ internal object WatchConnectivityHub {
     expectedGeneration: Long,
     payload: Map<String, Any?>
   ) {
+    if (!isPairedFlag.get()) return
     val appCtx = context.applicationContext
-    val cleaned = withoutNulls(payload)
-    val bytes = mapToJsonObject(cleaned).toString().toByteArray(Charsets.UTF_8)
+    val bytes = try {
+      val cleaned = withoutNulls(payload)
+      mapToJsonObject(cleaned).toString().toByteArray(Charsets.UTF_8)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "sendSerializedFastAck serialization failed: ${e.message}")
+      return
+    }
     credentialsMutex.withLock {
       withContext(Dispatchers.IO) {
         val (_, revocationIncomplete) = runPendingRevocationDeletesUnderMutex(appCtx)
@@ -1858,6 +1945,7 @@ internal object WatchConnectivityHub {
   }
 
   suspend fun sendComplicationConfig(context: Context, payload: Map<String, Any?>): Boolean {
+    if (!isPairedFlag.get()) return true
     val appCtx = context.applicationContext
     val cleaned = withoutNulls(payload).toMutableMap()
     cleaned["type"] = "complicationConfig"
@@ -1916,10 +2004,24 @@ internal object WatchConnectivityHub {
     durable: Boolean,
     slotKey: String? = null
   ): TransferDeliveryResult {
+    if (!isPairedFlag.get()) {
+      return TransferDeliveryResult(liveSent = false, durableQueued = false)
+    }
     val appCtx = context.applicationContext
-    val cleaned = withoutNulls(payload)
-    val type = cleaned["type"] as? String ?: "message"
-    val json = mapToJsonObject(cleaned).toString()
+    val cleaned: Map<String, Any?>
+    val type: String
+    val json: String
+    try {
+      cleaned = withoutNulls(payload)
+      type = cleaned["type"] as? String ?: "message"
+      json = mapToJsonObject(cleaned).toString()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      val fallbackType = payload["type"] as? String ?: "message"
+      Log.w(TAG, "sendMessageOrTransfer serialization failed ($fallbackType): ${e.message}")
+      return TransferDeliveryResult(liveSent = false, durableQueued = false)
+    }
     val bytes = json.toByteArray(Charsets.UTF_8)
 
     val liveSent = sendLiveBytes(appCtx, "/sparky/message", bytes)
@@ -1947,10 +2049,19 @@ internal object WatchConnectivityHub {
       val nodes = Wearable.getNodeClient(context).connectedNodes.await()
       val connected = nodes.isNotEmpty()
       val prev = isReachableFlag.getAndSet(connected)
-      if (connected) {
-        isPairedFlag.set(true)
+      val pairedBecameTrue = if (connected) {
+        val wasPaired = isPairedFlag.getAndSet(true)
+        if (!wasPaired) {
+          context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PAIRED_CACHE_KEY, true)
+            .apply()
+        }
+        !wasPaired
+      } else {
+        false
       }
-      if (prev != connected) {
+      if (prev != connected || pairedBecameTrue) {
         activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
       }
       val msgClient = Wearable.getMessageClient(context)
@@ -1973,6 +2084,7 @@ internal object WatchConnectivityHub {
   private const val MAX_INLINE_WEARABLE_BYTES = 80 * 1024
 
   suspend fun sendExerciseImage(context: Context, key: String, index: Int, bytes: ByteArray) {
+    if (!isPairedFlag.get()) return
     val appCtx = context.applicationContext
     val safeKey = key.replace(Regex("[^a-zA-Z0-9_-]"), "_")
     // Wearable MessageClient and inline DataItem payloads cap at ~100 KB.
@@ -2013,6 +2125,7 @@ internal object WatchConnectivityHub {
   }
 
   fun launchWatchApp(context: Context, page: String = "workout") {
+    if (!isPairedFlag.get()) return
     val appCtx = context.applicationContext
     scope.launch {
       try {
@@ -4497,6 +4610,9 @@ internal object WatchConnectivityHub {
       maxRetainedScanEpoch
     ) + 1L
     for (item in scannedItems) {
+      if (item.producerNodeId.isNotEmpty()) {
+        markNodePaired(appCtx, item.producerNodeId)
+      }
       val identity = dataItemTransferIdentity(item.uri, item.json)
       seenIdentities.add(identity)
       val firstSeenEpoch = dataItemFirstSeenScanEpoch[identity] ?: currentScanEpoch.also {
@@ -4947,6 +5063,9 @@ internal object WatchConnectivityHub {
     if (items.isEmpty()) return
     isSupportedFlag.set(true)
     val appCtx = context.applicationContext
+    items.firstOrNull { it.producerNodeId.isNotEmpty() }?.let {
+      markNodePaired(appCtx, it.producerNodeId)
+    }
     val sorted = orderIncomingWatchDataItems(items)
     ensureWatchIngressStarted(appCtx)
     watchIngressChannel.trySend(WatchIngressItem.DataItemsBatch(appCtx, sorted, startEpoch))
@@ -6593,19 +6712,26 @@ internal object WatchConnectivityHub {
         val isSameDay = !entryDate.isNullOrEmpty() && obj.optString("today", "") == entryDate
         val currentCachedSeq = prefs.getLong(LAST_CACHED_CONTEXT_SEQ_KEY, 0L)
         if (hasCheckIn) {
-          if (entryDate.isNullOrEmpty() || checkInWeightKg == null || checkInWeightKg <= 0.0) {
+          if (
+            entryDate.isNullOrEmpty() ||
+            checkInWeightKg == null ||
+            !checkInWeightKg.isFinite() ||
+            checkInWeightKg <= 0.0
+          ) {
             return@synchronized null
           }
+          val validCheckInBodyFat =
+            checkInBodyFat?.takeIf { it.isFinite() && it > 0.0 }
           if (checkInReadAfterSeq != null && currentCachedSeq != checkInReadAfterSeq) {
             return@synchronized null
           }
           if (isSameDay) {
             obj.put("todayWeightKg", checkInWeightKg)
-            if (checkInBodyFat != null && checkInBodyFat > 0.0) {
-              obj.put("todayBodyFatPercentage", checkInBodyFat)
+            if (validCheckInBodyFat != null) {
+              obj.put("todayBodyFatPercentage", validCheckInBodyFat)
             }
           }
-          if (checkInBodyFat != null && checkInBodyFat > 0.0) {
+          if (validCheckInBodyFat != null) {
             val existingBfHistory = obj.optJSONArray("bodyFatHistory") ?: JSONArray()
             val bfByDay = LinkedHashMap<String, JSONObject>()
             for (i in 0 until existingBfHistory.length()) {
@@ -6615,7 +6741,7 @@ internal object WatchConnectivityHub {
             }
             bfByDay[entryDate] = JSONObject().apply {
               put("day", entryDate)
-              put("bodyFatPercentage", checkInBodyFat)
+              put("bodyFatPercentage", validCheckInBodyFat)
             }
             val nextBfHistory = JSONArray()
             for ((_, bfObj) in bfByDay.entries.sortedBy { it.key }) {
@@ -6634,11 +6760,11 @@ internal object WatchConnectivityHub {
           val updatedPoint = JSONObject().apply {
             put("day", entryDate)
             put("weightKg", checkInWeightKg)
-            if (checkInBodyFat != null && checkInBodyFat > 0.0) {
-              put("bodyFatPercentage", checkInBodyFat)
+            if (validCheckInBodyFat != null) {
+              put("bodyFatPercentage", validCheckInBodyFat)
             } else if (priorPoint != null && priorPoint.has("bodyFatPercentage") && !priorPoint.isNull("bodyFatPercentage")) {
               val priorBf = priorPoint.optDouble("bodyFatPercentage")
-              if (!priorBf.isNaN() && priorBf > 0.0) {
+              if (priorBf.isFinite() && priorBf > 0.0) {
                 put("bodyFatPercentage", priorBf)
               }
             }
@@ -6663,6 +6789,7 @@ internal object WatchConnectivityHub {
         if (
           isSameDay &&
           newWaterConsumedMl != null &&
+          newWaterConsumedMl.isFinite() &&
           (waterReadAfterSeq == null || currentCachedSeq == waterReadAfterSeq)
         ) {
           obj.put("waterConsumedMl", newWaterConsumedMl)
@@ -11103,6 +11230,10 @@ internal object WatchConnectivityHub {
   private fun cleanValue(value: Any?): Any? {
     return when (value) {
       null, JSONObject.NULL -> null
+      is Double -> if (value.isFinite()) value else null
+      is Float -> if (value.isFinite()) value else null
+      is DoubleArray -> value.filter { it.isFinite() }
+      is FloatArray -> value.filter { it.isFinite() }
       is Map<*, *> -> {
         val m = mutableMapOf<String, Any?>()
         for ((k, v) in value) {
@@ -11132,6 +11263,22 @@ internal object WatchConnectivityHub {
   private fun toJsonValue(value: Any?): Any? {
     return when (value) {
       null, JSONObject.NULL -> null
+      is Double -> if (value.isFinite()) value else null
+      is Float -> if (value.isFinite()) value else null
+      is DoubleArray -> {
+        val arr = JSONArray()
+        for (item in value) {
+          if (item.isFinite()) arr.put(item)
+        }
+        arr
+      }
+      is FloatArray -> {
+        val arr = JSONArray()
+        for (item in value) {
+          if (item.isFinite()) arr.put(item.toDouble())
+        }
+        arr
+      }
       is Map<*, *> -> {
         val sub = JSONObject()
         for ((k, v) in value) {
@@ -11407,7 +11554,12 @@ class WatchConnectivityModule : Module() {
       val (expectedOwner, expectedGeneration) = WatchConnectivityHub.snapshotActiveFastAckAuth(ctx)
       val ownersToDrain = WatchConnectivityHub.clearFastStartAndCollectDrainOwners(ctx, clientId, ok)
       val fastJson = fast?.toHashMap()?.let {
-        WatchConnectivityHub.mapToJsonObject(WatchConnectivityHub.withoutNulls(it))
+        try {
+          WatchConnectivityHub.mapToJsonObject(WatchConnectivityHub.withoutNulls(it))
+        } catch (e: Throwable) {
+          Log.w(TAG, "sendFastAck fast payload serialization failed: ${e.message}")
+          null
+        }
       }
       WatchConnectivityHub.scope.launch {
         WatchConnectivityHub.sendSerializedFastAck(
@@ -11429,6 +11581,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("startWorkout") { plan: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       WatchConnectivityHub.lastWorkoutArmedAtMs.set(System.currentTimeMillis())
       val payload = plan.toHashMap().toMutableMap()
       payload["type"] = "workoutStart"
@@ -11452,6 +11605,9 @@ class WatchConnectivityModule : Module() {
         ?: throw IllegalStateException("React context unavailable")
       if (!WatchConnectivityHub.isSupportedFlag.get()) {
         throw IllegalStateException("Wearable connectivity unsupported")
+      }
+      if (!WatchConnectivityHub.isPairedFlag.get()) {
+        return@AsyncFunction
       }
       val map = image.toHashMap()
       val key = (map["key"] as? String)?.trim()
@@ -11484,6 +11640,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("updateWorkoutPlan") { plan: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = plan.toHashMap().toMutableMap()
       payload["type"] = "workoutPlanUpdate"
       WatchConnectivityHub.scope.launch {
@@ -11493,6 +11650,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("updateRecordingState") { state: ReadableMap, durable: Boolean ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = state.toHashMap().toMutableMap()
       payload["type"] = "recordingState"
       WatchConnectivityHub.scope.launch {
@@ -11510,6 +11668,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("startRun") { request: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = request.toHashMap().toMutableMap()
       payload["type"] = "runStart"
       WatchConnectivityHub.scope.launch {
@@ -11520,6 +11679,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("sendRunControl") { control: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = control.toHashMap().toMutableMap()
       payload["type"] = "runControl"
       WatchConnectivityHub.scope.launch {
@@ -11529,6 +11689,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("sendRunCueAck") { id: String ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       WatchConnectivityHub.scope.launch {
         WatchConnectivityHub.sendMessageOrTransfer(
           ctx,
@@ -11540,6 +11701,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("stopWorkout") { sessionId: String, stoppedAt: String, discarded: Boolean? ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = mapOf(
         "type" to "workoutStop",
         "sessionId" to sessionId,
@@ -11553,6 +11715,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("updateIntervalTiming") { timing: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = timing.toHashMap().toMutableMap()
       payload["type"] = "intervalTiming"
       WatchConnectivityHub.scope.launch {
@@ -11562,6 +11725,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("updateSetTargets") { update: ReadableMap ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
       val payload = update.toHashMap().toMutableMap()
       payload["type"] = "setTargets"
       WatchConnectivityHub.scope.launch {

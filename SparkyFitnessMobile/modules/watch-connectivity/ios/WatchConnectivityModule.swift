@@ -222,10 +222,12 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
             if let complications { sendComplicationConfigNow(complications) }
             heldLock.unlock()
         }
-        onReachabilityChange?(session.isReachable)
+        onReachabilityChange?(activationState == .activated ? session.isReachable : false)
     }
 
-    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidBecomeInactive(_ session: WCSession) {
+        onReachabilityChange?(false)
+    }
 
     func sessionDidDeactivate(_ session: WCSession) {
         // Re-activate so switching between paired Watches keeps working.
@@ -233,7 +235,11 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
-        onReachabilityChange?(session.isReachable)
+        onReachabilityChange?(session.activationState == .activated ? session.isReachable : false)
+    }
+
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        onReachabilityChange?(session.activationState == .activated ? session.isReachable : false)
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
@@ -656,12 +662,16 @@ public class WatchConnectivityModule: Module {
         }
 
         Function("isReachable") { () -> Bool in
-            guard WCSession.isSupported() else { return false }
+            guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+                return false
+            }
             return WCSession.default.isReachable
         }
 
         Function("isPaired") { () -> Bool in
-            guard WCSession.isSupported() else { return false }
+            guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+                return false
+            }
             return WCSession.default.isPaired
         }
 
@@ -810,7 +820,7 @@ public class WatchConnectivityModule: Module {
         /// finished. See `transferComplicationConfig`.
         AsyncFunction("sendComplicationConfig") { (config: [String: Any]) -> Void in
             guard WCSession.isSupported() else { return }
-            var payload = config
+            var payload = config.compactMapValues(withoutNulls)
             payload["type"] = "complicationConfig"
             self.delegateHandler.transferComplicationConfig(payload)
         }
@@ -863,7 +873,7 @@ public class WatchConnectivityModule: Module {
         /// that arrives before the plan and ignores an older revision.
         AsyncFunction("updateIntervalTiming") { (timing: [String: Any]) -> Void in
             guard WCSession.isSupported() else { return }
-            var payload = timing
+            var payload = timing.compactMapValues(withoutNulls)
             payload["type"] = "intervalTiming"
             WCSession.default.transferUserInfo(payload)
             if WCSession.default.isReachable {
@@ -1361,6 +1371,11 @@ public class WatchConnectivityModule: Module {
 /// same equivalence.
 private func withoutNulls(_ value: Any) -> Any? {
     if value is NSNull { return nil }
+    if let number = value as? NSNumber,
+       CFGetTypeID(number) != CFBooleanGetTypeID(),
+       !number.doubleValue.isFinite {
+        return nil
+    }
     if let dictionary = value as? [String: Any] {
         return dictionary.compactMapValues(withoutNulls)
     }

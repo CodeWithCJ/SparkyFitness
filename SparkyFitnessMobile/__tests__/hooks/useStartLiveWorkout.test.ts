@@ -83,6 +83,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     startWorkout: jest.fn(),
     updateIntervalTiming: jest.fn(),
   },
@@ -90,7 +91,12 @@ jest.mock('../../modules/watch-connectivity', () => ({
 
 const mockWatch = (
   jest.requireMock('../../modules/watch-connectivity') as {
-    default: { startWorkout: jest.Mock; updateIntervalTiming: jest.Mock };
+    default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
+      startWorkout: jest.Mock;
+      updateIntervalTiming: jest.Mock;
+    };
   }
 ).default;
 const mockStartWorkout = mockWatch.startWorkout;
@@ -189,6 +195,8 @@ describe('useStartLiveWorkout', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWatch.isSupported.mockReturnValue(true);
+    mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
     __resetLiveWorkoutStartForTests();
     // The start reads the plate inventory through the app's query client.
@@ -952,5 +960,46 @@ describe('useStartLiveWorkout', () => {
     expect(bench.plates).toMatchObject({ unit: 'kg', barWeight: 20 });
     expect(curl.equipment).toBe('Dumbbell');
     expect(curl.plates).toBeUndefined();
+  });
+
+  it('skips arming and interval timing sends when no watch is paired while retaining local pause accounting', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+    syncWatchIntervalTiming({ paused: true, pausedAtMs: Date.now() });
+    syncWatchIntervalTiming({ paused: false, pauseDurationMs: 30_000 });
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
+    expect(mockUpdateIntervalTiming).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().watchExcludedPauseMs).toBe(30_000);
+  });
+
+  it('sanitizes non-finite interval timing numbers before sending to the watch', () => {
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.setState({
+        watchIntervalRevision: NaN,
+        watchExcludedPauseMs: Infinity,
+      });
+    });
+
+    syncWatchIntervalTiming({
+      paused: false,
+      pauseDurationMs: NaN,
+      pausedAtMs: NaN,
+    });
+
+    expect(mockUpdateIntervalTiming).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      revision: 1,
+      paused: false,
+      excludedPauseMs: 0,
+    });
   });
 });

@@ -29,7 +29,7 @@ import {
   useStartLiveWorkout,
   type StartLiveWorkoutNavigation,
 } from './src/hooks/useStartLiveWorkout';
-import WatchConnectivity from './modules/watch-connectivity';
+import { useWatchConnectivity } from './src/hooks/useWatchConnectivity';
 import { useAppStartup } from './src/hooks/useAppStartup';
 import { useScreenOrientationPreference } from './src/hooks/useScreenOrientationPreference';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
@@ -278,11 +278,14 @@ const androidModalAnimation =
  */
 function WatchCheckInGate() {
   const { isConnected: isServerConnected } = useServerConnection();
-  useWatchCheckInBridge(isServerConnected);
+  const { isSupported: watchSupported, isPaired: watchPaired } =
+    useWatchConnectivity();
+  const watchActive = watchSupported && watchPaired;
+  useWatchCheckInBridge(isServerConnected, watchActive);
   useWatchFastingBridge(isServerConnected);
   // Custom complications live on the phone and need no server, so they are
-  // sent whether or not it is reachable.
-  useWatchComplicationSync(true);
+  // sent whether or not it is reachable once a watch is paired.
+  useWatchComplicationSync(watchActive);
   return null;
 }
 
@@ -351,7 +354,9 @@ function WatchWorkoutGate() {
   useEffect(() => {
     configureRunLiveActivity({ t, distanceUnit });
   }, [t, distanceUnit]);
-  const watchSupported = WatchConnectivity?.isSupported() === true;
+  const { isSupported: watchSupported, isPaired: watchPaired } =
+    useWatchConnectivity();
+  const watchActive = watchSupported && watchPaired;
   const [telemetryPending, setTelemetryPending] = useState(false);
   const { isConnected: isServerConnected, status: serverConnectionStatus } =
     useServerConnection({
@@ -384,8 +389,8 @@ function WatchWorkoutGate() {
   useLiveWorkoutInputsCapture(
     isServerConnected || serverConnectionStatus === 'unreachable'
   );
-  useWatchSetTargetsSync(watchSupported);
-  useWatchRecordingBridge(watchSupported);
+  useWatchSetTargetsSync(watchActive);
+  useWatchRecordingBridge(watchSupported, watchActive);
   useWatchRunBridge(watchSupported, isServerConnected);
   useWatchRouteBridge(watchSupported);
   // A start from the wrist goes ahead with the server away too: the workout
@@ -395,7 +400,7 @@ function WatchWorkoutGate() {
     isServerConnected || serverConnectionStatus === 'unreachable',
     startLiveWorkout
   );
-  useWatchPlanSync(watchSupported);
+  useWatchPlanSync(watchActive);
   useWatchWorkoutEdit(watchSupported);
   return null;
 }
