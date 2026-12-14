@@ -141,9 +141,13 @@ function isNotFound(error: unknown) {
   return (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
-/** Flushes a finished file to disk, so the rename never publishes a short one. */
+/**
+ * Flushes a finished file to disk, so the rename never publishes a short one.
+ * Opened read-write because Windows refuses to flush a read-only handle (EPERM);
+ * the file is never written through it.
+ */
 async function syncFile(filePath: string) {
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await fsp.open(filePath, 'r+');
   try {
     await handle.sync();
   } finally {
