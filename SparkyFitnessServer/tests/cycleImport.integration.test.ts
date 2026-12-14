@@ -154,6 +154,12 @@ describe.skipIf(!reachable)('cycle import (PostgreSQL)', () => {
   });
 
   it('adds nothing when the same file is imported again', async () => {
+    // Imported here too, so the test also holds when run on its own.
+    await cycleImportRepository.importCycleDays(userId, 'America/New_York', {
+      format: 'flo',
+      keepUnmatchedAsNotes: true,
+      days: flo.days,
+    });
     const counts = await cycleImportRepository.importCycleDays(
       userId,
       'America/New_York',

@@ -260,7 +260,13 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {FASTING_MEAL_DURATION_OPTIONS.map((minutes) => (
+                {/* A value saved through the API may not be a preset. */}
+                {[
+                  ...new Set<number>([
+                    ...FASTING_MEAL_DURATION_OPTIONS,
+                    mealDurationMinutes,
+                  ]),
+                ].map((minutes) => (
                   <SelectItem key={minutes} value={String(minutes)}>
                     {minutes === 0
                       ? t('fasting.settings.mealDurationOff', 'Off')

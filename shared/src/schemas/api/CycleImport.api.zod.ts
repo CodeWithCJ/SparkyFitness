@@ -12,9 +12,11 @@ import {
   CYCLE_IMPORT_FORMATS,
   CYCLE_IMPORT_MAX_DAYS,
   CYCLE_IMPORT_MAX_NOTE_LENGTH,
+  CYCLE_IMPORT_MAX_SYMPTOMS,
   CYCLE_IMPORT_MAX_UNMATCHED_LENGTH,
   CYCLE_IMPORT_MAX_UNMATCHED_PER_DAY,
 } from '../../cycle/import.ts';
+import { calendarDaySchema } from './calendarDay.zod.ts';
 
 const symptomNames = BUILT_IN_CYCLE_SYMPTOMS.map((s) => s.name) as [
   string,
@@ -28,7 +30,7 @@ const mucusValues = CERVICAL_MUCUS_TYPES.map((m) => m.value) as [
 
 /** One day of an import (#1819), as `parseFloExport` / `parseCycleCsv` read it. */
 export const cycleImportDaySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: calendarDaySchema,
   flow: z.enum(CYCLE_IMPORT_FLOW_LEVELS).optional(),
   symptoms: z.array(z.enum(symptomNames)).max(60),
   moods: z.array(z.enum(moodNames)).max(20),
@@ -50,7 +52,16 @@ export const cycleImportRequestSchema = z.object({
   format: z.enum(CYCLE_IMPORT_FORMATS),
   /** Keep what had no place here in the day's note. */
   keepUnmatchedAsNotes: z.boolean(),
-  days: z.array(cycleImportDaySchema).min(1).max(CYCLE_IMPORT_MAX_DAYS),
+  days: z
+    .array(cycleImportDaySchema)
+    .min(1)
+    .max(CYCLE_IMPORT_MAX_DAYS)
+    .refine(
+      (days) =>
+        days.reduce((sum, day) => sum + new Set(day.symptoms).size, 0) <=
+        CYCLE_IMPORT_MAX_SYMPTOMS,
+      `an import may add at most ${CYCLE_IMPORT_MAX_SYMPTOMS} symptoms`
+    ),
 });
 export type CycleImportRequest = z.infer<typeof cycleImportRequestSchema>;
 

@@ -1020,6 +1020,61 @@ describe('fastingAutoCalculationService', () => {
       }
     });
 
+    it('keeps a fast started by hand its own length when the meal ends it', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T15:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T13:00:00.000Z', 'Lunch'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue({
+          id: 'active-fast-1',
+          status: 'ACTIVE',
+          start_time: '2026-10-03T19:00:00.000Z',
+          end_time: null,
+        });
+
+        await syncCompletedAutoFasts('user-123', 'UTC', prefs(30));
+        expect(fastingRepository.endFast).toHaveBeenLastCalledWith(
+          'active-fast-1',
+          'user-123',
+          '2026-10-04T13:00:00.000Z',
+          18 * 60,
+          '2026-10-03T19:00:00.000Z',
+          expect.anything()
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('still finds the finished fast of a meal after the duration changes', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T13:00:00Z'));
+      try {
+        useRows([food('food-1', '2026-10-03T19:00:00.000Z')]);
+        // Saved with a start of 18:30: within an hour of the food, not of 20:00.
+        vi.mocked(fastingRepository.findFastNearStartTime).mockImplementation(
+          async (_userId, startTime) =>
+            new Date(startTime).toISOString() === '2026-10-03T19:00:00.000Z'
+              ? {
+                  id: 'done',
+                  status: 'COMPLETED',
+                  start_time: '2026-10-03T18:30:00.000Z',
+                  end_time: '2026-10-04T12:00:00.000Z',
+                }
+              : null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(60));
+        expect(fast?.is_eating_window).toBe(true);
+        expect(fast?.start_time).toBe('2026-10-04T12:00:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('saves completed fasts from the end of the meal', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-10-04T15:00:00Z'));

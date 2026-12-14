@@ -99,7 +99,13 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
 
   const mealDurationOptions = useMemo(
     () =>
-      FASTING_MEAL_DURATION_OPTIONS.map((minutes) => ({
+      // A value saved through the API may not be a preset.
+      [
+        ...new Set<number>([
+          ...FASTING_MEAL_DURATION_OPTIONS,
+          mealDurationMinutes,
+        ]),
+      ].map((minutes) => ({
         label:
           minutes === 0
             ? t('fastingSettings.mealDurationOff', { defaultValue: 'Off' })
@@ -109,7 +115,7 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
               }),
         value: minutes,
       })),
-    [t]
+    [t, mealDurationMinutes]
   );
 
   const protocolOptions = useMemo(

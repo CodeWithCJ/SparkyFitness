@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Loader2 } from 'lucide-react';
 import {
@@ -76,6 +76,8 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
   // Columns we have no field for that the person does not want in the note.
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const csvFormat = useCsvFormat();
+  // Which file choice is current, so a slow read of an earlier one is dropped.
+  const selection = useRef(0);
   // Null while the format is worked out from the file.
   const [dateChoice, setDateChoice] = useState<string | null>(null);
   const [readError, setReadError] = useState(false);
@@ -165,6 +167,7 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
   };
 
   const clearFile = () => {
+    selection.current += 1;
     setFloResult(null);
     setCsvText(null);
     setChosen(null);
@@ -186,7 +189,9 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
       setReadError(true);
       return;
     }
+    const current = selection.current;
     const text = (await file.text()).trim();
+    if (current !== selection.current) return;
     if (text.startsWith('{') || text.startsWith('[')) {
       const flo = parseCycleImportFile(text);
       if (!flo || flo.days.length === 0) {
@@ -547,7 +552,7 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
             <p role="alert" className="text-sm text-destructive">
               {t(
                 'cycleImport.failed',
-                'The import failed and nothing was saved. Please try again.'
+                "The import didn't finish. Check your cycle history, then try again: importing twice adds nothing."
               )}
             </p>
           )}

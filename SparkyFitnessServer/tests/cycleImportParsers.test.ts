@@ -7,6 +7,8 @@ import {
   cycleImportRequestSchema,
   CYCLE_IMPORT_CSV_TEMPLATE,
   parseCycleCsv,
+  BUILT_IN_CYCLE_SYMPTOMS,
+  unstagedSleepSeconds,
   suggestCycleCsvMapping,
   parseCycleImportFile,
   parseFloExport,
@@ -385,5 +387,65 @@ describe('CSV files from anywhere (#1819)', () => {
       'medium',
       'heavy',
     ]);
+  });
+});
+
+describe('limits and odd input (#1819)', () => {
+  it('treats object property names as unknown values', () => {
+    const result = parseCycleCsv(
+      'date,flow\n2026-01-03,constructor',
+      '2026-12-14'
+    );
+    expect(result?.days[0]?.flow).toBeUndefined();
+    expect(result?.days[0]?.unmatched).toEqual(['Flow: constructor']);
+  });
+
+  const day = (date: string, symptoms: string[] = []) => ({
+    date,
+    symptoms,
+    moods: [],
+    unmatched: [],
+  });
+  const request = (days: ReturnType<typeof day>[]) => ({
+    format: 'csv' as const,
+    keepUnmatchedAsNotes: true,
+    days,
+  });
+
+  it('refuses a day that does not exist', () => {
+    expect(
+      cycleImportRequestSchema.safeParse(request([day('2026-02-30')])).success
+    ).toBe(false);
+    expect(
+      cycleImportRequestSchema.safeParse(request([day('2024-02-29')])).success
+    ).toBe(true);
+  });
+
+  it('caps how many symptoms one import may add, counting a repeat once', () => {
+    const repeated = Array.from({ length: 60 }, () => 'cramps');
+    const days = Array.from({ length: 1000 }, () =>
+      day('2026-01-03', repeated)
+    );
+    expect(cycleImportRequestSchema.safeParse(request(days)).success).toBe(
+      true
+    );
+    const many = BUILT_IN_CYCLE_SYMPTOMS.map((s) => s.name).slice(0, 40);
+    const big = Array.from({ length: 1300 }, () => day('2026-01-03', many));
+    expect(cycleImportRequestSchema.safeParse(request(big)).success).toBe(
+      false
+    );
+  });
+
+  it('holds unstaged sleep to what the main block leaves', () => {
+    const night = {
+      time_asleep_in_seconds: 8 * 3600,
+      light_sleep_seconds: 4 * 3600,
+      stage_events: [
+        { stage_type: 'asleep', duration_in_seconds: 4 * 3600 },
+        { stage_type: 'asleep', duration_in_seconds: 3600 },
+      ],
+    };
+    expect(unstagedSleepSeconds(night)).toBe(4 * 3600);
+    expect(unstagedSleepSeconds({ stage_events: [] })).toBeNull();
   });
 });

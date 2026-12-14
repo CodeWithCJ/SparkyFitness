@@ -63,6 +63,11 @@ async function importCycleDays(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // One import at a time for a person: symptoms and tests have no unique
+    // key, so two at once would both pass the "not there yet" checks.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `cycle_import:${userId}`,
+    ]);
 
     // --- Daily logs: flow, intercourse, note ------------------------------
     const existingRows = await client.query(
@@ -171,8 +176,9 @@ async function importCycleDays(
       logLibido.push(libido);
     }
     if (logDates.length > 0) {
-      // Values were merged with the stored row above, under its row lock;
-      // intercourse_protected is only written with a newly set intercourse.
+      // A day can be saved by hand after the read above (no row, so no lock),
+      // so the conflict branch keeps whatever the row holds by then and only
+      // fills what is empty.
       await client.query(
         `INSERT INTO cycle_daily_entries
            (user_id, entry_date, flow_level, intercourse, intercourse_protected,
@@ -183,17 +189,25 @@ async function importCycleDays(
                        $7::text[], $8::text[], $9::smallint[])
              AS t(d, f, i, p, n, m, u, l)
          ON CONFLICT (user_id, entry_date) DO UPDATE SET
-           flow_level = EXCLUDED.flow_level,
-           intercourse = EXCLUDED.intercourse,
+           flow_level = COALESCE(cycle_daily_entries.flow_level, EXCLUDED.flow_level),
+           intercourse = COALESCE(cycle_daily_entries.intercourse, EXCLUDED.intercourse),
            intercourse_protected = CASE
              WHEN cycle_daily_entries.intercourse IS NULL
                THEN EXCLUDED.intercourse_protected
              ELSE cycle_daily_entries.intercourse_protected
            END,
-           notes = EXCLUDED.notes,
-           cervical_mucus = EXCLUDED.cervical_mucus,
-           unusual_discharge = EXCLUDED.unusual_discharge,
-           libido = EXCLUDED.libido,
+           notes = CASE
+             WHEN btrim(COALESCE(cycle_daily_entries.notes, '')) = ''
+               THEN EXCLUDED.notes
+             ELSE cycle_daily_entries.notes
+           END,
+           cervical_mucus = COALESCE(cycle_daily_entries.cervical_mucus, EXCLUDED.cervical_mucus),
+           unusual_discharge = CASE
+             WHEN COALESCE(cardinality(cycle_daily_entries.unusual_discharge), 0) = 0
+               THEN EXCLUDED.unusual_discharge
+             ELSE cycle_daily_entries.unusual_discharge
+           END,
+           libido = COALESCE(cycle_daily_entries.libido, EXCLUDED.libido),
            updated_at = NOW()`,
         [
           userId,
@@ -213,7 +227,8 @@ async function importCycleDays(
     const symptomDates: string[] = [];
     const symptomNames: string[] = [];
     for (const day of days) {
-      for (const name of day.symptoms) {
+      // A name listed twice for a day is one symptom.
+      for (const name of new Set(day.symptoms)) {
         symptomDates.push(day.date);
         symptomNames.push(SYMPTOM_DISPLAY_NAME.get(name) ?? name);
       }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { View, Text } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { TFunction } from 'i18next';
+import { unstagedSleepSeconds } from '@workspace/shared';
 
 import type { SleepEntry } from '../types/sleep';
 import { formatSleepDuration } from '../utils/sleepDay';
@@ -14,17 +15,6 @@ interface StageDefinition {
   seconds: (entry: SleepEntry) => number | null;
   colorVariable: string;
 }
-
-/**
- * Seconds a source marked asleep without a stage (#4126). Read from the stage
- * events: no summary column holds it. Null when the night has none.
- */
-const unstagedSeconds = (entry: SleepEntry): number | null => {
-  const seconds = (entry.stage_events ?? [])
-    .filter((stage) => stage.stage_type.toLowerCase() === 'asleep')
-    .reduce((sum, stage) => sum + (Number(stage.duration_in_seconds) || 0), 0);
-  return seconds > 0 ? seconds : null;
-};
 
 /** Ordered deepest-first, which is how the stage breakdown is conventionally read. */
 const STAGES: StageDefinition[] = [
@@ -45,7 +35,7 @@ const STAGES: StageDefinition[] = [
   },
   {
     key: 'asleep',
-    seconds: unstagedSeconds,
+    seconds: unstagedSleepSeconds,
     colorVariable: '--color-cat-slate',
   },
   {
@@ -75,7 +65,7 @@ export const buildStageShares = (entry: SleepEntry): StageShare[] => {
   // A night a source never staged has 0 deep, light and REM; listing them
   // would read as "measured, none" (#4126), so only its unstaged sleep and
   // time awake are shown.
-  const unstaged = unstagedSeconds(entry);
+  const unstaged = unstagedSleepSeconds(entry);
   const measuredStages =
     (entry.deep_sleep_seconds ?? 0) +
     (entry.light_sleep_seconds ?? 0) +

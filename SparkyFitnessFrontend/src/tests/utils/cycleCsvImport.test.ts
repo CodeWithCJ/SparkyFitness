@@ -13,6 +13,8 @@ describe('cycle CSV dates and columns (#1819)', () => {
     ['Feb 03, 2026', 'MMM dd, yyyy', '2026-02-03'],
     ['03/02/2026 14:30', 'dd/MM/yyyy', '2026-02-03'],
     ['2026-02-03', 'dd/MM/yyyy', '2026-02-03'],
+    ['Feb 03, 2026 14:30', 'MMM dd, yyyy', '2026-02-03'],
+    ['03/02/2026 2:30 PM', 'dd/MM/yyyy', '2026-02-03'],
   ])('reads %s as %s', (raw, dateFormat, day) => {
     expect(cycleCsvDay(raw, dateFormat)).toBe(day);
   });

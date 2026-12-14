@@ -152,7 +152,7 @@ describe('CycleHistoryImport (#1819)', () => {
     await screen.findByText('Flo export');
     fireEvent.click(screen.getByRole('button', { name: 'Import 3 days' }));
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'The import failed and nothing was saved.'
+      "The import didn't finish."
     );
     expect(screen.getByText('Flo export')).toBeInTheDocument();
   });

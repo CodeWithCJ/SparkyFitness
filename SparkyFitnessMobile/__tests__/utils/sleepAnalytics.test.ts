@@ -207,6 +207,8 @@ describe('buildSleepAnalytics with unstaged nights (#4126)', () => {
       light_sleep_seconds: 0,
       rem_sleep_seconds: 0,
       awake_sleep_seconds: 1800,
+      // Deep plus unstaged, as the server stores it.
+      time_asleep_in_seconds: 27000,
       stage_events: [
         {
           id: 'u',

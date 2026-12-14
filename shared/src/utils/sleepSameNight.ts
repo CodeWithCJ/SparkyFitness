@@ -222,3 +222,34 @@ export function mainSleepEntry<T extends MainSleepCandidate>(
     undefined
   );
 }
+
+/**
+ * Seconds of a night that were asleep without a stage (#4126), or null when it
+ * has none. No summary column holds them, so they are read from the stage
+ * events. The summary columns cover only the night's main block, while the
+ * events also hold a separate nap, so the sum is held to the time asleep that
+ * deep, light and REM leave.
+ */
+export function unstagedSleepSeconds(night: {
+  time_asleep_in_seconds?: number | string | null;
+  deep_sleep_seconds?: number | string | null;
+  light_sleep_seconds?: number | string | null;
+  rem_sleep_seconds?: number | string | null;
+  stage_events?: ReadonlyArray<{
+    stage_type: string;
+    duration_in_seconds?: number | string | null;
+  }> | null;
+}): number | null {
+  let seconds = (night.stage_events ?? [])
+    .filter((stage) => stage.stage_type.toLowerCase() === 'asleep')
+    .reduce((sum, stage) => sum + (Number(stage.duration_in_seconds) || 0), 0);
+  const asleep = Number(night.time_asleep_in_seconds ?? 0);
+  if (asleep > 0) {
+    const staged =
+      Number(night.deep_sleep_seconds ?? 0) +
+      Number(night.light_sleep_seconds ?? 0) +
+      Number(night.rem_sleep_seconds ?? 0);
+    seconds = Math.min(seconds, Math.max(0, asleep - staged));
+  }
+  return seconds > 0 ? seconds : null;
+}

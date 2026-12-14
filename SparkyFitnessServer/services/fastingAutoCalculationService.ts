@@ -35,6 +35,8 @@ export interface RawFoodMealPoint {
 interface EatingEvent {
   start: Date;
   end: Date;
+  /** The last logged food, when `end` was moved later by the meal duration. */
+  loggedEnd?: Date;
   calories: number;
   description: string;
 }
@@ -124,8 +126,23 @@ export function applyMealDuration(
     if (next && endMs > next.start.getTime()) {
       endMs = Math.max(event.end.getTime(), next.start.getTime());
     }
-    return { ...event, end: new Date(endMs) };
+    return { ...event, end: new Date(endMs), loggedEnd: event.end };
   });
+}
+
+/**
+ * The saved fast of the meal a fast starts after. A fast saved before the meal
+ * duration was set (or changed) may sit near the logged food rather than near
+ * the adjusted start, so both are tried.
+ */
+async function findFastForMeal(userId: string, meal: EatingEvent) {
+  const byStart = await fastingRepository.findFastNearStartTime(
+    userId,
+    meal.end,
+    60
+  );
+  if (byStart || !meal.loggedEnd) return byStart;
+  return fastingRepository.findFastNearStartTime(userId, meal.loggedEnd, 60);
 }
 
 /**
@@ -292,11 +309,7 @@ export async function getCurrentAutoFast(
       return null;
     }
 
-    const existingFast = await fastingRepository.findFastNearStartTime(
-      userId,
-      fastStartTime,
-      60
-    );
+    const existingFast = await findFastForMeal(userId, lastMealToday);
     if (
       existingFast &&
       existingFast.status === 'COMPLETED' &&
@@ -368,11 +381,7 @@ export async function getCurrentAutoFast(
     return null;
   }
 
-  const existingFast = await fastingRepository.findFastNearStartTime(
-    userId,
-    fastStartTime,
-    60
-  );
+  const existingFast = await findFastForMeal(userId, lastEvent);
   if (
     existingFast &&
     existingFast.status === 'COMPLETED' &&
@@ -647,11 +656,16 @@ export async function syncCompletedAutoFasts(
 
         if (existing) {
           if (existing.status === 'ACTIVE') {
+            // The fast keeps its own start, so its length is counted from
+            // there and not from the meal's.
             await fastingRepository.endFast(
               existing.id,
               userId,
               fastEnd.toISOString(),
-              durationMinutes,
+              Math.floor(
+                (fastEnd.getTime() - new Date(existing.start_time).getTime()) /
+                  (60 * 1000)
+              ),
               existing.start_time,
               client
             );

@@ -296,6 +296,39 @@ const getInsightsHandler: RequestHandler = async (req, res, next) => {
 };
 
 /**
+ * @swagger
+ * /v2/cycle/import:
+ *   post:
+ *     summary: Import period history from another app's export
+ *     description: >
+ *       Owner only. Saves days read from a Flo export or a CSV without
+ *       overwriting anything already logged, then recomputes cycles.
+ *     tags: [Cycle]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [format, keepUnmatchedAsNotes, days]
+ *             properties:
+ *               format:
+ *                 type: string
+ *                 enum: [flo, csv]
+ *               keepUnmatchedAsNotes:
+ *                 type: boolean
+ *               days:
+ *                 type: array
+ *                 description: One object per day, as in cycleImportDaySchema.
+ *                 items:
+ *                   type: object
+ *     responses:
+ *       200:
+ *         description: Counts of what was added and what was kept as it was.
+ *       400:
+ *         description: The request does not match the schema.
+ */
+/**
  * Imports period history read from another app's export (#1819). The file is
  * read in the browser; this saves the days it found without overwriting
  * anything already logged, then works the cycles out again.

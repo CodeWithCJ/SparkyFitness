@@ -19,7 +19,8 @@ export function cycleCsvDay(raw: string, dateFormat: string): string {
   const value = raw.trim();
   if (isDayString(value.slice(0, 10))) return value;
   // The whole cell first (`MMM dd, yyyy` has spaces), then without a time.
-  for (const candidate of [value, value.split(/[ T]/)[0] ?? '']) {
+  const withoutTime = value.replace(/[ T]\d{1,2}:\d{2}.*$/, '');
+  for (const candidate of [value, withoutTime]) {
     const date = parse(candidate, dateFormat, new Date());
     // A two-digit year would otherwise read as year 26.
     if (isValid(date) && date.getFullYear() >= 1900) {

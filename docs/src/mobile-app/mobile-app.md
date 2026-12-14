@@ -41,7 +41,7 @@ To check a downloaded file, run `apksigner verify --print-certs app-release.apk`
 af77a8ec1e3572343f33f77b292c907d92c252152a5f9d3021c25f6b4c5f729d
 ```
 
-Obtainium and AppVerifier can also pin this fingerprint, so they warn you if an update is signed with a different key. Google Play installs are signed by Google and show a different fingerprint.
+Obtainium can pin this fingerprint, so it warns you if an update is signed with a different key. AppVerifier compares it only when you run a check, so check each update you download. Google Play installs are signed by Google and show a different fingerprint.
 
 ### Google Play Beta
 

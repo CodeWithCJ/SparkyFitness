@@ -448,6 +448,8 @@ export const useImportCycleHistoryMutation = () => {
         'cycle-correlations',
         'symptom-entries',
         'symptom-free-days',
+        // Holds the cycle phase of saved episodes, worked out from periods.
+        'symptom-context',
       ]) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }

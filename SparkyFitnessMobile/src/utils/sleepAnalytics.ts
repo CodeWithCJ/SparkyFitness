@@ -2,7 +2,11 @@ import type { SleepEntry } from '../types/sleep';
 import { addDays, weekdayOfDay } from './dateUtils';
 import { average } from './mathUtils';
 import { selectMainSleep } from './sleepSessions';
-import { hasMeasuredSleepStages, sleepScoreOf } from '@workspace/shared';
+import {
+  hasMeasuredSleepStages,
+  unstagedSleepSeconds,
+  sleepScoreOf,
+} from '@workspace/shared';
 
 export const SLEEP_ANALYTICS_METRICS = [
   'duration',
@@ -196,14 +200,7 @@ export function buildSleepAnalytics(
       if (hasMeasuredSleepStages(night)) {
         // A staged night can still hold some unstaged sleep; without it the
         // other shares would be of less than the night.
-        unstaged.push(
-          (night.stage_events ?? [])
-            .filter((stage) => stage.stage_type.toLowerCase() === 'asleep')
-            .reduce(
-              (sum, stage) => sum + (Number(stage.duration_in_seconds) || 0),
-              0
-            )
-        );
+        unstaged.push(unstagedSleepSeconds(night) ?? 0);
         for (const [seconds, bucket] of pairs) {
           if (seconds != null) bucket.push(seconds);
         }

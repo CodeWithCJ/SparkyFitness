@@ -33,6 +33,11 @@ export type CycleImportFlow = (typeof CYCLE_IMPORT_FLOW_LEVELS)[number];
 
 /** Most days one import may carry (about 27 years). */
 export const CYCLE_IMPORT_MAX_DAYS = 10000;
+/**
+ * Most symptoms one import may add, counted once per day. Ten years of eight a
+ * day is under 30,000; without a cap one file could store hundreds of thousands.
+ */
+export const CYCLE_IMPORT_MAX_SYMPTOMS = 50000;
 /** Longest period an import will fill in; a longer range is cut to this. */
 export const CYCLE_IMPORT_MAX_PERIOD_DAYS = 15;
 /** Longest note text an import writes for one day. */
@@ -223,34 +228,34 @@ const MUCUS_BY_KEY = new Map<string, string>(
 MUCUS_BY_KEY.set('eggwhite', 'egg-white');
 
 /** Flo's discharge and itching names → the cycle log's unusual-discharge flags. */
-const DISCHARGE_BY_KEY: Record<
+const DISCHARGE_BY_KEY = new Map<
   string,
   (typeof UNUSUAL_DISCHARGE_FLAGS)[number]
-> = {
-  clumpy_white: 'clumpy',
-  vaginal_itching: 'itch',
-  unusual_odor: 'odor',
-  gray: 'gray',
-  green: 'green',
-  yellow: 'yellow',
-};
+>([
+  ['clumpy_white', 'clumpy'],
+  ['vaginal_itching', 'itch'],
+  ['unusual_odor', 'odor'],
+  ['gray', 'gray'],
+  ['green', 'green'],
+  ['yellow', 'yellow'],
+]);
 
 /** Flo files sex drive under Sex, in four levels. */
-const LIBIDO_BY_KEY: Record<string, number> = {
-  none_drive: 1,
-  low_drive: 2,
-  neutral_drive: 3,
-  high_drive: 4,
-  high_sex_drive: 4,
-};
+const LIBIDO_BY_KEY = new Map<string, number>([
+  ['none_drive', 1],
+  ['low_drive', 2],
+  ['neutral_drive', 3],
+  ['high_drive', 4],
+  ['high_sex_drive', 4],
+]);
 
 /** Flo's flow scale, as a day's `value` or in `period_intensity`. */
-const FLO_INTENSITY: Record<string, CycleImportFlow> = {
-  0: 'spotting',
-  1: 'light',
-  2: 'medium',
-  3: 'heavy',
-};
+const FLO_INTENSITY = new Map<string, CycleImportFlow>([
+  ['0', 'spotting'],
+  ['1', 'light'],
+  ['2', 'medium'],
+  ['3', 'heavy'],
+]);
 
 class DayBook {
   private readonly byDate = new Map<string, CycleImportDay>();
@@ -390,17 +395,17 @@ function countPeriods(days: CycleImportDay[]): number {
 }
 
 /** Other ways files write a flow level; a plain "yes" is a period day. */
-const FLOW_ALIASES: Record<string, CycleImportFlow> = {
-  spot: 'spotting',
-  spotting_only: 'spotting',
-  moderate: 'medium',
-  very_heavy: 'heavy',
-  yes: 'medium',
-  true: 'medium',
-  x: 'medium',
-  period: 'medium',
-  bleeding: 'medium',
-};
+const FLOW_ALIASES = new Map<string, CycleImportFlow>([
+  ['spot', 'spotting'],
+  ['spotting_only', 'spotting'],
+  ['moderate', 'medium'],
+  ['very_heavy', 'heavy'],
+  ['yes', 'medium'],
+  ['true', 'medium'],
+  ['x', 'medium'],
+  ['period', 'medium'],
+  ['bleeding', 'medium'],
+]);
 
 function parseFlow(value: unknown): CycleImportFlow | null {
   if (typeof value !== 'string') return null;
@@ -408,7 +413,7 @@ function parseFlow(value: unknown): CycleImportFlow | null {
   if ((CYCLE_IMPORT_FLOW_LEVELS as readonly string[]).includes(key)) {
     return key as CycleImportFlow;
   }
-  return FLOW_ALIASES[key] ?? null;
+  return FLOW_ALIASES.get(key) ?? null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -434,7 +439,7 @@ function parseIntensity(value: unknown): Map<number, CycleImportFlow> {
     }
   }
   for (const [day, level] of Object.entries(asRecord(parsed) ?? {})) {
-    const flow = FLO_INTENSITY[String(level)];
+    const flow = FLO_INTENSITY.get(String(level));
     if (flow) levels.set(Number(day), flow);
   }
   return levels;
@@ -513,23 +518,24 @@ export function parseFloExport(
       case 'menstrual_flow':
       case 'flow': {
         const flow =
-          parseFlow(sub) ?? FLO_INTENSITY[String(event?.['value'] ?? '')];
+          parseFlow(sub) ?? FLO_INTENSITY.get(String(event?.['value'] ?? ''));
         if (flow) book.day(date).flow = flow;
         else if (subKey)
           book.unmatched(date, `${words(category)}: ${words(sub)}`);
         break;
       }
       case 'symptom':
-      case 'symptoms':
-        if (DISCHARGE_BY_KEY[subKey])
-          book.discharge(date, DISCHARGE_BY_KEY[subKey]);
+      case 'symptoms': {
+        const flag = DISCHARGE_BY_KEY.get(subKey);
+        if (flag) book.discharge(date, flag);
         else book.symptom(date, sub, words(category));
         break;
+      }
       case 'fluid': {
         const mucus = MUCUS_BY_KEY.get(subKey);
+        const flag = DISCHARGE_BY_KEY.get(subKey);
         if (mucus) book.day(date).cervicalMucus = mucus;
-        else if (DISCHARGE_BY_KEY[subKey])
-          book.discharge(date, DISCHARGE_BY_KEY[subKey]);
+        else if (flag) book.discharge(date, flag);
         else if (subKey === 'bloody') book.day(date).flow ??= 'spotting';
         else book.unmatched(date, `${words(category)}: ${words(sub)}`);
         break;
@@ -552,15 +558,15 @@ export function parseFloExport(
         else book.unmatched(date, `${words(category)}: ${words(sub)}`);
         break;
       case 'sex':
-      case 'sex_drive':
+      case 'sex_drive': {
+        const libido = LIBIDO_BY_KEY.get(subKey);
         if (['protected', 'protected_sex', 'sex_protected'].includes(subKey))
           book.day(date).intercourse = { protected: true };
         else if (
           ['unprotected', 'unprotected_sex', 'sex_unprotected'].includes(subKey)
         )
           book.day(date).intercourse = { protected: false };
-        else if (LIBIDO_BY_KEY[subKey])
-          book.day(date).libido = LIBIDO_BY_KEY[subKey];
+        else if (libido) book.day(date).libido = libido;
         else if (
           NOTHING_KEYS.has(subKey) ||
           subKey === 'sex_none' ||
@@ -569,6 +575,7 @@ export function parseFloExport(
           break;
         else book.unmatched(date, `${words(category)}: ${words(sub)}`);
         break;
+      }
       default:
         if (!categoryKey) {
           book.skip('no_category');
