@@ -158,6 +158,29 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
 };
 
 /**
+ * Replaces the stored session token of one server and changes nothing else.
+ * Unlike saveServerConfig, it leaves the active server as it is, so a late
+ * response for one server cannot switch the user back to it.
+ */
+export const saveSessionToken = async (
+  configId: string,
+  sessionToken: string
+): Promise<void> => {
+  try {
+    await SecureStore.setItemAsync(
+      sessionTokenSecureStoreKey(configId),
+      sessionToken,
+      secureStoreOptions
+    );
+    activeServerConfigCache = undefined;
+  } catch (e) {
+    const message = getErrorMessage(e);
+    addLog(`[Storage] Failed to save session token: ${message}`, 'ERROR');
+    throw e;
+  }
+};
+
+/**
  * The active config's id alone, without hydrating any config.
  *
  * getActiveServerConfig has to read three SecureStore entries per saved server

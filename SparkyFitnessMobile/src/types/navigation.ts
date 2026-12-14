@@ -597,6 +597,7 @@ export type RootStackParamList = {
   HeartRateZonesSettings: undefined;
   ServerSettings: undefined;
   PasskeySettings: undefined;
+  ChangePassword: undefined;
   AppSettings: undefined;
   NotificationSettings: undefined;
   About: undefined;
