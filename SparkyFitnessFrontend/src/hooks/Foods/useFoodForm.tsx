@@ -519,11 +519,13 @@ export function useCustomFoodForm({
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
   // New foods start shared or private by the person's default (#2435).
-  const { shareFoodsPublic, carbDisplayBasis } = useFoodLoggingPreferences();
+  const { shareFoodsPublic, carbDisplayBasis, foodServingUnit } =
+    useFoodLoggingPreferences();
   // Read through a ref so a preference that arrives late changes the sharing
   // control alone and never re-runs the form's initialization (which would
   // clear a draft the person has started).
   const shareFoodsPublicRef = useRef(shareFoodsPublic);
+  const foodServingUnitRef = useRef(foodServingUnit);
   const shareTouched = useRef(false);
   const [formData, setFormData] = useState({
     name: '',
@@ -660,7 +662,12 @@ export function useCustomFoodForm({
       notes: '',
     });
     setImageItems([]);
-    const defaultVariant = createDefaultFormVariant(customNutrients);
+    const defaultVariant = createDefaultFormVariant(
+      customNutrients,
+      foodServingUnitRef.current === 'imperial'
+        ? { serving_size: 1, serving_unit: 'oz' }
+        : {}
+    );
     const grouped = groupEquivalentVariants([defaultVariant]);
     applyVariantState(grouped, {
       autoScaleIntent: false,
@@ -678,6 +685,10 @@ export function useCustomFoodForm({
         ? prev
         : { ...prev, shared_with_public: shareFoodsPublic }
     );
+  });
+
+  useOnChange([foodServingUnit], () => {
+    foodServingUnitRef.current = foodServingUnit;
   });
 
   const resetForm = useCallback(() => {

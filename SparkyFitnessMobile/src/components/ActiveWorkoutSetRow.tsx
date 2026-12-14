@@ -115,23 +115,33 @@ export function weightMetricText(
   modality: ExerciseModality,
   bodyWeightKg: number | null,
   weightUnit: 'kg' | 'lbs',
-  loadConvention?: string | null
+  loadConvention?: string | null,
+  bodyweightPercentage?: number | null
 ): string {
   switch (column) {
     case 'volume':
       return formatMetricWeight(
-        setVolumeKg(set, modality, bodyWeightKg, loadConvention),
+        setVolumeKg(
+          set,
+          modality,
+          bodyWeightKg,
+          loadConvention,
+          bodyweightPercentage
+        ),
         weightUnit
       );
     case 'e1rm':
       return formatMetricWeight(
-        epley1RmKg(setLoadKg(set.weight, modality, bodyWeightKg), set.reps),
+        epley1RmKg(
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
+          set.reps
+        ),
         weightUnit
       );
     case 'tenrm':
       return formatMetricWeight(
         estimateRepMaxKg(
-          setLoadKg(set.weight, modality, bodyWeightKg),
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
           set.reps,
           10
         ),

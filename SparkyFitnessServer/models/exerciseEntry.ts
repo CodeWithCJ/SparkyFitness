@@ -2069,6 +2069,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
           category,
           modality,
           load_convention,
+          bodyweight_percentage,
           calories_per_hour,
           source,
           source_id,
@@ -2094,6 +2095,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
             category: category,
             modality: modality,
             load_convention: load_convention,
+            bodyweight_percentage: bodyweight_percentage,
             calories_per_hour: calories_per_hour,
             source: source,
             source_id: source_id,
@@ -2232,6 +2234,7 @@ async function getExerciseProgressData(
          e.category,
          COALESCE(ee.modality, e.modality) AS modality,
          ee.load_convention,
+         ee.bodyweight_percentage::float8 AS bodyweight_percentage,
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,

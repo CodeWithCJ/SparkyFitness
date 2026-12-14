@@ -95,7 +95,8 @@ const entrySetVolume = (
       entry.exercises?.category
     ),
     bodyWeightOnDay(readings, entry.entry_date),
-    entry.exercises?.load_convention
+    entry.exercises?.load_convention,
+    entry.exercises?.bodyweight_percentage
   );
 
 /**

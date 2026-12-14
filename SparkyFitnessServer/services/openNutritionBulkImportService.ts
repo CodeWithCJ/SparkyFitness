@@ -168,7 +168,7 @@ export async function startOpenNutritionImport(
       for (const food of mapped) {
         const existing = await client.query(
           `SELECT id FROM public.foods
-           WHERE source = $1 AND source_external_id = $2
+           WHERE provider_type = $1 AND provider_external_id = $2
            LIMIT 1`,
           [OPENNUTRITION_SOURCE, food.externalId]
         );
@@ -207,7 +207,7 @@ export async function startOpenNutritionImport(
         } else {
           const inserted = await client.query(
             `INSERT INTO public.foods (
-               name, brand, barcode, source, source_external_id,
+               name, brand, barcode, provider_type, provider_external_id,
                is_custom, shared_with_public, user_id, created_at, updated_at
              ) VALUES ($1, $2, $3, $4, $5, false, true, NULL, now(), now())
              RETURNING id`,
@@ -302,7 +302,7 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
   const client = await getSystemClient();
   try {
     const res = await client.query(
-      'DELETE FROM public.foods WHERE source = $1 AND user_id IS NULL',
+      'DELETE FROM public.foods WHERE provider_type = $1 AND user_id IS NULL',
       [OPENNUTRITION_SOURCE]
     );
     return { deletedCount: res.rowCount ?? 0 };

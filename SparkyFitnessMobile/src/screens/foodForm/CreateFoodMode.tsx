@@ -295,18 +295,28 @@ export function CreateFoodMode({
   const [saveToDatabase, setSaveToDatabase] = useState(true);
   // Sharing (#2435): starts from the account's default and follows it until the
   // person touches the switch. A food that is only logged (not saved) stays private.
-  const { shareFoodsPublic, carbDisplayBasis } = useFoodLoggingPreferences();
+  const { shareFoodsPublic, carbDisplayBasis, foodServingUnit } =
+    useFoodLoggingPreferences();
   const [shareChoice, setShareChoice] = useState<boolean | undefined>();
   const savesFood = !isLogEntryMode || saveToDatabase;
   const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
   // Only a choice the person made counts when the server matches an existing food of theirs
   // (same barcode) instead of creating one: that food keeps its sharing unless they asked.
   const explicitShare = savesFood ? shareChoice : undefined;
+  const defaultNewFoodInitialValues = useMemo(
+    () =>
+      initialFood ??
+      (foodServingUnit === 'imperial'
+        ? { servingSize: '1', servingUnit: 'oz' }
+        : undefined),
+    [initialFood, foodServingUnit]
+  );
   const initialServingSize =
-    parseDecimalInput(initialFood?.servingSize ?? '') || 100;
+    parseDecimalInput(initialFood?.servingSize ?? '') ||
+    (foodServingUnit === 'imperial' ? 1 : 100);
   const [formServingSize, setFormServingSize] = useState(initialServingSize);
   const [formServingUnit, setFormServingUnit] = useState(
-    initialFood?.servingUnit ?? 'g'
+    initialFood?.servingUnit ?? (foodServingUnit === 'imperial' ? 'oz' : 'g')
   );
   const [quantityText, setQuantityText] = useState(String(initialServingSize));
   const [quantityTouched, setQuantityTouched] = useState(false);
@@ -1123,7 +1133,7 @@ export function CreateFoodMode({
         onServingChange={handleServingChange}
         submitRequestRef={submitRequestRef}
         isSubmitting={isSubmitting}
-        initialValues={initialFood}
+        initialValues={defaultNewFoodInitialValues}
         showNotes
         noteImages={savedNoteImages}
         submitLabel={primaryLabel}

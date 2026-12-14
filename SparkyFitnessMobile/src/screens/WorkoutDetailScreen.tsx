@@ -854,7 +854,8 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   bodyWeightKg == null
                     ? null
                     : weightFromKg(bodyWeightKg, weightUnit),
-                  ex.snapshot?.load_convention ?? ex.loadConvention
+                  ex.snapshot?.load_convention ?? ex.loadConvention,
+                  ex.snapshot?.bodyweight_percentage
                 )
               );
             }, sum),
