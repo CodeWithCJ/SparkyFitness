@@ -1350,14 +1350,24 @@ function scaledPlannedWarmupKg(
 /**
  * A working set's prior weight plus the progression increment, raised to the
  * next weight the linked machine has when it has a weight stack (#3990).
+ * Both are added as they read in the display unit, as the progression engine
+ * does: stored pound weights carry kg rounding (10 lb is 4.54 kg), which an
+ * AMRAP multiplier can grow past the stack's tolerance (35.03 lb would be
+ * raised to the next position instead of reading as 35 lb).
  */
 function progressedWeightKg(
   previousKg: number,
   incrementKg: number,
-  machineStack: MachineWeightStack | null | undefined
+  machineStack: MachineWeightStack | null | undefined,
+  weightUnit: 'kg' | 'lbs'
 ): number {
   const raised = previousKg + incrementKg;
-  return progressOnMachineStackKg(machineStack, raised, previousKg) ?? raised;
+  const target = weightToKg(
+    storedWeightInUnit(previousKg, weightUnit) +
+      storedWeightInUnit(incrementKg, weightUnit),
+    weightUnit
+  );
+  return progressOnMachineStackKg(machineStack, target, previousKg) ?? raised;
 }
 
 /**
@@ -1489,7 +1499,8 @@ export function resolveAssumedSetValues(
           ? progressedWeightKg(
               previous.weight as number,
               progressionIncrementKg,
-              overrides?.machineStack
+              overrides?.machineStack,
+              overrides?.weightUnit ?? 'kg'
             )
           : (deloadCarryKg ?? previous?.weight);
     if (

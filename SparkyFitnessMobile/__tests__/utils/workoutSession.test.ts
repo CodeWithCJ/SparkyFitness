@@ -91,7 +91,10 @@ import {
   workoutPresetExerciseRequestSchema,
   presetInventory,
 } from '@workspace/shared';
-import { weightFromKg } from '../../src/utils/unitConversions';
+import {
+  storedWeightInUnit,
+  weightFromKg,
+} from '../../src/utils/unitConversions';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import type { WorkoutDraftExercise } from '../../src/types/drafts';
 import type {
@@ -5340,6 +5343,27 @@ describe('workoutSession', () => {
             );
             // 44, then 46.5 up to 49, then one position past it: 54.
             expect(result.map((r) => r.weight)).toEqual([44, 49, 54]);
+          });
+
+          it('adds pound weights as typed before raising them onto a pound stack', () => {
+            // 10 lb stored as 4.54 kg plus a 5 lb increment (2.27 kg) times an
+            // AMRAP bonus of 5: the stored kg add up to 35.03 lb, which must
+            // still read as the stack's 35 lb rather than the next 40 lb.
+            const result = resolveAssumedSetValues(
+              [makeSet(1)],
+              [prev(4.54, 8)],
+              undefined,
+              {
+                progressionIncrementKg: 2.27 * 5,
+                weightUnit: 'lbs',
+                machineStack: {
+                  unit: 'lbs',
+                  ranges: [{ from: 5, step: 5, to: 100 }],
+                  add_ons: [],
+                },
+              }
+            );
+            expect(storedWeightInUnit(result[0].weight!, 'lbs')).toBe(35);
           });
 
           it('keeps plate steps for a machine without a stack', () => {
