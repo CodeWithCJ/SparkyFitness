@@ -207,3 +207,56 @@ describe('workoutPresetRepository machine links (#3990)', () => {
     expect(insertedMachineIds(client).at(-1)).toBe(MACHINE_B);
   });
 });
+
+describe('workoutPresetRepository machine weight stacks (#3990)', () => {
+  beforeEach(() => {
+    vi.mocked(getClient).mockReset();
+  });
+
+  const presetWith = (weightStack: unknown) => ({
+    query: vi.fn(async () => ({
+      rows: [
+        {
+          id: 7,
+          exercises: [
+            {
+              exercise_id: CHEST_PRESS,
+              equipment: null,
+              machine: {
+                id: MACHINE_A,
+                name: 'Lat pulldown',
+                weight_stack: weightStack,
+              },
+            },
+            { exercise_id: LAT_PULL, equipment: null, machine: null },
+          ],
+        },
+      ],
+    })),
+    release: vi.fn(),
+  });
+
+  it('reads a stored stack that no longer parses as no stack', async () => {
+    vi.mocked(getClient).mockResolvedValue(presetWith({ unit: 'kg' }) as never);
+    const preset = await workoutPresetRepository.getWorkoutPresetById(
+      7,
+      USER_ID
+    );
+    expect(preset.exercises[0].machine.weight_stack).toBeNull();
+    expect(preset.exercises[1].machine).toBeNull();
+  });
+
+  it('keeps a valid stack', async () => {
+    const stack = {
+      unit: 'kg',
+      ranges: [{ from: 5, step: 5, to: 100 }],
+      add_ons: [],
+    };
+    vi.mocked(getClient).mockResolvedValue(presetWith(stack) as never);
+    const preset = await workoutPresetRepository.getWorkoutPresetById(
+      7,
+      USER_ID
+    );
+    expect(preset.exercises[0].machine.weight_stack).toEqual(stack);
+  });
+});
