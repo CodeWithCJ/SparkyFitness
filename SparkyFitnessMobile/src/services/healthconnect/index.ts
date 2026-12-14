@@ -134,7 +134,10 @@ export const requestGrantedHealthPermissions = async (
 };
 
 export const requestHealthPermissions = async (
-  permissionsToRequest: PermissionRequest[]
+  permissionsToRequest: PermissionRequest[],
+  // iOS-only: the medication toggle must fail when its per-object grant fails.
+  // Android has no medication record type, so the flag is unused here.
+  _options?: { requireMedicationGrant?: boolean }
 ): Promise<boolean> => {
   try {
     const uniquePermissions = uniquePermissionRequests(permissionsToRequest);

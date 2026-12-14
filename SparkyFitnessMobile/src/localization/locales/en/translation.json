@@ -1134,7 +1134,8 @@
     "appleStandTime": "Apple Stand Time",
     "unknown": "Health metric",
     "toothbrushing": "Toothbrushing",
-    "exercise": "Exercise"
+    "exercise": "Exercise",
+    "medications": "Medications"
   },
   "healthCategories": {
     "Common": "Common",
@@ -1150,7 +1151,8 @@
     "Apple": "Apple",
     "unknown": "Other",
     "Hygiene": "Hygiene",
-    "Exercise": "Exercise"
+    "Exercise": "Exercise",
+    "Medications": "Medications"
   },
   "healthSync": {
     "appleHealth": "Apple Health",
@@ -1164,6 +1166,7 @@
     "consultProfessional": "Consult a healthcare professional for medical advice, diagnosis, or treatment.",
     "enableAll": "Enable All Health Metrics",
     "batteryNote": "Enabling many health metrics may increase battery usage. Each enabled metric allows the app to wake in the background when new data is available.",
+    "serverUpdateRequired": "Update your server",
     "writeTitle": "Write to {{store}}",
     "writeSummary": "Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.",
     "removeFrom": "Remove from {{store}}",
@@ -1882,6 +1885,7 @@
       "edit": "Edit",
       "loading": "Loading...",
       "inactive": "Inactive",
+      "importedFromAppleHealth": "Imported from Apple Health. Sync is one-way: changes here do not update Apple Health.",
       "noDoses": "No doses scheduled for this day.",
       "asNeeded": "As needed",
       "removeDose": "Remove dose",
@@ -1985,7 +1989,8 @@
       "title": "Medications",
       "viewAll": "View all",
       "viewAllA11y": "View all medications",
-      "medicationA11y": "{{name}}{{summary}}"
+      "medicationA11y": "{{name}}{{summary}}",
+      "fromAppleHealth": "Apple Health"
     },
     "types": {
       "daily": "Daily",
@@ -7779,7 +7784,9 @@
     "records_one": "{{count}} record",
     "records_other": "{{count}} records",
     "brushes_one": "{{count}} brush",
-    "brushes_other": "{{count}} brushes"
+    "brushes_other": "{{count}} brushes",
+    "doses_one": "{{count}} dose",
+    "doses_other": "{{count}} doses"
   },
   "sleep": {
     "wakeUp": "Wake Up",
