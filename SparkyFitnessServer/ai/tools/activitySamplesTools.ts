@@ -6,6 +6,7 @@ import activitySamplesService, {
   bucketSamples,
   summarizeSamples,
   type ActivitySamples,
+  type SampleSource,
 } from '../../services/activitySamplesService.js';
 import preferenceService from '../../services/preferenceService.js';
 import { normalizeDayKeywords } from './dates.js';
@@ -45,8 +46,27 @@ function formatSpeed(mps: number | null, unit: SpeedUnit): string {
 const formatHeartRate = (bpm: number | null): string =>
   bpm === null ? '-' : String(Math.round(bpm));
 
+const SOURCE_LABELS: Record<SampleSource, string> = {
+  stored_trackpoints: 'stored trackpoints',
+  activity_file: 'synced activity file',
+  health_samples:
+    "background heart rate samples from the day, not the activity's own recording",
+};
+
+function sourceLine(
+  source: string | null,
+  heartRate: SampleSource | null,
+  speed: SampleSource | null
+): string {
+  const where =
+    heartRate && speed && heartRate !== speed
+      ? `heart rate from ${SOURCE_LABELS[heartRate]}; speed from ${SOURCE_LABELS[speed]}`
+      : SOURCE_LABELS[(heartRate ?? speed)!];
+  return `- Source: ${source ?? 'unknown'} (${where})`;
+}
+
 function renderActivity(
-  { entry, sample_source, samples }: ActivitySamples,
+  { entry, heart_rate_source, speed_source, samples }: ActivitySamples,
   interval: number,
   unit: SpeedUnit,
   tz: string,
@@ -66,11 +86,13 @@ function renderActivity(
     `# Activity samples: ${entryName(entry.exercise_name, 'Exercise')} (${dayString(entry.entry_date)})`,
     '',
     `- Entry ID: ${entry.id}`,
-    `- Source: ${entry.source ?? 'unknown'} (${sample_source === 'activity_file' ? 'synced activity file' : 'stored trackpoints'})`,
+    sourceLine(entry.source, heart_rate_source, speed_source),
     `- First sample: ${start} (${tz})`,
     `- Sampled span: ${Math.floor(seconds / 60)} min ${seconds % 60} s, ${stats.sample_count} samples`,
     `- Heart rate: avg ${formatHeartRate(stats.avg_hr)}, max ${formatHeartRate(stats.max_hr)} bpm`,
-    `- Speed: avg ${formatSpeed(stats.avg_speed_mps, unit)}, max ${formatSpeed(stats.max_speed_mps, unit)} ${unit}`,
+    speed_source === null && heart_rate_source === 'health_samples'
+      ? '- Speed: none (background samples carry heart rate only)'
+      : `- Speed: avg ${formatSpeed(stats.avg_speed_mps, unit)}, max ${formatSpeed(stats.max_speed_mps, unit)} ${unit}`,
     '',
     ...(widenedFrom === null
       ? []
@@ -114,7 +136,7 @@ export function buildActivitySamplesTools(userId: string, tz: string) {
     sparky_get_activity_samples: tool({
       description: `Heart rate and speed over time within one recorded activity (e.g. a run, ride or treadmill session), for questions about pacing, intervals, drift or recovery. Returns the overall average and maximum, then one row per interval_minutes (default 1) of elapsed time. Read-only. Speed is in km/h or mph, following the user's distance unit.
 
-Identify the activity by exercise_entry_id (from the exercise diary), or by date plus an optional exercise_name filter. If several activities that day have samples, they are listed so you can call again with one entry id. Only activities synced with per-sample data (stored trackpoints, or a Garmin or FIT activity file) have anything to return.`,
+Identify the activity by exercise_entry_id (from the exercise diary), or by date plus an optional exercise_name filter. If several activities that day have samples, they are listed so you can call again with one entry id. Samples come from the activity's own recording (stored trackpoints, or a Garmin or FIT activity file), else from the day's background heart rate samples tagged with the workout or inside its logged start time and duration (heart rate only, no speed). The result names the source of each. On a date, activities with their own recording are preferred over ones matched only by background samples.`,
       inputSchema: activitySamplesInput,
       execute: async (rawArgs) => {
         const parsed = activitySamplesSchema.safeParse(
@@ -125,7 +147,8 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
         try {
           const lookup = await activitySamplesService.getActivitySamples(
             userId,
-            args
+            args,
+            tz
           );
           if (lookup.kind === 'not_found') {
             return args.exercise_entry_id
@@ -139,14 +162,19 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
           if (lookup.kind === 'ambiguous') {
             return formatList(
               lookup.candidates,
-              'Several activities have samples. Call again with one exercise_entry_id',
+              lookup.background_only
+                ? 'Several activities have background heart rate samples in their time window. Call again with one exercise_entry_id'
+                : 'Several activities have samples. Call again with one exercise_entry_id',
               (c) =>
                 `**${c.exercise_name ?? 'Exercise'}** (${dayString(c.entry_date)}${c.entry_time ? ` ${c.entry_time.slice(0, 5)}` : ''}), ${Math.round(Number(c.duration_minutes ?? 0))} min, ${c.source ?? 'unknown'}\n  ID: ${c.id}`
             );
           }
           const { activity } = lookup;
           if (activity.samples.length === 0) {
-            return `${entryName(activity.entry.exercise_name, 'This exercise entry')} has no heart rate or speed samples.`;
+            const { entry } = activity;
+            const untimed =
+              !entry.entry_time || typeof entry.duration_minutes !== 'number';
+            return `${entryName(entry.exercise_name, 'This exercise entry')} has no heart rate or speed samples.${untimed ? ' It has no start time or duration, so only background samples tagged with it could be used.' : ''}`;
           }
           const prefs = await preferenceService.getUserPreferences(
             actorUserIdFor(userId),

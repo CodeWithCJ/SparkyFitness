@@ -9,6 +9,7 @@ import { CHARACTER_LIMIT } from '../ai/tools/truncation.js';
 import { MCP_TOOL_READ_ACCESS } from '../ai/mcp/toolAccess.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
 import { getActivityDetailsForOwnedEntry } from '../models/activityDetailsRepository.js';
+import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExerciseEntryHeadersByDate,
   getGpsPointsForExerciseEntry,
@@ -23,6 +24,9 @@ vi.mock('../models/exerciseEntry.js', () => ({
 vi.mock('../models/activityDetailsRepository.js', () => ({
   getActivityDetailsForOwnedEntry: vi.fn(),
   default: {},
+}));
+vi.mock('../models/genericHealthRepository.js', () => ({
+  getHealthMetricSamples: vi.fn(),
 }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getExerciseEntryHeadersByDate: vi.fn(),
@@ -55,12 +59,14 @@ const header = (id: string, name: string) => ({
   exercise_name: name,
   entry_date: DAY,
   entry_time: '10:00:00',
+  record_timezone: null,
   source: 'garmin',
   duration_minutes: 20,
 });
 
 const entryById = vi.mocked(getExerciseEntryById);
 const details = vi.mocked(getActivityDetailsForOwnedEntry);
+const healthSamples = vi.mocked(getHealthMetricSamples);
 const headersByDate = vi.mocked(getExerciseEntryHeadersByDate);
 const gpsRow = vi.mocked(getGpsPointsForExerciseEntry);
 const preferences = vi.mocked(preferenceService.getUserPreferences);
@@ -90,9 +96,24 @@ const activityFile = (rows: number[][]) =>
     },
   ] as unknown as Awaited<ReturnType<typeof getActivityDetailsForOwnedEntry>>;
 
+// One day's background heart rate, as health_metric_samples stores it.
+const background = (samples: { t: string; bpm: number; ex?: string }[]) =>
+  [
+    {
+      id: 'hms-1',
+      user_id: USER,
+      metric: 'heart_rate',
+      entry_date: DAY,
+      source_provider: 'test',
+      device_name: null,
+      samples,
+    },
+  ] as unknown as Awaited<ReturnType<typeof getHealthMetricSamples>>;
+
 beforeEach(() => {
   vi.resetAllMocks();
   details.mockResolvedValue([]);
+  healthSamples.mockResolvedValue([]);
   preferences.mockResolvedValue({
     default_distance_unit: 'km',
   } as Awaited<ReturnType<typeof preferenceService.getUserPreferences>>);
@@ -320,5 +341,199 @@ describe('sparky_get_activity_samples', () => {
 
     expect(out).toContain('Error [VALIDATION]');
     expect(entryById).not.toHaveBeenCalled();
+  });
+});
+
+describe('sparky_get_activity_samples background heart rate', () => {
+  // The entry runs 10:00 to 10:20 in America/New_York, which is T0 to
+  // T0 + 20 min.
+  const inWindow = [
+    { t: at(-60), bpm: 90 }, // a minute before the start
+    { t: at(60), bpm: 101 },
+    { t: at(120), bpm: 103 },
+    { t: at(30 * 60), bpm: 150 }, // ten minutes after the end
+  ];
+
+  beforeEach(() => {
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'Rowing'),
+      user_id: USER,
+    });
+    gpsRow.mockResolvedValue(null);
+  });
+
+  it('reads samples inside the workout window when nothing else has heart rate', async () => {
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain(
+      "- Source: garmin (background heart rate samples from the day, not the activity's own recording)"
+    );
+    // The samples before the start and after the end are left out.
+    expect(out).toContain('2 samples');
+    expect(out).toContain('- Heart rate: avg 102, max 103 bpm');
+    expect(out).toContain(
+      '- Speed: none (background samples carry heart rate only)'
+    );
+    expect(out).toContain('0 | 101 | 101 | - | 1');
+    expect(out).toContain('1 | 103 | 103 | - | 1');
+    // The entry day and the next, as the web activity report reads them.
+    expect(healthSamples).toHaveBeenCalledWith(
+      USER,
+      USER,
+      'heart_rate',
+      DAY,
+      '2030-01-16'
+    );
+  });
+
+  it('prefers samples tagged with the workout over the window', async () => {
+    healthSamples.mockResolvedValue(
+      background([...inWindow, { t: at(45 * 60), bpm: 130, ex: ENTRY_A }])
+    );
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain('- Heart rate: avg 130, max 130 bpm');
+    expect(out).toContain('1 samples');
+  });
+
+  it('does not read background samples when the trackpoints have heart rate', async () => {
+    gpsRow.mockResolvedValue(track([point(0, 120, SPEED)]));
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain('(stored trackpoints)');
+    expect(details).not.toHaveBeenCalled();
+    expect(healthSamples).not.toHaveBeenCalled();
+  });
+
+  it('does not read background samples when the activity file has heart rate', async () => {
+    details.mockResolvedValue(activityFile([[T0, 130, SPEED]]));
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain('(synced activity file)');
+    expect(out).toContain('- Heart rate: avg 130, max 130 bpm');
+    expect(healthSamples).not.toHaveBeenCalled();
+  });
+
+  it('adds background heart rate to trackpoints that only have speed', async () => {
+    gpsRow.mockResolvedValue(
+      track([point(60, undefined, SPEED), point(120, undefined, SPEED)])
+    );
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ exercise_entry_id: ENTRY_A });
+
+    expect(out).toContain(
+      "(heart rate from background heart rate samples from the day, not the activity's own recording; speed from stored trackpoints)"
+    );
+    expect(out).toContain('- Heart rate: avg 102, max 103 bpm');
+    expect(out).toContain('- Speed: avg 9.0, max 9.0 km/h');
+  });
+
+  it('uses only tagged samples for an entry without a start time', async () => {
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'Rowing'),
+      entry_time: null,
+      user_id: USER,
+    });
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    expect(await run({ exercise_entry_id: ENTRY_A })).toBe(
+      'Rowing has no heart rate or speed samples. It has no start time or duration, so only background samples tagged with it could be used.'
+    );
+
+    healthSamples.mockResolvedValue(
+      background([...inWindow, { t: at(60), bpm: 111, ex: ENTRY_A }])
+    );
+    expect(await run({ exercise_entry_id: ENTRY_A })).toContain(
+      '- Heart rate: avg 111, max 111 bpm'
+    );
+  });
+
+  it('uses only tagged samples for an entry without a duration', async () => {
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'Rowing'),
+      duration_minutes: null,
+      user_id: USER,
+    });
+    healthSamples.mockResolvedValue(
+      background([...inWindow, { t: at(60), bpm: 112, ex: ENTRY_B }])
+    );
+
+    // Another workout's tagged sample is not this one's either.
+    expect(await run({ exercise_entry_id: ENTRY_A })).toContain(
+      'has no heart rate or speed samples'
+    );
+  });
+
+  it("reads the window in the entry's recorded timezone", async () => {
+    // 15:00 in UTC is T0; in the user's America/New_York it would be 20:00 UTC.
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'Rowing'),
+      entry_time: '15:00:00',
+      record_timezone: 'UTC',
+      user_id: USER,
+    });
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    expect(await run({ exercise_entry_id: ENTRY_A })).toContain(
+      '- Heart rate: avg 102, max 103 bpm'
+    );
+  });
+
+  it('prefers a recorded activity to one matched only by background samples on a date', async () => {
+    headersByDate.mockResolvedValue([
+      header(ENTRY_A, 'Yoga'),
+      header(ENTRY_B, 'Running'),
+    ]);
+    gpsRow.mockImplementation(async (id) =>
+      id === ENTRY_B ? track([point(0, 140, SPEED)]) : null
+    );
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ date: DAY });
+
+    expect(out).toContain(`- Entry ID: ${ENTRY_B}`);
+    expect(out).toContain('(stored trackpoints)');
+    expect(healthSamples).not.toHaveBeenCalled();
+  });
+
+  it('lists background-only matches on a date and reads the day once', async () => {
+    headersByDate.mockResolvedValue([
+      header(ENTRY_A, 'Yoga'),
+      header(ENTRY_B, 'Stretching'),
+      // A daily calorie total some providers log as an entry.
+      header('00000000-0000-4000-8000-00000000000c', 'Active Calories'),
+    ]);
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ date: DAY });
+
+    expect(out).toContain(
+      'Several activities have background heart rate samples in their time window'
+    );
+    expect(out).toContain(ENTRY_A);
+    expect(out).toContain(ENTRY_B);
+    expect(out).not.toContain('Active Calories');
+    expect(healthSamples).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds the one background-only match on a date', async () => {
+    headersByDate.mockResolvedValue([
+      header(ENTRY_A, 'Yoga'),
+      { ...header(ENTRY_B, 'Stretching'), entry_time: null },
+    ]);
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    const out = await run({ date: DAY });
+
+    expect(out).toContain(`- Entry ID: ${ENTRY_A}`);
+    expect(out).toContain('background heart rate samples');
   });
 });
