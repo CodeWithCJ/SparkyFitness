@@ -17,6 +17,24 @@ export const OPENNUTRITION_SOURCE = 'opennutrition';
 export const OFFICIAL_OPENNUTRITION_ARCHIVE_URL =
   'https://www.opennutrition.app/download';
 
+let openNutritionMutationTail: Promise<void> = Promise.resolve();
+
+async function withOpenNutritionMutationLock<T>(
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = openNutritionMutationTail;
+  let release!: () => void;
+  openNutritionMutationTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 export interface OpenNutritionJobStatus {
   userId: string;
   isRunning: boolean;
@@ -165,100 +183,132 @@ export async function startOpenNutritionImport(
         startedAt,
       });
 
-      for (const food of mapped) {
-        const existing = await client.query(
-          `SELECT id FROM public.foods
-           WHERE provider_type = $1 AND provider_external_id = $2
-           LIMIT 1`,
-          [OPENNUTRITION_SOURCE, food.externalId]
-        );
+      await withOpenNutritionMutationLock(async () => {
+        for (const food of mapped) {
+          await client.query('BEGIN');
+          try {
+            const existing = await client.query(
+              `SELECT id FROM public.foods
+               WHERE provider_type = $1 AND provider_external_id = $2 AND user_id IS NULL
+               LIMIT 1`,
+              [OPENNUTRITION_SOURCE, food.externalId]
+            );
 
-        let foodId: string;
-        if (existing.rows.length > 0) {
-          foodId = (existing.rows[0] as { id: string }).id;
-          await client.query(
-            `UPDATE public.foods
-             SET name = $1, brand = $2, barcode = COALESCE($3, barcode), updated_at = now()
-             WHERE id = $4`,
-            [food.name, food.brand, food.barcode, foodId]
-          );
-          await client.query(
-            `UPDATE public.food_variants
-             SET serving_size = $1, serving_unit = $2, calories = $3, protein = $4,
-                 carbs = $5, fat = $6, saturated_fat = $7, dietary_fiber = $8,
-                 sugars = $9, sodium = $10, cholesterol = $11, updated_at = now()
-             WHERE food_id = $12 AND is_default = true`,
-            [
-              food.servingSize,
-              food.servingUnit,
-              food.calories,
-              food.protein,
-              food.carbs,
-              food.fat,
-              food.saturatedFat,
-              food.dietaryFiber,
-              food.sugars,
-              food.sodium,
-              food.cholesterol,
-              foodId,
-            ]
-          );
-          updated++;
-        } else {
-          const inserted = await client.query(
-            `INSERT INTO public.foods (
-               name, brand, barcode, provider_type, provider_external_id,
-               is_custom, shared_with_public, user_id, created_at, updated_at
-             ) VALUES ($1, $2, $3, $4, $5, false, true, NULL, now(), now())
-             RETURNING id`,
-            [
-              food.name,
-              food.brand,
-              food.barcode,
-              OPENNUTRITION_SOURCE,
-              food.externalId,
-            ]
-          );
-          foodId = (inserted.rows[0] as { id: string }).id;
-          await client.query(
-            `INSERT INTO public.food_variants (
-               food_id, serving_size, serving_unit, calories, protein, carbs, fat,
-               saturated_fat, dietary_fiber, sugars, sodium, cholesterol, is_default,
-               created_at, updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true, now(), now())`,
-            [
-              foodId,
-              food.servingSize,
-              food.servingUnit,
-              food.calories,
-              food.protein,
-              food.carbs,
-              food.fat,
-              food.saturatedFat,
-              food.dietaryFiber,
-              food.sugars,
-              food.sodium,
-              food.cholesterol,
-            ]
-          );
-          imported++;
-        }
+            let foodId: string;
+            if (existing.rows.length > 0) {
+              foodId = (existing.rows[0] as { id: string }).id;
+              await client.query(
+                `UPDATE public.foods
+                 SET name = $1, brand = $2, barcode = COALESCE($3, barcode), updated_at = now()
+                 WHERE id = $4 AND user_id IS NULL`,
+                [food.name, food.brand, food.barcode, foodId]
+              );
+              const updatedVariant = await client.query(
+                `UPDATE public.food_variants
+                 SET serving_size = $1, serving_unit = $2, calories = $3, protein = $4,
+                     carbs = $5, fat = $6, saturated_fat = $7, dietary_fiber = $8,
+                     sugars = $9, sodium = $10, cholesterol = $11, updated_at = now()
+                 WHERE food_id = $12 AND is_default = true`,
+                [
+                  food.servingSize,
+                  food.servingUnit,
+                  food.calories,
+                  food.protein,
+                  food.carbs,
+                  food.fat,
+                  food.saturatedFat,
+                  food.dietaryFiber,
+                  food.sugars,
+                  food.sodium,
+                  food.cholesterol,
+                  foodId,
+                ]
+              );
+              if ((updatedVariant.rowCount ?? 0) === 0) {
+                await client.query(
+                  `INSERT INTO public.food_variants (
+                     food_id, serving_size, serving_unit, calories, protein, carbs, fat,
+                     saturated_fat, dietary_fiber, sugars, sodium, cholesterol, is_default,
+                     created_at, updated_at
+                   ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true, now(), now())`,
+                  [
+                    foodId,
+                    food.servingSize,
+                    food.servingUnit,
+                    food.calories,
+                    food.protein,
+                    food.carbs,
+                    food.fat,
+                    food.saturatedFat,
+                    food.dietaryFiber,
+                    food.sugars,
+                    food.sodium,
+                    food.cholesterol,
+                  ]
+                );
+              }
+              updated++;
+            } else {
+              const inserted = await client.query(
+                `INSERT INTO public.foods (
+                   name, brand, barcode, provider_type, provider_external_id,
+                   is_custom, shared_with_public, user_id, created_at, updated_at
+                 ) VALUES ($1, $2, $3, $4, $5, false, true, NULL, now(), now())
+                 RETURNING id`,
+                [
+                  food.name,
+                  food.brand,
+                  food.barcode,
+                  OPENNUTRITION_SOURCE,
+                  food.externalId,
+                ]
+              );
+              foodId = (inserted.rows[0] as { id: string }).id;
+              await client.query(
+                `INSERT INTO public.food_variants (
+                   food_id, serving_size, serving_unit, calories, protein, carbs, fat,
+                   saturated_fat, dietary_fiber, sugars, sodium, cholesterol, is_default,
+                   created_at, updated_at
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true, now(), now())`,
+                [
+                  foodId,
+                  food.servingSize,
+                  food.servingUnit,
+                  food.calories,
+                  food.protein,
+                  food.carbs,
+                  food.fat,
+                  food.saturatedFat,
+                  food.dietaryFiber,
+                  food.sugars,
+                  food.sodium,
+                  food.cholesterol,
+                ]
+              );
+              imported++;
+            }
+            await client.query('COMMIT');
+          } catch (txErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw txErr;
+          }
 
-        processed++;
-        if (processed % 100 === 0 || processed === total) {
-          await handle.save({
-            ...defaultStatus(userId),
-            isRunning: true,
-            status: 'running',
-            total,
-            processed,
-            imported,
-            updated,
-            progress: total > 0 ? Math.round((processed / total) * 100) : 100,
-            startedAt,
-          });
+          processed++;
+          if (processed % 100 === 0 || processed === total) {
+            await handle.save({
+              ...defaultStatus(userId),
+              isRunning: true,
+              status: 'running',
+              total,
+              processed,
+              imported,
+              updated,
+              progress: total > 0 ? Math.round((processed / total) * 100) : 100,
+              startedAt,
+            });
+          }
         }
-      }
+      });
 
       await handle.finish({
         ...defaultStatus(userId),
@@ -299,14 +349,16 @@ export async function startOpenNutritionImport(
 export async function deleteOpenNutritionLibraryFoods(): Promise<{
   deletedCount: number;
 }> {
-  const client = await getSystemClient();
-  try {
-    const res = await client.query(
-      'DELETE FROM public.foods WHERE provider_type = $1 AND user_id IS NULL',
-      [OPENNUTRITION_SOURCE]
-    );
-    return { deletedCount: res.rowCount ?? 0 };
-  } finally {
-    client.release();
-  }
+  return withOpenNutritionMutationLock(async () => {
+    const client = await getSystemClient();
+    try {
+      const res = await client.query(
+        'DELETE FROM public.foods WHERE provider_type = $1 AND user_id IS NULL',
+        [OPENNUTRITION_SOURCE]
+      );
+      return { deletedCount: res.rowCount ?? 0 };
+    } finally {
+      client.release();
+    }
+  });
 }

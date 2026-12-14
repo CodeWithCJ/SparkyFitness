@@ -442,6 +442,9 @@ async function getReportsData(
           entry.exercise_category
         ),
         load_convention: entry.exercise_load_convention ?? 'total',
+        bodyweight_percentage:
+          (entry as { exercise_bodyweight_percentage?: number | null })
+            .exercise_bodyweight_percentage ?? 100,
       },
     }));
 

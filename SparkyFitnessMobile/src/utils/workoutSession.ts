@@ -960,6 +960,8 @@ export interface WorkoutCardExercise {
     modality?: string | null;
     /** How logged weight and reps count toward volume (`total` when absent). */
     load_convention?: string | null;
+    /** Percentage of bodyweight lifted for bodyweight exercises (1–200). */
+    bodyweight_percentage?: number | null;
     images?: string[] | null;
     mechanic?: string | null;
     /** Used to round dumbbell warm-ups to dumbbell steps. */
@@ -1006,6 +1008,9 @@ export function draftExerciseToCardExercise(
     // An exercise added or swapped in while editing has no saved snapshot.
     ...(exercise.loadConvention
       ? { load_convention: exercise.loadConvention as ExerciseLoadConvention }
+      : {}),
+    ...(exercise.bodyweightPercentage != null
+      ? { bodyweight_percentage: exercise.bodyweightPercentage }
       : {}),
   };
   const modality = resolveSnapshotModality(snapshot);

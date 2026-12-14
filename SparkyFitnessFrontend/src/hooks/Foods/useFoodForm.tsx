@@ -689,6 +689,35 @@ export function useCustomFoodForm({
 
   useOnChange([foodServingUnit], () => {
     foodServingUnitRef.current = foodServingUnit;
+    if (food || (initialVariants && initialVariants.length > 0)) return;
+    setVariants((prev) => {
+      if (prev.length !== 1) return prev;
+      const v = prev[0];
+      if (!v) return prev;
+      const isUntouchedMetricDefault =
+        v.serving_size === 100 &&
+        v.serving_unit === 'g' &&
+        v.calories === undefined &&
+        v.protein === undefined &&
+        v.carbs === undefined &&
+        v.fat === undefined &&
+        (!v.equivalents || v.equivalents.length === 0);
+      if (foodServingUnit === 'imperial' && isUntouchedMetricDefault) {
+        return [{ ...v, serving_size: 1, serving_unit: 'oz' }];
+      }
+      const isUntouchedImperialDefault =
+        v.serving_size === 1 &&
+        v.serving_unit === 'oz' &&
+        v.calories === undefined &&
+        v.protein === undefined &&
+        v.carbs === undefined &&
+        v.fat === undefined &&
+        (!v.equivalents || v.equivalents.length === 0);
+      if (foodServingUnit === 'metric' && isUntouchedImperialDefault) {
+        return [{ ...v, serving_size: 100, serving_unit: 'g' }];
+      }
+      return prev;
+    });
   });
 
   const resetForm = useCallback(() => {

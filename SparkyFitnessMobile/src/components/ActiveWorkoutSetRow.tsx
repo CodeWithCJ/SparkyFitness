@@ -190,6 +190,8 @@ interface ActiveWorkoutSetRowProps {
   modality?: ExerciseModality;
   /** The owning exercise's volume counting (`total`, `per_hand`, `per_side`); absent counts once. */
   loadConvention?: string | null;
+  /** Percentage of bodyweight lifted for bodyweight exercises (1–200, default 100). */
+  bodyweightPercentage?: number | null;
   /**
    * The lifter's body weight (kg), for a bodyweight exercise's volume and
    * estimated maxes. Null when unknown: only the added weight counts then.
@@ -341,6 +343,7 @@ function ActiveWorkoutSetRow({
   reLogAllowed = false,
   modality = 'weight_reps',
   loadConvention,
+  bodyweightPercentage,
   bodyWeightKg = null,
   distanceUnit = 'km',
   renderKey,
@@ -1030,7 +1033,8 @@ function ActiveWorkoutSetRow({
             modality,
             bodyWeightKg,
             weightUnit,
-            loadConvention
+            loadConvention,
+            bodyweightPercentage
           ),
         };
     }

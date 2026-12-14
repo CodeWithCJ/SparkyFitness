@@ -265,6 +265,25 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const [form, setForm] = useState<FoodFormData>(() =>
     buildDisplayFormState(initialValues)
   );
+  const nextServingKey = `${initialValues?.servingSize ?? ''}|${initialValues?.servingUnit ?? ''}`;
+  const [syncedServingKey, setSyncedServingKey] = useState(nextServingKey);
+  if (syncedServingKey !== nextServingKey) {
+    setSyncedServingKey(nextServingKey);
+    const nextUnit = initialValues?.servingUnit;
+    const nextSize = initialValues?.servingSize;
+    if (nextUnit && nextSize) {
+      setForm((prev) => {
+        const isUntouchedDefault =
+          (prev.servingUnit === 'g' && prev.servingSize === '100') ||
+          (prev.servingUnit === 'oz' && prev.servingSize === '1');
+        if (!isUntouchedDefault) return prev;
+        if (prev.servingUnit === nextUnit && prev.servingSize === nextSize) {
+          return prev;
+        }
+        return { ...prev, servingSize: nextSize, servingUnit: nextUnit };
+      });
+    }
+  }
   const [showMoreNutrients, setShowMoreNutrients] = useState(false);
 
   const { isConnected } = useServerConnection();

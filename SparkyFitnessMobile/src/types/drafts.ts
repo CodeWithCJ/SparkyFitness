@@ -43,6 +43,8 @@ export interface WorkoutDraftExercise {
    * no snapshot yet; a saved entry's own snapshot convention wins.
    */
   loadConvention?: string | null;
+  /** Bodyweight percentage of an exercise added or swapped in while editing (1–200). */
+  bodyweightPercentage?: number | null;
   /** The library exercise's equipment, for dumbbell warm-up rounding. */
   exerciseEquipment?: string[] | null;
   images: string[];
