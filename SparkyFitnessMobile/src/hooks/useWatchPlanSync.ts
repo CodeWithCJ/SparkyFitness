@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import {
+  activeWorkoutRunKey,
+  type ActiveWorkoutRunKey,
+  useActiveWorkoutStore,
+} from '../stores/activeWorkoutStore';
 import WatchConnectivity, {
   type WatchWorkoutStartPayload,
 } from '../../modules/watch-connectivity';
@@ -9,7 +13,10 @@ import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
 import { plateInventoryQueryKey } from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
-import { buildWatchWorkoutStartPayload } from './useStartLiveWorkout';
+import {
+  buildWatchWorkoutStartPayload,
+  getAcceptedWatchStartPayload,
+} from './useStartLiveWorkout';
 import { sendWatchExerciseImages } from '../services/watchExerciseImages';
 import { useWatchConnectivity } from './useWatchConnectivity';
 
@@ -71,7 +78,11 @@ export function useWatchPlanSync(
   // Preserve the last-sent plan structure across temporary pairing/session
   // transitions (e.g. Android discovery or iOS watch switch) so structural
   // edits made while inactive still sync when outbound delivery activates.
-  const knownRef = useRef<{ armedAt: number; key: string | null } | null>(null);
+  const knownRef = useRef<{
+    runKey: ActiveWorkoutRunKey;
+    armedAt: number;
+    key: string | null;
+  } | null>(null);
   const lastRevisionRef = useRef(0);
   const flushedForRef = useRef('');
 
@@ -85,16 +96,31 @@ export function useWatchPlanSync(
       const { session, watchArmedAt } = state;
       if (session == null || session.type !== 'preset' || watchArmedAt == null)
         return;
-      if (knownRef.current?.armedAt === watchArmedAt) return;
+      const runKey = activeWorkoutRunKey(state);
+      if (
+        knownRef.current?.runKey === runKey &&
+        knownRef.current.armedAt === watchArmedAt
+      )
+        return;
+      const acceptedPlan = getAcceptedWatchStartPayload(runKey, watchArmedAt);
+      if (acceptedPlan != null) {
+        knownRef.current = {
+          runKey,
+          armedAt: watchArmedAt,
+          key: watchPlanStructureKey(acceptedPlan),
+        };
+        return;
+      }
       const hasTempSet = session.exercises.some((exercise) =>
         exercise.sets.some((set) => isTempSetId(set.id))
       );
       if (hasTempSet) {
-        knownRef.current = { armedAt: watchArmedAt, key: null };
+        knownRef.current = { runKey, armedAt: watchArmedAt, key: null };
         return;
       }
       const plan = buildWatchWorkoutStartPayload(session, t, watchArmedAt);
       knownRef.current = {
+        runKey,
         armedAt: watchArmedAt,
         key: watchPlanStructureKey(plan),
       };
@@ -119,13 +145,17 @@ export function useWatchPlanSync(
       const { session, watchArmedAt } = state;
       if (session == null || session.type !== 'preset' || watchArmedAt == null)
         return;
+      const runKey = activeWorkoutRunKey(state);
+      const isSameRunArm =
+        knownRef.current?.runKey === runKey &&
+        knownRef.current.armedAt === watchArmedAt;
       if (
         session.exercises.some((exercise) =>
           exercise.sets.some((set) => isTempSetId(set.id))
         )
       ) {
-        if (knownRef.current?.armedAt !== watchArmedAt) {
-          knownRef.current = { armedAt: watchArmedAt, key: null };
+        if (!isSameRunArm) {
+          knownRef.current = { runKey, armedAt: watchArmedAt, key: null };
         }
         const tempIds = session.exercises
           .flatMap((exercise) => exercise.sets.map((set) => set.id))
@@ -142,13 +172,18 @@ export function useWatchPlanSync(
       }
       const plan = buildWatchWorkoutStartPayload(session, t, watchArmedAt);
       const key = watchPlanStructureKey(plan);
-      if (knownRef.current?.armedAt !== watchArmedAt) {
-        // A new arm: the start just sent already carries this structure.
-        knownRef.current = { armedAt: watchArmedAt, key };
-        return;
+      if (!isSameRunArm) {
+        // Seed the baseline from the payload native actually accepted when
+        // available so structural edits made while `startWorkout` was pending
+        // still trigger a follow-up plan update.
+        const acceptedPlan = getAcceptedWatchStartPayload(runKey, watchArmedAt);
+        const baselineKey =
+          acceptedPlan != null ? watchPlanStructureKey(acceptedPlan) : key;
+        knownRef.current = { runKey, armedAt: watchArmedAt, key: baselineKey };
+        if (baselineKey === key) return;
       }
-      if (knownRef.current.key === key) return;
-      knownRef.current = { armedAt: watchArmedAt, key };
+      if (knownRef.current?.key === key) return;
+      knownRef.current = { runKey, armedAt: watchArmedAt, key };
       // Wall-clock based so a JS restart cannot send a revision the watch
       // already has; bumped past the last one for sends in the same ms.
       lastRevisionRef.current = Math.max(

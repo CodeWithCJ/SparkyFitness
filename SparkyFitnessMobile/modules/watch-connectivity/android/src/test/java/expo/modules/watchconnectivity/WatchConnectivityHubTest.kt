@@ -174,4 +174,36 @@ class WatchConnectivityHubTest {
       )
     )
   }
+
+  @Test
+  fun shouldApplyNegativeRefreshSnapshotRejectsStaleEpochs() {
+    assertTrue(
+      WatchConnectivityHub.shouldApplyNegativeRefreshSnapshot(
+        expectedEpoch = 4L,
+        currentEpoch = 4L
+      )
+    )
+    assertFalse(
+      WatchConnectivityHub.shouldApplyNegativeRefreshSnapshot(
+        expectedEpoch = 4L,
+        currentEpoch = 5L
+      )
+    )
+  }
+
+  @Test
+  fun shouldApplyPositiveQuerySnapshotRejectsStaleRemovalEpoch() {
+    assertTrue(
+      WatchConnectivityHub.shouldApplyPositiveQuerySnapshot(
+        removalEpochAtStart = 2L,
+        currentRemovalEpoch = 2L
+      )
+    )
+    assertFalse(
+      WatchConnectivityHub.shouldApplyPositiveQuerySnapshot(
+        removalEpochAtStart = 2L,
+        currentRemovalEpoch = 3L
+      )
+    )
+  }
 }

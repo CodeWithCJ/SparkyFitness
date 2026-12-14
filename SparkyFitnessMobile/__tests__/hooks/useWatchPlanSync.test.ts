@@ -1,5 +1,9 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
+import {
+  __resetLiveWorkoutStartForTests,
+  armWatchForActiveSession,
+} from '../../src/hooks/useStartLiveWorkout';
 import { useWatchPlanSync } from '../../src/hooks/useWatchPlanSync';
 import {
   __resetActiveWorkoutStoreForTests,
@@ -13,6 +17,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   default: {
     isSupported: jest.fn(() => true),
     isPaired: jest.fn(() => true),
+    startWorkout: jest.fn(),
     updateWorkoutPlan: jest.fn(),
     addListener: jest.fn((event: string, listener: () => void) => {
       if (event === 'onReachabilityChange') {
@@ -41,10 +46,12 @@ const mockWatch = (
     default: {
       isSupported: jest.Mock;
       isPaired: jest.Mock;
+      startWorkout: jest.Mock;
       updateWorkoutPlan: jest.Mock;
     };
   }
 ).default;
+const mockStartWorkout = mockWatch.startWorkout;
 const mockUpdateWorkoutPlan = mockWatch.updateWorkoutPlan;
 
 function makeSet(id: number) {
@@ -358,5 +365,44 @@ describe('useWatchPlanSync', () => {
     });
 
     expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+  });
+
+  it('sends plan changes made while native startWorkout is still pending once accepted', async () => {
+    __resetLiveWorkoutStartForTests();
+    let resolveStart!: (accepted: boolean) => void;
+    mockStartWorkout.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveStart = resolve;
+      })
+    );
+
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    renderHook(() => useWatchPlanSync(true));
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Edit structure while the native start Promise is still pending.
+    act(() => {
+      useActiveWorkoutStore.getState().removeExercise('entry-2');
+    });
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveStart(true);
+      await Promise.resolve();
+    });
+
+    expect(mockUpdateWorkoutPlan).toHaveBeenCalledTimes(1);
+    const plan = mockUpdateWorkoutPlan.mock.calls[0][0];
+    expect(
+      plan.exercises.map((e: { exerciseEntryId: string }) => e.exerciseEntryId)
+    ).toEqual(['entry-1', 'entry-3']);
+    __resetLiveWorkoutStartForTests();
   });
 });

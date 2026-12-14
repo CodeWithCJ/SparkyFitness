@@ -199,6 +199,48 @@ function nextWorkoutRunId(startedMs: number): string {
 
 /** Sessions the user threw away, until the watch bridge has been told. */
 const discardedWorkoutIds = new Set<string>();
+const ENDED_WORKOUT_RUN_OUTCOMES_LIMIT = 50;
+const endedWorkoutRunOutcomes = new Map<
+  ActiveWorkoutRunKey,
+  { discarded: boolean }
+>();
+const pinnedWorkoutRunOutcomeCounts = new Map<ActiveWorkoutRunKey, number>();
+
+function trimEndedWorkoutRunOutcomes(): void {
+  if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) return;
+  for (const key of Array.from(endedWorkoutRunOutcomes.keys())) {
+    if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) break;
+    if (pinnedWorkoutRunOutcomeCounts.has(key)) continue;
+    endedWorkoutRunOutcomes.delete(key);
+  }
+}
+
+/**
+ * Pins a run's outcome against eviction while an asynchronous native start for
+ * that run is still in flight.
+ */
+export function pinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  pinnedWorkoutRunOutcomeCounts.set(
+    runKey,
+    (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) + 1
+  );
+}
+
+/**
+ * Releases one pin on a run's outcome once its native start has settled and
+ * trims any excess unpinned outcomes back to the bounded cache cap.
+ */
+export function unpinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  const next = (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) - 1;
+  if (next <= 0) {
+    pinnedWorkoutRunOutcomeCounts.delete(runKey);
+    trimEndedWorkoutRunOutcomes();
+  } else {
+    pinnedWorkoutRunOutcomeCounts.set(runKey, next);
+  }
+}
 
 /**
  * True once if `sessionId` was cleared as a discard rather than a finish. The
@@ -206,6 +248,16 @@ const discardedWorkoutIds = new Set<string>();
  */
 export function consumeWorkoutDiscarded(sessionId: string): boolean {
   return discardedWorkoutIds.delete(sessionId);
+}
+
+/**
+ * Non-destructive check for whether a specific live workout run (`runId` /
+ * `activeWorkoutRunKey`) ended via discard, preserved even if the same diary
+ * session is later started again under a new run id.
+ */
+export function wasWorkoutRunDiscarded(runKey: ActiveWorkoutRunKey): boolean {
+  if (runKey == null) return false;
+  return endedWorkoutRunOutcomes.get(runKey)?.discarded === true;
 }
 
 export interface WorkoutStep {
@@ -2484,7 +2536,16 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       },
 
       clearWorkout: (options) => {
-        const endingSessionId = get().sessionId;
+        const current = get();
+        const endingSessionId = current.sessionId;
+        const endingRunKey = activeWorkoutRunKey(current);
+        if (endingRunKey != null) {
+          endedWorkoutRunOutcomes.delete(endingRunKey);
+          endedWorkoutRunOutcomes.set(endingRunKey, {
+            discarded: Boolean(options?.discarded),
+          });
+          trimEndedWorkoutRunOutcomes();
+        }
         if (options?.discarded && endingSessionId != null) {
           discardedWorkoutIds.add(endingSessionId);
         }
@@ -4732,6 +4793,9 @@ export async function persistActiveWorkoutStoreNow(options?: {
 export function __resetActiveWorkoutStoreForTests(): void {
   restInstanceCounter = 0;
   workoutRunCounter = 0;
+  discardedWorkoutIds.clear();
+  endedWorkoutRunOutcomes.clear();
+  pinnedWorkoutRunOutcomeCounts.clear();
   lastActiveWorkoutPersistSucceeded = true;
   activeWorkoutPersistDirty = false;
   notificationActionsSubscription?.remove();

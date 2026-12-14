@@ -153,8 +153,41 @@ internal object WatchConnectivityHub {
   private val wearableRecoverySyncPending = AtomicBoolean(false)
   val isAppInForeground = AtomicBoolean(false)
   val lastWorkoutArmedAtMs = AtomicLong(0L)
+  val workoutStartOrderSeq = AtomicLong(0L)
+  val workoutSessionLifecycleSeq = ConcurrentHashMap<String, AtomicLong>()
+  private val workoutLifecycleChannel = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+  private val workoutLifecycleWorkerStarted = AtomicBoolean(false)
+
+  fun enqueueWorkoutLifecycle(block: suspend () -> Unit) {
+    workoutLifecycleChannel.trySend(block)
+    if (workoutLifecycleWorkerStarted.compareAndSet(false, true)) {
+      scope.launch {
+        for (task in workoutLifecycleChannel) {
+          try {
+            task()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w(TAG, "workout lifecycle task failed: ${e.message}")
+          }
+        }
+      }
+    }
+  }
   private val pairingStateLock = Any()
+  private val reachabilityEventLock = Any()
   private var pairingObservedEpoch = 0L
+  private var liveReachableEpoch = 0L
+  private var pairingRemovalEpoch = 0L
+
+  private fun emitCurrentReachability() {
+    synchronized(reachabilityEventLock) {
+      val currentReachable = synchronized(pairingStateLock) {
+        isReachableFlag.get()
+      }
+      activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to currentReachable))
+    }
+  }
   private val refreshStateLock = Any()
   private var refreshInFlight = false
   private var refreshFollowUpRequested = false
@@ -162,9 +195,43 @@ internal object WatchConnectivityHub {
   private val lifecycleRegistered = AtomicBoolean(false)
   private var startedActivitiesCount = 0
 
-  private fun snapshotPairingEpoch(): Long = synchronized(pairingStateLock) {
-    pairingObservedEpoch
-  }
+  internal data class ConnectivityEpochSnapshot(
+    val pairingEpoch: Long,
+    val liveReachableEpoch: Long,
+    val removalEpoch: Long
+  )
+
+  internal data class ConnectivityTransition(
+    val reachableChanged: Boolean,
+    val pairedBecameTrue: Boolean,
+    val pairedBecameFalse: Boolean,
+    val currentReachable: Boolean,
+    val removalApplied: Boolean = false
+  )
+
+  private fun snapshotConnectivityEpochs(): ConnectivityEpochSnapshot =
+    synchronized(pairingStateLock) {
+      ConnectivityEpochSnapshot(
+        pairingEpoch = pairingObservedEpoch,
+        liveReachableEpoch = liveReachableEpoch,
+        removalEpoch = pairingRemovalEpoch
+      )
+    }
+
+  internal fun snapshotConnectivityEpochsIfPaired(): ConnectivityEpochSnapshot? =
+    synchronized(pairingStateLock) {
+      if (!isPairedFlag.get()) return@synchronized null
+      ConnectivityEpochSnapshot(
+        pairingEpoch = pairingObservedEpoch,
+        liveReachableEpoch = liveReachableEpoch,
+        removalEpoch = pairingRemovalEpoch
+      )
+    }
+
+  internal fun isPairedAndRemovalEpochCurrent(snapshot: ConnectivityEpochSnapshot): Boolean =
+    synchronized(pairingStateLock) {
+      isPairedFlag.get() && shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)
+    }
 
   private fun recordPairingPositive(appCtx: Context): Boolean = synchronized(pairingStateLock) {
     pairingObservedEpoch += 1L
@@ -178,9 +245,165 @@ internal object WatchConnectivityHub {
     !wasPaired
   }
 
-  private fun clearPairingIfEpochUnchanged(appCtx: Context, expectedEpoch: Long): Boolean =
+  private fun recordLiveReachableLocked(appCtx: Context): ConnectivityTransition {
+    pairingObservedEpoch += 1L
+    liveReachableEpoch += 1L
+    val prevReachable = isReachableFlag.getAndSet(true)
+    val wasPaired = isPairedFlag.getAndSet(true)
+    if (!wasPaired) {
+      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PAIRED_CACHE_KEY, true)
+        .apply()
+    }
+    return ConnectivityTransition(
+      reachableChanged = !prevReachable,
+      pairedBecameTrue = !wasPaired,
+      pairedBecameFalse = false,
+      currentReachable = true
+    )
+  }
+
+  private fun recordLiveReachable(
+    appCtx: Context,
+    snapshot: ConnectivityEpochSnapshot? = null
+  ): ConnectivityTransition =
     synchronized(pairingStateLock) {
-      if (pairingObservedEpoch != expectedEpoch) return@synchronized false
+      if (snapshot != null && !shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)) {
+        return@synchronized ConnectivityTransition(
+          reachableChanged = false,
+          pairedBecameTrue = false,
+          pairedBecameFalse = false,
+          currentReachable = isReachableFlag.get()
+        )
+      }
+      recordLiveReachableLocked(appCtx)
+    }
+
+  private fun markUnreachableIfEpochUnchangedLocked(
+    snapshot: ConnectivityEpochSnapshot
+  ): ConnectivityTransition {
+    if (!shouldApplyNegativeRefreshSnapshot(snapshot.liveReachableEpoch, liveReachableEpoch)) {
+      return ConnectivityTransition(
+        reachableChanged = false,
+        pairedBecameTrue = false,
+        pairedBecameFalse = false,
+        currentReachable = isReachableFlag.get()
+      )
+    }
+    val prevReachable = isReachableFlag.getAndSet(false)
+    return ConnectivityTransition(
+      reachableChanged = prevReachable,
+      pairedBecameTrue = false,
+      pairedBecameFalse = false,
+      currentReachable = false
+    )
+  }
+
+  private fun applyRefreshTransition(
+    appCtx: Context,
+    snapshot: ConnectivityEpochSnapshot,
+    connected: Boolean,
+    capabilityPaired: Boolean?
+  ): ConnectivityTransition = synchronized(pairingStateLock) {
+    if (connected) {
+      if (!shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)) {
+        return@synchronized ConnectivityTransition(
+          reachableChanged = false,
+          pairedBecameTrue = false,
+          pairedBecameFalse = false,
+          currentReachable = isReachableFlag.get()
+        )
+      }
+      pairingObservedEpoch += 1L
+      liveReachableEpoch += 1L
+      val prevReachable = isReachableFlag.getAndSet(true)
+      val wasPaired = isPairedFlag.getAndSet(true)
+      if (!wasPaired) {
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(PAIRED_CACHE_KEY, true)
+          .apply()
+      }
+      return@synchronized ConnectivityTransition(
+        reachableChanged = !prevReachable,
+        pairedBecameTrue = !wasPaired,
+        pairedBecameFalse = false,
+        currentReachable = true
+      )
+    }
+    val canUpdateReachability =
+      shouldApplyNegativeRefreshSnapshot(snapshot.liveReachableEpoch, liveReachableEpoch)
+    val reachableChanged = if (canUpdateReachability) {
+      isReachableFlag.getAndSet(false)
+    } else {
+      false
+    }
+    val currentReachable = isReachableFlag.get()
+
+    val wasPaired = isPairedFlag.get()
+    val nextPaired = reconcilePairingState(wasPaired, connected = false, capabilityPaired = capabilityPaired)
+    var pairedBecameTrue = false
+    var pairedBecameFalse = false
+    if (capabilityPaired == true && nextPaired) {
+      if (shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)) {
+        pairingObservedEpoch += 1L
+        if (!wasPaired) {
+          isPairedFlag.set(true)
+          pairedBecameTrue = true
+          appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PAIRED_CACHE_KEY, true)
+            .apply()
+        }
+      }
+    } else if (
+      capabilityPaired == false &&
+        !nextPaired &&
+        shouldApplyNegativeRefreshSnapshot(snapshot.pairingEpoch, pairingObservedEpoch)
+    ) {
+      pairingRemovalEpoch += 1L
+      if (wasPaired) {
+        isPairedFlag.set(false)
+        pairedBecameFalse = true
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .remove(PAIRED_CACHE_KEY)
+          .apply()
+      }
+    }
+    ConnectivityTransition(
+      reachableChanged = reachableChanged,
+      pairedBecameTrue = pairedBecameTrue,
+      pairedBecameFalse = pairedBecameFalse,
+      currentReachable = currentReachable
+    )
+  }
+
+  private fun handleWearableUnavailableRefresh(
+    appCtx: Context,
+    snapshot: ConnectivityEpochSnapshot,
+    error: Throwable
+  ): ConnectivityTransition? {
+    if (!isWearableApiUnavailable(error)) return null
+    return synchronized(pairingStateLock) {
+      val reachCurrent =
+        shouldApplyNegativeRefreshSnapshot(snapshot.liveReachableEpoch, liveReachableEpoch)
+      val pairCurrent =
+        shouldApplyNegativeRefreshSnapshot(snapshot.pairingEpoch, pairingObservedEpoch)
+      val removalCurrent =
+        shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)
+      if (!reachCurrent || !pairCurrent || !removalCurrent) {
+        return@synchronized ConnectivityTransition(
+          reachableChanged = false,
+          pairedBecameTrue = false,
+          pairedBecameFalse = false,
+          currentReachable = isReachableFlag.get()
+        )
+      }
+      noteWearableApiUnavailable(error)
+      pairingRemovalEpoch += 1L
+      val prevReachable = isReachableFlag.getAndSet(false)
       val wasPaired = isPairedFlag.getAndSet(false)
       if (wasPaired) {
         appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -188,8 +411,25 @@ internal object WatchConnectivityHub {
           .remove(PAIRED_CACHE_KEY)
           .apply()
       }
-      wasPaired
+      ConnectivityTransition(
+        reachableChanged = prevReachable,
+        pairedBecameTrue = false,
+        pairedBecameFalse = wasPaired,
+        currentReachable = false,
+        removalApplied = true
+      )
     }
+  }
+
+  internal fun shouldApplyNegativeRefreshSnapshot(
+    expectedEpoch: Long,
+    currentEpoch: Long
+  ): Boolean = expectedEpoch == currentEpoch
+
+  internal fun shouldApplyPositiveQuerySnapshot(
+    removalEpochAtStart: Long,
+    currentRemovalEpoch: Long
+  ): Boolean = removalEpochAtStart == currentRemovalEpoch
 
   internal fun reconcilePairingState(
     wasPaired: Boolean,
@@ -231,10 +471,19 @@ internal object WatchConnectivityHub {
     return true
   }
 
-  private fun markWearableApiAvailable(appCtx: Context, launchRecovery: Boolean = true): Boolean {
-    val wasUnavailable = wearableApiUnavailableFlag.getAndSet(false)
-    val recoveryPending = wearableRecoverySyncPending.getAndSet(false)
-    val recovered = wasUnavailable || recoveryPending
+  private fun markWearableApiAvailable(
+    appCtx: Context,
+    launchRecovery: Boolean = true,
+    snapshot: ConnectivityEpochSnapshot? = null
+  ): Boolean {
+    val recovered = synchronized(pairingStateLock) {
+      if (snapshot != null && !shouldApplyPositiveQuerySnapshot(snapshot.removalEpoch, pairingRemovalEpoch)) {
+        return@synchronized false
+      }
+      val wasUnavailable = wearableApiUnavailableFlag.getAndSet(false)
+      val recoveryPending = wearableRecoverySyncPending.getAndSet(false)
+      wasUnavailable || recoveryPending
+    }
     if (recovered && launchRecovery) {
       scope.launch {
         resetRevocationRetryBudgetOnReconnect()
@@ -1587,7 +1836,7 @@ internal object WatchConnectivityHub {
     val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
     val becamePaired = recordPairingPositive(appCtx)
     if (becamePaired) {
-      activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to isReachableFlag.get()))
+      emitCurrentReachability()
       scope.launch {
         resetRevocationRetryBudgetOnReconnect()
         syncCredentialsTransport(appCtx, forcePublish = false)
@@ -1632,10 +1881,14 @@ internal object WatchConnectivityHub {
       var released = false
       try {
         while (true) {
-          val pairEpochAtStart = snapshotPairingEpoch()
+          val epochsAtStart = snapshotConnectivityEpochs()
           try {
             val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
-            val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
+            val recovered = markWearableApiAvailable(
+              appCtx,
+              launchRecovery = false,
+              snapshot = epochsAtStart
+            )
             val connected = nodes.isNotEmpty()
             // Distinguish three states from CapabilityClient(FILTER_ALL):
             //   true  -> paired watch with companion exists (even if temporarily offline)
@@ -1658,26 +1911,15 @@ internal object WatchConnectivityHub {
                 null
               }
             }
-            val prevReachable = isReachableFlag.getAndSet(connected)
-            val wasPaired = isPairedFlag.get()
-            val nextPaired = reconcilePairingState(wasPaired, connected, capabilityPaired)
-            val pairedBecameTrue = if (nextPaired) {
-              if (connected || capabilityPaired == true) {
-                recordPairingPositive(appCtx)
-              } else {
-                false
-              }
-            } else {
-              false
-            }
-            val pairedBecameFalse = if (!nextPaired) {
-              clearPairingIfEpochUnchanged(appCtx, pairEpochAtStart)
-            } else {
-              false
-            }
-            if (prevReachable != connected || pairedBecameTrue || pairedBecameFalse) {
-              activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
-              if (connected || pairedBecameTrue || recovered) {
+            val transition = applyRefreshTransition(
+              appCtx = appCtx,
+              snapshot = epochsAtStart,
+              connected = connected,
+              capabilityPaired = capabilityPaired
+            )
+            if (transition.reachableChanged || transition.pairedBecameTrue || transition.pairedBecameFalse) {
+              emitCurrentReachability()
+              if (transition.currentReachable || transition.pairedBecameTrue || recovered) {
                 resetRevocationRetryBudgetOnReconnect()
                 syncCredentialsTransport(appCtx, forcePublish = false)
               }
@@ -1685,17 +1927,16 @@ internal object WatchConnectivityHub {
               resetRevocationRetryBudgetOnReconnect()
               syncCredentialsTransport(appCtx, forcePublish = false)
             }
-            if (recovered || pairedBecameTrue) {
+            if (recovered || transition.pairedBecameTrue) {
               drainRetainedWatchDataItems(appCtx)
             }
           } catch (e: CancellationException) {
             throw e
           } catch (e: Throwable) {
-            if (noteWearableApiUnavailable(e)) {
-              val prevReachable = isReachableFlag.getAndSet(false)
-              val wasPaired = clearPairingIfEpochUnchanged(appCtx, pairEpochAtStart)
-              if (prevReachable || wasPaired) {
-                activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to false))
+            val unavailableTransition = handleWearableUnavailableRefresh(appCtx, epochsAtStart, e)
+            if (unavailableTransition != null) {
+              if (unavailableTransition.reachableChanged || unavailableTransition.pairedBecameFalse) {
+                emitCurrentReachability()
               }
             } else {
               Log.w(TAG, "refreshNodes failed: ${e.message}")
@@ -1737,10 +1978,9 @@ internal object WatchConnectivityHub {
     val appCtx = context.applicationContext
     if (nodeId.isNotEmpty()) {
       val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
-      val becamePaired = recordPairingPositive(appCtx)
-      val changed = !isReachableFlag.getAndSet(true)
-      if (changed || becamePaired) {
-        activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to true))
+      val transition = recordLiveReachable(appCtx)
+      if (transition.reachableChanged || transition.pairedBecameTrue) {
+        emitCurrentReachability()
         scope.launch {
           resetRevocationRetryBudgetOnReconnect()
           syncCredentialsTransport(appCtx, forcePublish = false)
@@ -2233,9 +2473,11 @@ internal object WatchConnectivityHub {
     context: Context,
     payload: Map<String, Any?>,
     durable: Boolean,
-    slotKey: String? = null
+    slotKey: String? = null,
+    epochsAtStart: ConnectivityEpochSnapshot? = null
   ): TransferDeliveryResult {
-    if (!isPairedFlag.get()) {
+    val effectiveEpochs = epochsAtStart ?: snapshotConnectivityEpochsIfPaired()
+    if (effectiveEpochs == null || !isPairedAndRemovalEpochCurrent(effectiveEpochs)) {
       return TransferDeliveryResult(liveSent = false, durableQueued = false)
     }
     val appCtx = context.applicationContext
@@ -2255,7 +2497,11 @@ internal object WatchConnectivityHub {
     }
     val bytes = json.toByteArray(Charsets.UTF_8)
 
-    val liveSent = sendLiveBytes(appCtx, "/sparky/message", bytes)
+    val liveResult = sendLiveBytesWithStatus(appCtx, "/sparky/message", bytes, effectiveEpochs)
+    if (liveResult.invalidatedByRemoval) {
+      return TransferDeliveryResult(liveSent = false, durableQueued = false)
+    }
+    val liveSent = liveResult.delivered
     var durableQueued = false
 
     if (durable) {
@@ -2266,8 +2512,21 @@ internal object WatchConnectivityHub {
           dataMap.putString("json", json)
           dataMap.putLong("sentAt", System.currentTimeMillis())
         }.asPutDataRequest().setUrgent()
-        Wearable.getDataClient(appCtx).putDataItem(req).await()
-        durableQueued = true
+        val dataClient = Wearable.getDataClient(appCtx)
+        val putTask = synchronized(pairingStateLock) {
+          if (
+            isPairedFlag.get() &&
+              shouldApplyPositiveQuerySnapshot(effectiveEpochs.removalEpoch, pairingRemovalEpoch)
+          ) {
+            dataClient.putDataItem(req)
+          } else {
+            null
+          }
+        }
+        if (putTask != null) {
+          putTask.await()
+          durableQueued = true
+        }
       } catch (e: Throwable) {
         Log.w(TAG, "durable transfer ($path) failed: ${e.message}")
       }
@@ -2275,46 +2534,117 @@ internal object WatchConnectivityHub {
     return TransferDeliveryResult(liveSent = liveSent, durableQueued = durableQueued)
   }
 
-  private suspend fun sendLiveBytes(context: Context, path: String, bytes: ByteArray): Boolean {
-    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) return false
+  private data class LiveBytesResult(
+    val delivered: Boolean,
+    val invalidatedByRemoval: Boolean = false
+  )
+
+  private suspend fun sendLiveBytes(context: Context, path: String, bytes: ByteArray): Boolean =
+    sendLiveBytesWithStatus(context, path, bytes).delivered
+
+  private suspend fun sendLiveBytesWithStatus(
+    context: Context,
+    path: String,
+    bytes: ByteArray,
+    epochsAtStart: ConnectivityEpochSnapshot = snapshotConnectivityEpochs()
+  ): LiveBytesResult {
+    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) {
+      return LiveBytesResult(delivered = false)
+    }
+    val appCtx = context.applicationContext
     return try {
       val nodes = Wearable.getNodeClient(context).connectedNodes.await()
-      markWearableApiAvailable(context.applicationContext)
       val connected = nodes.isNotEmpty()
-      val prev = isReachableFlag.getAndSet(connected)
-      val pairedBecameTrue = if (connected) {
-        recordPairingPositive(context.applicationContext)
-      } else {
-        false
+      val (invalidated, recovered, transition) = synchronized(pairingStateLock) {
+        if (!shouldApplyPositiveQuerySnapshot(epochsAtStart.removalEpoch, pairingRemovalEpoch)) {
+          Triple(
+            true,
+            false,
+            ConnectivityTransition(
+              reachableChanged = false,
+              pairedBecameTrue = false,
+              pairedBecameFalse = false,
+              currentReachable = isReachableFlag.get()
+            )
+          )
+        } else {
+          val wasUnavailable = wearableApiUnavailableFlag.getAndSet(false)
+          val recoveryPending = wearableRecoverySyncPending.getAndSet(false)
+          val didRecover = wasUnavailable || recoveryPending
+          val trans = if (connected) {
+            recordLiveReachableLocked(appCtx)
+          } else {
+            markUnreachableIfEpochUnchangedLocked(epochsAtStart)
+          }
+          Triple(false, didRecover, trans)
+        }
       }
-      if (prev != connected || pairedBecameTrue) {
-        activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
+      if (invalidated) {
+        return LiveBytesResult(delivered = false, invalidatedByRemoval = true)
+      }
+      if (recovered) {
+        scope.launch {
+          resetRevocationRetryBudgetOnReconnect()
+          syncCredentialsTransport(appCtx, forcePublish = false)
+        }
+        drainRetainedWatchDataItems(appCtx)
+      }
+      if (transition.reachableChanged || transition.pairedBecameTrue) {
+        emitCurrentReachability()
       }
       val msgClient = Wearable.getMessageClient(context)
       var delivered = false
+      var invalidatedDuringSend = false
       for (node in nodes) {
+        val sendTask = synchronized(pairingStateLock) {
+          if (
+            isPairedFlag.get() &&
+              shouldApplyPositiveQuerySnapshot(epochsAtStart.removalEpoch, pairingRemovalEpoch)
+          ) {
+            msgClient.sendMessage(node.id, path, bytes)
+          } else {
+            null
+          }
+        }
+        if (sendTask == null) {
+          invalidatedDuringSend = true
+          break
+        }
         try {
-          msgClient.sendMessage(node.id, path, bytes).await()
+          sendTask.await()
           delivered = true
         } catch (e: Throwable) {
           Log.w(TAG, "sendMessage to ${node.id} failed: ${e.message}")
         }
       }
-      delivered
+      LiveBytesResult(
+        delivered = delivered,
+        invalidatedByRemoval = invalidatedDuringSend && !delivered
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
-      if (!noteWearableApiUnavailable(e)) {
+      val unavailableTransition =
+        handleWearableUnavailableRefresh(appCtx, epochsAtStart, e)
+      if (unavailableTransition != null) {
+        if (unavailableTransition.reachableChanged || unavailableTransition.pairedBecameFalse) {
+          emitCurrentReachability()
+        }
+        return LiveBytesResult(
+          delivered = false,
+          invalidatedByRemoval = unavailableTransition.removalApplied
+        )
+      } else {
         Log.w(TAG, "sendLiveBytes failed: ${e.message}")
       }
-      false
+      LiveBytesResult(delivered = false)
     }
   }
 
   private const val MAX_INLINE_WEARABLE_BYTES = 80 * 1024
 
   suspend fun sendExerciseImage(context: Context, key: String, index: Int, bytes: ByteArray) {
-    if (!isPairedFlag.get()) return
+    val epochsAtStart = snapshotConnectivityEpochsIfPaired() ?: return
     val appCtx = context.applicationContext
     val safeKey = key.replace(Regex("[^a-zA-Z0-9_-]"), "_")
     // Wearable MessageClient and inline DataItem payloads cap at ~100 KB.
@@ -2331,10 +2661,13 @@ internal object WatchConnectivityHub {
     } else {
       null
     }
-    val sentLive = livePayload != null &&
-      livePayload.size <= MAX_INLINE_WEARABLE_BYTES &&
-      sendLiveBytes(appCtx, "/sparky/message", livePayload)
-    if (!sentLive) {
+    val liveResult = if (livePayload != null && livePayload.size <= MAX_INLINE_WEARABLE_BYTES) {
+      sendLiveBytesWithStatus(appCtx, "/sparky/message", livePayload, epochsAtStart)
+    } else {
+      LiveBytesResult(delivered = false)
+    }
+    if (liveResult.invalidatedByRemoval) return
+    if (!liveResult.delivered) {
       val path = "/sparky/transfer/phone/exerciseImage/${safeKey}_$index"
       try {
         val req = PutDataMapRequest.create(path).apply {
@@ -2347,7 +2680,18 @@ internal object WatchConnectivityHub {
           }
           dataMap.putLong("sentAt", System.currentTimeMillis())
         }.asPutDataRequest().setUrgent()
-        Wearable.getDataClient(appCtx).putDataItem(req).await()
+        val dataClient = Wearable.getDataClient(appCtx)
+        val putTask = synchronized(pairingStateLock) {
+          if (
+            isPairedFlag.get() &&
+              shouldApplyPositiveQuerySnapshot(epochsAtStart.removalEpoch, pairingRemovalEpoch)
+          ) {
+            dataClient.putDataItem(req)
+          } else {
+            null
+          }
+        }
+        putTask?.await()
       } catch (e: Throwable) {
         Log.w(TAG, "durable exerciseImage transfer ($path) failed: ${e.message}")
       }
@@ -11826,12 +12170,23 @@ class WatchConnectivityModule : Module() {
       }
     }
 
-    AsyncFunction("startWorkout") { plan: ReadableMap ->
-      val ctx = appContext.reactContext ?: return@AsyncFunction
-      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
-      WatchConnectivityHub.lastWorkoutArmedAtMs.set(System.currentTimeMillis())
+    AsyncFunction("startWorkout") { plan: ReadableMap, promise: Promise ->
+      val ctx = appContext.reactContext
+      val ingressEpochs = WatchConnectivityHub.snapshotConnectivityEpochsIfPaired()
+      if (ctx == null || ingressEpochs == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
       val payload = plan.toHashMap().toMutableMap()
       payload["type"] = "workoutStart"
+      val sessionId = (payload["sessionId"] as? String).orEmpty()
+      val mySeq = WatchConnectivityHub.workoutStartOrderSeq.incrementAndGet()
+      val sessionSeqCounter = if (sessionId.isNotEmpty()) {
+        WatchConnectivityHub.workoutSessionLifecycleSeq.computeIfAbsent(sessionId) { AtomicLong(0L) }
+      } else {
+        null
+      }
+      val mySessionSeq = sessionSeqCounter?.incrementAndGet() ?: 0L
       val activeOwner = WatchConnectivityHub.getTelemetryOwner(ctx)
       if (activeOwner.isNotEmpty() && (payload["ownerId"] as? String).isNullOrEmpty()) {
         payload["ownerId"] = activeOwner
@@ -11841,10 +12196,41 @@ class WatchConnectivityModule : Module() {
         sessionId = payload["sessionId"] as? String,
         ownerId = payload["ownerId"] as? String
       )
-      WatchConnectivityHub.scope.launch {
-        WatchConnectivityHub.sendMessageOrTransfer(ctx, payload, durable = true, slotKey = "latest")
+      WatchConnectivityHub.enqueueWorkoutLifecycle {
+        try {
+          if (WatchConnectivityHub.workoutStartOrderSeq.get() != mySeq) {
+            promise.resolve(false)
+            return@enqueueWorkoutLifecycle
+          }
+          if (sessionSeqCounter != null && sessionSeqCounter.get() != mySessionSeq) {
+            promise.resolve(false)
+            return@enqueueWorkoutLifecycle
+          }
+          if (!WatchConnectivityHub.isPairedAndRemovalEpochCurrent(ingressEpochs)) {
+            promise.resolve(false)
+            return@enqueueWorkoutLifecycle
+          }
+          val result = WatchConnectivityHub.sendMessageOrTransfer(
+            ctx,
+            payload,
+            durable = true,
+            slotKey = "latest",
+            epochsAtStart = ingressEpochs
+          )
+          val ok = result.liveSent || result.durableQueued
+          if (ok) {
+            WatchConnectivityHub.lastWorkoutArmedAtMs.set(System.currentTimeMillis())
+            WatchConnectivityHub.launchWatchApp(ctx, "workout")
+          }
+          promise.resolve(ok)
+        } catch (e: CancellationException) {
+          promise.resolve(false)
+          throw e
+        } catch (e: Throwable) {
+          Log.w(TAG, "startWorkout failed: ${e.message}")
+          promise.resolve(false)
+        }
       }
-      WatchConnectivityHub.launchWatchApp(ctx, "workout")
     }
 
     AsyncFunction("sendExerciseImage") { image: ReadableMap ->
@@ -11946,17 +12332,46 @@ class WatchConnectivityModule : Module() {
       }
     }
 
-    AsyncFunction("stopWorkout") { sessionId: String, stoppedAt: String, discarded: Boolean? ->
-      val ctx = appContext.reactContext ?: return@AsyncFunction
-      if (!WatchConnectivityHub.isPairedFlag.get()) return@AsyncFunction
+    AsyncFunction("stopWorkout") { sessionId: String, stoppedAt: String, discarded: Boolean?, promise: Promise ->
+      if (sessionId.isNotEmpty()) {
+        WatchConnectivityHub.workoutSessionLifecycleSeq
+          .computeIfAbsent(sessionId) { AtomicLong(0L) }
+          .incrementAndGet()
+      }
+      val ctx = appContext.reactContext
+      val ingressEpochs = WatchConnectivityHub.snapshotConnectivityEpochsIfPaired()
+      if (ctx == null || ingressEpochs == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
       val payload = mapOf(
         "type" to "workoutStop",
         "sessionId" to sessionId,
         "stoppedAt" to stoppedAt,
         "discarded" to (discarded ?: false)
       )
-      WatchConnectivityHub.scope.launch {
-        WatchConnectivityHub.sendMessageOrTransfer(ctx, payload, durable = true, slotKey = "latest")
+      val safeSlotKey = sessionId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifEmpty { "latest" }
+      WatchConnectivityHub.enqueueWorkoutLifecycle {
+        try {
+          if (!WatchConnectivityHub.isPairedAndRemovalEpochCurrent(ingressEpochs)) {
+            promise.resolve(false)
+            return@enqueueWorkoutLifecycle
+          }
+          val result = WatchConnectivityHub.sendMessageOrTransfer(
+            ctx,
+            payload,
+            durable = true,
+            slotKey = safeSlotKey,
+            epochsAtStart = ingressEpochs
+          )
+          promise.resolve(result.durableQueued)
+        } catch (e: CancellationException) {
+          promise.resolve(false)
+          throw e
+        } catch (e: Throwable) {
+          Log.w(TAG, "stopWorkout failed: ${e.message}")
+          promise.resolve(false)
+        }
       }
     }
 

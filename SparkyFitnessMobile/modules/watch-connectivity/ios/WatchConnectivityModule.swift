@@ -708,8 +708,11 @@ public class WatchConnectivityModule: Module {
         /// transfers, and also sent immediately when the watch is reachable.
         /// The watch drops a start for a session it has already ended, so the
         /// queued copy cannot restart a workout a faster `workoutStop` finished.
-        AsyncFunction("startWorkout") { (plan: [String: Any]) -> Void in
-            guard WCSession.isSupported() else { return }
+        AsyncFunction("startWorkout") { (plan: [String: Any]) -> Bool in
+            guard WCSession.isSupported(),
+                  WCSession.default.activationState == .activated,
+                  WCSession.default.isPaired,
+                  WCSession.default.isWatchAppInstalled else { return false }
             var payload = plan.compactMapValues(withoutNulls)
             payload["type"] = "workoutStart"
             WCSession.default.transferUserInfo(payload)
@@ -717,6 +720,7 @@ public class WatchConnectivityModule: Module {
                 WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
             }
             Self.launchWatchApp()
+            return true
         }
 
         /// One exercise demo picture for the watch's demo page: a small JPEG
@@ -850,8 +854,14 @@ public class WatchConnectivityModule: Module {
         /// has already closed — a dead workout on screen and the sensor
         /// still sampling. Queued like `startWorkout` for the same reason: a
         /// watch out of range must still hear it eventually.
-        AsyncFunction("stopWorkout") { (sessionId: String, stoppedAt: String, discarded: Bool?) -> Void in
-            guard WCSession.isSupported() else { return }
+        AsyncFunction("stopWorkout") { (sessionId: String, stoppedAt: String, discarded: Bool?, promise: Promise) in
+            guard WCSession.isSupported(),
+                  WCSession.default.activationState == .activated,
+                  WCSession.default.isPaired,
+                  WCSession.default.isWatchAppInstalled else {
+                promise.resolve(false)
+                return
+            }
             let payload: [String: Any] = [
                 "type": "workoutStop",
                 "sessionId": sessionId,
@@ -859,11 +869,25 @@ public class WatchConnectivityModule: Module {
                 "discarded": discarded ?? false,
             ]
             if WCSession.default.isReachable {
-                WCSession.default.sendMessage(payload, replyHandler: nil) { _ in
-                    WCSession.default.transferUserInfo(payload)
-                }
+                WCSession.default.sendMessage(
+                    payload,
+                    replyHandler: { _ in
+                        promise.resolve(true)
+                    },
+                    errorHandler: { _ in
+                        guard WCSession.default.activationState == .activated,
+                              WCSession.default.isPaired,
+                              WCSession.default.isWatchAppInstalled else {
+                            promise.resolve(false)
+                            return
+                        }
+                        WCSession.default.transferUserInfo(payload)
+                        promise.resolve(true)
+                    }
+                )
             } else {
                 WCSession.default.transferUserInfo(payload)
+                promise.resolve(true)
             }
         }
 
