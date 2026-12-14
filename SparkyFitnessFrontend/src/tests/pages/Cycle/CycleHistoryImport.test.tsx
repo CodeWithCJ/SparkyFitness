@@ -6,6 +6,10 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({ dateFormat: 'dd/MM/yyyy' }),
+}));
+
 const mockMutate = jest.fn();
 const mockReset = jest.fn();
 let mockIsError = false;
@@ -160,11 +164,50 @@ describe('CycleHistoryImport (#1819)', () => {
     expect(screen.getByText('Periods: 1')).toBeInTheDocument();
   });
 
+  it("reads dates in the person's own date format", async () => {
+    render(<CycleHistoryImport />);
+    choose('date,flow\n03/02/2026,heavy', 'cycle.csv');
+    expect(
+      await screen.findByText('1 days, 2026-02-03 to 2026-02-03')
+    ).toBeInTheDocument();
+  });
+
+  it("works out a date format that differs from the person's own", async () => {
+    render(<CycleHistoryImport />);
+    choose('date,flow\n25.06.2025,heavy', 'cycle.csv');
+    expect(
+      await screen.findByText('1 days, 2025-06-25 to 2025-06-25')
+    ).toBeInTheDocument();
+  });
+
+  it('asks which column is the date when no header says so', async () => {
+    render(<CycleHistoryImport />);
+    choose('Datum,Blutung\n2026-01-03,heavy', 'cycle.csv');
+    expect(await screen.findByText('Map CSV Headers')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose which column holds the date.')
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
+  });
+
+  it('keeps the other columns in the day note unless they are unticked', async () => {
+    render(<CycleHistoryImport />);
+    choose('date,flow,Temperatur,Id\n2026-01-03,heavy,36.6,7', 'cycle.csv');
+    const id = await screen.findByRole('checkbox', { name: 'Id' });
+    expect(id).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Temperatur' })).toBeChecked();
+    expect(screen.queryByText('Map CSV Headers')).toBeNull();
+
+    fireEvent.click(id);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 days' }));
+    expect(mockMutate.mock.calls[0][0].days[0].note).toBe('Temperatur: 36.6');
+  });
+
   it('says so when the file is neither a Flo export nor a cycle CSV', async () => {
     render(<CycleHistoryImport />);
     choose('{"hello": "world"}', 'other.json');
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "other.json isn't a Flo export or a CSV with a date column"
+      "other.json isn't a Flo export or a CSV, or it has nothing to import."
     );
     expect(screen.queryByRole('button', { name: /Import/ })).toBeNull();
   });

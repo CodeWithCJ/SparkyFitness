@@ -146,9 +146,16 @@ export function importKey(value: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-/** `TenderBreasts` → `Tender breasts`, for note text. */
+/**
+ * `TenderBreasts` → `Tender breasts`, for note text. Accented and non-Latin
+ * text is kept as written.
+ */
 function words(value: string): string {
-  const spaced = importKey(value).replace(/_/g, ' ');
+  const spaced = value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_\s]+/g, ' ')
+    .trim()
+    .toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
@@ -293,7 +300,7 @@ class DayBook {
 
   symptom(date: string, raw: string, category: string): void {
     const key = importKey(raw);
-    if (!key || NOTHING_KEYS.has(key)) return;
+    if (!raw.trim() || NOTHING_KEYS.has(key)) return;
     const name = SYMPTOM_BY_KEY.get(key);
     if (name) {
       const day = this.day(date);
@@ -305,7 +312,7 @@ class DayBook {
 
   mood(date: string, raw: string, category: string): void {
     const key = importKey(raw);
-    if (!key || NOTHING_KEYS.has(key)) return;
+    if (!raw.trim() || NOTHING_KEYS.has(key)) return;
     const mood = MOOD_BY_KEY.get(key);
     if (mood) {
       const day = this.day(date);
@@ -382,14 +389,26 @@ function countPeriods(days: CycleImportDay[]): number {
   return count;
 }
 
+/** Other ways files write a flow level; a plain "yes" is a period day. */
+const FLOW_ALIASES: Record<string, CycleImportFlow> = {
+  spot: 'spotting',
+  spotting_only: 'spotting',
+  moderate: 'medium',
+  very_heavy: 'heavy',
+  yes: 'medium',
+  true: 'medium',
+  x: 'medium',
+  period: 'medium',
+  bleeding: 'medium',
+};
+
 function parseFlow(value: unknown): CycleImportFlow | null {
   if (typeof value !== 'string') return null;
   const key = importKey(value);
   if ((CYCLE_IMPORT_FLOW_LEVELS as readonly string[]).includes(key)) {
     return key as CycleImportFlow;
   }
-  if (key === 'spot' || key === 'spotting_only') return 'spotting';
-  return null;
+  return FLOW_ALIASES[key] ?? null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -610,25 +629,65 @@ function listCell(value: unknown): string[] {
     .filter(Boolean);
 }
 
-/**
- * Reads a CSV with the template's columns (any order, header names in any
- * case). `symptoms` and `moods` hold names separated by `;` or `|`.
- *
- * Returns null when the text has no `date` column.
- */
-export function parseCycleCsv(
-  text: string,
-  today: string = localToday()
-): CycleImportResult | null {
-  const parsed = Papa.parse<Record<string, string>>(text.trim(), {
-    header: true,
-    skipEmptyLines: 'greedy',
-    transformHeader: (header) => importKey(header),
-  });
-  if (!parsed.meta.fields?.includes('date')) return null;
+export type CycleImportCsvColumn = (typeof CYCLE_IMPORT_CSV_COLUMNS)[number];
 
+/** Which of the file's columns holds each of ours. */
+export type CycleImportCsvMapping = Partial<
+  Record<CycleImportCsvColumn, string>
+>;
+
+/** Header names other apps and spreadsheets use for each column. */
+const CSV_HEADER_ALIASES: Record<CycleImportCsvColumn, string[]> = {
+  date: ['day', 'entrydate', 'logdate', 'perioddate'],
+  flow: ['flowlevel', 'period', 'bleeding', 'menstrualflow', 'intensity'],
+  symptoms: ['symptom'],
+  moods: ['mood', 'feelings'],
+  ovulation_test: ['ovulation', 'opk', 'lhtest'],
+  pregnancy_test: ['pregnancy'],
+  intercourse: ['sex', 'sexualactivity'],
+  notes: ['note', 'comment', 'comments'],
+};
+
+/** `Ovulation Test`, `ovulation_test` and `OvulationTest` compare equal. */
+const headerKey = (header: string) =>
+  header.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * The first guess at which column is which, by header name only. A column it
+ * cannot name is left for the person to choose.
+ */
+export function suggestCycleCsvMapping(
+  fileHeaders: string[]
+): CycleImportCsvMapping {
+  const mapping: CycleImportCsvMapping = {};
+  const taken = new Set<string>();
+  for (const column of CYCLE_IMPORT_CSV_COLUMNS) {
+    const names = [headerKey(column), ...CSV_HEADER_ALIASES[column]];
+    for (const name of names) {
+      const match = fileHeaders.find(
+        (h) => !taken.has(h) && headerKey(h) === name
+      );
+      if (match) {
+        mapping[column] = match;
+        taken.add(match);
+        break;
+      }
+    }
+  }
+  return mapping;
+}
+
+/**
+ * Reads CSV rows already keyed by our column names, with `date` as
+ * `YYYY-MM-DD` (a time after it is ignored). `symptoms` and `moods` hold names
+ * separated by `;` or `|`.
+ */
+export function parseCycleRows(
+  rows: Partial<Record<string, string>>[],
+  today: string = localToday()
+): CycleImportResult {
   const book = new DayBook();
-  for (const row of parsed.data) {
+  for (const row of rows) {
     const date = importDay(row['date']);
     if (!date) {
       book.skip('bad_date');
@@ -647,7 +706,7 @@ export function parseCycleCsv(
       book.mood(date, mood, 'Mood'); // i18n-ignore
     }
     const opk = importKey(row['ovulation_test'] ?? '');
-    if (opk) {
+    if (row['ovulation_test']?.trim()) {
       const value = opk === 'positive' ? 'peak' : opk;
       if ((OPK_RESULTS as readonly string[]).includes(value)) {
         book.day(date).opk = value as CycleImportDay['opk'];
@@ -659,7 +718,7 @@ export function parseCycleCsv(
       }
     }
     const pregnancy = importKey(row['pregnancy_test'] ?? '');
-    if (pregnancy) {
+    if (row['pregnancy_test']?.trim()) {
       if ((PREGNANCY_TEST_RESULTS as readonly string[]).includes(pregnancy)) {
         book.day(date).pregnancyTest =
           pregnancy as CycleImportDay['pregnancyTest'];
@@ -677,15 +736,62 @@ export function parseCycleCsv(
       book.day(date).intercourse = { protected: false };
     } else if (intercourse === 'yes' || intercourse === 'true') {
       book.day(date).intercourse = { protected: null };
-    } else if (intercourse && !NOTHING_KEYS.has(intercourse)) {
+    } else if (row['intercourse']?.trim() && !NOTHING_KEYS.has(intercourse)) {
       book.unmatched(date, `Intercourse: ${row['intercourse']?.trim()}`); // i18n-ignore
     }
     const note = row['notes']?.trim();
     if (note) {
-      book.day(date).note = note.slice(0, CYCLE_IMPORT_MAX_NOTE_LENGTH);
+      book.note(date, note);
     }
   }
   return book.result('csv', today);
+}
+
+/**
+ * Reads a CSV whose headers are the template's or a known alias, with
+ * `YYYY-MM-DD` dates. Returns null when no column holds the date. The web app
+ * lets the person choose columns and date format, then calls `parseCycleRows`.
+ */
+export function parseCycleCsv(
+  text: string,
+  today: string = localToday()
+): CycleImportResult | null {
+  const parsed = Papa.parse<Record<string, string>>(text.trim(), {
+    header: true,
+    skipEmptyLines: 'greedy',
+    transformHeader: (header) => header.trim(),
+  });
+  const mapping = suggestCycleCsvMapping(parsed.meta.fields ?? []);
+  if (!mapping.date) return null;
+  return parseCycleRows(
+    parsed.data.map((row) => mapCycleRow(row, mapping)),
+    today
+  );
+}
+
+/**
+ * One file row re-keyed by our column names. `noteColumns` are columns we have
+ * no field for that the person wants kept: each value joins the day's note as
+ * `Header: value`.
+ */
+export function mapCycleRow(
+  row: Partial<Record<string, string>>,
+  mapping: CycleImportCsvMapping,
+  noteColumns: string[] = []
+): Partial<Record<CycleImportCsvColumn, string>> {
+  const mapped: Partial<Record<CycleImportCsvColumn, string>> = {};
+  for (const column of CYCLE_IMPORT_CSV_COLUMNS) {
+    const header = mapping[column];
+    if (header) mapped[column] = row[header] ?? '';
+  }
+  const extra = noteColumns
+    .map((header) => [header, row[header]?.trim()] as const)
+    .filter(([, value]) => value)
+    .map(([header, value]) => `${header}: ${value}`);
+  if (extra.length > 0) {
+    mapped.notes = [mapped.notes?.trim(), ...extra].filter(Boolean).join('\n');
+  }
+  return mapped;
 }
 
 /**

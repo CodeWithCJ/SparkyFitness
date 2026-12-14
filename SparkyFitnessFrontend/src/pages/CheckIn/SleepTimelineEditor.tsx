@@ -447,12 +447,13 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
       </h4>
 
       {isEditing && ( // Conditionally render buttons for editing mode
-        <div className="flex space-x-2 mb-4">
+        <div className="flex flex-wrap gap-2 mb-4">
           {(['awake', 'rem', 'light', 'deep', 'asleep'] as const).map(
             (stageType) => (
               <Button
                 key={stageType}
                 type="button"
+                variant="outline"
                 onClick={() => setSelectedStageType(stageType)}
                 style={{
                   backgroundColor:
@@ -460,7 +461,13 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
                       ? SLEEP_STAGE_COLORS[stageType]
                       : undefined,
                 }}
-                className="text-black"
+                // The stage colours are light, so the chosen button needs dark
+                // text in both themes; the others follow the theme.
+                className={
+                  selectedStageType === stageType
+                    ? 'text-black hover:text-black'
+                    : undefined
+                }
               >
                 {stageType === 'asleep'
                   ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
@@ -473,6 +480,7 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
           )}
           <Button
             type="button"
+            variant="outline"
             onClick={() => {
               setStageEvents([]); // Clear all stage events
               setSelectedStageType(null); // Set to clear mode
@@ -480,7 +488,11 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
                 onStageEventsPreviewChange([]); // Notify parent of cleared events
               }
             }}
-            className={`${selectedStageType === null ? 'bg-gray-400' : 'bg-gray-200'} text-black`}
+            className={
+              selectedStageType === null
+                ? 'bg-gray-400 text-black hover:bg-gray-400 hover:text-black'
+                : undefined
+            }
           >
             {t('sleepTimelineEditor.clear', 'Clear')}
           </Button>

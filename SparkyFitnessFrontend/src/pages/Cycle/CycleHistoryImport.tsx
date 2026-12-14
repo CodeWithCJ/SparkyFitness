@@ -1,9 +1,16 @@
-import { useState, type ChangeEvent } from 'react';
+import { useMemo, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Loader2 } from 'lucide-react';
 import {
+  CYCLE_IMPORT_CSV_COLUMNS,
   CYCLE_IMPORT_CSV_TEMPLATE,
+  DATE_FORMATS,
+  MAX_CSV_FILE_SIZE_BYTES,
+  parseCsv,
   parseCycleImportFile,
+  suggestCycleCsvMapping,
+  type CycleImportCsvColumn,
+  type CycleImportCsvMapping,
   type CycleImportResponse,
   type CycleImportResult,
   type CycleImportSkipReason,
@@ -12,7 +19,20 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import CsvFormatBar from '@/components/CsvImport/CsvFormatBar';
+import CsvFormatPreview from '@/components/CsvImport/CsvFormatPreview';
+import CsvHeaderMappingDialog from '@/components/CsvImport/CsvHeaderMappingDialog';
+import type { CsvFieldDescription } from '@/components/CsvImport/csvFieldDescriptions';
+import { useCsvFormat } from '@/hooks/useCsvFormat';
 import { useImportCycleHistoryMutation } from '@/hooks/useCycle';
+import { detectCycleDateFormat, readCycleCsv } from '@/utils/cycleCsvImport';
 
 interface CycleHistoryImportProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -20,6 +40,23 @@ interface CycleHistoryImportProps {
 
 /** The most unmatched items the preview lists by name. */
 const UNMATCHED_SHOWN = 12;
+
+const field = (column: CycleImportCsvColumn, fallback: string) => ({
+  key: `cycleImport.field.${column}`,
+  fallback,
+});
+
+/** What each column takes, shown beside it in the column dialog. */
+const FIELD_DESCRIPTIONS: Record<CycleImportCsvColumn, CsvFieldDescription> = {
+  date: field('date', 'Required. The day, in the date format chosen above.'),
+  flow: field('flow', 'spotting, light, medium or heavy. yes means medium.'),
+  symptoms: field('symptoms', 'Names such as cramps or headache, split by ;'),
+  moods: field('moods', 'Names such as happy or sad, split by ;'),
+  ovulation_test: field('ovulation_test', 'negative, low, high or peak.'),
+  pregnancy_test: field('pregnancy_test', 'negative, faint or positive.'),
+  intercourse: field('intercourse', 'protected, unprotected or yes.'),
+  notes: field('notes', 'Any text.'),
+};
 
 /**
  * Imports period history from Flo's data export (JSON) or a CSV (#1819).
@@ -30,7 +67,17 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
   const { t } = useTranslation();
   const importMutation = useImportCycleHistoryMutation();
   const [fileName, setFileName] = useState<string | null>(null);
-  const [preview, setPreview] = useState<CycleImportResult | null>(null);
+  const [floResult, setFloResult] = useState<CycleImportResult | null>(null);
+  const [csvText, setCsvText] = useState<string | null>(null);
+  // The columns the person chose; null while the guess is used.
+  const [chosen, setChosen] = useState<CycleImportCsvMapping | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [showMapping, setShowMapping] = useState(false);
+  // Columns we have no field for that the person does not want in the note.
+  const [leftOut, setLeftOut] = useState<string[]>([]);
+  const csvFormat = useCsvFormat();
+  // Null while the format is worked out from the file.
+  const [dateChoice, setDateChoice] = useState<string | null>(null);
   const [readError, setReadError] = useState(false);
   const [keepUnmatched, setKeepUnmatched] = useState(true);
   const [saved, setSaved] = useState<CycleImportResponse | null>(null);
@@ -62,16 +109,114 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
     return reasons[reason];
   };
 
+  const table = useMemo(
+    () =>
+      csvText === null ? null : parseCsv(csvText.trim(), csvFormat.options),
+    [csvText, csvFormat.options]
+  );
+  const mapping = useMemo(() => {
+    if (!table) return {};
+    // A new delimiter renames the columns, so an old choice no longer applies.
+    const stillThere =
+      chosen &&
+      Object.values(chosen).every((header) => table.headers.includes(header));
+    return stillThere ? chosen : suggestCycleCsvMapping(table.headers);
+  }, [table, chosen]);
+  const detected = useMemo(
+    () =>
+      detectCycleDateFormat(
+        mapping.date
+          ? (table?.rows ?? []).map((row) => row[mapping.date ?? ''] ?? '')
+          : [],
+        csvFormat.options.dateFormat ?? 'yyyy-MM-dd'
+      ),
+    [table, mapping, csvFormat.options.dateFormat]
+  );
+  const dateFormat = dateChoice ?? detected.dateFormat;
+  const csvOptions = useMemo(
+    () => ({ ...csvFormat.options, dateFormat }),
+    [csvFormat.options, dateFormat]
+  );
+  const unusedHeaders = useMemo(
+    () =>
+      (table?.headers ?? []).filter(
+        (header) => header && !Object.values(mapping).includes(header)
+      ),
+    [table, mapping]
+  );
+  const csvResult = useMemo(
+    () =>
+      csvText !== null && mapping.date
+        ? readCycleCsv(
+            csvText,
+            csvOptions,
+            mapping,
+            unusedHeaders.filter((header) => !leftOut.includes(header))
+          )
+        : null,
+    [csvText, csvOptions, mapping, unusedHeaders, leftOut]
+  );
+  const result = csvText !== null ? csvResult : floResult;
+  const preview = result && result.days.length > 0 ? result : null;
+
+  const openMapping = (current: CycleImportCsvMapping) => {
+    setDraft({ ...current });
+    setShowMapping(true);
+  };
+
+  const clearFile = () => {
+    setFloResult(null);
+    setCsvText(null);
+    setChosen(null);
+    setShowMapping(false);
+    setLeftOut([]);
+    setDateChoice(null);
+    setReadError(false);
+  };
+
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     setSaved(null);
     importMutation.reset();
+    clearFile();
+    onDirtyChange?.(false);
     if (!file) return;
     setFileName(file.name);
-    const result = parseCycleImportFile(await file.text());
-    setReadError(!result || result.days.length === 0);
-    setPreview(result && result.days.length > 0 ? result : null);
-    onDirtyChange?.(Boolean(result && result.days.length > 0));
+    if (file.size > MAX_CSV_FILE_SIZE_BYTES) {
+      setReadError(true);
+      return;
+    }
+    const text = (await file.text()).trim();
+    if (text.startsWith('{') || text.startsWith('[')) {
+      const flo = parseCycleImportFile(text);
+      if (!flo || flo.days.length === 0) {
+        setReadError(true);
+        return;
+      }
+      setFloResult(flo);
+      onDirtyChange?.(true);
+      return;
+    }
+    const options = csvFormat.resetForNewInput();
+    const { headers, rows } = parseCsv(text, options);
+    if (rows.length === 0) {
+      setReadError(true);
+      return;
+    }
+    setCsvText(text);
+    onDirtyChange?.(true);
+    // Ask when the date column, or everything but it, could not be named.
+    const guess = suggestCycleCsvMapping(headers);
+    if (!guess.date || Object.keys(guess).length < 2) openMapping(guess);
+  };
+
+  const confirmMapping = () => {
+    const next: CycleImportCsvMapping = {};
+    for (const column of CYCLE_IMPORT_CSV_COLUMNS) {
+      if (draft[column]) next[column] = draft[column];
+    }
+    setChosen(next);
+    setShowMapping(false);
   };
 
   const downloadTemplate = () => {
@@ -95,7 +240,7 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
       {
         onSuccess: (result) => {
           setSaved(result);
-          setPreview(null);
+          clearFile();
           setInputKey((key) => key + 1);
           onDirtyChange?.(false);
         },
@@ -115,7 +260,7 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
         <p>
           {t(
             'cycleImport.intro',
-            "Bring your period history from another app. Choose the JSON file Flo sends when you ask it for your data (unzip it first), or a CSV file with dates as YYYY-MM-DD. Nothing you've already logged is changed."
+            "Bring your period history from another app. Choose the JSON file Flo sends when you ask it for your data (unzip it first), or a CSV file; you can pick its columns and date format. Nothing you've already logged is changed."
           )}
         </p>
         <Button
@@ -136,19 +281,136 @@ const CycleHistoryImport = ({ onDirtyChange }: CycleHistoryImportProps) => {
           key={inputKey}
           id="cycle-import-file"
           type="file"
-          accept=".json,.csv,.txt,application/json,text/csv"
+          accept=".json,.csv,.tsv,.txt,application/json,text/csv"
           onChange={handleFile}
         />
         {readError && (
           <p role="alert" className="text-sm text-destructive">
             {t(
               'cycleImport.unreadable',
-              "{{file}} isn't a Flo export or a CSV with a date column, or it has no days to import.",
+              "{{file}} isn't a Flo export or a CSV, or it has nothing to import.",
               { file: fileName ?? '' }
             )}
           </p>
         )}
       </div>
+
+      {table && (
+        <div className="space-y-3">
+          <CsvFormatBar
+            capabilities={{
+              delimiter: true,
+              decimal: false,
+              quote: true,
+              // The date format has its own control below, always in view.
+              date: false,
+            }}
+            value={csvFormat.options}
+            onChange={csvFormat.setOptions}
+            detection={{
+              delimiter: table.detectedDelimiter,
+              delimiterFailed: table.delimiterDetectionFailed,
+              decimal: table.decimal,
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Label htmlFor="cycle-import-date-format">
+              {t('csvImport.dateLabel', 'Date format')}
+            </Label>
+            <Select value={dateFormat} onValueChange={setDateChoice}>
+              <SelectTrigger id="cycle-import-date-format" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DATE_FORMATS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {!dateChoice && detected.alternative && (
+              <span className="text-muted-foreground">
+                {t(
+                  'cycleImport.ambiguousDates',
+                  'These dates could also be {{format}}. Check the preview.',
+                  { format: detected.alternative }
+                )}
+              </span>
+            )}
+          </div>
+          <CsvFormatPreview
+            headers={table.headers}
+            rows={table.rows}
+            options={csvOptions}
+            decimalDetection={table.decimal}
+            dateColumn={mapping.date}
+            totalRowCount={table.rows.length}
+          />
+          <div className="space-y-3 text-sm">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openMapping(mapping)}
+            >
+              {t('cycleImport.changeColumns', 'Choose columns')}
+            </Button>
+            {mapping.date && unusedHeaders.length > 0 && (
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-muted-foreground">
+                  {t(
+                    'cycleImport.otherColumns',
+                    "Other columns. Ticked ones are kept in each day's note."
+                  )}
+                </legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {unusedHeaders.map((header) => (
+                    <label key={header} className="flex items-center gap-2">
+                      <Checkbox
+                        checked={!leftOut.includes(header)}
+                        onCheckedChange={(checked) =>
+                          setLeftOut((previous) =>
+                            checked === true
+                              ? previous.filter((name) => name !== header)
+                              : [...previous, header]
+                          )
+                        }
+                      />
+                      {header}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </div>
+          {!preview && (
+            <p role="alert" className="text-sm text-destructive">
+              {mapping.date
+                ? t(
+                    'cycleImport.noDays',
+                    'No days could be read. Check the date format and the columns.'
+                  )
+                : t(
+                    'cycleImport.needDateColumn',
+                    'Choose which column holds the date.'
+                  )}
+            </p>
+          )}
+          <CsvHeaderMappingDialog
+            open={showMapping}
+            onOpenChange={setShowMapping}
+            requiredHeaders={[...CYCLE_IMPORT_CSV_COLUMNS]}
+            fileHeaders={table.headers}
+            headerMapping={draft}
+            onHeaderMappingChange={setDraft}
+            onConfirm={confirmMapping}
+            onCancel={() => setShowMapping(false)}
+            confirmWhen={false}
+            fieldDescriptions={FIELD_DESCRIPTIONS}
+          />
+        </div>
+      )}
 
       {preview && (
         <div className="space-y-4 rounded-md border p-4">

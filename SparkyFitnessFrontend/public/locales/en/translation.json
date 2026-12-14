@@ -13106,10 +13106,10 @@
       "noCategory": "Entries with no type",
       "futureDate": "Days in the future"
     },
-    "intro": "Bring your period history from another app. Choose the JSON file Flo sends when you ask it for your data (unzip it first), or a CSV file with dates as YYYY-MM-DD. Nothing you've already logged is changed.",
+    "intro": "Bring your period history from another app. Choose the JSON file Flo sends when you ask it for your data (unzip it first), or a CSV file; you can pick its columns and date format. Nothing you've already logged is changed.",
     "downloadTemplate": "Download the CSV template",
     "chooseFile": "File (Flo .json or .csv)",
-    "unreadable": "{{file}} isn't a Flo export or a CSV with a date column, or it has no days to import.",
+    "unreadable": "{{file}} isn't a Flo export or a CSV, or it has nothing to import.",
     "previewFlo": "Flo export",
     "previewCsv": "CSV file",
     "range": "{{count}} days, {{from}} to {{to}}",
@@ -13129,6 +13129,21 @@
     "done": "Import finished",
     "doneSummary": "Added {{flowDays}} days with flow, {{symptoms}} symptoms, {{moods}} moods, {{tests}} tests, {{bodySigns}} discharge or sex-drive entries and {{notes}} notes.",
     "keptExisting": "{{count}} values were already logged and were kept as they were.",
-    "bodySigns": "Discharge and sex drive: {{count}}"
+    "bodySigns": "Discharge and sex drive: {{count}}",
+    "changeColumns": "Choose columns",
+    "noDays": "No days could be read. Check the date format and the columns.",
+    "needDateColumn": "Choose which column holds the date.",
+    "field": {
+      "date": "Required. The day, in the date format chosen above.",
+      "flow": "spotting, light, medium or heavy. yes means medium.",
+      "symptoms": "Names such as cramps or headache, split by ;",
+      "moods": "Names such as happy or sad, split by ;",
+      "ovulation_test": "negative, low, high or peak.",
+      "pregnancy_test": "negative, faint or positive.",
+      "intercourse": "protected, unprotected or yes.",
+      "notes": "Any text."
+    },
+    "otherColumns": "Other columns. Ticked ones are kept in each day's note.",
+    "ambiguousDates": "These dates could also be {{format}}. Check the preview."
   }
 }

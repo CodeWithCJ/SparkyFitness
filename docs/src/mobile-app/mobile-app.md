@@ -35,7 +35,13 @@ The phone and watch APKs on GitHub (v1.11.0 and later) are signed with a certifi
 AF:77:A8:EC:1E:35:72:34:3F:33:F7:7B:29:2C:90:7D:92:C2:52:15:2A:5F:9D:30:21:C2:5F:6B:4C:5F:72:9D
 ```
 
-To check a downloaded file, run `apksigner verify --print-certs app-release.apk` (from the Android SDK build tools) and compare the `certificate SHA-256 digest` line with the value above. Obtainium and AppVerifier can also pin this fingerprint, so they warn you if an update is signed with a different key. Google Play installs are signed by Google and show a different fingerprint.
+To check a downloaded file, run `apksigner verify --print-certs app-release.apk` (from the Android SDK build tools) and compare the `certificate SHA-256 digest` line. `apksigner` prints it in lowercase without colons:
+
+```
+af77a8ec1e3572343f33f77b292c907d92c252152a5f9d3021c25f6b4c5f729d
+```
+
+Obtainium and AppVerifier can also pin this fingerprint, so they warn you if an update is signed with a different key. Google Play installs are signed by Google and show a different fingerprint.
 
 ### Google Play Beta
 

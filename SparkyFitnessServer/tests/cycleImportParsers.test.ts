@@ -7,6 +7,7 @@ import {
   cycleImportRequestSchema,
   CYCLE_IMPORT_CSV_TEMPLATE,
   parseCycleCsv,
+  suggestCycleCsvMapping,
   parseCycleImportFile,
   parseFloExport,
   type CycleImportDay,
@@ -337,5 +338,52 @@ describe('import note and request', () => {
     expect(bad({ symptoms: ['made_up'] })).toBe(false);
     expect(bad({ moods: ['made_up'] })).toBe(false);
     expect(bad({ date: '2026-1-4' })).toBe(false);
+  });
+});
+
+describe('CSV files from anywhere (#1819)', () => {
+  it('names columns from common headers and leaves the rest to the person', () => {
+    expect(
+      suggestCycleCsvMapping([
+        'Day',
+        'Period',
+        'Mood',
+        'Ovulation Test',
+        'Comments',
+        'Temperatur',
+      ])
+    ).toEqual({
+      date: 'Day',
+      flow: 'Period',
+      moods: 'Mood',
+      ovulation_test: 'Ovulation Test',
+      notes: 'Comments',
+    });
+    expect(suggestCycleCsvMapping(['Datum', 'Blutung'])).toEqual({});
+  });
+
+  it('keeps accented and non-Latin values instead of dropping them', () => {
+    const result = parseCycleCsv(
+      'date,symptoms,moods,pregnancy_test\n2026-01-03,頭痛;Übelkeit,Müde,不明',
+      '2026-12-14'
+    );
+    expect(result?.days[0]?.unmatched).toEqual([
+      'Symptom: 頭痛',
+      'Symptom: Übelkeit',
+      'Mood: Müde',
+      'Pregnancy test: 不明',
+    ]);
+  });
+
+  it('reads other ways of writing a flow level', () => {
+    const result = parseCycleCsv(
+      'date,flow\n2026-01-03,yes\n2026-01-04,Moderate\n2026-01-05,Very Heavy',
+      '2026-12-14'
+    );
+    expect(result?.days.map((d) => d.flow)).toEqual([
+      'medium',
+      'medium',
+      'heavy',
+    ]);
   });
 });

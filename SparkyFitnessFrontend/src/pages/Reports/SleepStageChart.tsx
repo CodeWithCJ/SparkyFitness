@@ -15,6 +15,17 @@ interface SleepStageChartProps {
 const CHART_HEIGHT = 200;
 const CHART_PADDING_VERTICAL = 20;
 const LINE_WIDTH = 2; // Width of connecting lines
+const MIN_LABEL_GUTTER = 60; // Room left of the chart for the row names
+
+/**
+ * Approximate width of a 12px row name in SVG units, counting CJK and other
+ * full-width characters as wider, so a long name stays inside the card.
+ */
+const estimateLabelWidth = (label: string) =>
+  Array.from(label).reduce(
+    (width, char) => width + (char.charCodeAt(0) > 0x2e7f ? 12 : 6.5),
+    0
+  );
 
 /**
  * Rows from top to bottom. `asleep` (asleep, stage unspecified, #4126) gets a
@@ -126,6 +137,17 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     if (totalDurationMs === 0) return 0; // Avoid division by zero
     return ((timeMs - minTime) / totalDurationMs) * SVG_BASE_WIDTH;
   };
+
+  const labelGutter = Math.max(
+    MIN_LABEL_GUTTER,
+    Math.ceil(
+      Math.max(
+        ...rows.map((stage) =>
+          estimateLabelWidth(t(stageLabelKey(stage), stageLabels[stage] ?? ''))
+        )
+      )
+    ) + 15
+  );
 
   const renderSegments = () => {
     return sortedSegments.map((segment, index) => {
@@ -347,14 +369,14 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
               <svg
                 width="100%"
                 height="100%"
-                viewBox={`-60 0 ${SVG_BASE_WIDTH + 80} ${CHART_HEIGHT + 40}`}
+                viewBox={`${-labelGutter} 0 ${SVG_BASE_WIDTH + labelGutter + 20} ${CHART_HEIGHT + 40}`}
                 preserveAspectRatio="xMidYMid meet"
                 style={{ overflow: 'visible' }}
               >
                 <rect
-                  x="-60"
+                  x={-labelGutter}
                   y="0"
-                  width={SVG_BASE_WIDTH + 80}
+                  width={SVG_BASE_WIDTH + labelGutter + 20}
                   height={CHART_HEIGHT + 40}
                   fill={resolvedTheme === 'dark' ? 'black' : 'white'}
                 />

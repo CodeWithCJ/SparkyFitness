@@ -59,14 +59,31 @@ describe('SleepStageChart, asleep stage unspecified (#4126)', () => {
     expect(screen.getByText('6h 0m')).toBeInTheDocument();
   });
 
+  it('widens the room left of the chart so the long row name fits', () => {
+    const { container } = render(
+      <SleepStageChart
+        sleepChartData={chart([
+          segment('asleep', '2026-10-23T23:00:00Z', '2026-10-24T07:00:00Z'),
+        ])}
+      />
+    );
+    const left = Number(
+      container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[0]
+    );
+    expect(left).toBeLessThanOrEqual(-140);
+  });
+
   it('keeps the four usual rows for a staged night', () => {
-    render(
+    const { container } = render(
       <SleepStageChart
         sleepChartData={chart([
           segment('light', '2026-10-23T23:00:00Z', '2026-10-24T05:00:00Z'),
           segment('deep', '2026-10-24T05:00:00Z', '2026-10-24T06:00:00Z'),
         ])}
       />
+    );
+    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe(
+      '-60 0 880 240'
     );
     expect(screen.queryByText(/Asleep \(unspecified\)/)).toBeNull();
     for (const label of ['Awake', 'REM', 'Deep']) {
