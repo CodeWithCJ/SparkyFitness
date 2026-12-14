@@ -1075,7 +1075,8 @@ router.get('/usda/details', authenticate, async (req, res, next) => {
  *     summary: Bulk import Canadian Nutrient File foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       content:
  *         multipart/form-data:
@@ -1208,7 +1209,8 @@ router.post(
  *     summary: Get status of Canadian Nutrient File bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
@@ -1229,7 +1231,8 @@ router.get(
  *     summary: Delete Canadian Nutrient File library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1258,7 +1261,8 @@ router.delete(
  *     summary: Bulk import Livsmedelsverket foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       required: false
  *       content:
@@ -1320,7 +1324,8 @@ router.post(
  *     summary: Get status of Livsmedelsverket bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
@@ -1341,7 +1346,8 @@ router.get(
  *     summary: Delete Livsmedelsverket library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1372,7 +1378,8 @@ const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
  *     summary: Start OpenNutrition bulk food import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     parameters:
  *       - in: query
  *         name: wait
@@ -1463,7 +1470,8 @@ router.post(
  *     summary: Get status of OpenNutrition bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current OpenNutrition bulk import status
@@ -1486,7 +1494,8 @@ router.get(
  *     summary: Delete OpenNutrition library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully

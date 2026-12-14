@@ -33,7 +33,8 @@ router.use(
  *     summary: List user webhooks
  *     tags: [Webhooks]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: List of configured webhooks for the authenticated user
@@ -54,7 +55,8 @@ router.get('/', async (req, res, next) => {
  *     summary: Create a webhook
  *     tags: [Webhooks]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       201:
  *         description: Webhook created
@@ -87,7 +89,8 @@ router.post('/', async (req, res, next) => {
  *     summary: Update a webhook
  *     tags: [Webhooks]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -131,7 +134,8 @@ router.patch('/:id', async (req, res, next) => {
  *     summary: Delete a webhook
  *     tags: [Webhooks]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -161,7 +165,8 @@ router.delete('/:id', async (req, res, next) => {
  *     summary: Send a test webhook delivery
  *     tags: [Webhooks]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     parameters:
  *       - in: path
  *         name: id
