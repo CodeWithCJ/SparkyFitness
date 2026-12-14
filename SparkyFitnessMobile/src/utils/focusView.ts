@@ -1,13 +1,21 @@
 import type { TFunction } from 'i18next';
 import type { WorkoutPreset } from '../types/workoutPresets';
 import type { CompletedSetMap } from '../stores/activeWorkoutStore';
-import type {
-  ExerciseModality,
-  ExerciseRecentSessionSet,
-  PresetSessionResponse,
+import {
+  hasMachineStack,
+  machineStackWeightsKg,
+  stepAlongMachineStackKg,
+  type ExerciseModality,
+  type ExerciseRecentSessionSet,
+  type MachineWeightStack,
+  type PresetSessionResponse,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
-import { distanceFromKm, storedWeightInUnit } from './unitConversions';
+import {
+  distanceFromKm,
+  storedWeightInUnit,
+  weightToKg,
+} from './unitConversions';
 import {
   effectiveSetDurationSec,
   formatDurationSeconds,
@@ -40,6 +48,36 @@ const SWIPE_DISTANCE = 64;
 const SWIPE_VELOCITY = 600;
 const SWIPE_MIN_DISTANCE = 20;
 const LAST_TIME_MAX_SETS = 5;
+
+/**
+ * The weight +/- of a focus stepper on a machine with a weight stack (#3990):
+ * one position along the stack from a display-unit weight, in the display
+ * unit; null past either end. Undefined without a usable stack, so the
+ * stepper keeps its fixed step.
+ */
+export function machineStackStepper(
+  stack: MachineWeightStack | null | undefined,
+  unit: 'kg' | 'lbs'
+): ((base: number, direction: 1 | -1) => number | null) | undefined {
+  if (!hasMachineStack(stack)) return undefined;
+  const positionsKg = machineStackWeightsKg(stack);
+  return (base, direction) => {
+    // A position shown rounded in the display unit (12 kg as 26.5 lb, which
+    // reads back as 12.02 kg) is that position, so the next press moves on
+    // from it instead of landing on it again.
+    const shown = positionsKg.find(
+      (positionKg) => storedWeightInUnit(positionKg, unit) === base
+    );
+    const fromKg = shown ?? weightToKg(base, unit);
+    // Positions that show as the same value in this unit (8.1 and 8.13 kg are
+    // both 17.9 lb) count as one step, so a press always changes the value.
+    let next = stepAlongMachineStackKg(stack, fromKg, direction);
+    while (next != null && storedWeightInUnit(next, unit) === base) {
+      next = stepAlongMachineStackKg(stack, next, direction);
+    }
+    return next == null ? null : storedWeightInUnit(next, unit);
+  };
+}
 
 /** Whether the active exercise should pull the view, given the last manual move. */
 export function shouldFollowActive(

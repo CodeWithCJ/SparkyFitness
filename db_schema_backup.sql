@@ -3732,7 +3732,9 @@ CREATE TABLE public.gym_machines (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     image_url text,
-    CONSTRAINT gym_machines_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 1000)))
+    weight_stack jsonb,
+    CONSTRAINT gym_machines_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 1000))),
+    CONSTRAINT gym_machines_weight_stack_object_check CHECK (((weight_stack IS NULL) OR (jsonb_typeof(weight_stack) = 'object'::text)))
 );
 
 
