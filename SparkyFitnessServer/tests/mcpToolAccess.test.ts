@@ -84,6 +84,7 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     for (const [tool, action] of [
       ['sparky_manage_food', 'delete_entry'],
       ['sparky_manage_food', 'merge_foods'],
+      ['sparky_manage_food', 'create_meal'],
       ['sparky_manage_exercise', 'delete_exercise_entry'],
       ['sparky_manage_medications', 'delete_medication'],
       ['sparky_manage_workout_plans', 'delete_workout_plan'],
