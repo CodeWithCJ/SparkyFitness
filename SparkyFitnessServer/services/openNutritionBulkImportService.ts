@@ -222,7 +222,8 @@ export async function startOpenNutritionImport(
               foodId = (existing.rows[0] as { id: string }).id;
               await client.query(
                 `UPDATE public.foods
-                 SET name = $1, brand = $2, barcode = COALESCE($3, barcode), updated_at = now()
+                 SET name = $1, brand = $2, barcode = COALESCE($3, barcode),
+                     is_quick_food = false, shared_with_public = true, updated_at = now()
                  WHERE id = $4 AND user_id IS NULL`,
                 [food.name, food.brand, food.barcode, foodId]
               );
@@ -382,6 +383,12 @@ export async function deleteOpenNutritionLibraryFoods(): Promise<{
     const client = await getSystemClient();
     try {
       await client.query('BEGIN');
+      await client.query(
+        `SELECT id FROM public.foods
+         WHERE provider_type = $1 AND user_id IS NULL
+         FOR UPDATE`,
+        [OPENNUTRITION_SOURCE]
+      );
       const allRes = await client.query(
         `SELECT f.id,
                 (
