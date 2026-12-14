@@ -285,7 +285,7 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     );
     const labels = [
       sources.has('watch')
-        ? t('exerciseCard.heartRateSource.watch', 'Apple Watch')
+        ? t('exerciseCard.heartRateSource.watch', 'Watch')
         : null,
       sources.has('headphones')
         ? t('exerciseCard.heartRateSource.headphones', 'Headphones')

@@ -91,14 +91,14 @@ describe('ExercisePresetEntryDisplay heart rate source', () => {
         { id: 'b', avg_heart_rate: 120, hr_source: 'headphones' },
       ])
     );
-    expect(getByText('Apple Watch + Headphones')).toBeInTheDocument();
+    expect(getByText('Watch + Headphones')).toBeInTheDocument();
   });
 
   it('says nothing for a synced workout with no recorded source', () => {
     const { queryByText } = renderEntry(
       entryWith([{ id: 'a', avg_heart_rate: 130 }])
     );
-    expect(queryByText('Apple Watch')).toBeNull();
+    expect(queryByText('Watch')).toBeNull();
     expect(queryByText('Headphones')).toBeNull();
   });
 });

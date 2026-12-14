@@ -2021,7 +2021,7 @@
     "effortOutOf": "{{rating}}/10",
     "effortValue": "Effort {{rating}}/10",
     "heartRateSource": {
-      "watch": "Apple Watch",
+      "watch": "Watch",
       "headphones": "Headphones"
     },
     "sessionStatus": {
