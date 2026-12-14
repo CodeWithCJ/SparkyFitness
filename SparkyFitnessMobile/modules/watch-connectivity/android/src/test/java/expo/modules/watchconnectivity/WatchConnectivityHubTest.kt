@@ -1,5 +1,9 @@
 package expo.modules.watchconnectivity
 
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.CoroutineExceptionHandler
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -97,5 +101,31 @@ class WatchConnectivityHubTest {
   @Test
   fun scopeHasCoroutineExceptionHandlerInstalled() {
     assertNotNull(WatchConnectivityHub.scope.coroutineContext[CoroutineExceptionHandler])
+  }
+
+  @Test
+  fun isWearableApiUnavailableMatchesDirectAndWrappedApiUnavailableStatus() {
+    val apiUnavailable = ApiException(
+      Status(
+        ConnectionResult(ConnectionResult.API_UNAVAILABLE),
+        "API: Wearable.API is not available on this device."
+      )
+    )
+    val messageFallback = ApiException(
+      Status(CommonStatusCodes.API_NOT_CONNECTED, "API: Wearable.API is not available on this device.")
+    )
+    val wrapped = IllegalStateException("wrapper", apiUnavailable)
+    val transientNotConnected = ApiException(
+      Status(CommonStatusCodes.API_NOT_CONNECTED, "GoogleApiClient is not connected yet.")
+    )
+    val networkError = ApiException(Status(CommonStatusCodes.NETWORK_ERROR))
+
+    assertTrue(WatchConnectivityHub.isWearableApiUnavailable(apiUnavailable))
+    assertTrue(WatchConnectivityHub.isWearableApiUnavailable(messageFallback))
+    assertTrue(WatchConnectivityHub.isWearableApiUnavailable(wrapped))
+    assertFalse(WatchConnectivityHub.isWearableApiUnavailable(transientNotConnected))
+    assertFalse(WatchConnectivityHub.isWearableApiUnavailable(networkError))
+    assertFalse(WatchConnectivityHub.isWearableApiUnavailable(RuntimeException("other")))
+    assertFalse(WatchConnectivityHub.isWearableApiUnavailable(null))
   }
 }

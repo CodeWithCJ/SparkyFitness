@@ -15,6 +15,8 @@ import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.facebook.react.bridge.ReadableMap
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
@@ -124,6 +126,8 @@ private const val RUN_QUEUE_LIMIT = 50
 private const val INBOUND_QUEUE_LIMIT = 100
 private const val DATA_ITEM_DELETE_PASS_BUDGET_MS = 2_000L
 private const val DATA_ITEM_DELETE_ITEM_TIMEOUT_MS = 1_500L
+private const val NODE_REFRESH_COOLDOWN_MS = 5_000L
+private const val WEARABLE_UNAVAILABLE_COOLDOWN_MS = 30_000L
 private const val FOREGROUND_FAST_START_TTL_MS = 60_000L
 private const val HEADLESS_HTTP_OWNER_RETIRED = -2
 private const val COMMITTED_WATER_TAP_NO_ROW_ID = "__committed_no_row_id__"
@@ -145,10 +149,60 @@ internal object WatchConnectivityHub {
   val isSupportedFlag = AtomicBoolean(false)
   val isPairedFlag = AtomicBoolean(false)
   val isReachableFlag = AtomicBoolean(false)
+  val wearableApiUnavailableFlag = AtomicBoolean(false)
+  private val wearableRecoverySyncPending = AtomicBoolean(false)
   val isAppInForeground = AtomicBoolean(false)
   val lastWorkoutArmedAtMs = AtomicLong(0L)
+  private val refreshStateLock = Any()
+  private var refreshInFlight = false
+  private var refreshFollowUpRequested = false
+  private var lastRefreshFinishedMs = 0L
   private val lifecycleRegistered = AtomicBoolean(false)
   private var startedActivitiesCount = 0
+
+  internal fun isWearableApiUnavailable(error: Throwable?): Boolean {
+    var cur: Throwable? = error
+    var depth = 0
+    while (cur != null && depth < 16) {
+      if (cur is ApiException) {
+        if (cur.status.connectionResult?.errorCode == ConnectionResult.API_UNAVAILABLE) {
+          return true
+        }
+        if (
+          cur.statusCode == CommonStatusCodes.API_NOT_CONNECTED &&
+            cur.status.statusMessage?.contains("not available", ignoreCase = true) == true
+        ) {
+          return true
+        }
+      }
+      cur = cur.cause
+      depth += 1
+    }
+    return false
+  }
+
+  private fun noteWearableApiUnavailable(error: Throwable?): Boolean {
+    if (!isWearableApiUnavailable(error)) return false
+    val wasUnavailable = wearableApiUnavailableFlag.getAndSet(true)
+    if (!wasUnavailable) {
+      Log.i(TAG, "Wearable API unavailable on this device (no Wear OS companion)")
+    }
+    return true
+  }
+
+  private fun markWearableApiAvailable(appCtx: Context, launchRecovery: Boolean = true): Boolean {
+    val wasUnavailable = wearableApiUnavailableFlag.getAndSet(false)
+    val recoveryPending = wearableRecoverySyncPending.getAndSet(false)
+    val recovered = wasUnavailable || recoveryPending
+    if (recovered && launchRecovery) {
+      scope.launch {
+        resetRevocationRetryBudgetOnReconnect()
+        syncCredentialsTransport(appCtx, forcePublish = false)
+      }
+      drainRetainedWatchDataItems(appCtx)
+    }
+    return recovered
+  }
 
   @Volatile
   var activeModule: WatchConnectivityModule? = null
@@ -265,8 +319,13 @@ internal object WatchConnectivityHub {
               isAppInForeground.set(startedActivitiesCount > 0)
               wasBackground
             }
-            if (enteredForeground && activeModule != null) {
-              flushQueuedInboundEvents(appCtx)
+            if (enteredForeground) {
+              if (isSupportedFlag.get()) {
+                refreshNodes(appCtx, force = true)
+              }
+              if (activeModule != null) {
+                flushQueuedInboundEvents(appCtx)
+              }
             }
           }
           override fun onActivityResumed(activity: Activity) {
@@ -298,7 +357,7 @@ internal object WatchConnectivityHub {
     }
     if (!gmsAvailable) return
 
-    refreshNodes(appCtx)
+    refreshNodes(appCtx, force = true)
     scope.launch {
       syncCredentialsTransport(appCtx, forcePublish = false)
     }
@@ -559,13 +618,21 @@ internal object WatchConnectivityHub {
     if (revokeGen <= 0L || !wm.hasUnfinished) {
       return revokeGen to false
     }
+    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) {
+      return revokeGen to true
+    }
     val revocationJson = JSONObject()
       .put("type", "accountCleared")
       .put("generation", revokeGen)
       .toString()
     try {
       sendLiveBytes(appCtx, "/sparky/message", revocationJson.toByteArray(Charsets.UTF_8))
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Throwable) {}
+    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) {
+      return revokeGen to true
+    }
 
     var markerDone = revokeGen <= wm.revokedMarker
     if (!markerDone) {
@@ -575,6 +642,7 @@ internal object WatchConnectivityHub {
           dataMap.putLong("sentAt", System.currentTimeMillis())
         }.asPutDataRequest().setUrgent()
         Wearable.getDataClient(appCtx).putDataItem(req).await()
+        markWearableApiAvailable(appCtx)
         markerDone = true
         synchronized(credentialsStateLock) {
           if (revokeGen > lastRevokedMarkerGeneration) {
@@ -590,8 +658,14 @@ internal object WatchConnectivityHub {
             lastRevokedMarkerGeneration
           )
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Throwable) {
-        Log.w(TAG, "Revocation marker putDataItem failed: ${e.message}")
+        if (noteWearableApiUnavailable(e)) {
+          if (!isPairedFlag.get()) return revokeGen to true
+        } else {
+          Log.w(TAG, "Revocation marker putDataItem failed: ${e.message}")
+        }
       }
     }
 
@@ -602,6 +676,7 @@ internal object WatchConnectivityHub {
           Uri.parse("wear://*/sparky/context"),
           DataClient.FILTER_LITERAL
         ).await()
+        markWearableApiAvailable(appCtx)
         ctxDone = true
         synchronized(credentialsStateLock) {
           if (revokeGen > lastRevokedContextGeneration) {
@@ -617,8 +692,14 @@ internal object WatchConnectivityHub {
             lastRevokedMarkerGeneration
           )
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Throwable) {
-        Log.w(TAG, "Revocation context delete failed: ${e.message}")
+        if (noteWearableApiUnavailable(e)) {
+          if (!isPairedFlag.get()) return revokeGen to true
+        } else {
+          Log.w(TAG, "Revocation context delete failed: ${e.message}")
+        }
       }
     }
 
@@ -629,6 +710,7 @@ internal object WatchConnectivityHub {
           Uri.parse("wear://*/sparky/credentials"),
           DataClient.FILTER_LITERAL
         ).await()
+        markWearableApiAvailable(appCtx)
         credsDone = true
         synchronized(credentialsStateLock) {
           if (revokeGen > lastRevokedCredentialsGeneration) {
@@ -644,8 +726,14 @@ internal object WatchConnectivityHub {
             lastRevokedMarkerGeneration
           )
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Throwable) {
-        Log.w(TAG, "Revocation credentials delete failed: ${e.message}")
+        if (noteWearableApiUnavailable(e)) {
+          if (!isPairedFlag.get()) return revokeGen to true
+        } else {
+          Log.w(TAG, "Revocation credentials delete failed: ${e.message}")
+        }
       }
     }
 
@@ -1431,7 +1519,12 @@ internal object WatchConnectivityHub {
         }
         if (finalWm.hasUnfinished) {
           cancelCredentialPublishRetry()
-          scheduleRevocationRetry(appCtx, finalWm.pending)
+          if (!wearableApiUnavailableFlag.get() || isPairedFlag.get()) {
+            scheduleRevocationRetry(appCtx, finalWm.pending)
+          } else {
+            wearableRecoverySyncPending.set(true)
+            cancelRevocationRetry()
+          }
         } else {
           cancelRevocationRetry()
           if (isPairedFlag.get() && forcedRetryTarget != null) {
@@ -1448,6 +1541,7 @@ internal object WatchConnectivityHub {
 
   internal fun markNodePaired(context: Context, nodeId: String = ""): Boolean {
     val appCtx = context.applicationContext
+    val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
     val wasPaired = isPairedFlag.getAndSet(true)
     if (!wasPaired) {
       appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1459,49 +1553,122 @@ internal object WatchConnectivityHub {
         resetRevocationRetryBudgetOnReconnect()
         syncCredentialsTransport(appCtx, forcePublish = false)
       }
+      if (recovered) {
+        drainRetainedWatchDataItems(appCtx)
+      }
+    } else if (recovered) {
+      scope.launch {
+        resetRevocationRetryBudgetOnReconnect()
+        syncCredentialsTransport(appCtx, forcePublish = false)
+      }
+      drainRetainedWatchDataItems(appCtx)
     }
     return !wasPaired
   }
 
-  fun refreshNodes(context: Context) {
+  fun refreshNodes(context: Context, force: Boolean = false) {
+    val shouldLaunch = synchronized(refreshStateLock) {
+      val now = SystemClock.elapsedRealtime()
+      val cooldownMs = if (wearableApiUnavailableFlag.get()) {
+        WEARABLE_UNAVAILABLE_COOLDOWN_MS
+      } else {
+        NODE_REFRESH_COOLDOWN_MS
+      }
+      if (!force && lastRefreshFinishedMs > 0L && now - lastRefreshFinishedMs < cooldownMs) {
+        return@synchronized false
+      }
+      if (refreshInFlight) {
+        if (force) {
+          refreshFollowUpRequested = true
+        }
+        return@synchronized false
+      }
+      refreshInFlight = true
+      refreshFollowUpRequested = false
+      true
+    }
+    if (!shouldLaunch) return
     val appCtx = context.applicationContext
     scope.launch {
+      var released = false
       try {
-        val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
-        val connected = nodes.isNotEmpty()
-        var pairedDetected = connected
-        if (!pairedDetected && !isPairedFlag.get()) {
-          pairedDetected = try {
-            val capability = Wearable.getCapabilityClient(appCtx)
-              .getCapability(WEAR_COMPANION_CAPABILITY, CapabilityClient.FILTER_ALL)
-              .await()
-            capability.nodes.isNotEmpty()
-          } catch (_: Throwable) {
-            false
+        while (true) {
+          try {
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
+            val connected = nodes.isNotEmpty()
+            var pairedDetected = connected
+            if (!pairedDetected && !isPairedFlag.get()) {
+              pairedDetected = try {
+                val capability = Wearable.getCapabilityClient(appCtx)
+                  .getCapability(WEAR_COMPANION_CAPABILITY, CapabilityClient.FILTER_ALL)
+                  .await()
+                capability.nodes.isNotEmpty()
+              } catch (_: Throwable) {
+                false
+              }
+            }
+            val prevReachable = isReachableFlag.getAndSet(connected)
+            val pairedBecameTrue = if (pairedDetected) {
+              val wasPaired = isPairedFlag.getAndSet(true)
+              if (!wasPaired) {
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                  .edit()
+                  .putBoolean(PAIRED_CACHE_KEY, true)
+                  .apply()
+              }
+              !wasPaired
+            } else {
+              false
+            }
+            if (prevReachable != connected || pairedBecameTrue) {
+              activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
+              if (connected || pairedBecameTrue || recovered) {
+                resetRevocationRetryBudgetOnReconnect()
+                syncCredentialsTransport(appCtx, forcePublish = false)
+              }
+            } else if (recovered) {
+              resetRevocationRetryBudgetOnReconnect()
+              syncCredentialsTransport(appCtx, forcePublish = false)
+            }
+            if (recovered || pairedBecameTrue) {
+              drainRetainedWatchDataItems(appCtx)
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            if (!noteWearableApiUnavailable(e)) {
+              Log.w(TAG, "refreshNodes failed: ${e.message}")
+            }
           }
+          val shouldContinue = synchronized(refreshStateLock) {
+            lastRefreshFinishedMs = SystemClock.elapsedRealtime()
+            if (refreshFollowUpRequested) {
+              refreshFollowUpRequested = false
+              true
+            } else {
+              refreshInFlight = false
+              released = true
+              false
+            }
+          }
+          if (!shouldContinue) break
         }
-        val prevReachable = isReachableFlag.getAndSet(connected)
-        val pairedBecameTrue = if (pairedDetected) {
-          val wasPaired = isPairedFlag.getAndSet(true)
-          if (!wasPaired) {
-            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-              .edit()
-              .putBoolean(PAIRED_CACHE_KEY, true)
-              .apply()
+      } finally {
+        val relaunch = if (!released) {
+          synchronized(refreshStateLock) {
+            lastRefreshFinishedMs = SystemClock.elapsedRealtime()
+            refreshInFlight = false
+            val pending = refreshFollowUpRequested
+            refreshFollowUpRequested = false
+            pending
           }
-          !wasPaired
         } else {
           false
         }
-        if (prevReachable != connected || pairedBecameTrue) {
-          activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
-          if (connected || pairedBecameTrue) {
-            resetRevocationRetryBudgetOnReconnect()
-            syncCredentialsTransport(appCtx, forcePublish = false)
-          }
+        if (relaunch) {
+          refreshNodes(appCtx, force = true)
         }
-      } catch (e: Throwable) {
-        Log.w(TAG, "refreshNodes failed: ${e.message}")
       }
     }
   }
@@ -1509,6 +1676,7 @@ internal object WatchConnectivityHub {
   fun onNodeSeen(context: Context, nodeId: String) {
     val appCtx = context.applicationContext
     if (nodeId.isNotEmpty()) {
+      val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
       val wasPaired = isPairedFlag.getAndSet(true)
       val changed = !isReachableFlag.getAndSet(true)
       if (!wasPaired) {
@@ -1523,6 +1691,15 @@ internal object WatchConnectivityHub {
           resetRevocationRetryBudgetOnReconnect()
           syncCredentialsTransport(appCtx, forcePublish = false)
         }
+        if (recovered) {
+          drainRetainedWatchDataItems(appCtx)
+        }
+      } else if (recovered) {
+        scope.launch {
+          resetRevocationRetryBudgetOnReconnect()
+          syncCredentialsTransport(appCtx, forcePublish = false)
+        }
+        drainRetainedWatchDataItems(appCtx)
       }
     }
   }
@@ -2045,8 +2222,10 @@ internal object WatchConnectivityHub {
   }
 
   private suspend fun sendLiveBytes(context: Context, path: String, bytes: ByteArray): Boolean {
+    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) return false
     return try {
       val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+      markWearableApiAvailable(context.applicationContext)
       val connected = nodes.isNotEmpty()
       val prev = isReachableFlag.getAndSet(connected)
       val pairedBecameTrue = if (connected) {
@@ -2075,8 +2254,12 @@ internal object WatchConnectivityHub {
         }
       }
       delivered
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
-      Log.w(TAG, "sendLiveBytes failed: ${e.message}")
+      if (!noteWearableApiUnavailable(e)) {
+        Log.w(TAG, "sendLiveBytes failed: ${e.message}")
+      }
       false
     }
   }
@@ -3730,6 +3913,7 @@ internal object WatchConnectivityHub {
       suspendCancellableCoroutine<String?> { cont ->
         task.addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
           if (!completed.isSuccessful) {
+            noteWearableApiUnavailable(completed.exception)
             if (cont.isActive) cont.resumeWith(Result.success(null))
             return@addOnCompleteListener
           }
@@ -4350,6 +4534,7 @@ internal object WatchConnectivityHub {
       suspendCancellableCoroutine<List<RetainedWatchItem>?> { cont ->
         task.addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
           if (!completed.isSuccessful) {
+            noteWearableApiUnavailable(completed.exception)
             if (cont.isActive) cont.resumeWith(Result.success(null))
             return@addOnCompleteListener
           }
@@ -4577,16 +4762,33 @@ internal object WatchConnectivityHub {
     if (!preScanReady) {
       return null
     }
+    if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) {
+      wearableRecoverySyncPending.set(true)
+      return emptySet()
+    }
     kickPendingDataItemDeletionCleanup(appCtx)
     val dataClient = Wearable.getDataClient(appCtx)
     val scannedItems = try {
       fetchWatchDataItemsWithTimeout(dataClient, 5_000L)
-    } catch (_: Throwable) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      noteWearableApiUnavailable(e)
       null
     }
     if (scannedItems == null) {
+      if (wearableApiUnavailableFlag.get() && !isPairedFlag.get()) {
+        wearableRecoverySyncPending.set(true)
+        return emptySet()
+      }
       retainedScanFailedPending.set(true)
       return null
+    }
+    if (markWearableApiAvailable(appCtx, launchRecovery = false)) {
+      scope.launch {
+        resetRevocationRetryBudgetOnReconnect()
+        syncCredentialsTransport(appCtx, forcePublish = false)
+      }
     }
     // Establish the admission cutoff AFTER Play Services returns so any live
     // mutation persisted while the scan was in flight is merged and ordered
@@ -5063,9 +5265,7 @@ internal object WatchConnectivityHub {
     if (items.isEmpty()) return
     isSupportedFlag.set(true)
     val appCtx = context.applicationContext
-    items.firstOrNull { it.producerNodeId.isNotEmpty() }?.let {
-      markNodePaired(appCtx, it.producerNodeId)
-    }
+    markNodePaired(appCtx, items.firstOrNull { it.producerNodeId.isNotEmpty() }?.producerNodeId ?: "")
     val sorted = orderIncomingWatchDataItems(items)
     ensureWatchIngressStarted(appCtx)
     watchIngressChannel.trySend(WatchIngressItem.DataItemsBatch(appCtx, sorted, startEpoch))
@@ -11802,7 +12002,7 @@ class WatchConnectivityModule : Module() {
     val appCtx = context.applicationContext
     try {
       val capListener = CapabilityClient.OnCapabilityChangedListener {
-        WatchConnectivityHub.refreshNodes(appCtx)
+        WatchConnectivityHub.refreshNodes(appCtx, force = true)
       }
       capabilityListener = capListener
       Wearable.getCapabilityClient(appCtx).addListener(
