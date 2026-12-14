@@ -3613,9 +3613,16 @@ export function summarizeWorkoutHeartRate(
     .map((exercise) => exercise.max_heart_rate)
     .filter((value): value is number => value != null && value > 0);
 
-  const sources = HEART_RATE_SOURCES.filter((source) =>
-    withHr.some((exercise) => exercise.hr_source === source)
+  // The label must account for the whole average: when any averaged exercise
+  // has no known source (older, synced, or mixed), none is named.
+  const allKnown = withHr.every((exercise) =>
+    HEART_RATE_SOURCES.some((source) => exercise.hr_source === source)
   );
+  const sources = allKnown
+    ? HEART_RATE_SOURCES.filter((source) =>
+        withHr.some((exercise) => exercise.hr_source === source)
+      )
+    : [];
 
   return {
     avgBpm,

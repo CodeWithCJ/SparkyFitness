@@ -7945,6 +7945,15 @@ describe('summarizeWorkoutHeartRate sources', () => {
     expect(summary?.sources).toEqual(['watch', 'headphones']);
   });
 
+  it('names no source when an averaged exercise has none', () => {
+    expect(
+      summarizeWorkoutHeartRate([
+        { avg_heart_rate: 120, duration_minutes: 10, hr_source: 'watch' },
+        { avg_heart_rate: 130, duration_minutes: 10, hr_source: null },
+      ])?.sources
+    ).toEqual([]);
+  });
+
   it('is empty when the source is unknown, and ignores exercises with no heart rate', () => {
     expect(
       summarizeWorkoutHeartRate([{ avg_heart_rate: 120, duration_minutes: 10 }])
