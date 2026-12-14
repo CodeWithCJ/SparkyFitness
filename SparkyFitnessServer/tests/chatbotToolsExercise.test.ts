@@ -1715,10 +1715,13 @@ describe('log_workout', () => {
   it('rejects a deeply nested set as invalid input, not a database error', async () => {
     mockLibrary();
     mockSession();
-    let set: Record<string, unknown> = { reps: 1 };
-    for (let i = 0; i < 20000; i++) set = { sets: [set] };
+    // Built as text: JSON.stringify recurses and overflows the stack at this
+    // depth on some platforms, before the code under test is reached.
+    const depth = 20000;
+    const nestedSet =
+      '{"sets":['.repeat(depth) + '{"reps":1}' + ']}'.repeat(depth);
     const result = await logWorkout({
-      exercises: JSON.stringify([{ exercise_name: 'Plank', sets: [set] }]),
+      exercises: `[{"exercise_name":"Plank","sets":[${nestedSet}]}]`,
     });
     expect(result).toContain('Unrecognized key');
     expect(result).not.toContain('DB_ERROR');
