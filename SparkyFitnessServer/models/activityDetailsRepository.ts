@@ -279,27 +279,28 @@ async function getActivityDetailsByEntryOrPresetId(
   }
 }
 /**
- * Read-only: the activity details of an exercise entry that `userId` owns,
- * whoever wrote them. A diary delegate's FIT import records the delegate as
- * `created_by_user_id`, so the owner's file would not match that filter.
+ * Read-only: the `detail_data` of one detail type (e.g. `full_activity_data`)
+ * of an exercise entry that `userId` owns, whoever wrote it. A diary
+ * delegate's FIT import records the delegate as `created_by_user_id`, so the
+ * owner's file would not match that filter.
  */
 async function getActivityDetailsForOwnedEntry(
   userId: string,
-  entryId: string
-): Promise<
-  Pick<ExerciseEntryActivityDetails, 'detail_type' | 'detail_data'>[]
-> {
+  entryId: string,
+  detailType: string
+): Promise<Pick<ExerciseEntryActivityDetails, 'detail_data'>[]> {
   const client: PoolClient = await getClient(userId);
   try {
     const result = await client.query<
-      Pick<ExerciseEntryActivityDetails, 'detail_type' | 'detail_data'>
+      Pick<ExerciseEntryActivityDetails, 'detail_data'>
     >(
-      `SELECT eead.detail_type, eead.detail_data
+      `SELECT eead.detail_data
        FROM exercise_entry_activity_details eead
        JOIN exercise_entries ee ON ee.id = eead.exercise_entry_id
        WHERE eead.exercise_entry_id = $1
-         AND ee.user_id = $2`,
-      [entryId, userId]
+         AND ee.user_id = $2
+         AND eead.detail_type = $3`,
+      [entryId, userId, detailType]
     );
     return result.rows.map((row) => parseDetailData(row));
   } finally {
