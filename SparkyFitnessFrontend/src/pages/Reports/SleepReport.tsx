@@ -151,7 +151,14 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
         let totalTimeAsleepInSeconds = 0;
 
         const allStageEvents: SleepStageEvent[] = [];
-        const aggregatedStages = { deep: 0, rem: 0, light: 0, awake: 0 };
+        const aggregatedStages = {
+          deep: 0,
+          rem: 0,
+          light: 0,
+          awake: 0,
+          // Asleep, stage unspecified (#4126).
+          unspecified: 0,
+        };
 
         entries.forEach((entry) => {
           totalDurationInSeconds += entry.duration_in_seconds;
@@ -168,13 +175,16 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
                 aggregatedStages.light += event.duration_in_seconds / 60;
               if (event.stage_type === 'awake')
                 aggregatedStages.awake += event.duration_in_seconds / 60;
+              if (event.stage_type === 'asleep')
+                aggregatedStages.unspecified += event.duration_in_seconds / 60;
             });
           }
         });
 
-        // If no detailed stage events, consider the entire timeAsleep as light sleep
+        // With no stage events at all, the time asleep is sleep nobody
+        // staged (#4126): shown as unspecified, never as light sleep.
         if (allStageEvents.length === 0 && totalTimeAsleepInSeconds > 0) {
-          aggregatedStages.light = totalTimeAsleepInSeconds / 60;
+          aggregatedStages.unspecified = totalTimeAsleepInSeconds / 60;
         }
 
         // The day's score is its main sleep's (device's own when it gave one,
@@ -212,7 +222,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
             rem: aggregatedStages.rem,
             light: aggregatedStages.light,
             awake: aggregatedStages.awake,
-            unspecified: 0,
+            unspecified: aggregatedStages.unspecified,
           },
           awakePeriods:
             entries.reduce((acc, e) => acc + (e.awake_count || 0), 0) ||

@@ -106,6 +106,29 @@ function summarizeCluster(items: RawFoodMealPoint[]): EatingEvent {
 }
 
 /**
+ * Moves each eating session's end later by the person's meal duration (#4046),
+ * so an automatic fast starts once the meal is over rather than at the time
+ * the food was logged. A session never runs into the next one: its end stops
+ * at the next session's start. The logged food times are left alone.
+ */
+export function applyMealDuration(
+  events: EatingEvent[],
+  mealDurationMinutes: number | null | undefined
+): EatingEvent[] {
+  const minutes = Number(mealDurationMinutes) || 0;
+  if (minutes <= 0) return events;
+  const offsetMs = minutes * 60 * 1000;
+  return events.map((event, index) => {
+    const next = events[index + 1];
+    let endMs = event.end.getTime() + offsetMs;
+    if (next && endMs > next.start.getTime()) {
+      endMs = Math.max(event.end.getTime(), next.start.getTime());
+    }
+    return { ...event, end: new Date(endMs) };
+  });
+}
+
+/**
  * Fetch raw caloric food entries within date range.
  */
 async function fetchFoodPoints(
@@ -200,18 +223,21 @@ export async function getCurrentAutoFast(
 
   const now = new Date();
   const nowMs = now.getTime();
-  const eatingEvents = clusterEatingEvents(points)
-    .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
-    .map((e) => {
-      if (e.start.getTime() > nowMs) {
-        return {
-          ...e,
-          start: new Date(nowMs),
-          end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
-        };
-      }
-      return e;
-    });
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > nowMs) {
+          return {
+            ...e,
+            start: new Date(nowMs),
+            end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
+  );
   if (eatingEvents.length === 0) {
     return null;
   }
@@ -435,18 +461,21 @@ async function getCalculatedFastingHistory(
   );
 
   const nowMs = Date.now();
-  const eatingEvents = clusterEatingEvents(points)
-    .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
-    .map((e) => {
-      if (e.start.getTime() > nowMs) {
-        return {
-          ...e,
-          start: new Date(nowMs),
-          end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
-        };
-      }
-      return e;
-    });
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > nowMs) {
+          return {
+            ...e,
+            start: new Date(nowMs),
+            end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
+  );
   const results: CalculatedFast[] = [];
   const targetHours = prefs.target_fasting_hours || 16.0;
 
@@ -554,18 +583,21 @@ export async function syncCompletedAutoFasts(
   );
 
   const syncNowMs = Date.now();
-  const eatingEvents = clusterEatingEvents(points)
-    .filter((e) => e.start.getTime() <= syncNowMs + CLOCK_SKEW_TOLERANCE_MS)
-    .map((e) => {
-      if (e.start.getTime() > syncNowMs) {
-        return {
-          ...e,
-          start: new Date(syncNowMs),
-          end: e.end.getTime() > syncNowMs ? new Date(syncNowMs) : e.end,
-        };
-      }
-      return e;
-    });
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= syncNowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > syncNowMs) {
+          return {
+            ...e,
+            start: new Date(syncNowMs),
+            end: e.end.getTime() > syncNowMs ? new Date(syncNowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
+  );
   if (eatingEvents.length === 0) {
     return 0;
   }
@@ -703,6 +735,7 @@ export async function syncCompletedAutoFasts(
 }
 
 export default {
+  applyMealDuration,
   getCurrentAutoFast,
   getCalculatedFastingHistory,
   clusterEatingEvents,

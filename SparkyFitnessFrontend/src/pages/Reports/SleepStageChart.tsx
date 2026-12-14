@@ -14,24 +14,25 @@ interface SleepStageChartProps {
 
 const CHART_HEIGHT = 200;
 const CHART_PADDING_VERTICAL = 20;
-const STAGE_HEIGHT = (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / 4;
-const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
-const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
 const LINE_WIDTH = 2; // Width of connecting lines
 
-const stageYPositions: { [key: string]: number } = {
-  awake: CHART_PADDING_VERTICAL,
-  rem: CHART_PADDING_VERTICAL + STAGE_HEIGHT,
-  light: CHART_PADDING_VERTICAL + 2 * STAGE_HEIGHT,
-  deep: CHART_PADDING_VERTICAL + 3 * STAGE_HEIGHT,
-};
+/**
+ * Rows from top to bottom. `asleep` (asleep, stage unspecified, #4126) gets a
+ * row only on nights that have it, so a staged night keeps its four rows.
+ */
+const STAGE_ROWS = ['awake', 'asleep', 'rem', 'light', 'deep'] as const;
 
 const stageLabels: { [key: string]: string } = {
   awake: 'Awake',
+  asleep: 'Asleep (unspecified)',
   rem: 'REM',
   light: 'Core', // Using 'Core' as per iPhone chart
   deep: 'Deep',
 };
+
+/** Translation key of a stage's name; light is shown as Core, as on the iPhone. */
+const stageLabelKey = (stageType: string) =>
+  `sleepAnalyticsCharts.${stageType === 'light' ? 'core' : stageType}`;
 
 const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
   const { t } = useTranslation();
@@ -86,6 +87,22 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
       </Card>
     );
   }
+
+  const rows = STAGE_ROWS.filter(
+    (stage) =>
+      stage !== 'asleep' ||
+      sleepChartData.segments.some((segment) => segment.stage_type === stage)
+  );
+  const STAGE_HEIGHT =
+    (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / rows.length;
+  const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
+  const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
+  const stageYPositions: { [key: string]: number } = Object.fromEntries(
+    rows.map((stage, index) => [
+      stage,
+      CHART_PADDING_VERTICAL + index * STAGE_HEIGHT,
+    ])
+  );
 
   const sortedSegments = sleepChartData.segments
     .filter((segment) => stageYPositions[segment.stage_type] !== undefined) // Filter out unknown stages
@@ -222,11 +239,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
           fill={resolvedTheme === 'dark' ? 'white' : 'black'}
           fontSize="12"
         >
-          {stageTypeLabel &&
-            t(
-              `sleepAnalyticsCharts.${stageType === 'light' ? 'core' : stageType}`,
-              stageTypeLabel
-            )}
+          {stageTypeLabel && t(stageLabelKey(stageType), stageTypeLabel)}
         </text>
       );
     });
@@ -321,11 +334,8 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
                       }}
                     ></span>
                     <span>
-                      {t(
-                        `sleepAnalyticsCharts.${stageKey === 'light' ? 'core' : stageKey}`,
-                        stageLabel
-                      )}
-                      : <strong>{durationString}</strong>
+                      {t(stageLabelKey(stageKey), stageLabel)}:{' '}
+                      <strong>{durationString}</strong>
                     </span>
                   </div>
                 );

@@ -14,9 +14,10 @@ import {
   ListTestEntriesQuerySchema,
 } from '../../schemas/cycleSchemas.js';
 import cycleRepository from '../../models/cycleRepository.js';
+import cycleImportRepository from '../../models/cycleImportRepository.js';
 import cycleService from '../../services/cycleService.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { todayInZone } from '@workspace/shared';
+import { cycleImportRequestSchema, todayInZone } from '@workspace/shared';
 import { z } from 'zod/v4';
 
 const router = express.Router();
@@ -294,6 +295,31 @@ const getInsightsHandler: RequestHandler = async (req, res, next) => {
   }
 };
 
+/**
+ * Imports period history read from another app's export (#1819). The file is
+ * read in the browser; this saves the days it found without overwriting
+ * anything already logged, then works the cycles out again.
+ */
+const postImport: RequestHandler = async (req, res, next) => {
+  try {
+    const body = cycleImportRequestSchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const timezone = await loadUserTimezone(req.userId);
+    const counts = await cycleImportRepository.importCycleDays(
+      req.userId,
+      timezone,
+      body.data
+    );
+    await cycleService.recomputeCycles(
+      req.userId,
+      await birthControlMethod(req.userId)
+    );
+    res.json(counts);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const postTestEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateTestEntryBodySchema.safeParse(req.body);
@@ -444,5 +470,6 @@ router.delete('/tests/:id', deleteTestEntry);
 router.get('/fertility', getFertility);
 router.get('/correlations', getCorrelationsHandler);
 router.get('/export', getExportHandler);
+router.post('/import', postImport);
 
 export default router;

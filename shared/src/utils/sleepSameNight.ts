@@ -104,7 +104,27 @@ function mostDetailed<P extends SleepPlacement>(sleep: P[]): P {
   );
 }
 
+// `asleep` (asleep, stage unspecified, #4126) is left out on purpose: a night
+// a source did not stage is never more detailed than one it staged.
 const STAGE_KINDS = ['deep', 'light', 'rem', 'awake'] as const;
+
+/**
+ * Whether a night's summary columns hold measured stages. A night a source did
+ * not stage (`asleep`, #4126) has 0 deep, light and REM: those mean "not
+ * measured", not "none", so averages and charts leave them out.
+ */
+export function hasMeasuredSleepStages(night: {
+  deep_sleep_seconds?: number | string | null;
+  light_sleep_seconds?: number | string | null;
+  rem_sleep_seconds?: number | string | null;
+}): boolean {
+  return (
+    Number(night.deep_sleep_seconds ?? 0) +
+      Number(night.light_sleep_seconds ?? 0) +
+      Number(night.rem_sleep_seconds ?? 0) >
+    0
+  );
+}
 
 /** The fields of a `sleep_entries` row the rule reads, as the server and the web app hold it. */
 export interface SameNightSleepEntry {

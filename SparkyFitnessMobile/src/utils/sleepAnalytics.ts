@@ -2,7 +2,7 @@ import type { SleepEntry } from '../types/sleep';
 import { addDays, weekdayOfDay } from './dateUtils';
 import { average } from './mathUtils';
 import { selectMainSleep } from './sleepSessions';
-import { sleepScoreOf } from '@workspace/shared';
+import { hasMeasuredSleepStages, sleepScoreOf } from '@workspace/shared';
 
 export const SLEEP_ANALYTICS_METRICS = [
   'duration',
@@ -22,6 +22,8 @@ export type SleepAnalyticsPoint = { day: string; value: number };
 export interface SleepStageAverages {
   deepSeconds: number | null;
   lightSeconds: number | null;
+  /** Sleep a source did not stage (#4126), averaged over the staged nights. */
+  asleepSeconds: number | null;
   remSeconds: number | null;
   awakeSeconds: number | null;
 }
@@ -53,6 +55,7 @@ export interface SleepAnalytics {
   /** Each stage's share of the average night (deep + light + REM + awake), 0-100. */
   stagePct: {
     deep: number | null;
+    asleep: number | null;
     light: number | null;
     rem: number | null;
     awake: number | null;
@@ -137,6 +140,7 @@ export function buildSleepAnalytics(
   const light: number[] = [];
   const rem: number[] = [];
   const awake: number[] = [];
+  const unstaged: number[] = [];
   const efficiencies: number[] = [];
   const bedtimes: number[] = [];
   const wakes: number[] = [];
@@ -182,14 +186,27 @@ export function buildSleepAnalytics(
         (isWeekend ? weekendBedtimes : weekdayBedtimes).push(shifted);
       }
       if (wake !== null) wakes.push(wake);
+      // Stage averages and shares come only from nights a source staged.
       const pairs: [number | null, number[]][] = [
         [night.deep_sleep_seconds, deep],
         [night.light_sleep_seconds, light],
         [night.rem_sleep_seconds, rem],
         [night.awake_sleep_seconds, awake],
       ];
-      for (const [seconds, bucket] of pairs) {
-        if (seconds != null) bucket.push(seconds);
+      if (hasMeasuredSleepStages(night)) {
+        // A staged night can still hold some unstaged sleep; without it the
+        // other shares would be of less than the night.
+        unstaged.push(
+          (night.stage_events ?? [])
+            .filter((stage) => stage.stage_type.toLowerCase() === 'asleep')
+            .reduce(
+              (sum, stage) => sum + (Number(stage.duration_in_seconds) || 0),
+              0
+            )
+        );
+        for (const [seconds, bucket] of pairs) {
+          if (seconds != null) bucket.push(seconds);
+        }
       }
     }
   }
@@ -201,6 +218,7 @@ export function buildSleepAnalytics(
   const stages = {
     deepSeconds: average(deep),
     lightSeconds: average(light),
+    asleepSeconds: average(unstaged),
     remSeconds: average(rem),
     awakeSeconds: average(awake),
   };
@@ -208,7 +226,8 @@ export function buildSleepAnalytics(
     (stages.deepSeconds ?? 0) +
     (stages.lightSeconds ?? 0) +
     (stages.remSeconds ?? 0) +
-    (stages.awakeSeconds ?? 0);
+    (stages.awakeSeconds ?? 0) +
+    (stages.asleepSeconds ?? 0);
   const share = (seconds: number | null) =>
     seconds === null || stageTotal <= 0 ? null : (seconds / stageTotal) * 100;
   const byHours = [...nightHours].sort((a, b) => a.hours - b.hours);
@@ -222,6 +241,7 @@ export function buildSleepAnalytics(
     stagePct: {
       deep: share(stages.deepSeconds),
       light: share(stages.lightSeconds),
+      asleep: share(stages.asleepSeconds),
       rem: share(stages.remSeconds),
       awake: share(stages.awakeSeconds),
     },

@@ -35,14 +35,21 @@ export interface HKSleepRecord {
 
 /** Sleep stage type including 'in_bed' (the output shape stored in stage_events) */
 export type SleepStageType =
-  'awake' | 'rem' | 'light' | 'deep' | 'in_bed' | 'unknown';
+  | 'awake'
+  | 'rem'
+  | 'light'
+  | 'deep'
+  // Asleep, stage unspecified (#4126): counted as time asleep, never as light.
+  | 'asleep'
+  | 'in_bed'
+  | 'unknown';
 
 /**
  * Internal sleep stage classification used only during HealthKit overlap resolution.
  * Splits Apple-Watch 'core' from generic 'asleep' so 'awake' can rank between them
  * (the common Watch-vs-AutoSleep conflict is Watch=awake vs AutoSleep=generic-asleep,
- * where the Watch's awake must win). Both 'core' and 'asleep_generic' map to the same
- * output 'light' stage. See mapHealthKitSleepStage / SLEEP_STAGE_RANK in dataAggregation.ts.
+ * where the Watch's awake must win). 'core' is stored as 'light' and 'asleep_generic'
+ * as 'asleep' (asleep, stage unspecified, #4126). See mapHealthKitSleepStage / SLEEP_STAGE_RANK in dataAggregation.ts.
  */
 export type InternalSleepStage =
   'deep' | 'rem' | 'core' | 'awake' | 'asleep_generic' | 'in_bed' | 'unknown';

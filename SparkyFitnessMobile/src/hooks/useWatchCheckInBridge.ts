@@ -132,7 +132,11 @@ import {
 import { presetName } from '../components/recording/IntervalSetup';
 import { programWorkoutLabel } from '../components/recording/RunProgramCard';
 import { getAppLocale } from '../localization';
-import { normalizeEnergyUnit, sleepScoreOf } from '@workspace/shared';
+import {
+  hasMeasuredSleepStages,
+  normalizeEnergyUnit,
+  sleepScoreOf,
+} from '@workspace/shared';
 
 /** Saved workouts the watch may start. Presets with no exercises are omitted:
  * the server rejects a session that has none. */
@@ -1038,6 +1042,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     const mainAsleepSeconds = mainSleep
       ? Math.max(0, mainSleep.time_asleep_in_seconds ?? 0)
       : 0;
+    // An unstaged night's 0 deep, REM and light are not sent as measurements.
+    const staged = mainSleep != null && hasMeasuredSleepStages(mainSleep);
     const mainInBedSeconds = mainSleep
       ? Math.max(
           0,
@@ -1064,15 +1070,15 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       bedtime: bedtime === '—' ? '' : bedtime,
       wakeTime: wakeTime === '—' ? '' : wakeTime,
       deepSeconds:
-        mainSleep?.deep_sleep_seconds != null
+        staged && mainSleep?.deep_sleep_seconds != null
           ? Math.round(mainSleep.deep_sleep_seconds)
           : null,
       remSeconds:
-        mainSleep?.rem_sleep_seconds != null
+        staged && mainSleep?.rem_sleep_seconds != null
           ? Math.round(mainSleep.rem_sleep_seconds)
           : null,
       lightSeconds:
-        mainSleep?.light_sleep_seconds != null
+        staged && mainSleep?.light_sleep_seconds != null
           ? Math.round(mainSleep.light_sleep_seconds)
           : null,
       awakeSeconds:

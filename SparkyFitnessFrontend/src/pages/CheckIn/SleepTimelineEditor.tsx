@@ -80,9 +80,10 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
 
     return [
       {
-        id: `initial-light-${Date.now()}`,
+        // Only times were typed, so the night is not staged (#4126).
+        id: `initial-asleep-${Date.now()}`,
         entry_id: '',
-        stage_type: 'light',
+        stage_type: 'asleep',
         start_time: bedtime,
         end_time: wakeTime,
         duration_in_seconds:
@@ -91,7 +92,7 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
     ];
   });
   const [selectedStageType, setSelectedStageType] = useState<
-    'awake' | 'rem' | 'light' | 'deep' | null
+    SleepStageEvent['stage_type'] | null
   >(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -447,31 +448,29 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
 
       {isEditing && ( // Conditionally render buttons for editing mode
         <div className="flex space-x-2 mb-4">
-          {['awake', 'rem', 'light', 'deep'].map((stageType) => (
-            <Button
-              key={stageType}
-              type="button"
-              onClick={() =>
-                setSelectedStageType(
-                  stageType as 'awake' | 'rem' | 'light' | 'deep'
-                )
-              }
-              style={{
-                backgroundColor:
-                  selectedStageType === stageType
-                    ? SLEEP_STAGE_COLORS[
-                        stageType as keyof typeof SLEEP_STAGE_COLORS
-                      ]
-                    : undefined,
-              }}
-              className="text-black"
-            >
-              {t(
-                `sleepTimelineEditor.${stageType}`,
-                stageType.charAt(0).toUpperCase() + stageType.slice(1)
-              )}
-            </Button>
-          ))}
+          {(['awake', 'rem', 'light', 'deep', 'asleep'] as const).map(
+            (stageType) => (
+              <Button
+                key={stageType}
+                type="button"
+                onClick={() => setSelectedStageType(stageType)}
+                style={{
+                  backgroundColor:
+                    selectedStageType === stageType
+                      ? SLEEP_STAGE_COLORS[stageType]
+                      : undefined,
+                }}
+                className="text-black"
+              >
+                {stageType === 'asleep'
+                  ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                  : t(
+                      `sleepTimelineEditor.${stageType}`,
+                      stageType.charAt(0).toUpperCase() + stageType.slice(1)
+                    )}
+              </Button>
+            )
+          )}
           <Button
             type="button"
             onClick={() => {
@@ -497,10 +496,12 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
               style={{ backgroundColor: color }}
             ></span>
             <span>
-              {t(
-                `sleepTimelineEditor.${stage}`,
-                stage.charAt(0).toUpperCase() + stage.slice(1)
-              )}
+              {stage === 'asleep'
+                ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                : t(
+                    `sleepTimelineEditor.${stage}`,
+                    stage.charAt(0).toUpperCase() + stage.slice(1)
+                  )}
             </span>
           </div>
         ))}
@@ -552,18 +553,21 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
               }}
               title={t('sleepTimelineEditor.stageTimeRange', {
                 defaultValue: '{{stage}}: {{start}}–{{end}}',
-                stage: t(
-                  `sleepEntrySection.${
-                    event.stage_type === 'deep'
-                      ? 'deepSleep'
-                      : event.stage_type === 'light'
-                        ? 'lightSleep'
-                        : event.stage_type === 'rem'
-                          ? 'remSleep'
-                          : 'awake'
-                  }`,
-                  event.stage_type
-                ),
+                stage:
+                  event.stage_type === 'asleep'
+                    ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                    : t(
+                        `sleepEntrySection.${
+                          event.stage_type === 'deep'
+                            ? 'deepSleep'
+                            : event.stage_type === 'light'
+                              ? 'lightSleep'
+                              : event.stage_type === 'rem'
+                                ? 'remSleep'
+                                : 'awake'
+                        }`,
+                        event.stage_type
+                      ),
                 start: formatTimeWithPreference(
                   parseISO(event.start_time),
                   timeFormat
