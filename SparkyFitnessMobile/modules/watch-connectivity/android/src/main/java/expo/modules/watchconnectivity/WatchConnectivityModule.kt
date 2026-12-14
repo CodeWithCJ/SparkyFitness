@@ -153,12 +153,53 @@ internal object WatchConnectivityHub {
   private val wearableRecoverySyncPending = AtomicBoolean(false)
   val isAppInForeground = AtomicBoolean(false)
   val lastWorkoutArmedAtMs = AtomicLong(0L)
+  private val pairingStateLock = Any()
+  private var pairingObservedEpoch = 0L
   private val refreshStateLock = Any()
   private var refreshInFlight = false
   private var refreshFollowUpRequested = false
   private var lastRefreshFinishedMs = 0L
   private val lifecycleRegistered = AtomicBoolean(false)
   private var startedActivitiesCount = 0
+
+  private fun snapshotPairingEpoch(): Long = synchronized(pairingStateLock) {
+    pairingObservedEpoch
+  }
+
+  private fun recordPairingPositive(appCtx: Context): Boolean = synchronized(pairingStateLock) {
+    pairingObservedEpoch += 1L
+    val wasPaired = isPairedFlag.getAndSet(true)
+    if (!wasPaired) {
+      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PAIRED_CACHE_KEY, true)
+        .apply()
+    }
+    !wasPaired
+  }
+
+  private fun clearPairingIfEpochUnchanged(appCtx: Context, expectedEpoch: Long): Boolean =
+    synchronized(pairingStateLock) {
+      if (pairingObservedEpoch != expectedEpoch) return@synchronized false
+      val wasPaired = isPairedFlag.getAndSet(false)
+      if (wasPaired) {
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .remove(PAIRED_CACHE_KEY)
+          .apply()
+      }
+      wasPaired
+    }
+
+  internal fun reconcilePairingState(
+    wasPaired: Boolean,
+    connected: Boolean,
+    capabilityPaired: Boolean?
+  ): Boolean = when {
+    connected || capabilityPaired == true -> true
+    capabilityPaired == false -> false
+    else -> wasPaired
+  }
 
   internal fun isWearableApiUnavailable(error: Throwable?): Boolean {
     var cur: Throwable? = error
@@ -351,9 +392,11 @@ internal object WatchConnectivityHub {
     }
     isSupportedFlag.set(gmsAvailable)
     ensureClientCertificateInstalled(appCtx)
-    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    if (prefs.getBoolean(PAIRED_CACHE_KEY, false)) {
-      isPairedFlag.set(true)
+    synchronized(pairingStateLock) {
+      val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      if (prefs.getBoolean(PAIRED_CACHE_KEY, false)) {
+        isPairedFlag.set(true)
+      }
     }
     if (!gmsAvailable) return
 
@@ -1542,12 +1585,8 @@ internal object WatchConnectivityHub {
   internal fun markNodePaired(context: Context, nodeId: String = ""): Boolean {
     val appCtx = context.applicationContext
     val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
-    val wasPaired = isPairedFlag.getAndSet(true)
-    if (!wasPaired) {
-      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean(PAIRED_CACHE_KEY, true)
-        .apply()
+    val becamePaired = recordPairingPositive(appCtx)
+    if (becamePaired) {
       activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to isReachableFlag.get()))
       scope.launch {
         resetRevocationRetryBudgetOnReconnect()
@@ -1563,7 +1602,7 @@ internal object WatchConnectivityHub {
       }
       drainRetainedWatchDataItems(appCtx)
     }
-    return !wasPaired
+    return becamePaired
   }
 
   fun refreshNodes(context: Context, force: Boolean = false) {
@@ -1593,35 +1632,50 @@ internal object WatchConnectivityHub {
       var released = false
       try {
         while (true) {
+          val pairEpochAtStart = snapshotPairingEpoch()
           try {
             val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
             val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
             val connected = nodes.isNotEmpty()
-            var pairedDetected = connected
-            if (!pairedDetected && !isPairedFlag.get()) {
-              pairedDetected = try {
+            // Distinguish three states from CapabilityClient(FILTER_ALL):
+            //   true  -> paired watch with companion exists (even if temporarily offline)
+            //   false -> query succeeded and confirmed zero paired companion nodes
+            //   null  -> transient discovery failure (preserve existing cached pairing)
+            val capabilityPaired: Boolean? = if (connected) {
+              true
+            } else {
+              try {
                 val capability = Wearable.getCapabilityClient(appCtx)
                   .getCapability(WEAR_COMPANION_CAPABILITY, CapabilityClient.FILTER_ALL)
                   .await()
                 capability.nodes.isNotEmpty()
-              } catch (_: Throwable) {
-                false
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Throwable) {
+                if (isWearableApiUnavailable(e)) {
+                  throw e
+                }
+                null
               }
             }
             val prevReachable = isReachableFlag.getAndSet(connected)
-            val pairedBecameTrue = if (pairedDetected) {
-              val wasPaired = isPairedFlag.getAndSet(true)
-              if (!wasPaired) {
-                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                  .edit()
-                  .putBoolean(PAIRED_CACHE_KEY, true)
-                  .apply()
+            val wasPaired = isPairedFlag.get()
+            val nextPaired = reconcilePairingState(wasPaired, connected, capabilityPaired)
+            val pairedBecameTrue = if (nextPaired) {
+              if (connected || capabilityPaired == true) {
+                recordPairingPositive(appCtx)
+              } else {
+                false
               }
-              !wasPaired
             } else {
               false
             }
-            if (prevReachable != connected || pairedBecameTrue) {
+            val pairedBecameFalse = if (!nextPaired) {
+              clearPairingIfEpochUnchanged(appCtx, pairEpochAtStart)
+            } else {
+              false
+            }
+            if (prevReachable != connected || pairedBecameTrue || pairedBecameFalse) {
               activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to connected))
               if (connected || pairedBecameTrue || recovered) {
                 resetRevocationRetryBudgetOnReconnect()
@@ -1637,7 +1691,13 @@ internal object WatchConnectivityHub {
           } catch (e: CancellationException) {
             throw e
           } catch (e: Throwable) {
-            if (!noteWearableApiUnavailable(e)) {
+            if (noteWearableApiUnavailable(e)) {
+              val prevReachable = isReachableFlag.getAndSet(false)
+              val wasPaired = clearPairingIfEpochUnchanged(appCtx, pairEpochAtStart)
+              if (prevReachable || wasPaired) {
+                activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to false))
+              }
+            } else {
               Log.w(TAG, "refreshNodes failed: ${e.message}")
             }
           }
@@ -1677,15 +1737,9 @@ internal object WatchConnectivityHub {
     val appCtx = context.applicationContext
     if (nodeId.isNotEmpty()) {
       val recovered = markWearableApiAvailable(appCtx, launchRecovery = false)
-      val wasPaired = isPairedFlag.getAndSet(true)
+      val becamePaired = recordPairingPositive(appCtx)
       val changed = !isReachableFlag.getAndSet(true)
-      if (!wasPaired) {
-        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-          .edit()
-          .putBoolean(PAIRED_CACHE_KEY, true)
-          .apply()
-      }
-      if (changed || !wasPaired) {
+      if (changed || becamePaired) {
         activeModule?.emitEvent("onReachabilityChange", mapOf("isReachable" to true))
         scope.launch {
           resetRevocationRetryBudgetOnReconnect()
@@ -2229,14 +2283,7 @@ internal object WatchConnectivityHub {
       val connected = nodes.isNotEmpty()
       val prev = isReachableFlag.getAndSet(connected)
       val pairedBecameTrue = if (connected) {
-        val wasPaired = isPairedFlag.getAndSet(true)
-        if (!wasPaired) {
-          context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(PAIRED_CACHE_KEY, true)
-            .apply()
-        }
-        !wasPaired
+        recordPairingPositive(context.applicationContext)
       } else {
         false
       }

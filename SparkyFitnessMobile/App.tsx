@@ -400,7 +400,7 @@ function WatchWorkoutGate() {
     isServerConnected || serverConnectionStatus === 'unreachable',
     startLiveWorkout
   );
-  useWatchPlanSync(watchActive);
+  useWatchPlanSync(watchSupported, watchActive);
   useWatchWorkoutEdit(watchSupported);
   return null;
 }

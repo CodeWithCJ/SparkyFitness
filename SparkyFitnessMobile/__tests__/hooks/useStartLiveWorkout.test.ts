@@ -79,6 +79,8 @@ jest.mock('../../src/services/storage', () => ({
   getActiveServerConfigId: jest.fn(async () => 's1'),
 }));
 
+const mockWatchReachabilityListeners = new Set<() => void>();
+
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
@@ -86,6 +88,16 @@ jest.mock('../../modules/watch-connectivity', () => ({
     isPaired: jest.fn(() => true),
     startWorkout: jest.fn(),
     updateIntervalTiming: jest.fn(),
+    addListener: jest.fn((event: string, listener: () => void) => {
+      if (event === 'onReachabilityChange') {
+        mockWatchReachabilityListeners.add(listener);
+      }
+      return {
+        remove: jest.fn(() => {
+          mockWatchReachabilityListeners.delete(listener);
+        }),
+      };
+    }),
   },
 }));
 
@@ -96,6 +108,7 @@ const mockWatch = (
       isPaired: jest.Mock;
       startWorkout: jest.Mock;
       updateIntervalTiming: jest.Mock;
+      addListener: jest.Mock;
     };
   }
 ).default;
@@ -195,6 +208,7 @@ describe('useStartLiveWorkout', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWatchReachabilityListeners.clear();
     mockWatch.isSupported.mockReturnValue(true);
     mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
@@ -978,6 +992,61 @@ describe('useStartLiveWorkout', () => {
     expect(mockStartWorkout).not.toHaveBeenCalled();
     expect(mockUpdateIntervalTiming).not.toHaveBeenCalled();
     expect(useActiveWorkoutStore.getState().watchExcludedPauseMs).toBe(30_000);
+  });
+
+  it('retries arming once pending pairing discovery completes for the active workout', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toBeNull();
+
+    mockWatch.isPaired.mockReturnValue(true);
+    act(() => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+    });
+
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+  });
+
+  it('cancels a pending arm if the workout ends before pairing discovery completes', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(1);
+
+    act(() => {
+      useActiveWorkoutStore.getState().clearWorkout();
+    });
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+
+    mockWatch.isPaired.mockReturnValue(true);
+    act(() => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+    });
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
   });
 
   it('sanitizes non-finite interval timing numbers before sending to the watch', () => {

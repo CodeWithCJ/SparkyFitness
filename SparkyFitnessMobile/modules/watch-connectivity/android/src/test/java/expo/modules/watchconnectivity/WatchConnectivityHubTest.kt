@@ -128,4 +128,50 @@ class WatchConnectivityHubTest {
     assertFalse(WatchConnectivityHub.isWearableApiUnavailable(RuntimeException("other")))
     assertFalse(WatchConnectivityHub.isWearableApiUnavailable(null))
   }
+
+  @Test
+  fun reconcilePairingStateClearsConfirmedRemovalAndPreservesTransientFailure() {
+    assertTrue(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = false,
+        connected = true,
+        capabilityPaired = false
+      )
+    )
+    assertTrue(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = false,
+        connected = false,
+        capabilityPaired = true
+      )
+    )
+    assertTrue(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = true,
+        connected = false,
+        capabilityPaired = true
+      )
+    )
+    assertFalse(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = true,
+        connected = false,
+        capabilityPaired = false
+      )
+    )
+    assertTrue(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = true,
+        connected = false,
+        capabilityPaired = null
+      )
+    )
+    assertFalse(
+      WatchConnectivityHub.reconcilePairingState(
+        wasPaired = false,
+        connected = false,
+        capabilityPaired = null
+      )
+    )
+  }
 }

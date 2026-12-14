@@ -481,11 +481,12 @@ describe('useWatchRecordingBridge', () => {
     );
   });
 
-  it('skips sending recording state when no watch is paired while keeping inbound heart-rate listeners', () => {
+  it('skips sending recording state when no watch is paired while hydrating persisted recordings and keeping inbound listeners', () => {
     watch.isPaired.mockReturnValue(false);
     setSnapshot(baseSession);
-    renderHook(() => useWatchRecordingBridge(true));
+    renderHook(() => useWatchRecordingBridge(true, false));
 
+    expect(mockedService.hydrate).toHaveBeenCalledTimes(1);
     expect(watch.updateRecordingState).not.toHaveBeenCalled();
     expect(handlers.onRecordingHeartRate).toBeDefined();
   });

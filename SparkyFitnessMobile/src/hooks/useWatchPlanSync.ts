@@ -60,18 +60,59 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
  * added on the phone reaches the wrist after one round trip to the server
  * instead of that plus the debounce.
  */
-export function useWatchPlanSync(enabled: boolean): void {
+export function useWatchPlanSync(
+  enabled: boolean,
+  outboundEnabled: boolean = true
+): void {
   const { t } = useTranslation();
   const { isSupported, isPaired } = useWatchConnectivity(enabled);
-  const active = enabled && isSupported && isPaired;
+  const trackingActive = enabled && isSupported;
+  const outboundActive = trackingActive && outboundEnabled && isPaired;
   // Preserve the last-sent plan structure across temporary pairing/session
-  // transitions (e.g. iOS watch switch) so structural edits made while
-  // inactive still sync when active resumes.
+  // transitions (e.g. Android discovery or iOS watch switch) so structural
+  // edits made while inactive still sync when outbound delivery activates.
   const knownRef = useRef<{ armedAt: number; key: string | null } | null>(null);
   const lastRevisionRef = useRef(0);
   const flushedForRef = useRef('');
+
+  // Observe the initial baseline for a restored/armed workout even before
+  // pairing discovery completes so structural edits made while inactive are
+  // published on first activation instead of treated as already delivered.
   useEffect(() => {
-    if (!active || !WatchConnectivity) return;
+    if (!trackingActive || outboundActive || !WatchConnectivity) return;
+
+    const recordBaseline = (state: ActiveWorkoutState): void => {
+      const { session, watchArmedAt } = state;
+      if (session == null || session.type !== 'preset' || watchArmedAt == null)
+        return;
+      if (knownRef.current?.armedAt === watchArmedAt) return;
+      const hasTempSet = session.exercises.some((exercise) =>
+        exercise.sets.some((set) => isTempSetId(set.id))
+      );
+      if (hasTempSet) {
+        knownRef.current = { armedAt: watchArmedAt, key: null };
+        return;
+      }
+      const plan = buildWatchWorkoutStartPayload(session, t, watchArmedAt);
+      knownRef.current = {
+        armedAt: watchArmedAt,
+        key: watchPlanStructureKey(plan),
+      };
+    };
+
+    recordBaseline(useActiveWorkoutStore.getState());
+    return useActiveWorkoutStore.subscribe((state, prev) => {
+      if (
+        state.session === prev.session &&
+        state.watchArmedAt === prev.watchArmedAt
+      )
+        return;
+      recordBaseline(state);
+    });
+  }, [trackingActive, outboundActive, t]);
+
+  useEffect(() => {
+    if (!outboundActive || !WatchConnectivity) return;
     const watch = WatchConnectivity;
 
     const sync = (state: ActiveWorkoutState): void => {
@@ -163,5 +204,5 @@ export function useWatchPlanSync(enabled: boolean): void {
       unsubscribeInventory();
       unsubscribeStore();
     };
-  }, [active, t]);
+  }, [outboundActive, t]);
 }

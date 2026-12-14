@@ -100,8 +100,8 @@ export function useWatchRecordingBridge(
   });
 
   useEffect(() => {
-    if (outboundActive) void hydrate();
-  }, [outboundActive]);
+    if (enabled) void hydrate();
+  }, [enabled]);
 
   const buildState = (
     status: WatchStatus,

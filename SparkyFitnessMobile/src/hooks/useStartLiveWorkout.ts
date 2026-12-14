@@ -105,6 +105,7 @@ let liveWorkoutStartInFlight = false;
 /** Tests only. A failed start can leave the shared lock set. */
 export function __resetLiveWorkoutStartForTests(): void {
   liveWorkoutStartInFlight = false;
+  clearPendingWatchArm();
 }
 
 export { syncWatchIntervalTiming } from '../stores/activeWorkoutStore';
@@ -353,16 +354,25 @@ export function buildWatchWorkoutStartPayload(
   };
 }
 
-/**
- * Arms a paired watch with whatever session is currently live in the store.
- * No-op off iOS / with no watch. Shared by the instant-start path and by
- * WorkoutDetail's "Start workout here", which used to skip this and leave
- * the watch on "Start a workout on your phone".
- */
-export function armWatchForActiveSession(t: TFunction): void {
-  if (!WatchConnectivity || !isWatchPairedForSend()) return;
+type PendingWatchArm = {
+  sessionId: string;
+  t: TFunction;
+  cleanup: () => void;
+};
+
+let pendingWatchArm: PendingWatchArm | null = null;
+
+function clearPendingWatchArm(): void {
+  if (!pendingWatchArm) return;
+  const current = pendingWatchArm;
+  pendingWatchArm = null;
+  current.cleanup();
+}
+
+function sendWatchArmNow(t: TFunction): boolean {
+  if (!WatchConnectivity || !isWatchPairedForSend()) return false;
   const { session } = useActiveWorkoutStore.getState();
-  if (session == null || session.type !== 'preset') return;
+  if (session == null || session.type !== 'preset') return false;
   const armedAtMs = Date.now();
   void WatchConnectivity.startWorkout(
     buildWatchWorkoutStartPayload(session, t, armedAtMs)
@@ -370,6 +380,83 @@ export function armWatchForActiveSession(t: TFunction): void {
   // After the start is queued: this is what lets `useWatchSetTargetsSync`
   // send, stamped with this arm, so its first update follows the plan.
   useActiveWorkoutStore.setState({ watchArmedAt: armedAtMs });
+  return true;
+}
+
+/**
+ * Arms a paired watch with whatever session is currently live in the store.
+ * No-op off iOS / with no watch. Shared by the instant-start path and by
+ * WorkoutDetail's "Start workout here", which used to skip this and leave
+ * the watch on "Start a workout on your phone".
+ */
+export function armWatchForActiveSession(t: TFunction): void {
+  clearPendingWatchArm();
+  if (!WatchConnectivity) return;
+  const supported =
+    typeof WatchConnectivity.isSupported === 'function' &&
+    WatchConnectivity.isSupported() === true;
+  if (!supported) return;
+  const { sessionId, session } = useActiveWorkoutStore.getState();
+  if (session == null || session.type !== 'preset') return;
+  if (sendWatchArmNow(t)) return;
+
+  // Pairing discovery on Android (and WCSession activation on iOS) is
+  // asynchronous on a cold start without a cached pairing. Retain a
+  // session-scoped pending arm so discovery completing mid-workout still
+  // arms the watch; cancel automatically if the workout ends or changes.
+  if (typeof WatchConnectivity.addListener !== 'function') return;
+  const targetSessionId = sessionId ?? session.id;
+  let reachSub: { remove?: () => void } | null = null;
+  let unsubStore: (() => void) | null = null;
+
+  const entry: PendingWatchArm = {
+    sessionId: targetSessionId,
+    t,
+    cleanup: () => {
+      reachSub?.remove?.();
+      reachSub = null;
+      unsubStore?.();
+      unsubStore = null;
+    },
+  };
+  pendingWatchArm = entry;
+
+  const isSameUnarmedSession = (
+    state: ReturnType<typeof useActiveWorkoutStore.getState>
+  ): boolean => {
+    const activeId = state.sessionId ?? state.session?.id ?? null;
+    return (
+      activeId === targetSessionId &&
+      state.session != null &&
+      state.session.type === 'preset' &&
+      state.watchArmedAt == null
+    );
+  };
+
+  const tryArm = (): void => {
+    if (pendingWatchArm !== entry) return;
+    if (!isSameUnarmedSession(useActiveWorkoutStore.getState())) {
+      clearPendingWatchArm();
+      return;
+    }
+    if (!isWatchPairedForSend()) return;
+    if (sendWatchArmNow(entry.t) && pendingWatchArm === entry) {
+      clearPendingWatchArm();
+    }
+  };
+
+  unsubStore = useActiveWorkoutStore.subscribe((state) => {
+    if (pendingWatchArm !== entry) return;
+    if (!isSameUnarmedSession(state)) {
+      clearPendingWatchArm();
+    }
+  });
+
+  reachSub = WatchConnectivity.addListener('onReachabilityChange', tryArm);
+
+  // Re-check immediately in case pairing flipped true while registering
+  // the listener.
+  tryArm();
 }
 
 /**
