@@ -21568,6 +21568,12 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       },
       DETACHED_OWNER_CONFIG
     );
+    // Let the head chunk's ack land here, not inside the next test.
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'chunked-op_chunk_0',
+      ]);
+    });
   });
 
   it('awaits persisting the dirty replay snapshot before starting ack or attachment', async () => {
