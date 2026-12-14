@@ -314,6 +314,20 @@ describe('sparky_get_activity_samples', () => {
     expect(out).toContain(ENTRY_B);
   });
 
+  it('keeps every choice id when the activity names are very long', async () => {
+    headersByDate.mockResolvedValue([
+      header(ENTRY_A, 'A'.repeat(9000)),
+      header(ENTRY_B, 'B'.repeat(9000)),
+    ]);
+    gpsRow.mockResolvedValue(track([point(0, 100, 1)]));
+
+    const out = await run({ date: DAY });
+
+    expect(out).toContain(`ID: ${ENTRY_A}`);
+    expect(out).toContain(`ID: ${ENTRY_B}`);
+    expect(out).toContain('(truncated)');
+  });
+
   it('skips entries without samples and applies the name filter', async () => {
     headersByDate.mockResolvedValue([
       header(ENTRY_A, 'Bench Press'),

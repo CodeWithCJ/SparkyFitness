@@ -166,7 +166,7 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
                 ? 'Several activities have background heart rate samples in their time window. Call again with one exercise_entry_id'
                 : 'Several activities have samples. Call again with one exercise_entry_id',
               (c) =>
-                `**${c.exercise_name ?? 'Exercise'}** (${dayString(c.entry_date)}${c.entry_time ? ` ${c.entry_time.slice(0, 5)}` : ''}), ${Math.round(Number(c.duration_minutes ?? 0))} min, ${c.source ?? 'unknown'}\n  ID: ${c.id}`
+                `**${entryName(c.exercise_name, 'Exercise')}** (${dayString(c.entry_date)}${c.entry_time ? ` ${c.entry_time.slice(0, 5)}` : ''}), ${Math.round(Number(c.duration_minutes ?? 0))} min, ${c.source ?? 'unknown'}\n  ID: ${c.id}`
             );
           }
           const { activity } = lookup;
