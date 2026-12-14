@@ -95,6 +95,7 @@ import {
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
   dailyScoresRootQueryKey,
+  waterContainersQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -591,6 +592,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       refetchCaffeine(),
       // The intake curve cards and FastingCard own their own queries; nudge them on pull-to-refresh.
       invalidateIntakeKinetics(queryClient),
+      // HydrationCard water containers / quick-add drinks can change on web or another device.
+      queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
