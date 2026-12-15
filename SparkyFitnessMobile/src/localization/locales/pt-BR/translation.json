@@ -3477,7 +3477,19 @@
     "watchFinishConflictActionDismiss": "Fechar",
     "watchFinishConflictActionLater": "Depois",
     "shareExercisePublicly": "Compartilhar este exercício publicamente",
-    "keepOnPhone": "Manter neste celular"
+    "keepOnPhone": "Manter neste celular",
+    "addOtherSide": "Adicionar o outro lado",
+    "sideBoth": "Ambos os lados",
+    "sideLeft": "Lado esquerdo",
+    "sideLeftShort": "E",
+    "sideRight": "Lado direito",
+    "sideRightShort": "D",
+    "loadConvention": {
+      "label": "Cálculo do volume",
+      "total": "Carga total",
+      "per_hand": "Peso por mão",
+      "per_side": "Repetições por lado"
+    }
   },
   "cycleCard": {
     "mode": {
@@ -7854,7 +7866,6 @@
       "caloriesLabel": "Calorias",
       "route": "Percurso",
       "routeA11y": "Percurso deste treino, do ponto verde ao círculo vermelho",
-      "noRoute": "Nenhum percurso GPS salvo. Treinos em ambiente fechado não têm percurso. Uma caminhada ao ar livre só tem percurso se o Apple Health o compartilhou quando o treino foi sincronizado.",
       "heartRate": "Frequência cardíaca",
       "average": "Média {{value}}",
       "peak": "Máx. {{value}}",

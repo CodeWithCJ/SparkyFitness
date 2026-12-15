@@ -1853,7 +1853,9 @@
       "healthActivityTypeCommon": "Häufig",
       "healthActivityTypeAll": "Alle Aktivitäten",
       "healthActivityTypeSearch": "Aktivitäten suchen",
-      "healthActivityTypeNoMatches": "Keine Treffer"
+      "healthActivityTypeNoMatches": "Keine Treffer",
+      "loadConventionLabel": "Volumenberechnung",
+      "importTooManyImagesDescription": "{{name}} enthält {{count}} Bilder. Jede Übung kann höchstens {{max}} haben. Es wurde nichts importiert."
     },
     "addWorkoutPresetDialog": {
       "searchPlaceholder": "Durchsuche deine Trainingsvorlagen...",
@@ -2319,6 +2321,14 @@
       "include": "Für VO₂-max-Schätzung nutzen",
       "hint": "Bei einem Wettkampf, Traillauf oder einer fehlerhaften Herzfrequenzaufzeichnung deaktivieren. Zählt überall sonst weiterhin als Lauf.",
       "saveError": "VO₂-max-Schätzung konnte nicht aktualisiert werden."
+    },
+    "loadConvention": {
+      "total": "Gesamtlast",
+      "perHand": "Gewicht pro Hand",
+      "perSide": "Wdh. pro Seite",
+      "totalHint": "Das erfasste Gewicht ist die gesamte Last.",
+      "perHandHint": "Das erfasste Gewicht ist eine Kurzhantel, daher zählt es im Volumen doppelt.",
+      "perSideHint": "Die Wiederholungen gelten je Seite. Ein Satz ohne Seitenangabe zählt für beide Seiten."
     }
   },
   "workoutPresetsManager": {
@@ -8388,7 +8398,13 @@
     "rir": "RIR",
     "startTimer": "Timer starten",
     "stopTimer": "Timer stoppen",
-    "distance2": "Distanz ({{distanceUnit}})"
+    "distance2": "Distanz ({{distanceUnit}})",
+    "side": {
+      "label": "Seite (links / rechts / beide)",
+      "leftShort": "L",
+      "rightShort": "R",
+      "bothShort": "LR"
+    }
   },
   "markdownView": {
     "externalImage": "Externes Bild",

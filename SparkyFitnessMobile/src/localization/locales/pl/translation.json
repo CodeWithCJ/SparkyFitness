@@ -7869,7 +7869,6 @@
       "caloriesLabel": "Kalorie",
       "route": "Trasa",
       "routeA11y": "Trasa tego treningu, od zielonego punktu do czerwonego pierścienia",
-      "noRoute": "Nie zapisano trasy GPS. Treningi w pomieszczeniach jej nie mają. Spacer na zewnątrz ma trasę tylko wtedy, gdy Apple Health udostępniło ją podczas synchronizacji treningu.",
       "heartRate": "Tętno",
       "average": "Śr. {{value}}",
       "peak": "Maks. {{value}}",

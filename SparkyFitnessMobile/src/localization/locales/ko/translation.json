@@ -10345,7 +10345,6 @@
       "caloriesLabel": "칼로리",
       "route": "경로",
       "routeA11y": "이 운동의 경로 (초록색 점에서 빨간색 원까지)",
-      "noRoute": "저장된 GPS 경로가 없어요. 실내 운동에는 경로가 없어요. 야외 걷기는 운동이 동기화될 때 Apple Health가 경로를 공유한 경우에만 경로가 있어요.",
       "heartRate": "심박수",
       "average": "평균 {{value}}",
       "peak": "최대 {{value}}",

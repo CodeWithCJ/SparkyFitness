@@ -2799,7 +2799,19 @@
     "watchFinishConflictActionDismiss": "Schließen",
     "watchFinishConflictActionLater": "Später",
     "shareExercisePublicly": "Diese Übung öffentlich teilen",
-    "keepOnPhone": "Auf diesem Handy behalten"
+    "keepOnPhone": "Auf diesem Handy behalten",
+    "addOtherSide": "Andere Seite hinzufügen",
+    "sideBoth": "Beide Seiten",
+    "sideLeft": "Linke Seite",
+    "sideLeftShort": "L",
+    "sideRight": "Rechte Seite",
+    "sideRightShort": "R",
+    "loadConvention": {
+      "label": "Volumenberechnung",
+      "total": "Gesamtlast",
+      "per_hand": "Gewicht pro Hand",
+      "per_side": "Wdh. pro Seite"
+    }
   },
   "cycleCard": {
     "mode": {
@@ -7714,7 +7726,6 @@
       "caloriesLabel": "Kalorien",
       "route": "Route",
       "routeA11y": "Route dieses Trainings, vom grünen Punkt bis zum roten Ring",
-      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine. Ein Spaziergang im Freien hat nur dann eine Route, wenn Apple Health sie bei der Synchronisierung des Trainings geteilt hat.",
       "heartRate": "Herzfrequenz",
       "average": "Ø {{value}}",
       "peak": "Max. {{value}}",
