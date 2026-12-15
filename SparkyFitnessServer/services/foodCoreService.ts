@@ -381,7 +381,12 @@ async function withTrustedProvenance(
     return food;
   }
   const verified = verification.food;
-  food.nutri_score_category ||= verified.nutri_score_category ?? null;
+  // Clients send 'general' as their default, so only a specific table they
+  // chose beats the one OFF verified.
+  if (!food.nutri_score_category || food.nutri_score_category === 'general') {
+    food.nutri_score_category =
+      verified.nutri_score_category ?? food.nutri_score_category ?? null;
+  }
   // The grade is only valid for the category OFF scored it under.
   const sameCategory =
     (food.nutri_score_category ?? 'general') ===

@@ -860,14 +860,26 @@ describe('foodCoreService provenance trust boundary', () => {
     }
   );
 
-  it('keeps the category the user chose over the one Open Food Facts derives, without its grade', async () => {
+  it('keeps a specific category the user chose over the one Open Food Facts derives, without its grade', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ nutri_score_category: 'cheese' })
+    );
+
+    expect(createdFood().nutri_score_category).toBe('cheese');
+    expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
+  it("takes the verified Open Food Facts category over a client's default general", async () => {
     await foodCoreService.createFood(
       TEST_USER_ID,
       makeFoodData({ nutri_score_category: 'general' })
     );
 
-    expect(createdFood().nutri_score_category).toBe('general');
-    expect(createdFood().provider_nutriscore_grade).toBeNull();
+    expect(createdFood()).toMatchObject({
+      nutri_score_category: 'beverage',
+      provider_nutriscore_grade: 'c',
+    });
   });
 
   it('saves a plain custom food when Open Food Facts reports the product missing', async () => {
