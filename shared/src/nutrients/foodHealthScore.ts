@@ -166,6 +166,32 @@ function toNumber(value: NumericLike): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** The default-serving fields an Open Food Facts grade describes. */
+export const GRADED_VARIANT_FIELDS = [
+  'serving_size',
+  'serving_unit',
+  'calories',
+  'fat',
+  'saturated_fat',
+  'sugars',
+  'sodium',
+  'protein',
+  'dietary_fiber',
+] as const satisfies readonly (keyof HealthScoreVariantInput)[];
+
+/** True when a stored provider grade no longer describes the default serving. */
+export function gradedServingChanged(
+  before: HealthScoreVariantInput | null | undefined,
+  after: HealthScoreVariantInput | null | undefined
+): boolean {
+  if (!before || !after) return before !== after;
+  return GRADED_VARIANT_FIELDS.some((field) =>
+    field === 'serving_unit'
+      ? (before.serving_unit ?? null) !== (after.serving_unit ?? null)
+      : toNumber(before[field]) !== toNumber(after[field])
+  );
+}
+
 function pointsAbove(value: number, thresholds: readonly number[]): number {
   return thresholds.filter((threshold) => value > threshold).length;
 }
@@ -394,7 +420,9 @@ function mexicoExcessCalories(
   );
 }
 
-function mexicoExcessSodium(n: NutrientsPer100): boolean {
+function mexicoExcessSodium(n: NutrientsPer100, energyKnown: boolean): boolean {
+  // Unknown energy is not 0 kcal: only the absolute sodium limit applies.
+  if (!energyKnown) return n.sodiumMg >= MEXICO_LIMITS.sodiumMg;
   if (n.isLiquid && n.energyKcal <= 0) {
     return n.sodiumMg >= MEXICO_LIMITS.zeroCalorieBeverageSodiumMg;
   }
@@ -413,7 +441,8 @@ function mexicoExcessSodium(n: NutrientsPer100): boolean {
 
 function mexicoWarnings(
   n: NutrientsPer100,
-  addedSugars: number | null
+  addedSugars: number | null,
+  energyKnown: boolean
 ): FrontOfPackWarning[] {
   const warnings: FrontOfPackWarning[] = [];
   const energyShare = (kcal: number) =>
@@ -438,7 +467,7 @@ function mexicoWarnings(
   ) {
     warnings.push('trans_fat');
   }
-  if (mexicoExcessSodium(n)) warnings.push('sodium');
+  if (mexicoExcessSodium(n, energyKnown)) warnings.push('sodium');
   return warnings;
 }
 
@@ -473,7 +502,11 @@ export function computeFoodHealthScore(
     warnings: {
       brazil: brazilWarnings(nutrients, addedSugars),
       chile: chileWarnings(nutrients, addedSugars),
-      mexico: mexicoWarnings(nutrients, addedSugars),
+      mexico: mexicoWarnings(
+        nutrients,
+        addedSugars,
+        toNumber(food.default_variant?.calories) !== null
+      ),
     },
   };
 }

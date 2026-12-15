@@ -346,6 +346,20 @@ describe('computeFoodHealthScore edge cases', () => {
     expect(warnings.mexico).toContain('sodium');
   });
 
+  it('applies only the absolute Mexico sodium limit when energy is unknown', () => {
+    const score = (sodium: number) =>
+      computeFoodHealthScore({
+        default_variant: {
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: null,
+          sodium,
+        },
+      }).warnings.mexico;
+    expect(score(10)).not.toContain('sodium');
+    expect(score(300)).toContain('sodium');
+  });
+
   it('leaves Mexico sodium off a 0 kcal solid with no sodium', () => {
     const { warnings } = computeFoodHealthScore({
       default_variant: {
@@ -499,6 +513,12 @@ describe('nutrientsPer100', () => {
       hasScoreInputs: false,
       sugars: expect.closeTo(10),
     });
+  });
+
+  it('ignores units that only match Object.prototype keys', () => {
+    expect(
+      nutrientsPer100({ serving_size: 100, serving_unit: 'constructor' })
+    ).toBeNull();
   });
 
   it('keeps unknown added sugars null instead of 0', () => {
