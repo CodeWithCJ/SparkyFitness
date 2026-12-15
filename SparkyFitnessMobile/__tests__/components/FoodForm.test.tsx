@@ -4,6 +4,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
 import { requestAiUnitConversion } from '../../src/services/api/aiConversionApi';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
+import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
 
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
@@ -1546,7 +1547,7 @@ describe('FoodForm', () => {
 
   it('does not submit a previous added sugars value when the selected variant has none', () => {
     const onSubmit = jest.fn();
-    const known = {
+    const known: FoodUnitVariant = {
       id: 'variant-1',
       food_id: 'food-1',
       serving_size: 100,
@@ -1557,7 +1558,7 @@ describe('FoodForm', () => {
       fat: 4,
       added_sugars: 7.25,
     };
-    const unknown = {
+    const unknown: FoodUnitVariant = {
       ...known,
       id: 'variant-oz',
       serving_size: 1,
@@ -1574,7 +1575,7 @@ describe('FoodForm', () => {
       fat: '4',
       addedSugars: '7.25',
     };
-    const renderWith = (variant: typeof known) => (
+    const renderWith = (variant: FoodUnitVariant) => (
       <FoodForm
         initialValues={initialValues}
         unitSelector={{
@@ -2135,7 +2136,7 @@ describe('FoodForm energy unit', () => {
 });
 
 describe('FoodForm calculate from macros (#2365)', () => {
-  const values = {
+  const values: FoodFormProps['initialValues'] = {
     name: 'Oatcakes',
     servingSize: '100',
     servingUnit: 'g',
@@ -2145,11 +2146,11 @@ describe('FoodForm calculate from macros (#2365)', () => {
     fat: '5',
   };
   const renderForm = (
-    initialValues: Partial<typeof values> & object = values
+    initialValues: FoodFormProps['initialValues'] = values
   ) => {
     const onSubmit = jest.fn();
     const screen = render(
-      <FoodForm initialValues={initialValues as any} onSubmit={onSubmit} />
+      <FoodForm initialValues={initialValues} onSubmit={onSubmit} />
     );
     return { screen, onSubmit };
   };
@@ -2191,7 +2192,7 @@ describe('FoodForm calculate from macros (#2365)', () => {
       carbs: '',
       fat: '',
       alcoholG: '10',
-    } as any);
+    });
     fireEvent.press(screen.getByText('Calculate from macros'));
     expect(screen.getByDisplayValue('70')).toBeTruthy();
   });

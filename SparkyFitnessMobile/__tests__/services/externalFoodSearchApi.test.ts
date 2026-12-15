@@ -26,6 +26,7 @@ import {
   ServerConfig,
 } from '../../src/services/storage';
 import { externalFoodItemToFoodInfo } from '../../src/types/foodInfo';
+import type { FoodHealthScore } from '@workspace/shared';
 
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
@@ -1564,14 +1565,16 @@ describe('externalFoodSearchApi', () => {
       });
 
       test('carries the Nutri-Score and category the server attached', () => {
-        const healthScore = {
-          nutriScore: { grade: 'b' },
-          warnings: [],
+        const healthScore: FoodHealthScore = {
+          nutri_score: { grade: 'b', score: null, source: 'provider' },
+          warnings: { brazil: [], chile: [], mexico: [] },
         };
         const item = transformNormalizedFood(
           {
             id: 'internal-2',
             name: 'Juice',
+            brand: null,
+            is_custom: false,
             provider_external_id: 'ext-456',
             provider_type: 'openfoodfacts',
             nutri_score_category: 'beverage',
@@ -1583,8 +1586,9 @@ describe('externalFoodSearchApi', () => {
               protein: 0,
               carbs: 11,
               fat: 0,
+              is_default: true,
             },
-          } as never,
+          },
           'openfoodfacts'
         );
 
