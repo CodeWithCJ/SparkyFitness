@@ -16,6 +16,8 @@ import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDailyScores } from '../hooks/useDailyScores';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatDateLabel } from '../utils/dateUtils';
 import { formatLocalizedNumber } from '../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
@@ -109,7 +111,10 @@ const HeroBanner: React.FC<HeroBannerProps> = ({
 const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   route,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const today = useToday();
+  const date = route.params?.date ?? today;
+  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const textMuted = useCSSVariable('--color-text-muted') as string;
@@ -129,11 +134,17 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   );
 
   const header = useScreenHeader({
-    title: t('screens.dailyScores', { defaultValue: 'Daily Scores' }),
+    title:
+      date === today
+        ? t('screens.dailyScores', { defaultValue: 'Daily Scores' })
+        : t('screens.dailyScoresForDay', {
+            day: formatDateLabel(date, t, dateLocale),
+            defaultValue: 'Daily Scores · {{day}}',
+          }),
     left: { kind: 'back' },
   });
 
-  const { scores, isLoading, isError } = useDailyScores(true);
+  const { scores, isLoading, isError } = useDailyScores(date);
 
   const segments: Segment<DailyScoreTone>[] = [
     {

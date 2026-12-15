@@ -972,6 +972,7 @@
     "manageSymptoms": "Manage Symptoms",
     "symptomDefinition": "Symptom Details",
     "dailyScores": "Daily Scores",
+    "dailyScoresForDay": "Daily Scores · {{day}}",
     "library": {
       "loading": "Loading library...",
       "title": "Library",

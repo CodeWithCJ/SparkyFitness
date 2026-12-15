@@ -337,8 +337,9 @@ export type RootStackParamList = {
     initialDay?: string;
   };
   ExerciseStatistics: undefined;
+  /** `date` is the day to show (the Dashboard's day); today when left out. */
   DailyScoresDetail:
-    { initialTab?: 'recovery' | 'strain' | 'sleep' } | undefined;
+    { initialTab?: 'recovery' | 'strain' | 'sleep'; date?: string } | undefined;
   /** `programWorkout` opens it with today's training-program workout chosen. */
   RecordActivity:
     | {

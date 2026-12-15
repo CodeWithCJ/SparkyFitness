@@ -1,6 +1,6 @@
 # Daily Scores
 
-Three rings for the day, on the Diary and on the app's Dashboard. Each runs from 0 to 100 and is judged against your own recent history, not an age table.
+Three rings for the day, on the Diary and on the app's Dashboard. Each runs from 0 to 100 and is judged against your own recent history, not an age table. On the Dashboard and the Diary, go back a day to see that day's scores and its details.
 
 1. Open the **Diary** and find the **Daily scores** card.
 2. Press **What moved them** under a ring.

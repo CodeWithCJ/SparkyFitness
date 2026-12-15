@@ -96,4 +96,20 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText('not recorded')).toBeTruthy();
     expect(screen.getByText('Scored against a need of 7 h.')).toBeTruthy();
   });
+
+  it('loads the day it was opened on', () => {
+    render(
+      <DailyScoresDetailScreen
+        navigation={{} as never}
+        route={
+          {
+            key: 'DailyScoresDetail',
+            name: 'DailyScoresDetail',
+            params: { date: '2026-11-02' },
+          } as never
+        }
+      />
+    );
+    expect(jest.mocked(useDailyScores)).toHaveBeenCalledWith('2026-11-02');
+  });
 });
