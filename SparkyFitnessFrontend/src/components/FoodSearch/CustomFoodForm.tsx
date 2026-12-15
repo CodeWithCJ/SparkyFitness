@@ -45,6 +45,7 @@ import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenF
 import { isOpenFoodFactsContributionCandidate } from '@/utils/openFoodFactsContribution';
 import OpenFoodFactsContributionDialog from '@/pages/Foods/OpenFoodFactsContributionDialog';
 import { useNutriScoreCategoryLabels } from '@/hooks/Foods/useNutriScoreCategoryLabels';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
 interface CustomFoodFormProps {
   onSave: (foodData: Food) => void;
@@ -61,6 +62,7 @@ const CustomFoodForm = ({
 }: CustomFoodFormProps) => {
   const { t } = useTranslation();
   const nutriScoreCategoryLabels = useNutriScoreCategoryLabels();
+  const { isShown: isFeatureShown } = useWebFeatures();
   const {
     nutrientDisplayPreferences,
     energyUnit,
@@ -527,59 +529,61 @@ const CustomFoodForm = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="food-nutri-score-category">
+            {isFeatureShown('nutriScore') && (
+              <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="food-nutri-score-category">
+                    {t(
+                      'customFoodForm.nutriScoreCategoryLabel',
+                      'Nutri-Score category'
+                    )}
+                  </Label>
+                  <Select
+                    value={formData.nutri_score_category ?? 'general'}
+                    onValueChange={(value) =>
+                      updateField('nutri_score_category', value)
+                    }
+                  >
+                    <SelectTrigger id="food-nutri-score-category">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {NUTRI_SCORE_CATEGORIES.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          {nutriScoreCategoryLabels[category]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="food-fvl-percent">
+                    {t(
+                      'customFoodForm.fruitVegLegumePercentLabel',
+                      'Fruit, vegetables & legumes (%)'
+                    )}
+                  </Label>
+                  <NumericInput
+                    id="food-fvl-percent"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    decimals={2}
+                    value={formData.fruit_veg_legume_percent}
+                    onValueChange={(value) =>
+                      updateField('fruit_veg_legume_percent', value)
+                    }
+                    placeholder={t('customFoodForm.unknown', 'Unknown')}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
                   {t(
-                    'customFoodForm.nutriScoreCategoryLabel',
-                    'Nutri-Score category'
+                    'customFoodForm.healthScoreHelp',
+                    'Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.'
                   )}
-                </Label>
-                <Select
-                  value={formData.nutri_score_category ?? 'general'}
-                  onValueChange={(value) =>
-                    updateField('nutri_score_category', value)
-                  }
-                >
-                  <SelectTrigger id="food-nutri-score-category">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {NUTRI_SCORE_CATEGORIES.map((category) => (
-                      <SelectItem key={category} value={category}>
-                        {nutriScoreCategoryLabels[category]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                </p>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="food-fvl-percent">
-                  {t(
-                    'customFoodForm.fruitVegLegumePercentLabel',
-                    'Fruit, vegetables & legumes (%)'
-                  )}
-                </Label>
-                <NumericInput
-                  id="food-fvl-percent"
-                  min="0"
-                  max="100"
-                  step="0.01"
-                  decimals={2}
-                  value={formData.fruit_veg_legume_percent}
-                  onValueChange={(value) =>
-                    updateField('fruit_veg_legume_percent', value)
-                  }
-                  placeholder={t('customFoodForm.unknown', 'Unknown')}
-                />
-              </div>
-              <p className="text-xs text-muted-foreground sm:col-span-2">
-                {t(
-                  'customFoodForm.healthScoreHelp',
-                  'Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.'
-                )}
-              </p>
-            </div>
+            )}
 
             {/*
               Last before the save button: the nutrition rows above are the
