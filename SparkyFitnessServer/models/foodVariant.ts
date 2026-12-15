@@ -115,6 +115,15 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
     // The nutrient update, the default demotion and the grade clear commit
     // together, so a failed clear cannot leave a retry with nothing to compare.
     await client.query('BEGIN');
+    if (variantData.is_default) {
+      // A default switch also writes the siblings: lock this serving and the
+      // target food's servings in id order first, as lockServingsThenFood
+      // does, so the two cannot deadlock.
+      await client.query(
+        'SELECT 1 FROM food_variants WHERE id = $1 OR food_id = $2 ORDER BY id FOR UPDATE',
+        [id, variantData.food_id]
+      );
+    }
     const hasAiConfidence = variantData.ai_confidence !== undefined;
     const result = await client.query(
       `UPDATE food_variants SET

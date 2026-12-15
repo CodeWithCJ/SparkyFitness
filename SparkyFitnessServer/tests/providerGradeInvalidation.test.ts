@@ -98,6 +98,28 @@ describe('provider grade invalidation on serving edits', () => {
     expect(foodLock).toBeLessThan(clear);
   });
 
+  it('locks the servings in id order before a default switch writes them', async () => {
+    answerUpdateWith(true);
+
+    await updateFoodVariant(
+      VARIANT_ID,
+      { food_id: FOOD_ID, is_default: true },
+      USER_ID
+    );
+
+    const sql = statements();
+    const servingLock = sql.findIndex((s: string) =>
+      /FROM food_variants WHERE id = \$1 OR food_id = \$2 ORDER BY id FOR UPDATE/.test(
+        s
+      )
+    );
+    const update = sql.findIndex((s: string) =>
+      s.startsWith('UPDATE food_variants SET')
+    );
+    expect(servingLock).toBeGreaterThan(-1);
+    expect(servingLock).toBeLessThan(update);
+  });
+
   it('keeps the grade when a variant edit leaves the graded nutrients alone', async () => {
     answerUpdateWith(false);
 
