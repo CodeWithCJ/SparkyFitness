@@ -399,7 +399,7 @@ async function syncAllDaySamples(
 ): Promise<HeartRateSamplesResult> {
   const readingName = READING_NAMES[metric];
   let samplesUploaded = 0;
-  let skippedEmptyGlucoseWindow = false;
+  let skippedEmptyWindow = false;
   let error: string | undefined;
   const accountId = heartRateAccountId(account);
   const accountChanged = async (): Promise<boolean> => {
@@ -495,8 +495,10 @@ async function syncAllDaySamples(
       const clearing = body.samples.length === 0;
       if (clearing && !clearEmptyWindows) {
         // HealthKit hides denied access as an empty read. Do not certify this
-        // glucose window as imported: granting access later must retry history.
-        if (metric === 'blood_glucose') skippedEmptyGlucoseWindow = true;
+        // glucose or steps window as imported: granting access later must retry
+        // history.
+        if (metric === 'blood_glucose' || metric === 'steps')
+          skippedEmptyWindow = true;
         continue;
       }
       // apiFetch's own timeout stops at the response headers; this bounds the
@@ -544,7 +546,7 @@ async function syncAllDaySamples(
       );
     }
   }
-  if (!error && !skippedEmptyGlucoseWindow)
+  if (!error && !skippedEmptyWindow)
     await writeCoverage(account, key, plan.coverage, cursorPrefix);
   return { samplesUploaded, error };
 }

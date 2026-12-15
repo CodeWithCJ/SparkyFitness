@@ -1,6 +1,8 @@
 import {
   addDays,
   allDayActivityLoad,
+  dayToUtcRange,
+  instantToDay,
   computeDayStrain,
   mainSleepEntry,
   keepMostDetailedSleepEntries,
@@ -91,43 +93,90 @@ async function getAllDayHeartRate(
  * Per-interval steps of each day from `startDay` to `endDay`, from the provider
  * that counted the most steps that day, with workout samples left out. One
  * provider a day: a phone and a Garmin watch syncing the same walk would
- * otherwise both count it.
+ * otherwise both count it. An interval that crosses local midnight is split
+ * there, its steps shared by time, and the day before `startDay` is read too
+ * for an interval that carries into the range.
  */
 async function getAllDayStepsByDay(
   userId: string,
   startDay: string,
-  endDay: string
+  endDay: string,
+  timezone: string
 ): Promise<Map<string, StepsIntervalSample[]>> {
   const buckets = await getHealthMetricSamples(
     userId,
     userId,
     'steps',
-    startDay,
+    addDays(startDay, -1),
     endDay
   );
-  const best = new Map<
+  // provider -> local day -> samples
+  const perProvider = new Map<
     string,
-    { samples: StepsIntervalSample[]; total: number }
+    Map<string, { samples: StepsIntervalSample[]; total: number }>
   >();
   for (const bucket of buckets) {
-    const day = String(bucket.entry_date).slice(0, 10);
-    const samples: StepsIntervalSample[] = [];
-    let total = 0;
+    let days = perProvider.get(bucket.source_provider);
+    if (!days) {
+      days = new Map();
+      perProvider.set(bucket.source_provider, days);
+    }
     for (const sample of bucket.samples) {
       if (!('steps' in sample) || typeof sample.steps !== 'number') continue;
       if (!('seconds' in sample) || typeof sample.seconds !== 'number')
         continue;
       if (sample.ex) continue;
-      samples.push({
-        t: sample.t,
-        steps: sample.steps,
-        seconds: sample.seconds,
-      });
-      total += sample.steps;
+      for (const part of splitAtLocalMidnight(
+        { t: sample.t, steps: sample.steps, seconds: sample.seconds },
+        timezone
+      )) {
+        const entry = days.get(part.day) ?? { samples: [], total: 0 };
+        entry.samples.push(part.sample);
+        entry.total += part.sample.steps;
+        days.set(part.day, entry);
+      }
     }
-    if (total > (best.get(day)?.total ?? 0)) best.set(day, { samples, total });
+  }
+  const best = new Map<
+    string,
+    { samples: StepsIntervalSample[]; total: number }
+  >();
+  for (const days of perProvider.values()) {
+    for (const [day, entry] of days) {
+      if (day < startDay || day > endDay) continue;
+      if (entry.total > (best.get(day)?.total ?? 0)) best.set(day, entry);
+    }
   }
   return new Map([...best].map(([day, { samples }]) => [day, samples]));
+}
+
+/** Splits an interval at each local midnight, sharing its steps by time. */
+function splitAtLocalMidnight(
+  sample: StepsIntervalSample,
+  timezone: string
+): Array<{ day: string; sample: StepsIntervalSample }> {
+  const startMs = Date.parse(sample.t);
+  if (!Number.isFinite(startMs) || !(sample.seconds > 0)) return [];
+  const endMs = startMs + sample.seconds * 1000;
+  const parts: Array<{ day: string; sample: StepsIntervalSample }> = [];
+  let cursor = startMs;
+  let day = instantToDay(cursor, timezone);
+  while (cursor < endMs) {
+    const dayEnd = dayToUtcRange(day, timezone).end.getTime();
+    const to = dayEnd > cursor ? Math.min(endMs, dayEnd) : endMs;
+    const share = (to - cursor) / (endMs - startMs);
+    parts.push({
+      day,
+      sample: {
+        t: new Date(cursor).toISOString(),
+        steps: sample.steps * share,
+        seconds: (to - cursor) / 1000,
+      },
+    });
+    cursor = to;
+    day = addDays(day, 1);
+  }
+  return parts;
 }
 
 async function getStrain(
@@ -145,7 +194,7 @@ async function getStrain(
       log('warn', `Could not read all-day heart rate for ${userId}:`, error);
       return [] as HrSample[];
     }),
-    getAllDayStepsByDay(userId, historyStart, day).catch((error) => {
+    getAllDayStepsByDay(userId, historyStart, day, timezone).catch((error) => {
       log('warn', `Could not read all-day steps for ${userId}:`, error);
       return new Map<string, StepsIntervalSample[]>();
     }),

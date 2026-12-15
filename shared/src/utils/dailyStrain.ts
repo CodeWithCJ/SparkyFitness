@@ -141,7 +141,7 @@ export function allDayHeartRateLoad(
     const ms = Date.parse(sample.t);
     return (
       Number.isFinite(ms) &&
-      !workoutWindows.some((w) => ms >= w.startMs && ms <= w.endMs)
+      !workoutWindows.some((w) => ms >= w.startMs && ms < w.endMs)
     );
   });
   const buckets: HrZoneBucket[] = computeTimeInZones(
@@ -198,7 +198,29 @@ export interface AllDayActivityLoad {
 const MINUTE_MS = 60_000;
 
 function insideWindow(ms: number, windows: readonly TimeWindow[]): boolean {
-  return windows.some((w) => ms >= w.startMs && ms <= w.endMs);
+  return windows.some((w) => ms >= w.startMs && ms < w.endMs);
+}
+
+/** The parts of [startMs, endMs) that lie outside every window. */
+function outsideWindows(
+  startMs: number,
+  endMs: number,
+  windows: readonly TimeWindow[]
+): Array<[number, number]> {
+  let parts: Array<[number, number]> = [[startMs, endMs]];
+  for (const w of windows) {
+    const next: Array<[number, number]> = [];
+    for (const [a, b] of parts) {
+      if (w.endMs <= a || w.startMs >= b) {
+        next.push([a, b]);
+        continue;
+      }
+      if (w.startMs > a) next.push([a, w.startMs]);
+      if (w.endMs < b) next.push([w.endMs, b]);
+    }
+    parts = next;
+  }
+  return parts;
 }
 
 /** Adds `weight` per minute for the part of [startMs, endMs) in each minute, keeping each minute's largest. */
@@ -263,6 +285,8 @@ export function allDayActivityLoad(
 
   const walkByMinute = new Map<number, number>();
   const lightByMinute = new Map<number, number>();
+  // Fraction of each minute covered by slower walking, to total its duration.
+  const lightSeconds = new Map<number, number>();
   for (const sample of steps) {
     const startMs = Date.parse(sample.t);
     const seconds = Number(sample.seconds);
@@ -274,18 +298,17 @@ export function allDayActivityLoad(
     const target = brisk ? walkByMinute : lightByMinute;
     const weight = brisk ? BRISK_WALK_ZONE : cadence / 100;
     const endMs = startMs + seconds * 1000;
-    // Only the minutes of the interval that fall outside every workout.
-    for (let ms = startMs; ms < endMs; ms += MINUTE_MS) {
-      const sliceEnd = Math.min(endMs, ms + MINUTE_MS);
-      if (insideWindow(ms, workoutWindows)) continue;
-      creditSpan(target, ms, sliceEnd, weight);
+    // Only the time of the interval that falls outside every workout.
+    for (const [from, to] of outsideWindows(startMs, endMs, workoutWindows)) {
+      creditSpan(target, from, to, weight);
+      if (!brisk) creditSpan(lightSeconds, from, to, 1);
     }
   }
 
   let load = 0;
   let walkingLoad = 0;
   let briskWeight = 0;
-  let lightMinutes = 0;
+  let lightMinutes = 0; // minutes of slower walking, summed from durations
   const minutes = new Set([
     ...heartByMinute.keys(),
     ...walkByMinute.keys(),
@@ -300,14 +323,16 @@ export function allDayActivityLoad(
     load += Math.max(heart, walk);
     walkingLoad += walk;
     briskWeight += brisk;
-    if (brisk === 0 && walk > 0) lightMinutes += 1;
+    if (brisk === 0 && walk > 0) {
+      lightMinutes += Math.min(lightSeconds.get(minute) ?? 0, 1);
+    }
   }
   return {
     load,
     walkingLoad,
     heartRateLoad: Math.max(0, load - walkingLoad),
     briskWalkingMinutes: Math.round(briskWeight / BRISK_WALK_ZONE),
-    lightWalkingMinutes: lightMinutes,
+    lightWalkingMinutes: Math.round(lightMinutes),
   };
 }
 

@@ -218,8 +218,33 @@ describe('allDayActivityLoad', () => {
     const startMs = Date.parse(minute(0));
     const endMs = Date.parse(minute(5));
     const result = allDayActivityLoad([], steps, floors, [{ startMs, endMs }]);
-    // Minutes 0 to 5 start inside the window; 6 to 9 count.
-    expect(result.briskWalkingMinutes).toBe(4);
+    // The window is half-open: minutes 0 to 4 are inside, 5 to 9 count.
+    expect(result.briskWalkingMinutes).toBe(5);
+  });
+
+  it('counts only the part of a block outside a workout that starts inside it', () => {
+    const steps = [walk(0, 1950, 900)];
+    const startMs = Date.parse(minute(5));
+    const endMs = Date.parse(minute(10));
+    const result = allDayActivityLoad([], steps, floors, [{ startMs, endMs }]);
+    expect(result.briskWalkingMinutes).toBe(10);
+  });
+
+  it('clips a slice that a workout cuts partway', () => {
+    const steps = [walk(0, 1950, 900)];
+    const startMs = Date.parse(minute(0)) + 10_000;
+    const endMs = Date.parse(minute(15)) - 20_000;
+    const result = allDayActivityLoad([], steps, floors, [{ startMs, endMs }]);
+    expect(result.walkingLoad).toBeCloseTo(1, 5);
+  });
+
+  it('totals light walking from duration, not from minutes touched', () => {
+    const at30 = Array.from({ length: 15 }, (_, m) => ({
+      t: new Date(Date.UTC(2026, 0, 1, 10, m, 30)).toISOString(),
+      steps: 80,
+      seconds: 60,
+    }));
+    expect(allDayActivityLoad([], at30, floors).lightWalkingMinutes).toBe(15);
   });
 });
 
