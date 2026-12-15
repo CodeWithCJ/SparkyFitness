@@ -316,10 +316,15 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    {t(
-                      'plates.nothingBelow',
-                      'The target is lighter than the empty bar, collars included.'
-                    )}
+                    {machine
+                      ? t(
+                          'plates.nothingBelowMachine',
+                          "The target is lighter than the machine's starting weight."
+                        )
+                      : t(
+                          'plates.nothingBelow',
+                          'The target is lighter than the empty bar, collars included.'
+                        )}
                   </p>
                 )}
                 {result.above ? (

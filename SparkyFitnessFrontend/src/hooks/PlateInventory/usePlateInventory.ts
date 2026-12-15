@@ -97,10 +97,11 @@ export const useSavePlateInventoryMutation = () => {
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
-      // A renamed bar was renamed in the person's exercise equipment too.
+      // Bar names count as equipment in exercise alternatives and filters,
+      // and a renamed bar was renamed in exercise equipment too.
+      invalidateExercises();
       const renamed = saved.exercises_renamed ?? 0;
       if (renamed > 0) {
-        invalidateExercises();
         toast({
           description: i18n.t('plates.exercisesRenamed', {
             count: renamed,

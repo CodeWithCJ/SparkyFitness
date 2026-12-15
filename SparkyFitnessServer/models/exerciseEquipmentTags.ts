@@ -9,7 +9,9 @@ import {
  * Puts renamed bars' or machines' new names into the equipment tags of the
  * person's own exercises, so an exercise that named one keeps naming it. Past workout
  * entries keep their own copy of the equipment and are left as they were.
- * Returns how many exercises changed.
+ * Returns how many exercises changed. Runs inside the caller's transaction:
+ * the rows are locked as they are read (in id order, so two renames never
+ * wait on each other), so an exercise edit made meanwhile is not overwritten.
  */
 export async function renameEquipmentTagsOnExercises(
   client: PoolClient,
@@ -19,7 +21,9 @@ export async function renameEquipmentTagsOnExercises(
   const result = await client.query<{ id: string; equipment: string }>(
     `SELECT id, equipment FROM exercises
       WHERE user_id = $1 AND equipment IS NOT NULL
-        AND equipment <> '' AND equipment <> '[]'`,
+        AND equipment <> '' AND equipment <> '[]'
+      ORDER BY id
+      FOR UPDATE`,
     [userId]
   );
   const ids: string[] = [];

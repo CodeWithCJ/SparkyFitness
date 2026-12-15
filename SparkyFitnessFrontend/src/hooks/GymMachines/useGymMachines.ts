@@ -42,10 +42,13 @@ export const useCancelGymMachineListReads = () => {
 
 export const useCreateGymMachineMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateExercises = useExerciseInvalidation();
   return useMutation({
     mutationFn: (data: CreateGymMachineBody) => createGymMachine(data),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      // A plate-loaded machine's name counts as equipment for exercises.
+      if (saved.plate_loaded) invalidateExercises();
     },
     meta: {
       successMessage: i18n.t('machines.added', 'Machine added.'),
@@ -64,10 +67,12 @@ export const useUpdateGymMachineMutation = () => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
       // Presets carry the machine's name and settings.
       queryClient.invalidateQueries({ queryKey: presetKeys.all });
-      // A renamed plate-loaded machine was renamed in exercise equipment too.
+      // A plate-loaded machine's name counts as equipment for exercises (the
+      // switch may have just changed), and a renamed one was renamed in
+      // exercise equipment too.
+      invalidateExercises();
       const renamed = saved.exercises_renamed ?? 0;
       if (renamed > 0) {
-        invalidateExercises();
         toast({
           description: i18n.t('machines.exercisesRenamed', {
             count: renamed,
@@ -88,12 +93,14 @@ export const useUpdateGymMachineMutation = () => {
 
 export const useDeleteGymMachineMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateExercises = useExerciseInvalidation();
   return useMutation({
     mutationFn: (id: string) => deleteGymMachine(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
-      // Linked preset exercises lose the link.
-      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+      // Linked preset exercises lose the link, and a plate-loaded machine's
+      // name no longer counts as equipment (this also refreshes presets).
+      invalidateExercises();
     },
     meta: {
       successMessage: i18n.t('machines.deleted', 'Machine deleted.'),

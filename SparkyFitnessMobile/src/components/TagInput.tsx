@@ -62,9 +62,10 @@ export const TagInput: React.FC<TagInputProps> = ({
     );
   }, [inputValue, resolveValue, selectedSet, filteredSuggestions]);
 
-  const addTag = (tagToAdd: string) => {
-    const resolvedTags = tagToAdd
-      .split(',')
+  // Typed text may list several tags separated by commas; a picked
+  // suggestion is one tag whatever it contains (a bar named "Bar, safety").
+  const addTag = (tagToAdd: string, isSuggestion = false) => {
+    const resolvedTags = (isSuggestion ? [tagToAdd] : tagToAdd.split(','))
       .map((tag) => resolveValue(tag))
       .filter(Boolean);
     const tagsToAdd = resolvedTags.filter(
@@ -163,7 +164,7 @@ export const TagInput: React.FC<TagInputProps> = ({
                 <Pressable
                   key={item}
                   className="px-3 py-2.5 border-b border-border-subtle active:bg-surface-raised"
-                  onPress={() => addTag(item)}
+                  onPress={() => addTag(item, true)}
                 >
                   <Text className="text-sm text-text-primary">
                     {getLabel(item)}

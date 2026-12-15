@@ -22,12 +22,14 @@ import { ensureNotificationPermission } from '../../src/services/notifications';
 import { flushActiveWorkoutBeforeClear } from '../../src/hooks/useActiveWorkoutAutosave';
 import { getActiveServerConfig } from '../../src/services/storage';
 import {
+  gymMachinesQueryKey,
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
 } from '../../src/hooks/queryKeys';
 import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
 import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
+import { fetchGymMachines } from '../../src/services/api/gymMachinesApi';
 import { fetchPreferences } from '../../src/services/api/preferencesApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
@@ -50,6 +52,10 @@ jest.mock('../../src/services/api/exerciseApi', () => ({
 
 jest.mock('../../src/services/api/plateInventoryApi', () => ({
   fetchPlateInventory: jest.fn(async () => ({ inventory: null })),
+}));
+
+jest.mock('../../src/services/api/gymMachinesApi', () => ({
+  fetchGymMachines: jest.fn(async () => []),
 }));
 
 jest.mock('../../src/services/api/preferencesApi', () => ({
@@ -194,6 +200,7 @@ describe('useStartLiveWorkout', () => {
     // The start reads the plate inventory through the app's query client.
     appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
     appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
+    appQueryClient.removeQueries({ queryKey: gymMachinesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
   });
@@ -534,6 +541,9 @@ describe('useStartLiveWorkout', () => {
     expect(
       useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
     ).toMatchObject({ warmup_bar_kg: 15 });
+    // The machines are read too, so the watch plan can tell a plate-loaded
+    // machine named in the equipment from a bar.
+    expect(fetchGymMachines).toHaveBeenCalledTimes(1);
   });
 
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {

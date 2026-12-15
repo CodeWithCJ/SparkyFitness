@@ -81,7 +81,7 @@ describe('useSavePlateInventoryMutation', () => {
     });
   });
 
-  it('leaves exercises alone when nothing was renamed', async () => {
+  it('refreshes exercises without a toast when nothing was renamed', async () => {
     (savePlateInventory as jest.Mock).mockResolvedValue({
       exercises_renamed: 0,
     });
@@ -89,7 +89,9 @@ describe('useSavePlateInventoryMutation', () => {
       wrapper,
     });
     await act(() => result.current.mutateAsync(savedBody));
-    expect(mockInvalidateExercises).not.toHaveBeenCalled();
+    // Bar names count as equipment in alternatives and filters, so those
+    // refresh on every save; only a rename is announced.
+    expect(mockInvalidateExercises).toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
   });
 });

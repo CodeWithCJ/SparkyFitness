@@ -197,7 +197,7 @@ describe('gymMachineRepository', () => {
 
   it('renames a plate-loaded machine in the exercise tags', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FOR UPDATE')) {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
         return { rows: [{ name: 'Leg press' }], rowCount: 1 };
       }
       if (sql.includes('FROM gym_machines gm')) {

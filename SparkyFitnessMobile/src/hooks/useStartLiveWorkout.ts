@@ -18,6 +18,7 @@ import {
 } from '@workspace/shared';
 import { createWorkout } from '../services/api/exerciseApi';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchGymMachines } from '../services/api/gymMachinesApi';
 import { fetchPreferences } from '../services/api/preferencesApi';
 import { ApiError } from '../services/api/errors';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
@@ -159,6 +160,23 @@ async function loadPlateInventoryForStart() {
     return response.inventory ?? null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Reads the gym machines into the cache when it has none yet, so the watch
+ * plan (`watchPlateFields`) finds a plate-loaded machine an exercise names in
+ * its equipment on a cold start too. A failure leaves the cache as it is.
+ */
+async function loadGymMachinesForStart(): Promise<void> {
+  try {
+    await queryClient.ensureQueryData({
+      queryKey: [...gymMachinesQueryKey],
+      queryFn: fetchGymMachines,
+    });
+  } catch {
+    // The linked machine still applies; only a machine named in the
+    // equipment goes unrecognised, as before.
   }
 }
 
@@ -479,6 +497,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       // built from them (warm-up bar floor and step, #3835).
       const plateInventoryLoad = loadPlateInventoryForStart();
       const weightUnitLoad = loadWeightUnitForStart();
+      const gymMachinesLoad = loadGymMachinesForStart();
 
       const entryDate = getTodayDate();
       try {
@@ -625,6 +644,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         }
         const storedPlates = await plateInventoryLoad;
         const startWeightUnit = await weightUnitLoad;
+        await gymMachinesLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>

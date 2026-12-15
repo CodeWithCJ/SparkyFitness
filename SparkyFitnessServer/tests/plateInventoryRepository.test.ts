@@ -81,7 +81,7 @@ describe('plateInventoryRepository', () => {
     const calls: string[] = [];
     query.mockImplementation(async (sql: string) => {
       calls.push(sql.trim().split(/\s+/).slice(0, 2).join(' '));
-      if (sql.includes('FOR UPDATE')) {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
         return {
           rows: [
             { bars: [{ id: 'b1', name: 'SSB', kind: 'other', weight: 30 }] },
@@ -111,6 +111,12 @@ describe('plateInventoryRepository', () => {
     });
 
     expect(saved.exercises_renamed).toBe(2);
+    // The exercises are locked as they are read, so an edit made meanwhile
+    // is not overwritten.
+    const read = query.mock.calls.find(([sql]) =>
+      sql.includes('SELECT id, equipment FROM exercises')
+    );
+    expect(read?.[0]).toContain('FOR UPDATE');
     const update = query.mock.calls.find(([sql]) =>
       sql.includes('UPDATE exercises')
     );

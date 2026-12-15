@@ -23,7 +23,7 @@ import {
 } from '../services/api/plateInventoryApi';
 import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
+import { invalidateEquipmentNameCaches } from './useExerciseMutations';
 import { useGymMachines } from './useGymMachines';
 
 /**
@@ -66,10 +66,11 @@ export function usePlateInventoryMutations() {
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
     onSuccess: (saved) => {
       refresh();
-      // A renamed bar was renamed in the person's exercise equipment too.
+      // Bar names count as equipment for exercises, and a renamed bar was
+      // renamed in the person's exercise equipment too.
+      invalidateEquipmentNameCaches(queryClient);
       const renamed = saved.exercises_renamed ?? 0;
       if (renamed > 0) {
-        invalidateExerciseLibraryCaches(queryClient);
         Toast.show({
           type: 'success',
           text1: i18n.t('plates.exercisesRenamed', {
@@ -95,11 +96,13 @@ export function usePlateInventoryMutations() {
  * has no typed names), for matching equipment tags to bars.
  */
 export function useSavedBars(): readonly PlateBar[] | undefined {
-  const { data } = useQuery({
+  const query = useQuery({
     queryKey: plateInventoryQueryKey,
     queryFn: fetchPlateInventory,
   });
-  return data?.inventory?.bars;
+  // Bars edited on another device reach the cache when a screen regains focus.
+  useRefetchOnFocus(query.refetch);
+  return query.data?.inventory?.bars;
 }
 
 /**

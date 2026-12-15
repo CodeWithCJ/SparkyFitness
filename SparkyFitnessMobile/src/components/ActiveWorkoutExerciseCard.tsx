@@ -1040,6 +1040,11 @@ function ActiveWorkoutExerciseCard({
                                   label: picked.label,
                                   brand: picked.brand,
                                   notes: picked.notes,
+                                  // The plate calculator loads a plate-loaded
+                                  // machine at once, as after a reload.
+                                  plate_loaded: picked.plate_loaded,
+                                  base_weight_kg: picked.base_weight_kg,
+                                  weight_horns: picked.weight_horns,
                                 }
                               : null,
                           });

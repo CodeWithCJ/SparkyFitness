@@ -14,7 +14,7 @@ import {
 import { gymMachinesQueryKey } from './queryKeys';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { invalidateExerciseLibraryCaches } from './useExerciseMutations';
+import { invalidateEquipmentNameCaches } from './useExerciseMutations';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
 
@@ -55,7 +55,11 @@ export function useGymMachineMutations() {
 
   const createMutation = useMutation({
     mutationFn: (data: CreateGymMachineBody) => createGymMachine(data),
-    onSuccess: refreshMachines,
+    onSuccess: (saved) => {
+      refreshMachines();
+      // A plate-loaded machine's name counts as equipment for exercises.
+      if (saved.plate_loaded) invalidateEquipmentNameCaches(queryClient);
+    },
   });
 
   const updateMutation = useMutation({
@@ -63,10 +67,12 @@ export function useGymMachineMutations() {
       updateGymMachine(id, data),
     onSuccess: (saved) => {
       refreshMachinesAndPresets();
-      // A renamed plate-loaded machine was renamed in exercise equipment too.
+      // A plate-loaded machine's name counts as equipment for exercises (the
+      // switch may have just changed), and a renamed one was renamed in
+      // exercise equipment too.
+      invalidateEquipmentNameCaches(queryClient);
       const renamed = saved.exercises_renamed ?? 0;
       if (renamed > 0) {
-        invalidateExerciseLibraryCaches(queryClient);
         Toast.show({
           type: 'success',
           text1: i18n.t('machines.exercisesRenamed', {
@@ -83,7 +89,11 @@ export function useGymMachineMutations() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteGymMachine(id),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: () => {
+      refreshMachinesAndPresets();
+      // A plate-loaded machine's name no longer counts as equipment.
+      invalidateEquipmentNameCaches(queryClient);
+    },
   });
 
   // Presets carry the machine's photo too, so both caches are refreshed.

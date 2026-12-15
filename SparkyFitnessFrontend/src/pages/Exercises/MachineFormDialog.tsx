@@ -88,7 +88,13 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const { weightUnit } = usePreferences();
   const baseUnit: 'kg' | 'lbs' = weightUnit === 'kg' ? 'kg' : 'lbs';
   const [plateLoaded, setPlateLoaded] = useState(false);
-  const [baseWeight, setBaseWeight] = useState('');
+  // The starting weight as typed, with the unit it was typed in; null while
+  // untouched, so the stored kg is kept exactly and a unit that arrives late
+  // never changes what typed text means.
+  const [baseWeightDraft, setBaseWeightDraft] = useState<{
+    text: string;
+    unit: 'kg' | 'lbs';
+  } | null>(null);
   const [horns, setHorns] = useState('2');
   // One photo per machine; a picked file is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>([]);
@@ -116,17 +122,22 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     setBrand(machine?.brand ?? '');
     setNotes(machine?.notes ?? '');
     setPlateLoaded(machine?.plate_loaded ?? false);
-    setBaseWeight(
-      machine?.base_weight_kg != null
-        ? String(machineBaseWeightIn(machine.base_weight_kg, baseUnit))
-        : ''
-    );
+    setBaseWeightDraft(null);
     setHorns(String(machine?.weight_horns ?? 2));
     setPhotos(toSavedImages(machine?.image_url ? [machine.image_url] : []));
     setStackDraft(machineStackToDraft(machine?.weight_stack, defaultStackUnit));
   });
 
-  const baseWeightKg = baseWeightKgFrom(baseWeight, baseUnit);
+  const baseWeightKg = baseWeightDraft
+    ? baseWeightKgFrom(baseWeightDraft.text, baseWeightDraft.unit)
+    : (machine?.base_weight_kg ?? null);
+  const baseWeight =
+    baseWeightDraft &&
+    (baseWeightDraft.unit === baseUnit || baseWeightKg === undefined)
+      ? baseWeightDraft.text
+      : baseWeightKg == null
+        ? ''
+        : String(machineBaseWeightIn(baseWeightKg, baseUnit));
   const hornCount = Number(horns);
   const hornsValid =
     Number.isInteger(hornCount) &&
@@ -298,7 +309,12 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
                     step="any"
                     placeholder="0"
                     value={baseWeight}
-                    onChange={(e) => setBaseWeight(e.target.value)}
+                    onChange={(e) =>
+                      setBaseWeightDraft({
+                        text: e.target.value,
+                        unit: baseUnit,
+                      })
+                    }
                     aria-invalid={baseWeightKg === undefined}
                   />
                 </div>

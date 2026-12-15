@@ -630,6 +630,30 @@ describe('reserved bar names and ids', () => {
     expect(isBuiltInEquipmentName('Rogue Ohio')).toBe(false);
   });
 
+  it('reserves the generic bar spellings the bar rules read', () => {
+    for (const name of ['Trap bar', 'hex  bar', 'E-Z bar', 'SZ bar']) {
+      expect(isBuiltInEquipmentName(name)).toBe(true);
+    }
+    // Only the whole name: a brand or detail makes it the person's own.
+    expect(isBuiltInEquipmentName('Rogue trap bar')).toBe(false);
+    expect(isBuiltInEquipmentName('Trap bar high handles')).toBe(false);
+    // A generic tag is every exercise's, so renaming the bar leaves it alone.
+    expect(
+      barRenames(
+        [{ id: 'a', name: 'Trap bar' }],
+        [{ id: 'a', name: 'Rogue trap bar' }]
+      ).size
+    ).toBe(0);
+    expect(
+      machineRename(
+        'Hex bar',
+        'Hex bar jammer',
+        { name: 'Hex bar jammer', plate_loaded: true },
+        []
+      )
+    ).toBeNull();
+  });
+
   it('keeps each preset id for the standard bar of its kind', () => {
     expect(presetBarId('ez')).toBe('preset-ez');
     expect(misusesPresetBarId({ id: 'preset-ez', kind: 'ez' })).toBe(false);

@@ -67,9 +67,10 @@ export const TagInput: React.FC<TagInputProps> = ({
   const totalDropdownItems =
     filteredSuggestions.length + (hasCustomAdd ? 1 : 0);
 
-  const addTag = (tagToAdd: string) => {
-    const resolvedTags = tagToAdd
-      .split(',')
+  // Typed text may list several tags separated by commas; a picked
+  // suggestion is one tag whatever it contains (a bar named "Bar, safety").
+  const addTag = (tagToAdd: string, isSuggestion = false) => {
+    const resolvedTags = (isSuggestion ? [tagToAdd] : tagToAdd.split(','))
       .map((tag) => resolveValue(tag))
       .filter(Boolean);
     const tagsToAdd = resolvedTags.filter(
@@ -132,7 +133,7 @@ export const TagInput: React.FC<TagInputProps> = ({
       if (isOpen && highlightedIndex >= 0) {
         if (highlightedIndex < filteredSuggestions.length) {
           const suggestion = filteredSuggestions[highlightedIndex];
-          if (suggestion) addTag(suggestion);
+          if (suggestion) addTag(suggestion, true);
         } else if (hasCustomAdd) {
           addTag(inputValue);
         }
@@ -248,7 +249,7 @@ export const TagInput: React.FC<TagInputProps> = ({
                 )}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  addTag(suggestion);
+                  addTag(suggestion, true);
                 }}
                 onMouseEnter={() => setHighlightedIndex(index)}
               >

@@ -101,11 +101,13 @@ const MachineForm: React.FC<{
   const [plateLoaded, setPlateLoaded] = useState(
     machine?.plate_loaded ?? false
   );
-  const [baseWeightText, setBaseWeightText] = useState(() =>
-    machine?.base_weight_kg != null
-      ? String(machineBaseWeightIn(machine.base_weight_kg, weightUnit))
-      : ''
-  );
+  // The starting weight as typed, with the unit it was typed in; null while
+  // untouched, so the stored kg is kept exactly and preferences that arrive
+  // after the form opened never change what typed text means.
+  const [baseWeightDraft, setBaseWeightDraft] = useState<{
+    text: string;
+    unit: 'kg' | 'lbs';
+  } | null>(null);
   const [horns, setHorns] = useState(machine?.weight_horns ?? 2);
   const hornsDraft = useStepperDraft({
     value: horns,
@@ -113,7 +115,16 @@ const MachineForm: React.FC<{
     max: LOADING_POINTS_MAX,
     onCommit: setHorns,
   });
-  const baseWeightKg = baseWeightKgFrom(baseWeightText, weightUnit);
+  const baseWeightKg = baseWeightDraft
+    ? baseWeightKgFrom(baseWeightDraft.text, baseWeightDraft.unit)
+    : (machine?.base_weight_kg ?? null);
+  const baseWeightText =
+    baseWeightDraft &&
+    (baseWeightDraft.unit === weightUnit || baseWeightKg === undefined)
+      ? baseWeightDraft.text
+      : baseWeightKg == null
+        ? ''
+        : String(machineBaseWeightIn(baseWeightKg, weightUnit));
   const baseWeightInvalid = plateLoaded && baseWeightKg === undefined;
   // One photo per machine; a picked photo is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
@@ -364,7 +375,9 @@ const MachineForm: React.FC<{
               />
               <FormInput
                 value={baseWeightText}
-                onChangeText={setBaseWeightText}
+                onChangeText={(text) =>
+                  setBaseWeightDraft({ text, unit: weightUnit })
+                }
                 keyboardType="decimal-pad"
                 placeholder="0"
                 accessibilityLabel={t('machines.baseWeight', {

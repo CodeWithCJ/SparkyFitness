@@ -593,7 +593,7 @@ export function barRenames(
     if (oldKey !== barNameKey(newName) && stillNamed.has(oldKey)) continue;
     // A built-in equipment name ("Barbell") is every exercise's tag, not
     // this bar's: renaming the bar leaves those tags alone.
-    if (normalizeEquipment(oldName) != null) continue;
+    if (isBuiltInEquipmentName(oldName)) continue;
     renames.set(oldKey, newName);
   }
   return renames;
@@ -662,12 +662,22 @@ export function misusesPresetBarId(bar: {
 }
 
 /**
+ * A whole name that is a generic bar spelling the bar rules read (`EZ_BAR`,
+ * `TRAP_BAR`), such as "Trap bar", "Hex bar" or "E-Z bar".
+ */
+const GENERIC_BAR_NAME =
+  /^(?:(?:trap|hex) bar|e-?z[ -]?(?:curl )?bar|sz[ -]?bar)$/;
+
+/**
  * Whether a name is built-in equipment (or one of its spellings, such as
- * "EZ bar" or "Smith machine"). Exercises use those as generic tags, so no
- * bar or plate-loaded machine may take one as its name.
+ * "EZ bar" or "Smith machine") or a generic bar spelling ("Trap bar").
+ * Exercises use those as generic tags, so no bar or plate-loaded machine may
+ * take one as its name, and a rename never rewrites them.
  */
 export function isBuiltInEquipmentName(name: string): boolean {
-  return normalizeEquipment(name) != null;
+  return (
+    normalizeEquipment(name) != null || GENERIC_BAR_NAME.test(barNameKey(name))
+  );
 }
 
 /** A starting inventory from the standard kg or lb preset. */
@@ -835,7 +845,7 @@ export function machineRename(
   if (!machine.plate_loaded || !before || !after || before === after) {
     return null;
   }
-  if (normalizeEquipment(before) != null) return null;
+  if (isBuiltInEquipmentName(before)) return null;
   const oldKey = barNameKey(before);
   if (
     oldKey !== barNameKey(after) &&

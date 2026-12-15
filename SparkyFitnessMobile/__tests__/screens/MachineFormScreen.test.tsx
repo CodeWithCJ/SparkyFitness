@@ -191,6 +191,60 @@ describe('MachineFormScreen (#3990)', () => {
     mockPreferences = { default_weight_unit: 'kg' };
   });
 
+  it('keeps a stored starting weight that was not edited, in lb', async () => {
+    mockPreferences = { default_weight_unit: 'lbs' };
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, plate_loaded: true, base_weight_kg: 68 }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    renderScreen('machine-1');
+    // 68 kg shows as 149.91 lb; only the name changes.
+    expect(screen.getByDisplayValue('149.91')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
+        id: 'machine-1',
+        data: expect.objectContaining({
+          name: 'Leg press',
+          base_weight_kg: 68,
+        }),
+      })
+    );
+  });
+
+  it('shows a stored starting weight in the unit that arrives after opening', async () => {
+    mockPreferences = undefined;
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, plate_loaded: true, base_weight_kg: 68 }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    const view = renderScreen('machine-1');
+    expect(screen.getByDisplayValue('68')).toBeTruthy();
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: { machineId: 'machine-1' } },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    // Shown in pounds now, never read as 68 lb.
+    expect(screen.getByDisplayValue('149.91')).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
+        id: 'machine-1',
+        data: expect.objectContaining({ base_weight_kg: 68 }),
+      })
+    );
+  });
+
   it('does not save a starting weight that is not a number', () => {
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');

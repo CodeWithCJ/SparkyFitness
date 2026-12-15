@@ -59,9 +59,10 @@ jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   useResetPlateInventoryMutation: () => ({ mutate: jest.fn() }),
 }));
 
+let mockWeightUnit = 'kg';
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
-    weightUnit: 'kg',
+    weightUnit: mockWeightUnit,
     distanceUnit: 'km',
     convertDistance: (value: number) => value,
   }),
@@ -297,6 +298,35 @@ describe('Shoes page', () => {
       mockMachines = [machine({ label: null })];
       renderWithClient(<EquipmentManager />);
       expect(screen.getAllByText('Chest press').length).toBeGreaterThan(0);
+    });
+
+    it('keeps a stored starting weight that was not edited, in lb', async () => {
+      mockWeightUnit = 'lbs';
+      mockUpdateMachine.mockResolvedValue({ id: 'machine-1' });
+      mockMachines = [machine({ plate_loaded: true, base_weight_kg: 68 })];
+      try {
+        renderWithClient(<EquipmentManager />);
+        openRowMenu();
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+        // 68 kg shows as 149.91 lb; only the name changes.
+        expect(await screen.findByDisplayValue('149.91')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Leg press' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(mockUpdateMachine).toHaveBeenCalledWith(
+            expect.objectContaining({
+              data: expect.objectContaining({
+                name: 'Leg press',
+                base_weight_kg: 68,
+              }),
+            })
+          )
+        );
+      } finally {
+        mockWeightUnit = 'kg';
+      }
     });
 
     it('asks before deleting a machine', async () => {

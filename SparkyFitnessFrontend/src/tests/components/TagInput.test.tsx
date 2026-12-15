@@ -90,4 +90,21 @@ describe('TagInput', () => {
 
     expect(onChange).toHaveBeenCalledWith(['chest', 'triceps', 'shoulders']);
   });
+
+  it('adds a picked suggestion with a comma as one tag', () => {
+    const onChange = jest.fn();
+    render(
+      <TagInput
+        value={[]}
+        onChange={onChange}
+        suggestions={['Bar, safety', 'barbell']}
+      />
+    );
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'safe' } });
+    fireEvent.mouseDown(screen.getByText('Bar, safety'));
+
+    expect(onChange).toHaveBeenCalledWith(['Bar, safety']);
+  });
 });

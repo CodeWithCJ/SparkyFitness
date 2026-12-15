@@ -369,10 +369,15 @@ export default function PlateCalculatorSheet({
                   diff: formatPlateWeight(result.shortBy ?? 0),
                   unit: unitLabel,
                 })}`
-              : t('plates.nothingBelow', {
-                  defaultValue:
-                    'The target is lighter than the empty bar, collars included.',
-                })}
+              : machine
+                ? t('plates.nothingBelowMachine', {
+                    defaultValue:
+                      "The target is lighter than the machine's starting weight.",
+                  })
+                : t('plates.nothingBelow', {
+                    defaultValue:
+                      'The target is lighter than the empty bar, collars included.',
+                  })}
           </Text>
           <Text className="text-[15px] text-text-primary">
             {result.above
