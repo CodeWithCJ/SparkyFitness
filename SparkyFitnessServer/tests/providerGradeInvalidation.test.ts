@@ -9,6 +9,7 @@ vi.mock('../db/poolManager', () => ({
 }));
 
 const FOOD_ID = 'food-1';
+const OTHER_FOOD_ID = 'food-2';
 const VARIANT_ID = 'variant-1';
 const USER_ID = 'user-1';
 
@@ -145,6 +146,42 @@ describe('provider grade invalidation on serving edits', () => {
       expect(statements()[0]).toBe('BEGIN');
       expect(statements()).toContain('ROLLBACK');
       expect(statements()).not.toContain('COMMIT');
+    }
+  );
+
+  it.each([
+    ['moves to another food', OTHER_FOOD_ID, [[FOOD_ID], [OTHER_FOOD_ID]]],
+    ['stays on its food', FOOD_ID, []],
+  ])(
+    'clears both foods only when a default serving %s',
+    async (_case, beforeFoodId, expectedClears) => {
+      mockClient.query.mockImplementation(async (sql: string) =>
+        sql.includes('UPDATE food_variants SET')
+          ? {
+              rows: [
+                {
+                  id: VARIANT_ID,
+                  food_id: FOOD_ID,
+                  is_default: true,
+                  before_food_id: beforeFoodId,
+                  before_is_default: true,
+                  graded_nutrients_changed: false,
+                },
+              ],
+            }
+          : { rows: [] }
+      );
+
+      const variant = await updateFoodVariant(
+        VARIANT_ID,
+        { food_id: FOOD_ID, is_default: true },
+        USER_ID
+      );
+
+      expect(
+        gradeClears().map(([, params]: [string, unknown[]]) => params)
+      ).toEqual(expectedClears);
+      expect(variant).not.toHaveProperty('before_food_id');
     }
   );
 

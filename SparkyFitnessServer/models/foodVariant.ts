@@ -153,7 +153,8 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         updated_at = now()
       FROM ${gradedBeforeFromSql('$27')}
       WHERE food_variants.id = $27
-      RETURNING food_variants.*, ${GRADED_NUTRIENTS_CHANGED_SQL}`,
+      RETURNING food_variants.*, graded_before.before_food_id,
+        graded_before.before_is_default, ${GRADED_NUTRIENTS_CHANGED_SQL}`,
       [
         variantData.food_id,
         variantData.serving_size,
@@ -206,9 +207,20 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
       await client.query('COMMIT');
       return undefined;
     }
-    const { graded_nutrients_changed: gradedChanged, ...variant } =
-      result.rows[0];
-    if (gradedChanged) await clearProviderGrade(client, variant.food_id);
+    const {
+      graded_nutrients_changed: gradedChanged,
+      before_food_id: beforeFoodId,
+      before_is_default: wasDefault,
+      ...variant
+    } = result.rows[0];
+    // A default serving moved to another food changes both foods' defaults,
+    // though its own nutrients may be untouched.
+    const movedDefault =
+      beforeFoodId !== variant.food_id && (variant.is_default || wasDefault);
+    if (gradedChanged || movedDefault) {
+      await clearProviderGrade(client, variant.food_id);
+    }
+    if (movedDefault) await clearProviderGrade(client, beforeFoodId);
     await client.query('COMMIT');
     return variant;
   } catch (error) {

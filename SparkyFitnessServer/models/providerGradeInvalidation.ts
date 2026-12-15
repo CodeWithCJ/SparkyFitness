@@ -5,7 +5,7 @@ import { GRADED_VARIANT_FIELDS as GRADED_VARIANT_COLUMNS } from '@workspace/shar
 // Join this into `UPDATE food_variants ... FROM` so RETURNING can compare the
 // row with its values from before the statement.
 export const gradedBeforeFromSql = (variantIdParam: string): string =>
-  `(SELECT is_default AS before_is_default, ${GRADED_VARIANT_COLUMNS.map((column) => `${column} AS before_${column}`).join(', ')}
+  `(SELECT food_id AS before_food_id, is_default AS before_is_default, ${GRADED_VARIANT_COLUMNS.map((column) => `${column} AS before_${column}`).join(', ')}
     FROM food_variants WHERE id = ${variantIdParam}) AS graded_before`;
 
 // The grade is scored from the default serving: it is stale once that serving's
