@@ -31,6 +31,16 @@ export const linkHuaweiAccount = async (
     body: data,
   });
 };
+export const linkDexcomAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/dexcom/callback', {
+    method: 'POST',
+    body: data,
+    // DexcomCallback shows its own error, and none at all for a repeated callback.
+    suppressErrorToast: true,
+  });
+};
 export const linkWithingsAccount = async (
   data: IntegrationPayload
 ): Promise<void> => {

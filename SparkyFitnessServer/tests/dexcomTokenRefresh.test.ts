@@ -1,0 +1,151 @@
+import { vi, beforeEach, describe, expect, it } from 'vitest';
+import axios from 'axios';
+import { getSystemClient } from '../db/poolManager.js';
+import { encrypt, decrypt } from '../security/encryption.js';
+import dexcomService, {
+  DexcomReauthRequiredError,
+} from '../integrations/dexcom/dexcomService.js';
+
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('axios', () => ({
+  default: {
+    post: vi.fn(),
+    get: vi.fn(),
+    isAxiosError: (error: unknown) =>
+      !!(error as { isAxiosError?: boolean })?.isAxiosError,
+  },
+}));
+vi.mock('../db/poolManager.js', () => ({ getSystemClient: vi.fn() }));
+vi.mock('../security/encryption.js', () => ({
+  ENCRYPTION_KEY: 'test-key',
+  encrypt: vi.fn(),
+  decrypt: vi.fn(),
+}));
+
+const EXPIRED = new Date(Date.now() - 60_000);
+
+function mockClient(row: Record<string, unknown> = {}) {
+  const client = {
+    query: vi.fn().mockResolvedValue({
+      rows: [
+        {
+          id: 'provider-1',
+          base_url: 'eu',
+          encrypted_refresh_token: 'stored-refresh',
+          encrypted_access_token: 'stored-access',
+          token_expires_at: EXPIRED,
+          ...row,
+        },
+      ],
+      rowCount: 1,
+    }),
+    release: vi.fn(),
+  };
+  vi.mocked(getSystemClient).mockResolvedValue(
+    client as unknown as Awaited<ReturnType<typeof getSystemClient>>
+  );
+  return client;
+}
+
+// First keyword of each statement, e.g. ['BEGIN', 'SELECT', 'COMMIT'].
+function statements(client: ReturnType<typeof mockClient>) {
+  return client.query.mock.calls.map(([sql]) => sql.trim().split(/\s+/)[0]);
+}
+
+function httpError(status: number, data: unknown = {}) {
+  return Object.assign(new Error(`HTTP ${status}`), {
+    isAxiosError: true,
+    response: { status, data },
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(decrypt).mockImplementation(async (value) => `plain:${value}`);
+  vi.mocked(encrypt).mockImplementation(async (value) => ({
+    encryptedText: `enc:${value}`,
+    iv: 'iv',
+    tag: 'tag',
+  }));
+});
+
+describe('Dexcom token refresh', () => {
+  it('spends the refresh token under the row lock and stores the new pair before commit', async () => {
+    const client = mockClient();
+    vi.mocked(axios.post).mockResolvedValue({
+      data: {
+        access_token: 'new-access',
+        refresh_token: 'new-refresh',
+        expires_in: 7200,
+      },
+    });
+
+    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toBe(
+      'new-access'
+    );
+
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']);
+    expect(client.query.mock.calls[1][0]).toMatch(/FOR UPDATE/);
+    const [url, body] = vi.mocked(axios.post).mock.calls[0];
+    expect(url).toBe('https://api.dexcom.eu/v3/oauth2/token');
+    const form = new URLSearchParams(body as string);
+    expect(form.get('grant_type')).toBe('refresh_token');
+    expect(form.get('refresh_token')).toBe('plain:stored-refresh');
+    const updateParams = client.query.mock.calls[2][1] as unknown[];
+    expect(updateParams).toContain('enc:new-refresh');
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('does not spend the refresh token when another sync refreshed while it waited', async () => {
+    const client = mockClient({
+      token_expires_at: new Date(Date.now() + 60 * 60 * 1000),
+    });
+
+    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toBe(
+      'plain:stored-access'
+    );
+
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+  });
+
+  it('clears the tokens and asks for a reconnect when Dexcom rejects the refresh token', async () => {
+    const client = mockClient();
+    vi.mocked(axios.post).mockRejectedValue(
+      httpError(400, { error: 'invalid_grant' })
+    );
+
+    await expect(
+      dexcomService.refreshAccessToken('user-1')
+    ).rejects.toBeInstanceOf(DexcomReauthRequiredError);
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']);
+    expect(client.query.mock.calls[2][0]).toMatch(
+      /encrypted_refresh_token = NULL/
+    );
+  });
+
+  it('keeps the stored refresh token on a client authentication failure', async () => {
+    const client = mockClient();
+    vi.mocked(axios.post).mockRejectedValue(httpError(401));
+
+    await expect(dexcomService.refreshAccessToken('user-1')).rejects.toThrow(
+      'HTTP 401'
+    );
+
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+  });
+
+  it('refuses a refresh answer without a new refresh token', async () => {
+    const client = mockClient();
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { access_token: 'new-access', expires_in: 7200 },
+    });
+
+    await expect(dexcomService.refreshAccessToken('user-1')).rejects.toThrow(
+      /refresh_token/
+    );
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+  });
+});

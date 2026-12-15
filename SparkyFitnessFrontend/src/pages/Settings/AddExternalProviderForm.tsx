@@ -13,10 +13,12 @@ import { Switch } from '@/components/ui/switch';
 import { Plus, Save, X } from 'lucide-react';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
+import { DEXCOM_DEFAULT_REGION } from './DexcomRegionField';
 import {
   useConnectFitbitMutation,
   useConnectOuraMutation,
   useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectCorosMutation,
   useConnectStravaMutation,
@@ -84,6 +86,8 @@ const AddExternalProviderForm = ({
     useConnectOuraMutation();
   const { mutateAsync: handleConnectHuawei, isPending: isConnectingHuawei } =
     useConnectHuaweiMutation();
+  const { mutateAsync: handleConnectDexcom, isPending: isConnectingDexcom } =
+    useConnectDexcomMutation();
   const { mutateAsync: handleConnectPolar, isPending: isConnectingPolar } =
     useConnectPolarMutation();
   const { mutateAsync: handleConnectCoros, isPending: isConnectingCoros } =
@@ -106,6 +110,7 @@ const AddExternalProviderForm = ({
     isConnectingFitbit ||
     isConnectingOura ||
     isConnectingHuawei ||
+    isConnectingDexcom ||
     isConnectingPolar ||
     isConnectingCoros ||
     isConnectingStrava ||
@@ -134,6 +139,7 @@ const AddExternalProviderForm = ({
     fitbit: () => handleConnectFitbit(),
     oura: () => handleConnectOura(),
     huawei: () => handleConnectHuawei(),
+    dexcom: () => handleConnectDexcom(),
     polar: (id) => handleConnectPolar(id),
     coros_mcp: (id) => handleConnectCoros(id),
     strava: () => handleConnectStrava(),
@@ -396,7 +402,9 @@ const AddExternalProviderForm = ({
                     base_url:
                       value === 'coros_mcp'
                         ? 'https://mcpus.coros.com/mcp'
-                        : '',
+                        : value === 'dexcom'
+                          ? DEXCOM_DEFAULT_REGION
+                          : '',
                     garmin_connect_status: 'disconnected',
                     garmin_last_status_check: '',
                     garmin_token_expires: '',

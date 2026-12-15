@@ -25,6 +25,7 @@ import {
 } from '../utils/outboundUrlPolicy.js';
 import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import { resolveCorosMcpUrl } from '../integrations/coros/corosConstants.js';
+import { normalizeDexcomRegion } from '../integrations/dexcom/dexcomRegions.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import {
   MCP_SERVER_PROVIDER_TYPE,
@@ -104,6 +105,17 @@ async function validateFoodProviderBaseUrl(
 // default 500 Internal Server Error.
 function badRequest(message: string) {
   return Object.assign(new Error(message), { statusCode: 400 });
+}
+
+// A Dexcom row keeps its region key in base_url; only the known keys are stored.
+function dexcomRegionOrBadRequest(value: unknown) {
+  try {
+    return normalizeDexcomRegion(value);
+  } catch (err: unknown) {
+    throw badRequest(
+      err instanceof Error ? err.message : 'Invalid Dexcom region'
+    );
+  }
 }
 
 // Chat acts on what a tool server returns, so one is only ever an admin's global
@@ -497,6 +509,9 @@ async function createExternalDataProvider(
       delete providerData.app_id;
       delete providerData.app_key;
     }
+    if (providerData.provider_type === 'dexcom') {
+      providerData.base_url = dexcomRegionOrBadRequest(providerData.base_url);
+    }
     const newProvider =
       await externalProviderRepository.createExternalDataProvider(providerData);
     if (
@@ -580,6 +595,12 @@ async function updateExternalDataProvider(
       }
       delete updateData.app_id;
       delete updateData.app_key;
+    }
+    if (
+      effectiveProviderType === 'dexcom' &&
+      updateData.base_url !== undefined
+    ) {
+      updateData.base_url = dexcomRegionOrBadRequest(updateData.base_url);
     }
     if (isYazio) {
       // Only preserve stored credentials when the row is already YAZIO. When the

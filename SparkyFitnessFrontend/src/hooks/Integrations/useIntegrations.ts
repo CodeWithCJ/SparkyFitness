@@ -1,7 +1,9 @@
+import { HttpApiError } from '@/api/api';
 import {
   linkFitbitAccount,
   linkOuraAccount,
   linkHuaweiAccount,
+  linkDexcomAccount,
   linkGoogleHealthAccount,
   linkPolarFlowAccount,
   linkCorosAccount,
@@ -40,6 +42,9 @@ import {
   handleDisconnectHuawei,
   handleManualSyncOura,
   handleManualSyncHuawei,
+  handleConnectDexcom,
+  handleDisconnectDexcom,
+  handleManualSyncDexcom,
   handleConnectPolar,
   handleDisconnectPolar,
   handleManualSyncPolar,
@@ -122,6 +127,33 @@ export const useLinkHuaweiMutation = () => {
       successMessage: t(
         'integrations.huaweiLinkSuccess',
         'Huawei Health account successfully linked!'
+      ),
+    },
+  });
+};
+
+/**
+ * True when the Dexcom callback was refused because an earlier callback already
+ * claimed its state. Pages route on this instead of importing the API error
+ * class directly.
+ */
+export const isDexcomLinkAlreadyClaimedError = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.status === 409;
+
+export const useLinkDexcomMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkDexcomAccount,
+    onSuccess: invalidate,
+    meta: {
+      // DexcomCallback toasts real failures itself and stays quiet on a 409,
+      // which means an earlier callback already claimed this link.
+      silentError: true,
+      successMessage: t(
+        'integrations.dexcomLinkSuccess',
+        'Dexcom account successfully linked!'
       ),
     },
   });
@@ -720,6 +752,30 @@ export const useManualSyncHuaweiMutation = () => {
       queryClient.invalidateQueries({
         queryKey: externalProviderKeys.lists(),
       });
+    },
+  });
+};
+
+export const useConnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectDexcom,
+  });
+};
+
+export const useDisconnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleDisconnectDexcom,
+  });
+};
+
+export const useManualSyncDexcomMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncDexcom(startDate, endDate, mock),
+    onSuccess: () => {
+      invalidateSyncData();
     },
   });
 };
