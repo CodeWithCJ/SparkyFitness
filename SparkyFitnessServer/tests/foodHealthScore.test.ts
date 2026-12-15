@@ -529,3 +529,37 @@ describe('nutrientsPer100', () => {
     ).toBeCloseTo(10);
   });
 });
+
+describe('values exactly on a limit', () => {
+  // Each serving lands on the limit per 100 g only up to floating point noise:
+  // 0.034 g in 1 g is 3.4000000000000004, 582 mg in 97 g is 599.9999999999999.
+  const SUGARS_ON_FIRST_POINT = { serving_size: 1, sugars: 0.034 };
+  const SAT_FAT_ON_FIRST_POINT = { serving_size: 7, saturated_fat: 0.07 };
+  const SODIUM_ON_BRAZIL_LIMIT = { serving_size: 97, sodium: 582 };
+
+  it('earns no point for a nutrient exactly on a point threshold', () => {
+    expect(
+      nutrientsPer100({ serving_unit: 'g', ...SUGARS_ON_FIRST_POINT })?.sugars
+    ).toBeGreaterThan(3.4);
+    const plain = { serving_unit: 'g', calories: 0, sodium: 0 };
+    const score = (variant: object) =>
+      computeFoodHealthScore({
+        default_variant: {
+          ...plain,
+          sugars: 0,
+          saturated_fat: 0,
+          ...variant,
+        },
+      }).nutri_score?.score;
+
+    expect(score(SUGARS_ON_FIRST_POINT)).toBe(0);
+    expect(score(SAT_FAT_ON_FIRST_POINT)).toBe(0);
+  });
+
+  it('raises an at-or-above warning for a value exactly on the limit', () => {
+    const { warnings } = computeFoodHealthScore({
+      default_variant: { serving_unit: 'g', ...SODIUM_ON_BRAZIL_LIMIT },
+    });
+    expect(warnings.brazil).toContain('sodium');
+  });
+});

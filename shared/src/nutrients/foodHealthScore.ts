@@ -192,8 +192,22 @@ export function gradedServingChanged(
   );
 }
 
+// Per-100 values come from serving maths in floating point (0.034 g x 100 is
+// 3.4000000000000004), so every threshold comparison rounds first: a value
+// exactly on a limit must stay on it.
+const COMPARE_DECIMALS = 6;
+function fixed(value: number): number {
+  return Number(value.toFixed(COMPARE_DECIMALS));
+}
+function above(value: number, limit: number): boolean {
+  return fixed(value) > limit;
+}
+function atLeast(value: number, limit: number): boolean {
+  return fixed(value) >= limit;
+}
+
 function pointsAbove(value: number, thresholds: readonly number[]): number {
-  return thresholds.filter((threshold) => value > threshold).length;
+  return thresholds.filter((threshold) => above(value, threshold)).length;
 }
 
 function gradeFromScore(score: number, bounds: number[]): NutriScoreGrade {
@@ -279,7 +293,8 @@ function negativePoints(n: NutrientsPer100, fatTable: boolean): number {
         FAT_OIL_NUT_POINTS.energyFromSaturatesKj
       ) +
       pointsAbove(n.sugars, FAT_OIL_NUT_POINTS.sugars) +
-      FAT_OIL_NUT_POINTS.saturatedFatRatio.filter((t) => ratio >= t).length +
+      FAT_OIL_NUT_POINTS.saturatedFatRatio.filter((t) => atLeast(ratio, t))
+        .length +
       salt
     );
   }
@@ -357,11 +372,13 @@ function brazilWarnings(
 ): FrontOfPackWarning[] {
   const limits = n.isLiquid ? BRAZIL_LIMITS.liquid : BRAZIL_LIMITS.solid;
   const warnings: FrontOfPackWarning[] = [];
-  if (addedSugars !== null && addedSugars >= limits.addedSugars) {
+  if (addedSugars !== null && atLeast(addedSugars, limits.addedSugars)) {
     warnings.push('added_sugars');
   }
-  if (n.saturatedFat >= limits.saturatedFat) warnings.push('saturated_fat');
-  if (n.sodiumMg >= limits.sodiumMg) warnings.push('sodium');
+  if (atLeast(n.saturatedFat, limits.saturatedFat)) {
+    warnings.push('saturated_fat');
+  }
+  if (atLeast(n.sodiumMg, limits.sodiumMg)) warnings.push('sodium');
   return warnings;
 }
 
@@ -382,12 +399,18 @@ function chileWarnings(
 ): FrontOfPackWarning[] {
   const limits = n.isLiquid ? CHILE_LIMITS.liquid : CHILE_LIMITS.solid;
   const warnings: FrontOfPackWarning[] = [];
-  if (n.energyKcal > limits.energyKcal) warnings.push('calories');
-  if (addedSugars !== null && addedSugars > 0 && n.sugars > limits.sugars) {
+  if (above(n.energyKcal, limits.energyKcal)) warnings.push('calories');
+  if (
+    addedSugars !== null &&
+    above(addedSugars, 0) &&
+    above(n.sugars, limits.sugars)
+  ) {
     warnings.push('sugars');
   }
-  if (n.saturatedFat > limits.saturatedFat) warnings.push('saturated_fat');
-  if (n.sodiumMg > limits.sodiumMg) warnings.push('sodium');
+  if (above(n.saturatedFat, limits.saturatedFat)) {
+    warnings.push('saturated_fat');
+  }
+  if (above(n.sodiumMg, limits.sodiumMg)) warnings.push('sodium');
   return warnings;
 }
 
@@ -412,19 +435,19 @@ function mexicoExcessCalories(
   n: NutrientsPer100,
   addedSugars: number | null
 ): boolean {
-  if (!n.isLiquid) return n.energyKcal >= MEXICO_LIMITS.solidEnergyKcal;
+  if (!n.isLiquid) return atLeast(n.energyKcal, MEXICO_LIMITS.solidEnergyKcal);
   const freeSugarKcal = (addedSugars ?? 0) * KCAL_PER_G_SUGAR;
   return (
-    n.energyKcal >= MEXICO_LIMITS.liquidEnergyKcal ||
-    freeSugarKcal >= MEXICO_LIMITS.liquidFreeSugarKcal
+    atLeast(n.energyKcal, MEXICO_LIMITS.liquidEnergyKcal) ||
+    atLeast(freeSugarKcal, MEXICO_LIMITS.liquidFreeSugarKcal)
   );
 }
 
 function mexicoExcessSodium(n: NutrientsPer100, energyKnown: boolean): boolean {
   // Unknown energy is not 0 kcal: only the absolute sodium limit applies.
-  if (!energyKnown) return n.sodiumMg >= MEXICO_LIMITS.sodiumMg;
+  if (!energyKnown) return atLeast(n.sodiumMg, MEXICO_LIMITS.sodiumMg);
   if (n.isLiquid && n.energyKcal <= 0) {
-    return n.sodiumMg >= MEXICO_LIMITS.zeroCalorieBeverageSodiumMg;
+    return atLeast(n.sodiumMg, MEXICO_LIMITS.zeroCalorieBeverageSodiumMg);
   }
   // A 0 kcal solid with any sodium has an unbounded mg/kcal ratio.
   const perKcal =
@@ -434,8 +457,8 @@ function mexicoExcessSodium(n: NutrientsPer100, energyKnown: boolean): boolean {
         ? Infinity
         : 0;
   return (
-    n.sodiumMg >= MEXICO_LIMITS.sodiumMg ||
-    perKcal >= MEXICO_LIMITS.sodiumMgPerKcal
+    atLeast(n.sodiumMg, MEXICO_LIMITS.sodiumMg) ||
+    atLeast(perKcal, MEXICO_LIMITS.sodiumMgPerKcal)
   );
 }
 
@@ -450,20 +473,26 @@ function mexicoWarnings(
   if (mexicoExcessCalories(n, addedSugars)) warnings.push('calories');
   if (
     addedSugars !== null &&
-    energyShare(addedSugars * KCAL_PER_G_SUGAR) >=
+    atLeast(
+      energyShare(addedSugars * KCAL_PER_G_SUGAR),
       MEXICO_LIMITS.sugarEnergyShare
+    )
   ) {
     warnings.push('sugars');
   }
   if (
-    energyShare(n.saturatedFat * KCAL_PER_G_FAT) >=
-    MEXICO_LIMITS.saturatedFatEnergyShare
+    atLeast(
+      energyShare(n.saturatedFat * KCAL_PER_G_FAT),
+      MEXICO_LIMITS.saturatedFatEnergyShare
+    )
   ) {
     warnings.push('saturated_fat');
   }
   if (
-    energyShare(n.transFat * KCAL_PER_G_FAT) >=
-    MEXICO_LIMITS.transFatEnergyShare
+    atLeast(
+      energyShare(n.transFat * KCAL_PER_G_FAT),
+      MEXICO_LIMITS.transFatEnergyShare
+    )
   ) {
     warnings.push('trans_fat');
   }
