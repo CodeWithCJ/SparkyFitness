@@ -2733,12 +2733,14 @@ CREATE TABLE public.exercise_entries (
     health_activity_type text,
     load_convention text DEFAULT 'total'::text NOT NULL,
     exclude_from_vo2_estimate boolean,
+    hr_source text,
     bike_id uuid,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
     CONSTRAINT chk_exercise_entries_calories_applied CHECK (((calories_applied IS NULL) OR (calories_applied >= (0)::numeric))),
     CONSTRAINT chk_exercise_entries_workout_effort CHECK (((workout_effort IS NULL) OR ((workout_effort >= 1) AND (workout_effort <= 10)))),
     CONSTRAINT exercise_entries_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
+    CONSTRAINT exercise_entries_hr_source_check CHECK (((hr_source IS NULL) OR (hr_source = ANY (ARRAY['watch'::text, 'headphones'::text])))),
     CONSTRAINT exercise_entries_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
 );
 
