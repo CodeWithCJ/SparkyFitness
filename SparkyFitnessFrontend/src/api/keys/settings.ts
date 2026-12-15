@@ -42,6 +42,8 @@ export const preferencesKeys = {
   nutrientGoalDirection: () =>
     [...preferencesKeys.all, 'nutrient-goal-direction'] as const,
   heartRateZones: () => [...preferencesKeys.all, 'heart-rate-zones'] as const,
+  measurementSourcePriority: () =>
+    [...preferencesKeys.all, 'measurement-source-priority'] as const,
 };
 
 export const featureChoicesKeys = {
