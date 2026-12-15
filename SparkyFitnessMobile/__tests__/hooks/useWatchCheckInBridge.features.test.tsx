@@ -63,6 +63,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     updateContext: jest.fn(() => Promise.resolve()),
     addListener: jest.fn((name: string, fn: (payload: unknown) => void) => {
       mockWatchListeners.set(name, fn);
@@ -2397,5 +2398,137 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       expect.stringContaining('tap-queued-err-1'),
       'WARNING'
     );
+  });
+
+  it('skips outbound context pushes when outboundEnabled is false while keeping inbound listeners', async () => {
+    const queryClient = createTestQueryClient();
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    expect(mockWatchListeners.has('onContextRequest')).toBe(true);
+
+    // Events arriving while outbound is disabled must not bypass outbound gating.
+    act(() => {
+      mockWatchListeners.get('onContextRequest')?.(undefined);
+      mockWatchListeners.get('onReachabilityChange')?.({ isReachable: true });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(watch.updateContext).not.toHaveBeenCalled();
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+  });
+
+  it('cancels an in-flight context push if outboundEnabled becomes false before publication', async () => {
+    const resolvers: ((
+      rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
+    ) => void)[] = [];
+    mockFetchMeasurementsRange.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    try {
+      const queryClient = createTestQueryClient();
+      const { rerender } = renderHook(
+        ({ outbound }: { outbound: boolean }) =>
+          useWatchCheckInBridge(true, outbound),
+        {
+          initialProps: { outbound: true },
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+
+      await waitFor(() => expect(resolvers.length).toBeGreaterThan(0));
+
+      rerender({ outbound: false });
+
+      await act(async () => {
+        for (const resolve of resolvers) resolve([]);
+        await Promise.resolve();
+      });
+
+      expect(watch.updateContext).not.toHaveBeenCalled();
+    } finally {
+      mockFetchMeasurementsRange.mockResolvedValue([]);
+    }
+  });
+
+  it('withholds a direct medication ack recorded while outbound is disabled until fresh entries arrive', async () => {
+    const today = getTodayDate();
+    const queryClient = createTestQueryClient();
+    const staleAt = Date.now() - 60_000;
+    queryClient.setQueryData(
+      medicationEntriesQueryKey({ fromDate: today, toDate: today }),
+      [],
+      { updatedAt: staleAt }
+    );
+    let resolveFreshEntries!: (
+      entries: Awaited<ReturnType<typeof listEntries>>
+    ) => void;
+    jest.mocked(listEntries).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFreshEntries = resolve;
+        })
+    );
+
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    act(() => {
+      mockWatchListeners.get('onWatchServerSynced')?.({
+        domain: 'medications',
+        ownerId: 'server-a',
+        entryDate: today,
+        clientId: 'direct-med-offline-1',
+      });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+    // While the refetch is still pending, stale cached entries must NOT carry the ack.
+    const beforeFresh = watch.updateContext.mock.calls.at(-1)?.[0] as {
+      ackedClientIds?: string[];
+    };
+    expect(beforeFresh.ackedClientIds ?? []).not.toContain(
+      'direct-med-offline-1'
+    );
+
+    await act(async () => {
+      resolveFreshEntries([]);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      const latest = watch.updateContext.mock.calls.at(-1)?.[0] as {
+        ackedClientIds?: string[];
+      };
+      expect(latest.ackedClientIds ?? []).toContain('direct-med-offline-1');
+    });
   });
 });
