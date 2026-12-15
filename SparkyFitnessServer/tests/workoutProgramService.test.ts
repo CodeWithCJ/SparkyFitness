@@ -566,6 +566,27 @@ describe('import weights and failures', () => {
     expect(createPreset).not.toHaveBeenCalled();
   });
 
+  it('keeps file imports free of rollback ownership when a later insert fails', async () => {
+    getBySource.mockResolvedValue(undefined);
+    addFromDb.mockImplementation(async (_user, _id, onCreated) => {
+      onCreated?.('file-squat');
+      return { id: 'file-squat' };
+    });
+    findByName.mockResolvedValue(undefined);
+    createExercise.mockRejectedValue(new Error('insert failed'));
+
+    await expect(
+      importWorkoutProgram(USER_ID, minimalFile(), {
+        activate: false,
+        allowCustomExercises: true,
+      })
+    ).rejects.toBeInstanceOf(WorkoutProgramExercisesUnavailableError);
+
+    expect(addFromDb).toHaveBeenCalledOnce();
+    expect(deleteExercise).not.toHaveBeenCalled();
+    expect(noteExerciseAdopted('file-squat')).toBe(false);
+  });
+
   it('removes only the exercises a failed built-in import added', async () => {
     const file = minimalFile({ plan: null });
     file.exercises = [

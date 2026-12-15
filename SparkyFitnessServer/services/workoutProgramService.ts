@@ -455,10 +455,11 @@ async function resolveLibraryExercises(
           userId,
           exercise.sourceId,
           (insertedId) => {
-            // This row can still be taken back by the rollback below, so a
-            // request handed it meanwhile has to be able to say so.
-            markExerciseRollbackOwned(insertedId);
-            addedFromDatabase.push(insertedId);
+            // Only built-in imports can roll back newly added exercises.
+            if (!allowCustomExercises) {
+              markExerciseRollbackOwned(insertedId);
+              addedFromDatabase.push(insertedId);
+            }
             addedCount += 1;
           }
         )) as LibraryExercise;
