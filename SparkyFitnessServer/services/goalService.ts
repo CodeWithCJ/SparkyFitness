@@ -1037,6 +1037,26 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
         'info',
         `manageGoalTimeline - Updating goal for today or future date: ${p_start_date}. Applying 6-month cascade. Final payload before upsert: ${JSON.stringify(goalPayload)}`
       );
+      // An omitted field keeps the stored value only on conflict, and the
+      // delete below removes the row it would conflict with: carry the value
+      // in force on the start day into the replacement.
+      const omittedFields = (['added_sugars', 'target_steps'] as const).filter(
+        (field) => goalPayload[field] === undefined
+      );
+      if (omittedFields.length > 0) {
+        const goalInForce =
+          (await goalRepository.getGoalByDate(
+            authenticatedUserId,
+            p_start_date
+          )) ??
+          (await goalRepository.getMostRecentGoalBeforeDate(
+            authenticatedUserId,
+            p_start_date
+          ));
+        for (const field of omittedFields) {
+          goalPayload[field] = goalInForce?.[field] ?? null;
+        }
+      }
       const startDate = new Date(p_start_date);
       const endDate = new Date(startDate);
       endDate.setMonth(endDate.getMonth() + 6);
