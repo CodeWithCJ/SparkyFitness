@@ -120,7 +120,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [params]);
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const servingsNumber = useMemo(() => {
     // A grouped log has no meal-level multiplier: every ingredient already

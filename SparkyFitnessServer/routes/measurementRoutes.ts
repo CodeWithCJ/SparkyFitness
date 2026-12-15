@@ -1554,6 +1554,41 @@ router.get(
 );
 /**
  * @swagger
+ * /measurements/first-measurement-day:
+ *   get:
+ *     summary: Get the earliest day with a check-in or custom measurement
+ *     description: Lets Reports > Measurements offer an "All time" range that starts at the first record.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The day as YYYY-MM-DD, or null when nothing is recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 day:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ */
+router.get(
+  '/first-measurement-day',
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    try {
+      const day = await measurementService.getFirstMeasurementDay(req.userId);
+      res.status(200).json({ day });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
  * /measurements/check-in-measurements-range/{startDate}/{endDate}:
  *   get:
  *     summary: Get check-in measurements within a date range

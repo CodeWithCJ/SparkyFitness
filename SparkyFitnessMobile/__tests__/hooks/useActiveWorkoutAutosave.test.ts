@@ -1280,6 +1280,72 @@ describe('useActiveWorkoutAutosave', () => {
       });
     });
 
+    it('takes the server copy when a save after a restart finds its own lost save there (#4070)', async () => {
+      startAndEdit();
+      // After a restart there is no record of the earlier send whose answer
+      // was lost; the server holds exactly what the phone is sending.
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 4 },
+        offlineBaseRevision: 4,
+        pendingAutosaveAttempts: [],
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValue({
+        ...getStore().session!,
+        revision: 5,
+      });
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().session!.revision).toBe(5);
+      expect(getStore().hasUnsavedChanges).toBe(false);
+
+      // The next save builds on the adopted revision, so it is not refused again.
+      act(() => {
+        getStore().updateSetField('101', { weight: 90 });
+      });
+      mockUpdateWorkout.mockImplementationOnce(async () => ({
+        ...getStore().session!,
+        revision: 6,
+      }));
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'saved'
+      );
+      expect(mockUpdateWorkout.mock.calls.at(-1)![1]).toMatchObject({
+        activity_details: [
+          expect.objectContaining({
+            detail_data: expect.objectContaining({ base_revision: 5 }),
+          }),
+        ],
+      });
+    });
+
+    it('does not adopt the server copy after a restart when it differs from the save (#4070)', async () => {
+      startAndEdit();
+      useActiveWorkoutStore.setState({
+        session: { ...getStore().session!, revision: 4 },
+        offlineBaseRevision: 4,
+        pendingAutosaveAttempts: [],
+      });
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValue({
+        ...getStore().session!,
+        revision: 5,
+        exercises: [],
+      });
+
+      await expect(saveActiveWorkoutSession(queryClient)).resolves.toBe(
+        'failed'
+      );
+
+      expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+      expect(getStore().hasUnsavedChanges).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(4);
+    });
+
     it('keeps the edits on the phone when the workout really changed elsewhere', async () => {
       startAndEdit();
       useActiveWorkoutStore.setState({ offlineBaseRevision: 4 });

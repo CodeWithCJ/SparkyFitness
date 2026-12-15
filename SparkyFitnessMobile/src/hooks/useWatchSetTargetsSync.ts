@@ -178,12 +178,22 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       const prSetIds = Object.keys(state.prSetIds)
         .filter((id) => state.completedSetIds[id] != null)
         .sort();
+      const restStartedStep =
+        state.rest.state === 'resting' && state.restStartedBySetId != null
+          ? state.steps.find((s) => s.setId === state.restStartedBySetId)
+          : undefined;
       const rest =
         state.rest.state === 'resting' && state.rest.endsAt != null
           ? {
               restState: 'resting' as const,
               restEndsAt: state.rest.endsAt,
               restDurationSeconds: state.rest.durationSec,
+              ...(state.restStartedBySetId != null
+                ? { restSetId: state.restStartedBySetId }
+                : {}),
+              ...(restStartedStep?.exerciseId != null
+                ? { restExerciseEntryId: restStartedStep.exerciseId }
+                : {}),
             }
           : {
               restState:
@@ -225,6 +235,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.prSetIds === prev.prSetIds &&
         state.watchArmedAt === prev.watchArmedAt &&
         state.rest === prev.rest &&
+        state.restStartedBySetId === prev.restStartedBySetId &&
         state.previousSessionSets === prev.previousSessionSets &&
         state.plannedSetValues === prev.plannedSetValues &&
         state.exerciseConfigs === prev.exerciseConfigs &&

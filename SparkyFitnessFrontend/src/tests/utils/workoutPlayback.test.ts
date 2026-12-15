@@ -29,6 +29,7 @@ import {
   updateWorkoutSetAtPointer,
   mergeLoadAdjustments,
   scaleDraftWarmups,
+  snapDraftExerciseToMachineStack,
   type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
@@ -568,6 +569,79 @@ describe('workoutPlayback utils', () => {
     expect(lbWeights).toEqual([140, 112.5, 90]);
   });
 
+  describe('on a machine with a weight stack (#3990)', () => {
+    // 4 kg steps from 4 to 24, then 5 kg steps up to 109.
+    const latMachine = {
+      id: 'machine-1',
+      name: 'Lat pulldown',
+      label: null,
+      brand: null,
+      notes: null,
+      weight_stack: {
+        unit: 'kg' as const,
+        ranges: [
+          { from: 4, step: 4, to: 24 },
+          { from: 29, step: 5, to: 109 },
+        ],
+        add_ons: [],
+      },
+    };
+    const latDraft = (ramp: number | null, weights: number[]) =>
+      createWorkoutPlaybackDraftFromPreset(
+        {
+          id: 'preset-lat',
+          user_id: 'user-1',
+          name: 'Back',
+          exercises: [
+            {
+              exercise_id: 'exercise-1',
+              exercise_name: 'Lat pulldown',
+              ramp_increment: ramp,
+              machine: latMachine,
+              sets: weights.map((weight, i) => ({
+                set_number: i + 1,
+                reps: 10,
+                rest_time: 90,
+                weight,
+              })),
+            },
+          ],
+        } as unknown as WorkoutPreset,
+        '2026-12-11'
+      ).exercises[0]!;
+
+    it('puts planned weights on the nearest weight the machine has', () => {
+      const snapped = snapDraftExerciseToMachineStack(latDraft(null, [32, 31]));
+      expect(snapped.sets.map((s) => s.weight)).toEqual([34, 29]);
+      const onStack = latDraft(null, [34, 39]);
+      expect(snapDraftExerciseToMachineStack(onStack)).toBe(onStack);
+    });
+
+    it('only lowers warm-up and drop sets onto the stack', () => {
+      const draft = latDraft(null, [32, 32, 32]);
+      const withTypes = {
+        ...draft,
+        sets: draft.sets.map((set, i) => ({
+          ...set,
+          set_type: i === 0 ? 'Warm-up' : i === 2 ? 'Drop Set' : set.set_type,
+        })),
+      };
+      // 32 lies between 29 and 34: the working set takes the nearer 34, the
+      // warm-up and the drop set go down to 29.
+      expect(
+        snapDraftExerciseToMachineStack(withTypes).sets.map((s) => s.weight)
+      ).toEqual([29, 34, 29]);
+    });
+
+    it('ramps from the snapped first working set along the stack', () => {
+      const ramped = applyWeightRampToDraftExercise(
+        snapDraftExerciseToMachineStack(latDraft(2.5, [32, 32, 32])),
+        'kg'
+      );
+      expect(ramped.sets.map((s) => s.weight)).toEqual([34, 39, 44]);
+    });
+  });
+
   describe('applyWeightRampToDraftExercise', () => {
     const LB = 0.45359237;
     const rampPreset = (
@@ -934,9 +1008,14 @@ describe('#1995 phase 1 resume lifecycle', () => {
         {
           id: 'entry-1',
           exercise_id: 'exercise-1',
-          exercise_snapshot: { name: 'Bench Press' },
+          exercise_snapshot: {
+            name: 'Bench Press',
+            load_convention: 'per_hand',
+          },
           sets: [
             {
+              id: 11,
+              side: 'left',
               set_number: 1,
               reps: 8,
               weight: 80,
@@ -962,6 +1041,21 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft!.started_at).toBe('2026-11-10T17:00:00.000Z');
     expect(draft!.exercises[0]!.sets[0]!.completed).toBe(true);
     expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
+  });
+
+  it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    expect(draft.exercises[0]!.load_convention).toBe('per_hand');
+    expect(draft.exercises[0]!.sets[0]!.side).toBe('left');
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    const sets = (
+      update.exercises as unknown as {
+        sets: { id?: number; side?: string }[];
+      }[]
+    )[0]!.sets;
+    expect(sets[0]).toMatchObject({ id: 11, side: 'left' });
   });
 
   it('presents the draft revision on the finish update so concurrent edits are refused, not overwritten', () => {

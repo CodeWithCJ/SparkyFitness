@@ -1,7 +1,25 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { render as rtlRender, screen } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OnlineResultRow } from '../../../src/components/foodSearch/FoodSearchResultRow';
 import type { ExternalFoodItem } from '../../../src/types/externalFoods';
+
+// The row reads the food's other units from the provider after it settles;
+// this suite is about the nutrients line, so no request is made.
+jest.mock('../../../src/services/api/externalFoodSearchApi', () => ({
+  fetchExternalFoodDetails: jest.fn().mockResolvedValue({ variants: [] }),
+}));
+
+const render = (ui: React.ReactElement) =>
+  rtlRender(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui}
+    </QueryClientProvider>
+  );
 
 jest.mock('../../../src/components/FoodThumbnail', () => () => null);
 jest.mock('../../../src/components/AllergenBadges', () => () => null);

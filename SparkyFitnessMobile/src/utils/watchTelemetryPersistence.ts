@@ -17,6 +17,7 @@ export const WATCH_DETACHED_WORKOUT_OPS_KEY_PREFIX =
   'sparky.watchDetachedWorkoutOps.';
 export const WATCH_DETACHED_REV_CHAIN_KEY_PREFIX =
   'sparky.watchDetachedRevChain.';
+export const MAX_RELEASED_CHUNK_GROUPS_PER_SESSION = 64;
 const WATCH_DETACHED_STOP_CONFLICTS_KEY_PREFIX =
   'sparky.watchDetachedStopConflicts.';
 
@@ -222,6 +223,14 @@ export interface WatchTelemetryAttribution {
  * that arrived since would instead clobber an exercise's avg HR with its last
  * minute's.
  */
+export interface WatchTelemetryPendingChunkGroup {
+  exerciseEntryId: string;
+  count: number;
+  received: number[];
+  /** Epoch ms when the first chunk of this group arrived, for bounded orphan release. */
+  firstSeenAt?: number;
+}
+
 export interface WatchTelemetrySessionState {
   samples: Map<string, WatchHeartRateSamplePayload[]>;
   // Summed from the per-batch deltas the watch sends. Separate from the
@@ -265,6 +274,36 @@ export interface WatchTelemetrySessionState {
     | null;
   /** Exercise the zone group is posted on. The server clears the others. */
   appleZoneEntryId?: string | null;
+  /**
+   * Exercise entry ids verified via the server (`getWorkout`) for a workout
+   * started directly on the watch without a live phone session.
+   */
+  verifiedEntryIds?: Set<string>;
+  /**
+   * Incomplete chunked detached telemetry groups keyed by `${exerciseEntryId}:${chunkGroupId}`.
+   * While any group for an exercise is incomplete, attachment waits for the
+   * remaining chunks so an out-of-order tail chunk cannot advance the server's
+   * observed timestamp past earlier samples.
+   */
+  pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
+  /**
+   * Bounded list of `${exerciseEntryId}:${chunkGroupId}` chunk groups whose
+   * incomplete-chunk wait deadline already expired, persisted across phone
+   * restarts so late sibling chunks upload immediately instead of waiting
+   * another 120 seconds.
+   */
+  releasedChunkGroups?: string[];
+  /**
+   * Timestamp (`activeWorkoutStore.watchArmedAt`) when this session was last
+   * armed on the watch, so a stale queued `workoutDiscard` from an earlier arm
+   * cannot wipe the newer arm's finished buffer.
+   */
+  armedAt?: number | null;
+  /**
+   * Owning server config id recorded for detached watch-started telemetry so
+   * uploads stay pinned to that exact server config even during an account switch.
+   */
+  ownerId?: string | null;
 }
 
 interface PersistedSession {
@@ -279,9 +318,41 @@ interface PersistedSession {
   attribution: WatchTelemetryAttribution | null;
   appleZones?: WatchTelemetrySessionState['appleZones'];
   appleZoneEntryId?: string | null;
+  verifiedEntryIds?: string[];
+  pendingChunkGroups?: Record<string, WatchTelemetryPendingChunkGroup>;
+  releasedChunkGroups?: string[];
+  armedAt?: number | null;
+  ownerId?: string | null;
 }
 
-function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
+function normalizeReleasedChunkGroups(
+  groups: readonly string[] | undefined
+): string[] | undefined {
+  if (!groups || groups.length === 0) return undefined;
+  const deduped = new Set<string>();
+  for (const key of groups) {
+    if (typeof key === 'string' && key.length > 0) {
+      deduped.delete(key);
+      deduped.add(key);
+    }
+  }
+  if (deduped.size === 0) return undefined;
+  const arr = [...deduped];
+  return arr.length > MAX_RELEASED_CHUNK_GROUPS_PER_SESSION
+    ? arr.slice(-MAX_RELEASED_CHUNK_GROUPS_PER_SESSION)
+    : arr;
+}
+
+function toPersisted(
+  session: WatchTelemetrySessionState,
+  forceUnposted = false
+): PersistedSession {
+  const hasPendingChunks =
+    session.pendingChunkGroups != null &&
+    Object.keys(session.pendingChunkGroups).length > 0;
+  const releasedChunkGroups = normalizeReleasedChunkGroups(
+    session.releasedChunkGroups
+  );
   return {
     samples: [...session.samples.entries()],
     energy: [...session.energy.entries()],
@@ -289,11 +360,20 @@ function toPersisted(session: WatchTelemetrySessionState): PersistedSession {
     durationFromTimeline: session.durationFromTimeline,
     handledBatchClientIds: [...session.handledBatchClientIds],
     entryDate: session.entryDate,
-    unposted: session.unposted,
+    unposted: session.unposted || forceUnposted,
     endedAt: session.endedAt,
     attribution: session.attribution,
     appleZones: session.appleZones ?? null,
     appleZoneEntryId: session.appleZoneEntryId ?? null,
+    ...(session.verifiedEntryIds && session.verifiedEntryIds.size > 0
+      ? { verifiedEntryIds: [...session.verifiedEntryIds] }
+      : {}),
+    ...(hasPendingChunks
+      ? { pendingChunkGroups: session.pendingChunkGroups }
+      : {}),
+    ...(releasedChunkGroups ? { releasedChunkGroups } : {}),
+    ...(session.armedAt != null ? { armedAt: session.armedAt } : {}),
+    ...(session.ownerId ? { ownerId: session.ownerId } : {}),
   };
 }
 
@@ -344,6 +424,62 @@ function isPersistedSession(value: unknown): value is PersistedSession {
   ) {
     return false;
   }
+  if (
+    session.verifiedEntryIds != null &&
+    (!Array.isArray(session.verifiedEntryIds) ||
+      session.verifiedEntryIds.some((id) => typeof id !== 'string'))
+  ) {
+    return false;
+  }
+  if (session.pendingChunkGroups != null) {
+    if (
+      typeof session.pendingChunkGroups !== 'object' ||
+      Array.isArray(session.pendingChunkGroups)
+    ) {
+      return false;
+    }
+    for (const group of Object.values(session.pendingChunkGroups)) {
+      if (group == null || typeof group !== 'object' || Array.isArray(group)) {
+        return false;
+      }
+      if (
+        typeof group.exerciseEntryId !== 'string' ||
+        group.exerciseEntryId.length === 0 ||
+        typeof group.count !== 'number' ||
+        !Number.isInteger(group.count) ||
+        group.count <= 1 ||
+        !Array.isArray(group.received) ||
+        group.received.some(
+          (idx) =>
+            typeof idx !== 'number' ||
+            !Number.isInteger(idx) ||
+            idx < 0 ||
+            idx >= group.count
+        ) ||
+        (group.firstSeenAt != null &&
+          (typeof group.firstSeenAt !== 'number' ||
+            !Number.isFinite(group.firstSeenAt)))
+      ) {
+        return false;
+      }
+    }
+  }
+  if (
+    session.releasedChunkGroups != null &&
+    (!Array.isArray(session.releasedChunkGroups) ||
+      session.releasedChunkGroups.some((id) => typeof id !== 'string'))
+  ) {
+    return false;
+  }
+  if (
+    session.armedAt != null &&
+    (typeof session.armedAt !== 'number' || !Number.isFinite(session.armedAt))
+  ) {
+    return false;
+  }
+  if (session.ownerId != null && typeof session.ownerId !== 'string') {
+    return false;
+  }
   return true;
 }
 
@@ -370,23 +506,83 @@ function fromPersisted(
     typeof session.appleZoneEntryId === 'string'
       ? session.appleZoneEntryId
       : null;
+  if (
+    Array.isArray(session.verifiedEntryIds) &&
+    session.verifiedEntryIds.length > 0
+  ) {
+    next.verifiedEntryIds = new Set(session.verifiedEntryIds);
+  }
+  if (
+    session.pendingChunkGroups != null &&
+    Object.keys(session.pendingChunkGroups).length > 0
+  ) {
+    const groups: Record<string, WatchTelemetryPendingChunkGroup> = {};
+    for (const [key, group] of Object.entries(session.pendingChunkGroups)) {
+      const uniqueReceived = [...new Set(group.received)].sort((a, b) => a - b);
+      if (uniqueReceived.length < group.count) {
+        groups[key] = {
+          exerciseEntryId: group.exerciseEntryId,
+          count: group.count,
+          received: uniqueReceived,
+          ...(typeof group.firstSeenAt === 'number' &&
+          Number.isFinite(group.firstSeenAt)
+            ? { firstSeenAt: group.firstSeenAt }
+            : {}),
+        };
+      }
+    }
+    if (Object.keys(groups).length > 0) {
+      next.pendingChunkGroups = groups;
+    }
+  }
+  const releasedChunkGroups = normalizeReleasedChunkGroups(
+    session.releasedChunkGroups
+  );
+  if (releasedChunkGroups) {
+    next.releasedChunkGroups = releasedChunkGroups;
+  }
+  if (typeof session.armedAt === 'number' && Number.isFinite(session.armedAt)) {
+    next.armedAt = session.armedAt;
+  }
+  if (typeof session.ownerId === 'string' && session.ownerId.length > 0) {
+    next.ownerId = session.ownerId;
+  }
   return next;
 }
 
+function isInFlightSession(
+  inFlightSessions:
+    ReadonlySet<string> | ReadonlyMap<string, number> | undefined,
+  sessionId: string
+): boolean {
+  if (!inFlightSessions) return false;
+  if (inFlightSessions instanceof Map) {
+    return (inFlightSessions.get(sessionId) ?? 0) > 0;
+  }
+  return inFlightSessions.has(sessionId);
+}
+
 export function serializeWatchTelemetry(
-  sessions: Map<string, WatchTelemetrySessionState>
+  sessions: Map<string, WatchTelemetrySessionState>,
+  inFlightSessions?: ReadonlySet<string> | ReadonlyMap<string, number>
 ): string {
   const persisted: Record<string, PersistedSession> = {};
   for (const [sessionId, session] of sessions) {
+    const forceUnposted = isInFlightSession(inFlightSessions, sessionId);
     if (
       !session.unposted &&
+      !forceUnposted &&
       session.samples.size === 0 &&
       session.energy.size === 0 &&
-      session.durations.size === 0
+      session.durations.size === 0 &&
+      (session.pendingChunkGroups == null ||
+        Object.keys(session.pendingChunkGroups).length === 0) &&
+      (session.releasedChunkGroups == null ||
+        session.releasedChunkGroups.length === 0)
     ) {
       continue;
     }
-    persisted[sessionId] = toPersisted(session);
+    persisted[sessionId] = toPersisted(session, forceUnposted);
   }
   return JSON.stringify(persisted);
 }
@@ -470,7 +666,114 @@ export function mergeWatchTelemetry(
     if (target.entryDate == null) target.entryDate = incoming.entryDate;
     if (target.endedAt == null) target.endedAt = incoming.endedAt;
     if (target.attribution == null) target.attribution = incoming.attribution;
-    if (incoming.unposted && (created || empty || mergedNewTelemetry)) {
+    if (target.armedAt == null && incoming.armedAt != null) {
+      target.armedAt = incoming.armedAt;
+    }
+    if (!target.ownerId && incoming.ownerId) {
+      target.ownerId = incoming.ownerId;
+    }
+    if (incoming.verifiedEntryIds && incoming.verifiedEntryIds.size > 0) {
+      if (!target.verifiedEntryIds) {
+        target.verifiedEntryIds = new Set(incoming.verifiedEntryIds);
+      } else {
+        for (const id of incoming.verifiedEntryIds) {
+          target.verifiedEntryIds.add(id);
+        }
+      }
+    }
+    let completedChunkGroup = false;
+    if (
+      incoming.releasedChunkGroups &&
+      incoming.releasedChunkGroups.length > 0
+    ) {
+      const mergedReleased = normalizeReleasedChunkGroups([
+        ...(target.releasedChunkGroups ?? []),
+        ...incoming.releasedChunkGroups,
+      ]);
+      target.releasedChunkGroups = mergedReleased;
+      if (target.pendingChunkGroups && mergedReleased) {
+        const releasedSet = new Set(mergedReleased);
+        const remaining: Record<string, WatchTelemetryPendingChunkGroup> = {};
+        let droppedAny = false;
+        for (const [key, group] of Object.entries(target.pendingChunkGroups)) {
+          if (releasedSet.has(key)) {
+            droppedAny = true;
+          } else {
+            remaining[key] = group;
+          }
+        }
+        if (droppedAny) {
+          target.pendingChunkGroups =
+            Object.keys(remaining).length > 0 ? remaining : undefined;
+          completedChunkGroup = true;
+        }
+      }
+    }
+    const targetReleasedSet =
+      target.releasedChunkGroups && target.releasedChunkGroups.length > 0
+        ? new Set(target.releasedChunkGroups)
+        : null;
+    if (
+      incoming.pendingChunkGroups &&
+      Object.keys(incoming.pendingChunkGroups).length > 0
+    ) {
+      const mergedGroups: Record<string, WatchTelemetryPendingChunkGroup> = {
+        ...(target.pendingChunkGroups ?? {}),
+      };
+      for (const [key, group] of Object.entries(incoming.pendingChunkGroups)) {
+        if (targetReleasedSet?.has(key)) {
+          delete mergedGroups[key];
+          continue;
+        }
+        const existingGroup = mergedGroups[key];
+        const received = new Set<number>([
+          ...(existingGroup?.received ?? []),
+          ...group.received,
+        ]);
+        const count = Math.max(existingGroup?.count ?? 0, group.count);
+        if (received.size >= count) {
+          delete mergedGroups[key];
+          completedChunkGroup = true;
+        } else {
+          const firstSeenAt =
+            existingGroup?.firstSeenAt != null && group.firstSeenAt != null
+              ? Math.min(existingGroup.firstSeenAt, group.firstSeenAt)
+              : (existingGroup?.firstSeenAt ?? group.firstSeenAt);
+          mergedGroups[key] = {
+            exerciseEntryId: group.exerciseEntryId,
+            count,
+            received: [...received].sort((a, b) => a - b),
+            ...(firstSeenAt != null ? { firstSeenAt } : {}),
+          };
+        }
+      }
+      target.pendingChunkGroups =
+        Object.keys(mergedGroups).length > 0 ? mergedGroups : undefined;
+    }
+    if (
+      (target.verifiedEntryIds && target.verifiedEntryIds.size > 0) ||
+      target.pendingChunkGroups != null ||
+      completedChunkGroup
+    ) {
+      for (const [exerciseEntryId, samples] of target.samples) {
+        if (samples.length > 1) {
+          samples.sort((a, b) => {
+            const ta = Date.parse(a.t);
+            const tb = Date.parse(b.t);
+            if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+              return ta - tb;
+            }
+            return a.t.localeCompare(b.t);
+          });
+          target.samples.set(exerciseEntryId, samples);
+        }
+      }
+    }
+    if (completedChunkGroup) {
+      mergedNewTelemetry = true;
+      target.unposted = true;
+      shouldFlush = true;
+    } else if (incoming.unposted && (created || empty || mergedNewTelemetry)) {
       target.unposted = true;
       shouldFlush = true;
     }
@@ -553,7 +856,17 @@ export async function readWatchTelemetry(
   // next write replaces it with ciphertext. A keychain or decrypt failure
   // throws, so the caller does not replace the stored buffer with empty.
   const json = raw.startsWith('{') ? raw : await openSealed(raw);
-  return deserializeWatchTelemetry(json, create);
+  const restored = deserializeWatchTelemetry(json, create);
+  for (const session of restored.values()) {
+    if (
+      !session.ownerId &&
+      session.verifiedEntryIds &&
+      session.verifiedEntryIds.size > 0
+    ) {
+      session.ownerId = ownerId;
+    }
+  }
+  return restored;
 }
 
 /**
@@ -602,7 +915,8 @@ export function settleWatchTelemetryWrites(): Promise<void> {
 
 export async function writeWatchTelemetry(
   sessions: Map<string, WatchTelemetrySessionState>,
-  ownerId: string | null
+  ownerId: string | null,
+  inFlightSessions?: ReadonlySet<string> | ReadonlyMap<string, number>
 ): Promise<void> {
   // No active config means nowhere to post, so nothing is saved. The native
   // queue keeps the batches, and none of them are acked.
@@ -614,7 +928,7 @@ export async function writeWatchTelemetry(
   // The key is the config that owned the snapshot, so a switch cannot
   // write this config's samples into the next one's buffer.
   const key = bufferKey(ownerId);
-  const serialized = serializeWatchTelemetry(sessions);
+  const serialized = serializeWatchTelemetry(sessions, inFlightSessions);
   const run = writeChain.then(async () => {
     if (serialized === '{}') {
       await AsyncStorage.removeItem(key);

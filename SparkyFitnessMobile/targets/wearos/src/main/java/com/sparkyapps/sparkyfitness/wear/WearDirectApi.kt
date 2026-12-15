@@ -996,6 +996,14 @@ sealed interface DirectWriteOutcome {
   ) : DirectWriteOutcome
 }
 
+sealed interface DirectWatchTelemetryOutcome {
+  data object Applied : DirectWatchTelemetryOutcome
+  data class Rejected(val statusCode: Int) : DirectWatchTelemetryOutcome
+  data object TransientRetry : DirectWatchTelemetryOutcome
+  data object FallbackToPhone : DirectWatchTelemetryOutcome
+  data object Aborted : DirectWatchTelemetryOutcome
+}
+
 sealed interface PresetWorkoutDirectResult {
   data class Started(val plan: ActiveWorkoutPlan) : PresetWorkoutDirectResult
   data object FailedBeforeCreate : PresetWorkoutDirectResult
@@ -2259,6 +2267,54 @@ object WearDirectApiClient {
       "workoutEffort" -> executeWorkoutEffort(context, creds, payload, isAccountActive)
       else -> DirectWriteOutcome.FallbackToPhone
     }
+  }
+
+  internal fun classifyWatchTelemetryStatus(status: Int): DirectWatchTelemetryOutcome = when {
+    status in 200..299 -> DirectWatchTelemetryOutcome.Applied
+    status == 400 || status == 404 || status == 422 -> DirectWatchTelemetryOutcome.Rejected(status)
+    status == 401 || status == 403 || status in 300..399 -> DirectWatchTelemetryOutcome.FallbackToPhone
+    else -> DirectWatchTelemetryOutcome.TransientRetry
+  }
+
+  fun executeWatchTelemetry(
+    context: Context,
+    batch: HeartRateBatch,
+    ownerId: String?,
+    isAccountActive: () -> Boolean = { true }
+  ): DirectWatchTelemetryOutcome {
+    if (!isAccountActive()) return DirectWatchTelemetryOutcome.Aborted
+    val exerciseEntryId = batch.exerciseEntryId.trim()
+    if (!WatchTelemetryPayloadBuilder.isValidUuid(exerciseEntryId)) {
+      return DirectWatchTelemetryOutcome.Rejected(400)
+    }
+    val body = WatchTelemetryPayloadBuilder.buildRequestBody(
+      samples = batch.samples,
+      activeEnergyKcal = batch.activeEnergyKcal,
+      durationMinutes = batch.durationMinutes
+    ) ?: return DirectWatchTelemetryOutcome.Rejected(400)
+
+    val expectedOwner = ownerId?.trim()?.takeIf { it.isNotEmpty() }
+    val creds = WearServerCredentialsStore.load(context, expectedOwnerId = expectedOwner)
+      ?: return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
+      return if (isAccountActive()) {
+        DirectWatchTelemetryOutcome.FallbackToPhone
+      } else {
+        DirectWatchTelemetryOutcome.Aborted
+      }
+    }
+
+    val res = request(
+      creds = creds,
+      method = "POST",
+      endpoint = "/api/exercise-entries/${Uri.encode(exerciseEntryId)}/watch-telemetry",
+      bodyJson = body
+    )
+    return classifyWatchTelemetryStatus(res.status)
   }
 
   private fun executeMedicationTaken(
@@ -4384,6 +4440,9 @@ object WearDirectApiClient {
 
         val exObj = JSONObject().apply {
           put("exerciseEntryId", entryId)
+          sEx.optStringOrNull("exercise_id")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("exerciseId", it)
+          }
           put("name", exName)
           put("bodyweight", isBodyweight)
           snap?.optJSONArray("equipment")?.optString(0)?.takeIf { it.isNotBlank() }?.let {
@@ -4781,6 +4840,7 @@ object WearDirectApiClient {
     waterDisplayUnit: String?,
     existingMedications: MedicationSnapshot?,
     includeMedications: Boolean = true,
+    includeFasting: Boolean = true,
     timeFormat: String? = null,
     existingNutrition: NutritionSnapshot? = null,
     existingWater: WaterSnapshot? = null,
@@ -4835,9 +4895,11 @@ object WearDirectApiClient {
     val historyDef = async {
       admittedGet("/api/measurements/check-in-measurements-range/${urlEncode(startDate)}/${urlEncode(today)}")
     }
-    val fastDef = async {
-      admittedGet("/api/fasting/current")
-    }
+    val fastDef = if (includeFasting) {
+      async {
+        admittedGet("/api/fasting/current")
+      }
+    } else null
     val dailySummaryDef = async {
       admittedGet("/api/daily-summary?date=${urlEncode(today)}")
     }
@@ -4848,7 +4910,7 @@ object WearDirectApiClient {
     val medsListRes = medsListDef?.await()
     val medEntriesRes = medEntriesDef?.await()
     val historyRes = historyDef.await()
-    val fastRes = fastDef.await()
+    val fastRes = fastDef?.await()
     val dailySummaryRes = dailySummaryDef.await()
 
     val fullMedications = if (
@@ -4887,7 +4949,7 @@ object WearDirectApiClient {
       fullMedications != null ||
       medStatuses != null ||
       historyRes.isSuccess ||
-      fastRes.isSuccess ||
+      fastRes?.isSuccess == true ||
       dailySummaryRes.isSuccess
     if (!anySucceeded) return@coroutineScope null
 
@@ -4908,7 +4970,7 @@ object WearDirectApiClient {
       parseHistoryRangeJson(historyRes.body, today)
     } else null
 
-    val (fast, fastKnown) = if (fastRes.isSuccess) {
+    val (fast, fastKnown) = if (fastRes?.isSuccess == true) {
       parseFastJson(fastRes.body)
     } else (null to false)
 

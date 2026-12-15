@@ -24,11 +24,15 @@ import type {
   Exercise,
   SuggestedExercisesResponse,
 } from '../../types/exercise';
-import { isExerciseModality } from '@workspace/shared';
+import {
+  isExerciseLoadConvention,
+  isExerciseModality,
+} from '@workspace/shared';
 import type {
   ExerciseAlternativeMode,
   ExerciseAlternativesResponse,
   ExerciseHistoryResponse,
+  ExerciseLoadConvention,
   ExerciseModality,
   ExerciseStatsResponse,
   ExerciseProgressResponse,
@@ -335,6 +339,10 @@ export interface CreateExercisePayload {
   modality?: ExerciseModality;
   /** Health activity type key (#1750); omitted is Automatic. Older servers drop it. */
   health_activity_type?: string;
+  /** Silently dropped by servers from before volume counting. */
+  load_convention?: ExerciseLoadConvention;
+  /** Percentage of body weight moved for bodyweight_reps (#2929). */
+  bodyweight_percentage?: number;
   /** Omit when blank — server defaults missing/falsy values to 0. */
   calories_per_hour?: number;
   description: string | null;
@@ -356,8 +364,12 @@ export interface UpdateExercisePayload {
   category?: string;
   /** Sent only when the user changes it; omitted preserves (server COALESCEs). */
   modality?: ExerciseModality;
+  /** Percentage of body weight moved for bodyweight_reps (#2929). */
+  bodyweight_percentage?: number;
   /** A key sets the override, 'automatic' clears it, omitted preserves it. */
   health_activity_type?: string;
+  /** Sent only when the user changes it; changing it also updates the exercise's logged entries. */
+  load_convention?: ExerciseLoadConvention;
   calories_per_hour?: number;
   /** Empty string clears, omitted/null preserves (server COALESCEs nulls). */
   description?: string | null;
@@ -432,6 +444,10 @@ export const transformExerciseRow = (
     typeof row.health_activity_type === 'string'
       ? row.health_activity_type
       : null,
+  // Older servers omit it, which reads as `total`.
+  ...(isExerciseLoadConvention(row.load_convention)
+    ? { load_convention: row.load_convention }
+    : {}),
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),
@@ -840,7 +856,9 @@ export const attachExerciseEntryWatchTelemetry = async (
     strideLengthCm?: number | null;
     /** Average cadence in steps per minute; null clears it. */
     avgCadence?: number | null;
-  }
+  },
+  /** Pins a telemetry upload to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/watch-telemetry`,
@@ -848,6 +866,7 @@ export const attachExerciseEntryWatchTelemetry = async (
     operation: 'attach exercise entry watch telemetry',
     method: 'POST',
     body: telemetry,
+    serverConfig,
   });
 };
 

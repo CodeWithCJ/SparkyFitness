@@ -9,6 +9,8 @@ import { log } from '../../config/logging.js';
 import {
   normalizeNutrientUnit,
   alcoholGramsForServing,
+  isUkEuOpenFoodFactsProduct,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import package$0 from '../../package.json' with { type: 'json' };
 import { PARTIAL_SERVING_DATA } from '../../utils/foodRanking.js';
@@ -84,6 +86,7 @@ const OFF_FIELDS = [
   'serving_quantity_unit',
   'product_quantity_unit',
   'nutriments',
+  'countries_tags',
   'allergens_tags',
   'traces_tags',
   // Product photos: front image preferred, plain image_url as fallback.
@@ -108,21 +111,8 @@ const OFF_CORE_NUTRIENT_SERVING_KEYS = [
   'fat_serving',
 ] as const;
 // Search-a-licious rejects the whole query when it names a field missing from
-// its index, and the public index no longer has nutriments.energy_100g or any
-// nutriments.*_serving field. This clause is only a pre-filter on the fields
-// it still has; the exact per-document rule still runs in
-// hasUsableOffCoreNutrition after hydration.
-const OFF_CORE_NUTRIENT_100G_SEARCH_KEYS = [
-  'energy-kcal_100g',
-  'energy-kj_100g',
-  'proteins_100g',
-  'carbohydrates_100g',
-  'fat_100g',
-] as const;
-const OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_SEARCH_KEYS.map(
-  (key) => `nutriments.${key}:*`
-).join(' OR ')})`;
-const OFF_CORE_NUTRITION_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE} OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))`;
+// its index; the exact per-document rule runs in hasUsableOffCoreNutrition
+// after hydration (#3905).
 const LEGACY_SEARCH_BATCH_SIZE = 100;
 const LEGACY_SEARCH_MAX_BATCHES = 10;
 
@@ -414,8 +404,20 @@ function offCodeAliases(code: string): string[] {
 
 /** Converts a Search-a-licious hit into the Product Opener product shape. */
 function productFromSearchHit(hit: SearchALiciousHit): OffProduct {
+  const rawCountries = (hit as { countries?: unknown }).countries;
+  const countriesTags =
+    hit.countries_tags ??
+    (Array.isArray(rawCountries)
+      ? rawCountries.filter((c): c is string => typeof c === 'string')
+      : typeof rawCountries === 'string'
+        ? rawCountries
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : undefined);
   return {
     ...hit,
+    ...(countriesTags ? { countries_tags: countriesTags } : {}),
     brands: Array.isArray(hit.brands) ? hit.brands.join(', ') : hit.brands,
   };
 }
@@ -564,10 +566,11 @@ async function requestSearchALicious(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        // Search-a-licious treats adjacent free-text and field clauses as
-        // required terms. Grouping the free text itself (or inserting AND
-        // after a multi-word phrase) currently yields an empty result set.
-        q: `${text} ${OFF_CORE_NUTRITION_SEARCH_CLAUSE}`,
+        // Do not pre-filter by index nutriments (#3905): many valid products
+        // (especially non-US catalogues) lack nutriments in Search-a-licious
+        // but carry complete nutrition on Product Opener. Post-hydration
+        // hasUsableOffCoreNutrition enforces the nutrition requirement.
+        q: text,
         page,
         page_size: pageSize,
         boost_phrase: true,
@@ -781,16 +784,24 @@ async function searchOpenFoodFacts(
       );
     }
 
+    const searchALiciousFields = fields.map((f) =>
+      f === 'countries_tags' ? 'countries' : f
+    );
     const data = await requestSearchALicious(
       query,
       page,
       pageSize,
       language,
-      fields
+      searchALiciousFields
     );
     const brandHits =
       page === 1
-        ? await searchBrandHits(data.hits, query, language, fields)
+        ? await searchBrandHits(
+            data.hits,
+            query,
+            language,
+            searchALiciousFields
+          )
         : [];
     // Brand hits are added to page 1 on top of its own hits, so no plain hit is
     // pushed off the page: page 2 starts at the plain offset as usual. A brand
@@ -1091,6 +1102,8 @@ const GRAMS_TO_UNIT: Record<string, number> = {
   µg: 1000000,
   mcg: 1000000,
   ug: 1000000,
+  ng: 1000000000,
+  kg: 0.001,
 };
 
 // OFF ships several `*_100g` fields that are scores/estimates, not nutrients.
@@ -1327,13 +1340,19 @@ function extractOffProviderNutrients(
 
     processedBases.add(base);
 
-    const unit = String(nutriments[`${base}_unit`] || '').toLowerCase();
-    const factor = GRAMS_TO_UNIT[unit] ?? 1;
+    const unit = normalizeNutrientUnit(
+      String(nutriments[`${base}_unit`] || '')
+    );
+    const unitKey = unit.toLowerCase();
+    const factor = Object.hasOwn(GRAMS_TO_UNIT, unitKey)
+      ? (GRAMS_TO_UNIT[unitKey] ?? 1)
+      : 1;
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 
-    values[name] = Math.round(value * factor * scale * 1000) / 1000;
-    if (unit) units[name] = normalizeNutrientUnit(unit);
+    // Reduce floating-point noise while preserving trace nutrient amounts.
+    values[name] = Number((value * factor * scale).toPrecision(15));
+    if (unit) units[name] = unit;
   }
   return { values, units };
 }
@@ -1356,6 +1375,24 @@ function mapOpenFoodFactsProduct(
     parseOffNumber(nutriments['alcohol_100g']) ??
     parseOffNumber(nutriments['alcohol_serving']) ??
     parseOffNumber(nutriments['alcohol']);
+  const isUkEu = isUkEuOpenFoodFactsProduct(
+    (product as { countries_tags?: string[] }).countries_tags
+  );
+  const rawCarbs =
+    Math.round(
+      getOffNutrient100g(nutriments, 'carbohydrates', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const dietaryFiber =
+    Math.round(
+      getOffNutrient100g(nutriments, 'fiber', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const normalizedCarbs = isUkEu
+    ? toStoredTotalCarbs(rawCarbs, dietaryFiber, 'net')
+    : rawCarbs;
   const defaultVariant = {
     serving_size: servingSize,
     serving_unit: servingUnit,
@@ -1368,16 +1405,7 @@ function mapOpenFoodFactsProduct(
           scale *
           10
       ) / 10,
-    carbs:
-      Math.round(
-        getOffNutrient100g(
-          nutriments,
-          'carbohydrates',
-          declaredServingQuantity
-        ) *
-          scale *
-          10
-      ) / 10,
+    carbs: normalizedCarbs,
     fat:
       Math.round(
         getOffNutrient100g(nutriments, 'fat', declaredServingQuantity) *

@@ -94,6 +94,8 @@ const androidPermissions = [
   'android.permission.health.WRITE_BODY_WATER_MASS',
   // Estimated VO2 max write-back: the run-based estimate, one record per run day.
   'android.permission.health.WRITE_VO2_MAX',
+  // Mindfulness write-back (#3885): meditation/mindfulness sessions.
+  'android.permission.health.WRITE_MINDFULNESS',
   // Exact rest-complete alerts: without this special access (user-granted via
   // "Alarms & reminders" on Android 13+), expo-notifications falls back to
   // inexact alarms that the OS batches ~15s late.
@@ -248,11 +250,10 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         // Lets iOS honour the `timeSensitive` rest alert (see
         // `scheduleRestNotification`); without it a Focus mode silences it.
         'com.apple.developer.usernotifications.time-sensitive': true,
-        // Protect files at rest while allowing background tasks (offline outbox
-        // drain, background sync, GPS recording) to access storage once the device
-        // has been unlocked after boot.
-        'com.apple.developer.default-data-protection':
-          'NSFileProtectionCompleteUntilFirstUserAuthentication',
+        // `com.apple.developer.default-data-protection` is intentionally not
+        // set: `NSFileProtectionCompleteUntilFirstUserAuthentication` is already
+        // the iOS default for app data, and the entitlement needs the Data
+        // Protection capability on the App ID, which the dev profile lacks.
       },
       icon: './assets/icons/appicon.icon',
     },

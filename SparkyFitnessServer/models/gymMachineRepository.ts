@@ -3,6 +3,7 @@ import { getClient } from '../db/poolManager.js';
 import {
   machineRename,
   plateLoadedMachineNameProblem,
+  parseMachineWeightStack,
   type CreateGymMachineBody,
   type GymMachineResponse,
   type UpdateGymMachineBody,
@@ -23,7 +24,7 @@ const MACHINE_SELECT = `
   SELECT
     gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
     gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
-    gm.created_at, gm.updated_at,
+    gm.weight_stack, gm.created_at, gm.updated_at,
     ${presetCountSql('gm')} AS preset_count
   FROM gym_machines gm`;
 
@@ -50,6 +51,7 @@ function mapRow(row: Record<string, unknown>): GymMachineResponse {
         ? null
         : Number(row.base_weight_kg),
     weight_horns: Number(row.weight_horns ?? 2),
+    weight_stack: parseMachineWeightStack(row.weight_stack),
     preset_count: Number(row.preset_count ?? 0),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -113,12 +115,12 @@ export async function createGymMachine(
     const inserted = await client.query(
       `INSERT INTO gym_machines (
          user_id, name, label, brand, notes,
-         plate_loaded, base_weight_kg, weight_horns,
+         plate_loaded, base_weight_kg, weight_horns, weight_stack,
          created_by_user_id, updated_by_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
        RETURNING id, user_id, name, label, brand, notes, image_url,
-         plate_loaded, base_weight_kg, weight_horns, created_at,
-         updated_at, 0 AS preset_count`,
+         plate_loaded, base_weight_kg, weight_horns, weight_stack,
+         created_at, updated_at, 0 AS preset_count`,
       [
         userId,
         data.name,
@@ -128,6 +130,7 @@ export async function createGymMachine(
         data.plate_loaded ?? false,
         data.base_weight_kg ?? null,
         data.weight_horns ?? 2,
+        data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         actor,
       ]
     );
@@ -166,10 +169,12 @@ export async function updateGymMachine(
          label = CASE WHEN $5::boolean THEN $6 ELSE label END,
          brand = CASE WHEN $7::boolean THEN $8 ELSE brand END,
          notes = CASE WHEN $9::boolean THEN $10 ELSE notes END,
-         plate_loaded = CASE WHEN $12::boolean THEN $13 ELSE plate_loaded END,
-         base_weight_kg = CASE WHEN $14::boolean THEN $15::numeric ELSE base_weight_kg END,
-         weight_horns = CASE WHEN $16::boolean THEN $17::smallint ELSE weight_horns END,
-         updated_by_user_id = $11,
+         weight_stack = CASE WHEN $11::boolean THEN $12::jsonb
+                             ELSE weight_stack END,
+         plate_loaded = CASE WHEN $14::boolean THEN $15 ELSE plate_loaded END,
+         base_weight_kg = CASE WHEN $16::boolean THEN $17::numeric ELSE base_weight_kg END,
+         weight_horns = CASE WHEN $18::boolean THEN $19::smallint ELSE weight_horns END,
+         updated_by_user_id = $13,
          updated_at = NOW()
        WHERE id = $1 AND user_id = $2`,
       [
@@ -183,6 +188,8 @@ export async function updateGymMachine(
         data.brand ?? null,
         data.notes !== undefined,
         data.notes ?? null,
+        data.weight_stack !== undefined,
+        data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         authenticatedUserId ?? userId,
         data.plate_loaded !== undefined,
         data.plate_loaded ?? false,
@@ -288,7 +295,7 @@ export async function setGymMachineImage(
          WHERE gm.id = $1 AND gm.user_id = $2
          RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
            gm.image_url, gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
-           gm.created_at, gm.updated_at,
+           gm.weight_stack, gm.created_at, gm.updated_at,
            previous.image_url AS previous_image_url
        )
        SELECT updated.*,

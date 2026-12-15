@@ -9,9 +9,13 @@ import {
   LOADING_POINTS_MAX,
   machineBaseWeightIn,
   plateLoadedMachineNameProblem,
+  machineStackFromDraft,
+  machineStackToDraft,
   type CreateGymMachineBody,
   type GymMachineResponse,
+  type MachineStackDraft,
 } from '@workspace/shared';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { useOnChange } from '@/hooks/useOnChange';
 import {
   Dialog,
@@ -26,10 +30,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-import { usePreferences } from '@/contexts/PreferencesContext';
 import { lbsToKg } from '@/utils/unitConversions';
 import { FoodImagePicker } from '@/components/FoodSearch/FoodImagePicker';
 import { toSavedImages, type PickerImage } from '@/utils/imagePickerItems';
+import { MachineWeightStackFields } from './MachineWeightStackFields';
 
 /** What the person did with the machine's photo in the form. */
 export type MachinePhotoChange =
@@ -88,6 +92,17 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [horns, setHorns] = useState('2');
   // One photo per machine; a picked file is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>([]);
+  // The weight stack (#3990), as typed; a new one starts in the lifter's unit.
+  const defaultStackUnit = weightUnit === 'lbs' ? 'lbs' : 'kg';
+  const [stackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
+    machineStackToDraft(null, defaultStackUnit)
+  );
+  const {
+    stack,
+    issue: stackIssue,
+    rangeEnd: stackRangeEnd,
+    rangeOverlap: stackRangeOverlap,
+  } = machineStackFromDraft(stackDraft);
 
   // Each opening is its own editing session; a slow save from an earlier
   // session must not close the dialog while another machine is being edited.
@@ -108,6 +123,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     );
     setHorns(String(machine?.weight_horns ?? 2));
     setPhotos(toSavedImages(machine?.image_url ? [machine.image_url] : []));
+    setStackDraft(machineStackToDraft(machine?.weight_stack, defaultStackUnit));
   });
 
   const baseWeightKg = baseWeightKgFrom(baseWeight, baseUnit);
@@ -123,7 +139,11 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     name,
     plate_loaded: plateLoaded,
   });
-  const isValid = name.trim() !== '' && plateFieldsValid && !nameBuiltIn;
+  const isValid =
+    name.trim() !== '' &&
+    plateFieldsValid &&
+    !nameBuiltIn &&
+    stackIssue == null;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -148,6 +168,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
           ...(baseWeightKg !== undefined
             ? { base_weight_kg: baseWeightKg }
             : {}),
+          weight_stack: stack,
         },
         photoChange
       );
@@ -316,6 +337,14 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
               'machines.photoHint',
               'One photo per machine. Remove it to choose another.'
             )}
+          />
+          <MachineWeightStackFields
+            draft={stackDraft}
+            onChange={setStackDraft}
+            stack={stack}
+            issue={stackIssue}
+            rangeEnd={stackRangeEnd}
+            rangeOverlap={stackRangeOverlap}
           />
 
           <DialogFooter>

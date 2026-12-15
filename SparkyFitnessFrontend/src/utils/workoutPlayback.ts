@@ -10,6 +10,8 @@ import {
   isWarmupOrDropSetType,
   isWarmupSetType,
   isWeightRampActive,
+  keptWeightOnMachineStackKg,
+  progressOnMachineStackKg,
   resolveExerciseModality,
   scaleSavedWarmupKg,
   setsDurationMinutes,
@@ -59,6 +61,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** How logged weight and reps count toward volume (#3157); absent = total. */
+  load_convention?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -490,6 +494,10 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.modality ?? exercise.exercise?.modality,
           exercise.category ?? exercise.exercise?.category
         ),
+        load_convention:
+          exercise.load_convention ??
+          exercise.exercise?.load_convention ??
+          null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -811,7 +819,8 @@ function nextRampedWeight(
     base,
     step,
     ramp,
-    weightUnit === 'kg' ? 'kg' : 'lbs'
+    weightUnit === 'kg' ? 'kg' : 'lbs',
+    exercise.machine?.weight_stack
   );
 }
 
@@ -876,6 +885,34 @@ export function addWorkoutSetToExercise(
 }
 
 /**
+ * On a machine with a weight stack (#3990): every set's weight not yet
+ * lifted (a weight planned before the stack was entered, or last time's) put
+ * on the stack: a working set on the nearest position, a warm-up or drop set
+ * only down, so it never rounds up onto the working weight. Weights already
+ * on the stack, and weights outside it, stay. Returns the same object when
+ * nothing changes.
+ */
+export function snapDraftExerciseToMachineStack(
+  exercise: WorkoutPlaybackExerciseDraft
+): WorkoutPlaybackExerciseDraft {
+  const stack = exercise.machine?.weight_stack;
+  if (stack == null) return exercise;
+  let changed = false;
+  const sets = exercise.sets.map((set) => {
+    if (set.completed || set.weight == null || !(set.weight > 0)) return set;
+    const weight = keptWeightOnMachineStackKg(
+      stack,
+      set.weight,
+      isWarmupOrDropSetType(set.set_type)
+    );
+    if (weight == null || weight === set.weight) return set;
+    changed = true;
+    return { ...set, weight };
+  });
+  return changed ? { ...exercise, sets } : exercise;
+}
+
+/**
  * Pre-fill the exercise's per-set ramp: the first working set keeps its
  * weight (the preset's, or the progression-bumped one) and each later working
  * set steps by `ramp_increment` kg from it, rounded to a loadable weight in
@@ -904,7 +941,14 @@ export function applyWeightRampToDraftExercise(
     if (step == null || step === 0 || set.completed) {
       return set;
     }
-    const weight = calculateRampedWeightKg(baseWeight, step, ramp, unit);
+    // On a machine with a weight stack, each step lands on its weights (#3990).
+    const weight = calculateRampedWeightKg(
+      baseWeight,
+      step,
+      ramp,
+      unit,
+      exercise.machine?.weight_stack
+    );
     if (weight === set.weight) {
       return set;
     }
@@ -1002,6 +1046,8 @@ export function scaleDraftWarmups(
       ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
       : DEFAULT_WARMUP_PLATE_ROUNDING[unit],
     barWeightKg: warmupBarWeightKg(exercise.equipment, inventory),
+    // On a machine with a weight stack (#3990), warm-ups land on its weights.
+    machineStack: exercise.machine?.weight_stack ?? null,
   };
   const savedWorkingKg = saved.sets[workingIndex]?.weight;
   const workingKg = exercise.sets[workingIndex]?.weight;
@@ -1213,10 +1259,22 @@ export function adaptDraftExerciseSets(
     if (set.completed || isWarmupSet(set.set_type)) return set;
     if (set.weight == null || set.weight <= 0) return set;
     let weightKg = set.weight;
+    const machineStack = exercise.machine?.weight_stack ?? null;
     if (addIncrementKg != null && addIncrementKg > 0) {
-      weightKg += addIncrementKg;
+      // On a machine, up to the next weight it has (#3990).
+      weightKg =
+        progressOnMachineStackKg(
+          machineStack,
+          weightKg + addIncrementKg,
+          weightKg
+        ) ?? weightKg + addIncrementKg;
     }
-    weightKg = applyAdaptiveLoadFactorKg(weightKg, adjustment.loadFactor, unit);
+    weightKg = applyAdaptiveLoadFactorKg(
+      weightKg,
+      adjustment.loadFactor,
+      unit,
+      machineStack
+    );
     if (weightKg === set.weight) return set;
     changed = true;
     return { ...set, weight: weightKg };
@@ -1283,6 +1341,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_id: exercise.id,
     exercise_name: exercise.name,
     modality,
+    load_convention: exercise.load_convention ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,
@@ -1479,6 +1538,8 @@ function buildSessionExercisesFromDraft(
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
         sets: completedSets.map((set, setIndex) => ({
+          // A resumed set keeps its stored row (and so its side) on finish.
+          ...(set.id != null ? { id: set.id } : {}),
           set_number: setIndex + 1,
           set_type: set.set_type ?? null,
           reps: toNullableNumber(set.reps),
@@ -1489,6 +1550,8 @@ function buildSessionExercisesFromDraft(
           notes: set.notes ?? null,
           rpe: toNullableNumber(set.rpe),
           rir: toNullableNumber(set.rir),
+          // Sent only for a set that has one, as older servers refuse the key.
+          ...(set.side ? { side: set.side } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
           // Web playback makes no PR claims — drafts never carry PRs, and the
@@ -1618,11 +1681,14 @@ export function createWorkoutPlaybackDraftFromSession(
     image_url: firstExerciseImage(
       (exercise as { image_url?: string | null }).image_url
     ),
+    load_convention: exercise.exercise_snapshot?.load_convention ?? null,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,
     workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
     sets: (exercise.sets ?? []).map((set, setIndex) => ({
+      id: set.id,
+      side: set.side ?? null,
       set_number: set.set_number ?? setIndex + 1,
       set_type: set.set_type ?? 'Working Set',
       reps: set.reps ?? null,

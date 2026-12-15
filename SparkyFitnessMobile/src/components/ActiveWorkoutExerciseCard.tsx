@@ -53,6 +53,7 @@ import {
   alignPreviousSets,
   buildWorkingSetNumbers,
   isDurationModality,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
@@ -448,8 +449,7 @@ function ActiveWorkoutExerciseCard({
   const clampedToRpe = isMetricClampedToRpe(modality);
   // The per-set ramp only means something where sets carry a weight.
   const weightRampApplies = !durationLike && modality !== 'reps_only';
-  const effectiveMetricColumn =
-    clampedToRpe && metricColumn !== 'rir' ? 'rpe' : metricColumn;
+  const effectiveColumn = effectiveMetricColumn(metricColumn, modality);
   // Live, edit, and preview fetch the stats baseline so progression overload evaluates
   const shouldFetchStats = mode !== 'view' || Boolean(excludePresetEntryId);
   const { data: stats } = useExerciseStats(
@@ -1808,7 +1808,7 @@ function ActiveWorkoutExerciseCard({
                   className="text-xs font-semibold uppercase"
                   style={{ color: accentPrimary }}
                 >
-                  {metricColumnLabel(effectiveMetricColumn)}
+                  {metricColumnLabel(effectiveColumn)}
                 </Text>
                 <Icon name="chevron-down" size={10} color={accentPrimary} />
               </Pressable>
@@ -1847,12 +1847,16 @@ function ActiveWorkoutExerciseCard({
                 <ActiveWorkoutSetRow
                   set={effectiveSet}
                   modality={modality}
+                  loadConvention={exercise.exercise_snapshot?.load_convention}
+                  bodyweightPercentage={
+                    exercise.exercise_snapshot?.bodyweight_percentage
+                  }
                   bodyWeightKg={bodyWeightKg}
                   distanceUnit={distanceUnit}
                   renderKey={renderKey}
                   displayNumber={workingSetNumbers[index]}
                   state={state}
-                  metricColumn={effectiveMetricColumn}
+                  metricColumn={effectiveColumn}
                   weightUnit={weightUnit}
                   previousSet={
                     readOnly ? undefined : (alignedPreviousSets[index] ?? null)

@@ -471,6 +471,18 @@ export default function Medications() {
                       </div>
                     </div>
 
+                    {med.source_id && (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 text-[10px]"
+                        title={t(
+                          'medications.common.appleHealthHint',
+                          'Imported from Apple Health. Changes here do not update Apple Health.'
+                        )}
+                      >
+                        {t('medications.common.appleHealth', 'Apple Health')}
+                      </Badge>
+                    )}
                     {!med.is_active && (
                       <Badge
                         variant="secondary"

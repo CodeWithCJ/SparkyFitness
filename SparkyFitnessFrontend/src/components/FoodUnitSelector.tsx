@@ -49,7 +49,9 @@ import {
   recipeImportInitialQuantity,
   recipeImportNutritionGaps,
   toHourMinute,
+  convertMetricServingForPreference,
   isCookedWeightUnit,
+  toDisplayCarbs,
   type AiConfidence,
   type ConfidenceTone,
 } from '@workspace/shared';
@@ -168,7 +170,8 @@ const FoodUnitSelector = ({
     !!activeAiServiceQuery.data;
 
   // Where the quantity starts (#3929). Editing an entry keeps its own amount.
-  const { quantityMode } = useFoodLoggingPreferences();
+  const { quantityMode, foodServingUnit, carbDisplayBasis } =
+    useFoodLoggingPreferences();
   // A temporary (not yet saved) food has no history to read.
   const lastPortionEnabled =
     open &&
@@ -312,6 +315,56 @@ const FoodUnitSelector = ({
   useEffect(() => {
     quantityEdited.current = false;
   }, [open, food?.id]);
+
+  // #3745: Default raw metric mass/volume servings to oz / fl oz when user prefers imperial.
+  const imperialDefaultApplied = useRef(false);
+  useOnChange(
+    [
+      open,
+      selectedVariant,
+      foodServingUnit,
+      convertibleUnits,
+      lastPortionQuery.isPending,
+      lastPortionQuery.data,
+    ],
+    () => {
+      if (!open) {
+        imperialDefaultApplied.current = false;
+        return;
+      }
+      const hasLastPortion =
+        lastPortionEnabled &&
+        (lastPortionQuery.isPending || Boolean(lastPortionQuery.data));
+      if (
+        imperialDefaultApplied.current ||
+        foodServingUnit !== 'imperial' ||
+        initialUnit ||
+        preserveInitialAmountUnit ||
+        quantityEdited.current ||
+        hasLastPortion ||
+        !selectedVariant
+      ) {
+        return;
+      }
+      const baseUnit = selectedVariant.serving_unit;
+      const converted = convertMetricServingForPreference(
+        selectedVariant.serving_size,
+        baseUnit,
+        foodServingUnit
+      );
+      if (
+        converted.unit !== baseUnit &&
+        convertibleUnits.includes(converted.unit)
+      ) {
+        imperialDefaultApplied.current = true;
+        handleUnitChange(converted.unit);
+        if (quantityMode !== 'blank' && initialQuantity === undefined) {
+          setQuantity(converted.quantity);
+        }
+      }
+    }
+  );
+
   // "Last used" (#3929): once the last logged amount arrives, start from it.
   useOnChange([lastPortionQuery.data, variants], () => {
     const last = lastPortionQuery.data;
@@ -783,7 +836,14 @@ const FoodUnitSelector = ({
     return {
       calories: amount('calories'),
       protein: amount('protein'),
-      carbs: amount('carbs'),
+      carbs:
+        amount('carbs') === null
+          ? null
+          : toDisplayCarbs(
+              amount('carbs'),
+              (activeVariant.dietary_fiber || 0) * ratio,
+              carbDisplayBasis
+            ),
       fat: amount('fat'),
     };
   })();

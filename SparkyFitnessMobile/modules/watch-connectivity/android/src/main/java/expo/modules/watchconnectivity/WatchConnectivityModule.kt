@@ -242,7 +242,8 @@ internal object WatchConnectivityHub {
   data class QueuedHrBatch(
     val event: Map<String, Any?>,
     val fileName: String,
-    var stored: Boolean
+    var stored: Boolean,
+    val legacyTransferKey: String = ""
   )
 
   fun initialize(context: Context) {
@@ -3443,7 +3444,8 @@ internal object WatchConnectivityHub {
                 barrierKey = item.barrierKey,
                 json = item.json,
                 scheduleRetry = false,
-                expectedEpoch = item.startEpoch
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
               )
               if (deferredOwnerEpoch.get() == item.startEpoch) {
                 requestCoalescedRetainedDrain(item.appCtx)
@@ -3468,7 +3470,8 @@ internal object WatchConnectivityHub {
                 barrierKey = null,
                 json = item.json,
                 scheduleRetry = true,
-                expectedEpoch = item.startEpoch
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
               )
             }
           }
@@ -3914,6 +3917,7 @@ internal object WatchConnectivityHub {
         val hasWatchClock = obj.optBoolean("hasWatchClock", false)
         val firstScanEpoch = obj.optLong("firstScanEpoch", 0L).coerceAtLeast(0L)
         val spilledFromPending = obj.optBoolean("spilledFromPending", false)
+        val producerNodeId = obj.optString("producerNodeId", "").trim()
         if (arrival > maxArrival) maxArrival = arrival
         loaded.add(
           DeferredLiveWatchItem(
@@ -3926,7 +3930,8 @@ internal object WatchConnectivityHub {
             hasWatchClock = hasWatchClock,
             firstScanEpoch = firstScanEpoch,
             authGen = effectiveAuthGen,
-            spilledFromPending = spilledFromPending
+            spilledFromPending = spilledFromPending,
+            producerNodeId = producerNodeId
           )
         )
       }
@@ -3988,6 +3993,7 @@ internal object WatchConnectivityHub {
             put("firstScanEpoch", item.firstScanEpoch)
             put("authGen", item.authGen)
             if (item.spilledFromPending) put("spilledFromPending", true)
+            if (item.producerNodeId.isNotEmpty()) put("producerNodeId", item.producerNodeId)
           }
         )
       }
@@ -4069,7 +4075,8 @@ internal object WatchConnectivityHub {
     val hasWatchClock: Boolean,
     val firstScanEpoch: Long = 0L,
     val authGen: Long = 0L,
-    val spilledFromPending: Boolean = false
+    val spilledFromPending: Boolean = false,
+    val producerNodeId: String = ""
   )
 
   private data class LiveMessageOrder(
@@ -4527,7 +4534,8 @@ internal object WatchConnectivityHub {
           hasWatchClock = entry.hasWatchClock,
           causalScanEpoch = effectiveScanEpoch,
           sourceRank = 1,
-          arrivalOrder = entry.arrivalOrder
+          arrivalOrder = entry.arrivalOrder,
+          producerNodeId = entry.producerNodeId
         )
       )
     }
@@ -4625,7 +4633,12 @@ internal object WatchConnectivityHub {
           candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
           continue
         }
-        val outcome = handleIncomingJsonOutcome(appCtx, candidate.json, expectedEpoch = startEpoch)
+        val outcome = handleIncomingJsonOutcome(
+          appCtx,
+          candidate.json,
+          expectedEpoch = startEpoch,
+          producerNodeId = candidate.producerNodeId
+        )
         if (deferredOwnerEpoch.get() != startEpoch) {
           return null
         }
@@ -4712,12 +4725,14 @@ internal object WatchConnectivityHub {
     expectedEpoch: Long,
     requireDurablePersist: Boolean = false,
     spilledFromPending: Boolean = false,
-    replaceTargetRaw: String? = null
+    replaceTargetRaw: String? = null,
+    producerNodeId: String = ""
   ): Pair<Boolean, Boolean> {
     if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
     val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, expectedEpoch)
     if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
     if (requireDurablePersist && !loaded) return false to false
+    val cleanProducerNodeId = producerNodeId.trim()
     val incomingKey = try {
       inboundDedupeKey(JSONObject(json))
     } catch (_: Throwable) {
@@ -4751,7 +4766,8 @@ internal object WatchConnectivityHub {
             seq = order.seq,
             isTerminal = order.isTerminal,
             hasWatchClock = order.hasWatchClock,
-            spilledFromPending = oldItem.spilledFromPending || spilledFromPending
+            spilledFromPending = oldItem.spilledFromPending || spilledFromPending,
+            producerNodeId = cleanProducerNodeId.ifEmpty { oldItem.producerNodeId }
           )
           var i = deferredLiveMessages.lastIndex
           while (i > replaceIdx) {
@@ -4803,7 +4819,8 @@ internal object WatchConnectivityHub {
         arrivalOrder = deferredLiveArrivalCounter.incrementAndGet(),
         hasWatchClock = order.hasWatchClock,
         authGen = currentAuthGen,
-        spilledFromPending = spilledFromPending
+        spilledFromPending = spilledFromPending,
+        producerNodeId = cleanProducerNodeId
       )
       deferredLiveMessages.add(item)
       saved = if (loaded) {
@@ -4817,12 +4834,20 @@ internal object WatchConnectivityHub {
         return false to false
       }
     } else {
-      var upgradedSpill = false
-      if (spilledFromPending && !deferredLiveMessages[existingIdx].spilledFromPending) {
-        deferredLiveMessages[existingIdx] = deferredLiveMessages[existingIdx].copy(spilledFromPending = true)
-        upgradedSpill = true
+      var upgradedExisting = false
+      var currentItem = deferredLiveMessages[existingIdx]
+      if (spilledFromPending && !currentItem.spilledFromPending) {
+        currentItem = currentItem.copy(spilledFromPending = true)
+        upgradedExisting = true
       }
-      if (loaded && (deferredLivePersistDirty || upgradedSpill)) {
+      if (cleanProducerNodeId.isNotEmpty() && currentItem.producerNodeId.isEmpty()) {
+        currentItem = currentItem.copy(producerNodeId = cleanProducerNodeId)
+        upgradedExisting = true
+      }
+      if (upgradedExisting) {
+        deferredLiveMessages[existingIdx] = currentItem
+      }
+      if (loaded && (deferredLivePersistDirty || upgradedExisting)) {
         saved = persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)
         if (requireDurablePersist && !saved) {
           return false to false
@@ -4842,7 +4867,8 @@ internal object WatchConnectivityHub {
     json: String,
     scheduleRetry: Boolean,
     expectedEpoch: Long,
-    requireDurablePersist: Boolean = false
+    requireDurablePersist: Boolean = false,
+    producerNodeId: String = ""
   ): Boolean {
     val (saved, shouldScheduleRetry) = synchronized(inboundLock) {
       deferLiveMessageUnderInboundLock(
@@ -4851,7 +4877,8 @@ internal object WatchConnectivityHub {
         json = json,
         scheduleRetry = scheduleRetry,
         expectedEpoch = expectedEpoch,
-        requireDurablePersist = requireDurablePersist
+        requireDurablePersist = requireDurablePersist,
+        producerNodeId = producerNodeId
       )
     }
     if (shouldScheduleRetry) {
@@ -7626,6 +7653,10 @@ internal object WatchConnectivityHub {
     if (activeOwner.isEmpty()) return null
 
     val explicitOwner = (payload["ownerId"] as? String)?.trim().orEmpty()
+    // Detached batches must explicitly carry their owning config id so an
+    // ownerless/malformed detached payload is dropped rather than attributed
+    // to whichever config happens to be active on the phone.
+    if (payload["allowDetachedSync"] == true && explicitOwner.isEmpty()) return null
     val payloadAccountGen = asDouble(payload["accountGen"])?.toLong()?.takeIf { it > 0L } ?: 0L
     val effectiveWatchGen = if (watchAccountGen > 0L) watchAccountGen else payloadAccountGen
     val sessionId = (payload["sessionId"] as? String)?.trim().orEmpty()
@@ -10229,7 +10260,7 @@ internal object WatchConnectivityHub {
         )
       }
       "heartRateBatch" -> {
-        val event = synchronized(credentialsStateLock) {
+        val (event, rememberResult) = synchronized(credentialsStateLock) {
           if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
             return RouteOutcome.REJECTED
           }
@@ -10242,10 +10273,13 @@ internal object WatchConnectivityHub {
           synchronized(hrLock) {
             val built = buildHeartRateEvent(payload, verifiedOwner)
             rememberHeartRateBatch(context, built)
-            built
           }
         }
-        mod?.emitEvent("onHeartRateBatch", event)
+        when (rememberResult) {
+          HeartRateRememberResult.STORED -> mod?.emitEvent("onHeartRateBatch", event)
+          HeartRateRememberResult.DROPPED -> return RouteOutcome.CONSUMED
+          HeartRateRememberResult.RETRY_LATER -> return RouteOutcome.REJECTED
+        }
       }
       "liveHeartRate" -> {
         val bpm = asDouble(payload["bpm"]) ?: return RouteOutcome.CONSUMED
@@ -10728,7 +10762,16 @@ internal object WatchConnectivityHub {
             droppedHrBatches += 1
             continue
           }
-          hrQueue.add(QueuedHrBatch(event = event, fileName = file.name, stored = true))
+          val loadedClientId = event["clientId"] as? String ?: ""
+          val legacyKey = if (loadedClientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+          hrQueue.add(
+            QueuedHrBatch(
+              event = event,
+              fileName = file.name,
+              stored = true,
+              legacyTransferKey = legacyKey
+            )
+          )
         } catch (_: Throwable) {
           file.delete()
           droppedHrBatches += 1
@@ -10778,6 +10821,24 @@ internal object WatchConnectivityHub {
     )
     asDouble(payload["activeEnergyKcal"])?.let { event["activeEnergyKcal"] = it }
     asDouble(payload["durationMinutes"])?.let { event["durationMinutes"] = it }
+    val isDetached = payload["allowDetachedSync"] == true
+    if (isDetached) {
+      event["allowDetachedSync"] = true
+    }
+    val chunkGroupId = (payload["chunkGroupId"] as? String)?.trim().orEmpty()
+    val chunkIndex = asExactInt(payload["chunkIndex"])
+    val chunkCount = asExactInt(payload["chunkCount"])
+    if (
+      chunkGroupId.isNotEmpty() &&
+      chunkCount != null &&
+      chunkCount > 1 &&
+      chunkIndex != null &&
+      chunkIndex in 0 until chunkCount
+    ) {
+      event["chunkGroupId"] = chunkGroupId
+      event["chunkIndex"] = chunkIndex
+      event["chunkCount"] = chunkCount
+    }
     if (verifiedOwner.isNotEmpty()) {
       event["ownerId"] = verifiedOwner
     }
@@ -10789,28 +10850,93 @@ internal object WatchConnectivityHub {
     return event
   }
 
-  private fun rememberHeartRateBatch(context: Context, event: Map<String, Any?>) {
+  private enum class HeartRateRememberResult {
+    STORED,
+    DROPPED,
+    RETRY_LATER
+  }
+
+  private fun legacyHeartRateDedupeKey(event: Map<String, Any?>): String {
+    val canonical = JSONObject().apply {
+      put("ownerId", event["ownerId"] as? String ?: "")
+      put("sessionId", event["sessionId"] as? String ?: "")
+      put("exerciseEntryId", event["exerciseEntryId"] as? String ?: "")
+      put("samples", toJsonValue(asMapList(event["samples"])) ?: JSONArray())
+      asDouble(event["activeEnergyKcal"])?.let { put("activeEnergyKcal", it) }
+      asDouble(event["durationMinutes"])?.let { put("durationMinutes", it) }
+      (event["chunkGroupId"] as? String)?.takeIf { it.isNotEmpty() }?.let {
+        put("chunkGroupId", it)
+        put("chunkIndex", asExactInt(event["chunkIndex"]) ?: -1)
+        put("chunkCount", asExactInt(event["chunkCount"]) ?: -1)
+      }
+    }.toString()
+    return try {
+      val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(canonical.toByteArray(Charsets.UTF_8))
+      digest.joinToString("") { "%02x".format(it) }
+    } catch (_: Throwable) {
+      canonical
+    }
+  }
+
+  private fun rememberHeartRateBatch(
+    context: Context,
+    event: Map<String, Any?>
+  ): Pair<Map<String, Any?>, HeartRateRememberResult> {
     prepareHrQueue(context)
     val clientId = event["clientId"] as? String ?: ""
-    if (clientId.isNotEmpty() && hrQueue.any { (it.event["clientId"] as? String) == clientId }) {
-      return
+    val legacyTransferKey = if (clientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+    val existing = if (clientId.isNotEmpty()) {
+      hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
+    } else {
+      hrQueue.firstOrNull {
+        (it.event["clientId"] as? String).isNullOrEmpty() &&
+          it.legacyTransferKey.isNotEmpty() &&
+          it.legacyTransferKey == legacyTransferKey
+      }
+    }
+    if (existing != null) {
+      return existing.event to if (existing.stored) {
+        HeartRateRememberResult.STORED
+      } else {
+        HeartRateRememberResult.RETRY_LATER
+      }
     }
     val ownerId = event["ownerId"] as? String ?: ""
     if (ownerId.isEmpty()) {
       droppedHrBatches += 1
-      return
+      return event to HeartRateRememberResult.DROPPED
     }
-    val encoded = mapToJsonObject(event).toString().toByteArray(Charsets.UTF_8)
+    val nowMs = System.currentTimeMillis()
+    val stampedEvent = if (asDouble(event["receivedAtMs"])?.let { it.isFinite() && it > 0.0 } == true) {
+      event
+    } else {
+      LinkedHashMap(event).apply {
+        put("receivedAtMs", nowMs.toDouble())
+      }
+    }
+    val encoded = mapToJsonObject(stampedEvent).toString().toByteArray(Charsets.UTF_8)
     if (encoded.size > HEART_RATE_BATCH_BYTE_LIMIT) {
       droppedHrBatches += 1
-      return
+      return stampedEvent to HeartRateRememberResult.DROPPED
     }
-    val fileName = "${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
+    val fileName = "$nowMs-${UUID.randomUUID()}.json"
     val dir = hrQueueDir(context)
-    val batch = QueuedHrBatch(event = event, fileName = fileName, stored = false)
+    val batch = QueuedHrBatch(
+      event = stampedEvent,
+      fileName = fileName,
+      stored = false,
+      legacyTransferKey = legacyTransferKey
+    )
     batch.stored = writeHrBatch(dir, batch)
     hrQueue.add(batch)
     trimHrQueue(context)
+    val result = if (batch.stored && hrQueue.any { it === batch }) {
+      HeartRateRememberResult.STORED
+    } else {
+      HeartRateRememberResult.RETRY_LATER
+    }
+    return stampedEvent to result
   }
 
   fun pendingHeartRateBatches(context: Context): List<Map<String, Any?>> {
@@ -11080,6 +11206,42 @@ internal object WatchConnectivityHub {
       is Int -> value
       is Number -> value.toInt()
       is String -> value.toIntOrNull()
+      else -> null
+    }
+  }
+
+  private fun asExactInt(value: Any?): Int? {
+    return when (value) {
+      is Int -> value
+      is Short -> value.toInt()
+      is Byte -> value.toInt()
+      is Long ->
+        if (value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) value.toInt() else null
+      is Double ->
+        if (
+          value.isFinite() &&
+          value == kotlin.math.truncate(value) &&
+          value >= Int.MIN_VALUE.toDouble() &&
+          value <= Int.MAX_VALUE.toDouble()
+        ) {
+          value.toInt()
+        } else {
+          null
+        }
+      is Float -> {
+        val d = value.toDouble()
+        if (
+          d.isFinite() &&
+          d == kotlin.math.truncate(d) &&
+          d >= Int.MIN_VALUE.toDouble() &&
+          d <= Int.MAX_VALUE.toDouble()
+        ) {
+          d.toInt()
+        } else {
+          null
+        }
+      }
+      is String -> value.trim().toIntOrNull()
       else -> null
     }
   }

@@ -15,7 +15,9 @@ import { format, parseISO, startOfDay } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { normalizeTimeFormat } from '@/utils/timeFormatters';
 import {
+  type CarbDisplayBasis,
   type FoodQuantityMode,
+  type FoodServingUnitPreference,
   type NutrientDisplayMode,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
@@ -30,6 +32,7 @@ import {
   useUpdatePreferencesMutation,
 } from '@/hooks/Settings/usePreferences';
 import { useQueryClient } from '@tanstack/react-query';
+import { CARB_DISPLAY_BASES } from '@workspace/shared';
 import {
   useCreateWaterContainerMutation,
   useSetPrimaryWaterContainerMutation,
@@ -304,6 +307,8 @@ export interface DefaultPreferences {
   include_bmr_in_net_calories: boolean;
   use_external_bmr: boolean;
   show_net_carbs: boolean;
+  carb_display_basis?: CarbDisplayBasis;
+  default_food_serving_unit?: FoodServingUnitPreference;
   ai_assisted_conversions: boolean;
   fat_breakdown_algorithm: FatBreakdownAlgorithm;
   mineral_calculation_algorithm: MineralCalculationAlgorithm;
@@ -418,6 +423,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     useState<boolean>(false);
   const [useExternalBmr, setUseExternalBmrState] = useState<boolean>(false);
   const [showNetCarbs, setShowNetCarbsState] = useState<boolean>(false);
+  const [carbDisplayBasis, setCarbDisplayBasisState] =
+    useState<CarbDisplayBasis>('total');
   const [addExerciseWaterToGoal, setAddExerciseWaterToGoalState] =
     useState<boolean>(false);
   const [addFoodWaterToIntake, setAddFoodWaterToIntakeState] =
@@ -790,6 +797,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         selected_diet: 'balanced',
         first_day_of_week: 0,
         show_net_carbs: false,
+        carb_display_basis: 'total',
+        default_food_serving_unit: 'metric',
         ai_assisted_conversions: true,
         calorie_safety_floor_mode: 'standard',
         calorie_safety_floor_value: DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
@@ -898,6 +907,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             setUseExternalBmrState(data.use_external_bmr ?? false);
             setShowNetCarbsState(data.show_net_carbs ?? false);
+            setCarbDisplayBasisState(data.carb_display_basis ?? 'total');
             setAddExerciseWaterToGoalState(
               data.add_exercise_water_to_goal ?? false
             );
@@ -1610,6 +1620,26 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [user, loading, loadPreferences, loadNutrientDisplayPreferences]);
 
+  useEffect(() => {
+    return queryClient.getQueryCache().subscribe((event) => {
+      const qk = event.query.queryKey;
+      if (!Array.isArray(qk) || qk[0] !== 'preferences' || qk[1] !== 'user') {
+        return;
+      }
+      const data = event.query.state.data as
+        { carb_display_basis?: unknown } | undefined;
+      if (
+        data &&
+        typeof data.carb_display_basis === 'string' &&
+        (CARB_DISPLAY_BASES as readonly string[]).includes(
+          data.carb_display_basis
+        )
+      ) {
+        setCarbDisplayBasisState(data.carb_display_basis as CarbDisplayBasis);
+      }
+    });
+  }, [queryClient]);
+
   // Signed out: the saved choices live in localStorage.
   useOnChange([user, loading], () => {
     if (!loading && !user) {
@@ -1700,7 +1730,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       bodyFatAlgorithm,
       includeBmrInNetCalories,
       useExternalBmr,
-      showNetCarbs,
+      showNetCarbs: showNetCarbs || carbDisplayBasis === 'excluding_fiber',
       aiAssistedConversions,
       fatBreakdownAlgorithm,
       mineralCalculationAlgorithm,
@@ -1831,6 +1861,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       includeBmrInNetCalories,
       useExternalBmr,
       showNetCarbs,
+      carbDisplayBasis,
       aiAssistedConversions,
       fatBreakdownAlgorithm,
       mineralCalculationAlgorithm,

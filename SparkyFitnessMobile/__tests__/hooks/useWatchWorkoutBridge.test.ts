@@ -49,6 +49,8 @@ import {
 } from '../../src/utils/watchTelemetryPersistence';
 import { ApiError } from '../../src/services/api/errors';
 import { clearServerConfigCache } from '../../src/services/storage';
+import * as sessionAwaitingServer from '../../src/offline/sessionAwaitingServer';
+import type { WatchHeartRateBatchPayload } from '../../modules/watch-connectivity';
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
   getWorkout: jest.fn(),
@@ -176,8 +178,32 @@ function stamp<T extends object>(batch: T): T & { ownerId: string } {
 
 async function useActiveConfig(ownerId: string | null): Promise<void> {
   clearServerConfigCache();
-  if (ownerId) await AsyncStorage.setItem('activeServerConfigId', ownerId);
-  else await AsyncStorage.removeItem('activeServerConfigId');
+  if (ownerId) {
+    const raw = await AsyncStorage.getItem('serverConfigs');
+    let configs: { id: string; url: string; apiKey: string }[] = [];
+    if (raw) {
+      try {
+        configs = JSON.parse(raw) as {
+          id: string;
+          url: string;
+          apiKey: string;
+        }[];
+      } catch {
+        configs = [];
+      }
+    }
+    if (!configs.some((c) => c.id === ownerId)) {
+      configs.push({
+        id: ownerId,
+        url: 'https://sparky.example.com',
+        apiKey: '',
+      });
+      await AsyncStorage.setItem('serverConfigs', JSON.stringify(configs));
+    }
+    await AsyncStorage.setItem('activeServerConfigId', ownerId);
+  } else {
+    await AsyncStorage.removeItem('activeServerConfigId');
+  }
 }
 
 function fire(event: string, payload: unknown) {
@@ -1065,7 +1091,8 @@ describe('useWatchWorkoutBridge', () => {
 
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ hrSamples: expect.any(Array) })
+      expect.objectContaining({ hrSamples: expect.any(Array) }),
+      expect.objectContaining({ id: OWNER })
     );
   });
 
@@ -1131,12 +1158,16 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
     expect(getStore().sessionId).toBeNull();
   });
 
@@ -1292,12 +1323,16 @@ describe('useWatchWorkoutBridge', () => {
       expect.any(String),
       false
     );
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('tells the watch to drop the workout when the phone discards it', async () => {
@@ -1400,15 +1435,21 @@ describe('useWatchWorkoutBridge', () => {
           { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
           { t: '2026-09-17T10:05:00.000Z', bpm: 144 },
         ],
-      })
+      }),
+      expect.objectContaining({ id: OWNER })
     );
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      durationMinutes: 3,
-    });
-    expect(mockAttachTelemetry).not.toHaveBeenCalledWith(
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ durationMinutes: 20 })
+      {
+        durationMinutes: 3,
+      },
+      expect.objectContaining({ id: OWNER })
     );
+    expect(
+      mockAttachTelemetry.mock.calls.filter(
+        ([id, body]) => id === 'ex-uuid-1' && body.durationMinutes === 20
+      )
+    ).toHaveLength(0);
   });
 
   it('does not let a later agreeing batch restore the watch duration', async () => {
@@ -1486,7 +1527,8 @@ describe('useWatchWorkoutBridge', () => {
     expect(posted).not.toContain(999999);
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
-      expect.objectContaining({ durationMinutes: 3 })
+      expect.objectContaining({ durationMinutes: 3 }),
+      expect.objectContaining({ id: OWNER })
     );
   });
 
@@ -1525,14 +1567,18 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:01:00.000Z', bpm: 131 },
-      ],
-      activeEnergyKcal: 20,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:01:00.000Z', bpm: 131 },
+        ],
+        activeEnergyKcal: 20,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('posts the longest duration the watch reported for the exercise', async () => {
@@ -1563,9 +1609,13 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      durationMinutes: 4.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        durationMinutes: 4.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('posts measured energy even when the series is too short to zone', async () => {
@@ -1591,9 +1641,13 @@ describe('useWatchWorkoutBridge', () => {
 
     // hrSamples omitted — one reading spans no time, so there is nothing to
     // bucket into zones — but the calories the watch measured still land.
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      activeEnergyKcal: 9,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        activeEnergyKcal: 9,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('does not double-attach when the watch reports a stop the phone already handled', async () => {
@@ -1673,15 +1727,19 @@ describe('useWatchWorkoutBridge', () => {
     // whatever one post contains, so a tail-only correction would overwrite
     // the workout's figures with its last minute's.
     expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
-    expect(mockAttachTelemetry).toHaveBeenLastCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
-        { t: '2026-09-17T10:00:30.000Z', bpm: 141 },
-      ],
-      activeEnergyKcal: 47,
-    });
+    expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
+          { t: '2026-09-17T10:00:30.000Z', bpm: 141 },
+        ],
+        activeEnergyKcal: 47,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('attaches a final batch for a workout too short to have sent one earlier', async () => {
@@ -1712,13 +1770,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 118 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 124 },
-      ],
-      activeEnergyKcal: 9,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 118 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 124 },
+        ],
+        activeEnergyKcal: 9,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('ignores a batch for a workout that was never this session', async () => {
@@ -1768,13 +1830,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-      activeEnergyKcal: 12.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('skips energy on a batch with no clientId so a redelivery cannot double calories', async () => {
@@ -1811,13 +1877,17 @@ describe('useWatchWorkoutBridge', () => {
 
     // Samples still merge (timestamp-deduped); energy is refused without a
     // clientId because transferUserInfo can redeliver the same delta.
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
-      ],
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          { t: '2026-09-17T10:00:20.000Z', bpm: 134 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('stays subscribed while the server is offline and flushes when it returns', async () => {
@@ -1856,13 +1926,17 @@ describe('useWatchWorkoutBridge', () => {
       await Promise.resolve();
     });
     expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: [
-        { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-        { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-      ],
-      activeEnergyKcal: 12.5,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12.5,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('reports unposted telemetry so the phone only polls while a flush is outstanding', async () => {
@@ -1952,10 +2026,14 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       await Promise.resolve();
     });
 
-    expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-      hrSamples: twoSamples,
-      activeEnergyKcal: 12,
-    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSamples: twoSamples,
+        activeEnergyKcal: 12,
+      },
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it('drops an entry the server permanently rejects instead of retrying it forever', async () => {
@@ -2229,13 +2307,17 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
 
     renderHook(() => useWatchWorkoutBridge(true, true));
     await waitFor(() => {
-      expect(mockAttachTelemetry).toHaveBeenCalledWith('ex-uuid-1', {
-        hrSamples: [
-          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
-          { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
-        ],
-        activeEnergyKcal: 9,
-      });
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        'ex-uuid-1',
+        {
+          hrSamples: [
+            { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+            { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
+          ],
+          activeEnergyKcal: 9,
+        },
+        expect.objectContaining({ id: OWNER })
+      );
     });
   });
 
@@ -20982,6 +21064,3537 @@ describe('useWatchWorkoutBridge detached Wear OS direct-workout fallback and dir
       }
       if (view1Mounted) view1.unmount();
       view2?.unmount();
+    }
+  });
+});
+
+describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () => {
+  const detachedSessionId = '0831e684-d126-4d2c-ad6b-42f130c5b4ad';
+  const ownedEntry1 = '11111111-1111-4111-8111-111111111111';
+  const ownedEntry2 = '22222222-2222-4222-8222-222222222222';
+  const foreignEntry = '99999999-9999-4999-8999-999999999999';
+  const DETACHED_OWNER_CONFIG = {
+    id: OWNER,
+    url: 'https://sparky.example.com',
+    apiKey: '',
+  };
+  const detachedSamples = [
+    { t: '2026-12-10T14:00:00.000Z', bpm: 102 },
+    { t: '2026-12-10T14:00:30.000Z', bpm: 114 },
+  ];
+
+  const makeDetachedServerSession = (
+    id: string = detachedSessionId
+  ): PresetSessionResponse =>
+    makeSession({
+      id,
+      entry_date: '2026-12-10',
+      exercises: [
+        {
+          ...makeSession().exercises[0],
+          id: ownedEntry1,
+        },
+        {
+          ...makeSession().exercises[0],
+          id: ownedEntry2,
+        },
+      ],
+    });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockListeners.clear();
+    queuedHeartRateBatches.length = 0;
+    await settleWatchTelemetryWrites();
+    await AsyncStorage.clear();
+    await AsyncStorage.setItem(
+      'serverConfigs',
+      JSON.stringify([DETACHED_OWNER_CONFIG])
+    );
+    clearServerConfigCache();
+    await useActiveConfig(OWNER);
+    mockPendingHeartRateBatches.mockImplementation(async () => [
+      ...queuedHeartRateBatches,
+    ]);
+    __resetActiveWorkoutStoreForTests();
+    useLiveHeartRateStore.setState({ reading: null });
+    useLiveWorkoutEnergyStore.getState().reset();
+    mockGetWorkout.mockReset();
+    mockAttachTelemetry.mockReset();
+    mockSetEffort.mockReset();
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    mockAttachTelemetry.mockResolvedValue(undefined);
+    mockSetEffort.mockResolvedValue(undefined);
+  });
+
+  it('verifies a detached direct-watch session via getWorkout and attaches HR, calories, and duration', async () => {
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-hr-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 24.5,
+        durationMinutes: 6.25,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 24.5,
+          durationMinutes: 6.25,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    expect(mockGetWorkout).toHaveBeenCalledWith(
+      detachedSessionId,
+      DETACHED_OWNER_CONFIG
+    );
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['detached-hr-1']);
+    });
+  });
+
+  it('dedupes in-flight getWorkout verification across multiple exercises and filters unauthorized entry ids', async () => {
+    let resolveWorkout!: (value: PresetSessionResponse) => void;
+    mockGetWorkout.mockImplementation(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          resolveWorkout = resolve;
+        })
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-ex1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 12,
+        durationMinutes: 5,
+        allowDetachedSync: true,
+      });
+      fire('onHeartRateBatch', {
+        clientId: 'detached-foreign',
+        sessionId: detachedSessionId,
+        exerciseEntryId: foreignEntry,
+        samples: detachedSamples,
+        activeEnergyKcal: 99,
+        durationMinutes: 10,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveWorkout(makeDetachedServerSession());
+    });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 12,
+          durationMinutes: 5,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+    expect(
+      mockAttachTelemetry.mock.calls.filter(([id]) => id === foreignEntry)
+    ).toHaveLength(0);
+  });
+
+  it('drops and acks a detached batch when getWorkout returns 404', async () => {
+    mockGetWorkout.mockRejectedValue(new ApiError('Not found', 404));
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-404',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['detached-404']);
+    });
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    expect(mockAddLog).toHaveBeenCalledWith(
+      expect.stringContaining(`unknown session ${detachedSessionId}`),
+      'WARNING',
+      expect.any(Array)
+    );
+  });
+
+  it('keeps a detached batch unacked on 503 and replays it once the server reconnects', async () => {
+    mockGetWorkout
+      .mockRejectedValueOnce(new ApiError('Unavailable', 503))
+      .mockResolvedValueOnce(makeDetachedServerSession());
+    const onPending = jest.fn();
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected, onPending),
+      { initialProps: { connected: false } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-offline',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 18,
+        durationMinutes: 4.5,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalled();
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    expect(onPending).toHaveBeenCalledWith(true);
+
+    rerender({ connected: true });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 18,
+          durationMinutes: 4.5,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'detached-offline',
+      ]);
+    });
+  });
+
+  it('ignores an in-flight detached resolution if the signed-in account switches', async () => {
+    let resolveWorkout!: (value: PresetSessionResponse) => void;
+    mockGetWorkout.mockImplementation(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          resolveWorkout = resolve;
+        })
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-switch',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 15,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      notifyWatchTelemetryAccountSwitch(async () => [OWNER]);
+    });
+
+    await act(async () => {
+      resolveWorkout(makeDetachedServerSession());
+      await Promise.resolve();
+    });
+
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('waits for all chunks and sorts chronologically when a multi-sample tail chunk arrives before the head chunk', async () => {
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    const tailSamples = [
+      { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+      { t: '2026-12-10T14:01:30.000Z', bpm: 126 },
+    ];
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'chunked-op_chunk_1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: tailSamples,
+        allowDetachedSync: true,
+        chunkGroupId: 'chunked-op',
+        chunkIndex: 1,
+        chunkCount: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'chunked-op_chunk_1',
+      ]);
+    });
+    // Must hold attachment even though the tail chunk has >= 2 samples.
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'chunked-op_chunk_0',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 42,
+        durationMinutes: 12.5,
+        allowDetachedSync: true,
+        chunkGroupId: 'chunked-op',
+        chunkIndex: 0,
+        chunkCount: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+    });
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      ownedEntry1,
+      {
+        hrSamples: [...detachedSamples, ...tailSamples],
+        activeEnergyKcal: 42,
+        durationMinutes: 12.5,
+      },
+      DETACHED_OWNER_CONFIG
+    );
+  });
+
+  it('awaits persisting the dirty replay snapshot before starting ack or attachment', async () => {
+    const order: string[] = [];
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    let notifyWriteStarted!: () => void;
+    const writeStarted = new Promise<void>((resolve) => {
+      notifyWriteStarted = resolve;
+    });
+
+    const setItemSpy = jest.spyOn(AsyncStorage, 'setItem');
+    const prevImpl = setItemSpy.getMockImplementation();
+    let blockedOnce = false;
+    setItemSpy.mockImplementation(async (key: string, value: string) => {
+      if (key === BUFFER_KEY && !blockedOnce) {
+        blockedOnce = true;
+        order.push('write-start');
+        notifyWriteStarted();
+        await writeGate;
+        order.push('write-resolved');
+      }
+      return prevImpl ? prevImpl(key, value) : undefined;
+    });
+    const prevAckImpl = mockAckHeartRateBatches.getMockImplementation();
+    mockAckHeartRateBatches.mockImplementation(async (ids: string[]) => {
+      order.push('ack');
+      return prevAckImpl ? prevAckImpl(ids) : undefined;
+    });
+    mockAttachTelemetry.mockImplementation(async () => {
+      order.push('attach');
+    });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'detached-order',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 20,
+          durationMinutes: 5,
+          allowDetachedSync: true,
+        });
+      });
+
+      await writeStarted;
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Neither ack nor attachment may start while the dirty write is suspended.
+      expect(mockAckHeartRateBatches).not.toHaveBeenCalled();
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      await act(async () => {
+        releaseWrite();
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'detached-order',
+        ]);
+      });
+      expect(order.indexOf('write-resolved')).toBeGreaterThan(
+        order.indexOf('write-start')
+      );
+      expect(order.indexOf('write-resolved')).toBeLessThan(
+        order.indexOf('ack')
+      );
+      expect(order.indexOf('write-resolved')).toBeLessThan(
+        order.indexOf('attach')
+      );
+    } finally {
+      releaseWrite();
+      if (prevImpl) setItemSpy.mockImplementation(prevImpl);
+      else setItemSpy.mockRestore();
+      if (prevAckImpl) mockAckHeartRateBatches.mockImplementation(prevAckImpl);
+    }
+  });
+
+  it('recovers when serverConnected flips true during an in-flight verification that fails with 503', async () => {
+    let rejectFirst!: (err: unknown) => void;
+    mockGetWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((_resolve, reject) => {
+            rejectFirst = reject;
+          })
+      )
+      .mockResolvedValueOnce(makeDetachedServerSession());
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: false } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-mid-reconnect',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 16,
+        durationMinutes: 4,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Server reconnects while the first verification is still pending
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(
+        mockPendingHeartRateBatches.mock.calls.length
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    // Now the stale in-flight verification rejects with 503
+    await act(async () => {
+      rejectFirst(new ApiError('Unavailable', 503));
+    });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 16,
+          durationMinutes: 4,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('does not let a stale A->B->A resolver clear the newer lookup state', async () => {
+    let resolveFirst!: (value: PresetSessionResponse) => void;
+    let resolveSecond!: (value: PresetSessionResponse) => void;
+    mockGetWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    renderHook(() => useWatchWorkoutBridge(true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-r1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch account away and back while R1 is still pending
+    await act(async () => {
+      notifyWatchTelemetryAccountSwitch(async () => [OWNER]);
+    });
+    await waitFor(() => {
+      expect(
+        mockPendingHeartRateBatches.mock.calls.length
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    // R2 starts for the same sessionId
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-r2',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 25,
+        durationMinutes: 6,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+    });
+
+    // Stale R1 resolves first — must NOT wipe R2's held batches or resolving marker
+    await act(async () => {
+      resolveFirst(makeDetachedServerSession());
+      await Promise.resolve();
+    });
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+    // Now R2 resolves and attaches cleanly
+    await act(async () => {
+      resolveSecond(makeDetachedServerSession());
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 25,
+          durationMinutes: 6,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('never evicts unposted detached sessions beyond cap and replays deferred overflow once capacity clears', async () => {
+    const sids = [
+      '10000000-1111-4111-8111-111111111111',
+      '20000000-2222-4222-8222-222222222222',
+      '30000000-3333-4333-8333-333333333333',
+      '40000000-4444-4444-8444-444444444444',
+    ];
+    const entries = [
+      '11111111-aaaa-4aaa-8aaa-111111111111',
+      '22222222-bbbb-4bbb-8bbb-222222222222',
+      '33333333-cccc-4ccc-8ccc-333333333333',
+      '44444444-dddd-4ddd-8ddd-444444444444',
+    ];
+    mockGetWorkout.mockImplementation(async (sid: string) => {
+      const idx = sids.indexOf(sid);
+      return makeSession({
+        id: sid,
+        entry_date: '2026-12-10',
+        exercises: [{ ...makeSession().exercises[0], id: entries[idx] }],
+      });
+    });
+    // Fail attachment initially so all 3 tracked sessions stay unposted.
+    mockAttachTelemetry.mockRejectedValue(new ApiError('Unavailable', 503));
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: `cap-s${i}`,
+          sessionId: sids[i],
+          exerciseEntryId: entries[i],
+          samples: detachedSamples,
+          activeEnergyKcal: 10 + i,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([`cap-s${i}`]);
+      });
+    }
+
+    // 4th detached workout arrives while all 3 tracked sessions are unposted:
+    // it must stay unacked in the native queue and must NOT evict any of the first 3.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'cap-s3',
+        sessionId: sids[3],
+        exerciseEntryId: entries[3],
+        samples: detachedSamples,
+        activeEnergyKcal: 13,
+        allowDetachedSync: true,
+      });
+    });
+    expect(mockGetWorkout).toHaveBeenCalledTimes(3);
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalledWith(['cap-s3']);
+
+    // Server recovers: reconnect flushes all 3 unposted sessions (none lost!)
+    // and then automatically replays, verifies, and attaches the 4th session.
+    mockAttachTelemetry.mockClear();
+    mockAttachTelemetry.mockResolvedValue(undefined);
+    rerender({ connected: false });
+    rerender({ connected: true });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledTimes(4);
+    });
+    for (let i = 0; i < 4; i += 1) {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        entries[i],
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 10 + i,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    }
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['cap-s3']);
+    });
+  });
+
+  it('retries transient getWorkout failures via backoff timer while serverConnected stays true', async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetWorkout
+        .mockRejectedValueOnce(new ApiError('Rate limited', 429))
+        .mockResolvedValueOnce(makeDetachedServerSession());
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'detached-backoff',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 21,
+          durationMinutes: 7,
+          allowDetachedSync: true,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advance past the first 5s backoff delay without flipping `serverConnected`.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(2);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 21,
+            durationMinutes: 7,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not clear a new retryDetachedSessions marker added while pendingHeartRateBatches is in flight', async () => {
+    const onPending = jest.fn();
+    let resolveSecondPending!: (batches: WatchHeartRateBatchPayload[]) => void;
+    mockPendingHeartRateBatches
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise<WatchHeartRateBatchPayload[]>((resolve) => {
+            resolveSecondPending = resolve;
+          })
+      );
+    mockGetWorkout.mockRejectedValueOnce(new ApiError('Unavailable', 503));
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected, onPending),
+      { initialProps: { connected: false } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalledTimes(1);
+    });
+
+    // Start a replayPending call whose `pendingHeartRateBatches()` stays in flight.
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalledTimes(2);
+    });
+
+    // While pendingHeartRateBatches() is in flight, a new detached batch arrives and fails 503.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-race',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 12,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(onPending).toHaveBeenLastCalledWith(true);
+
+    // The earlier pendingHeartRateBatches() resolves with an empty stale snapshot:
+    // it must NOT clear the newly added retry marker.
+    await act(async () => {
+      resolveSecondPending([]);
+      await Promise.resolve();
+    });
+    expect(onPending).toHaveBeenLastCalledWith(true);
+  });
+
+  it('clears detached state and acks held batches on workoutDiscard without touching a live workout or calling deleteWorkout', async () => {
+    const mockDelete = deleteWorkout as jest.MockedFunction<
+      typeof deleteWorkout
+    >;
+    mockDelete.mockClear();
+    const onPending = jest.fn();
+    let resolveWorkout!: (value: PresetSessionResponse) => void;
+    mockGetWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          resolveWorkout = resolve;
+        })
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true, onPending));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Phone has a separate live workout running.
+    act(() => {
+      getStore().startWorkout(makeSession({ id: 'live-phone-session' }), {
+        createdByLiveStart: true,
+      });
+    });
+
+    // Detached direct-watch batch begins resolving.
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-to-discard',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 14,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(onPending).toHaveBeenLastCalledWith(true);
+
+    // Watch discards the detached direct-watch session.
+    await act(async () => {
+      fire('onWorkoutDiscard', { sessionId: detachedSessionId });
+      await Promise.resolve();
+    });
+
+    // Live workout is untouched and deleteWorkout is NOT called.
+    expect(getStore().sessionId).toBe('live-phone-session');
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+      'detached-to-discard',
+    ]);
+    expect(onPending).toHaveBeenLastCalledWith(false);
+
+    // Even if the in-flight getWorkout resolves later, nothing attaches.
+    await act(async () => {
+      resolveWorkout(makeDetachedServerSession());
+      await Promise.resolve();
+    });
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+    // A late detached batch for the discarded session is dropped and acked.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'detached-late-after-discard',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 8,
+        allowDetachedSync: true,
+      });
+    });
+    expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+      'detached-late-after-discard',
+    ]);
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('protects in-flight flushing sessions from eviction during POST and replays deferred overflow after settle', async () => {
+    const sids = [
+      '10000001-1111-4111-8111-111111111111',
+      '20000002-2222-4222-8222-222222222222',
+      '30000003-3333-4333-8333-333333333333',
+      '40000004-4444-4444-8444-444444444444',
+    ];
+    const entries = [
+      '11111112-aaaa-4aaa-8aaa-111111111111',
+      '22222223-bbbb-4bbb-8bbb-222222222222',
+      '33333334-cccc-4ccc-8ccc-333333333333',
+      '44444445-dddd-4ddd-8ddd-444444444444',
+    ];
+    mockGetWorkout.mockImplementation(async (sid: string) => {
+      const idx = sids.indexOf(sid);
+      return makeSession({
+        id: sid,
+        entry_date: '2026-12-10',
+        exercises: [{ ...makeSession().exercises[0], id: entries[idx] }],
+      });
+    });
+
+    const pendingPosts: {
+      entryId: string;
+      resolve: () => void;
+      reject: (err: unknown) => void;
+    }[] = [];
+    mockAttachTelemetry.mockImplementation((entryId: string) => {
+      if (pendingPosts.length < 3) {
+        return new Promise<void>((resolve, reject) => {
+          pendingPosts.push({ entryId, resolve, reject });
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Kick off 3 detached workouts whose attach POSTs stay in-flight (`unposted` was cleared before await).
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: `inflight-s${i}`,
+          sessionId: sids[i],
+          exerciseEntryId: entries[i],
+          samples: detachedSamples,
+          activeEnergyKcal: 10 + i,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(pendingPosts.length).toBe(i + 1);
+      });
+    }
+
+    // 4th detached workout arrives while all 3 POSTs are still in-flight:
+    // none of the 3 may be evicted, and the 4th must stay unacked in the native queue.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'inflight-s3',
+        sessionId: sids[3],
+        exerciseEntryId: entries[3],
+        samples: detachedSamples,
+        activeEnergyKcal: 13,
+        allowDetachedSync: true,
+      });
+    });
+    expect(mockGetWorkout).toHaveBeenCalledTimes(3);
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalledWith(['inflight-s3']);
+
+    // First in-flight POST rejects with 503 (must still be tracked and retried!),
+    // while posts 2 and 3 succeed (freeing capacity so the 4th replays immediately).
+    await act(async () => {
+      pendingPosts[0].reject(new ApiError('Unavailable', 503));
+      pendingPosts[1].resolve();
+      pendingPosts[2].resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['inflight-s3']);
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        entries[3],
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 13,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+
+    // Reconnect retries the 1st session whose POST rejected with 503 — proving it was never evicted.
+    rerender({ connected: false });
+    rerender({ connected: true });
+    await waitFor(() => {
+      const s0Calls = mockAttachTelemetry.mock.calls.filter(
+        ([entryId]) => entryId === entries[0]
+      );
+      expect(s0Calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('ignores a stale armed workoutDiscard after a re-armed session already finished', async () => {
+    mockAttachTelemetry.mockRejectedValueOnce(new ApiError('Offline', 503));
+    const { rerender } = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useWatchWorkoutBridge(true, connected),
+      { initialProps: { connected: true } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Start and arm session-1 at armedAt=2_000_000, buffer HR, then end on phone (503 keeps it unposted).
+    act(() => {
+      getStore().startWorkout(makeSession({ id: 'session-rearmed' }));
+      useActiveWorkoutStore.setState({ watchArmedAt: 2_000_000 });
+    });
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'rearmed-hr-1',
+        sessionId: 'session-rearmed',
+        exerciseEntryId: 'ex-uuid-1',
+        samples: detachedSamples,
+        activeEnergyKcal: 19,
+      });
+    });
+    await act(async () => {
+      getStore().clearWorkout();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+    });
+
+    // Stale discard from earlier arm (1_000_000) arrives after session-rearmed finished.
+    await act(async () => {
+      fire('onWorkoutDiscard', {
+        sessionId: 'session-rearmed',
+        armedAt: 1_000_000,
+      });
+      await Promise.resolve();
+    });
+
+    // Reconnect must STILL attach session-rearmed's telemetry (buffer was NOT wiped or marked discarded).
+    mockAttachTelemetry.mockResolvedValueOnce(undefined);
+    rerender({ connected: false });
+    rerender({ connected: true });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
+    });
+    expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+      'ex-uuid-1',
+      expect.objectContaining({
+        hrSamples: detachedSamples,
+        activeEnergyKcal: 19,
+      }),
+      DETACHED_OWNER_CONFIG
+    );
+  });
+
+  it('triggers replay of deferred detached sessions when a non-live tracked session is discarded', async () => {
+    const sids = [
+      '10000010-1111-4111-8111-111111111111',
+      '20000020-2222-4222-8222-222222222222',
+      '30000030-3333-4333-8333-333333333333',
+      '40000040-4444-4444-8444-444444444444',
+    ];
+    const entries = [
+      '11111120-aaaa-4aaa-8aaa-111111111111',
+      '22222230-bbbb-4bbb-8bbb-222222222222',
+      '33333340-cccc-4ccc-8ccc-333333333333',
+      '44444450-dddd-4ddd-8ddd-444444444444',
+    ];
+    mockGetWorkout.mockImplementation(async (sid: string) => {
+      const idx = sids.indexOf(sid);
+      return makeSession({
+        id: sid,
+        entry_date: '2026-12-10',
+        exercises: [{ ...makeSession().exercises[0], id: entries[idx] }],
+      });
+    });
+    mockAttachTelemetry.mockRejectedValue(new ApiError('Unavailable', 503));
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: `disc-cap-s${i}`,
+          sessionId: sids[i],
+          exerciseEntryId: entries[i],
+          samples: detachedSamples,
+          activeEnergyKcal: 10 + i,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          `disc-cap-s${i}`,
+        ]);
+      });
+    }
+
+    // 4th detached session is deferred because 3 unposted sessions hold capacity.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'disc-cap-s3',
+        sessionId: sids[3],
+        exerciseEntryId: entries[3],
+        samples: detachedSamples,
+        activeEnergyKcal: 13,
+        allowDetachedSync: true,
+      });
+    });
+    expect(mockGetWorkout).toHaveBeenCalledTimes(3);
+
+    // Discarding non-live tracked session sids[0] frees capacity and immediately replays sids[3].
+    mockAttachTelemetry.mockResolvedValue(undefined);
+    await act(async () => {
+      fire('onWorkoutDiscard', { sessionId: sids[0] });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledWith(
+        sids[3],
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        entries[3],
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 13,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('reschedules detached retry backoff when pendingHeartRateBatches rejects during a timer tick', async () => {
+    jest.useFakeTimers();
+    try {
+      let pendingCalls = 0;
+      mockPendingHeartRateBatches.mockImplementation(async () => {
+        pendingCalls += 1;
+        // 1st call: initial restore; 2nd call (5s timer tick): transient bridge read failure;
+        // 3rd call (15s rescheduled timer tick): succeeds and returns queued batch.
+        if (pendingCalls === 2) {
+          throw new Error('Native queue temporarily locked');
+        }
+        return [...queuedHeartRateBatches];
+      });
+      mockGetWorkout
+        .mockRejectedValueOnce(new ApiError('Unavailable', 503))
+        .mockResolvedValueOnce(makeDetachedServerSession());
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalledTimes(1);
+      });
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'detached-replay-catch',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 17,
+          durationMinutes: 5,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      // First backoff tick (5s) hits `pendingHeartRateBatches` rejection -> must reschedule (15s).
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      expect(pendingCalls).toBe(2);
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Second backoff tick (15s) succeeds without `serverConnected` ever changing.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 17,
+            durationMinutes: 5,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reconciles pre-restore armed discards against restored armedAt (dropping matches, preserving newer arms)', async () => {
+    const savedMap = new Map<string, WatchTelemetrySessionState>([
+      [
+        'session-discarded-match',
+        {
+          samples: new Map([[ownedEntry1, detachedSamples]]),
+          energy: new Map([[ownedEntry1, 15]]),
+          durations: new Map(),
+          durationFromTimeline: false,
+          handledBatchClientIds: new Set(['pre-restore-1']),
+          entryDate: '2026-12-10',
+          unposted: true,
+          endedAt: 1_000_500,
+          attribution: null,
+          armedAt: 1_000_000,
+        },
+      ],
+      [
+        'session-newer-arm',
+        {
+          samples: new Map([[ownedEntry2, detachedSamples]]),
+          energy: new Map([[ownedEntry2, 22]]),
+          durations: new Map(),
+          durationFromTimeline: false,
+          handledBatchClientIds: new Set(['pre-restore-2']),
+          entryDate: '2026-12-10',
+          unposted: true,
+          endedAt: 2_005_000,
+          attribution: null,
+          armedAt: 2_000_000,
+        },
+      ],
+    ]);
+    await AsyncStorage.setItem(BUFFER_KEY, serializeWatchTelemetry(savedMap));
+
+    let releaseRead!: () => void;
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let notifyReadStarted!: () => void;
+    const readStarted = new Promise<void>((resolve) => {
+      notifyReadStarted = resolve;
+    });
+    const getItemSpy = jest.spyOn(AsyncStorage, 'getItem');
+    const prevGetItem = getItemSpy.getMockImplementation();
+    let gatedOnce = false;
+    getItemSpy.mockImplementation(async (key: string) => {
+      if (key === BUFFER_KEY && !gatedOnce) {
+        gatedOnce = true;
+        notifyReadStarted();
+        await readGate;
+      }
+      return prevGetItem ? prevGetItem(key) : null;
+    });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await readStarted;
+
+      // Both armed discards arrive BEFORE `readWatchTelemetry` resolves.
+      await act(async () => {
+        fire('onWorkoutDiscard', {
+          sessionId: 'session-discarded-match',
+          armedAt: 1_000_500, // within 2000ms of saved armedAt=1_000_000 -> drop!
+        });
+        fire('onWorkoutDiscard', {
+          sessionId: 'session-newer-arm',
+          armedAt: 1_000_000, // >2000ms older than saved armedAt=2_000_000 -> preserve!
+        });
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        releaseRead();
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry2,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 22,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+      expect(
+        mockAttachTelemetry.mock.calls.filter(([id]) => id === ownedEntry1)
+      ).toHaveLength(0);
+    } finally {
+      if (prevGetItem) getItemSpy.mockImplementation(prevGetItem);
+      else getItemSpy.mockRestore();
+    }
+  });
+
+  it('does not let a settling POST from an earlier account epoch decrement the new epoch in-flight flush counter', async () => {
+    const sids = [
+      '50000001-1111-4111-8111-111111111111',
+      '60000002-2222-4222-8222-222222222222',
+      '70000003-3333-4333-8333-333333333333',
+      '80000004-4444-4444-8444-444444444444',
+    ];
+    const entries = [
+      '51111112-aaaa-4aaa-8aaa-111111111111',
+      '62222223-bbbb-4bbb-8bbb-222222222222',
+      '73333334-cccc-4ccc-8ccc-333333333333',
+      '84444445-dddd-4ddd-8ddd-444444444444',
+    ];
+    mockGetWorkout.mockImplementation(async (sid: string) => {
+      const idx = sids.indexOf(sid);
+      return makeSession({
+        id: sid,
+        entry_date: '2026-12-10',
+        exercises: [{ ...makeSession().exercises[0], id: entries[idx] }],
+      });
+    });
+
+    const epoch1Resolvers: (() => void)[] = [];
+    const epoch2Resolvers: (() => void)[] = [];
+    let inEpoch2 = false;
+    mockAttachTelemetry.mockImplementation(() => {
+      if (!inEpoch2) {
+        return new Promise<void>((resolve) => {
+          epoch1Resolvers.push(resolve);
+        });
+      }
+      if (epoch2Resolvers.length < 3) {
+        return new Promise<void>((resolve) => {
+          epoch2Resolvers.push(resolve);
+        });
+      }
+      return Promise.resolve();
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalledTimes(1);
+    });
+
+    // Epoch 1 starts an in-flight POST for sids[0].
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'ep1-s0',
+        sessionId: sids[0],
+        exerciseEntryId: entries[0],
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(epoch1Resolvers.length).toBe(1);
+    });
+
+    // Switch account epoch while Epoch 1's POST is still in flight.
+    inEpoch2 = true;
+    await act(async () => {
+      notifyWatchTelemetryAccountSwitch(async () => [OWNER]);
+    });
+    await waitFor(() => {
+      expect(
+        mockPendingHeartRateBatches.mock.calls.length
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    // Epoch 2 starts 3 in-flight POSTs (including reusing sids[0]).
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: `ep2-s${i}`,
+          sessionId: sids[i],
+          exerciseEntryId: entries[i],
+          samples: detachedSamples,
+          activeEnergyKcal: 20 + i,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(epoch2Resolvers.length).toBe(i + 1);
+      });
+    }
+
+    // Epoch 1's stale POST for sids[0] settles now: must NOT decrement Epoch 2's
+    // in-flight counter for sids[0] or let a 4th session evict it.
+    await act(async () => {
+      epoch1Resolvers[0]();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'ep2-s3',
+        sessionId: sids[3],
+        exerciseEntryId: entries[3],
+        samples: detachedSamples,
+        activeEnergyKcal: 23,
+        allowDetachedSync: true,
+      });
+    });
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalledWith(['ep2-s3']);
+
+    // Once Epoch 2's POSTs settle, capacity clears and ep2-s3 replays and attaches.
+    await act(async () => {
+      for (const r of epoch2Resolvers) r();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['ep2-s3']);
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        entries[3],
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 23,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('does not attach telemetry when session is discarded while isSessionAwaitingServer is pending', async () => {
+    let releaseAwaitingCheck: (value: boolean) => void = () => {};
+    let notifyCheckStarted!: () => void;
+    const checkStarted = new Promise<void>((resolve) => {
+      notifyCheckStarted = resolve;
+    });
+    const awaitingSpy = jest
+      .spyOn(sessionAwaitingServer, 'isSessionAwaitingServer')
+      .mockImplementationOnce(async () => {
+        notifyCheckStarted();
+        return new Promise<boolean>((resolve) => {
+          releaseAwaitingCheck = resolve;
+        });
+      });
+
+    try {
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'discard-mid-await',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 18,
+          durationMinutes: 4,
+          allowDetachedSync: true,
+        });
+      });
+
+      await checkStarted;
+      await act(async () => {
+        fire('onWorkoutDiscard', { sessionId: detachedSessionId });
+        releaseAwaitingCheck(false);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    } finally {
+      releaseAwaitingCheck(false);
+      awaitingSpy.mockRestore();
+    }
+  });
+
+  it('cancels in-flight detached verification when bridge is disabled and replays on re-enable', async () => {
+    let resolveGet!: (session: PresetSessionResponse) => void;
+    mockGetWorkout
+      .mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            resolveGet = resolve;
+          })
+      )
+      .mockResolvedValueOnce(makeDetachedServerSession());
+
+    const { rerender } = renderHook(
+      ({ isEnabled }: { isEnabled: boolean }) =>
+        useWatchWorkoutBridge(isEnabled, true),
+      { initialProps: { isEnabled: true } }
+    );
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'disable-inflight-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 16,
+        durationMinutes: 3.5,
+        allowDetachedSync: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Disable the bridge while getWorkout is still in flight.
+    rerender({ isEnabled: false });
+
+    await act(async () => {
+      resolveGet(makeDetachedServerSession());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Returning getWorkout must not attach or ack while disabled.
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+    expect(mockAckHeartRateBatches).not.toHaveBeenCalled();
+    expect(queuedHeartRateBatches).toHaveLength(1);
+
+    // Re-enabling replays the unacked native batch and attaches cleanly.
+    rerender({ isEnabled: true });
+
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 16,
+          durationMinutes: 3.5,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'disable-inflight-1',
+      ]);
+    });
+  });
+
+  it('routes non-live detached workoutEffort through the owner-checked detached queue even after telemetry already verified the session', async () => {
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Telemetry verifies detachedSessionId and inserts it into sessionsRef first.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'effort-order-hr-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 15,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 15,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+
+    // A detached effort with a mismatched owner must be ignored rather than falling through.
+    await act(async () => {
+      fire('onWorkoutEffort', {
+        clientId: 'det-effort-wrong-owner',
+        sessionId: detachedSessionId,
+        rating: 9,
+        ownerId: 'other-server',
+        allowDetachedSync: true,
+        exerciseEntryId: ownedEntry1,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockSetEffort).not.toHaveBeenCalled();
+
+    // A matching detached effort goes through the durable detached queue and acks its native event.
+    await act(async () => {
+      fire('onWorkoutEffort', {
+        clientId: 'det-effort-ok',
+        sessionId: detachedSessionId,
+        rating: 8,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        exerciseEntryId: ownedEntry1,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(mockSetEffort).toHaveBeenCalledWith(
+        ownedEntry1,
+        8,
+        DETACHED_OWNER_CONFIG
+      );
+    });
+    await waitFor(() => {
+      expect(mockAckDetachedWorkoutEvent).toHaveBeenCalledWith(
+        'workoutEffort',
+        OWNER,
+        `effort:${detachedSessionId}:8`
+      );
+    });
+  });
+
+  it('persists unposted: true on disk when another whole-map write occurs while an attach POST is in flight', async () => {
+    let releasePost!: () => void;
+    let notifyPostStarted!: () => void;
+    const postStarted = new Promise<void>((resolve) => {
+      notifyPostStarted = resolve;
+    });
+    mockAttachTelemetry.mockImplementationOnce(() => {
+      notifyPostStarted();
+      return new Promise<void>((resolve) => {
+        releasePost = resolve;
+      });
+    });
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'inflight-persist-s1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 20,
+        allowDetachedSync: true,
+      });
+    });
+    await postStarted;
+
+    // Trigger a separate whole-map persistence write (a live workout batch) while s1's POST is in flight.
+    act(() => {
+      getStore().startWorkout(makeSession({ id: 'live-concurrent-write' }));
+    });
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'live-concurrent-hr',
+        sessionId: 'live-concurrent-write',
+        exerciseEntryId: 'ex-uuid-1',
+        samples: detachedSamples,
+        activeEnergyKcal: 5,
+      });
+      await settleWatchTelemetryWrites();
+    });
+
+    const createBlank = (
+      entryDate: string | null
+    ): WatchTelemetrySessionState => ({
+      samples: new Map(),
+      energy: new Map(),
+      durations: new Map(),
+      durationFromTimeline: false,
+      handledBatchClientIds: new Set(),
+      entryDate,
+      unposted: false,
+      endedAt: null,
+      attribution: null,
+    });
+    const midFlightRestored = await readWatchTelemetry(createBlank, OWNER);
+    expect(midFlightRestored.get(detachedSessionId)?.unposted).toBe(true);
+
+    // Once the POST finishes, persisted state updates to unposted: false.
+    await act(async () => {
+      releasePost();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(async () => {
+      await settleWatchTelemetryWrites();
+      const settledRestored = await readWatchTelemetry(createBlank, OWNER);
+      expect(settledRestored.get(detachedSessionId)?.unposted).toBe(false);
+    });
+  });
+
+  it('releases an incomplete chunk group after the bounded wait window so partial telemetry attaches and capacity frees', async () => {
+    jest.useFakeTimers();
+    try {
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:01:00.000Z', bpm: 120 },
+        { t: '2026-12-10T14:01:30.000Z', bpm: 125 },
+      ];
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'orphan-chunk-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: partialSamples,
+          activeEnergyKcal: 18,
+          allowDetachedSync: true,
+          chunkGroupId: 'orphan-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'orphan-chunk-1',
+        ]);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Still held before the 2-minute timeout expires.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(119_000);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Reaching 120s releases the incomplete group and attaches the received partial telemetry.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 18,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('retries failed telemetry attachments via backed-off timer while serverConnected stays true and cancels on discard', async () => {
+    jest.useFakeTimers();
+    try {
+      mockAttachTelemetry
+        .mockRejectedValueOnce(new ApiError('Unavailable', 503))
+        .mockResolvedValueOnce(undefined);
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'flush-retry-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 14,
+          durationMinutes: 4,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+
+      // Advance past the 5s backoff delay without flipping serverConnected.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
+      });
+      expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 14,
+          durationMinutes: 4,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+
+      // Verify discard cancels any scheduled flush retry timer for another session.
+      const secondSid = '99999999-1111-4111-8111-111111111111';
+      mockGetWorkout.mockResolvedValueOnce(
+        makeSession({
+          id: secondSid,
+          entry_date: '2026-12-10',
+          exercises: [{ ...makeSession().exercises[0], id: ownedEntry2 }],
+        })
+      );
+      mockAttachTelemetry.mockRejectedValueOnce(
+        new ApiError('Rate limited', 429)
+      );
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'flush-retry-discard',
+          sessionId: secondSid,
+          exerciseEntryId: ownedEntry2,
+          samples: detachedSamples,
+          activeEnergyKcal: 9,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(3);
+      });
+
+      await act(async () => {
+        fire('onWorkoutDiscard', { sessionId: secondSid });
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      expect(mockAttachTelemetry).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('aborts telemetry flush without posting if the active server config in storage switches before accountEpoch advances', async () => {
+    const OTHER_CONFIG = {
+      id: 'server-b',
+      name: 'Other Server',
+      url: 'https://other.example.com',
+      apiKey: '',
+    };
+    let releaseGet!: (session: PresetSessionResponse) => void;
+    mockGetWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          releaseGet = resolve;
+        })
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    act(() => {
+      fire('onHeartRateBatch', {
+        clientId: 'pin-mismatch-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 19,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch active server in storage WITHOUT firing account-switch callback yet.
+    await AsyncStorage.setItem(
+      'serverConfigs',
+      JSON.stringify([DETACHED_OWNER_CONFIG, OTHER_CONFIG])
+    );
+    await AsyncStorage.setItem('activeServerConfigId', OTHER_CONFIG.id);
+    clearServerConfigCache();
+
+    await act(async () => {
+      releaseGet(makeDetachedServerSession());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockAttachTelemetry).not.toHaveBeenCalled();
+  });
+
+  it('uses an absolute chunk-release deadline so slow sibling entry POSTs do not extend the 120s cap', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseFirstEntry!: () => void;
+      let notifyFirstStarted!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        notifyFirstStarted = resolve;
+      });
+      mockAttachTelemetry
+        .mockImplementationOnce(() => {
+          notifyFirstStarted();
+          return new Promise<void>((resolve) => {
+            releaseFirstEntry = resolve;
+          });
+        })
+        .mockResolvedValue(undefined);
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:02:00.000Z', bpm: 118 },
+        { t: '2026-12-10T14:02:30.000Z', bpm: 124 },
+      ];
+      // First deliver an incomplete chunk group for ownedEntry2 (firstSeenAt = t0).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'abs-deadline-ex2-chunk1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+          chunkGroupId: 'abs-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'abs-deadline-ex2-chunk1',
+        ]);
+      });
+
+      // Now deliver ownedEntry1, triggering a flush whose POST for ownedEntry1 takes 30s.
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'abs-deadline-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 15,
+          allowDetachedSync: true,
+        });
+      });
+      await firstStarted;
+
+      // 30s elapse while ownedEntry1's POST is in flight; then it finishes.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+        releaseFirstEntry();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Only 90s remain until t0 + 120s — advancing 90s must release ownedEntry2 right on time!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(90_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 11,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('captures detached chunk arrival time before slow getWorkout verification so verification latency does not extend the 120s cap', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseGet!: (session: PresetSessionResponse) => void;
+      mockGetWorkout.mockImplementationOnce(
+        () =>
+          new Promise<PresetSessionResponse>((resolve) => {
+            releaseGet = resolve;
+          })
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:10:00.000Z', bpm: 121 },
+        { t: '2026-12-10T14:10:30.000Z', bpm: 127 },
+      ];
+      // Arrive at t0 while getWorkout(detachedSessionId) is slow.
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'slow-verify-chunk-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 13,
+          allowDetachedSync: true,
+          chunkGroupId: 'slow-verify-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockGetWorkout).toHaveBeenCalledTimes(1);
+      });
+
+      // 40s elapse before getWorkout resolves.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(40_000);
+        releaseGet(makeDetachedServerSession());
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'slow-verify-chunk-1',
+        ]);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Only 80s remain until t0 + 120s — advancing 80s must release the incomplete chunk group!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(80_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 13,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('schedules the earlier incomplete-chunk release timer even when a sibling entry has a retryable failure on longer backoff', async () => {
+    jest.useFakeTimers();
+    try {
+      let failOwnedEntry1 = true;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1 && failOwnedEntry1) {
+          throw new ApiError('temporary unavailable', 503);
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const partialSamples = [
+        { t: '2026-12-10T14:20:00.000Z', bpm: 123 },
+        { t: '2026-12-10T14:20:30.000Z', bpm: 129 },
+      ];
+      // Deliver incomplete chunk group for ownedEntry2 (deadline = t0 + 120s) and failing ownedEntry1.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-chunk-ex2-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: partialSamples,
+          activeEnergyKcal: 14,
+          allowDetachedSync: true,
+          chunkGroupId: 'backoff-group',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-fail-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 16,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          expect.anything(),
+          DETACHED_OWNER_CONFIG
+        );
+      });
+
+      // Backoff sequence for detached telemetry is 2s -> 5s -> 15s -> 30s -> 60s.
+      // Advance 112s (2+5+15+30+60 = 112s) so ownedEntry1 is now on 60s backoff, while
+      // ownedEntry2's 120s chunk deadline is only 8s away (much sooner than 60s!).
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(112_000);
+      });
+      expect(
+        mockAttachTelemetry.mock.calls.some(([id]) => id === ownedEntry2)
+      ).toBe(false);
+
+      // Advancing just 8s (to t0 + 120s, well before the 60s retry backoff) must release ownedEntry2!
+      failOwnedEntry1 = false;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(8_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: partialSamples,
+            activeEnergyKcal: 14,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('retains earliest chunk arrival timestamp across MAX_TRACKED_SESSIONS overflow deferral', async () => {
+    jest.useFakeTimers();
+    try {
+      const fillerIds = [
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+      ];
+      const fillerEntryIds = [
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+      ];
+      const overflowSessionId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const overflowEntryId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+      mockGetWorkout.mockImplementation(async (sessionId: string) => {
+        const fillerIdx = fillerIds.indexOf(sessionId);
+        if (fillerIdx >= 0) {
+          return {
+            ...makeDetachedServerSession(sessionId),
+            exercises: [
+              {
+                id: fillerEntryIds[fillerIdx],
+                exercise_id: 1,
+                exercise_name: 'Bench',
+                sets: [],
+              },
+            ],
+          } as unknown as PresetSessionResponse;
+        }
+        return {
+          ...makeDetachedServerSession(overflowSessionId),
+          exercises: [
+            {
+              id: overflowEntryId,
+              exercise_id: 2,
+              exercise_name: 'Row',
+              sets: [],
+            },
+          ],
+        } as unknown as PresetSessionResponse;
+      });
+
+      let allowFillerAttach = false;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (fillerEntryIds.includes(entryId) && !allowFillerAttach) {
+          throw new ApiError('temporary unavailable', 503);
+        }
+      });
+
+      const overflowChunk = {
+        clientId: 'overflow-chunk-1',
+        sessionId: overflowSessionId,
+        exerciseEntryId: overflowEntryId,
+        samples: [
+          { t: '2026-12-10T14:30:00.000Z', bpm: 122 },
+          { t: '2026-12-10T14:30:30.000Z', bpm: 128 },
+        ],
+        activeEnergyKcal: 12,
+        allowDetachedSync: true,
+        chunkGroupId: 'overflow-group',
+        chunkIndex: 1,
+        chunkCount: 2,
+        ownerId: OWNER,
+      };
+      let overflowQueuedInNative = false;
+      mockPendingHeartRateBatches.mockImplementation(async () =>
+        overflowQueuedInNative ? [overflowChunk] : []
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Fill all 3 MAX_TRACKED_SESSIONS slots with unposted failing sessions.
+      for (let i = 0; i < fillerIds.length; i += 1) {
+        await act(async () => {
+          fire('onHeartRateBatch', {
+            clientId: `filler-${i}`,
+            sessionId: fillerIds[i],
+            exerciseEntryId: fillerEntryIds[i],
+            samples: detachedSamples,
+            activeEnergyKcal: 10,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(mockAckHeartRateBatches).toHaveBeenCalledWith([`filler-${i}`]);
+        });
+      }
+
+      // Now deliver the 4th session's incomplete chunk at t0: rejected by MAX_TRACKED_SESSIONS
+      // capacity guard (stays unacked in native queue), yet earliest arrival t0 must be captured!
+      overflowQueuedInNative = true;
+      await act(async () => {
+        fire('onHeartRateBatch', overflowChunk);
+      });
+      expect(mockGetWorkout).not.toHaveBeenCalledWith(
+        overflowSessionId,
+        expect.anything()
+      );
+
+      // 40s pass while slots remain full; then filler slots clear and native replays overflowChunk.
+      allowFillerAttach = true;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(40_000);
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'overflow-chunk-1',
+        ]);
+      });
+      overflowQueuedInNative = false;
+      expect(
+        mockAttachTelemetry.mock.calls.some(([id]) => id === overflowEntryId)
+      ).toBe(false);
+
+      // Only 80s remain until t0 + 120s — advancing 80s must release overflowEntryId!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(80_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          overflowEntryId,
+          {
+            hrSamples: overflowChunk.samples,
+            activeEnergyKcal: 12,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('defers phone-started flush retryably when active ServerConfig is transiently missing instead of posting unpinned', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T16:00:00.000Z'));
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      act(() => {
+        getStore().startWorkout(makeSession());
+      });
+      act(() => {
+        fire('onHeartRateBatch', {
+          clientId: 'phone-missing-cfg-1',
+          sessionId: 'session-1',
+          exerciseEntryId: 'ex-uuid-1',
+          samples: detachedSamples,
+          activeEnergyKcal: 18,
+        });
+      });
+
+      // Remove serverConfigs before finishing so getActiveServerConfig() resolves null.
+      await AsyncStorage.removeItem('serverConfigs');
+      clearServerConfigCache();
+
+      await act(async () => {
+        getStore().clearWorkout();
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+
+      // Must NOT fall back to 2-arg unpinned attachExerciseEntryWatchTelemetry.
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Restore serverConfigs and let the scheduled retry fire.
+      await AsyncStorage.setItem(
+        'serverConfigs',
+        JSON.stringify([DETACHED_OWNER_CONFIG])
+      );
+      clearServerConfigCache();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_500);
+      });
+
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          'ex-uuid-1',
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 18,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('expires each incomplete chunk group on its own 120s deadline so a newer group keeps its full wait window', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T16:10:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Group A chunk 0/2 arrives at t0.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'stagger-a-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [
+            { t: '2026-12-10T16:00:00.000Z', bpm: 118 },
+            { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
+          ],
+          activeEnergyKcal: 10,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-stagger-a',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['stagger-a-0']);
+      });
+
+      // 110s pass; Group B chunk 0/2 arrives on the SAME exercise at t0 + 110s.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(110_000);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'stagger-b-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [{ t: '2026-12-10T16:02:00.000Z', bpm: 130 }],
+          activeEnergyKcal: 7,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-stagger-b',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['stagger-b-0']);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // At t0 + 120s, Group A expires independently, while Group B still keeps
+      // its own full 120s wait window (110s remaining).
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advancing 110s more (to t0 + 230s) expires Group B on its own deadline
+      // and attaches all accumulated samples and calories for ownedEntry1.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(110_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: [
+              { t: '2026-12-10T16:00:00.000Z', bpm: 118 },
+              { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
+              { t: '2026-12-10T16:02:00.000Z', bpm: 130 },
+            ],
+            activeEnergyKcal: 17,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('honors native receivedAtMs on replayed detached incomplete chunk batches across phone restart', async () => {
+    jest.useFakeTimers();
+    try {
+      const restartNow = Date.parse('2026-12-10T16:20:00.000Z');
+      jest.setSystemTime(restartNow);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      mockPendingHeartRateBatches.mockResolvedValue([
+        stamp({
+          clientId: 'native-replay-chunk-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 14,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-native-restart',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: restartNow - 50_000,
+        }),
+      ]);
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'native-replay-chunk-0',
+        ]);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Only 70s remain of the original 120s window from receivedAtMs!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(70_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry1,
+          {
+            hrSamples: detachedSamples,
+            activeEnergyKcal: 14,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('falls back to a surviving server exercise entry when detached workoutEffort references a deleted watch exerciseEntryId', async () => {
+    const survivingOnly = makeSession({
+      id: detachedSessionId,
+      entry_date: '2026-12-10',
+      exercises: [
+        {
+          ...makeSession().exercises[0],
+          id: ownedEntry2,
+        },
+      ],
+    });
+    mockGetWorkout.mockResolvedValue(survivingOnly);
+    mockSetEffort.mockResolvedValue(undefined);
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fire('onWorkoutEffort', {
+        clientId: 'det-effort-deleted-entry',
+        sessionId: detachedSessionId,
+        rating: 8,
+        ownerId: OWNER,
+        allowDetachedSync: true,
+        exerciseEntryId: ownedEntry1,
+      });
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockSetEffort).toHaveBeenCalledWith(
+        ownedEntry2,
+        8,
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('preserves earlier chunk-deadline wake-ups across another exercise failure backoff and skips the backed-off exercise until due', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T17:00:00.000Z');
+      jest.setSystemTime(t0);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+      let entry1FailCount = 0;
+      let entry1Calls = 0;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1) {
+          entry1Calls += 1;
+          if (entry1FailCount < 2) {
+            entry1FailCount += 1;
+            throw new ApiError('Server error: 503', 503);
+          }
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Exercise 1 fails at t0 -> 5s backoff (retryAt = t0 + 5s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(1);
+      });
+
+      // Exercise 2 gets an incomplete chunk 1/3 at t0, then chunk 0/3 with an EARLIER
+      // native receivedAtMs (t0 - 110s) which pulls its 120s release deadline earlier to t0 + 10s.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex2-c1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [{ t: '2026-12-10T16:59:10.000Z', bpm: 132 }],
+          activeEnergyKcal: 6,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-pull-earlier',
+          chunkIndex: 1,
+          chunkCount: 3,
+        });
+      });
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'backoff-ex2-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [{ t: '2026-12-10T16:59:00.000Z', bpm: 126 }],
+          activeEnergyKcal: 4,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-pull-earlier',
+          chunkIndex: 0,
+          chunkCount: 3,
+          receivedAtMs: t0 - 110_000,
+        });
+      });
+      // Exercise 1 is still in backoff at t0 so chunk arrival must NOT retry it early.
+      expect(entry1Calls).toBe(1);
+
+      // At t0 + 5s, Exercise 1 retries and fails a 2nd time -> 15s backoff (retryAt = t0 + 20s).
+      // Exercise 2's earlier chunk deadline at t0 + 10s must NOT be pushed back to t0 + 20s!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(2);
+      });
+      expect(
+        mockAttachTelemetry.mock.calls.filter(([id]) => id === ownedEntry2)
+      ).toHaveLength(0);
+
+      // At t0 + 10s (5s later), Exercise 2 releases and attaches ON TIME while Exercise 1 stays skipped.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledWith(
+          ownedEntry2,
+          {
+            hrSamples: [
+              { t: '2026-12-10T16:59:00.000Z', bpm: 126 },
+              { t: '2026-12-10T16:59:10.000Z', bpm: 132 },
+            ],
+            activeEnergyKcal: 10,
+          },
+          DETACHED_OWNER_CONFIG
+        );
+      });
+      expect(entry1Calls).toBe(2);
+
+      // At t0 + 20s (10s later), Exercise 1's remaining backoff expires and succeeds.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+      await waitFor(() => {
+        expect(entry1Calls).toBe(3);
+      });
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 11,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('releases an expired incomplete chunk exercise while another exercise POST is still in flight without duplicating the in-flight POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T17:15:00.000Z');
+      jest.setSystemTime(t0);
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+      let resolveEntry1Post!: () => void;
+      let entry1PostCount = 0;
+      let entry2PostCount = 0;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === ownedEntry1) {
+          entry1PostCount += 1;
+          await new Promise<void>((resolve) => {
+            resolveEntry1Post = resolve;
+          });
+        } else if (entryId === ownedEntry2) {
+          entry2PostCount += 1;
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Deliver Exercise 2 incomplete chunk first (with receivedAtMs = t0 - 115s -> due at t0 + 5s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'inflight-ex2-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [
+            { t: '2026-12-10T17:12:00.000Z', bpm: 124 },
+            { t: '2026-12-10T17:12:10.000Z', bpm: 129 },
+          ],
+          activeEnergyKcal: 9,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-while-inflight',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: t0 - 115_000,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'inflight-ex2-c0',
+        ]);
+      });
+
+      // Now deliver Exercise 1 -> starts an in-flight POST (clears session.unposted = false while pending).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'inflight-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 13,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1PostCount).toBe(1);
+      });
+      expect(entry2PostCount).toBe(0);
+
+      // Advance 5s while Exercise 1's POST is STILL in flight: Exercise 2 must release & POST
+      // immediately WITHOUT starting a second concurrent POST for Exercise 1!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(entry2PostCount).toBe(1);
+      });
+      expect(entry1PostCount).toBe(1);
+
+      // Complete Exercise 1's in-flight POST cleanly.
+      await act(async () => {
+        resolveEntry1Post();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+      expect(entry1PostCount).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('triggers a follow-up flush with live combined telemetry when a batch arrives mid-POST without resending unchanged sibling exercises', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+
+    let resolveFirstPost!: () => void;
+    const postedPayloads: Record<string, unknown>[] = [];
+    let entry2PostCount = 0;
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        if (entryId === ownedEntry2) {
+          entry2PostCount += 1;
+          return;
+        }
+        if (entryId !== ownedEntry1) return;
+        postedPayloads.push(body);
+        if (postedPayloads.length === 1) {
+          await new Promise<void>((resolve) => {
+            resolveFirstPost = resolve;
+          });
+        }
+      }
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Attach Exercise 2 first so its version is already acknowledged.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-ex2-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry2,
+        samples: [
+          { t: '2026-12-10T17:10:00.000Z', bpm: 120 },
+          { t: '2026-12-10T17:10:10.000Z', bpm: 125 },
+        ],
+        activeEnergyKcal: 6,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(entry2PostCount).toBe(1);
+    });
+
+    // Deliver initial batch for Exercise 1 -> starts first in-flight POST.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-batch-1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(postedPayloads).toHaveLength(1);
+    });
+    expect(postedPayloads[0]).toEqual({
+      hrSamples: detachedSamples,
+      activeEnergyKcal: 10,
+    });
+    expect(entry2PostCount).toBe(1);
+
+    // While the first POST is still in flight, deliver a second batch for Exercise 1.
+    // It must NOT start a concurrent duplicate POST.
+    const extraSample = { t: '2026-12-10T17:13:00.000Z', bpm: 142 };
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'midpost-batch-2',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [extraSample],
+        activeEnergyKcal: 7,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['midpost-batch-2']);
+    });
+    expect(postedPayloads).toHaveLength(1);
+
+    // Resolve the first POST -> follow-up flush must automatically POST the combined live payload
+    // for Exercise 1, skip already-acknowledged Exercise 2, and settle with no third POST.
+    await act(async () => {
+      resolveFirstPost();
+    });
+    await waitFor(() => {
+      expect(postedPayloads).toHaveLength(2);
+    });
+    expect(postedPayloads[1]).toEqual({
+      hrSamples: [...detachedSamples, extraSample],
+      activeEnergyKcal: 17,
+    });
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(postedPayloads).toHaveLength(2);
+    expect(entry2PostCount).toBe(1);
+  });
+
+  it('uploads a late chunk immediately without restarting a 120s wait after its chunk group already expired', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T18:00:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      const chunk0Samples = [
+        { t: '2026-12-10T17:55:00.000Z', bpm: 120 },
+        { t: '2026-12-10T17:55:15.000Z', bpm: 125 },
+      ];
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'exp-late-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: chunk0Samples,
+          activeEnergyKcal: 10,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-expired-once',
+          chunkIndex: 0,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith(['exp-late-c0']);
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Expire at 120s -> posts chunk 0 and records grp-expired-once as released.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+
+      // Late chunk 1 arrives 1s later -> must upload immediately without another 120s wait!
+      const chunk1Sample = { t: '2026-12-10T17:55:30.000Z', bpm: 132 };
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+        fire('onHeartRateBatch', {
+          clientId: 'exp-late-c1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [chunk1Sample],
+          activeEnergyKcal: 5,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-expired-once',
+          chunkIndex: 1,
+          chunkCount: 2,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(2);
+      });
+      expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: [...chunk0Samples, chunk1Sample],
+          activeEnergyKcal: 15,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('scopes a deadline timer flush to its own session without awaiting another session slow POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const t0 = Date.parse('2026-12-10T18:10:00.000Z');
+      jest.setSystemTime(t0);
+      const otherSessionId = '99999999-9999-4999-8999-999999999999';
+      const otherEntryId = '88888888-8888-4888-8888-888888888888';
+      mockGetWorkout.mockImplementation(async (sid: string) => {
+        if (sid === otherSessionId) {
+          return {
+            ...makeDetachedServerSession(),
+            id: otherSessionId,
+            exercises: [
+              {
+                ...makeDetachedServerSession().exercises[0],
+                id: otherEntryId,
+              },
+            ],
+          };
+        }
+        return makeDetachedServerSession();
+      });
+
+      let resolveOtherPost!: () => void;
+      let otherPostStarted = false;
+      let targetPosted = false;
+      mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+        if (entryId === otherEntryId) {
+          otherPostStarted = true;
+          await new Promise<void>((resolve) => {
+            resolveOtherPost = resolve;
+          });
+        } else if (entryId === ownedEntry1) {
+          targetPosted = true;
+        }
+      });
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Start an incomplete chunk on target detachedSessionId due in 5s (receivedAtMs = t0 - 115s).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'scoped-target-c0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 8,
+          allowDetachedSync: true,
+          chunkGroupId: 'grp-scoped-deadline',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: t0 - 115_000,
+        });
+      });
+      await waitFor(() => {
+        expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+          'scoped-target-c0',
+        ]);
+      });
+
+      // Deliver a batch for otherSessionId whose POST hangs indefinitely.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'scoped-other-1',
+          sessionId: otherSessionId,
+          exerciseEntryId: otherEntryId,
+          samples: detachedSamples,
+          activeEnergyKcal: 12,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(otherPostStarted).toBe(true);
+      });
+      expect(targetPosted).toBe(false);
+
+      // Advance 5s so detachedSessionId's deadline fires while otherSessionId is still hanging.
+      // Because the timer flush is scoped to detachedSessionId, ownedEntry1 must upload immediately!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(targetPosted).toBe(true);
+      });
+
+      await act(async () => {
+        resolveOtherPost();
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reposts authoritative Apple workout zones after a sibling HR entry recovers from a retryable 503', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-10T18:20:00.000Z'));
+      mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+      const wireAppleZones = [
+        { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+        { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+        { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+        { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+        { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+      ];
+
+      let entry1Attempts = 0;
+      const callOrder: string[] = [];
+      mockAttachTelemetry.mockImplementation(
+        async (entryId: string, body: Record<string, unknown>) => {
+          callOrder.push(`${entryId}:${body.appleZones ? 'zones' : 'hr'}`);
+          if (entryId === ownedEntry1) {
+            entry1Attempts += 1;
+            if (entry1Attempts === 1) {
+              throw new ApiError(503, 'Service Unavailable');
+            }
+          }
+        }
+      );
+
+      renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Deliver Entry 1 HR (fails first attempt with 503) and Entry 2 appleZones (succeeds first attempt).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-ex1-hr',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          activeEnergyKcal: 11,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(entry1Attempts).toBe(1);
+      });
+
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-ex2-zones',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [],
+          appleZones: wireAppleZones,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(callOrder).toContain(`${ownedEntry2}:zones`);
+      });
+
+      // Advance 5s so Entry 1 retries and succeeds -> Entry 2 MUST repost its authoritative
+      // appleZones right after Entry 1 so computed zones from Entry 1 are cleared!
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        expect(callOrder).toEqual([
+          `${ownedEntry1}:hr`,
+          `${ownedEntry2}:zones`,
+          `${ownedEntry1}:hr`,
+          `${ownedEntry2}:zones`,
+        ]);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('applies a delayed-pause negative calorie trim delta to a live phone-started workout without going negative', async () => {
+    const baseSession = makeDetachedServerSession();
+    const liveSession = {
+      ...baseSession,
+      exercises: [baseSession.exercises[0]],
+    };
+    useActiveWorkoutStore.getState().startWorkout(liveSession);
+    const liveStartedAt = useActiveWorkoutStore.getState().startedAt!;
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Initial live workout batch adds 12 kcal.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-initial',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 12,
+      });
+    });
+    expect(useLiveWorkoutEnergyStore.getState().energy).toEqual({
+      sessionId: detachedSessionId,
+      startedAt: liveStartedAt,
+      kcal: 12,
+    });
+
+    // Delayed phone pause triggers a negative energy trim batch (-4.5 kcal, empty samples).
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-delta',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [],
+        activeEnergyKcal: -4.5,
+      });
+    });
+    expect(useLiveWorkoutEnergyStore.getState().energy).toEqual({
+      sessionId: detachedSessionId,
+      startedAt: liveStartedAt,
+      kcal: 7.5,
+    });
+
+    // Finishing the workout attaches the trimmed total (7.5 kcal), not the pre-trim 12 kcal.
+    await act(async () => {
+      useActiveWorkoutStore.getState().clearWorkout();
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 7.5,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+
+    // A full trim down to 0 stores explicit 0 (instead of deleting) and reposts activeEnergyKcal: 0.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'pause-trim-to-zero',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: [],
+        activeEnergyKcal: -10,
+      });
+    });
+    await waitFor(() => {
+      expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
+        ownedEntry1,
+        {
+          hrSamples: detachedSamples,
+          activeEnergyKcal: 0,
+        },
+        DETACHED_OWNER_CONFIG
+      );
+    });
+  });
+
+  it('triggers a follow-up flush for Apple workout zones that arrive while a sibling HR upload is in flight', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const wireAppleZones = [
+      { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+      { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+      { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+      { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+      { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+    ];
+
+    let resolveEntry1!: () => void;
+    const callOrder: string[] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        callOrder.push(`${entryId}:${body.appleZones ? 'zones' : 'hr'}`);
+        if (entryId === ownedEntry1) {
+          await new Promise<void>((resolve) => {
+            resolveEntry1 = resolve;
+          });
+        }
+      }
+    );
+
+    renderHook(() => useWatchWorkoutBridge(true, true));
+    await waitFor(() => {
+      expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+    });
+
+    // Start Entry 1 HR POST (Entry 2 is not in Entry 1 pass's `ordered` list yet).
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'apple-midpost-ex1',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry1,
+        samples: detachedSamples,
+        activeEnergyKcal: 10,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([`${ownedEntry1}:hr`]);
+    });
+
+    // While Entry 1 is in flight, Entry 2 zones arrive and complete first.
+    await act(async () => {
+      fire('onHeartRateBatch', {
+        clientId: 'apple-midpost-ex2',
+        sessionId: detachedSessionId,
+        exerciseEntryId: ownedEntry2,
+        samples: [],
+        appleZones: wireAppleZones,
+        allowDetachedSync: true,
+      });
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([`${ownedEntry1}:hr`, `${ownedEntry2}:zones`]);
+    });
+
+    // Now Entry 1 finishes -> follow-up flush MUST repost Entry 2 zones last!
+    await act(async () => {
+      resolveEntry1();
+    });
+    await waitFor(() => {
+      expect(callOrder).toEqual([
+        `${ownedEntry1}:hr`,
+        `${ownedEntry2}:zones`,
+        `${ownedEntry2}:zones`,
+      ]);
+    });
+  });
+
+  it('sends a zones-only repair omitting unchanged HR samples when the zones entry also has HR samples', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const wireAppleZones = [
+      { index: 1, minimumBpm: 90, maximumBpm: 110, seconds: 60 },
+      { index: 2, minimumBpm: 110, maximumBpm: 130, seconds: 120 },
+      { index: 3, minimumBpm: 130, maximumBpm: 150, seconds: 90 },
+      { index: 4, minimumBpm: 150, maximumBpm: 170, seconds: 30 },
+      { index: 5, minimumBpm: 170, maximumBpm: 190, seconds: 0 },
+    ];
+    const ex2Samples = [
+      { t: '2026-04-20T09:05:00Z', bpm: 138 },
+      { t: '2026-04-20T09:05:30Z', bpm: 142 },
+    ];
+
+    let entry1Attempts = 0;
+    const recordedCalls: {
+      entryId: string;
+      body: Record<string, unknown>;
+    }[] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (entryId: string, body: Record<string, unknown>) => {
+        recordedCalls.push({ entryId, body: { ...body } });
+        if (entryId === ownedEntry1 && entry1Attempts === 0) {
+          entry1Attempts += 1;
+          throw new ApiError('temporary failure', 503);
+        }
+      }
+    );
+
+    jest.useFakeTimers();
+    let unmountHook: (() => void) | undefined;
+    try {
+      const rendered = renderHook(() => useWatchWorkoutBridge(true, true));
+      unmountHook = rendered.unmount;
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Entry 2 posts its own HR samples + calories + Apple zones first (succeeds).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-zones-with-hr-ex2',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: ex2Samples,
+          activeEnergyKcal: 25,
+          appleZones: wireAppleZones,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(recordedCalls).toHaveLength(1);
+      });
+      expect(recordedCalls[0].entryId).toBe(ownedEntry2);
+      expect(recordedCalls[0].body.hrSamples).toHaveLength(2);
+      expect(recordedCalls[0].body.activeEnergyKcal).toBe(25);
+      expect(recordedCalls[0].body.appleZones).toBeDefined();
+
+      // Entry 1 HR fails with 503 first, then succeeds on retry.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'apple-zones-with-hr-ex1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(recordedCalls).toHaveLength(2);
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => {
+        expect(recordedCalls.length).toBeGreaterThanOrEqual(4);
+      });
+    } finally {
+      unmountHook?.();
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+
+    const repairCall = recordedCalls[recordedCalls.length - 1];
+    expect(repairCall.entryId).toBe(ownedEntry2);
+    expect(repairCall.body.appleZones).toBeDefined();
+    expect(repairCall.body.hrSamples).toBeUndefined();
+    expect(repairCall.body.activeEnergyKcal).toBeUndefined();
+    expect(repairCall.body.durationMinutes).toBeUndefined();
+  });
+
+  it('persists releasedChunkGroups across phone restarts so late sibling chunks upload immediately', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    jest.useFakeTimers();
+    const baseNow = new Date('2026-04-20T12:00:00Z').getTime();
+    jest.setSystemTime(baseNow);
+    try {
+      const firstMount = renderHook(() => useWatchWorkoutBridge(true, true));
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Chunk 0 of 2 arrives and waits for the 120s incomplete-group deadline.
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'chunk-restart-0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          chunkGroupId: 'grp-restart',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: baseNow,
+          allowDetachedSync: true,
+        });
+      });
+      expect(mockAttachTelemetry).not.toHaveBeenCalled();
+
+      // Advance past the 120s deadline -> chunk 0 releases, posts, and persists releasedChunkGroups.
+      await act(async () => {
+        jest.advanceTimersByTime(121_000);
+      });
+      await waitFor(() => {
+        expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+      });
+      await act(async () => {
+        await settleWatchTelemetryWrites();
+      });
+      firstMount.unmount();
+
+      // Simulate phone restart (fresh hook mount restores persisted releasedChunkGroups).
+      mockAttachTelemetry.mockClear();
+      const secondMount = renderHook(() => useWatchWorkoutBridge(true, true));
+      try {
+        await waitFor(() => {
+          expect(
+            mockPendingHeartRateBatches.mock.calls.length
+          ).toBeGreaterThanOrEqual(2);
+        });
+
+        // Late chunk 1 arrives after restart -> uploads immediately without waiting 120s!
+        await act(async () => {
+          fire('onHeartRateBatch', {
+            clientId: 'chunk-restart-1',
+            sessionId: detachedSessionId,
+            exerciseEntryId: ownedEntry1,
+            samples: [
+              { t: '2026-04-20T09:02:00Z', bpm: 146 },
+              { t: '2026-04-20T09:02:30Z', bpm: 148 },
+            ],
+            chunkGroupId: 'grp-restart',
+            chunkIndex: 1,
+            chunkCount: 2,
+            receivedAtMs: baseNow + 130_000,
+            allowDetachedSync: true,
+          });
+        });
+        await waitFor(() => {
+          expect(mockAttachTelemetry).toHaveBeenCalledTimes(1);
+        });
+        expect(mockAttachTelemetry.mock.calls[0][1].hrSamples).toHaveLength(4);
+      } finally {
+        secondMount.unmount();
+      }
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('marks session unposted and flushes expired chunk entry during sweep even while an earlier entry POST is in flight', async () => {
+    const otherSessionId = '33333333-3333-4333-8333-333333333333';
+    const otherEntryId = '44444444-4444-4444-8444-444444444444';
+    mockGetWorkout.mockImplementation(async (sessionId: string) => {
+      if (sessionId === otherSessionId) {
+        return {
+          ...makeDetachedServerSession(),
+          id: otherSessionId,
+          exercises: [
+            {
+              id: otherEntryId,
+              exercise_id: 'ex-other',
+              sets: [{ id: 201 }],
+            },
+          ],
+        } as unknown as PresetSessionResponse;
+      }
+      return makeDetachedServerSession();
+    });
+
+    let resolveEntry1!: () => void;
+    const startedEntries: string[] = [];
+    mockAttachTelemetry.mockImplementation(async (entryId: string) => {
+      startedEntries.push(entryId);
+      if (entryId === ownedEntry1) {
+        await new Promise<void>((resolve) => {
+          resolveEntry1 = resolve;
+        });
+      }
+    });
+
+    jest.useFakeTimers();
+    const baseNow = new Date('2026-04-20T13:00:00Z').getTime();
+    jest.setSystemTime(baseNow);
+    let unmountHook: (() => void) | undefined;
+    try {
+      const rendered = renderHook(() => useWatchWorkoutBridge(true, true));
+      unmountHook = rendered.unmount;
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Entry 2 has an incomplete chunk group; Entry 1 starts an in-flight POST (clearing session.unposted).
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-ex2-chunk0',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry2,
+          samples: [
+            { t: '2026-04-20T09:05:00Z', bpm: 136 },
+            { t: '2026-04-20T09:05:30Z', bpm: 139 },
+          ],
+          chunkGroupId: 'grp-sweep',
+          chunkIndex: 0,
+          chunkCount: 2,
+          receivedAtMs: baseNow,
+          allowDetachedSync: true,
+        });
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-ex1-inflight',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(startedEntries).toEqual([ownedEntry1]);
+      });
+
+      // Jump clock past Entry 2's 120s deadline WITHOUT firing timers yet, then admit another session
+      // whose `pruneSessions()` sweep releases Entry 2's expired chunk group while Entry 1 is still in flight.
+      jest.setSystemTime(baseNow + 121_000);
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'sweep-other-session',
+          sessionId: otherSessionId,
+          exerciseEntryId: otherEntryId,
+          samples: detachedSamples,
+          allowDetachedSync: true,
+        });
+      });
+
+      // Entry 2 MUST upload immediately while Entry 1 is still in flight, with ZERO duplicate POST for Entry 1!
+      await waitFor(() => {
+        expect(startedEntries).toContain(ownedEntry2);
+      });
+      expect(startedEntries.filter((id) => id === ownedEntry1)).toHaveLength(1);
+
+      await act(async () => {
+        resolveEntry1();
+      });
+    } finally {
+      unmountHook?.();
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not let an in-flight POST acknowledge samples merged by a restore after disabling and re-enabling the hook', async () => {
+    mockGetWorkout.mockResolvedValue(makeDetachedServerSession());
+    const t1 = { t: '2026-04-20T09:00:00Z', bpm: 130 };
+    const t2 = { t: '2026-04-20T09:00:30Z', bpm: 135 };
+    const t3 = { t: '2026-04-20T09:01:00Z', bpm: 142 };
+
+    let resolveFirstPost!: () => void;
+    const uploadedSampleCounts: number[] = [];
+    const uploadedTimestamps: string[][] = [];
+    mockAttachTelemetry.mockImplementation(
+      async (_entryId: string, body: { hrSamples?: { t: string }[] }) => {
+        const samples = body.hrSamples ?? [];
+        uploadedSampleCounts.push(samples.length);
+        uploadedTimestamps.push(samples.map((s) => s.t));
+        if (uploadedSampleCounts.length === 1) {
+          await new Promise<void>((resolve) => {
+            resolveFirstPost = resolve;
+          });
+        }
+      }
+    );
+
+    const { rerender, unmount } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useWatchWorkoutBridge(enabled, true),
+      { initialProps: { enabled: true } }
+    );
+    try {
+      await waitFor(() => {
+        expect(mockPendingHeartRateBatches).toHaveBeenCalled();
+      });
+
+      // Start a deferred POST for [t1, t2].
+      await act(async () => {
+        fire('onHeartRateBatch', {
+          clientId: 'restore-race-1',
+          sessionId: detachedSessionId,
+          exerciseEntryId: ownedEntry1,
+          samples: [t1, t2],
+          allowDetachedSync: true,
+        });
+      });
+      await waitFor(() => {
+        expect(uploadedSampleCounts).toEqual([2]);
+      });
+
+      // Persist t3 into storage while the first POST for [t1, t2] is still in flight.
+      await settleWatchTelemetryWrites();
+      const persistedWithT3: WatchTelemetrySessionState = {
+        samples: new Map([[ownedEntry1, [t1, t2, t3]]]),
+        energy: new Map(),
+        durations: new Map(),
+        durationFromTimeline: false,
+        handledBatchClientIds: new Set(['restore-race-1', 'restore-race-2']),
+        entryDate: '2026-04-20',
+        unposted: true,
+        endedAt: Date.now(),
+        attribution: null,
+        verifiedEntryIds: new Set([ownedEntry1, ownedEntry2]),
+        ownerId: OWNER,
+      };
+      await writeWatchTelemetry(
+        new Map([[detachedSessionId, persistedWithT3]]),
+        OWNER
+      );
+
+      // Disable and re-enable the hook so restore merges t3 and resets version state
+      // while the first POST is still in flight.
+      rerender({ enabled: false });
+      rerender({ enabled: true });
+      await waitFor(() => {
+        expect(
+          mockPendingHeartRateBatches.mock.calls.length
+        ).toBeGreaterThanOrEqual(2);
+      });
+
+      // Now resolve the pre-restore POST; it MUST NOT ack t3, and t3 MUST upload!
+      await act(async () => {
+        resolveFirstPost();
+      });
+      await waitFor(() => {
+        expect(uploadedTimestamps.some((ts) => ts.includes(t3.t))).toBe(true);
+      });
+    } finally {
+      unmount();
     }
   });
 });

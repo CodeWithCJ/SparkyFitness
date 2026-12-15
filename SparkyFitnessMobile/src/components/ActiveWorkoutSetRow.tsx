@@ -114,23 +114,34 @@ export function weightMetricText(
   set: WorkoutCardSet,
   modality: ExerciseModality,
   bodyWeightKg: number | null,
-  weightUnit: 'kg' | 'lbs'
+  weightUnit: 'kg' | 'lbs',
+  loadConvention?: string | null,
+  bodyweightPercentage?: number | null
 ): string {
   switch (column) {
     case 'volume':
       return formatMetricWeight(
-        setVolumeKg(set, modality, bodyWeightKg),
+        setVolumeKg(
+          set,
+          modality,
+          bodyWeightKg,
+          loadConvention,
+          bodyweightPercentage
+        ),
         weightUnit
       );
     case 'e1rm':
       return formatMetricWeight(
-        epley1RmKg(setLoadKg(set.weight, modality, bodyWeightKg), set.reps),
+        epley1RmKg(
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
+          set.reps
+        ),
         weightUnit
       );
     case 'tenrm':
       return formatMetricWeight(
         estimateRepMaxKg(
-          setLoadKg(set.weight, modality, bodyWeightKg),
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
           set.reps,
           10
         ),
@@ -177,6 +188,10 @@ interface ActiveWorkoutSetRowProps {
    * `duration_distance` view rows).
    */
   modality?: ExerciseModality;
+  /** The owning exercise's volume counting (`total`, `per_hand`, `per_side`); absent counts once. */
+  loadConvention?: string | null;
+  /** Percentage of bodyweight lifted for bodyweight exercises (1–200, default 100). */
+  bodyweightPercentage?: number | null;
   /**
    * The lifter's body weight (kg), for a bodyweight exercise's volume and
    * estimated maxes. Null when unknown: only the added weight counts then.
@@ -327,6 +342,8 @@ function ActiveWorkoutSetRow({
   set,
   reLogAllowed = false,
   modality = 'weight_reps',
+  loadConvention,
+  bodyweightPercentage,
   bodyWeightKg = null,
   distanceUnit = 'km',
   renderKey,
@@ -1015,13 +1032,21 @@ function ActiveWorkoutSetRow({
             set,
             modality,
             bodyWeightKg,
-            weightUnit
+            weightUnit,
+            loadConvention,
+            bodyweightPercentage
           ),
         };
     }
   })();
 
-  const setLabel = setTypeLetter(set.set_type) ?? String(displayNumber);
+  const sideLetter =
+    set.side === 'left'
+      ? t('workout.sideLeftShort', { defaultValue: 'L' })
+      : set.side === 'right'
+        ? t('workout.sideRightShort', { defaultValue: 'R' })
+        : '';
+  const setLabel = `${setTypeLetter(set.set_type) ?? String(displayNumber)}${sideLetter}`;
 
   const setIndicator = (
     <Text

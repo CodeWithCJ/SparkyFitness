@@ -23,9 +23,11 @@ import {
 import { newUuid } from '../../src/utils/ids';
 import {
   buildSessionExercisesPayload,
+  exerciseOffersSides,
   sessionStoresSetStart,
   storesSetStart,
 } from '../../src/utils/workoutSession';
+import { transformExerciseRow } from '../../src/services/api/exerciseApi';
 import { buildActiveWorkoutUpdateBody } from '../../src/utils/activeWorkoutPayload';
 import {
   useAppPreferencesStore,
@@ -674,6 +676,67 @@ describe('activeWorkoutStore', () => {
       initWorkoutNotificationActions();
       initWorkoutNotificationActions();
       expect(mockAddResponseListener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('rest between the two sides of a set', () => {
+    const sidedSession = (sides: ('left' | 'right' | null)[]) => {
+      const session = makeSession();
+      const exercise = session.exercises[0] as any;
+      exercise.sets = sides.map((side, index) => ({
+        ...exercise.sets[0],
+        id: 301 + index,
+        set_number: index + 1,
+        side,
+        rest_time: 90,
+        completed_at: null,
+      }));
+      return session;
+    };
+
+    it('goes straight to the other side with no rest', async () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right']));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('302');
+      expect(state.rest.state).toBe('ready');
+      await flushPromises();
+    });
+
+    it('rests the full time after the second side', async () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right', 'left', 'right']));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.activeSetId).toBe('303');
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.durationSec).toBe(90);
+      await flushPromises();
+    });
+
+    it('still rests between sets with no side', async () => {
+      useActiveWorkoutStore.getState().startWorkout(sidedSession([null, null]));
+      useActiveWorkoutStore.getState().completeActiveSet();
+      const state = useActiveWorkoutStore.getState();
+      expect(state.rest.state).toBe('resting');
+      expect(state.rest.durationSec).toBe(90);
+      await flushPromises();
+    });
+
+    it('plans no rest before the second side of a pair', () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(sidedSession(['left', 'right', 'left', 'right']));
+      expect(
+        useActiveWorkoutStore
+          .getState()
+          .steps.filter((s) => s.exerciseId === 'ex-uuid-1')
+          .map((s) => s.restSec)
+      ).toEqual([90, 0, 90, 0]);
     });
   });
 
@@ -2493,6 +2556,48 @@ describe('activeWorkoutStore', () => {
       });
     });
 
+    describe('addOtherSideSet', () => {
+      it('inserts an opposite-side copy right after the set, leaving the source on its side', () => {
+        useActiveWorkoutStore
+          .getState()
+          .updateSetField('101', { weight: 20, reps: 10, rpe: 8 });
+        useActiveWorkoutStore.getState().addOtherSideSet('101');
+        const state = useActiveWorkoutStore.getState();
+        const sets = state.session!.exercises[0].sets;
+        expect(sets.map((s) => s.set_number)).toEqual([1, 2, 3]);
+        expect(sets[0]).toMatchObject({ id: 101, side: 'left' });
+        expect(sets[1]).toMatchObject({
+          id: -1,
+          side: 'right',
+          weight: 20,
+          reps: 10,
+          rpe: null,
+          completed_at: null,
+          is_pr: false,
+        });
+        expect(sets[2].id).toBe(102);
+        expect(state.hasUnsavedChanges).toBe(true);
+      });
+
+      it('copies a right-side set to the left', () => {
+        useActiveWorkoutStore.getState().updateSetField('101', {
+          side: 'right',
+        });
+        useActiveWorkoutStore.getState().addOtherSideSet('101');
+        const sets =
+          useActiveWorkoutStore.getState().session!.exercises[0].sets;
+        expect(sets[0].side).toBe('right');
+        expect(sets[1].side).toBe('left');
+      });
+
+      it('is a no-op for an unknown set', () => {
+        useActiveWorkoutStore.getState().addOtherSideSet('999');
+        expect(
+          useActiveWorkoutStore.getState().session!.exercises[0].sets
+        ).toHaveLength(2);
+      });
+    });
+
     describe('addSetToExercise', () => {
       it('appends an empty set with a negative temp id, cloning structure but not values or outcomes', () => {
         useActiveWorkoutStore.getState().updateSetField('102', { rpe: 9 });
@@ -2639,6 +2744,32 @@ describe('activeWorkoutStore', () => {
         }
       });
 
+      it('carries a per-side exercise from the server row to the set menu', () => {
+        // The path that lets a person mark a set Left or Right: the server's
+        // exercise row -> the app's exercise -> the workout's snapshot -> the menu.
+        const fromServer = transformExerciseRow({
+          id: 'ex-arm',
+          name: 'Single-arm Row',
+          category: 'strength',
+          load_convention: 'per_side',
+        });
+        useActiveWorkoutStore.getState().addExercise(fromServer);
+        const entries = useActiveWorkoutStore.getState().session!.exercises;
+        const added = entries[entries.length - 1];
+        expect(added.exercise_snapshot?.load_convention).toBe('per_side');
+        expect(exerciseOffersSides(added)).toBe(true);
+
+        const plain = transformExerciseRow({
+          id: 'ex-bar',
+          name: 'Bench Press',
+          category: 'strength',
+          load_convention: 'total',
+        });
+        useActiveWorkoutStore.getState().addExercise(plain);
+        const after = useActiveWorkoutStore.getState().session!.exercises;
+        expect(exerciseOffersSides(after[after.length - 1])).toBe(false);
+      });
+
       it('seeds a cardio exercise with zero rest instead of the default', () => {
         useAppPreferencesStore.getState().setDefaultRestSec(150);
         try {
@@ -2772,6 +2903,53 @@ describe('activeWorkoutStore', () => {
         useActiveWorkoutStore.getState().setExerciseNotes('nope', 'x');
         expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
         expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+      });
+    });
+
+    describe('refreshExerciseSettings', () => {
+      const snapshotId = () =>
+        useActiveWorkoutStore.getState().session!.exercises[0]
+          .exercise_snapshot!.id;
+
+      it('hands a running workout an exercise edited in the library', () => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: snapshotId() as string,
+          load_convention: 'per_side',
+        });
+        const state = useActiveWorkoutStore.getState();
+        expect(
+          state.session!.exercises[0].exercise_snapshot!.load_convention
+        ).toBe('per_side');
+        expect(state.sessionRevision).toBe(1);
+        expect(state.hasUnsavedChanges).toBe(true);
+      });
+
+      it('leaves other exercises alone', () => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: 'not-in-this-workout',
+          load_convention: 'per_side',
+        });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
+        expect(useActiveWorkoutStore.getState().hasUnsavedChanges).toBe(false);
+      });
+
+      it('is a no-op when the setting is unchanged', () => {
+        const id = snapshotId() as string;
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id, load_convention: 'per_side' });
+        const rev = useActiveWorkoutStore.getState().sessionRevision;
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id, load_convention: 'per_side' });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(rev);
+      });
+
+      it('ignores a server that does not send the setting', () => {
+        useActiveWorkoutStore
+          .getState()
+          .refreshExerciseSettings({ id: snapshotId() as string });
+        expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
       });
     });
 
@@ -5765,6 +5943,131 @@ describe('activeWorkoutStore', () => {
       expect(
         useActiveWorkoutStore.getState().exerciseConfigs.a.machine?.notes
       ).toBeNull();
+    });
+  });
+
+  describe('restStartedBySetId adoption/persistence and correlated watch addExercise', () => {
+    it('remaps restStartedBySetId in adoptVerifiedServerSetIds and preserves unremapped IDs', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-1');
+      useActiveWorkoutStore.setState({
+        rest: {
+          state: 'resting',
+          durationSec: 60,
+          endsAt: Date.now() + 60_000,
+          notificationId: null,
+        },
+        restStartedBySetId: '-1',
+      });
+      const runKey = useActiveWorkoutStore.getState().runId!;
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(
+          session.id,
+          runKey,
+          new Map([['ex-uuid-1:-1', 301]])
+        );
+      expect(useActiveWorkoutStore.getState().restStartedBySetId).toBe('301');
+
+      // Unremapped restStartedBySetId stays unchanged.
+      useActiveWorkoutStore.getState().addSetToExercise('ex-uuid-2');
+      useActiveWorkoutStore
+        .getState()
+        .adoptVerifiedServerSetIds(
+          session.id,
+          runKey,
+          new Map([['ex-uuid-2:-2', 402]])
+        );
+      expect(useActiveWorkoutStore.getState().restStartedBySetId).toBe('301');
+    });
+
+    it('persists restStartedBySetId with active rest, clears when expired or missing, and stays compatible with legacy snapshots', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const futureEndsAt = Date.now() + 60_000;
+      useActiveWorkoutStore.setState({
+        rest: {
+          state: 'resting',
+          durationSec: 60,
+          endsAt: futureEndsAt,
+          notificationId: null,
+        },
+        restStartedBySetId: '101',
+      });
+
+      const opts = useActiveWorkoutStore.persist.getOptions();
+      const persisted = opts.partialize!(
+        useActiveWorkoutStore.getState()
+      ) as Record<string, unknown>;
+      expect(persisted.restStartedBySetId).toBe('101');
+
+      const baseCurrent = useActiveWorkoutStore.getState();
+      const restoredValid = opts.merge!(persisted, baseCurrent) as ReturnType<
+        typeof useActiveWorkoutStore.getState
+      >;
+      expect(restoredValid.restStartedBySetId).toBe('101');
+
+      // Expired rest clears restStartedBySetId.
+      const restoredExpired = opts.merge!(
+        {
+          ...persisted,
+          rest: {
+            state: 'resting',
+            durationSec: 60,
+            endsAt: Date.now() - 5_000,
+            notificationId: null,
+          },
+        },
+        baseCurrent
+      ) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredExpired.rest.state).toBe('ready');
+      expect(restoredExpired.restStartedBySetId).toBeNull();
+
+      // Missing triggering set clears restStartedBySetId.
+      const restoredMissingSet = opts.merge!(
+        {
+          ...persisted,
+          restStartedBySetId: '99999',
+        },
+        baseCurrent
+      ) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredMissingSet.restStartedBySetId).toBeNull();
+
+      // Legacy snapshot without restStartedBySetId remains valid with null origin.
+      const legacySnapshot = { ...persisted };
+      delete legacySnapshot.restStartedBySetId;
+      const restoredLegacy = opts.merge!(legacySnapshot, {
+        ...baseCurrent,
+        restStartedBySetId: null,
+      }) as ReturnType<typeof useActiveWorkoutStore.getState>;
+      expect(restoredLegacy.rest.state).toBe('resting');
+      expect(restoredLegacy.restStartedBySetId).toBeNull();
+    });
+
+    it('uses a valid unique preferredEntryId in addExercise and falls back on invalid or colliding IDs', () => {
+      const session = makeSession();
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const preferredId = '55555555-5555-4555-8555-555555555555';
+      const exercise = {
+        id: 'lib-row',
+        name: 'Barbell Row',
+        category: 'strength',
+      } as Exercise;
+
+      useActiveWorkoutStore.getState().addExercise(exercise, preferredId);
+      let exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).toBe(preferredId);
+
+      // Duplicate preferred ID falls back to a freshly minted UUID.
+      useActiveWorkoutStore.getState().addExercise(exercise, preferredId);
+      exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).not.toBe(preferredId);
+
+      // Invalid preferred ID falls back to a freshly minted UUID.
+      useActiveWorkoutStore.getState().addExercise(exercise, 'not-a-uuid');
+      exercises = useActiveWorkoutStore.getState().session!.exercises;
+      expect(exercises[exercises.length - 1].id).not.toBe('not-a-uuid');
     });
   });
 });

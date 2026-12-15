@@ -810,11 +810,12 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: 'images',
         quality: 0.7,
-        allowsMultipleSelection: false,
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
       });
       if (result.canceled) return;
-      const asset = result.assets?.[0];
-      if (!asset?.uri) {
+      const assets = (result.assets ?? []).filter((a) => !!a?.uri);
+      if (assets.length === 0) {
         Toast.show({
           type: 'error',
           text1: t('common.error', { defaultValue: 'Error' }),
@@ -824,13 +825,25 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         });
         return;
       }
-      const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+      const preparedPhotos = await Promise.all(
+        assets.slice(0, 5).map(async (asset) => {
+          const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+          return {
+            uri: prepared.uri,
+            mimeType:
+              prepared.uri !== asset.uri
+                ? 'image/jpeg'
+                : (asset.mimeType ?? 'image/jpeg'),
+          };
+        })
+      );
       await markFoodPhotoIntroSeen();
       navigation.replace('FoodPhotoFlow', {
         screen: 'Improve',
         params: {
           date,
-          photo: { uri: prepared.uri },
+          photo: preparedPhotos[0],
+          photos: preparedPhotos,
           mealTypeId: mealTypeId ?? undefined,
         },
       });

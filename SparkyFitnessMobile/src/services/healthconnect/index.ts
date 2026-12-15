@@ -134,7 +134,10 @@ export const requestGrantedHealthPermissions = async (
 };
 
 export const requestHealthPermissions = async (
-  permissionsToRequest: PermissionRequest[]
+  permissionsToRequest: PermissionRequest[],
+  // iOS-only: the medication toggle must fail when its per-object grant fails.
+  // Android has no medication record type, so the flag is unused here.
+  _options?: { requireMedicationGrant?: boolean }
 ): Promise<boolean> => {
   try {
     const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
@@ -1944,7 +1947,8 @@ export const keepMostDetailedSleepSessions = (
         start: w.startMs,
         end: w.endMs,
         detail: {
-          stageKinds: new Set(kinds).size,
+          // As the shared rule: unstaged sleep is not a kind of staging.
+          stageKinds: new Set(kinds.filter((kind) => kind !== 'asleep')).size,
           measures: 0,
           segments: kinds.length,
           durationSeconds: (w.endMs - w.startMs) / 1000,

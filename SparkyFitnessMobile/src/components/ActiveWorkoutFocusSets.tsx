@@ -59,6 +59,7 @@ import {
   formatRecentSessionSet,
   getRpeTone,
   isDurationModality,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
@@ -82,7 +83,7 @@ import {
   useAppPreferencesStore,
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
-import { formatFocusWeight } from '../utils/focusView';
+import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 
 interface Props {
@@ -168,6 +169,8 @@ interface FocusSetRowProps {
   weightUnit: 'kg' | 'lbs';
   /** +/- step for weight, in the display unit. */
   weightStep: number;
+  /** +/- along the linked machine's weight stack (#3990), replacing the step. */
+  weightStepFrom?: (base: number, direction: 1 | -1) => number | null;
   onCompleteSet: (setId: string) => void;
   onUncomplete: (setId: string) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
@@ -178,6 +181,10 @@ interface FocusSetRowProps {
   onToggleSetDetail?: (setKey: string) => void;
   /** Read-only weight-derived column (Vol / 1RM / 10RM) in place of the effort input. */
   bodyWeightKg: number | null;
+  /** How the exercise's weight and reps count toward volume (#3157). */
+  loadConvention?: string | null;
+  /** Percentage of bodyweight lifted for bodyweight exercises (1–200, default 100). */
+  bodyweightPercentage?: number | null;
   /** This row holds the keyboard; `activeField` names the input. */
   isFocused: boolean;
   activeField: SetInputField;
@@ -206,6 +213,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   metricColumn,
   weightUnit,
   weightStep,
+  weightStepFrom,
   onCompleteSet,
   onUncomplete,
   onCommitField,
@@ -214,6 +222,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
   onPressSetType,
   onToggleSetDetail,
   bodyWeightKg,
+  loadConvention,
+  bodyweightPercentage,
   isFocused,
   activeField,
   nextSetKey,
@@ -289,6 +299,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
         ? storedWeightInUnit(assumed.weight, weightUnit)
         : null,
     step: weightStep,
+    // A machine's stack holds added load only, never an assisted set's.
+    stepFrom: bodyweight ? undefined : weightStepFrom,
     // An assisted bodyweight set carries a negative weight.
     min: bodyweight ? -Infinity : 0,
     format: (value) => formatFocusWeight(value, weightUnit),
@@ -419,6 +431,13 @@ const FocusSetRow = React.memo(function FocusSetRow({
       : undefined;
 
   const letter = setTypeLetter(set.set_type);
+  // L or R after the number for a set done on one side, as in the list view.
+  const sideLetter =
+    set.side === 'left'
+      ? t('workout.sideLeftShort', { defaultValue: 'L' })
+      : set.side === 'right'
+        ? t('workout.sideRightShort', { defaultValue: 'R' })
+        : '';
   const isCurrent = state === 'current';
   const unitLabel =
     weightUnit === 'kg'
@@ -519,7 +538,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
           >
             <View ref={setNumberRef} collapsable={false}>
               <HeroLabel accent>
-                {letter != null
+                {(letter != null
                   ? t('activeWorkout.focus.hero.typedSet', {
                       defaultValue: 'Set {{letter}}',
                       letter,
@@ -527,7 +546,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
                   : t('activeWorkout.focus.hero.setNumber', {
                       defaultValue: 'Set {{setNumber}}',
                       setNumber: displayNumber,
-                    })}
+                    })) + (sideLetter ? ` · ${sideLetter}` : '')}
               </HeroLabel>
             </View>
           </Pressable>
@@ -635,21 +654,39 @@ const FocusSetRow = React.memo(function FocusSetRow({
             />
           </View>
         </View>
-        <Pressable
-          onPress={handleComplete}
-          disabled={logLocked}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: logLocked }}
-          accessibilityLabel={t('activeWorkout.focus.hero.logSet', {
-            defaultValue: 'Log set',
-          })}
-          className="h-11 items-center justify-center rounded-full bg-accent-primary active:opacity-80"
-          style={logLocked ? { opacity: LOG_LOCKED_OPACITY } : undefined}
-        >
-          <Text className="text-lg font-bold text-on-accent">
-            {t('activeWorkout.focus.hero.logSet', { defaultValue: 'Log set' })}
-          </Text>
-        </Pressable>
+        <View className="flex-row items-center gap-2">
+          {/* The effort goes in with the weight and reps, so one Log set
+              saves all three; the column's label is its placeholder. */}
+          {isEffortColumn && (
+            <View className="w-16">
+              <TableCellInput
+                {...effortInput.inputProps}
+                placeholder={effortLabel}
+                inputRef={effortInputRef}
+                onFocus={() => onActivateRpe(renderKey)}
+                accessibilityLabel={effortInputLabel}
+                textColor={effortColor}
+              />
+            </View>
+          )}
+          <Pressable
+            onPress={handleComplete}
+            disabled={logLocked}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: logLocked }}
+            accessibilityLabel={t('activeWorkout.focus.hero.logSet', {
+              defaultValue: 'Log set',
+            })}
+            className="h-11 flex-1 items-center justify-center rounded-full bg-accent-primary active:opacity-80"
+            style={logLocked ? { opacity: LOG_LOCKED_OPACITY } : undefined}
+          >
+            <Text className="text-lg font-bold text-on-accent">
+              {t('activeWorkout.focus.hero.logSet', {
+                defaultValue: 'Log set',
+              })}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -668,6 +705,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
       style={{ color: letterColor, fontVariant: ['tabular-nums'] }}
     >
       {letter ?? displayNumber}
+      {sideLetter}
     </Text>
   );
 
@@ -777,7 +815,9 @@ const FocusSetRow = React.memo(function FocusSetRow({
                   set,
                   modality,
                   bodyWeightKg,
-                  weightUnit
+                  weightUnit,
+                  loadConvention,
+                  bodyweightPercentage
                 )}
               </Text>
             </View>
@@ -908,8 +948,7 @@ function ActiveWorkoutFocusSets({
   // Same clamp as the list card: weight-derived columns mean nothing for
   // reps-only tables, so they show RPE there (never written back).
   const clampedToRpe = isMetricClampedToRpe(modality);
-  const effectiveMetricColumn: ActiveWorkoutMetricColumn =
-    clampedToRpe && metricColumn !== 'rir' ? 'rpe' : metricColumn;
+  const effectiveColumn = effectiveMetricColumn(metricColumn, modality);
   // The +/- step is the lifter's own warm-up rounding for this equipment
   // (dumbbell step for dumbbells, plate step for everything else).
   const warmupMethod = useAppPreferencesStore((s) => s.warmupMethod);
@@ -925,6 +964,14 @@ function ActiveWorkoutFocusSets({
       weightUnit,
       exercise.exercise_snapshot?.equipment
     ).increment ?? DEFAULT_WARMUP_PLATE_ROUNDING[weightUnit];
+  // On a machine with a weight stack (#3990), +/- moves one position along it.
+  const machineStack = useActiveWorkoutStore(
+    (s) => s.exerciseConfigs[String(exercise.id)]?.machine?.weight_stack
+  );
+  const weightStepFrom = useMemo(
+    () => machineStackStepper(machineStack, weightUnit),
+    [machineStack, weightUnit]
+  );
   const bodyweightExercise = isBodyweightModality(modality);
   const bodyWeightKg = useBodyWeightKg(undefined, bodyweightExercise);
   const activeSetIndex = exercise.sets.findIndex(
@@ -944,7 +991,7 @@ function ActiveWorkoutFocusSets({
         ? String(firstToDo.id)
         : null;
   const effortHeader = (() => {
-    switch (effectiveMetricColumn) {
+    switch (effectiveColumn) {
       case 'rir':
         return t('workout.metricRir', { defaultValue: 'RIR' });
       case 'volume':
@@ -1174,10 +1221,15 @@ function ActiveWorkoutFocusSets({
             previousSet={previousSet}
             state={state}
             reLogAllowed={reLogAllowed}
-            metricColumn={effectiveMetricColumn}
+            metricColumn={effectiveColumn}
             weightUnit={weightUnit}
             weightStep={weightStep}
+            weightStepFrom={weightStepFrom}
             bodyWeightKg={bodyWeightKg}
+            loadConvention={exercise.exercise_snapshot?.load_convention}
+            bodyweightPercentage={
+              exercise.exercise_snapshot?.bodyweight_percentage
+            }
             onPressSetType={onPressSetType}
             onToggleSetDetail={onToggleSetDetail}
             onCompleteSet={onCompleteSet}

@@ -12,8 +12,11 @@ import {
   LOADING_POINTS_MAX,
   machineBaseWeightIn,
   plateLoadedMachineNameProblem,
+  machineStackFromDraft,
+  machineStackToDraft,
   type CreateGymMachineBody,
   type GymMachineResponse,
+  type MachineStackDraft,
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
@@ -23,6 +26,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { parseDecimalInput } from '../utils/numericInput';
 import { weightToKg } from '../utils/unitConversions';
 import FoodImagePicker from '../components/FoodImagePicker';
+import MachineWeightStackEditor from '../components/MachineWeightStackEditor';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -115,6 +119,30 @@ const MachineForm: React.FC<{
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
   );
+  // The weight stack (#3990), as typed; a new one starts in the lifter's
+  // unit. Until the stack is edited, it follows the preference, which can
+  // arrive after the form opened; once anything is typed or picked, the unit
+  // stays as shown, so typed numbers never change meaning. A saved stack
+  // keeps its own unit.
+  const preferredUnit: MachineStackDraft['unit'] =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
+  const [typedStackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
+    machineStackToDraft(machine?.weight_stack, preferredUnit)
+  );
+  const [stackEdited, setStackEdited] = useState(machine?.weight_stack != null);
+  const stackDraft = stackEdited
+    ? typedStackDraft
+    : { ...typedStackDraft, unit: preferredUnit };
+  const handleStackChange = (next: MachineStackDraft) => {
+    setStackEdited(true);
+    setStackDraft(next);
+  };
+  const {
+    stack,
+    issue: stackIssue,
+    rangeEnd: stackRangeEnd,
+    rangeOverlap: stackRangeOverlap,
+  } = machineStackFromDraft(stackDraft);
 
   const nameMissing = name.trim() === '';
   // A plate-loaded machine's name becomes an equipment tag.
@@ -122,7 +150,8 @@ const MachineForm: React.FC<{
     name,
     plate_loaded: plateLoaded,
   });
-  const cannotSave = nameMissing || baseWeightInvalid || nameBuiltIn;
+  const cannotSave =
+    nameMissing || baseWeightInvalid || nameBuiltIn || stackIssue != null;
   const isSaving =
     createMutation.isPending ||
     updateMutation.isPending ||
@@ -162,6 +191,7 @@ const MachineForm: React.FC<{
       plate_loaded: plateLoaded,
       weight_horns: horns,
       ...(baseWeightKg !== undefined ? { base_weight_kg: baseWeightKg } : {}),
+      weight_stack: stack,
     };
     let savedId: string;
     try {
@@ -381,6 +411,14 @@ const MachineForm: React.FC<{
           </>
         )}
       </View>
+      <MachineWeightStackEditor
+        draft={stackDraft}
+        onChange={handleStackChange}
+        stack={stack}
+        issue={stackIssue}
+        rangeEnd={stackRangeEnd}
+        rangeOverlap={stackRangeOverlap}
+      />
 
       <Button
         variant="primary"

@@ -146,6 +146,7 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 }));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: jest.fn(() => ({ invalidateQueries: jest.fn() })),
+  useQuery: jest.fn(() => ({ data: undefined })),
 }));
 jest.mock('../../src/hooks/syncExerciseSessionInCache', () => ({
   syncExerciseSessionInCache: jest.fn(),

@@ -1,1 +1,9 @@
-{}
+{
+  "ios": {
+    "NSCameraUsageDescription": "SparkyFitness가 음식 바코드와 라벨을 스캔하려면 카메라 접근 권한이 필요해요.",
+    "NSHealthShareUsageDescription": "SparkyFitness는 활동, 운동, 신체 측정값 등의 건강 데이터를 읽어 앱에 표시하고 자체 호스팅한 SparkyFitness 서버에 동기화해요.",
+    "NSHealthUpdateUsageDescription": "SparkyFitness는 앱에 기록한 영양, 수분 섭취, 운동 등을 Apple 건강에 기록해 두 앱을 동기화해요.",
+    "NSLocalNetworkUsageDescription": "SparkyFitness는 로컬 네트워크의 자체 호스팅 서버에 연결해요.",
+    "NSLocationWhenInUseUsageDescription": "SparkyFitness는 걷기, 달리기, 라이딩의 경로, 거리, 페이스를 기록하기 위해 위치 정보를 사용해요."
+  }
+}

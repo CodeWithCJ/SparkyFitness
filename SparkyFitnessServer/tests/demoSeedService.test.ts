@@ -322,11 +322,14 @@ describe('Demo Mode Infrastructure', () => {
 
       await resetDemoUserData();
       const sql = mockClient.query.mock.calls.map(([text]) => text);
-      expect(sql.slice(0, 3)).toEqual([
+      // Both locks come before the marker read: the global demo lock, then the
+      // per-account sample lock a sample reset or removal also takes.
+      expect(sql.slice(0, 2)).toEqual([
         'BEGIN',
         "SELECT pg_advisory_xact_lock(hashtext('sparkyfitness:demo'))",
-        'SELECT bio FROM profiles WHERE id = $1',
       ]);
+      expect(sql[2]).toBe('SELECT pg_advisory_xact_lock(hashtext($1))');
+      expect(sql[3]).toBe('SELECT bio FROM profiles WHERE id = $1');
       expect(mockClient.query).toHaveBeenCalledWith(
         'DELETE FROM food_entries WHERE user_id = $1',
         ['mock-demo-id']

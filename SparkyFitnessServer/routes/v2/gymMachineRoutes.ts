@@ -188,6 +188,30 @@ router.get('/:id', async (req, res, next) => {
  *               plate_loaded: {type: boolean, description: 'Loaded with plates; the plate calculator then uses this machine'}
  *               base_weight_kg: {type: number, nullable: true, minimum: 0, maximum: 1000, description: 'Starting resistance (sled or carriage) in kg'}
  *               weight_horns: {type: integer, minimum: 1, maximum: 8, description: 'Weight horns the plates are loaded on'}
+ *               weight_stack:
+ *                 type: object
+ *                 nullable: true
+ *                 description: 'Weight stack in the unit printed on the machine; null clears it. Suggestions for linked preset exercises snap to these weights.'
+ *                 required: [unit, ranges, add_ons]
+ *                 properties:
+ *                   unit: {type: string, enum: [kg, lbs]}
+ *                   ranges:
+ *                     type: array
+ *                     minItems: 1
+ *                     maxItems: 6
+ *                     description: 'Evenly spaced pin positions, e.g. from 4 every 4 up to 24'
+ *                     items:
+ *                       type: object
+ *                       required: [from, step, to]
+ *                       properties:
+ *                         from: {type: number, minimum: 0.1}
+ *                         step: {type: number, minimum: 0.1}
+ *                         to: {type: number, minimum: 0.1}
+ *                   add_ons:
+ *                     type: array
+ *                     maxItems: 3
+ *                     description: 'Weights that can each be added once on top of any position'
+ *                     items: {type: number, minimum: 0.1}
  *     responses:
  *       201:
  *         description: The created machine
@@ -250,6 +274,30 @@ router.post('/', async (req, res, next) => {
  *               plate_loaded: {type: boolean, description: 'Loaded with plates; the plate calculator then uses this machine'}
  *               base_weight_kg: {type: number, nullable: true, minimum: 0, maximum: 1000, description: 'Starting resistance (sled or carriage) in kg'}
  *               weight_horns: {type: integer, minimum: 1, maximum: 8, description: 'Weight horns the plates are loaded on'}
+ *               weight_stack:
+ *                 type: object
+ *                 nullable: true
+ *                 description: 'Weight stack in the unit printed on the machine; null clears it. Suggestions for linked preset exercises snap to these weights.'
+ *                 required: [unit, ranges, add_ons]
+ *                 properties:
+ *                   unit: {type: string, enum: [kg, lbs]}
+ *                   ranges:
+ *                     type: array
+ *                     minItems: 1
+ *                     maxItems: 6
+ *                     description: 'Evenly spaced pin positions, e.g. from 4 every 4 up to 24'
+ *                     items:
+ *                       type: object
+ *                       required: [from, step, to]
+ *                       properties:
+ *                         from: {type: number, minimum: 0.1}
+ *                         step: {type: number, minimum: 0.1}
+ *                         to: {type: number, minimum: 0.1}
+ *                   add_ons:
+ *                     type: array
+ *                     maxItems: 3
+ *                     description: 'Weights that can each be added once on top of any position'
+ *                     items: {type: number, minimum: 0.1}
  *     responses:
  *       200:
  *         description: The updated machine

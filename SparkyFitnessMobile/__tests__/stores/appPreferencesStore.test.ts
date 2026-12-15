@@ -28,6 +28,8 @@ describe('appPreferencesStore', () => {
       expect(state.diarySummaryVisible).toBe(false);
       expect(state.diarySummaryExpanded).toBe(false);
       expect(state.defaultRestSec).toBe(90);
+      expect(state.watchRpeEnabled).toBe(true);
+      expect(state.focusCelebrateRecords).toBe(true);
       expect(state.languagePreference).toBe('system');
       expect(state.restTimerSoundEnabled).toBe(true);
     });

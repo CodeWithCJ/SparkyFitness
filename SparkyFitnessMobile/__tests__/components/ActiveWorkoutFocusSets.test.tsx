@@ -1,6 +1,12 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, render, fireEvent, screen } from '@testing-library/react-native';
+import {
+  act,
+  render,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import ActiveWorkoutFocusSets from '../../src/components/ActiveWorkoutFocusSets';
 import { FocusLogLockContext } from '../../src/components/focusLogLock';
 import {
@@ -54,7 +60,8 @@ function makeSet(overrides?: Partial<WorkoutCardSet>): WorkoutCardSet {
 function makeExercise(
   sets: WorkoutCardSet[],
   modality = 'weight_reps',
-  equipment?: string[]
+  equipment?: string[],
+  loadConvention?: string
 ): WorkoutCardExercise {
   return {
     id: 'entry-1',
@@ -63,6 +70,7 @@ function makeExercise(
       name: 'Bench Press',
       modality,
       equipment,
+      load_convention: loadConvention,
     } as never,
     sets,
   } as WorkoutCardExercise;
@@ -72,6 +80,7 @@ interface RenderOptions {
   sets?: WorkoutCardSet[];
   modality?: string;
   equipment?: string[];
+  loadConvention?: string;
   completedSetIds?: Record<string, number>;
   activeSetId?: string | null;
   weightUnit?: 'kg' | 'lbs';
@@ -126,7 +135,8 @@ function renderSets(rawOptions: RenderOptions = {}) {
         exercise={makeExercise(
           options.sets ?? [makeSet()],
           options.modality,
-          options.equipment
+          options.equipment,
+          options.loadConvention
         )}
         completedSetIds={options.completedSetIds ?? {}}
         activeSetId={options.activeSetId ?? null}
@@ -155,6 +165,35 @@ function renderSets(rawOptions: RenderOptions = {}) {
 describe('ActiveWorkoutFocusSets', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
+  });
+
+  it('marks a set done on one side with L or R after its number', () => {
+    const { getByText } = renderSets({
+      tail: true,
+      sets: [
+        makeSet({ side: 'left' }),
+        makeSet({ id: 102, set_number: 2, side: 'right' }),
+        makeSet({ id: 103, set_number: 3 }),
+      ],
+    });
+    expect(getByText('1L')).toBeTruthy();
+    expect(getByText('2R')).toBeTruthy();
+    expect(getByText('3')).toBeTruthy();
+  });
+
+  it("counts volume by the exercise's load convention", () => {
+    const { getByText } = renderSets({
+      tail: true,
+      metricColumn: 'volume',
+      loadConvention: 'per_side',
+      sets: [
+        makeSet({ weight: 20, reps: 10 }),
+        makeSet({ id: 102, set_number: 2, weight: 20, reps: 10, side: 'left' }),
+      ],
+    });
+    // A set with no side did both sides; a left set counts once.
+    expect(getByText('400')).toBeTruthy();
+    expect(getByText('200')).toBeTruthy();
   });
 
   it('renders a row per set with weight, reps and the headers', () => {
@@ -476,6 +515,34 @@ describe('ActiveWorkoutFocusSets', () => {
       expect(queryByText('step 2.5 kg')).toBeNull();
       expect(queryByLabelText('Increase RPE for set 1')).toBeNull();
       expect(queryByLabelText('Decrease RPE for set 1')).toBeNull();
+    });
+
+    it('takes the RPE on the card and saves it before Log set', () => {
+      const { getByTestId, callbacks } = renderSets({
+        activeSetId: '101',
+        sets: [makeSet({ rpe: null })],
+      });
+      const card = within(getByTestId('focus-active-set-card'));
+      const rpe = card.getByLabelText('RPE for set 1');
+      fireEvent(rpe, 'focus');
+      expect(callbacks.onActivateRpe).toHaveBeenCalled();
+      fireEvent.changeText(rpe, '8.5');
+      fireEvent.press(card.getByLabelText('Log set'));
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 8.5 });
+      expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+    });
+
+    it('leaves the RPE cell off the card when the column shows volume', () => {
+      const { getByTestId } = renderSets({
+        activeSetId: '101',
+        metricColumn: 'volume',
+        sets: [makeSet()],
+      });
+      expect(
+        within(getByTestId('focus-active-set-card')).queryByLabelText(
+          'RPE for set 1'
+        )
+      ).toBeNull();
     });
 
     it('logs the set from the card and shows the planned reps', () => {

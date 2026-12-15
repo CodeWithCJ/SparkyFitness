@@ -325,8 +325,9 @@ export interface WatchContextPayload {
    * the app (`medications`, `fasting`). Empty means none is off; missing means
    * an older phone build or choices not known yet, and the watch keeps its
    * last value. While `fasting` is off the push also carries `fastKnown: true`
-   * with no fast (a Wear OS watch with direct sync still reads the current
-   * fast itself in its live refresh; not gated yet).
+   * with no fast, and the watches show their Fasting complications as Off,
+   * refuse their own Start/End fast, and (Wear OS) leave the fast out of
+   * their direct live refresh.
    */
   offFeatures?: string[];
   /**
@@ -547,6 +548,14 @@ export interface WatchPlannedSetPayload {
   restAfterSeconds?: number;
   /** `normal` | `warmup` | `drop` … drives the watch's "Warmup 1/2" label. */
   setType?: string | null;
+  /** `left` | `right` for a single-arm / single-leg set; absent = both sides. */
+  side?: 'left' | 'right' | null;
+  /**
+   * The set id of the other side of this set's pair, when this is the first
+   * side of one. The watch skips the rest only when that set is the one it
+   * moves on to, so a pair logged out of order keeps its rest.
+   */
+  sideSwitchSetId?: string | null;
 }
 
 /**
@@ -570,6 +579,8 @@ export interface WatchSetTargetPayload {
 export interface WatchPlannedExercisePayload {
   /** The exercise_entries id — what a heart-rate batch for this exercise names. */
   exerciseEntryId: string;
+  /** Library exercise id for unambiguous reconciliation of watch-added exercises. */
+  exerciseId?: string | null;
   name: string;
   /**
    * Index of the valid superset this exercise belongs to, shared with its
@@ -597,6 +608,12 @@ export interface WatchPlannedExercisePayload {
   imageCount?: number;
   /** Primary muscle ("Chest"), for the line under the name on the demo page. */
   muscle?: string;
+  /**
+   * True for a one-sided exercise (per-side reps), or one with a set already
+   * marked left or right. The watch shows the Side and Add Other Side options
+   * only then. Absent from an older phone build.
+   */
+  perSide?: boolean;
   sets: WatchPlannedSetPayload[];
 }
 
@@ -649,6 +666,11 @@ export interface WatchWorkoutStartPayload {
    * it when Finish is tapped on a workout whose exercises or sets changed.
    */
   fromPreset?: boolean;
+  /**
+   * This phone honors a client-minted `exerciseEntryId` carried on watch
+   * `addExercise` edits, allowing strict entry-UUID correlation on the watch.
+   */
+  watchAddEntryId?: boolean;
 }
 
 /** A set the wearer un-logged on the watch during an active workout. */
@@ -778,6 +800,12 @@ export interface WatchHeartRateBatchPayload {
   exerciseEntryId: string;
   samples: WatchHeartRateSamplePayload[];
   /**
+   * Phone wall-clock timestamp (epoch ms) when the native queue first stored
+   * this batch, preserved across restarts so incomplete chunk-group deadlines
+   * do not reset before detached verification.
+   */
+  receivedAtMs?: number;
+  /**
    * Active energy burned SINCE THE LAST BATCH, in kcal — a delta, not a
    * running total, so the phone can sum per exercise and have the parts add
    * up to the workout's real total. Absent when HealthKit reported no energy
@@ -806,6 +834,21 @@ export interface WatchHeartRateBatchPayload {
    * config was active, in which case the batch was not queued either.
    */
   ownerId?: string;
+  /**
+   * True when the watch started the workout directly with the server (without
+   * arming a live session on the phone) and is handing off telemetry through
+   * the phone bridge on fallback. The phone still verifies session and
+   * exercise ownership via the server before attaching anything.
+   */
+  allowDetachedSync?: boolean;
+  /**
+   * Shared identifier for chunks split from a single detached watch telemetry
+   * batch (`chunkCount > 1`). The phone waits for every index `0..chunkCount-1`
+   * and sorts merged samples chronologically before attaching to the server.
+   */
+  chunkGroupId?: string;
+  chunkIndex?: number;
+  chunkCount?: number;
 }
 
 /** The wearer ended the workout on the watch. */
@@ -891,18 +934,23 @@ export interface WatchWorkoutEditPayload {
     | 'addSet'
     | 'deleteSet'
     | 'setSetType'
+    | 'setSetSide'
+    | 'addOtherSide'
     | 'addExercise'
     | 'deleteExercise'
     | 'doExerciseNow'
     | 'setValues';
-  /** For `addSet`, `deleteExercise` and `doExerciseNow`. */
+  /**
+   * For `addSet`, `deleteExercise`, `doExerciseNow`, and optionally as the
+   * watch-minted client entry UUID on `addExercise`.
+   */
   exerciseEntryId?: string;
   /**
    * For `doExerciseNow`: the exercise the watch is on, which the picked one
    * goes in front of. Absent from an older watch: the phone's cursor is used.
    */
   anchorEntryId?: string;
-  /** For `deleteSet` and `setSetType`. */
+  /** For `deleteSet`, `setSetType`, `setSetSide` and `addOtherSide`. */
   setId?: string;
   /** For `addExercise`: the library exercise to add. */
   exerciseId?: string;
@@ -924,6 +972,8 @@ export interface WatchWorkoutEditPayload {
    * arm is dropped. Absent from an older watch.
    */
   armedAt?: number;
+  /** For `setSetSide`: `left`, `right` or `both`. */
+  side?: string;
 }
 
 /** The wearer's answer to the watch's "update this workout?" question, asked
@@ -1460,6 +1510,9 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     /** Epoch-ms deadline and length of a running rest; only when resting. */
     restEndsAt?: number;
     restDurationSeconds?: number;
+    /** Set and exercise entry that triggered the running rest, for accurate watch rest attribution. */
+    restSetId?: string;
+    restExerciseEntryId?: string;
   }): Promise<void>;
   /**
    * Heart-rate batches received before JavaScript was listening. Kept until

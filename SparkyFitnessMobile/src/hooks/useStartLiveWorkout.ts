@@ -55,11 +55,16 @@ import {
 import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
-import { inventoryConfigFrom, isBodyweightModality } from '@workspace/shared';
+import {
+  inventoryConfigFrom,
+  isBodyweightModality,
+  workoutWeightUnit,
+} from '@workspace/shared';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   extractPlannedSetValues,
   isDurationModality,
+  isSideSwitchAfter,
   isWeightDistanceModality,
   isWeightDurationModality,
   resolveSnapshotModality,
@@ -161,10 +166,7 @@ async function loadPlateInventoryForStart() {
 function weightUnitOf(
   preferences: { default_weight_unit?: string | null } | null | undefined
 ): 'kg' | 'lbs' {
-  return preferences?.default_weight_unit === 'lbs' ||
-    preferences?.default_weight_unit === 'st_lbs'
-    ? 'lbs'
-    : 'kg';
+  return workoutWeightUnit(preferences?.default_weight_unit);
 }
 
 /** The account's weight unit from the cached preferences (kg until known). */
@@ -294,6 +296,7 @@ export function buildWatchWorkoutStartPayload(
     workoutName: session.name,
     exercises: session.exercises.map((exercise) => ({
       exerciseEntryId: exercise.id,
+      ...(exercise.exercise_id ? { exerciseId: exercise.exercise_id } : {}),
       name:
         exercise.exercise_snapshot?.name ??
         t('workout.exercise', { defaultValue: 'Exercise' }),
@@ -306,9 +309,20 @@ export function buildWatchWorkoutStartPayload(
         state.exerciseConfigs[String(exercise.id)]?.machine
       ),
       ...watchDemoFields(exercise.exercise_snapshot),
-      sets: exercise.sets.map((set) => {
+      // Side controls are only useful on a one-sided exercise, or one that
+      // already has a side set so it can still be changed.
+      ...(exercise.exercise_snapshot?.load_convention === 'per_side' ||
+      exercise.sets.some((set) => set.side)
+        ? { perSide: true }
+        : {}),
+      sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
         const target = targets.get(setId);
+        // The other side of this set's pair. The watch skips the rest only
+        // when that is the set it moves on to (see `RestRule`).
+        const sideSwitchSetId = isSideSwitchAfter(exercise.sets, setIndex)
+          ? String(exercise.sets[setIndex + 1].id)
+          : null;
         const modality = resolveSnapshotModality(exercise.exercise_snapshot);
         const timed =
           isDurationModality(modality) || isWeightDurationModality(modality);
@@ -324,8 +338,12 @@ export function buildWatchWorkoutStartPayload(
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
           targetDistanceKm: target?.distanceKm ?? null,
           restSeconds: restSecBySetId.get(setId) ?? 0,
+          // No rest between the two sides of a pair; the full rest follows the
+          // second side.
           restAfterSeconds: set.rest_time ?? getDefaultRestSec(),
+          sideSwitchSetId,
           setType: set.set_type ?? null,
+          side: set.side ?? null,
         };
       }),
     })),
@@ -336,6 +354,7 @@ export function buildWatchWorkoutStartPayload(
     armedAt: new Date(armedAtMs).toISOString(),
     capEndsAt: capEndsAtMs != null ? new Date(capEndsAtMs).toISOString() : null,
     ...(state.sourcePresetId != null ? { fromPreset: true } : {}),
+    watchAddEntryId: true,
   };
 }
 

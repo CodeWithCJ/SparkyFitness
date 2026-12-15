@@ -1,20 +1,52 @@
-# ZeppBridge (Amazfit / Zepp) Integration
+# ZeppBridge (Amazfit / Zepp)
 
-The ZeppBridge integration brings Amazfit / Zepp sleep, workouts and daily metrics into SparkyFitness. SparkyFitness reads them from a [ZeppBridge](https://github.com/lingcang728/ZeppBridge) server that **you run yourself**, on your own machine or network.
+![The Add New Data Provider form with ZeppBridge chosen](/screenshots/settings/providers/zeppbridge.png)
 
-**SparkyFitness never contacts Zepp and never sees your Zepp login.** It only pulls from your ZeppBridge, so your health data goes from your ZeppBridge to your SparkyFitness server and nowhere else.
+Brings Amazfit and Zepp sleep, workouts and daily data into SparkyFitness. SparkyFitness never contacts Zepp: it reads from a [ZeppBridge](https://github.com/lingcang728/ZeppBridge) server that you run yourself.
 
-::: warning Third-party integration: requires ZeppBridge
-[ZeppBridge](https://github.com/lingcang728/ZeppBridge) is an independent open-source project. It is not made, maintained or supported by SparkyFitness, and this integration only works if you install and run it yourself. It signs in to your Zepp account and keeps a copy of your health data on your own machine, so please do your own due diligence before installing it: read its documentation and [privacy notes](https://github.com/lingcang728/ZeppBridge#privacy-and-connections), check what access it asks for, and decide whether you trust it. Use it at your own risk.
-
-This integration is **experimental**. It was built from ZeppBridge's published API and has had limited testing with real devices. Which data you get depends on how you connect ZeppBridge to Zepp (see [Which data you get](#which-data-you-get)), and ZeppBridge's own documentation is the reference for installing and signing in.
+::: warning A third-party tool
+ZeppBridge is an independent project, not part of SparkyFitness, and this integration is experimental. It signs in to your Zepp account and keeps a copy of your data on your machine, so read its documentation and decide whether you trust it. Use it at your own risk.
 :::
 
-::: tip Simpler option for most people
-If the Zepp app already writes to **Apple Health** (iPhone) or **Health Connect** (Android), the SparkyFitness mobile app can sync that data with no extra server. Use ZeppBridge when you want more detail than those stores hold, or when you do not use the mobile sync. Do not use both for the same data, or the same night or workout can appear twice.
-:::
+If the Zepp app already writes to Apple Health or Health Connect, the mobile app can sync that with no extra server. Use one or the other for the same data, or a night and a workout can arrive twice.
 
----
+## What you need
+
+**ZeppBridge, signed in and syncing.** Follow its own guides. The desktop app signs in; a container then runs `zeppbridge-cli sync` on a schedule.
+
+**Its `serve` API.** Run `zeppbridge-cli serve` with `ZEPPBRIDGE_PULL_TOKEN` set to a random value of at least 32 characters. That token only reads data and is not your Zepp password.
+
+**Reachability.** `serve` speaks plain HTTP, so keep it off the internet. Put both containers on one network and use the container name, for example `http://zeppbridge-serve:43921`. On a server with several users, an admin first turns on **Allow Private / LAN Recipe Providers** in **Admin → Global Provider Settings**.
+
+## Connect
+
+Go to **Settings → Food & Exercise Data Providers → Add New Data Provider**, pick **ZeppBridge (Amazfit / Zepp)**, type the **ZeppBridge URL** with `http://` or `https://`, paste the **Pull token**, turn on **Activate this provider** and press **Add Provider**. The last 30 days import at once. **Test connection** on the card checks the address and the token.
+
+After **Save** the card shows ZeppBridge and its last sync.
+
+If the card shows an error, check that both servers can reach each other and that the pull token matches.
+
+## What syncs
+
+| ZeppBridge | SparkyFitness |
+| --- | --- |
+| Sleep sessions, stages, score, awake count | Sleep entries, dated by the morning you woke |
+| Workouts, with route, laps, heart rate, cadence and power | Exercise entries, with the map, charts and time in your zones |
+| Weight, body fat, muscle, bone, water, steps | Check-in measurements |
+| Resting heart rate, VO2 max, calories, BMR, stress | Daily health summary |
+| HRV, SpO2, breathing rate, stress, heart rate | Health samples |
+
+A route and its detail series download once, when the workout first arrives.
+
+## Sync
+
+A new provider starts on **Sync Frequency → Manual**, so it syncs only when you press **Sync**. To sync on its own, edit the provider and set **Sync Frequency** to **Hourly** or **Daily**. Each run re-reads the last 3 days, or up to 30 days after a longer gap. **Sync** on the card takes up to 365 days.
+
+**No new data** usually means `zeppbridge-cli sync` is not running. **A night on the wrong day** means the timezone in your SparkyFitness preferences is wrong; the container's own timezone does not decide it.
+
+## Disconnect
+
+**Disconnect** keeps what was imported. To remove it, use the synced-data delete tool in **Settings** for the source **ZeppBridge**; it clears workouts, sleep, summaries and samples, not your weight and step check-ins.
 
 ## How it fits together
 
@@ -26,8 +58,6 @@ You set up two things on your side:
 
 1. **ZeppBridge**, signed in to your Zepp account, syncing on a schedule.
 2. **ZeppBridge `serve`**, a small read-only API with a **pull token**. This is what SparkyFitness connects to.
-
-## Setup Instructions
 
 ### 1. Run ZeppBridge and its read-only API
 
@@ -60,7 +90,7 @@ The address to use is then `http://serve:43921` (the `serve` container's name an
 
 ### 3. Connect in SparkyFitness
 
-1. Go to **Settings → External Providers**.
+1. Go to **Settings → Developer & Integrations → Food & Exercise Data Providers**.
 2. Click **Add New Data Provider** and select **ZeppBridge (Amazfit / Zepp)**.
 3. Enter the **ZeppBridge URL** (include `http://` or `https://`, for example `http://serve:43921`) and the **Pull token**.
 4. Turn on **Activate this provider** and click **Add Provider**. SparkyFitness imports the last 30 days right away.
@@ -70,8 +100,6 @@ The address to use is then `http://serve:43921` (the `serve` container's name an
 ::: tip Private and LAN addresses
 A ZeppBridge on your own network is a private address. Admin accounts can use one. On a server with several users, an admin first has to turn on **Allow Private / LAN Recipe Providers** in **Admin → Global Provider Settings** (this setting covers every self-hosted provider), or set `ALLOW_PRIVATE_NETWORK_FOOD_PROVIDERS=true` in the server environment. Without a scheme, SparkyFitness assumes `https://`, so type `http://` explicitly for a plain-HTTP address.
 :::
-
----
 
 ## Data Synchronized
 
@@ -111,3 +139,5 @@ Check ZeppBridge's documentation for the current list.
 ## Disconnecting
 
 **Disconnect** on the provider card turns the integration off and keeps everything already imported. To remove imported data, use the synced-data delete tool in **Settings** for the source **ZeppBridge**. It removes the workouts, sleep, daily summaries and samples; weight, body composition and step check-ins are not removed by that tool.
+
+Next step: [External Providers](/features/settings/external-providers) to carry on from here.

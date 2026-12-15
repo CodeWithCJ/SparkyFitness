@@ -20,8 +20,11 @@ import {
 import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 
 jest.mock('../../src/services/notifications', () => ({
+  HYDRATION_REMINDER_CATEGORY: 'hydration-reminder',
+  HYDRATION_REMINDER_KIND: 'hydration-reminder',
   scheduleWaterReminderNotifications: jest.fn(),
   cancelScheduledNotification: jest.fn(),
+  cancelScheduledNotificationsMatching: jest.fn(),
 }));
 
 const mockSchedule = scheduleWaterReminderNotifications as jest.MockedFunction<

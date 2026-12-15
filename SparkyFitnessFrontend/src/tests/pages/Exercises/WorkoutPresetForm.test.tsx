@@ -44,6 +44,7 @@ const machine: GymMachineListResponse[number] = {
   plate_loaded: false,
   base_weight_kg: null,
   weight_horns: 2,
+  weight_stack: null,
   preset_count: 1,
   created_at: '2026-12-01T00:00:00.000Z',
   updated_at: '2026-12-01T00:00:00.000Z',

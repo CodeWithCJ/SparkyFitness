@@ -223,4 +223,40 @@ describe('buildHypnogramSegments', () => {
       buildHypnogramSegments(withOffset, BOUNDS)
     );
   });
+
+  describe('asleep, stage unspecified (#4126)', () => {
+    const asleepNight = () => [
+      buildStageEvent({
+        id: 'a1',
+        stage_type: 'asleep',
+        start_time: '2026-08-22T23:00:00+00:00',
+        end_time: '2026-08-23T03:00:00+00:00',
+      }),
+      buildStageEvent({
+        id: 'a2',
+        stage_type: 'awake',
+        start_time: '2026-08-23T03:00:00+00:00',
+        end_time: '2026-08-23T03:20:00+00:00',
+      }),
+    ];
+
+    test('gets its own lane, under Awake, only on nights that have it', () => {
+      expect(hypnogramLanesToShow(asleepNight())).toEqual([
+        'awake',
+        'asleep',
+        'rem',
+        'light',
+        'deep',
+      ]);
+      expect(hypnogramLanesToShow(contiguousStages())).not.toContain('asleep');
+    });
+
+    test('is drawn in its own lane, not as light sleep', () => {
+      const segments = buildHypnogramSegments(asleepNight(), BOUNDS);
+      expect(segments.map((segment) => segment.lane)).toEqual([
+        'asleep',
+        'awake',
+      ]);
+    });
+  });
 });

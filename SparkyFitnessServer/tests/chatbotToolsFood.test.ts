@@ -7544,6 +7544,7 @@ describe('sparky_get_food_diary', () => {
       JSON.stringify({
         start_date: '2026-06-10',
         end_date: '2026-06-10',
+        carb_display_basis: 'total',
         food_entries: foodEntries,
         meal_entries: mealEntries,
         total_count: 2,

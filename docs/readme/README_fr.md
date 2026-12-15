@@ -36,6 +36,8 @@ SparkyFitness est une plateforme de suivi de forme auto-hébergée composée de 
 
 Elle stocke et gère les données de santé sur une infrastructure que vous contrôlez, sans dépendre de services tiers.
 
+**Démo en ligne :** essayez SparkyFitness sur [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) sans rien installer.
+
 ## Home Assistant
 
 Affichez les calories, macros, séances et plus du jour dans [Home Assistant](https://www.home-assistant.io/), et enregistrez l'eau, les médicaments, le brossage et le poids depuis vos automatisations. Il faut un serveur SparkyFitness en marche et une clé API. Voir le [guide de configuration](https://codewithcj.github.io/SparkyFitness/features/home-assistant).

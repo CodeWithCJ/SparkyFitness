@@ -2787,38 +2787,93 @@ async function saveNow(
               baseRev
             );
             if (matchingAttempts.length === 0) {
-              // No lost-response autosave evidence for this base revision: changed
-              // elsewhere. Keep everything on the phone for conflict resolution.
-              throw error;
+              // No lost-response autosave evidence for this base revision (an
+              // app restart can lose it, #4070). If the server already holds
+              // exactly what this save sends, the "change elsewhere" is this
+              // phone's own earlier save whose answer was lost: take the server
+              // copy as this save's answer so the revision moves on, instead of
+              // every later save failing with 409. Anything else was changed
+              // elsewhere: keep everything on the phone for conflict resolution.
+              const ownSaveConfigStatus = await checkPinnedServerConfig();
+              const ownSaveState = useActiveWorkoutStore.getState();
+              if (
+                ownSaveState.sessionId !== sessionId ||
+                activeWorkoutRunKey(ownSaveState) !== runKey
+              ) {
+                return 'clean';
+              }
+              if (ownSaveConfigStatus !== 'ok') {
+                lastFailureWasServerAway = false;
+                return 'failed';
+              }
+              const hasWatchConflict =
+                (watchSaveConflict != null &&
+                  watchSaveConflict.sessionId === sessionId &&
+                  watchSaveConflict.runKey === runKey &&
+                  watchSaveConflict.baseRevision === baseRev) ||
+                (ownSaveState.watchSaveConflictBaseRevision != null &&
+                  Number(ownSaveState.watchSaveConflictBaseRevision) ===
+                    baseRev);
+              if (hasWatchConflict) throw error;
+              let serverCopy: PresetSessionResponse;
+              try {
+                serverCopy = await callGuardedGetWorkout();
+              } catch {
+                throw error;
+              }
+              const serverRev =
+                serverCopy.revision != null
+                  ? Number(serverCopy.revision)
+                  : null;
+              if (
+                serverRev == null ||
+                !Number.isInteger(serverRev) ||
+                serverRev <= baseRev ||
+                !serverSessionStrictlyMatchesPayload(
+                  serverCopy,
+                  guardedUpdateBody,
+                  priorMeta
+                )
+              ) {
+                throw error;
+              }
+              addLog(
+                'Active workout autosave: server already holds this save; adopting its revision',
+                'INFO',
+                [String(baseRev), String(serverRev)]
+              );
+              result = serverCopy;
+            } else {
+              const preConflictGetConfigStatus =
+                await checkPinnedServerConfig();
+              const preConflictGetState = useActiveWorkoutStore.getState();
+              if (
+                preConflictGetState.sessionId !== sessionId ||
+                activeWorkoutRunKey(preConflictGetState) !== runKey
+              ) {
+                return 'clean';
+              }
+              if (preConflictGetConfigStatus !== 'ok') {
+                lastFailureWasServerAway = false;
+                return 'failed';
+              }
+              const serverCopy = await callGuardedGetWorkout();
+              const recoveryOutcome = await recoverAndRetryFromServerCopy(
+                serverCopy,
+                baseRev,
+                matchingAttempts
+              );
+              if (recoveryOutcome.status === 'aborted_clean') {
+                return 'clean';
+              }
+              if (recoveryOutcome.status === 'aborted_failed') {
+                return 'failed';
+              }
+              if (recoveryOutcome.status === 'not_matched') {
+                throw error;
+              }
+              result = recoveryOutcome.saved;
             }
-            const preConflictGetConfigStatus = await checkPinnedServerConfig();
-            const preConflictGetState = useActiveWorkoutStore.getState();
-            if (
-              preConflictGetState.sessionId !== sessionId ||
-              activeWorkoutRunKey(preConflictGetState) !== runKey
-            ) {
-              return 'clean';
-            }
-            if (preConflictGetConfigStatus !== 'ok') {
-              lastFailureWasServerAway = false;
-              return 'failed';
-            }
-            const serverCopy = await callGuardedGetWorkout();
-            const recoveryOutcome = await recoverAndRetryFromServerCopy(
-              serverCopy,
-              baseRev,
-              matchingAttempts
-            );
-            if (recoveryOutcome.status === 'aborted_clean') {
-              return 'clean';
-            }
-            if (recoveryOutcome.status === 'aborted_failed') {
-              return 'failed';
-            }
-            if (recoveryOutcome.status === 'not_matched') {
-              throw error;
-            }
-            result = recoveryOutcome.saved;
           }
         }
         const postPutConfigStatus = await checkPinnedServerConfig();

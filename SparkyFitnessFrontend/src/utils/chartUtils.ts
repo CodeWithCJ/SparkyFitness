@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 import type { MouseHandlerDataParam, TickItem, XAxisProps } from 'recharts';
 import type { ChartScaleMode } from '@workspace/shared';
+import { trailingMean } from '@workspace/shared';
 
 export interface ChartDataPoint {
   [key: string]: number | string | boolean | null | undefined;
@@ -262,6 +263,36 @@ export function parseDateToTimestamp(value: unknown): number | null {
 }
 
 export type WithTimestamp<T> = T & { timestamp: number | null };
+
+/** A reading trend is the mean of this many readings, the latest and those before it. */
+const READING_TREND_WINDOW = 5;
+/** With fewer readings than this a trend says nothing the readings don't, so none is drawn. */
+const READING_TREND_MIN_READINGS = 6;
+
+/**
+ * Adds `trendKey` to every row that has a number at `valueKey`: the mean of the last
+ * `READING_TREND_WINDOW` readings (shared `trailingMean`). It counts readings, not days,
+ * so a measurement logged weeks or years apart still gets a trend, and the trend line
+ * joins across those gaps. Other rows are returned unchanged.
+ */
+export function withReadingTrend<T extends object>(
+  rows: readonly T[],
+  valueKey: string,
+  trendKey: string
+): T[] {
+  const read = (row: T) => {
+    const raw = (row as Record<string, unknown>)[valueKey];
+    const value = raw === null || raw === '' ? NaN : Number(raw);
+    return Number.isFinite(value) ? value : null;
+  };
+  const values = rows.map(read).filter((v): v is number => v !== null);
+  if (values.length < READING_TREND_MIN_READINGS) return [...rows];
+  const trend = trailingMean(values, READING_TREND_WINDOW);
+  let next = 0;
+  return rows.map((row) =>
+    read(row) === null ? row : { ...row, [trendKey]: trend[next++] }
+  );
+}
 
 /**
  * Attaches a numeric `timestamp` to each row so a chart can lay it out on a

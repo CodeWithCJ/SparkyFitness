@@ -41,6 +41,44 @@ export function caloriesFromMacros(macros: {
   );
 }
 
+export interface MacroCalorieMismatch {
+  expectedKcal: number;
+  enteredKcal: number;
+  diffKcal: number;
+}
+
+/**
+ * Returns mismatch details when entered calories differ from macro-derived
+ * calories (4/4/9 + 7 for alcohol) by more than 15% and 25 kcal (#1796).
+ * Returns null when calories or macros are missing/zero or within tolerance.
+ */
+export function macroCalorieMismatch(params: {
+  calories?: number | null;
+  protein?: number | null;
+  carbs?: number | null;
+  fat?: number | null;
+  alcohol?: number | null;
+}): MacroCalorieMismatch | null {
+  const entered = params.calories;
+  if (
+    typeof entered !== 'number' ||
+    !Number.isFinite(entered) ||
+    entered <= 0
+  ) {
+    return null;
+  }
+  const expected = caloriesFromMacros(params);
+  if (expected === null || expected <= 0) return null;
+  const diff = Math.abs(entered - expected);
+  const threshold = Math.max(25, expected * 0.15);
+  if (diff <= threshold) return null;
+  return {
+    expectedKcal: Math.round(expected),
+    enteredKcal: Math.round(entered),
+    diffKcal: Math.round(diff),
+  };
+}
+
 export interface MacroGoalFields {
   protein?: number | null;
   carbs?: number | null;

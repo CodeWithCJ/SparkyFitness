@@ -30,6 +30,7 @@ import { TimeoutError } from '../utils/concurrency';
 import { normalizeDate } from '../utils/dateUtils';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
+import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
 import {
@@ -359,8 +360,11 @@ export function useUpdateExercise() {
       id: string;
       payload: UpdateExercisePayload;
     }) => updateExercise(id, payload),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       invalidateExerciseLibraryCaches(queryClient);
+      // A workout already running keeps the settings it copied when the
+      // exercise was added, so hand it the edit.
+      useActiveWorkoutStore.getState().refreshExerciseSettings(updated);
     },
     onError: (error) => {
       const message = isAuthzError(error)

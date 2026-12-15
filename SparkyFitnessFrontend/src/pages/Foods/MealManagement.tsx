@@ -35,6 +35,7 @@ import {
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { toDisplayCarbs } from '@workspace/shared';
 import { error } from '@/utils/logging';
 import type { Meal, MealFilter, MealFood, MealPayload } from '@/types/meal';
 import type { MealDeletionImpact } from '@/types/meal';
@@ -139,8 +140,12 @@ const MealManagement: React.FC = () => {
   const [mealToDelete, setMealToDelete] = useState<string | null>(null);
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
-  const { nutrientDisplayPreferences, energyUnit, convertEnergy } =
-    usePreferences();
+  const {
+    nutrientDisplayPreferences,
+    energyUnit,
+    convertEnergy,
+    showNetCarbs,
+  } = usePreferences();
   const { data: customNutrients = [] } = useCustomNutrients();
 
   // Favorites: a star INDICATOR on favorited rows (a dedicated column on desktop,
@@ -476,9 +481,13 @@ const MealManagement: React.FC = () => {
         id: nutrient,
         header: () => {
           const meta = getNutrientMetadata(nutrient, customNutrients);
+          const label =
+            nutrient === 'carbs' && showNetCarbs
+              ? t('nutrition.netCarbs', 'Net Carbs')
+              : t(meta.label, meta.defaultLabel);
           return (
             <div className="flex flex-col">
-              <span>{t(meta.label, meta.defaultLabel)}</span>
+              <span>{label}</span>
               <span className="text-[10px] font-normal text-muted-foreground">
                 (
                 {nutrient === 'calories'
@@ -491,6 +500,7 @@ const MealManagement: React.FC = () => {
         },
         accessorFn: (meal: Meal) => {
           let total = 0;
+          let totalFiber = 0;
           meal.foods?.forEach((f) => {
             const scale = f.quantity / (f.serving_size || 1);
             let val = 0;
@@ -503,10 +513,17 @@ const MealManagement: React.FC = () => {
               val = Number(f.custom_nutrients[nutrient]) || 0;
             }
             total += val * scale;
+            if (nutrient === 'carbs' && showNetCarbs) {
+              totalFiber += (Number(f.dietary_fiber) || 0) * scale;
+            }
           });
-          return nutrient === 'calories'
-            ? Math.round(convertEnergy(total, 'kcal', energyUnit))
-            : total;
+          if (nutrient === 'calories') {
+            return Math.round(convertEnergy(total, 'kcal', energyUnit));
+          }
+          if (nutrient === 'carbs' && showNetCarbs) {
+            return toDisplayCarbs(total, totalFiber, 'excluding_fiber');
+          }
+          return total;
         },
         cell: (info: CellContext<DataTableFeatures, Meal, unknown>) => {
           const meta = getNutrientMetadata(nutrient, customNutrients);
@@ -621,6 +638,7 @@ const MealManagement: React.FC = () => {
       visibleNutrients,
       energyUnit,
       convertEnergy,
+      showNetCarbs,
       handleEditMeal,
       handleDuplicateMeal,
       openDeleteConfirmation,

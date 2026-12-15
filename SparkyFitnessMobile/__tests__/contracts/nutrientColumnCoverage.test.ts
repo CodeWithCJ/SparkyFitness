@@ -51,6 +51,12 @@ interface Omission {
 
 const DELIBERATE_OMISSIONS: Omission[] = [
   {
+    file: /^components\/DiaryCalorieMacroSummary\.tsx$/,
+    columns: ['water_ml'],
+    reason:
+      'DiaryCalorieMacroSummary lists food nutrients; water is tracked in the Water card.',
+  },
+  {
     file: /^types\/goals\.ts$/,
     columns: ['water_ml'],
     reason:

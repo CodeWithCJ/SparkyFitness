@@ -125,6 +125,8 @@ export const allProvidersFoodSearchQueryKey = (
 export const mealTypesQueryKey = ['mealTypes'] as const;
 
 export const shoesQueryKey = ['shoes'] as const;
+/** Root of every bike query (list and detail); invalidate it to refresh all. */
+export const bikesQueryKey = ['bikes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
 export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
@@ -270,6 +272,14 @@ export const exerciseHistoryForExerciseQueryKey = (exerciseId: string) =>
 export const exerciseHistoryResetQueryKey = ['exerciseHistoryReset'] as const;
 
 export const exerciseStatsQueryKeyRoot = ['exerciseStats'] as const;
+
+/**
+ * The all-time best-efforts board. It sits under the exercise stats root so
+ * the exercise cache invalidation reloads it when a workout is saved, edited
+ * or deleted.
+ */
+export const bestEffortsQueryKey = () =>
+  [...exerciseStatsQueryKeyRoot, 'bestEfforts'] as const;
 
 export const exerciseStatsQueryKey = (
   exerciseId: string,
@@ -461,6 +471,10 @@ export const cardioSessionsQueryKey = (
   endDate: string,
   unitSystem: 'metric' | 'imperial'
 ) => ['cardioSessions', startDate, endDate, unitSystem] as const;
+
+export const mobilitySessionsRootQueryKey = ['mobilitySessions'] as const;
+export const mobilitySessionsQueryKey = (startDate: string, endDate: string) =>
+  [...mobilitySessionsRootQueryKey, startDate, endDate] as const;
 
 export const personalRecordsQueryKey = (unitSystem: 'metric' | 'imperial') =>
   ['personalRecords', unitSystem] as const;
