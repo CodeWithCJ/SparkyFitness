@@ -2226,7 +2226,9 @@ async function backfillMissingComposition(
   try {
     if (fruitVegLegumePercent !== null) {
       const result = await client.query(
-        `UPDATE foods SET fruit_veg_legume_percent = $2, updated_at = now()
+        // The stored grade was scored without this share.
+        `UPDATE foods SET fruit_veg_legume_percent = $2,
+           provider_nutriscore_grade = NULL, updated_at = now()
          WHERE id = $1 AND fruit_veg_legume_percent IS NULL`,
         [foodId, fruitVegLegumePercent]
       );

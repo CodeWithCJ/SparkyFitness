@@ -47,6 +47,16 @@ describe('backfillMissingComposition fruit_veg_legume_percent', () => {
       VALID_PERCENT,
     ]);
   });
+
+  it('clears the provider grade in the same statement that fills the share', async () => {
+    await backfillMissingComposition('food-1', 'user-1', {
+      fruit_veg_legume_percent: VALID_PERCENT,
+    });
+
+    const [sql] = mockClient.query.mock.calls[0];
+    expect(sql).toContain('provider_nutriscore_grade = NULL');
+    expect(sql).toContain('fruit_veg_legume_percent IS NULL');
+  });
 });
 
 describe('backfillMissingComposition added_sugars', () => {
