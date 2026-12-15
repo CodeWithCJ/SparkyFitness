@@ -251,6 +251,34 @@ describe('foodCoreService.createFood', () => {
     expect(result).toMatchObject(storedFood);
   });
 
+  it('returns the backfilled default variant when metadata changed too', async () => {
+    const existingFood = makeExistingFood({
+      images: [],
+      default_variant: { id: 'variant-1', added_sugars: null },
+    });
+    const storedFood = {
+      ...existingFood,
+      default_variant: { id: 'variant-1', added_sugars: 4.5 },
+    };
+    vi.mocked(foodRepository.findFoodByBarcode).mockResolvedValue(existingFood);
+    vi.mocked(foodRepository.backfillMissingComposition).mockResolvedValueOnce(
+      true
+    );
+    // @ts-expect-error TS(2339): mock typing on the repository default export
+    foodRepository.getFoodById.mockResolvedValueOnce(storedFood);
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({
+        added_sugars: 4.5,
+        image_url: 'https://images.openfoodfacts.org/f.jpg',
+      })
+    );
+
+    expect(foodRepository.updateFood).toHaveBeenCalled();
+    expect(result).toMatchObject({ default_variant: { added_sugars: 4.5 } });
+  });
+
   it('keeps the default variant when it backfills an image', async () => {
     const defaultVariant = { id: 'variant-1', calories: 250 };
     const existingFood = makeExistingFood({

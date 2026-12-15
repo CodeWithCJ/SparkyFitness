@@ -200,9 +200,14 @@ async function refreshExistingExternalFoodMetadata(
     authenticatedUserId,
     metadata
   );
+  const merged = { ...existingFood, ...(updatedFood ?? metadata) };
   // The UPDATE returns the bare foods row; keep what the lookup joined
-  // (default_variant and its aliases).
-  return { ...existingFood, ...(updatedFood ?? metadata) };
+  // (default_variant and its aliases), unless the backfill changed it.
+  if (!backfilled) return merged;
+  return (
+    (await foodRepository.getFoodById(existingFood.id, authenticatedUserId)) ??
+    merged
+  );
 }
 
 function deriveAlcoholGramsIfMissing<
