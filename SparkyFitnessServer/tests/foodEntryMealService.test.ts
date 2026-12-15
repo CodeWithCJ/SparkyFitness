@@ -538,7 +538,13 @@ describe('foodEntryMealService', () => {
 
       expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
         [
-          expect.objectContaining({ food_name: 'Gone', added_sugars: null }),
+          expect.objectContaining({
+            food_name: 'Gone',
+            added_sugars: null,
+            quantity: 1,
+            serving_size: 1,
+            serving_unit: 'serving',
+          }),
           expect.objectContaining({ food_name: 'Gone too', added_sugars: 3 }),
         ],
         'user-1',

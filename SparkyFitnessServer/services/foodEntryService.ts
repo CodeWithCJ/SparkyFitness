@@ -2475,10 +2475,16 @@ async function buildLeafFoodEntries(
 
       // Fallback for deleted sub-meals (where child_meal_id is null or not found):
       // Treat as a static custom food entry using its snapshot nutrients
+      const fallbackQuantity = (Number(component.quantity) || 0) * multiplier;
+      const fallbackUnit = component.unit || 'serving';
       entries.push({
         food_name: component.food_name || 'Deleted Sub-Meal',
-        quantity: (Number(component.quantity) || 0) * multiplier,
-        unit: component.unit || 'serving',
+        quantity: fallbackQuantity,
+        unit: fallbackUnit,
+        // The nutrients below are already for the whole quantity; readers
+        // scale by quantity / serving_size, so a null size dropped the row.
+        serving_size: fallbackQuantity > 0 ? fallbackQuantity : 1,
+        serving_unit: fallbackUnit,
         calories: (Number(component.calories) || 0) * multiplier,
         protein: (Number(component.protein) || 0) * multiplier,
         carbs: (Number(component.carbs) || 0) * multiplier,
