@@ -405,6 +405,16 @@ async function createFood(
   clientFoodData: FoodInput,
   credentialUserId: string = signedInUserIdOr(authenticatedUserId)
 ) {
+  return withFoodHealthScore(
+    await createFoodRow(authenticatedUserId, clientFoodData, credentialUserId)
+  );
+}
+
+async function createFoodRow(
+  authenticatedUserId: string,
+  clientFoodData: FoodInput,
+  credentialUserId: string
+) {
   try {
     // A repeat of a request that already created the food (the phone's answer
     // was lost) gets that food back and nothing is created twice.

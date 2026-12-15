@@ -85,7 +85,7 @@ describe('foodCoreService.createFood', () => {
     );
     expect(foodRepository.createFood).not.toHaveBeenCalled();
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
-    expect(result).toEqual(existingFood);
+    expect(result).toMatchObject(existingFood);
   });
   it('should refresh provider verification when an existing external food is saved again', async () => {
     const existingFood = makeExistingFood({ provider_verified: false });
@@ -107,7 +107,7 @@ describe('foodCoreService.createFood', () => {
       TEST_USER_ID,
       { provider_verified: true }
     );
-    expect(result).toEqual({ ...existingFood, provider_verified: true });
+    expect(result).toMatchObject({ ...existingFood, provider_verified: true });
   });
   // Regression: `hide` (the non-destructive delete) leaves the row in place with
   // is_quick_food = true, and every search/list query filters those out. The
@@ -154,7 +154,7 @@ describe('foodCoreService.createFood', () => {
     // A quick add is an explicit "log this once, do not keep it"; it must not
     // promote the row into the library.
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
-    expect(result).toEqual(existingFood);
+    expect(result).toMatchObject(existingFood);
   });
 
   it('should not refresh provider metadata when an existing food is found only by barcode', async () => {
@@ -174,7 +174,7 @@ describe('foodCoreService.createFood', () => {
     expect(foodRepository.findFoodByProviderExternalId).not.toHaveBeenCalled();
     expect(foodRepository.createFood).not.toHaveBeenCalled();
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
-    expect(result).toEqual(existingFood);
+    expect(result).toMatchObject(existingFood);
   });
   // Regression: re-importing a provider food that was already saved (back when
   // the image was being dropped) short-circuited on the dedupe and returned the
@@ -201,7 +201,7 @@ describe('foodCoreService.createFood', () => {
       { images: ['https://images.openfoodfacts.org/f.jpg'] }
     );
     // The caller must see the localized path, not the provider URL it sent in.
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ...existingFood,
       images: ['/uploads/foods/food-existing-456/f.jpg'],
     });
@@ -242,7 +242,7 @@ describe('foodCoreService.createFood', () => {
       makeFoodData({ fruit_veg_legume_percent: 30 })
     );
 
-    expect(result).toEqual(storedFood);
+    expect(result).toMatchObject(storedFood);
   });
 
   it('keeps the default variant when it backfills an image', async () => {
@@ -285,7 +285,7 @@ describe('foodCoreService.createFood', () => {
     );
 
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
-    expect(result).toEqual(existingFood);
+    expect(result).toMatchObject(existingFood);
   });
 
   it('should create a new food when barcode does not exist for user', async () => {
@@ -310,7 +310,7 @@ describe('foodCoreService.createFood', () => {
         custom_nutrients: {},
       })
     );
-    expect(result).toEqual(newFood);
+    expect(result).toMatchObject(newFood);
   });
   it('should skip barcode check and create food when no barcode provided', async () => {
     const newFood = makeExistingFood({ id: 'food-new-101' });
@@ -320,7 +320,20 @@ describe('foodCoreService.createFood', () => {
     const result = await foodCoreService.createFood(TEST_USER_ID, foodData);
     expect(foodRepository.findFoodByBarcode).not.toHaveBeenCalled();
     expect(foodRepository.createFood).toHaveBeenCalled();
-    expect(result).toEqual(newFood);
+    expect(result).toMatchObject(newFood);
+  });
+  it('answers a created food with its health score, like every other food read', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.createFood.mockResolvedValue(
+      makeExistingFood({ id: 'food-new-202' })
+    );
+
+    const result = await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ barcode: undefined })
+    );
+
+    expect(result.health_score).toHaveProperty('warnings');
   });
   it('should sanitize custom_nutrients by stripping empty values', async () => {
     const newFood = makeExistingFood({ id: 'food-new-202' });
@@ -733,7 +746,7 @@ describe('foodCoreService.createFood with a client id (offline replay)', () => {
 
     const result = await foodCoreService.createFood(TEST_USER_ID, plain());
 
-    expect(result).toBe(stored);
+    expect(result).toMatchObject(stored);
     expect(foodRepository.createFood).not.toHaveBeenCalled();
   });
 
@@ -763,7 +776,7 @@ describe('foodCoreService.createFood with a client id (offline replay)', () => {
 
     const result = await foodCoreService.createFood(TEST_USER_ID, plain());
 
-    expect(result).toBe(winner);
+    expect(result).toMatchObject(winner);
   });
 
   it('does not look anything up without a key', async () => {
