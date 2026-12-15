@@ -80,4 +80,30 @@ describe('provider grade invalidation on serving edits', () => {
 
     expect(gradeClears()).toHaveLength(1);
   });
+
+  it('keeps the grade when a non-default variant changes a graded nutrient', async () => {
+    answerUpdateWith(false);
+
+    await updateFoodVariant(VARIANT_ID, { calories: 90 }, USER_ID);
+
+    expect(gradeClears()).toHaveLength(0);
+  });
+
+  it.each([
+    ['updateFoodVariant', () => updateFoodVariant(VARIANT_ID, {}, USER_ID)],
+    [
+      'updateFoodVariantNutrition',
+      () => updateFoodVariantNutrition(VARIANT_ID, USER_ID, {}),
+    ],
+  ])('%s asks only about the default serving', async (_name, update) => {
+    answerUpdateWith(false);
+
+    await update();
+
+    const [sql] = mockClient.query.mock.calls[0];
+    expect(sql).toContain('is_default AS before_is_default');
+    expect(sql).toContain(
+      'food_variants.is_default IS TRUE OR graded_before.before_is_default IS TRUE'
+    );
+  });
 });

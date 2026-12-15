@@ -4,6 +4,10 @@ import dotenv from 'dotenv';
 import pg from 'pg';
 import { afterAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { loadSecrets } from '../utils/secretLoader.js';
+import {
+  GRADED_NUTRIENTS_CHANGED_SQL,
+  gradedBeforeFromSql,
+} from '../models/providerGradeInvalidation.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(here, '../../.env') });
@@ -131,5 +135,59 @@ describe.skipIf(!RUN)('20261128120000_add_food_health_score_fields', () => {
           AND pg_get_constraintdef(oid) LIKE '%front_of_pack_region%'`
     );
     expect(constraints[0].def).toMatch(/'none'.*'brazil'.*'chile'.*'mexico'/);
+  });
+
+  describe('graded_nutrients_changed', () => {
+    async function insertVariant(foodId: string, isDefault: boolean) {
+      const { rows } = await client.query(
+        `INSERT INTO food_variants (food_id, serving_size, serving_unit, calories, is_default)
+         VALUES ($1, 100, 'g', 100, $2) RETURNING id`,
+        [foodId, isDefault]
+      );
+      return rows[0].id as string;
+    }
+
+    async function editVariant(
+      variantId: string,
+      calories: number,
+      isDefault?: boolean
+    ) {
+      const { rows } = await client.query(
+        `UPDATE food_variants
+            SET calories = $2, is_default = COALESCE($3, is_default)
+           FROM ${gradedBeforeFromSql('$1')}
+          WHERE food_variants.id = $1
+          RETURNING ${GRADED_NUTRIENTS_CHANGED_SQL}`,
+        [variantId, calories, isDefault ?? null]
+      );
+      return rows[0].graded_nutrients_changed as boolean;
+    }
+
+    let defaultId: string;
+    let otherId: string;
+
+    beforeEach(async () => {
+      const { rows } = await client.query(
+        "INSERT INTO foods (name) VALUES ('health score probe') RETURNING id"
+      );
+      defaultId = await insertVariant(rows[0].id, true);
+      otherId = await insertVariant(rows[0].id, false);
+    });
+
+    it('is true when the default serving changes a graded nutrient', async () => {
+      expect(await editVariant(defaultId, 90)).toBe(true);
+    });
+
+    it('is false when the default serving keeps its graded nutrients', async () => {
+      expect(await editVariant(defaultId, 100)).toBe(false);
+    });
+
+    it('is false when another serving changes a graded nutrient', async () => {
+      expect(await editVariant(otherId, 90)).toBe(false);
+    });
+
+    it('is true when an edit changes and demotes the default serving', async () => {
+      expect(await editVariant(defaultId, 90, false)).toBe(true);
+    });
   });
 });
