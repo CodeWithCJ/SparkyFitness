@@ -328,10 +328,22 @@ type OffVerification =
 
 type OffVerificationUsers = { credentialUserId: string; dataUserId: string };
 
+// OFF product ids are barcodes; anything else would be pasted into the OFF URL.
+const OFF_PRODUCT_ID = /^\d{1,20}$/;
+
 async function fetchVerifiedOffFood(
   { credentialUserId, dataUserId }: OffVerificationUsers,
   externalId: string
 ): Promise<OffVerification> {
+  if (!OFF_PRODUCT_ID.test(externalId)) return { status: 'not_found' };
+  // No Open Food Facts source switched on: no outbound call, and no grade.
+  if (
+    !(await externalProviderService.getActiveOpenFoodFactsProviderId(
+      credentialUserId
+    ))
+  ) {
+    return { status: 'unavailable' };
+  }
   try {
     const detail = (await fetchProviderFoodDetails({
       credentialUserId,
@@ -357,7 +369,9 @@ async function fetchVerifiedOffFood(
 /**
  * Client payloads never set the provider Nutri-Score grade. A claim to be an
  * Open Food Facts food is re-fetched from OFF and the grade is taken from that
- * response, only when the saved serving matches OFF's composition. When OFF is down or times out, the identity and the client's
+ * response, only when the saved serving matches OFF's composition. The check
+ * goes through the signed-in person's active OFF source (its base URL and
+ * login). When none is active, or OFF is down or times out, the identity and the client's
  * category are kept and only the grade is dropped; the identity is cleared only
  * when OFF reports the product does not exist. Other provider types carry no
  * scoring trust and keep the client-supplied identity that dedup and

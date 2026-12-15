@@ -4,6 +4,7 @@ import foodCoreService from '../services/foodCoreService.js';
 import preferenceService from '../services/preferenceService.js';
 import { fetchProviderFoodDetails } from '../services/foodProviderDetailService.js';
 import { dbContextStorage } from '../db/poolManager.js';
+import externalProviderService from '../services/externalProviderService.js';
 vi.mock('../models/foodRepository');
 vi.mock('../services/preferenceService.js', () => ({
   default: { getUserPreferences: vi.fn() },
@@ -11,6 +12,11 @@ vi.mock('../services/preferenceService.js', () => ({
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
 vi.mock('../services/foodProviderDetailService.js', () => ({
   fetchProviderFoodDetails: vi.fn(),
+}));
+vi.mock('../services/externalProviderService.js', () => ({
+  default: {
+    getActiveOpenFoodFactsProviderId: vi.fn().mockResolvedValue('off-source'),
+  },
 }));
 const TEST_USER_ID = 'user-123';
 // What Open Food Facts answers for a product the client claims to have picked.
@@ -925,6 +931,30 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(saved.provider_external_id).toBe('3017620422003');
     expect(saved.nutri_score_category).toBe('beverage');
     expect(saved.provider_nutriscore_grade).toBeUndefined();
+  });
+
+  it('asks no one and stores no grade while no Open Food Facts source is switched on', async () => {
+    vi.mocked(
+      externalProviderService.getActiveOpenFoodFactsProviderId
+    ).mockResolvedValueOnce(null);
+
+    await foodCoreService.createFood(TEST_USER_ID, makeFoodData());
+
+    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    const saved = createdFood();
+    expect(saved.provider_type).toBe('openfoodfacts');
+    expect(saved.provider_nutriscore_grade).toBeUndefined();
+  });
+
+  it('treats a provider id that is not a barcode as no Open Food Facts product', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ barcode: undefined, provider_external_id: '../admin' })
+    );
+
+    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(createdFood().provider_type).toBeNull();
+    expect(createdFood().provider_external_id).toBeNull();
   });
 
   it('never stores a client grade on a food from another provider', async () => {
