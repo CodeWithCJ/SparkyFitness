@@ -31,7 +31,6 @@ import {
   getConversionFactor,
   NUTRI_SCORE_CATEGORIES,
   parseNamedFoodPortion,
-  type NutriScoreCategory,
 } from '@workspace/shared';
 import {
   Select,
@@ -45,6 +44,7 @@ import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenFoodFactsContribution';
 import { isOpenFoodFactsContributionCandidate } from '@/utils/openFoodFactsContribution';
 import OpenFoodFactsContributionDialog from '@/pages/Foods/OpenFoodFactsContributionDialog';
+import { useNutriScoreCategoryLabels } from '@/hooks/Foods/useNutriScoreCategoryLabels';
 
 interface CustomFoodFormProps {
   onSave: (foodData: Food) => void;
@@ -60,16 +60,7 @@ const CustomFoodForm = ({
   visibleNutrients: passedVisibleNutrients,
 }: CustomFoodFormProps) => {
   const { t } = useTranslation();
-  const nutriScoreCategoryLabels: Record<NutriScoreCategory, string> = {
-    general: t('customFoodForm.nutriScoreCategoryGeneral', 'General'),
-    beverage: t('customFoodForm.nutriScoreCategoryBeverage', 'Beverage'),
-    fat_oil_nut: t(
-      'customFoodForm.nutriScoreCategoryFatOilNut',
-      'Fat, oil & nut'
-    ),
-    cheese: t('customFoodForm.nutriScoreCategoryCheese', 'Cheese'),
-    red_meat: t('customFoodForm.nutriScoreCategoryRedMeat', 'Red meat'),
-  };
+  const nutriScoreCategoryLabels = useNutriScoreCategoryLabels();
   const {
     nutrientDisplayPreferences,
     energyUnit,
@@ -573,7 +564,8 @@ const CustomFoodForm = ({
                   id="food-fvl-percent"
                   min="0"
                   max="100"
-                  step="1"
+                  step="0.01"
+                  decimals={2}
                   value={formData.fruit_veg_legume_percent}
                   onValueChange={(value) =>
                     updateField('fruit_veg_legume_percent', value)

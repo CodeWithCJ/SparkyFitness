@@ -171,3 +171,14 @@ describe('calculateFoodEntryNutrition — added_sugars unknown vs zero', () => {
     expect(calculateFoodEntryNutrition(entryWith(0)).added_sugars).toBe(0);
   });
 });
+
+describe('calculateNutrition — added_sugars unknown vs zero', () => {
+  const variantWith = (added_sugars: number | null) =>
+    ({ serving_size: 50, serving_unit: 'g', added_sugars }) as FoodVariant;
+
+  it('keeps an unknown value unknown and scales a recorded one', () => {
+    expect(calculateNutrition(variantWith(null), 100)?.added_sugars).toBeNull();
+    expect(calculateNutrition(variantWith(5), 100)?.added_sugars).toBe(10);
+    expect(calculateNutrition(variantWith(0), 100)?.added_sugars).toBe(0);
+  });
+});

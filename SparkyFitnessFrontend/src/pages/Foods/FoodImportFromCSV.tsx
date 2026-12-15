@@ -37,6 +37,7 @@ import {
   type NutriScoreCategory,
 } from '@workspace/shared';
 import { useCsvFormat } from '@/hooks/useCsvFormat';
+import { useNutriScoreCategoryLabels } from '@/hooks/Foods/useNutriScoreCategoryLabels';
 import CsvFormatBar from '@/components/CsvImport/CsvFormatBar';
 import CsvFormatPreview from '@/components/CsvImport/CsvFormatPreview';
 import CsvHeaderMappingDialog from '@/components/CsvImport/CsvHeaderMappingDialog';
@@ -136,6 +137,7 @@ const servingUnitOptions = [
 
 const ImportFromCSV = ({ onSave, onDirtyChange }: ImportFromCSVProps) => {
   const { t } = useTranslation();
+  const nutriScoreCategoryLabels = useNutriScoreCategoryLabels();
   const { energyUnit, convertEnergy } = usePreferences();
   // Food records have no date column, so this importer's format bar never
   // renders a date control (capabilities.date is false below).
@@ -1121,7 +1123,7 @@ const ImportFromCSV = ({ onSave, onDirtyChange }: ImportFromCSVProps) => {
                                         key={category}
                                         value={category}
                                       >
-                                        {category}
+                                        {nutriScoreCategoryLabels[category]}
                                       </SelectItem>
                                     ))}
                                   </SelectContent>

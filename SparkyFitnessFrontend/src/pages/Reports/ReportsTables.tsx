@@ -298,7 +298,7 @@ const ReportsTables = ({
                 (Number(acc.alcohol_g) || 0) + (Number(entry.alcohol_g) || 0),
               added_sugars:
                 (Number(acc.added_sugars) || 0) +
-                (Number(entry.added_sugars) || 0),
+                (Number(entry.known_added_sugars ?? entry.added_sugars) || 0),
               glycemic_index: 'None',
               ...customNutrientsSum,
             };

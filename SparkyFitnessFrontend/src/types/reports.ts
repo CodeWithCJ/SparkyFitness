@@ -65,6 +65,8 @@ export interface DailyFoodEntry {
   water_ml?: number;
   alcohol_g?: number;
   added_sugars?: number | null;
+  /** Known part of a meal row's added sugars, for daily totals. */
+  known_added_sugars?: number | null;
   food_name?: string;
   brand_name?: string;
   glycemic_index?: string | number;

@@ -62,6 +62,24 @@ describe('FoodImportFromCSV health score columns', () => {
     expect(row.nutri_score_category).toBe('beverage');
   });
 
+  it('shows the category by its translated name, not its id', async () => {
+    render(<FoodImportFromCSV onSave={jest.fn()} onDirtyChange={jest.fn()} />);
+    fireEvent.change(
+      screen.getByPlaceholderText('Or paste CSV content here...'),
+      {
+        target: {
+          value: `${REQUIRED},nutri_score_category\n${REQUIRED_VALUES},fat_oil_nut`,
+        },
+      }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Parse Text' }));
+
+    expect(
+      (await screen.findAllByText('Fat, oil & nut')).length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText('fat_oil_nut')).not.toBeInTheDocument();
+  });
+
   it('nulls an unknown nutri_score_category', async () => {
     const row = await importCsv(
       `${REQUIRED},nutri_score_category\n${REQUIRED_VALUES},dairy`

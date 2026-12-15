@@ -262,7 +262,8 @@ export interface CalculatedNutrition {
   iron: number;
   caffeine_mg: number;
   alcohol_g: number;
-  added_sugars: number;
+  /** null when the variant does not record added sugars. */
+  added_sugars: number | null;
   water_ml: number;
   custom_nutrients: Record<string, number>;
 }
@@ -297,7 +298,8 @@ export const calculateNutrition = (
     iron: (variant.iron || 0) * ratio,
     caffeine_mg: (variant.caffeine_mg || 0) * ratio,
     alcohol_g: (variant.alcohol_g || 0) * ratio,
-    added_sugars: (variant.added_sugars || 0) * ratio,
+    added_sugars:
+      variant.added_sugars == null ? null : variant.added_sugars * ratio,
     // #1557/#1629: explicit water_ml wins (scaled like any other nutrient);
     // with none recorded, fall back to the logged volume when serving_unit is a
     // real volume unit -- never 'oz', which is a WEIGHT ounce in the food

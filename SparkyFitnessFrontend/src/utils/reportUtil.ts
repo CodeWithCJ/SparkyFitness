@@ -409,7 +409,9 @@ export const exportFoodDiary = async ({
             caffeine_mg: total.caffeine_mg + Number(entry.caffeine_mg || 0),
             water_ml: total.water_ml + Number(entry.water_ml || 0),
             alcohol_g: total.alcohol_g + Number(entry.alcohol_g || 0),
-            added_sugars: total.added_sugars + Number(entry.added_sugars || 0),
+            added_sugars:
+              total.added_sugars +
+              Number(entry.known_added_sugars ?? entry.added_sugars ?? 0),
             ...customNutrientTotals,
           };
         },
@@ -481,7 +483,9 @@ export const exportFoodDiary = async ({
           const caffeineMg = Number(entry.caffeine_mg || 0);
           const waterMl = Number(entry.water_ml || 0);
           const alcoholG = Number(entry.alcohol_g || 0);
-          const addedSugars = Number(entry.added_sugars || 0);
+          // Unknown stays a blank cell, not a measured 0.
+          const addedSugars =
+            entry.added_sugars == null ? null : Number(entry.added_sugars);
 
           const customSource = entry.custom_nutrients as
             Record<string, number> | undefined;
@@ -516,7 +520,7 @@ export const exportFoodDiary = async ({
             caffeineMg.toFixed(2), // mg
             waterMl.toFixed(2), // ml
             alcoholG.toFixed(2), // g
-            addedSugars.toFixed(1), // g
+            addedSugars === null ? '' : addedSugars.toFixed(1), // g
             ...customNutrients.map((nutrient) => {
               const val = Number(
                 entry[nutrient.name] ?? customSource?.[nutrient.name] ?? 0
