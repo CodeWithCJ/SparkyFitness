@@ -40,12 +40,21 @@ export async function renameEquipmentTagsOnExercises(
     equipment.push(JSON.stringify(renamed));
   }
   if (ids.length === 0) return 0;
-  await client.query(
+  const updated = await client.query(
     `UPDATE exercises AS e
         SET equipment = v.equipment, updated_at = NOW()
        FROM unnest($1::uuid[], $2::text[]) AS v(id, equipment)
       WHERE e.id = v.id AND e.user_id = $3`,
     [ids, equipment, userId]
   );
-  return ids.length;
+  const changed = updated.rowCount ?? 0;
+  // The rows were locked above, so every one should be written. Fewer means
+  // part of the rename did not land: the caller's transaction rolls back
+  // rather than leave some exercises on the old name.
+  if (changed < ids.length) {
+    throw new Error(
+      `Renamed equipment on ${changed} of ${ids.length} exercises`
+    );
+  }
+  return changed;
 }

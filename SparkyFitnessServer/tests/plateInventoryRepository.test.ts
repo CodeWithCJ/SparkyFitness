@@ -99,6 +99,7 @@ describe('plateInventoryRepository', () => {
           rowCount: 3,
         };
       }
+      if (sql.includes('UPDATE exercises')) return { rows: [], rowCount: 2 };
       return { rows: [row], rowCount: 1 };
     });
 
@@ -130,6 +131,47 @@ describe('plateInventoryRepository', () => {
     ]);
     expect(calls[0]).toBe('BEGIN');
     expect(calls.at(-1)).toBe('COMMIT');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('rolls back when the rename reaches fewer exercises than it read', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
+        return {
+          rows: [
+            { bars: [{ id: 'b1', name: 'SSB', kind: 'other', weight: 30 }] },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('SELECT id, equipment FROM exercises')) {
+        return {
+          rows: [
+            { id: 'e1', equipment: '["ssb"]' },
+            { id: 'e2', equipment: '["SSB"]' },
+          ],
+          rowCount: 2,
+        };
+      }
+      if (sql.includes('UPDATE exercises')) return { rows: [], rowCount: 1 };
+      return { rows: [row], rowCount: 1 };
+    });
+
+    await expect(
+      savePlateInventory('user-1', {
+        weight_unit: 'kg',
+        bars: [
+          { id: 'b1', name: 'Safety squat bar', kind: 'other', weight: 30 },
+        ],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+      })
+    ).rejects.toThrow('1 of 2');
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    expect(
+      query.mock.calls.some(([sql]) => String(sql).trim() === 'COMMIT')
+    ).toBe(false);
     expect(release).toHaveBeenCalledOnce();
   });
 
