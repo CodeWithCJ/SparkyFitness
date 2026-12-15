@@ -7551,7 +7551,6 @@
       "caloriesLabel": "Calories",
       "route": "Parcours",
       "routeA11y": "Parcours de cette séance, du point vert à l'anneau rouge",
-      "noRoute": "Aucun tracé GPS enregistré. Les séances en intérieur n'en ont pas. Une marche en extérieur n'en a un que si Apple Health l'a partagé lors de la synchronisation.",
       "heartRate": "Fréquence cardiaque",
       "average": "Moy {{value}}",
       "peak": "Max {{value}}",
