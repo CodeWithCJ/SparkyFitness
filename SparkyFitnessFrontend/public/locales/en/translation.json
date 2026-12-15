@@ -11160,6 +11160,14 @@
       "regularity": "How steady the middle of your sleep is over the last week. Full within 30 minutes, zero at 90 minutes or more.",
       "interruptions": "Time awake after falling asleep and how often you woke. If your source does not report those, sleep efficiency is used instead.",
       "stages": "The share of deep and REM sleep. It counts for little, because wearables measure sleep stages only roughly."
+    },
+    "trend": {
+      "title": "History",
+      "rangeLabel": "Days shown",
+      "sevenDays": "7 days",
+      "thirtyDays": "30 days",
+      "loadFailed": "Could not load your score history.",
+      "empty": "No scores for this period yet."
     }
   },
   "runEstimates": {

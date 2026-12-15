@@ -55,6 +55,8 @@ export const reportKeys = {
   fitnessFatigueAll: ['reports', 'fitnessFatigue'] as const,
   dailyScores: (date: string, userId?: string) =>
     ['reports', 'dailyScores', date, { userId }] as const,
+  dailyScoresRange: (start: string, end: string, userId?: string) =>
+    ['reports', 'dailyScores', 'range', start, end, { userId }] as const,
   fitnessFatigue: (userId?: string) =>
     ['reports', 'fitnessFatigue', { userId }] as const,
   runEstimates: (userId?: string) =>

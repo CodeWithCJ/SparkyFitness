@@ -20,6 +20,8 @@ A ring with no data, or one that stays on **Learning**, means no device data arr
 
 **What moved them** opens the parts behind a score. A score with no data says no data. It is never 0.
 
+Above the parts, **History** draws the open score over the last 7 or 30 days, ending on the day you are looking at. A day with no score is a gap in the line, never a 0. Tap a day (web: point at it) to read its number.
+
 ## Recovery
 
 | Part | Weight | Judged against |
@@ -77,7 +79,7 @@ Recovery, strain and sleep sit beside a training-load card that compares this we
 
 ## API and upgrading
 
-The figures come from `GET /api/reports/daily-scores`, and the app and the website draw the same numbers. A night's score is worked out when the night is saved, so older nights keep the score they had.
+The figures come from `GET /api/reports/daily-scores`, and the app and the website draw the same numbers. The History charts read `GET /api/reports/daily-scores/range?start=YYYY-MM-DD&end=YYYY-MM-DD` (same permission, at most 31 days), which returns each day's three headline scores (`score`, `status`, and for Sleep `scoreSource`); Strain's 90-day history is read once for the whole range. A night's score is worked out when the night is saved, so older nights keep the score they had.
 
 ## What it is not
 

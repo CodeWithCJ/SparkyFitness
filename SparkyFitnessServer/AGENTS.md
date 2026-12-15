@@ -487,3 +487,5 @@ Before adding a feature or changing auth/permission behavior, read:
 - For work inside `SparkyFitnessServer/`, this file wins over repo-root guidance on package-specific details
 - Use `../AGENTS.md` for monorepo context
 - If a task spans multiple packages, combine this guide with the other affected package guides instead of relying on one file alone
+
+- `routes/reportRoutes.ts` `GET /reports/daily-scores/range?start&end` - each day's three headline scores for the history chart (`reports` permission, at most `DAILY_SCORES_RANGE_MAX_DAYS` = 31 days, 20 requests a minute): `dailyScoresService.getDailyScoresRange` reads sessions, clocks, walking steps and all-day heart rate once from 90 days before `start` (`getStrainRange`, which single-day Strain also uses), the range's sleep in one read, and Recovery per day through `buildFitnessFatigue` four at a time; a failed part leaves its days `noData`. Contract `dailyScoresRangeResponseSchema` in `../shared/src/schemas/api/DailyScores.api.zod.ts`
