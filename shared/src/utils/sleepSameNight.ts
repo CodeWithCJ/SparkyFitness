@@ -247,8 +247,9 @@ function compareMainSleep(a: MainSleepCandidate, b: MainSleepCandidate) {
 /**
  * A day's main sleep among its records (a night and its naps): the longest,
  * the earlier bedtime on a tie, then the first, so a nap never stands in for
- * the night. Run it on the records `keepMostDetailedSleepEntries` kept: the
- * two together are the server's `MAIN_SLEEP_ORDER_SQL` (#4126).
+ * the night. To rank records that may hold one night twice, use
+ * `rankDaySleepEntries`, which follows the server's `MAIN_SLEEP_ORDER_SQL`
+ * (#4126).
  */
 export function mainSleepEntry<T extends MainSleepCandidate>(
   entries: readonly T[]
