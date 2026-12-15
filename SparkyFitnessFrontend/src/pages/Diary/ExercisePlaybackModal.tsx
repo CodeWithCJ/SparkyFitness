@@ -41,6 +41,7 @@ import {
   speakText,
   subscribeToSpeechVoices,
 } from '@/utils/speechNarrator';
+import { LinkifiedText } from '@/components/LinkifiedText';
 
 interface ExercisePlaybackModalProps {
   isOpen: boolean;
@@ -400,7 +401,11 @@ const ExercisePlaybackModal: React.FC<ExercisePlaybackModalProps> = ({
       <DialogContent className="sm:max-w-[800px] h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>{exercise.name}</DialogTitle>
-          <DialogDescription>{exercise.description}</DialogDescription>
+          <DialogDescription>
+            {exercise.description ? (
+              <LinkifiedText text={exercise.description} />
+            ) : null}
+          </DialogDescription>
         </DialogHeader>
         <div className="flex-grow flex flex-col items-center justify-center p-4 space-y-4">
           {currentImageSrc && (
@@ -411,7 +416,9 @@ const ExercisePlaybackModal: React.FC<ExercisePlaybackModalProps> = ({
             />
           )}
           <div className="text-lg text-center font-medium">
-            {instructions[currentInstructionIndex]}
+            {instructions[currentInstructionIndex] ? (
+              <LinkifiedText text={instructions[currentInstructionIndex]} />
+            ) : null}
           </div>
           <div className="flex items-center space-x-4 mt-4">
             <Button

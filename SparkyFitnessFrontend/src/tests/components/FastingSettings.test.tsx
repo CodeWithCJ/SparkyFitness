@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
@@ -46,16 +46,19 @@ const preferences: UserFastingPreferences = {
   pre_end_alert_minutes: 30,
   eating_window_alert: true,
 };
-const mockUseFastingPreferences = jest.fn(() => ({
-  data: preferences,
-  isLoading: false,
-  isError: false,
-  refetch: jest.fn(),
-}));
+const mockUseFastingPreferences = jest.fn(
+  (): { data: UserFastingPreferences; [key: string]: unknown } => ({
+    data: preferences,
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  })
+);
+const mockMutateAsync = jest.fn();
 jest.mock('@/hooks/Fasting/useFasting', () => ({
   useFastingPreferences: () => mockUseFastingPreferences(),
   useUpdateFastingPreferencesMutation: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: mockMutateAsync,
     isPending: false,
   }),
 }));
@@ -119,5 +122,51 @@ describe('Settings > Intermittent Fasting', () => {
     renderSettings();
     expect(form()).toBeInTheDocument();
     expect(offLine()).not.toBeInTheDocument();
+  });
+
+  describe('meal duration (#4046)', () => {
+    const withPrefs = (overrides: Partial<UserFastingPreferences>) =>
+      mockUseFastingPreferences.mockReturnValue({
+        data: { ...preferences, ...overrides },
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+
+    afterEach(() => withPrefs({}));
+
+    it('shows the saved meal duration while automatic fasting is on', () => {
+      withPrefs({ meal_duration_minutes: 30 });
+      renderSettings();
+      expect(screen.getByText('Meal duration')).toBeInTheDocument();
+      expect(
+        screen.getByRole('combobox', { name: 'Meal duration' })
+      ).toHaveTextContent('30 min');
+    });
+
+    it('shows Off for a server that does not send a meal duration', () => {
+      withPrefs({ meal_duration_minutes: undefined });
+      renderSettings();
+      expect(
+        screen.getByRole('combobox', { name: 'Meal duration' })
+      ).toHaveTextContent('Off');
+    });
+
+    it('hides the meal duration while automatic fasting is off', () => {
+      withPrefs({ auto_calculate: false, meal_duration_minutes: 30 });
+      renderSettings();
+      expect(screen.queryByText('Meal duration')).not.toBeInTheDocument();
+    });
+
+    it('saves the meal duration with the other settings', async () => {
+      withPrefs({ meal_duration_minutes: 45 });
+      renderSettings();
+      fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+      await waitFor(() =>
+        expect(mockMutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ meal_duration_minutes: 45 })
+        )
+      );
+    });
   });
 });

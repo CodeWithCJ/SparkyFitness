@@ -4,6 +4,15 @@ import { render, fireEvent } from '@testing-library/react-native';
 import type { ExerciseEntryResponse } from '@workspace/shared';
 import ActiveWorkoutExerciseCard from '../../src/components/ActiveWorkoutExerciseCard';
 
+const mockSetVariationsEnabled = jest.fn();
+jest.mock('../../src/hooks/useVariationSuggestions', () => ({
+  useVariationSuggestions: () => ({
+    enabled: true,
+    isLoading: false,
+    isUpdating: false,
+    setEnabled: mockSetVariationsEnabled,
+  }),
+}));
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {

@@ -457,4 +457,8 @@
         <item quantity="one">%1$s Portion</item>
         <item quantity="other">%1$s Portionen</item>
     </plurals>
+    <string name="notification_workout_paused">%1$s · Pausiert</string>
+    <string name="ongoing_activity_workout_cd">%1$s läuft – tippen zum Zurückkehren</string>
+    <string name="ongoing_activity_workout_paused_cd">%1$s pausiert – tippen zum Zurückkehren</string>
+    <string name="workout_heart_rate_cd">Herzfrequenz, %1$d Schläge pro Minute</string>
 </resources>

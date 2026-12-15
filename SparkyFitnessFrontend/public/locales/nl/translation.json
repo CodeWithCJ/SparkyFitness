@@ -10032,7 +10032,6 @@
   },
   "fitnessFatigue": {
     "title": "Readiness en Form",
-    "subtitle": "How ready u are todag, van training form, sleep en resting hartslag.",
     "loadFailed": "Laden mislukt: readiness en form.",
     "outOf": "readiness out of 100",
     "fitness": "Fitness",
@@ -10042,8 +10041,7 @@
     "level": {
       "high": "Ready voor a hard session.",
       "moderate": "Fine voor a normal session, but not uw hardest.",
-      "low": "Not recovered. An easy dag of rest is the better call.",
-      "noData": "Not enough naar go on yet. Log trainings en sleep naar see uw readiness."
+      "low": "Not recovered. An easy dag of rest is the better call."
     },
     "status": {
       "fresh": "Fresh: recent training is light against what u have built.",
@@ -10056,12 +10054,6 @@
       "sleep": "Slaap",
       "restingHeartRate": "Resting hartslag",
       "hrv": "HRV"
-    },
-    "vital": {
-      "hrv": "{{current}} ms against uw usual {{baseline}} ms",
-      "hrvNights": "{{current}} ms against uw usual {{baseline}} ms (median of {{count}} nights)",
-      "restingHeartRate": "{{current}} bpm against uw usual {{baseline}} bpm",
-      "restingHeartRateNights": "{{current}} bpm against uw usual {{baseline}} bpm (median of {{count}} nights)"
     }
   },
   "runEstimates": {

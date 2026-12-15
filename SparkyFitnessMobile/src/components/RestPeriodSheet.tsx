@@ -8,17 +8,14 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
-import {
-  BottomSheetModal,
-  BottomSheetTextInput,
-  BottomSheetView,
-} from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import Button from './ui/Button';
 import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  SheetScrollBody,
 } from './ui/sheetChrome';
 import CollapsibleSection from './CollapsibleSection';
 import StepperInput from './StepperInput';
@@ -128,7 +125,7 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetView className="px-6 pb-safe-or-8">
+        <SheetScrollBody className="px-6 pb-safe-or-8">
           <Text className="text-lg font-semibold text-text-primary text-center mb-4">
             {t('restPeriod.title', { defaultValue: 'Rest period' })}
           </Text>
@@ -193,7 +190,7 @@ const RestPeriodSheet = forwardRef<RestPeriodSheetRef, RestPeriodSheetProps>(
               </Button>
             </View>
           </CollapsibleSection>
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

@@ -15,6 +15,8 @@ import { format, parseISO, startOfDay } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { normalizeTimeFormat } from '@/utils/timeFormatters';
 import {
+  type FoodQuantityMode,
+  type NutrientDisplayMode,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
   VitaminCalculationAlgorithm,
@@ -167,6 +169,7 @@ interface PreferencesContextType {
   goalModeCalculationMethod: GoalModeCalculationMethod;
   adaptiveActivitySeparate: boolean;
   adjustMacrosWithExercise: boolean;
+  autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
   goalModeCustomPercentage: number;
@@ -312,12 +315,18 @@ export interface DefaultPreferences {
   chart_scale_mode: ChartScaleMode;
   weight_trend_smoothing?: WeightTrendMethod;
   weight_trend_ema_alpha?: number;
+  // Saved on their own by useFoodLoggingPreferences, never by the Save button.
+  default_food_quantity_mode?: FoodQuantityMode;
+  nutrient_display_mode?: NutrientDisplayMode;
+  default_food_share_public?: boolean;
+  default_exercise_share_public?: boolean;
   default_glucose_unit?: GlucoseUnit;
   default_temperature_unit?: TemperatureUnit;
   goal_mode: GoalMode;
   goal_mode_calculation_method: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
+  auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
   goal_mode_custom_percentage: number;
@@ -464,6 +473,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [goalModeCalculationMethod, setGoalModeCalculationMethodState] =
     useState<GoalModeCalculationMethod>('manual');
   const [adjustMacrosWithExercise, setAdjustMacrosWithExerciseState] =
+    useState(false);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighInState] =
     useState(false);
   const [calorieCyclingMode, setCalorieCyclingModeState] =
     useState<CalorieCyclingMode>('off');
@@ -948,6 +959,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setAdjustMacrosWithExerciseState(
               data.adjust_macros_with_exercise ?? false
             );
+            setAutoUpdateMacrosWithWeighInState(
+              data.auto_update_macros_with_weigh_in ?? false
+            );
             setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
             setCalorieCyclingOffsetsState(
               parseCalorieCyclingOffsets(data.calorie_cycling_offsets) ?? [
@@ -1231,6 +1245,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
           edits.adaptiveActivitySeparate ?? adaptiveActivitySeparate,
         adjust_macros_with_exercise:
           edits.adjustMacrosWithExercise ?? adjustMacrosWithExercise,
+        auto_update_macros_with_weigh_in:
+          edits.autoUpdateMacrosWithWeighIn ?? autoUpdateMacrosWithWeighIn,
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
@@ -1361,6 +1377,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1702,6 +1719,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,
@@ -1831,6 +1849,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
       goalModeCustomPercentage,

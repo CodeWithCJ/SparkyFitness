@@ -22,6 +22,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { isRecipeImportProviderType } from '@workspace/shared';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { toast } from '@/hooks/use-toast';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -488,16 +489,10 @@ const EnhancedFoodSearch = ({
     foodDataProviders.find((p) => p.id === selectedFoodDataProvider)
       ?.provider_name ?? '';
 
-  // Keep the existing explicit/default provider selection for a normal scan.
+  // Keep the explicit/default provider selection; when neither is set, send
+  // null so the server runs the same local -> fallback chain as mobile (#2078).
   const selectedBarcodeProvider =
-    barcodeProviderId ||
-    defaultBarcodeProviderId ||
-    foodDataProviders.find((provider) =>
-      ['openfoodfacts', 'usda', 'fatsecret', 'yazio'].includes(
-        provider.provider_type
-      )
-    )?.id ||
-    null;
+    barcodeProviderId || defaultBarcodeProviderId || null;
 
   const [hasOnlineSearchBeenPerformed, setHasOnlineSearchBeenPerformed] =
     useState(false);
@@ -1689,7 +1684,7 @@ const EnhancedFoodSearch = ({
           foodDataProviders.some(
             (provider) =>
               provider.id === editingRecipeProviderId &&
-              provider.provider_type === 'mealie' &&
+              isRecipeImportProviderType(provider.provider_type) &&
               provider.is_active &&
               'user_id' in provider &&
               provider.user_id === user?.id

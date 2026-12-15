@@ -333,8 +333,8 @@ Actions:
                 userId,
                 startDate
               );
-              // Stored macro percentages make manageGoalTimeline recompute the gram
-              // values, so only carry them over when no gram value was given.
+              // Stored macro percentages / g/kg make manageGoalTimeline recompute
+              // the gram values, so only carry them over when no gram value was given.
               const macroGramsGiven =
                 args.protein !== undefined ||
                 args.carbs !== undefined ||
@@ -393,6 +393,11 @@ Actions:
                       p_protein_percentage: existingGoals.protein_percentage,
                       p_carbs_percentage: existingGoals.carbs_percentage,
                       p_fat_percentage: existingGoals.fat_percentage,
+                      p_protein_g_per_kg: existingGoals.protein_g_per_kg,
+                      p_carbs_g_per_kg: existingGoals.carbs_g_per_kg,
+                      p_fat_g_per_kg: existingGoals.fat_g_per_kg,
+                      p_macro_reference_weight_kg:
+                        existingGoals.macro_reference_weight_kg,
                     }),
               };
               await goalService.manageGoalTimeline(userId, payload);

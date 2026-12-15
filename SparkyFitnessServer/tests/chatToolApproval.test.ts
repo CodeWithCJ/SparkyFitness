@@ -262,6 +262,18 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
+it('cards merge_exercises but not update_exercise', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'merge_exercises',
+    })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'update_exercise',
+    })
+  ).toBe(false);
+});
 it('cards merge_foods but not the read-only duplicate and frequency lists', () => {
   expect(
     isDestructiveToolCall('sparky_manage_food', { action: 'merge_foods' })
@@ -487,6 +499,27 @@ describe('update_food wrappers', () => {
       isDestructiveToolCall('sparky_manage_food', {
         update_food: { action: 'delete_food', food_id: 'id' },
       })
+    ).toBe(true);
+  });
+
+  it('requires outside approval when a read action wraps a write action', () => {
+    expect(
+      needsOutsideApproval('sparky_manage_food', {
+        action: 'search_food',
+        update_entry: { action: 'set_food_notes', food_id: 'f', notes: 'x' },
+      })
+    ).toBe(true);
+  });
+
+  it('treats web_search results as outside content', () => {
+    expect(
+      outsideResultSeen([
+        { role: 'user', content: 'Look up nutrition' },
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-web_search', output: { results: [] } }],
+        },
+      ])
     ).toBe(true);
   });
 });

@@ -1,3 +1,5 @@
+import type { MenstruationStatus } from '@workspace/shared';
+
 export interface UserPreferencesChat {
   auto_clear_history: string;
   active_ai_service_id?: string | null;
@@ -82,6 +84,7 @@ export interface Profile {
   bio: string | null;
   avatar_url: string | null;
   gender: string | null;
+  menstruation_status?: MenstruationStatus | null;
   target_weight?: string | number | null;
 }
 
@@ -91,6 +94,7 @@ export interface ProfileFormState {
   date_of_birth: string;
   bio: string;
   gender: string;
+  menstruation_status: MenstruationStatus | '';
   height: number | string;
 }
 

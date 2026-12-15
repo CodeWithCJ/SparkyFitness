@@ -1,3 +1,9 @@
+import {
+  sleepScoreOf,
+  sleepScoreSourceOf,
+  sourceDisplayName,
+  hasMeasuredSleepStages,
+} from '@workspace/shared';
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -534,11 +540,27 @@ const SleepEntrySection: React.FC<SleepEntrySectionProps> = ({
                                   entry.time_asleep_in_seconds
                                 )
                               : undefined,
-                          sleepScore: entry.sleep_score ?? 0,
+                          sleepScore: sleepScoreOf(entry) ?? 0,
+                          sleepScoreLabel:
+                            sleepScoreSourceOf(entry) === 'device'
+                              ? t('sleepTimelineEditor.sleepScoreFrom', {
+                                  defaultValue: 'Sleep Score ({{source}}):',
+                                  source: sourceDisplayName(entry.source),
+                                })
+                              : t(
+                                  'sleepTimelineEditor.sleepScoreSparky',
+                                  'Sleep Score (Sparky):'
+                                ),
                           source: entry.source,
-                          deepSleepSeconds: entry.deep_sleep_seconds,
-                          lightSleepSeconds: entry.light_sleep_seconds,
-                          remSleepSeconds: entry.rem_sleep_seconds,
+                          // A night nobody staged has no deep, light or REM
+                          // to show, not zero of them (#4126).
+                          ...(hasMeasuredSleepStages(entry)
+                            ? {
+                                deepSleepSeconds: entry.deep_sleep_seconds,
+                                lightSleepSeconds: entry.light_sleep_seconds,
+                                remSleepSeconds: entry.rem_sleep_seconds,
+                              }
+                            : {}),
                           awakeSleepSeconds: entry.awake_sleep_seconds,
                           averageSpo2Value: entry.average_spo2_value,
                           lowestSpo2Value: entry.lowest_spo2_value,

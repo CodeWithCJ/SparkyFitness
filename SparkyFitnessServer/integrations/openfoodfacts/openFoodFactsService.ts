@@ -108,21 +108,8 @@ const OFF_CORE_NUTRIENT_SERVING_KEYS = [
   'fat_serving',
 ] as const;
 // Search-a-licious rejects the whole query when it names a field missing from
-// its index, and the public index no longer has nutriments.energy_100g or any
-// nutriments.*_serving field. This clause is only a pre-filter on the fields
-// it still has; the exact per-document rule still runs in
-// hasUsableOffCoreNutrition after hydration.
-const OFF_CORE_NUTRIENT_100G_SEARCH_KEYS = [
-  'energy-kcal_100g',
-  'energy-kj_100g',
-  'proteins_100g',
-  'carbohydrates_100g',
-  'fat_100g',
-] as const;
-const OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_SEARCH_KEYS.map(
-  (key) => `nutriments.${key}:*`
-).join(' OR ')})`;
-const OFF_CORE_NUTRITION_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE} OR (serving_quantity:[0.000001 TO *] AND nutrition_data_per:serving))`;
+// its index; the exact per-document rule runs in hasUsableOffCoreNutrition
+// after hydration (#3905).
 const LEGACY_SEARCH_BATCH_SIZE = 100;
 const LEGACY_SEARCH_MAX_BATCHES = 10;
 
@@ -478,7 +465,10 @@ async function hydrateSearchHits(
     // Search-a-licious already returned complete product records. Hydration is
     // only a freshness improvement, so a separate Product Opener outage must
     // not turn a successful search into an error or a rate-limited fan-out.
-    log('warn', 'OpenFoodFacts bulk hydration unavailable:', error);
+    log(
+      'warn',
+      `OpenFoodFacts bulk hydration unavailable: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 
   const productsByCode = new Map(
@@ -561,10 +551,11 @@ async function requestSearchALicious(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        // Search-a-licious treats adjacent free-text and field clauses as
-        // required terms. Grouping the free text itself (or inserting AND
-        // after a multi-word phrase) currently yields an empty result set.
-        q: `${text} ${OFF_CORE_NUTRITION_SEARCH_CLAUSE}`,
+        // Do not pre-filter by index nutriments (#3905): many valid products
+        // (especially non-US catalogues) lack nutriments in Search-a-licious
+        // but carry complete nutrition on Product Opener. Post-hydration
+        // hasUsableOffCoreNutrition enforces the nutrition requirement.
+        q: text,
         page,
         page_size: pageSize,
         boost_phrase: true,
@@ -1088,6 +1079,8 @@ const GRAMS_TO_UNIT: Record<string, number> = {
   µg: 1000000,
   mcg: 1000000,
   ug: 1000000,
+  ng: 1000000000,
+  kg: 0.001,
 };
 
 // OFF ships several `*_100g` fields that are scores/estimates, not nutrients.
@@ -1324,13 +1317,19 @@ function extractOffProviderNutrients(
 
     processedBases.add(base);
 
-    const unit = String(nutriments[`${base}_unit`] || '').toLowerCase();
-    const factor = GRAMS_TO_UNIT[unit] ?? 1;
+    const unit = normalizeNutrientUnit(
+      String(nutriments[`${base}_unit`] || '')
+    );
+    const unitKey = unit.toLowerCase();
+    const factor = Object.hasOwn(GRAMS_TO_UNIT, unitKey)
+      ? (GRAMS_TO_UNIT[unitKey] ?? 1)
+      : 1;
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 
-    values[name] = Math.round(value * factor * scale * 1000) / 1000;
-    if (unit) units[name] = normalizeNutrientUnit(unit);
+    // Reduce floating-point noise while preserving trace nutrient amounts.
+    values[name] = Number((value * factor * scale).toPrecision(15));
+    if (unit) units[name] = unit;
   }
   return { values, units };
 }

@@ -46,6 +46,20 @@ jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
   invalidateExerciseCache: jest.fn(),
 }));
 
+// Warm-ups read the bar weight; the standard set stands in for the server's.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
+  };
+});
+
 jest.mock('../../src/hooks/syncExerciseSessionInCache', () => ({
   syncExerciseSessionInCache: jest.fn(),
 }));

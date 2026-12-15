@@ -15,6 +15,7 @@ import {
   markRecordingSaved,
 } from '../../src/services/gpsRecordingService';
 import {
+  recordingCaloriesPerHour,
   resolveRecordingExercise,
   saveRecordedActivity,
 } from '../../src/services/gpsRecordingSave';
@@ -143,6 +144,55 @@ describe('resolveRecordingExercise', () => {
         modality: 'duration_distance',
       })
     );
+  });
+});
+
+describe('recordingCaloriesPerHour', () => {
+  it.each(['cardio', 'Cardio'])(
+    'uses the library calorie rate for category %j',
+    async (category) => {
+      mockedSearch.mockResolvedValue([
+        exercise({
+          id: 'c',
+          name: 'Running',
+          category,
+          calories_per_hour: 720,
+        }),
+      ]);
+      expect(await recordingCaloriesPerHour('run')).toBe(720);
+      expect(mockedCreateExercise).not.toHaveBeenCalled();
+    }
+  );
+
+  it('omits a padded category rate that older servers may ignore', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: ' Cardio ',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is the fallback rate when the library has none, without creating one', async () => {
+    mockedSearch.mockResolvedValue([]);
+    expect(await recordingCaloriesPerHour('walk')).toBe(250);
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is null for a non-cardio exercise, which the server values another way', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: 'strength',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
   });
 });
 

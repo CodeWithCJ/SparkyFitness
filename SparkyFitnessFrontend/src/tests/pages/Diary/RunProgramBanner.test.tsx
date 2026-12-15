@@ -119,7 +119,9 @@ describe('Diary RunProgramBanner', () => {
   it('sends a treadmill version with heart-rate targets only', () => {
     (useGarminLinked as jest.Mock).mockReturnValue(true);
     setup(makeRunProgram({ next_index: 1 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send for treadmill' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Send indoor run to Garmin' })
+    );
     expect(pushToGarmin).toHaveBeenCalledWith({ date: today, indoor: true });
   });
 

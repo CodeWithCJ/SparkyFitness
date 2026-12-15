@@ -1,4 +1,8 @@
-import { type ExerciseModality, isExerciseModality } from '@workspace/shared';
+import {
+  type ExerciseModality,
+  isExerciseModality,
+  isMobilityExerciseCategory,
+} from '@workspace/shared';
 
 /**
  * Exercise library metadata inferred from a wearable's activity-type label.
@@ -108,6 +112,10 @@ export function mapActivityToModality(
     return { modality: 'weight_reps', category: 'Strength' };
   }
 
+  if (isMobilityExerciseCategory(label)) {
+    return { modality: 'duration', category: 'mobility' };
+  }
+
   if (includesAny(label, DURATION_ACTIVITIES)) {
     return { modality: 'duration', category: 'Cardio' };
   }
@@ -128,10 +136,8 @@ export function mapActivityToModality(
  * mapActivityToModality, but honouring an explicit client-provided modality when
  * it is one the schema accepts.
  *
- * Deliberately does NOT fall back through resolveExerciseModality: that derives
- * from category, and every mapping here uses category 'Cardio', which derives to
- * 'duration_distance'. Routing through it would undo the stationary-qualifier
- * work above and give "Indoor Cycle" a distance modality.
+ * The provider mapping keeps the narrower modality for activities such as
+ * stationary cycling, even when the category would normally include distance.
  */
 export function resolveActivityMapping(
   activityType?: string | null,

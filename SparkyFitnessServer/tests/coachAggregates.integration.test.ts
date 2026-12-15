@@ -239,6 +239,14 @@ describe.runIf(RUN)('chatbot coach and exercise aggregates', () => {
     expect(
       summary.nutrition.avg_daily_protein * summary.nutrition.days_logged
     ).toBeCloseTo(protein, 1);
+    // Lets callers tell food days from supplement-only days.
+    expect(
+      days.reduce(
+        (sum: number, day: { food_entry_count: unknown }) =>
+          sum + Number(day.food_entry_count),
+        0
+      )
+    ).toBe(summary.nutrition.entry_count);
     expect(summary.fitness.workout_count).toBe(3);
   });
 

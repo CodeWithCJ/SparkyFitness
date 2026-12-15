@@ -24,9 +24,13 @@ export interface DailyGoals {
   target_exercise_calories_burned?: number;
   target_exercise_duration_minutes?: number;
   target_steps?: number;
-  protein_percentage?: number;
-  carbs_percentage?: number;
-  fat_percentage?: number;
+  protein_percentage?: number | null;
+  carbs_percentage?: number | null;
+  fat_percentage?: number | null;
+  protein_g_per_kg?: number | null;
+  carbs_g_per_kg?: number | null;
+  fat_g_per_kg?: number | null;
+  macro_reference_weight_kg?: number | null;
   breakfast_percentage?: number;
   lunch_percentage?: number;
   dinner_percentage?: number;

@@ -552,18 +552,41 @@ async function findFoodMatchCandidates(
     client.release();
   }
 }
-async function findFoodByBarcode(barcode: string, userId: string) {
+async function findFoodByBarcode(
+  barcode: string,
+  userId: string,
+  { includeFamily = true }: { includeFamily?: boolean } = {}
+) {
   barcode = normalizeBarcode(barcode);
   const client = await getClient(userId);
   try {
+    const familyClause = includeFamily
+      ? `OR f.user_id IN (
+            SELECT fa.owner_user_id
+            FROM family_access fa
+            WHERE fa.family_user_id = $2
+              AND fa.is_active = TRUE
+              AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
+              AND (
+                (fa.access_permissions->>'can_view_food_library')::boolean = TRUE
+                OR (fa.access_permissions->>'food_list')::boolean = TRUE
+                OR (fa.access_permissions->>'can_manage_diary')::boolean = TRUE
+              )
+          )`
+      : '';
     const result = await client.query(
       `SELECT
         f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
       ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
-      WHERE f.barcode = $1 AND f.user_id = $2 AND f.is_quick_food = FALSE
-      ORDER BY f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
+      WHERE f.barcode = $1
+        AND f.is_quick_food = FALSE
+        AND (
+          f.user_id = $2
+          ${familyClause}
+        )
+      ORDER BY (f.user_id = $2) DESC, f.is_custom DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.id ASC
       LIMIT 1`,
       [barcode, userId]
     );
@@ -1103,6 +1126,9 @@ async function getFoodDeletionImpact(
       otherUserMealPlansResult,
       otherUserTemplatesResult,
       otherUserActionTagsResult,
+      otherUserFavoritesResult,
+      otherUserRecipeMappingsResult,
+      otherUserWaterContainersResult,
     ] = await Promise.all([
       client.query(
         'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
@@ -1136,6 +1162,25 @@ async function getFoodDeletionImpact(
            AND user_id != $2`,
         [foodId, authenticatedUserId]
       ),
+      // These three also point at the library row from other accounts: favorites
+      // and recipe mappings cascade away with it, water containers lose their
+      // linked food. Not shown as separate counts, but they must make the food
+      // "used by others" so deleteFood hides it instead.
+      systemClient.query(
+        'SELECT COUNT(*) FROM food_favorites WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        'SELECT COUNT(*) FROM recipe_food_mappings WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
+      systemClient.query(
+        `SELECT COUNT(*) FROM user_water_containers
+         WHERE (linked_food_id = $1
+                OR linked_variant_id IN (SELECT id FROM food_variants WHERE food_id = $1))
+           AND user_id != $2`,
+        [foodId, authenticatedUserId]
+      ),
     ]);
 
     const mealFoodsCount =
@@ -1160,7 +1205,10 @@ async function getFoodDeletionImpact(
       parseInt(otherUserMealFoodsResult.rows[0].count, 10) +
       parseInt(otherUserMealPlansResult.rows[0].count, 10) +
       parseInt(otherUserTemplatesResult.rows[0].count, 10) +
-      parseInt(otherUserActionTagsResult.rows[0].count, 10);
+      parseInt(otherUserActionTagsResult.rows[0].count, 10) +
+      parseInt(otherUserFavoritesResult.rows[0].count, 10) +
+      parseInt(otherUserRecipeMappingsResult.rows[0].count, 10) +
+      parseInt(otherUserWaterContainersResult.rows[0].count, 10);
 
     let familySharedUsers: string[] = [];
     if (foodOwnerId === authenticatedUserId) {

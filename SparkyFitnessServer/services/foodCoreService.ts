@@ -235,7 +235,8 @@ async function createFood(authenticatedUserId: string, foodData: FoodInput) {
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
-        authenticatedUserId
+        authenticatedUserId,
+        { includeFamily: false }
       );
       // A selected provider product has its own identity. Another source's
       // barcode match must not replace that choice or overwrite a custom food.
@@ -465,11 +466,11 @@ async function deleteFood(
       `deleteFood: Deletion impact for food ${foodId}: ${JSON.stringify(deletionImpact)}`
     );
 
-    // meal_foods, meal_plans, meal_plan_template_assignments and food_favorites
-    // all cascade from the library row for EVERY user, not just this one. Diary
-    // entries would survive, but another user's meals and meal plans would
-    // silently lose the food -- so when anyone else still references it, hiding
-    // is the only honest option.
+    // Deleting the library row cascades into other accounts' meals, meal plans,
+    // plan templates, favorites and recipe mappings, and unlinks their water
+    // containers (food and variant). Diary entries would survive (food_id is
+    // SET NULL). So when anyone else still references the food, hiding is the
+    // only honest option.
     if (deletionImpact.otherUserReferences > 0) {
       log(
         'info',
@@ -480,7 +481,7 @@ async function deleteFood(
       });
       return {
         message:
-          'Food is used by other users, so it was hidden rather than deleted. Their history, meals and meal plans are unaffected.',
+          'Food is used by other users, so it was hidden rather than deleted.',
         status: 'hidden',
       };
     }
@@ -740,11 +741,32 @@ async function deleteFoodVariant(
         'Forbidden: You do not have permission to delete this food variant.'
       );
     }
+    const variants = await foodRepository.getFoodVariantsByFoodId(
+      variant.food_id,
+      authenticatedUserId
+    );
+    if (variants.length <= 1) {
+      throw new Error('Cannot delete the last remaining serving size.');
+    }
+    if (variant.is_default) {
+      throw new Error(
+        'Cannot delete the default serving size. Set another serving as default first.'
+      );
+    }
     const success = await foodRepository.deleteFoodVariant(
       variantId,
       authenticatedUserId
     );
     if (!success) {
+      const current = await foodRepository.getFoodVariantById(
+        variantId,
+        authenticatedUserId
+      );
+      if (current?.is_default) {
+        throw new Error(
+          'Cannot delete the default serving size. Set another serving as default first.'
+        );
+      }
       throw new Error('Food variant not found.');
     }
     return true;

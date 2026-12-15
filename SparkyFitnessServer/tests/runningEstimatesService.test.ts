@@ -66,12 +66,17 @@ const candidate = (overrides: Record<string, unknown> = {}) => ({
 });
 const vitals = {
   sleepHours: null,
-  restingHeartRate: null,
-  restingHeartRateBaseline: 60,
-  restingHeartRateBaselineNights: 14,
+  restingHeartRate: {
+    current: 60,
+    lastNight: 60,
+    recentNights: 2,
+    baseline: 60,
+    spread: 2,
+    nights: 14,
+  },
   hrv: null,
-  hrvBaseline: null,
-  hrvBaselineNights: 0,
+  respiration: null,
+  skinTemperature: null,
 };
 
 describe('getRunningEstimates', () => {
@@ -141,7 +146,7 @@ describe('getRunningEstimates', () => {
     repo.getRunCandidates.mockResolvedValue([candidate(), candidate()]);
     repo.getReadinessVitals.mockResolvedValue({
       ...vitals,
-      restingHeartRateBaseline: null,
+      restingHeartRate: null,
     });
     const unset = await getRunningEstimates('u1', 'u1');
     zoneService.resolveZonesForUser.mockResolvedValue(zones(190, 45));

@@ -133,7 +133,10 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
             )}
             onClick={() => pushToGarmin.mutate({ date: today, indoor: true })}
           >
-            {t('trainingPrograms.banner.sendTreadmill', 'Send for treadmill')}
+            {t(
+              'trainingPrograms.banner.sendTreadmill',
+              'Send indoor run to Garmin'
+            )}
           </Button>
         ) : null}
         {isToday && garminLinked && run.index === status.done ? (

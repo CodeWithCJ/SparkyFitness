@@ -24,11 +24,15 @@ import type {
   Exercise,
   SuggestedExercisesResponse,
 } from '../../types/exercise';
-import { isExerciseModality } from '@workspace/shared';
+import {
+  isExerciseLoadConvention,
+  isExerciseModality,
+} from '@workspace/shared';
 import type {
   ExerciseAlternativeMode,
   ExerciseAlternativesResponse,
   ExerciseHistoryResponse,
+  ExerciseLoadConvention,
   ExerciseModality,
   ExerciseStatsResponse,
   ExerciseProgressResponse,
@@ -335,6 +339,8 @@ export interface CreateExercisePayload {
   modality?: ExerciseModality;
   /** Health activity type key (#1750); omitted is Automatic. Older servers drop it. */
   health_activity_type?: string;
+  /** Silently dropped by servers from before volume counting. */
+  load_convention?: ExerciseLoadConvention;
   /** Omit when blank — server defaults missing/falsy values to 0. */
   calories_per_hour?: number;
   description: string | null;
@@ -347,6 +353,8 @@ export interface CreateExercisePayload {
   mechanic?: string;
   /** Image references carried over when duplicating an exercise. */
   images?: string[];
+  /** Shared with everyone (#2435). Omitted, the exercise stays private. */
+  shared_with_public?: boolean;
 }
 
 export interface UpdateExercisePayload {
@@ -356,6 +364,8 @@ export interface UpdateExercisePayload {
   modality?: ExerciseModality;
   /** A key sets the override, 'automatic' clears it, omitted preserves it. */
   health_activity_type?: string;
+  /** Sent only when the user changes it; changing it also updates the exercise's logged entries. */
+  load_convention?: ExerciseLoadConvention;
   calories_per_hour?: number;
   /** Empty string clears, omitted/null preserves (server COALESCEs nulls). */
   description?: string | null;
@@ -430,6 +440,10 @@ export const transformExerciseRow = (
     typeof row.health_activity_type === 'string'
       ? row.health_activity_type
       : null,
+  // Older servers omit it, which reads as `total`.
+  ...(isExerciseLoadConvention(row.load_convention)
+    ? { load_convention: row.load_convention }
+    : {}),
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),
@@ -497,7 +511,8 @@ export async function createExercise(
     ...payload,
     source: 'custom',
     is_custom: true,
-    shared_with_public: false,
+    // Private unless the person chose to share it (#2435).
+    shared_with_public: payload.shared_with_public ?? false,
   };
 
   const form = new FormData();
@@ -543,6 +558,8 @@ export const createWorkout = async (
   options?: {
     /** Gives up sooner than the default; used where an offline fallback waits. */
     timeoutMs?: number;
+    /** Pins a background create to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
   }
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
@@ -552,6 +569,9 @@ export const createWorkout = async (
     method: 'POST',
     body: payload,
     ...(options?.timeoutMs != null ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options?.serverConfig != null
+      ? { serverConfig: options.serverConfig }
+      : {}),
   });
 };
 
@@ -612,6 +632,26 @@ export const updateExerciseEntry = async (
     operation: 'update exercise entry',
     method: 'PUT',
     body: payload,
+  });
+};
+
+/**
+ * Changes only the notes of an entry, synced ones included (#3467). The body
+ * carries nothing else, so the server neither re-estimates calories nor marks
+ * any other field as edited; on a synced entry it marks `notes`, which later
+ * syncs then leave alone. An empty note is sent as `''`, since the server
+ * keeps the stored note when it gets `null`.
+ */
+export const updateExerciseEntryNotes = async (
+  id: string,
+  notes: string
+): Promise<ExerciseEntryResponse> => {
+  return apiFetch<ExerciseEntryResponse>({
+    endpoint: `/api/exercise-entries/${id}`,
+    serviceName: 'Exercise API',
+    operation: 'update exercise entry notes',
+    method: 'PUT',
+    body: { notes },
   });
 };
 
@@ -701,18 +741,23 @@ export const setExerciseEntryForm = async (
 };
 
 export const getWorkout = async (
-  id: string
+  id: string,
+  /** Pins a background read to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
     serviceName: 'Exercise API',
     operation: 'get workout',
+    serverConfig,
   });
 };
 
 export const updateWorkout = async (
   id: string,
-  payload: UpdatePresetSessionRequest
+  payload: UpdatePresetSessionRequest,
+  /** Pins a background write to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> => {
   return apiFetch<PresetSessionResponse>({
     endpoint: `/api/exercise-preset-entries/${id}`,
@@ -720,15 +765,53 @@ export const updateWorkout = async (
     operation: 'update workout',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 };
 
-export const deleteWorkout = async (id: string): Promise<void> => {
+export const deleteWorkout = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-preset-entries/${id}`,
     serviceName: 'Exercise API',
     operation: 'delete workout',
     method: 'DELETE',
+    serverConfig,
+  });
+};
+
+/**
+ * Atomic guarded workout delete backed by a dedicated endpoint so older servers
+ * without guard support fail closed instead of executing an unconditional delete.
+ */
+export const guardedDeleteWorkout = async (
+  id: string,
+  options: {
+    expectedRevision?: number;
+    onlyIfUnfinished?: boolean;
+    /** Pins a background delete to the server config validated by the caller. */
+    serverConfig?: ServerConfig;
+  }
+): Promise<void> => {
+  const body: {
+    expected_revision?: number;
+    only_if_unfinished?: boolean;
+  } = {};
+  if (options.expectedRevision != null) {
+    body.expected_revision = options.expectedRevision;
+  }
+  if (options.onlyIfUnfinished === true) {
+    body.only_if_unfinished = true;
+  }
+  return apiFetch<void>({
+    endpoint: `/api/exercise-preset-entries/${id}/guarded-delete`,
+    serviceName: 'Exercise API',
+    operation: 'guarded delete workout',
+    method: 'POST',
+    body,
+    serverConfig: options.serverConfig,
   });
 };
 
@@ -769,7 +852,9 @@ export const attachExerciseEntryWatchTelemetry = async (
     strideLengthCm?: number | null;
     /** Average cadence in steps per minute; null clears it. */
     avgCadence?: number | null;
-  }
+  },
+  /** Pins a telemetry upload to the server config validated by the caller. */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   return apiFetch<void>({
     endpoint: `/api/exercise-entries/${exerciseEntryId}/watch-telemetry`,
@@ -777,6 +862,7 @@ export const attachExerciseEntryWatchTelemetry = async (
     operation: 'attach exercise entry watch telemetry',
     method: 'POST',
     body: telemetry,
+    serverConfig,
   });
 };
 

@@ -22,6 +22,7 @@ import {
 import { UuidParamSchema } from '../../schemas/measurementSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
+import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
 import { getClient } from '../../db/poolManager.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import medicationRepository from '../../models/medicationRepository.js';
@@ -84,31 +85,21 @@ const stripNutrientFieldsWithoutDiaryAccess = ({
   keepSupplementFlag: boolean;
 }): RequestHandler => {
   return async (req, res, next) => {
-    // dose_amount belongs in this set: the entry snapshot multiplies the nutrient
-    // payload by it, so changing a supplement's dose changes future nutrition just
-    // as editing the payload does.
-    const touchesNutrition =
-      req.body?.nutrients !== undefined ||
-      req.body?.is_supplement !== undefined ||
-      req.body?.dose_amount !== undefined;
-    if (!touchesNutrition) return next();
-
     const authUserId =
       req.originalUserId || req.authenticatedUserId || req.userId;
     try {
-      const allowed = await canAccessUserData(req.userId, 'diary', authUserId);
-      if (!allowed) {
-        // On update the body alone does not say whether the target is a supplement,
-        // so resolve it: a bare dose_amount patch carries no is_supplement flag.
-        const targetIsSupplement =
-          req.body?.is_supplement === true ||
-          (await resolveIsSupplement(req.userId, {
+      await stripNutritionWritesWithoutDiaryAccess(req.body ?? {}, {
+        accountId: req.userId,
+        actorId: authUserId,
+        keepSupplementFlag,
+        // On update the body alone does not say whether the target is a
+        // supplement, so resolve it: a bare dose_amount patch carries no
+        // is_supplement flag.
+        targetIsSupplement: () =>
+          resolveIsSupplement(req.userId, {
             medicationId: asUuid(oneParam(req.params.id)),
-          }));
-        delete req.body.nutrients;
-        if (!keepSupplementFlag) delete req.body.is_supplement;
-        if (targetIsSupplement) delete req.body.dose_amount;
-      }
+          }),
+      });
       return next();
     } catch (error) {
       return next(error);

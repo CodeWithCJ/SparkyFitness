@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Keyboard } from 'react-native';
+import { Alert, Keyboard, Platform } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
@@ -78,14 +78,25 @@ export function useActiveWorkoutFinish({
      * once the queue holds it is the live workout cleared, so a workout is
      * never dropped on the way. False when the server is reachable (the
      * failure is then a real one) or the queue could not take it.
+     *
+     * `keepOnPhone` (#4070) queues it even with the server reachable, when
+     * the person picks "Keep on this phone" after a save the server refused:
+     * the queue resends it, recognises the phone's own earlier save, and
+     * otherwise asks which copy to keep in Settings > Offline.
      */
-    async function finishOffline(): Promise<boolean> {
+    async function finishOffline(keepOnPhone = false): Promise<boolean> {
       // A workout the server has never accepted (started offline, or refused
       // by a server too old for it) is always kept by queueing it: retrying
       // here could not succeed, and Discard would lose the whole workout.
       const neverReachedServer =
         useActiveWorkoutStore.getState().pendingCreate != null;
-      if (!neverReachedServer && (await checkServerConnection())) return false;
+      if (
+        !keepOnPhone &&
+        !neverReachedServer &&
+        (await checkServerConnection())
+      ) {
+        return false;
+      }
       const queued = await queueActiveWorkoutForUpload({
         finishedAt: new Date().toISOString(),
       });
@@ -99,9 +110,14 @@ export function useActiveWorkoutFinish({
         text1: t('offline.finishedTitle', {
           defaultValue: 'Saved on this phone',
         }),
-        text2: t('offline.finishedMessage', {
-          defaultValue: 'It uploads when your server can be reached.',
-        }),
+        text2: keepOnPhone
+          ? t('offline.keptOnPhoneMessage', {
+              defaultValue:
+                'It uploads from Settings > Offline, which asks which copy to keep if the server has a different one.',
+            })
+          : t('offline.finishedMessage', {
+              defaultValue: 'It uploads when your server can be reached.',
+            }),
       });
       if (celebration != null) {
         navigation.replace('WorkoutComplete', celebration);
@@ -109,6 +125,16 @@ export function useActiveWorkoutFinish({
         safeGoBack();
       }
       return true;
+    }
+
+    async function keepOnPhone(): Promise<void> {
+      if (await finishOffline(true)) return;
+      Toast.show({
+        type: 'error',
+        text1: t('workout.saveError', {
+          defaultValue: 'Could not save your workout',
+        }),
+      });
     }
 
     async function attempt(): Promise<void> {
@@ -128,17 +154,30 @@ export function useActiveWorkoutFinish({
               onPress: () => void attempt(),
             },
             {
+              text: t('workout.keepOnPhone', {
+                defaultValue: 'Keep on this phone',
+              }),
+              onPress: () => void keepOnPhone(),
+            },
+            {
               text: t('common.discardChanges', {
                 defaultValue: 'Discard changes',
               }),
               style: 'destructive',
               onPress: confirmDiscardChanges,
             },
-            {
-              text: t('common.cancel', { defaultValue: 'Cancel' }),
-              style: 'cancel',
-            },
-          ]
+            // Android shows at most three buttons; there a tap outside the
+            // alert or Back cancels it.
+            ...(Platform.OS === 'ios'
+              ? [
+                  {
+                    text: t('common.cancel', { defaultValue: 'Cancel' }),
+                    style: 'cancel' as const,
+                  },
+                ]
+              : []),
+          ],
+          { cancelable: true }
         );
         return;
       }

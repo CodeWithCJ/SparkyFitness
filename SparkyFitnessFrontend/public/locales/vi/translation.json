@@ -3448,7 +3448,6 @@
       "restingHeartRate": "Nhịp tim lúc nghỉ"
     },
     "title": "Mức sẵn sàng và phong độ",
-    "subtitle": "Mức độ sẵn sàng hôm nay, dựa trên phong độ tập luyện, giấc ngủ và nhịp tim lúc nghỉ.",
     "loadFailed": "Không tải được dữ liệu về mức sẵn sàng và phong độ.",
     "outOf": "điểm sẵn sàng trên 100",
     "fitness": "Thể lực",
@@ -3458,20 +3457,13 @@
     "level": {
       "high": "Sẵn sàng cho một buổi tập nặng.",
       "moderate": "Có thể tập như thường lệ, nhưng nên tránh gắng sức tối đa.",
-      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi.",
-      "noData": "Chưa đủ dữ liệu. Hãy ghi lại buổi tập và giấc ngủ để xem mức độ sẵn sàng."
+      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi."
     },
     "status": {
       "fresh": "Sung sức: tải tập gần đây nhẹ so với mức thể lực bạn đã tích lũy.",
       "tired": "Mệt mỏi: tải tập gần đây cao so với mức thể lực bạn đã tích lũy.",
       "neutral": "Cân bằng: tải tập gần đây phù hợp với mức thể lực bạn đã tích lũy.",
       "learning": "Hệ thống vẫn đang xác định mức thông thường của bạn. Hãy tiếp tục ghi dữ liệu."
-    },
-    "vital": {
-      "hrv": "{{current}} ms so với mức thông thường của bạn là {{baseline}} ms",
-      "hrvNights": "{{current}} ms so với mức thông thường của bạn là {{baseline}} ms (trung vị của {{count}} đêm)",
-      "restingHeartRate": "{{current}} nhịp/phút so với mức thông thường của bạn là {{baseline}} nhịp/phút",
-      "restingHeartRateNights": "{{current}} nhịp/phút so với mức thông thường của bạn là {{baseline}} nhịp/phút (trung vị của {{count}} đêm)"
     }
   },
   "trainingPrograms": {
@@ -4273,12 +4265,29 @@
     },
     "pause": {
       "reasons": {
-        "other": "Khác"
+        "other": "Khác",
+        "sick": "Bị ốm",
+        "travel": "Đi xa",
+        "injury": "Bị chấn thương"
       },
-      "pause": "Tạm dừng"
+      "pause": "Tạm dừng",
+      "title": "Tạm dừng huấn luyện viên",
+      "description": "Bạn đang bị ốm, đi xa hoặc bị chấn thương? Huấn luyện viên sẽ ngừng gửi tin nhắn đến ngày bạn chọn.",
+      "until": "Đã tạm dừng đến {{date}}.",
+      "untilLabel": "Đến ngày",
+      "reason": "Lý do",
+      "resume": "Tiếp tục ngay"
     },
     "names": {
-      "habits": "Thói quen"
+      "habits": "Thói quen",
+      "recovery": "Hồi phục",
+      "consistency": "Duy trì đều đặn",
+      "nutrition": "Dinh dưỡng",
+      "sleep_recovery": "Giấc ngủ và hồi phục",
+      "custom": "Huấn luyện viên",
+      "daily_outlook": "Gợi ý trong ngày",
+      "weekly_review": "Tổng kết tuần",
+      "training": "Tập luyện"
     },
     "suggestion": {
       "apply": "Áp dụng"
@@ -4296,7 +4305,8 @@
       "6": "Thứ Bảy"
     },
     "editor": {
-      "name": "Tên"
+      "name": "Tên",
+      "newTitle": "Tạo huấn luyện viên riêng"
     },
     "saved": "Đã lưu.",
     "saveFailed": "Không lưu được cài đặt huấn luyện viên.",
@@ -4312,6 +4322,117 @@
       "weekday": "Chạy vào",
       "focusHabit": "Thói quen cần tập trung",
       "noHabit": "Chưa có"
+    },
+    "tones": {
+      "friendly": "Thân thiện và ngắn gọn",
+      "direct": "Thẳng thắn",
+      "encouraging": "Khích lệ",
+      "neutral": "Trung lập"
+    },
+    "schedule": {
+      "title": "Giờ huấn luyện viên xem dữ liệu",
+      "description": "Huấn luyện viên chỉ xem dữ liệu vào những giờ này theo múi giờ của bạn và chỉ gửi tin nhắn khi có điều đáng lưu ý.",
+      "checkInTime": "Giờ xem dữ liệu",
+      "removeTime": "Xóa giờ này",
+      "addTime": "Thêm giờ",
+      "maxMessages": "Số tin nhắn tối đa mỗi ngày",
+      "maxMessagesTooltip": "Giới hạn tổng số tin nhắn mỗi ngày từ tất cả huấn luyện viên đang hoạt động để tránh quá nhiều thông báo và giảm mức sử dụng AI."
+    },
+    "list": {
+      "title": "Huấn luyện viên của bạn",
+      "cost": "Huấn luyện viên chỉ dùng nhà cung cấp AI của bạn khi có quy tắc thỏa điều kiện. Nếu chưa có nhà cung cấp AI, bạn sẽ nhận một tin nhắn ngắn soạn sẵn.",
+      "create": "Tạo huấn luyện viên riêng",
+      "limit": "Bạn đã đạt giới hạn {{count}} huấn luyện viên tự tạo.",
+      "aiDecides": "AI quyết định khi nào gửi tin nhắn.",
+      "customRules": "{{count}} quy tắc"
+    },
+    "preview": {
+      "button": "Huấn luyện viên có gửi tin nhắn lúc này không?",
+      "tooltip": "Mô phỏng hoạt động của huấn luyện viên dựa trên nhật ký ăn uống và tập luyện hôm nay. Bạn có thể xem quy tắc nào thỏa điều kiện mà không tốn token AI.",
+      "yes": "Có, huấn luyện viên sẽ gửi tin nhắn:",
+      "no": "Chưa có quy tắc nào thỏa điều kiện lúc này, nên huấn luyện viên sẽ không gửi tin nhắn.",
+      "today": "Xem trước cho hôm nay",
+      "aiDecides": "AI tự quyết định vào mỗi lần xem dữ liệu, nên không có quy tắc để kiểm tra tại đây."
+    },
+    "thread": {
+      "label": "Trò chuyện với",
+      "unread": "{{count}} tin nhắn chưa đọc",
+      "readOnly": "Thêm nhà cung cấp AI trong Cài đặt để trả lời huấn luyện viên.",
+      "otherUnread": "Tin nhắn chưa đọc"
+    },
+    "descriptions": {
+      "recovery": "Theo dõi cả tập luyện và ăn uống để giúp bạn nạp đủ chất đạm và carb sau các buổi tập nặng.",
+      "consistency": "Nhận biết những ngày bạn bỏ ghi nhật ký và các chuỗi ngày ghi liên tiếp, rồi giúp bạn nhẹ nhàng bắt đầu lại.",
+      "nutrition": "Đối chiếu lượng chất đạm, chất xơ, calo và nước hôm nay với mục tiêu của bạn.",
+      "sleep_recovery": "So sánh giấc ngủ đêm qua với mức thường lệ và quá trình tập luyện gần đây của bạn.",
+      "daily_outlook": "Mỗi sáng, gợi ý bạn nên tập nặng, tập như thường lệ hay tập nhẹ dựa trên giấc ngủ và quá trình tập luyện gần đây.",
+      "weekly_review": "Mỗi tuần, tổng kết kết quả và đề xuất mục tiêu calo mới nếu xu hướng cân nặng cho thấy cần điều chỉnh.",
+      "training": "Xem các bài nâng tạ và đề xuất điều chỉnh kế hoạch khi bạn có thể tăng hoặc nên giảm mức tạ.",
+      "habits": "Giúp bạn xây dựng từng thói quen nhỏ và nhắc nhẹ vào buổi tối."
+    },
+    "when": {
+      "morning": "Buổi sáng",
+      "evening": "Buổi tối",
+      "any": "Mỗi lần xem dữ liệu",
+      "first_morning": "Lần xem dữ liệu đầu tiên vào buổi sáng",
+      "weekday": "Mỗi tuần một lần",
+      "after_workout": "Sau buổi tập"
+    },
+    "units": {
+      "hours": "giờ",
+      "minutes": "phút",
+      "days": "ngày"
+    },
+    "directions": {
+      "toward": "gần hơn với mục tiêu",
+      "away": "xa hơn mục tiêu",
+      "flat": "ổn định",
+      "fertile": "dễ thụ thai",
+      "ovulation": "rụng trứng",
+      "menstrual": "hành kinh",
+      "follicular": "nang noãn",
+      "luteal": "hoàng thể"
+    },
+    "rules": {
+      "weekly_review": {
+        "weekly": "Tổng kết tuần"
+      },
+      "training": {
+        "after_workout_review": "Sau buổi tập"
+      }
+    },
+    "ops": {
+      "lt": "thấp hơn",
+      "lte": "không quá",
+      "gt": "cao hơn",
+      "gte": "ít nhất",
+      "eq": "bằng"
+    },
+    "signals": {
+      "protein_pct_of_goal": "Chất đạm (% mục tiêu)",
+      "carbs_pct_of_goal": "Carb (% mục tiêu)",
+      "fiber_pct_of_goal": "Chất xơ (% mục tiêu)",
+      "calories_pct_of_goal": "Calo (% mục tiêu)",
+      "water_pct_of_goal": "Nước (% mục tiêu)",
+      "hours_since_strength": "Số giờ kể từ buổi tập sức mạnh gần nhất",
+      "hours_since_hard_cardio": "Số giờ kể từ buổi cardio cường độ cao gần nhất",
+      "sleep_minutes_vs_avg": "Giấc ngủ so với mức thường lệ",
+      "training_load_ratio": "Tải tập luyện so với mức trung bình 4 tuần",
+      "weight_trend_direction": "Xu hướng cân nặng",
+      "days_since_last_log": "Số ngày kể từ lần ghi nhật ký gần nhất",
+      "logging_streak_days": "Số ngày ghi nhật ký liên tiếp",
+      "new_prs_since_last_checkin": "Kỷ lục cá nhân mới",
+      "protein_goal_hit_streak_days": "Số ngày liên tiếp đạt mục tiêu chất đạm",
+      "calorie_goal_hit_streak_days": "Số ngày liên tiếp đạt mục tiêu calo",
+      "stalled_lifts": "Các bài nâng tạ không còn tiến bộ",
+      "mood_checkin_today": "Đã ghi tâm trạng hôm nay (1 = có)",
+      "focus_habit_done_today": "Đã thực hiện thói quen trọng tâm hôm nay (1 = có)",
+      "focus_habit_streak_days": "Số ngày liên tiếp thực hiện thói quen trọng tâm",
+      "cycle_phase": "Giai đoạn chu kỳ",
+      "workout_is_strength": "Là buổi tập sức mạnh (1 = có)",
+      "workout_is_cardio": "Là buổi cardio (1 = có)",
+      "workout_duration_min": "Thời lượng buổi tập",
+      "workout_hard": "Buổi tập cường độ cao (1 = có)"
     }
   },
   "barcodeLookup": {

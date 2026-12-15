@@ -24,7 +24,7 @@ To accept only devices that hold a certificate you issued, see [Client Certifica
 
 ## Running behind Cloudflare Tunnel + Cloudflare Access
 
-SparkyFitness has its own login, so Cloudflare Access simply adds an extra authentication layer in front of the app. A few settings keep the two working together smoothly:
+SparkyFitness has its own login, so Cloudflare Access adds a second authentication layer in front of the app. These settings keep the two working together:
 
 1. **Set a generous Access session duration.** In your Cloudflare Access application settings, increase "Session Duration" (e.g. to 1 week or 1 month). In a browser, Access always uses its interactive login redirect the first time and after this duration expires — that's expected and can't be skipped for browser traffic. A longer duration just makes it infrequent.
 2. **For the mobile app or any other non-browser client** (scripts, monitoring, backend integrations) that calls the API directly without a browser to complete Access's login redirect, create a Cloudflare Access **service token** and have the client send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with the token's values on every request. This does not apply to Chrome or other browsers — service tokens are for clients that can attach fixed headers, which an interactive browser session cannot do.

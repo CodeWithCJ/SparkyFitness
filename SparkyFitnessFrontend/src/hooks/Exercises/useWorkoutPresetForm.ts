@@ -105,6 +105,9 @@ export function useWorkoutPresetForm({
               exercise,
               category: exercise.category ?? '',
               modality,
+              // The machine belonged to the replaced exercise (#3990).
+              machine_id: null,
+              machine: null,
               sets: modalityChanged
                 ? [
                     {
@@ -385,6 +388,9 @@ export function useWorkoutPresetForm({
       time_cap_seconds: timeCapSeconds,
       exercises: exercises.map((ex, index) => ({
         ...ex,
+        // Always sent, so an exercise added in this form starts without a
+        // machine instead of the server carrying one over (#3990).
+        machine_id: ex.machine_id ?? null,
         sort_order: index,
         sets: ex.sets.map((set) => ({
           ...set,

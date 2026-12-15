@@ -323,7 +323,7 @@ const TrainingProgramCalendar = ({
                 >
                   {t(
                     'trainingPrograms.calendar.sendAllToGarminTreadmill',
-                    'Send all for treadmill'
+                    'Send all indoor runs to Garmin'
                   )}
                 </Button>
               </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -516,10 +517,18 @@ export function useCustomFoodForm({
   // new photo ahead of an existing one before saving.
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
+  // New foods start shared or private by the person's default (#2435).
+  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  // Read through a ref so a preference that arrives late changes the sharing
+  // control alone and never re-runs the form's initialization (which would
+  // clear a draft the person has started).
+  const shareFoodsPublicRef = useRef(shareFoodsPublic);
+  const shareTouched = useRef(false);
   const [formData, setFormData] = useState({
     name: '',
     brand: '',
     is_quick_food: false,
+    shared_with_public: false,
     barcode: '',
     notes: '',
   });
@@ -638,6 +647,7 @@ export function useCustomFoodForm({
       name: '',
       brand: '',
       is_quick_food: false,
+      shared_with_public: shareFoodsPublicRef.current,
       barcode: '',
       notes: '',
     });
@@ -650,7 +660,20 @@ export function useCustomFoodForm({
     });
   }, [customNutrients, applyVariantState]);
 
+  // The sharing default arriving (or changing) while a new food is open sets
+  // only that control, unless the person has already chosen.
+  useOnChange([shareFoodsPublic], () => {
+    shareFoodsPublicRef.current = shareFoodsPublic;
+    if (food || shareTouched.current) return;
+    setFormData((prev) =>
+      prev.shared_with_public === shareFoodsPublic
+        ? prev
+        : { ...prev, shared_with_public: shareFoodsPublic }
+    );
+  });
+
   const resetForm = useCallback(() => {
+    shareTouched.current = false;
     partiallySavedFoodRef.current = null;
     createProgressRef.current = {};
     resetFormState();
@@ -763,6 +786,7 @@ export function useCustomFoodForm({
             name: food.name || '',
             brand: food.brand || '',
             is_quick_food: food.is_quick_food || false,
+            shared_with_public: food.shared_with_public ?? false,
             barcode: food.barcode || '',
             notes: food.notes || '',
           });
@@ -805,6 +829,7 @@ export function useCustomFoodForm({
             name: '',
             brand: '',
             is_quick_food: false,
+            shared_with_public: shareFoodsPublicRef.current,
             barcode: '',
             notes: '',
           });
@@ -1415,6 +1440,7 @@ export function useCustomFoodForm({
   );
 
   const updateField = (field: string, value: string | boolean) => {
+    if (field === 'shared_with_public') shareTouched.current = true;
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -1593,6 +1619,10 @@ export function useCustomFoodForm({
         name: formData.name,
         brand: formData.brand,
         is_quick_food: formData.is_quick_food,
+        // A quick-added food is not kept, so it is never shared.
+        shared_with_public: formData.is_quick_food
+          ? false
+          : formData.shared_with_public,
         is_custom: true,
         barcode: formData.barcode.trim() || null,
         // Always send the key, even when empty: the server treats an omitted

@@ -265,6 +265,7 @@ export default function IngredientQuantityModal({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"
@@ -278,168 +279,181 @@ export default function IngredientQuantityModal({
             accessibilityLabel={t('common.cancel', { defaultValue: 'Cancel' })}
           >
             <Pressable
-              className="bg-surface rounded-2xl p-5 shadow-lg border border-border-subtle gap-4"
+              className="bg-surface rounded-2xl p-5 shadow-lg border border-border-subtle max-h-full"
               onPress={(e) => e.stopPropagation()}
             >
-              <View className="gap-1">
-                <Text
-                  className="text-text-primary text-lg font-bold"
-                  numberOfLines={2}
-                >
-                  {ingredient.food_name ||
-                    t('common.food', { defaultValue: 'Food' })}
-                </Text>
-                {ingredient.brand ? (
+              {/* Scrolls when the keyboard leaves less room than the card. */}
+              <ScrollView
+                className="grow-0"
+                contentContainerClassName="gap-4"
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View className="gap-1">
                   <Text
-                    className="text-text-secondary text-sm"
-                    numberOfLines={1}
+                    className="text-text-primary text-lg font-bold"
+                    numberOfLines={2}
                   >
-                    {ingredient.brand}
+                    {ingredient.food_name ||
+                      t('common.food', { defaultValue: 'Food' })}
                   </Text>
-                ) : null}
-              </View>
-
-              <View className="bg-raised rounded-xl p-3 border border-border-subtle items-center gap-2">
-                <View className="flex-row items-center justify-between w-full">
-                  <Text className="text-text-secondary text-sm font-medium">
-                    {t('mealDetail.quantity', { defaultValue: 'Quantity' })}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => {
-                      if (hasMultipleUnitChoices) {
-                        setIsUnitPickerOpen((prev) => !prev);
-                      }
-                    }}
-                    disabled={!hasMultipleUnitChoices}
-                    className="flex-row items-center gap-1.5 bg-surface px-2.5 py-1 rounded-lg border border-border-subtle"
-                    accessibilityRole="button"
-                    accessibilityLabel={t('mealDetail.changeUnit', {
-                      defaultValue: 'Change unit',
-                    })}
-                  >
-                    <Text className="text-text-primary text-sm font-semibold">
-                      {localizeFoodUnit(selectedUnit, t)}
+                  {ingredient.brand ? (
+                    <Text
+                      className="text-text-secondary text-sm"
+                      numberOfLines={1}
+                    >
+                      {ingredient.brand}
                     </Text>
-                    {hasMultipleUnitChoices ? (
-                      <Icon
-                        name={isUnitPickerOpen ? 'chevron-up' : 'chevron-down'}
-                        size={14}
-                        color={textSecondaryColor}
-                      />
-                    ) : null}
-                  </TouchableOpacity>
+                  ) : null}
                 </View>
 
-                {isUnitPickerOpen ? (
-                  <View className="w-full max-h-52 bg-surface rounded-xl border border-border-subtle my-2 overflow-hidden">
-                    <ScrollView nestedScrollEnabled style={{ maxHeight: 200 }}>
-                      {savedOptions.length > 0 && (
-                        <View className="p-2 border-b border-border-subtle">
-                          <Text className="text-text-muted text-xs font-semibold px-2 py-1 uppercase">
-                            {t('mealDetail.savedPortions', {
-                              defaultValue: 'Saved Portions',
-                            })}
-                          </Text>
-                          {savedOptions.map((opt) => (
-                            <TouchableOpacity
-                              key={opt.key}
-                              onPress={() => handleSelectVariant(opt.variant)}
-                              className={`flex-row items-center justify-between px-3 py-2 rounded-lg ${
-                                opt.isSelected ? 'bg-raised' : ''
-                              }`}
-                            >
-                              <Text
-                                className={`text-sm ${
-                                  opt.isSelected
-                                    ? 'font-semibold text-accent-primary'
-                                    : 'text-text-primary'
+                <View className="bg-raised rounded-xl p-3 border border-border-subtle items-center gap-2">
+                  <View className="flex-row items-center justify-between w-full">
+                    <Text className="text-text-secondary text-sm font-medium">
+                      {t('mealDetail.quantity', { defaultValue: 'Quantity' })}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (hasMultipleUnitChoices) {
+                          setIsUnitPickerOpen((prev) => !prev);
+                        }
+                      }}
+                      disabled={!hasMultipleUnitChoices}
+                      className="flex-row items-center gap-1.5 bg-surface px-2.5 py-1 rounded-lg border border-border-subtle"
+                      accessibilityRole="button"
+                      accessibilityLabel={t('mealDetail.changeUnit', {
+                        defaultValue: 'Change unit',
+                      })}
+                    >
+                      <Text className="text-text-primary text-sm font-semibold">
+                        {localizeFoodUnit(selectedUnit, t)}
+                      </Text>
+                      {hasMultipleUnitChoices ? (
+                        <Icon
+                          name={
+                            isUnitPickerOpen ? 'chevron-up' : 'chevron-down'
+                          }
+                          size={14}
+                          color={textSecondaryColor}
+                        />
+                      ) : null}
+                    </TouchableOpacity>
+                  </View>
+
+                  {isUnitPickerOpen ? (
+                    <View className="w-full max-h-52 bg-surface rounded-xl border border-border-subtle my-2 overflow-hidden">
+                      <ScrollView
+                        nestedScrollEnabled
+                        style={{ maxHeight: 200 }}
+                      >
+                        {savedOptions.length > 0 && (
+                          <View className="p-2 border-b border-border-subtle">
+                            <Text className="text-text-muted text-xs font-semibold px-2 py-1 uppercase">
+                              {t('mealDetail.savedPortions', {
+                                defaultValue: 'Saved Portions',
+                              })}
+                            </Text>
+                            {savedOptions.map((opt) => (
+                              <TouchableOpacity
+                                key={opt.key}
+                                onPress={() => handleSelectVariant(opt.variant)}
+                                className={`flex-row items-center justify-between px-3 py-2 rounded-lg ${
+                                  opt.isSelected ? 'bg-raised' : ''
                                 }`}
                               >
-                                {opt.label}
-                              </Text>
-                              {opt.isSelected && (
-                                <Icon
-                                  name="checkmark"
-                                  size={16}
-                                  color={accentColor}
-                                />
-                              )}
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      )}
-                    </ScrollView>
-                  </View>
-                ) : (
-                  <>
-                    <View className="flex-row items-center justify-center my-1">
-                      <StepperInput
-                        inputRef={inputRef}
-                        value={quantityText}
-                        onChangeText={handleTextChange}
-                        onDecrement={() => handleAdjust(-10)}
-                        onIncrement={() => handleAdjust(10)}
-                      />
+                                <Text
+                                  className={`text-sm ${
+                                    opt.isSelected
+                                      ? 'font-semibold text-accent-primary'
+                                      : 'text-text-primary'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </Text>
+                                {opt.isSelected && (
+                                  <Icon
+                                    name="checkmark"
+                                    size={16}
+                                    color={accentColor}
+                                  />
+                                )}
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        )}
+                      </ScrollView>
                     </View>
-                    <Text className="text-text-muted text-xs">
-                      {formatLocalizedNumber(previewCalories)}{' '}
-                      {energyUnitLabel(energyUnit, t)} ·{' '}
-                      {formatLocalizedNumber(previewProtein)}g{' '}
-                      {t('mealDetail.protein', { defaultValue: 'protein' })} ·{' '}
-                      {formatLocalizedNumber(previewCarbs)}g{' '}
-                      {t('mealDetail.carbs', { defaultValue: 'carbs' })} ·{' '}
-                      {formatLocalizedNumber(previewFat)}g{' '}
-                      {t('mealDetail.fat', { defaultValue: 'fat' })}
-                    </Text>
-                  </>
-                )}
-              </View>
+                  ) : (
+                    <>
+                      <View className="flex-row items-center justify-center my-1">
+                        <StepperInput
+                          inputRef={inputRef}
+                          value={quantityText}
+                          onChangeText={handleTextChange}
+                          onDecrement={() => handleAdjust(-10)}
+                          onIncrement={() => handleAdjust(10)}
+                        />
+                      </View>
+                      <Text className="text-text-muted text-xs">
+                        {formatLocalizedNumber(previewCalories)}{' '}
+                        {energyUnitLabel(energyUnit, t)} ·{' '}
+                        {formatLocalizedNumber(previewProtein)}g{' '}
+                        {t('mealDetail.protein', { defaultValue: 'protein' })} ·{' '}
+                        {formatLocalizedNumber(previewCarbs)}g{' '}
+                        {t('mealDetail.carbs', { defaultValue: 'carbs' })} ·{' '}
+                        {formatLocalizedNumber(previewFat)}g{' '}
+                        {t('mealDetail.fat', { defaultValue: 'fat' })}
+                      </Text>
+                    </>
+                  )}
+                </View>
 
-              <View className="gap-2 pt-1">
-                <Button
-                  variant="primary"
-                  onPress={handleApply}
-                  disabled={parsedQuantity <= 0}
-                  accessibilityLabel={t('common.apply', {
-                    defaultValue: 'Apply',
-                  })}
-                >
-                  <Text className="text-white text-base font-semibold">
-                    {t('common.apply', { defaultValue: 'Apply' })}
-                  </Text>
-                </Button>
-
-                {onRemove ? (
+                <View className="gap-2 pt-1">
                   <Button
-                    variant="ghost"
-                    onPress={() => {
-                      onRemove();
-                      onClose();
-                    }}
-                    accessibilityLabel={t('mealDetail.removeIngredient', {
-                      defaultValue: 'Remove from Meal',
+                    variant="primary"
+                    onPress={handleApply}
+                    disabled={parsedQuantity <= 0}
+                    accessibilityLabel={t('common.apply', {
+                      defaultValue: 'Apply',
                     })}
                   >
-                    <Text className="text-danger text-sm font-semibold">
-                      {t('mealDetail.removeIngredient', {
-                        defaultValue: 'Remove from Meal',
-                      })}
+                    <Text className="text-white text-base font-semibold">
+                      {t('common.apply', { defaultValue: 'Apply' })}
                     </Text>
                   </Button>
-                ) : null}
 
-                <Button
-                  variant="secondary"
-                  onPress={onClose}
-                  accessibilityLabel={t('common.cancel', {
-                    defaultValue: 'Cancel',
-                  })}
-                >
-                  <Text className="text-text-primary text-base font-medium">
-                    {t('common.cancel', { defaultValue: 'Cancel' })}
-                  </Text>
-                </Button>
-              </View>
+                  {onRemove ? (
+                    <Button
+                      variant="ghost"
+                      onPress={() => {
+                        onRemove();
+                        onClose();
+                      }}
+                      accessibilityLabel={t('mealDetail.removeIngredient', {
+                        defaultValue: 'Remove from Meal',
+                      })}
+                    >
+                      <Text className="text-danger text-sm font-semibold">
+                        {t('mealDetail.removeIngredient', {
+                          defaultValue: 'Remove from Meal',
+                        })}
+                      </Text>
+                    </Button>
+                  ) : null}
+
+                  <Button
+                    variant="secondary"
+                    onPress={onClose}
+                    accessibilityLabel={t('common.cancel', {
+                      defaultValue: 'Cancel',
+                    })}
+                  >
+                    <Text className="text-text-primary text-base font-medium">
+                      {t('common.cancel', { defaultValue: 'Cancel' })}
+                    </Text>
+                  </Button>
+                </View>
+              </ScrollView>
             </Pressable>
           </SafeAreaModalBackdrop>
         </KeyboardAvoidingView>

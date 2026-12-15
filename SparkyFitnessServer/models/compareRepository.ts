@@ -2,7 +2,7 @@ import { getClient } from '../db/poolManager.js';
 import {
   bodyWeightJoinSql,
   cardioPredicateSql,
-  setLoadSql,
+  setVolumeSql,
 } from '../utils/exerciseLoadSql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 
@@ -72,7 +72,7 @@ async function getMainSleepDays(userId: string, from: string, to: string) {
     `SELECT DISTINCT ON (entry_date)
             TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
             time_asleep_in_seconds AS time_asleep_seconds,
-            sleep_score,
+            COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score,
             avg_overnight_hrv AS overnight_hrv,
             resting_heart_rate,
             bedtime,
@@ -169,7 +169,7 @@ async function getStrengthVolumeDays(userId: string, from: string, to: string) {
   const rows = await query<{ day: string; volume_kg: Numeric }>(
     userId,
     `SELECT TO_CHAR(e.entry_date, 'YYYY-MM-DD') AS day,
-            COALESCE(SUM(${setLoadSql('e', 's')} * s.reps), 0) AS volume_kg
+            COALESCE(SUM(${setVolumeSql('e', 's')}), 0) AS volume_kg
        FROM public.exercise_entry_sets s
        JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
        ${bodyWeightJoinSql('e')}

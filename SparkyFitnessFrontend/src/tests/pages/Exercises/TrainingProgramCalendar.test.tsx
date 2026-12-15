@@ -152,7 +152,7 @@ describe('TrainingProgramCalendar', () => {
     setup({ run_days: [1, 3, 5] });
     fireEvent.click(screen.getByText('Send all to Garmin'));
     expect(mockSendProgram).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByText('Send all for treadmill'));
+    fireEvent.click(screen.getByText('Send all indoor runs to Garmin'));
     expect(mockSendProgram).toHaveBeenLastCalledWith(true);
   });
 

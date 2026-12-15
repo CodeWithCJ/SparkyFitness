@@ -1,5 +1,6 @@
 import { apiCall } from '@/api/api';
 import { Profile } from '@/types/settings';
+import type { MenstruationStatus } from '@workspace/shared';
 
 export interface UpdateProfilePayload {
   full_name: string;
@@ -7,6 +8,7 @@ export interface UpdateProfilePayload {
   date_of_birth: string | null;
   bio: string;
   gender: string | null;
+  menstruation_status: MenstruationStatus | null;
 }
 
 export const updateProfileData = async (

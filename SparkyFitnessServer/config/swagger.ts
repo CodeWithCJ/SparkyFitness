@@ -1146,6 +1146,44 @@ const options = {
               enum: ['ACTIVE', 'COMPLETED'],
               description: 'The status of the fasting log.',
             },
+            outcome: {
+              type: 'string',
+              nullable: true,
+              enum: [
+                'completed',
+                'ended_early',
+                'extended',
+                'interrupted',
+                'manual',
+                null,
+              ],
+              description: 'How the fast ended (optional).',
+            },
+            end_reason: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Main reason the fast ended (optional), for example hunger or social.',
+            },
+            secondary_reasons: {
+              type: 'array',
+              nullable: true,
+              items: { type: 'string' },
+              description: 'Other reasons that contributed (optional).',
+            },
+            difficulty: {
+              type: 'integer',
+              nullable: true,
+              minimum: 0,
+              maximum: 10,
+              description: 'How hard the fast was, 0 to 10 (optional).',
+            },
+            notes: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Free-text note about how the fast ended (optional).',
+            },
             created_at: {
               type: 'string',
               format: 'date-time',
@@ -2099,6 +2137,43 @@ const options = {
               type: 'array',
               items: { $ref: '#/components/schemas/MatchedCourseGroup' },
             },
+          },
+        },
+        BestEffortsResponse: {
+          type: 'object',
+          required: ['efforts', 'runsAnalyzed', 'truncated'],
+          properties: {
+            efforts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: [
+                  'id',
+                  'distanceMeters',
+                  'seconds',
+                  'activityId',
+                  'activityName',
+                  'achievedAt',
+                  'startMeters',
+                  'endMeters',
+                ],
+                properties: {
+                  id: {
+                    type: 'string',
+                    enum: ['1k', '1mi', '5k', '10k', 'half_marathon'],
+                  },
+                  distanceMeters: { type: 'number' },
+                  seconds: { type: 'number' },
+                  activityId: { type: 'string' },
+                  activityName: { type: 'string' },
+                  achievedAt: { type: 'string', description: 'YYYY-MM-DD' },
+                  startMeters: { type: 'number' },
+                  endMeters: { type: 'number' },
+                },
+              },
+            },
+            runsAnalyzed: { type: 'number' },
+            truncated: { type: 'boolean' },
           },
         },
       },

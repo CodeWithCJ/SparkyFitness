@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -25,17 +26,22 @@ import com.google.android.gms.wearable.Wearable
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -43,13 +49,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.IdentityHashMap
 import java.util.LinkedHashMap
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -91,12 +100,28 @@ private const val PENDING_FORCED_CRED_REPUBLISH_GEN_KEY = "sparky.pendingForcedC
 private const val PENDING_FORCED_CRED_REPUBLISH_REV_KEY = "sparky.pendingForcedCredRepublishRev"
 private const val PENDING_ACKED_CRED_CLEANUP_GEN_KEY = "sparky.pendingAckedCredCleanupGen"
 private const val PENDING_ACKED_CRED_CLEANUP_REV_KEY = "sparky.pendingAckedCredCleanupRev"
+private const val PENDING_DEFERRED_DISK_PURGE_KEY = "sparky.pendingDeferredDiskPurgeRetainOwner"
+private const val DEFERRED_MIN_VALID_GEN_KEY = "sparky.deferredMinValidGeneration"
+private const val DEFERRED_SWITCH_GEN_KEY = "sparky.deferredSwitchGeneration"
+private const val DEFERRED_SWITCH_RETAIN_OWNER_KEY = "sparky.deferredSwitchRetainOwner"
+private const val COMPLETED_RETAINED_SCAN_EPOCH_KEY = "sparky.completedRetainedScanEpoch"
+private const val DATA_ITEM_FIRST_SEEN_EPOCHS_KEY = "sparky.dataItemFirstSeenEpochs"
+private const val MEDICATION_DOSE_WATERMARKS_KEY = "sparky.medicationDoseWatermarks"
+private const val WATCH_ACCOUNT_GEN_OWNER_MAP_KEY = "sparky.watchAccountGenOwners"
+private const val KNOWN_WORKOUT_SESSION_OWNERS_KEY = "sparky.knownWorkoutSessionOwners"
+private const val MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY = "sparky.maxObservedWatchAccountGen"
+private const val RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY = "sparky.retiredWatchAccountGenFloor"
+private const val MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY = "sparky.maxObservedWatchAccountGenByNode"
+private const val RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY = "sparky.retiredWatchAccountGenFloorByNode"
+private const val HR_OWNER_SWITCH_OCCURRED_KEY = "sparky.hrOwnerSwitchOccurred"
 private const val LAST_COMPLICATION_CONFIG_JSON_KEY = "sparky.lastComplicationConfigJson"
 private const val LAST_COMPLICATION_CONFIG_REV_KEY = "sparky.lastComplicationConfigRevision"
 private const val HEART_RATE_QUEUE_LIMIT = 10_080
 private const val HEART_RATE_BATCH_BYTE_LIMIT = 1_048_576
 private const val RUN_QUEUE_LIMIT = 50
 private const val INBOUND_QUEUE_LIMIT = 100
+private const val DATA_ITEM_DELETE_PASS_BUDGET_MS = 2_000L
+private const val DATA_ITEM_DELETE_ITEM_TIMEOUT_MS = 1_500L
 private const val FOREGROUND_FAST_START_TTL_MS = 60_000L
 private const val HEADLESS_HTTP_OWNER_RETIRED = -2
 private const val COMMITTED_WATER_TAP_NO_ROW_ID = "__committed_no_row_id__"
@@ -217,7 +242,8 @@ internal object WatchConnectivityHub {
   data class QueuedHrBatch(
     val event: Map<String, Any?>,
     val fileName: String,
-    var stored: Boolean
+    var stored: Boolean,
+    val legacyTransferKey: String = ""
   )
 
   fun initialize(context: Context) {
@@ -270,6 +296,7 @@ internal object WatchConnectivityHub {
     scope.launch {
       syncCredentialsTransport(appCtx, forcePublish = false)
     }
+    drainRetainedWatchDataItems(appCtx)
   }
 
   private fun credentialsKey(): SecretKey {
@@ -368,14 +395,63 @@ internal object WatchConnectivityHub {
         .remove(PENDING_FORCED_CRED_REPUBLISH_REV_KEY)
         .remove(PENDING_ACKED_CRED_CLEANUP_GEN_KEY)
         .remove(PENDING_ACKED_CRED_CLEANUP_REV_KEY)
+        .remove(MEDICATION_DOSE_WATERMARKS_KEY)
+        .putBoolean(HR_OWNER_SWITCH_OCCURRED_KEY, true)
+      val prevRetiredWatchGen = prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
+      val maxObservedWatchGen = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
+      if (maxObservedWatchGen > prevRetiredWatchGen) {
+        editor.putLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, maxObservedWatchGen)
+      }
+      val observedByNode = readBoundedLongMapLocked(prefs, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY)
+      if (observedByNode.isNotEmpty()) {
+        val retiredByNode = readBoundedLongMapLocked(prefs, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY)
+        var retiredChanged = false
+        for ((nodeId, obsGen) in observedByNode) {
+          val prevFloor = retiredByNode[nodeId] ?: 0L
+          if (obsGen > prevFloor) {
+            retiredByNode.remove(nodeId)
+            retiredByNode[nodeId] = obsGen
+            retiredChanged = true
+          }
+        }
+        if (retiredChanged) {
+          writeBoundedLongMapLocked(editor, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY, retiredByNode)
+        }
+      }
+      val existingSessions = readBoundedStringMapLocked(prefs, KNOWN_WORKOUT_SESSION_OWNERS_KEY)
+      if (existingSessions.isNotEmpty()) {
+        val retiredSessions = LinkedHashMap<String, String>()
+        for ((sid, owner) in existingSessions) {
+          retiredSessions[sid] = if (owner.startsWith("retired:")) owner else "retired:$owner"
+        }
+        writeBoundedStringMapLocked(editor, KNOWN_WORKOUT_SESSION_OWNERS_KEY, retiredSessions)
+      }
+      val cleanNewOwner = newOwnerId?.trim().orEmpty()
+      val prevMinValidGen = prefs.getLong(DEFERRED_MIN_VALID_GEN_KEY, 0L)
+      val prevSwitchGen = prefs.getLong(DEFERRED_SWITCH_GEN_KEY, 0L)
+      val prevSwitchRetain = prefs.getString(DEFERRED_SWITCH_RETAIN_OWNER_KEY, "") ?: ""
+      if (cleanNewOwner.isEmpty()) {
+        editor
+          .putLong(DEFERRED_MIN_VALID_GEN_KEY, nextGen)
+          .remove(DEFERRED_SWITCH_GEN_KEY)
+          .remove(DEFERRED_SWITCH_RETAIN_OWNER_KEY)
+      } else {
+        if (prevSwitchGen > 0L && prevSwitchRetain != cleanNewOwner) {
+          editor.putLong(DEFERRED_MIN_VALID_GEN_KEY, maxOf(prevMinValidGen, prevSwitchGen))
+        }
+        editor
+          .putLong(DEFERRED_SWITCH_GEN_KEY, nextGen)
+          .putString(DEFERRED_SWITCH_RETAIN_OWNER_KEY, cleanNewOwner)
+      }
       if (newOwnerId != null) {
         editor.putString(TELEMETRY_OWNER_KEY, newOwnerId)
       }
-      editor.apply()
+      editor.commit()
     }
     pendingRevocationGeneration = maxOf(pendingRevocationGeneration, nextGen)
     lastPublishedRequiresMtls = null
     clearAllInFlightForegroundFastStarts()
+    clearMedicationDoseOrderState()
     clearWaterCancellationState(appCtx)
     cancelCredentialPublishRetry()
     try {
@@ -1740,7 +1816,8 @@ internal object WatchConnectivityHub {
     }
     val pendingFastSnap = fastFallback ?: return
     withContext(Dispatchers.IO) {
-      val creds = acquireHeadlessCredentials(appCtx, pendingFastSnap.owner) ?: return@withContext
+      val replayEpoch = deferredOwnerEpoch.get()
+      val creds = acquireHeadlessCredentials(appCtx, pendingFastSnap.owner, replayEpoch) ?: return@withContext
       if (creds.generation != pendingFastSnap.generation) return@withContext
       val refreshRev = synchronized(credentialsStateLock) {
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1762,8 +1839,20 @@ internal object WatchConnectivityHub {
         sendFastAckOnSuccess = true
       )
       if (ackDelivered) {
-        removeQueuedInboundEvent(appCtx, pendingFastSnap.clientId, type = "fastStart", ownerId = pendingFastSnap.owner)
-        removeQueuedInboundEvent(appCtx, pendingFastSnap.clientId, type = "fastEnd", ownerId = pendingFastSnap.owner)
+        removeQueuedInboundEvent(
+          appCtx,
+          pendingFastSnap.clientId,
+          type = "fastStart",
+          ownerId = pendingFastSnap.owner,
+          expectedEpoch = replayEpoch
+        )
+        removeQueuedInboundEvent(
+          appCtx,
+          pendingFastSnap.clientId,
+          type = "fastEnd",
+          ownerId = pendingFastSnap.owner,
+          expectedEpoch = replayEpoch
+        )
       }
     }
   }
@@ -1942,14 +2031,57 @@ internal object WatchConnectivityHub {
     }
   }
 
-  fun handleIncomingJson(context: Context, json: String) {
+  private enum class RouteOutcome {
+    REJECTED,
+    CONSUMED,
+    QUEUED_IN_PENDING,
+    HANDED_OFF_HEADLESS_IN_DEFERRED
+  }
+
+  private fun handleIncomingJsonOutcome(
+    context: Context,
+    json: String,
+    expectedEpoch: Long? = null,
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
+  ): RouteOutcome {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+      return RouteOutcome.REJECTED
+    }
     val payload = try {
       jsonObjectToMap(JSONObject(json))
     } catch (e: Throwable) {
       Log.w(TAG, "Invalid incoming JSON from watch: ${e.message}")
-      return
+      return RouteOutcome.CONSUMED
     }
-    routePayload(context.applicationContext, payload, json)
+    return routePayloadOutcome(
+      context = context.applicationContext,
+      payload = payload,
+      rawJson = json,
+      expectedEpoch = expectedEpoch,
+      watchAccountGen = watchAccountGen,
+      producerNodeId = producerNodeId,
+      skipDirectSyncNoticePersist = skipDirectSyncNoticePersist
+    )
+  }
+
+  fun handleIncomingJson(
+    context: Context,
+    json: String,
+    expectedEpoch: Long? = null,
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
+  ): Boolean {
+    return handleIncomingJsonOutcome(
+      context = context,
+      json = json,
+      expectedEpoch = expectedEpoch,
+      watchAccountGen = watchAccountGen,
+      producerNodeId = producerNodeId,
+      skipDirectSyncNoticePersist = skipDirectSyncNoticePersist
+    ) != RouteOutcome.REJECTED
   }
 
   private fun inboundQueueFile(context: Context): File {
@@ -1958,8 +2090,19 @@ internal object WatchConnectivityHub {
     return File(dir, "pending.json")
   }
 
-  private fun purgeInboundQueueLocked(context: Context, retainOwnerId: String) {
-    val file = inboundQueueFile(context)
+  private fun directSyncNoticeFile(context: Context): File {
+    val dir = File(context.applicationContext.filesDir, "WatchInboundQueue")
+    if (!dir.exists()) dir.mkdirs()
+    return File(dir, "direct_sync_notices.json")
+  }
+
+  private fun deferredLiveMessagesFile(context: Context): File {
+    val dir = File(context.applicationContext.filesDir, "WatchInboundQueue")
+    if (!dir.exists()) dir.mkdirs()
+    return File(dir, "deferred_live_messages.json")
+  }
+
+  private fun purgeInboundQueueFileLocked(file: File, retainOwnerId: String) {
     if (!file.exists()) return
     val cleanRetain = retainOwnerId.trim()
     if (cleanRetain.isEmpty()) {
@@ -1989,15 +2132,176 @@ internal object WatchConnectivityHub {
       file.delete()
       return
     }
-    if (retained.length() == 0) {
-      file.delete()
+    writeInboundQueueAtomicallyLocked(file, retained)
+  }
+
+  private fun deferredLiveOwnerPart(barrierKey: String?, rawJson: String): String {
+    val fromKey = barrierKey?.substringBefore('|', "")?.trim().orEmpty()
+    if (fromKey.isNotEmpty()) return fromKey
+    return try {
+      val obj = JSONObject(rawJson)
+      obj.optString("ownerId", "").trim().ifEmpty {
+        obj.optString("serverId", "").trim()
+      }
+    } catch (_: Throwable) {
+      ""
+    }
+  }
+
+  private fun combineRetainOwners(existing: String?, incoming: String): String {
+    if (existing == null) return incoming
+    return if (existing.isNotEmpty() && existing == incoming) existing else ""
+  }
+
+  private fun applyInMemoryOwnerFilterLocked(retainOwner: String, currentCredGen: Long) {
+    flushSkippedInFlightClaims.clear()
+    pendingFlushBlockedSessionKeys.clear()
+    pendingFlushWokenForHeldKeys.clear()
+    if (retainOwner.isEmpty()) {
+      deferredLiveMessages.clear()
+      retainedBlockedSessionKeys.clear()
+      retainedBlockedSessionEarliestOrder.clear()
     } else {
-      try {
-        file.writeText(retained.toString(), Charsets.UTF_8)
-      } catch (_: Throwable) {
-        file.delete()
+      deferredLiveMessages.removeAll { item ->
+        val ownerPart = deferredLiveOwnerPart(item.barrierKey, item.json)
+        ownerPart.isEmpty() || ownerPart != retainOwner
+      }
+      if (currentCredGen > 0L) {
+        for (i in deferredLiveMessages.indices) {
+          val item = deferredLiveMessages[i]
+          if (item.authGen < currentCredGen) {
+            deferredLiveMessages[i] = item.copy(authGen = currentCredGen)
+          }
+        }
+      }
+      retainedBlockedSessionKeys.removeAll { key ->
+        val ownerPart = key.substringBefore('|', "")
+        ownerPart.isEmpty() || ownerPart != retainOwner
+      }
+      retainedBlockedSessionEarliestOrder.keys.removeAll { key ->
+        val ownerPart = key.substringBefore('|', "")
+        ownerPart.isEmpty() || ownerPart != retainOwner
       }
     }
+  }
+
+  private fun purgeDeferredLiveFileLocked(context: Context, retainOwnerId: String): Boolean {
+    val file = deferredLiveMessagesFile(context)
+    if (!file.exists()) return true
+    val cleanRetain = retainOwnerId.trim()
+    if (cleanRetain.isEmpty()) {
+      return file.delete() || !file.exists()
+    }
+    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val minValidGen = prefs.getLong(DEFERRED_MIN_VALID_GEN_KEY, 0L)
+    val currentCredGen = prefs.getLong(CREDENTIALS_GENERATION_KEY, 0L)
+    val retained = JSONArray()
+    try {
+      val arr = JSONArray(file.readText(Charsets.UTF_8))
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val itemAuthGen = obj.optLong("authGen", 0L)
+        if (minValidGen > 0L && itemAuthGen < minValidGen) continue
+        val barrierKey = obj.optString("barrierKey", "").trim().ifEmpty { null }
+        val json = obj.optString("json", "")
+        val ownerPart = deferredLiveOwnerPart(barrierKey, json)
+        if (ownerPart.isNotEmpty() && ownerPart == cleanRetain) {
+          obj.put("authGen", maxOf(itemAuthGen, currentCredGen))
+          retained.put(obj)
+        }
+      }
+    } catch (e: Throwable) {
+      // Preserve the deferred file when retaining a specific owner so a
+      // transient read failure does not destroy deferred entries belonging to
+      // cleanRetain; retry the owner filter before any replay.
+      Log.w(TAG, "Deferred live file read failed during owner-filtered purge; preserving for retry: ${e.message}")
+      return false
+    }
+    return if (retained.length() == 0) {
+      file.delete() || !file.exists()
+    } else {
+      writeInboundQueueAtomicallyLocked(file, retained)
+    }
+  }
+
+  private fun retireDeferredLiveMessages(
+    context: Context,
+    retiredEpoch: Long
+  ) {
+    val appCtx = context.applicationContext
+    scope.launch(Dispatchers.IO) {
+      val needsRetry = synchronized(inboundLock) {
+        if (deferredOwnerEpoch.get() != retiredEpoch) return@synchronized false
+        val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, retiredEpoch)
+        if (loaded) {
+          val persisted = persistDeferredLiveMessagesUnderInboundLock(appCtx, retiredEpoch)
+          !persisted && deferredOwnerEpoch.get() == retiredEpoch
+        } else {
+          deferredLivePersistDirty = true
+          deferredOwnerEpoch.get() == retiredEpoch
+        }
+      }
+      if (needsRetry) {
+        scheduleRetainedDrainRetry(appCtx)
+      }
+    }
+  }
+
+  private fun readPendingDiskPurgeRetainOwnerUnderInboundLock(context: Context): String? {
+    if (!pendingDiskPurgeLoaded) {
+      val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      pendingDiskPurgeRetainOwner = prefs.getString(PENDING_DEFERRED_DISK_PURGE_KEY, null)
+      pendingDiskPurgeLoaded = true
+    }
+    return pendingDiskPurgeRetainOwner
+  }
+
+  private fun setPendingDiskPurgeRetainOwnerUnderInboundLock(
+    context: Context,
+    retainOwner: String?
+  ): Boolean {
+    val editor = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+    if (retainOwner == null) {
+      editor.remove(PENDING_DEFERRED_DISK_PURGE_KEY)
+    } else {
+      editor.putString(PENDING_DEFERRED_DISK_PURGE_KEY, retainOwner)
+    }
+    val committed = try {
+      editor.commit()
+    } catch (_: Throwable) {
+      false
+    }
+    if (committed || retainOwner != null) {
+      pendingDiskPurgeRetainOwner = retainOwner
+      pendingDiskPurgeLoaded = true
+    }
+    return committed
+  }
+
+  private fun purgeInboundQueueLocked(context: Context, retainOwnerId: String) {
+    purgeInboundQueueFileLocked(inboundQueueFile(context), retainOwnerId)
+    purgeInboundQueueFileLocked(directSyncNoticeFile(context), retainOwnerId)
+    val cleanRetain = retainOwnerId.trim()
+    // Bump deferredOwnerEpoch and retire in-memory deferred/blocked entries
+    // atomically under inboundLock so no drain running under the new epoch can
+    // observe unfiltered in-memory entries from an earlier epoch or replay an
+    // unpurged deferred_live_messages.json file (even across process restart).
+    val retiredEpoch = deferredOwnerEpoch.incrementAndGet()
+    cancelBackgroundPendingRetry()
+    val currentCredGen = context.applicationContext
+      .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getLong(CREDENTIALS_GENERATION_KEY, 0L)
+    applyInMemoryOwnerFilterLocked(cleanRetain, currentCredGen)
+    val existingDiskFilter = readPendingDiskPurgeRetainOwnerUnderInboundLock(context)
+    val effectiveDiskRetain = combineRetainOwners(existingDiskFilter, cleanRetain)
+    if (deferredLiveMessagesFile(context).exists() || existingDiskFilter != null) {
+      setPendingDiskPurgeRetainOwnerUnderInboundLock(context, effectiveDiskRetain)
+    }
+    val diskPurged = purgeDeferredLiveFileLocked(context, effectiveDiskRetain)
+    if (diskPurged && pendingDiskPurgeRetainOwner != null) {
+      setPendingDiskPurgeRetainOwnerUnderInboundLock(context, null)
+    }
+    retireDeferredLiveMessages(context, retiredEpoch)
   }
 
   private fun pruneExpiredForegroundFastStartsLocked(nowMs: Long = System.currentTimeMillis()) {
@@ -2079,7 +2383,11 @@ internal object WatchConnectivityHub {
     val parent = file.parentFile ?: return false
     val tmp = File(parent, "${file.name}.tmp.${UUID.randomUUID()}")
     return try {
-      tmp.writeText(retained.toString(), Charsets.UTF_8)
+      java.io.FileOutputStream(tmp).use { fos ->
+        fos.write(retained.toString().toByteArray(Charsets.UTF_8))
+        fos.flush()
+        fos.fd.sync()
+      }
       if (tmp.renameTo(file)) {
         true
       } else {
@@ -2096,30 +2404,45 @@ internal object WatchConnectivityHub {
 
   private fun hasQueuedFastStartForOwner(context: Context, ownerId: String): Boolean {
     if (ownerId.isEmpty()) return false
+    val appCtx = context.applicationContext
     val queuedStartClientIds: List<String> = synchronized(inboundLock) {
       if (hasInFlightForegroundFastStartLocked(ownerId)) return true
-      val file = inboundQueueFile(context)
-      if (!file.exists()) return false
-      try {
-        val arr = JSONArray(file.readText(Charsets.UTF_8))
-        val ids = mutableListOf<String>()
-        for (i in 0 until arr.length()) {
-          val raw = arr.optString(i, "")
-          if (raw.isEmpty()) continue
-          try {
-            val obj = JSONObject(raw)
-            if (
-              obj.optString("type", "") == "fastStart" &&
-              obj.optString("ownerId", "").trim() == ownerId
-            ) {
-              ids.add(obj.optString("clientId", "").trim())
-            }
-          } catch (_: Throwable) {}
-        }
-        ids
-      } catch (_: Throwable) {
-        emptyList()
+      val ids = mutableListOf<String>()
+      val file = inboundQueueFile(appCtx)
+      if (file.exists()) {
+        try {
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            try {
+              val obj = JSONObject(raw)
+              if (
+                obj.optString("type", "") == "fastStart" &&
+                obj.optString("ownerId", "").trim() == ownerId
+              ) {
+                ids.add(obj.optString("clientId", "").trim())
+              }
+            } catch (_: Throwable) {}
+          }
+        } catch (_: Throwable) {}
       }
+      val curEpoch = deferredOwnerEpoch.get()
+      if (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists()) {
+        ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+      }
+      for (item in deferredLiveMessages) {
+        try {
+          val obj = JSONObject(item.json)
+          if (
+            obj.optString("type", "") == "fastStart" &&
+            obj.optString("ownerId", "").trim() == ownerId
+          ) {
+            ids.add(obj.optString("clientId", "").trim())
+          }
+        } catch (_: Throwable) {}
+      }
+      ids
     }
     return queuedStartClientIds.any { cid ->
       cid.isEmpty() || getSettledFastStartOutcome(context, ownerId, cid) == null
@@ -2130,22 +2453,55 @@ internal object WatchConnectivityHub {
     context: Context,
     clientId: String,
     type: String? = null,
-    ownerId: String? = null
+    ownerId: String? = null,
+    expectedEpoch: Long? = null
   ): Boolean {
     val cleanId = clientId.trim()
     if (cleanId.isEmpty()) return false
-    synchronized(inboundLock) {
-      val file = inboundQueueFile(context)
-      if (!file.exists()) return false
-      val retained = JSONArray()
-      var removedAny = false
-      try {
-        val arr = JSONArray(file.readText(Charsets.UTF_8))
-        for (i in 0 until arr.length()) {
-          val raw = arr.optString(i, "")
-          if (raw.isEmpty()) continue
-          val matches = try {
-            val obj = JSONObject(raw)
+    val appCtx = context.applicationContext
+    var scheduleRetryForDeferred = false
+    val removed = synchronized(inboundLock) {
+      val curEpoch = deferredOwnerEpoch.get()
+      if (expectedEpoch != null && curEpoch != expectedEpoch) return@synchronized false
+      var removedFromPending = false
+      val file = inboundQueueFile(appCtx)
+      if (file.exists()) {
+        val retained = JSONArray()
+        var removedAny = false
+        var readOk = true
+        try {
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            val matches = try {
+              val obj = JSONObject(raw)
+              val idMatch = obj.optString("clientId", "").trim() == cleanId
+              val typeMatch = type == null || obj.optString("type", "") == type
+              val ownerMatch = ownerId == null || obj.optString("ownerId", "").trim() == ownerId
+              idMatch && typeMatch && ownerMatch
+            } catch (_: Throwable) {
+              false
+            }
+            if (matches) {
+              removedAny = true
+            } else {
+              retained.put(raw)
+            }
+          }
+        } catch (_: Throwable) {
+          readOk = false
+        }
+        if (readOk && removedAny) {
+          removedFromPending = writeInboundQueueAtomicallyLocked(file, retained)
+        }
+      }
+      var removedFromDeferred = false
+      if (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists()) {
+        val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+        val removedDeferred = deferredLiveMessages.removeAll { item ->
+          try {
+            val obj = JSONObject(item.json)
             val idMatch = obj.optString("clientId", "").trim() == cleanId
             val typeMatch = type == null || obj.optString("type", "") == type
             val ownerMatch = ownerId == null || obj.optString("ownerId", "").trim() == ownerId
@@ -2153,57 +2509,97 @@ internal object WatchConnectivityHub {
           } catch (_: Throwable) {
             false
           }
-          if (matches) {
-            removedAny = true
-          } else {
-            retained.put(raw)
+        }
+        if (removedDeferred) {
+          removedFromDeferred = true
+          val persisted = loaded && persistDeferredLiveMessagesUnderInboundLock(appCtx, curEpoch)
+          if (!persisted) {
+            deferredLivePersistDirty = true
+            scheduleRetryForDeferred = true
           }
         }
-      } catch (_: Throwable) {
-        return false
       }
-      if (!removedAny) return false
-      return writeInboundQueueAtomicallyLocked(file, retained)
+      removedFromPending || removedFromDeferred
     }
+    if (scheduleRetryForDeferred) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+    return removed
   }
 
   internal fun removeQueuedWorkoutRecovery(
     context: Context,
     sessionId: String,
-    serverId: String? = null
+    serverId: String? = null,
+    expectedEpoch: Long? = null
   ): Boolean {
     val cleanSessionId = sessionId.trim()
     if (cleanSessionId.isEmpty()) return false
-    synchronized(inboundLock) {
-      val file = inboundQueueFile(context)
-      if (!file.exists()) return false
-      val retained = JSONArray()
-      var removedAny = false
-      try {
-        val arr = JSONArray(file.readText(Charsets.UTF_8))
-        for (i in 0 until arr.length()) {
-          val raw = arr.optString(i, "")
-          if (raw.isEmpty()) continue
-          val matches = try {
-            val obj = JSONObject(raw)
+    val appCtx = context.applicationContext
+    var scheduleRetryForDeferred = false
+    val removed = synchronized(inboundLock) {
+      val curEpoch = deferredOwnerEpoch.get()
+      if (expectedEpoch != null && curEpoch != expectedEpoch) return@synchronized false
+      var removedFromPending = false
+      val file = inboundQueueFile(appCtx)
+      if (file.exists()) {
+        val retained = JSONArray()
+        var removedAny = false
+        var readOk = true
+        try {
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            val matches = try {
+              val obj = JSONObject(raw)
+              obj.optString("type", "").trim() == "workoutStartRequested" &&
+                obj.optString("sessionId", "").trim() == cleanSessionId &&
+                (serverId == null || obj.optString("serverId", "").trim() == serverId)
+            } catch (_: Throwable) {
+              false
+            }
+            if (matches) {
+              removedAny = true
+            } else {
+              retained.put(raw)
+            }
+          }
+        } catch (_: Throwable) {
+          readOk = false
+        }
+        if (readOk && removedAny) {
+          removedFromPending = writeInboundQueueAtomicallyLocked(file, retained)
+        }
+      }
+      var removedFromDeferred = false
+      if (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists()) {
+        val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+        val removedDeferred = deferredLiveMessages.removeAll { item ->
+          try {
+            val obj = JSONObject(item.json)
             obj.optString("type", "").trim() == "workoutStartRequested" &&
               obj.optString("sessionId", "").trim() == cleanSessionId &&
               (serverId == null || obj.optString("serverId", "").trim() == serverId)
           } catch (_: Throwable) {
             false
           }
-          if (matches) {
-            removedAny = true
-          } else {
-            retained.put(raw)
+        }
+        if (removedDeferred) {
+          removedFromDeferred = true
+          val persisted = loaded && persistDeferredLiveMessagesUnderInboundLock(appCtx, curEpoch)
+          if (!persisted) {
+            deferredLivePersistDirty = true
+            scheduleRetryForDeferred = true
           }
         }
-      } catch (_: Throwable) {
-        return false
       }
-      if (!removedAny) return false
-      return writeInboundQueueAtomicallyLocked(file, retained)
+      removedFromPending || removedFromDeferred
     }
+    if (scheduleRetryForDeferred) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+    return removed
   }
 
   internal fun clearFastStartAndCollectDrainOwners(
@@ -2231,30 +2627,44 @@ internal object WatchConnectivityHub {
     ownerId: String
   ): List<String> {
     if (ownerId.isEmpty()) return emptyList()
+    val appCtx = context.applicationContext
     val (queuedStartClientIds, pendingEnds) = synchronized(inboundLock) {
       if (hasInFlightForegroundFastStartLocked(ownerId)) return emptyList()
-      val file = inboundQueueFile(context)
-      if (!file.exists()) return emptyList()
-      val arr = try {
-        JSONArray(file.readText(Charsets.UTF_8))
-      } catch (_: Throwable) {
-        return emptyList()
-      }
+      val curEpoch = deferredOwnerEpoch.get()
       val startIds = mutableListOf<String>()
-      val ends = mutableListOf<String>()
-      for (i in 0 until arr.length()) {
-        val raw = arr.optString(i, "")
-        if (raw.isEmpty()) continue
+      val ends = LinkedHashSet<String>()
+      val file = inboundQueueFile(appCtx)
+      if (file.exists()) {
         try {
-          val obj = JSONObject(raw)
-          if (obj.optString("ownerId", "").trim() != ownerId) continue
-          when (obj.optString("type", "")) {
-            "fastStart" -> startIds.add(obj.optString("clientId", "").trim())
-            "fastEnd" -> ends.add(raw)
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            try {
+              val obj = JSONObject(raw)
+              if (obj.optString("ownerId", "").trim() != ownerId) continue
+              when (obj.optString("type", "")) {
+                "fastStart" -> startIds.add(obj.optString("clientId", "").trim())
+                "fastEnd" -> if (!isHeadlessInFlightLocked(curEpoch, headlessClaimKey(raw))) ends.add(raw)
+              }
+            } catch (_: Throwable) {}
           }
         } catch (_: Throwable) {}
       }
-      startIds to ends
+      if (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists()) {
+        ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+      }
+      for (item in deferredLiveMessages) {
+        try {
+          val obj = JSONObject(item.json)
+          if (obj.optString("ownerId", "").trim() != ownerId) continue
+          when (obj.optString("type", "")) {
+            "fastStart" -> startIds.add(obj.optString("clientId", "").trim())
+            "fastEnd" -> if (!isHeadlessInFlightLocked(curEpoch, headlessClaimKey(item.json))) ends.add(item.json)
+          }
+        } catch (_: Throwable) {}
+      }
+      startIds to ends.toList()
     }
     val hasUnsettledStart = queuedStartClientIds.any { cid ->
       cid.isEmpty() || getSettledFastStartOutcome(context, ownerId, cid) == null
@@ -2262,64 +2672,2924 @@ internal object WatchConnectivityHub {
     return if (hasUnsettledStart) emptyList() else pendingEnds
   }
 
-  private fun enqueueInboundJson(context: Context, rawJson: String) {
+  private fun inboundDedupeKey(obj: JSONObject): Triple<String, String, String>? {
+    val type = obj.optString("type", "").trim()
+    if (type.isEmpty()) return null
+    val clientId = obj.optString("clientId", "").trim()
+    val dedupeId = clientId.ifEmpty {
+      when (type) {
+        "workoutStartRequested" -> obj.optString("sessionId", "").trim()
+        "workoutStop" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          if (sid.isNotEmpty()) "stop:$sid:${obj.optString("finishedAt", "").trim()}" else ""
+        }
+        "workoutDiscard" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          val armed = if (obj.has("armedAt") && !obj.isNull("armedAt")) obj.opt("armedAt")?.toString().orEmpty() else ""
+          if (sid.isNotEmpty()) "discard:$sid:$armed" else ""
+        }
+        "workoutEffort" -> {
+          val sid = obj.optString("sessionId", "").trim()
+          val rating = obj.optInt("rating", 0)
+          if (sid.isNotEmpty() && rating > 0) "effort:$sid:$rating" else ""
+        }
+        else -> ""
+      }
+    }
+    val owner = obj.optString("ownerId", "").trim().ifEmpty {
+      obj.optString("serverId", "").trim()
+    }
+    return if (dedupeId.isNotEmpty()) Triple(type, owner, dedupeId) else null
+  }
+
+  private fun isDetachedWorkoutJson(rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      val type = obj.optString("type", "").trim()
+      obj.optBoolean("allowDetachedSync", false) && (
+        type == "setCompleted" ||
+          type == "setUncompleted" ||
+          type == "workoutStop" ||
+          type == "workoutDiscard" ||
+          type == "workoutEffort"
+      )
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private data class EnqueueInboundResult(
+    val persisted: Boolean,
+    val spilledSameSession: Boolean = false
+  )
+
+  private fun enqueueInboundJsonLocked(
+    context: Context,
+    rawJson: String,
+    expectedEpoch: Long? = null,
+    replaceTargetRaw: String? = null
+  ): EnqueueInboundResult {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+      return EnqueueInboundResult(persisted = false)
+    }
+    val file = inboundQueueFile(context)
+    val arr = if (file.exists()) {
+      try {
+        JSONArray(file.readText(Charsets.UTF_8))
+      } catch (_: Throwable) {
+        // Preserve existing pending.json on transient read/parse failure so we
+        // never overwrite unacknowledged detached completions; callers can
+        // spill to deferred storage or keep Play Services items pending.
+        return EnqueueInboundResult(persisted = false)
+      }
+    } else {
+      JSONArray()
+    }
+    val incomingKey = try {
+      inboundDedupeKey(JSONObject(rawJson))
+    } catch (_: Throwable) {
+      null
+    }
+    if (replaceTargetRaw != null && replaceTargetRaw != rawJson) {
+      var replaceIdx = -1
+      var alreadyHasReplacement = false
+      for (i in 0 until arr.length()) {
+        val existingRaw = arr.optString(i, "")
+        if (existingRaw.isEmpty()) continue
+        if (replaceIdx < 0 && existingRaw == replaceTargetRaw) {
+          replaceIdx = i
+        } else {
+          val matchesReplacement = if (incomingKey != null) {
+            try {
+              inboundDedupeKey(JSONObject(existingRaw)) == incomingKey
+            } catch (_: Throwable) {
+              false
+            }
+          } else {
+            existingRaw == rawJson
+          }
+          if (matchesReplacement) {
+            alreadyHasReplacement = true
+          }
+        }
+      }
+      if (replaceIdx >= 0) {
+        val updated = JSONArray()
+        for (i in 0 until arr.length()) {
+          val existingRaw = arr.optString(i, "")
+          if (existingRaw.isEmpty()) continue
+          if (i == replaceIdx) {
+            if (!alreadyHasReplacement) {
+              updated.put(rawJson)
+            }
+          } else if (existingRaw != replaceTargetRaw) {
+            updated.put(existingRaw)
+          }
+        }
+        return EnqueueInboundResult(persisted = writeInboundQueueAtomicallyLocked(file, updated))
+      }
+    }
+    for (i in 0 until arr.length()) {
+      val existingRaw = arr.optString(i, "")
+      if (existingRaw.isEmpty()) continue
+      val matches = if (incomingKey != null) {
+        try {
+          inboundDedupeKey(JSONObject(existingRaw)) == incomingKey
+        } catch (_: Throwable) {
+          false
+        }
+      } else {
+        existingRaw == rawJson
+      }
+      if (matches) {
+        return EnqueueInboundResult(persisted = true)
+      }
+    }
+    if (arr.length() >= INBOUND_QUEUE_LIMIT) {
+      val mutable = mutableListOf<String>()
+      for (i in 0 until arr.length()) {
+        val s = arr.optString(i, "")
+        if (s.isNotEmpty()) mutable.add(s)
+      }
+      // Protect unacknowledged detached workout mutations from eviction and
+      // never silently drop non-detached mutations when making room: either
+      // reject non-detached arrivals so callers spill them to
+      // deferred_live_messages.json, or durably spill an evicted non-detached
+      // entry to deferred_live_messages.json before removing it from pending.json.
+      if (!isDetachedWorkoutJson(rawJson)) {
+        return EnqueueInboundResult(persisted = false)
+      }
+      val curEpoch = expectedEpoch ?: deferredOwnerEpoch.get()
+      val appCtx = context.applicationContext
+      val incomingBarrierKey = watchSessionBarrierKey(rawJson)
+      var spilledSameSession = false
+      while (mutable.size >= INBOUND_QUEUE_LIMIT) {
+        val evictIdx = mutable.indexOfFirst { !isDetachedWorkoutJson(it) }
+        if (evictIdx < 0) {
+          return EnqueueInboundResult(persisted = false)
+        }
+        val evicted = mutable[evictIdx]
+        val evictedBarrierKey = watchSessionBarrierKey(evicted)
+        val evictedClaimKey = headlessClaimKey(evicted)
+        val (spilled, shouldScheduleRetry) = deferLiveMessageUnderInboundLock(
+          appCtx = appCtx,
+          barrierKey = evictedBarrierKey,
+          json = evicted,
+          scheduleRetry = !isHeadlessInFlightLocked(curEpoch, evictedClaimKey),
+          expectedEpoch = curEpoch,
+          requireDurablePersist = true,
+          spilledFromPending = true
+        )
+        if (!spilled) {
+          return EnqueueInboundResult(persisted = false)
+        }
+        if (inFlightHeadlessClaims.containsKey(curEpoch to evictedClaimKey)) {
+          inFlightHeadlessClaims[curEpoch to evictedClaimKey] = RouteOutcome.HANDED_OFF_HEADLESS_IN_DEFERRED
+        }
+        if (incomingBarrierKey != null && evictedBarrierKey == incomingBarrierKey) {
+          spilledSameSession = true
+          pendingFlushBlockedSessionKeys.add(incomingBarrierKey)
+        }
+        if (shouldScheduleRetry) {
+          scheduleRetainedDrainRetry(appCtx)
+        }
+        mutable.removeAt(evictIdx)
+      }
+      mutable.add(rawJson)
+      val trimmed = JSONArray()
+      for (item in mutable) {
+        trimmed.put(item)
+      }
+      return EnqueueInboundResult(
+        persisted = writeInboundQueueAtomicallyLocked(file, trimmed),
+        spilledSameSession = spilledSameSession
+      )
+    }
+    arr.put(rawJson)
+    return EnqueueInboundResult(persisted = writeInboundQueueAtomicallyLocked(file, arr))
+  }
+
+  private fun enqueueInboundJsonWithSpillInfo(
+    context: Context,
+    rawJson: String,
+    expectedEpoch: Long? = null
+  ): EnqueueInboundResult {
+    return synchronized(inboundLock) {
+      enqueueInboundJsonLocked(context, rawJson, expectedEpoch)
+    }
+  }
+
+  private fun enqueueInboundJson(
+    context: Context,
+    rawJson: String,
+    expectedEpoch: Long? = null
+  ): Boolean {
+    return enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch).persisted
+  }
+
+  private fun containsRawInPendingQueueLocked(context: Context, rawJson: String): Boolean? {
+    val file = inboundQueueFile(context)
+    if (!file.exists()) return false
+    return try {
+      val arr = JSONArray(file.readText(Charsets.UTF_8))
+      for (i in 0 until arr.length()) {
+        if (arr.optString(i, "") == rawJson) return true
+      }
+      false
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun isRawStillInPendingQueueLocked(context: Context, rawJson: String): Boolean {
+    return containsRawInPendingQueueLocked(context, rawJson) == true
+  }
+
+  private fun isClaimStillInPendingQueueLocked(context: Context, claimKey: String): Boolean {
+    val file = inboundQueueFile(context)
+    if (!file.exists()) return false
+    return try {
+      val arr = JSONArray(file.readText(Charsets.UTF_8))
+      for (i in 0 until arr.length()) {
+        val raw = arr.optString(i, "")
+        if (raw.isNotEmpty() && headlessClaimKey(raw) == claimKey) return true
+      }
+      false
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun isHeadlessCapableJson(rawJson: String): Boolean {
+    return try {
+      when (JSONObject(rawJson).optString("type", "").trim()) {
+        "checkIn",
+        "waterTapCancel",
+        "waterIntake",
+        "waterDelete",
+        "medicationTaken",
+        "workoutStartRequested",
+        "fastStart",
+        "fastEnd" -> true
+        else -> false
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun headlessClaimKey(rawJson: String): String {
+    val obj = try {
+      JSONObject(rawJson)
+    } catch (_: Throwable) {
+      return "r:$rawJson"
+    }
+    val dedupeKey = inboundDedupeKey(obj)
+    if (dedupeKey != null) {
+      return "k:${dedupeKey.first}|${dedupeKey.second}|${dedupeKey.third}"
+    }
+    val type = obj.optString("type", "").trim()
+    if (type == "workoutStartRequested") {
+      val serverId = obj.optString("serverId", "").trim()
+      val presetId = obj.optString("presetId", "").trim()
+      if (serverId.isNotEmpty() && presetId.isNotEmpty()) {
+        return "w:$serverId|$presetId"
+      }
+    }
+    return "r:$rawJson"
+  }
+
+  private fun removeExactInboundJson(
+    context: Context,
+    rawJson: String?,
+    expectedEpoch: Long? = null
+  ): Boolean {
+    if (rawJson.isNullOrEmpty()) return false
     synchronized(inboundLock) {
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return false
       val file = inboundQueueFile(context)
+      if (!file.exists()) return false
+      val retained = JSONArray()
+      var removed = false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val entry = arr.optString(i, "")
+          if (entry.isEmpty()) continue
+          if (!removed && entry == rawJson) {
+            removed = true
+          } else {
+            retained.put(entry)
+          }
+        }
+      } catch (_: Throwable) {
+        return false
+      }
+      if (!removed) return false
+      return writeInboundQueueAtomicallyLocked(file, retained)
+    }
+  }
+
+  private fun removeExactDeferredLiveMessage(
+    context: Context,
+    rawJson: String?,
+    expectedEpoch: Long? = null
+  ): Boolean {
+    if (rawJson.isNullOrEmpty()) return false
+    val appCtx = context.applicationContext
+    var scheduleRetry = false
+    val removed = synchronized(inboundLock) {
+      val curEpoch = deferredOwnerEpoch.get()
+      if (expectedEpoch != null && curEpoch != expectedEpoch) return@synchronized false
+      if (deferredLiveMessages.isEmpty() && !deferredLiveMessagesFile(appCtx).exists()) {
+        return@synchronized false
+      }
+      val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+      val removedAny = deferredLiveMessages.removeAll { it.json == rawJson }
+      if (removedAny) {
+        val persisted = loaded && persistDeferredLiveMessagesUnderInboundLock(appCtx, curEpoch)
+        if (!persisted) {
+          deferredLivePersistDirty = true
+          scheduleRetry = true
+        }
+      }
+      removedAny
+    }
+    if (scheduleRetry) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+    return removed
+  }
+
+  private fun removeHeadlessPersistedInbound(
+    context: Context,
+    rawJson: String?,
+    expectedEpoch: Long?
+  ) {
+    if (rawJson.isNullOrEmpty()) return
+    removeExactInboundJson(context, rawJson, expectedEpoch)
+    removeExactDeferredLiveMessage(context, rawJson, expectedEpoch)
+  }
+
+  private fun removeCompletedHeadlessInbound(
+    context: Context,
+    clientId: String,
+    type: String,
+    ownerId: String,
+    rawJson: String?,
+    expectedEpoch: Long?
+  ) {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+    val removedById = if (clientId.trim().isNotEmpty()) {
+      removeQueuedInboundEvent(
+        context,
+        clientId,
+        type = type,
+        ownerId = ownerId,
+        expectedEpoch = expectedEpoch
+      )
+    } else {
+      false
+    }
+    if (!removedById && !rawJson.isNullOrEmpty()) {
+      removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+    }
+  }
+
+  private data class HeadlessLaunchClaim(
+    val outcome: RouteOutcome,
+    val alreadyInFlight: Boolean
+  )
+
+  private fun isHeadlessInFlightLocked(epoch: Long, claimKey: String): Boolean {
+    return inFlightHeadlessClaims.containsKey(epoch to claimKey)
+  }
+
+  private fun isHeadlessInFlight(epoch: Long, rawJson: String): Boolean {
+    val claimKey = headlessClaimKey(rawJson)
+    return synchronized(inboundLock) {
+      isHeadlessInFlightLocked(epoch, claimKey)
+    }
+  }
+
+  private fun persistForHeadlessLaunch(
+    context: Context,
+    rawJson: String?,
+    expectedEpoch: Long,
+    extraClaimKey: String? = null,
+    replaceOriginalRaw: String? = null
+  ): HeadlessLaunchClaim? {
+    val appCtx = context.applicationContext
+    return synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != expectedEpoch) return@synchronized null
+      if (rawJson == null) {
+        return@synchronized HeadlessLaunchClaim(RouteOutcome.CONSUMED, alreadyInFlight = false)
+      }
+      if (extraClaimKey != null) {
+        val existingExtra = inFlightHeadlessClaims[expectedEpoch to extraClaimKey]
+        if (existingExtra != null) {
+          return@synchronized HeadlessLaunchClaim(existingExtra, alreadyInFlight = true)
+        }
+      }
+      val claimKey = headlessClaimKey(rawJson)
+      val existingOutcome = inFlightHeadlessClaims[expectedEpoch to claimKey]
+      if (existingOutcome != null) {
+        return@synchronized HeadlessLaunchClaim(existingOutcome, alreadyInFlight = true)
+      }
+      val targetOriginalRaw = replaceOriginalRaw?.takeIf { it != rawJson }
+      val originalInPending = if (targetOriginalRaw != null) {
+        containsRawInPendingQueueLocked(appCtx, targetOriginalRaw) ?: return@synchronized null
+      } else {
+        false
+      }
+      val originalInDeferred = if (targetOriginalRaw != null && (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists())) {
+        val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, expectedEpoch)
+        if (!loaded) return@synchronized null
+        deferredLiveMessages.any { it.json == targetOriginalRaw }
+      } else {
+        false
+      }
+      val outcome = when {
+        originalInPending && !originalInDeferred -> {
+          // Replace in-place inside pending.json in one atomic rename so
+          // original and replacement never coexist on disk; abort launch on failure.
+          val replaced = enqueueInboundJsonLocked(
+            appCtx,
+            rawJson,
+            expectedEpoch,
+            replaceTargetRaw = targetOriginalRaw
+          ).persisted
+          if (!replaced) return@synchronized null
+          RouteOutcome.QUEUED_IN_PENDING
+        }
+        originalInDeferred && !originalInPending -> {
+          // Replace in-place inside deferred_live_messages.json in one atomic rename.
+          val (saved, _) = deferLiveMessageUnderInboundLock(
+            appCtx = appCtx,
+            barrierKey = null,
+            json = rawJson,
+            scheduleRetry = false,
+            expectedEpoch = expectedEpoch,
+            requireDurablePersist = true,
+            replaceTargetRaw = targetOriginalRaw
+          )
+          if (!saved) return@synchronized null
+          RouteOutcome.HANDED_OFF_HEADLESS_IN_DEFERRED
+        }
+        originalInPending && originalInDeferred -> {
+          // Remove the duplicate unminted copy from deferred storage FIRST so
+          // a crash between writes leaves only the sole unminted pending row
+          // (never minted + unminted coexisting), then atomically replace in pending.json.
+          val backup = ArrayList(deferredLiveMessages)
+          deferredLiveMessages.removeAll { it.json == targetOriginalRaw }
+          if (!persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)) {
+            deferredLiveMessages.clear()
+            deferredLiveMessages.addAll(backup)
+            return@synchronized null
+          }
+          val replacedPending = enqueueInboundJsonLocked(
+            appCtx,
+            rawJson,
+            expectedEpoch,
+            replaceTargetRaw = targetOriginalRaw
+          ).persisted
+          if (!replacedPending) return@synchronized null
+          RouteOutcome.QUEUED_IN_PENDING
+        }
+        enqueueInboundJsonLocked(appCtx, rawJson, expectedEpoch).persisted -> {
+          RouteOutcome.QUEUED_IN_PENDING
+        }
+        else -> {
+          val (saved, _) = deferLiveMessageUnderInboundLock(
+            appCtx = appCtx,
+            barrierKey = null,
+            json = rawJson,
+            scheduleRetry = false,
+            expectedEpoch = expectedEpoch,
+            requireDurablePersist = true
+          )
+          if (!saved) return@synchronized null
+          RouteOutcome.HANDED_OFF_HEADLESS_IN_DEFERRED
+        }
+      }
+      inFlightHeadlessClaims[expectedEpoch to claimKey] = outcome
+      if (extraClaimKey != null) {
+        inFlightHeadlessClaims[expectedEpoch to extraClaimKey] = outcome
+      }
+      HeadlessLaunchClaim(outcome, alreadyInFlight = false)
+    }
+  }
+
+  private fun finishHeadlessInFlight(
+    context: Context,
+    epoch: Long,
+    rawJson: String?,
+    extraClaimKey: String? = null
+  ) {
+    if (rawJson.isNullOrEmpty()) return
+    val appCtx = context.applicationContext
+    val claimKey = headlessClaimKey(rawJson)
+    var shouldReflushPending = false
+    var shouldRetryPendingBackground = false
+    var shouldRetryDeferred = false
+    var shouldResetPendingBackoff = false
+    synchronized(inboundLock) {
+      val key = epoch to claimKey
+      inFlightHeadlessClaims.remove(key)
+      var wasSkippedByForegroundFlush = flushSkippedInFlightClaims.remove(key)
+      if (extraClaimKey != null) {
+        val extraKey = epoch to extraClaimKey
+        inFlightHeadlessClaims.remove(extraKey)
+        if (flushSkippedInFlightClaims.remove(extraKey)) {
+          wasSkippedByForegroundFlush = true
+        }
+      }
+      if (deferredOwnerEpoch.get() != epoch) {
+        return@synchronized
+      }
+      val stillInPending = isClaimStillInPendingQueueLocked(appCtx, claimKey)
+      val stillDeferred = deferredLiveMessages.any { headlessClaimKey(it.json) == claimKey }
+      shouldReflushPending = wasSkippedByForegroundFlush && stillInPending
+      shouldRetryPendingBackground = stillInPending && !shouldReflushPending
+      shouldRetryDeferred = stillDeferred
+      shouldResetPendingBackoff = !stillInPending && !stillDeferred && inFlightHeadlessClaims.isEmpty()
+    }
+    if (shouldReflushPending && activeModule != null && isAppInForeground.get()) {
+      flushQueuedInboundEvents(appCtx)
+    } else if (shouldReflushPending || shouldRetryPendingBackground) {
+      scheduleBackgroundPendingRetry(appCtx, epoch)
+    } else if (shouldResetPendingBackoff) {
+      resetBackgroundPendingRetryBackoffIfIdle(epoch)
+    }
+    if (shouldRetryDeferred) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+  }
+
+  private fun enqueueInboundOrDeferRetry(
+    context: Context,
+    rawJson: String,
+    expectedEpoch: Long?,
+    scheduleRetry: Boolean = true
+  ): Boolean {
+    val appCtx = context.applicationContext
+    val epoch = expectedEpoch ?: deferredOwnerEpoch.get()
+    if (enqueueInboundJson(appCtx, rawJson, expectedEpoch)) {
+      removeExactDeferredLiveMessage(appCtx, rawJson, expectedEpoch)
+      if (scheduleRetry && !isDetachedWorkoutJson(rawJson) && isHeadlessCapableJson(rawJson)) {
+        val claimKey = headlessClaimKey(rawJson)
+        val currentlyInFlight = synchronized(inboundLock) {
+          deferredOwnerEpoch.get() != epoch || isHeadlessInFlightLocked(epoch, claimKey)
+        }
+        // If this operation is currently claimed in flight, finishHeadlessInFlight
+        // will schedule the background retry once the claim is released. For
+        // newly generated recovery work (distinct claim key), schedule now.
+        if (!currentlyInFlight) {
+          scheduleBackgroundPendingRetry(appCtx, epoch)
+        }
+      }
+      return true
+    }
+    if (deferredOwnerEpoch.get() != epoch) return false
+    return deferLiveMessage(
+      appCtx = appCtx,
+      barrierKey = watchSessionBarrierKey(rawJson),
+      json = rawJson,
+      scheduleRetry = scheduleRetry,
+      expectedEpoch = epoch
+    )
+  }
+
+  private val watchDataItemDrainMutex = Mutex()
+  private val inboundFlushMutex = Mutex()
+  // Guarded by inboundLock: claims headless operations once per (epoch, dedupe
+  // identity) so concurrent deliveries never launch duplicate jobs and flush /
+  // drain wait until completion or retryable failure.
+  private val inFlightHeadlessClaims = HashMap<Pair<Long, String>, RouteOutcome>()
+  private val flushSkippedInFlightClaims = HashSet<Pair<Long, String>>()
+  private val pendingFlushBlockedSessionKeys = HashSet<String>()
+  private val pendingFlushWokenForHeldKeys = HashSet<String>()
+  private val pendingRetryLock = Any()
+  private var pendingRetryJob: Job? = null
+  private var pendingRetryAttempt = 0
+  private var pendingRetryEpoch = -1L
+  private var pendingRetryRescheduleRequested = false
+  private val retainedBlockedSessionKeys = ConcurrentHashMap.newKeySet<String>()
+  private val retainedBlockedSessionEarliestOrder = ConcurrentHashMap<String, LiveMessageOrder>()
+  private val retainedBaselineScanned = AtomicBoolean(false)
+  private val retainedScanFailedPending = AtomicBoolean(false)
+  private val completedRetainedScanEpoch = AtomicLong(0L)
+  private var scanOrderingStateLoaded = false
+  private val deferredLiveLoaded = AtomicBoolean(false)
+  private val deferredOwnerEpoch = AtomicLong(0L)
+  // Guarded by inboundLock and persisted in SharedPreferences: tracks any
+  // deferred_live_messages.json owner-filtered purge whose read or write
+  // failed transiently so the file is preserved and filtered before any replay
+  // even across process restarts. Non-null "" drops all prior entries;
+  // non-empty retains only that owner.
+  private var pendingDiskPurgeLoaded = false
+  private var pendingDiskPurgeRetainOwner: String? = null
+  private val hasUnadmittedRetainedItems = AtomicBoolean(false)
+  private val retainedDrainRetryLock = Any()
+  private var retainedDrainRetryJob: Job? = null
+  private var retainedDrainRetryAttempt = 0
+  private var retainedDrainRetryRescheduleRequested = false
+  private var retainedDrainRetryRequestSeq = 0L
+  private val coalescedDrainLock = Any()
+  private var coalescedDrainJob: Job? = null
+  private var coalescedDrainRequested = false
+  private val deferredLiveArrivalCounter = AtomicLong(0L)
+  // Guarded by inboundLock so live messages can persist immediately without
+  // waiting for in-flight Play Services scans under watchDataItemDrainMutex.
+  private var deferredLivePersistDirty = false
+  // Live MessageClient events deferred while an earlier DataItem for the same
+  // (owner, session) failed admission, Play Services could not be scanned, or
+  // live admission was rejected; guarded by inboundLock, durably persisted to
+  // deferred_live_messages.json, merged with Play Services DataItems inside
+  // drainRetainedWatchDataItemsLocked, and never evicted while unadmitted.
+  private val deferredLiveMessages = mutableListOf<DeferredLiveWatchItem>()
+  // Bounded transfer-identity caches:
+  // - admittedDataItemIdentities (guarded by watchDataItemDrainMutex) prevents
+  //   re-dispatching a DataItem that a scan already admitted while a callback
+  //   copy waited on the mutex or while Play Services deletion is retried.
+  // - pendingDataItemDeletions / inFlightDeleteUris (guarded by pendingDeleteLock)
+  //   track admitted DataItems verified and deleted asynchronously outside
+  //   watchDataItemDrainMutex so slow deletes cannot stall new admission or
+  //   remove a newer item written to a reused URI.
+  // - dataItemFirstSeenScanEpoch (guarded by watchDataItemDrainMutex, persisted
+  //   in SharedPreferences) records the completed-scan epoch in which each
+  //   retained DataItem was first seen so unclocked legacy ordering stays
+  //   consistent across restarts.
+  private val admittedDataItemIdentities = LinkedHashMap<String, Unit>()
+  private val pendingDeleteLock = Any()
+  private val pendingDataItemDeletions = LinkedHashMap<String, Uri>()
+  private val inFlightDeleteUris = HashSet<Uri>()
+  private var pendingDeletionWorkerJob: Job? = null
+  private var pendingDeletionRetryAttempt = 0
+  private var pendingDeletionWaitingBackoff = false
+  private var pendingDeletionWakeRequested = false
+  private val dataItemFirstSeenScanEpoch = LinkedHashMap<String, Long>()
+
+  private sealed class WatchIngressItem {
+    abstract val appCtx: Context
+    abstract val startEpoch: Long
+
+    data class LiveMessage(
+      override val appCtx: Context,
+      val json: String,
+      override val startEpoch: Long,
+      val barrierKey: String?,
+      val producerNodeId: String = "",
+      val directSyncNoticePersisted: Boolean = false
+    ) : WatchIngressItem()
+
+    data class DataItemsBatch(
+      override val appCtx: Context,
+      val sortedItems: List<RetainedWatchItem>,
+      override val startEpoch: Long
+    ) : WatchIngressItem()
+  }
+
+  private val watchIngressChannel = Channel<WatchIngressItem>(Channel.UNLIMITED)
+  private val watchIngressStarted = AtomicBoolean(false)
+
+  internal fun currentDeferredOwnerEpoch(): Long = deferredOwnerEpoch.get()
+
+  private fun addRetainedBlockedSessionKeyIfEpochCurrent(
+    key: String,
+    expectedEpoch: Long,
+    order: LiveMessageOrder? = null
+  ) {
+    synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() == expectedEpoch) {
+        retainedBlockedSessionKeys.add(key)
+        if (order != null) {
+          val existing = retainedBlockedSessionEarliestOrder[key]
+          if (existing == null) {
+            retainedBlockedSessionEarliestOrder[key] = order
+          } else if (!order.hasWatchClock || !existing.hasWatchClock) {
+            retainedBlockedSessionEarliestOrder[key] = LiveMessageOrder(
+              ts = 0L,
+              seq = 0L,
+              isTerminal = minOf(order.isTerminal, existing.isTerminal),
+              hasWatchClock = false
+            )
+          } else if (
+            isDeferredPredecessorOfPending(
+              order,
+              deferredSpilledFromPending = false,
+              pendingOrder = existing,
+              sessionAllClocked = true
+            )
+          ) {
+            retainedBlockedSessionEarliestOrder[key] = order
+          }
+        }
+      }
+    }
+  }
+
+  private fun hasPendingHeadlessWorkForActiveOwner(appCtx: Context): Boolean {
+    val activeOwner = activeOwnerId(appCtx)
+    if (activeOwner.isEmpty()) return false
+    return synchronized(inboundLock) {
+      val file = inboundQueueFile(appCtx)
+      if (!file.exists()) return@synchronized false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty() || isDetachedWorkoutJson(raw) || !isHeadlessCapableJson(raw)) continue
+          val rowOwner = try {
+            val obj = JSONObject(raw)
+            when (obj.optString("type", "").trim()) {
+              "workoutStartRequested" -> obj.optString("serverId", "").trim()
+              else -> obj.optString("ownerId", "").trim()
+            }
+          } catch (_: Throwable) {
+            ""
+          }
+          if (rowOwner == activeOwner) return@synchronized true
+        }
+        false
+      } catch (_: Throwable) {
+        false
+      }
+    }
+  }
+
+  private fun ensureWatchIngressStarted(appCtx: Context) {
+    if (!watchIngressStarted.compareAndSet(false, true)) return
+    scope.launch(Dispatchers.IO) {
+      val startupEpoch = deferredOwnerEpoch.get()
+      if (hasPendingHeadlessWorkForActiveOwner(appCtx)) {
+        scheduleBackgroundPendingRetry(appCtx, startupEpoch)
+      }
+      val hasDeferredFile = synchronized(inboundLock) {
+        deferredLiveMessagesFile(appCtx).exists() ||
+          readPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx) != null
+      }
+      if (hasDeferredFile && deferredOwnerEpoch.get() == startupEpoch) {
+        requestCoalescedRetainedDrain(appCtx)
+      }
+    }
+    scope.launch(Dispatchers.IO) {
+      for (item in watchIngressChannel) {
+        if (deferredOwnerEpoch.get() != item.startEpoch) continue
+        when (item) {
+          is WatchIngressItem.LiveMessage -> {
+            if (item.barrierKey != null) {
+              deferLiveMessage(
+                appCtx = item.appCtx,
+                barrierKey = item.barrierKey,
+                json = item.json,
+                scheduleRetry = false,
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
+              )
+              if (deferredOwnerEpoch.get() == item.startEpoch) {
+                requestCoalescedRetainedDrain(item.appCtx)
+              }
+              continue
+            }
+            val admitted = try {
+              handleIncomingJson(
+                context = item.appCtx,
+                json = item.json,
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId,
+                skipDirectSyncNoticePersist = item.directSyncNoticePersisted
+              )
+            } catch (e: Throwable) {
+              Log.w(TAG, "Failed handling live watch message: ${e.message}")
+              true
+            }
+            if (!admitted && deferredOwnerEpoch.get() == item.startEpoch) {
+              deferLiveMessage(
+                appCtx = item.appCtx,
+                barrierKey = null,
+                json = item.json,
+                scheduleRetry = true,
+                expectedEpoch = item.startEpoch,
+                producerNodeId = item.producerNodeId
+              )
+            }
+          }
+          is WatchIngressItem.DataItemsBatch -> {
+            // Acquire or enqueue on watchDataItemDrainMutex synchronously in
+            // FIFO receive order before advancing to the next ingress item,
+            // then switch to Dispatchers.IO so subsequent live messages can
+            // persist under inboundLock without waiting for a slow scan.
+            scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+              watchDataItemDrainMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  processIncomingWatchDataItemsLocked(item.appCtx, item.sortedItems, item.startEpoch)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun requestCoalescedRetainedDrain(appCtx: Context) {
+    synchronized(coalescedDrainLock) {
+      coalescedDrainRequested = true
+      if (coalescedDrainJob?.isActive == true) return
+      coalescedDrainJob = scope.launch(Dispatchers.IO) {
+        val selfJob = coroutineContext[Job]
+        try {
+          while (true) {
+            val shouldRun = synchronized(coalescedDrainLock) {
+              if (!coalescedDrainRequested) {
+                false
+              } else {
+                coalescedDrainRequested = false
+                true
+              }
+            }
+            if (!shouldRun) break
+            var backoffRetryNeeded = false
+            watchDataItemDrainMutex.withLock {
+              val epochBefore = deferredOwnerEpoch.get()
+              val seen = drainRetainedWatchDataItemsLocked(appCtx)
+              if (seen == null) {
+                val epochChanged = deferredOwnerEpoch.get() != epochBefore
+                if (epochChanged) {
+                  if (hasPendingRetainedWorkLocked(appCtx)) {
+                    synchronized(coalescedDrainLock) {
+                      coalescedDrainRequested = true
+                    }
+                  }
+                } else {
+                  backoffRetryNeeded = hasPendingRetainedWorkLocked(appCtx)
+                }
+              }
+            }
+            if (backoffRetryNeeded) {
+              scheduleRetainedDrainRetry(appCtx)
+              synchronized(coalescedDrainLock) {
+                coalescedDrainRequested = false
+              }
+              break
+            }
+          }
+        } finally {
+          synchronized(coalescedDrainLock) {
+            if (coalescedDrainJob === selfJob) {
+              coalescedDrainJob = null
+              if (coalescedDrainRequested) {
+                requestCoalescedRetainedDrain(appCtx)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun dataItemTransferIdentity(uri: Uri, json: String): String {
+    return try {
+      val digest = MessageDigest.getInstance("SHA-256")
+        .digest(json.toByteArray(Charsets.UTF_8))
+      val hex = digest.joinToString("") { "%02x".format(it) }
+      "${uri}\n$hex"
+    } catch (_: Throwable) {
+      "${uri}\n$json"
+    }
+  }
+
+  private fun <V> putBoundedLocked(map: LinkedHashMap<String, V>, key: String, value: V, maxSize: Int = 512) {
+    map.remove(key)
+    map[key] = value
+    while (map.size > maxSize) {
+      val oldest = map.keys.iterator().next()
+      map.remove(oldest)
+    }
+  }
+
+  private fun enqueuePendingDataItemDeletion(appCtx: Context, identity: String, uri: Uri) {
+    synchronized(pendingDeleteLock) {
+      val isNew = !pendingDataItemDeletions.containsKey(identity)
+      if (isNew) {
+        putBoundedLocked(pendingDataItemDeletions, identity, uri)
+        pendingDeletionWakeRequested = true
+        if (pendingDeletionWaitingBackoff) {
+          pendingDeletionWaitingBackoff = false
+          pendingDeletionWorkerJob?.cancel()
+          pendingDeletionWorkerJob = null
+        }
+      }
+      if (pendingDeletionWorkerJob?.isActive != true) {
+        launchPendingDataItemDeletionWorkerLocked(appCtx, delayMs = 0L)
+      }
+    }
+  }
+
+  private fun kickPendingDataItemDeletionCleanup(appCtx: Context) {
+    synchronized(pendingDeleteLock) {
+      if (pendingDataItemDeletions.isEmpty()) return
+      if (pendingDeletionWaitingBackoff) {
+        pendingDeletionWaitingBackoff = false
+        pendingDeletionWorkerJob?.cancel()
+        pendingDeletionWorkerJob = null
+      }
+      if (pendingDeletionWorkerJob?.isActive != true) {
+        launchPendingDataItemDeletionWorkerLocked(appCtx, delayMs = 0L)
+      }
+    }
+  }
+
+  /**
+   * Returns the current transfer identity stored at [uri] in Play Services,
+   * `""` when no item exists at [uri], or `null` if the query failed or timed
+   * out. Used before deleting an admitted URI so delayed deletes never remove a
+   * newer item written to the same path.
+   */
+  private suspend fun inspectDataItemIdentityWithTimeout(
+    dataClient: DataClient,
+    uri: Uri,
+    timeoutMs: Long
+  ): String? {
+    val task = dataClient.getDataItems(uri, DataClient.FILTER_LITERAL)
+    return withTimeoutOrNull(timeoutMs) {
+      suspendCancellableCoroutine<String?> { cont ->
+        task.addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
+          if (!completed.isSuccessful) {
+            if (cont.isActive) cont.resumeWith(Result.success(null))
+            return@addOnCompleteListener
+          }
+          val buffer = completed.result
+          if (buffer == null) {
+            if (cont.isActive) cont.resumeWith(Result.success(""))
+            return@addOnCompleteListener
+          }
+          var foundIdentity: String? = ""
+          try {
+            if (cont.isActive) {
+              for (item in buffer) {
+                val json = DataMapItem.fromDataItem(item).dataMap.getString("json") ?: continue
+                foundIdentity = dataItemTransferIdentity(item.uri, json)
+                break
+              }
+            }
+          } catch (_: Throwable) {
+            foundIdentity = null
+          } finally {
+            buffer.release()
+          }
+          if (cont.isActive) {
+            cont.resumeWith(Result.success(foundIdentity))
+          }
+        }
+      }
+    }
+  }
+
+  private fun launchPendingDataItemDeletionWorkerLocked(appCtx: Context, delayMs: Long) {
+    val backoffDelaysMs = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+    pendingDeletionWaitingBackoff = delayMs > 0L
+    pendingDeletionWorkerJob = scope.launch(Dispatchers.IO) {
+      val selfJob = coroutineContext[Job]
+      try {
+        if (delayMs > 0L) {
+          delay(delayMs)
+          synchronized(pendingDeleteLock) {
+            if (pendingDeletionWorkerJob !== selfJob) return@launch
+            pendingDeletionWaitingBackoff = false
+          }
+        }
+        val dataClient = Wearable.getDataClient(appCtx)
+        while (true) {
+          val snapshot = synchronized(pendingDeleteLock) {
+            pendingDeletionWakeRequested = false
+            pendingDataItemDeletions.entries.map { it.key to it.value }
+          }
+          if (snapshot.isEmpty()) break
+          val passDeadlineMs = SystemClock.elapsedRealtime() + DATA_ITEM_DELETE_PASS_BUDGET_MS
+          var anyFailed = false
+          var anyBudgetExhausted = false
+          var triggerRedrainForOverwrittenUri = false
+          for ((identity, uri) in snapshot) {
+            val remainingMs = passDeadlineMs - SystemClock.elapsedRealtime()
+            if (remainingMs <= 0L) {
+              anyBudgetExhausted = true
+              break
+            }
+            val alreadyInFlight = synchronized(pendingDeleteLock) {
+              inFlightDeleteUris.contains(uri)
+            }
+            if (alreadyInFlight) {
+              anyFailed = true
+              continue
+            }
+            val inspectTimeoutMs = remainingMs.coerceAtMost(DATA_ITEM_DELETE_ITEM_TIMEOUT_MS)
+            val currentIdentity = try {
+              inspectDataItemIdentityWithTimeout(dataClient, uri, inspectTimeoutMs)
+            } catch (_: Throwable) {
+              null
+            }
+            if (currentIdentity == null) {
+              synchronized(pendingDeleteLock) {
+                if (pendingDataItemDeletions.containsKey(identity)) {
+                  putBoundedLocked(pendingDataItemDeletions, identity, uri)
+                }
+              }
+              anyFailed = true
+              continue
+            }
+            if (currentIdentity.isEmpty()) {
+              synchronized(pendingDeleteLock) {
+                pendingDataItemDeletions.remove(identity)
+              }
+              continue
+            }
+            if (currentIdentity != identity) {
+              // A newer payload already replaced this URI; drop the stale
+              // deletion without deleting the newer item and trigger a drain so
+              // the newer payload is admitted.
+              synchronized(pendingDeleteLock) {
+                pendingDataItemDeletions.remove(identity)
+              }
+              triggerRedrainForOverwrittenUri = true
+              continue
+            }
+            val remainingAfterInspectMs = passDeadlineMs - SystemClock.elapsedRealtime()
+            if (remainingAfterInspectMs <= 0L) {
+              anyBudgetExhausted = true
+              break
+            }
+            val deleteTimeoutMs = remainingAfterInspectMs.coerceAtMost(DATA_ITEM_DELETE_ITEM_TIMEOUT_MS)
+            val reserved = synchronized(pendingDeleteLock) {
+              if (inFlightDeleteUris.contains(uri)) {
+                false
+              } else {
+                inFlightDeleteUris.add(uri)
+                true
+              }
+            }
+            if (!reserved) {
+              anyFailed = true
+              continue
+            }
+            val deleteTask = try {
+              dataClient.deleteDataItems(uri, DataClient.FILTER_LITERAL)
+            } catch (_: Throwable) {
+              synchronized(pendingDeleteLock) {
+                inFlightDeleteUris.remove(uri)
+              }
+              null
+            }
+            val deleted = if (deleteTask != null) {
+              deleteTask.addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
+                synchronized(pendingDeleteLock) {
+                  inFlightDeleteUris.remove(uri)
+                  if (completed.isSuccessful) {
+                    pendingDataItemDeletions.remove(identity)
+                  }
+                }
+              }
+              try {
+                withTimeoutOrNull(deleteTimeoutMs) {
+                  deleteTask.await()
+                } != null
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (_: Throwable) {
+                false
+              }
+            } else {
+              false
+            }
+            if (deleted) {
+              synchronized(pendingDeleteLock) {
+                pendingDataItemDeletions.remove(identity)
+              }
+            } else {
+              synchronized(pendingDeleteLock) {
+                // Rotate failed deletions to the tail so healthy newer entries
+                // are not starved behind stuck Play Services URIs.
+                if (pendingDataItemDeletions.containsKey(identity)) {
+                  putBoundedLocked(pendingDataItemDeletions, identity, uri)
+                }
+              }
+              anyFailed = true
+            }
+          }
+          if (triggerRedrainForOverwrittenUri) {
+            requestCoalescedRetainedDrain(appCtx)
+          }
+          val shouldContinueImmediately = synchronized(pendingDeleteLock) {
+            pendingDataItemDeletions.isNotEmpty() &&
+              pendingDeletionWakeRequested &&
+              !anyFailed &&
+              !anyBudgetExhausted
+          }
+          if (!shouldContinueImmediately) break
+        }
+      } finally {
+        synchronized(pendingDeleteLock) {
+          if (pendingDeletionWorkerJob === selfJob) {
+            pendingDeletionWorkerJob = null
+            pendingDeletionWaitingBackoff = false
+            if (pendingDataItemDeletions.isEmpty()) {
+              pendingDeletionRetryAttempt = 0
+            } else if (pendingDeletionWakeRequested) {
+              pendingDeletionWakeRequested = false
+              launchPendingDataItemDeletionWorkerLocked(appCtx, delayMs = 0L)
+            } else {
+              val idx = pendingDeletionRetryAttempt.coerceIn(0, backoffDelaysMs.lastIndex)
+              val nextDelay = backoffDelaysMs[idx]
+              pendingDeletionRetryAttempt =
+                (pendingDeletionRetryAttempt + 1).coerceAtMost(backoffDelaysMs.size)
+              launchPendingDataItemDeletionWorkerLocked(appCtx, delayMs = nextDelay)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Admits a Play Services DataItem once per `(uri, payloadHash)` transfer
+   * identity and schedules asynchronous deletion outside
+   * [watchDataItemDrainMutex] so stalled deletes never block new admission
+   * while [admittedDataItemIdentities] prevents payload redispatch.
+   */
+  private fun admitOrDeleteDataItemLocked(
+    appCtx: Context,
+    uri: Uri,
+    json: String,
+    expectedEpoch: Long? = null,
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = uri.host.orEmpty()
+  ): Boolean {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+      return false
+    }
+    val identity = dataItemTransferIdentity(uri, json)
+    if (admittedDataItemIdentities.containsKey(identity)) {
+      enqueuePendingDataItemDeletion(appCtx, identity, uri)
+      return true
+    }
+    if (
+      handleIncomingJson(
+        appCtx,
+        json,
+        expectedEpoch,
+        watchAccountGen = watchAccountGen,
+        producerNodeId = producerNodeId
+      )
+    ) {
+      putBoundedLocked(admittedDataItemIdentities, identity, Unit)
+      enqueuePendingDataItemDeletion(appCtx, identity, uri)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Retries any pending on-disk owner-filtered purge and loads
+   * `deferred_live_messages.json` once into memory. Must be called while
+   * holding [inboundLock]. Returns `true` when loaded and clean for
+   * [expectedEpoch], or `false` if a pending disk purge/read failed or the
+   * owner epoch changed—never overwriting unreadable saved events.
+   */
+  private fun ensureDeferredLiveMessagesLoadedUnderInboundLock(
+    appCtx: Context,
+    expectedEpoch: Long
+  ): Boolean {
+    if (deferredOwnerEpoch.get() != expectedEpoch) return false
+    val diskFilter = readPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx)
+    if (diskFilter != null) {
+      if (!purgeDeferredLiveFileLocked(appCtx, diskFilter)) {
+        return false
+      }
+      if (!setPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx, null)) {
+        return false
+      }
+    }
+    if (deferredLiveLoaded.get()) {
+      return true
+    }
+    val file = deferredLiveMessagesFile(appCtx)
+    if (!file.exists()) {
+      deferredLiveLoaded.set(true)
+      return true
+    }
+    val loaded = mutableListOf<DeferredLiveWatchItem>()
+    var droppedRetired = false
+    var upgradedAuthGen = false
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val minValidGen = prefs.getLong(DEFERRED_MIN_VALID_GEN_KEY, 0L)
+    val switchGen = prefs.getLong(DEFERRED_SWITCH_GEN_KEY, 0L)
+    val switchRetain = prefs.getString(DEFERRED_SWITCH_RETAIN_OWNER_KEY, "") ?: ""
+    try {
+      val arr = JSONArray(file.readText(Charsets.UTF_8))
+      var maxArrival = deferredLiveArrivalCounter.get()
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val barrierKey = obj.optString("barrierKey", "").trim().ifEmpty { null }
+        val json = obj.optString("json", "")
+        if (json.isEmpty()) continue
+        val rawAuthGen = obj.optLong("authGen", 0L)
+        if (minValidGen > 0L && rawAuthGen < minValidGen) {
+          droppedRetired = true
+          continue
+        }
+        val effectiveAuthGen = if (switchGen > 0L && rawAuthGen < switchGen) {
+          val ownerPart = deferredLiveOwnerPart(barrierKey, json)
+          if (switchRetain.isEmpty() || ownerPart.isEmpty() || ownerPart != switchRetain) {
+            droppedRetired = true
+            continue
+          }
+          val upgraded = maxOf(rawAuthGen, switchGen)
+          if (upgraded != rawAuthGen) upgradedAuthGen = true
+          upgraded
+        } else {
+          rawAuthGen
+        }
+        val ts = obj.optLong("ts", 0L)
+        val seq = obj.optLong("seq", 0L)
+        val isTerminal = obj.optInt("isTerminal", 0)
+        val arrival = obj.optLong("arrivalOrder", 0L)
+        val hasWatchClock = obj.optBoolean("hasWatchClock", false)
+        val firstScanEpoch = obj.optLong("firstScanEpoch", 0L).coerceAtLeast(0L)
+        val spilledFromPending = obj.optBoolean("spilledFromPending", false)
+        val producerNodeId = obj.optString("producerNodeId", "").trim()
+        if (arrival > maxArrival) maxArrival = arrival
+        loaded.add(
+          DeferredLiveWatchItem(
+            barrierKey = barrierKey,
+            json = json,
+            ts = ts,
+            seq = seq,
+            isTerminal = isTerminal,
+            arrivalOrder = arrival,
+            hasWatchClock = hasWatchClock,
+            firstScanEpoch = firstScanEpoch,
+            authGen = effectiveAuthGen,
+            spilledFromPending = spilledFromPending,
+            producerNodeId = producerNodeId
+          )
+        )
+      }
+      if (maxArrival > deferredLiveArrivalCounter.get()) {
+        deferredLiveArrivalCounter.set(maxArrival)
+      }
+    } catch (_: Throwable) {
+      return false
+    }
+    if (loaded.isNotEmpty()) {
+      val merged = mutableListOf<DeferredLiveWatchItem>()
+      for (item in loaded) {
+        if (deferredLiveMessages.none { it.barrierKey == item.barrierKey && it.json == item.json }) {
+          merged.add(item)
+        }
+        item.barrierKey?.let { retainedBlockedSessionKeys.add(it) }
+      }
+      if (merged.isNotEmpty()) {
+        deferredLiveMessages.addAll(0, merged)
+      }
+    }
+    if (droppedRetired || upgradedAuthGen) {
+      deferredLivePersistDirty = true
+    }
+    deferredLiveLoaded.set(true)
+    return true
+  }
+
+  /**
+   * Persists [deferredLiveMessages] to `deferred_live_messages.json`. Must be
+   * called while holding [inboundLock].
+   */
+  private fun persistDeferredLiveMessagesUnderInboundLock(
+    appCtx: Context,
+    expectedEpoch: Long
+  ): Boolean {
+    if (deferredOwnerEpoch.get() != expectedEpoch) {
+      return false
+    }
+    if (!deferredLiveLoaded.get() || readPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx) != null) {
+      deferredLivePersistDirty = true
+      return false
+    }
+    val file = deferredLiveMessagesFile(appCtx)
+    val ok = if (deferredLiveMessages.isEmpty()) {
+      if (file.exists()) file.delete() else true
+    } else {
+      val arr = JSONArray()
+      for (item in deferredLiveMessages) {
+        arr.put(
+          JSONObject().apply {
+            put("barrierKey", item.barrierKey ?: "")
+            put("json", item.json)
+            put("ts", item.ts)
+            put("seq", item.seq)
+            put("isTerminal", item.isTerminal)
+            put("arrivalOrder", item.arrivalOrder)
+            put("hasWatchClock", item.hasWatchClock)
+            put("firstScanEpoch", item.firstScanEpoch)
+            put("authGen", item.authGen)
+            if (item.spilledFromPending) put("spilledFromPending", true)
+            if (item.producerNodeId.isNotEmpty()) put("producerNodeId", item.producerNodeId)
+          }
+        )
+      }
+      writeInboundQueueAtomicallyLocked(file, arr)
+    }
+    deferredLivePersistDirty = !ok
+    return ok
+  }
+
+  private fun ensureScanOrderingStateLoadedLocked(appCtx: Context) {
+    if (scanOrderingStateLoaded) return
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val savedCompletedEpoch = prefs.getLong(COMPLETED_RETAINED_SCAN_EPOCH_KEY, 0L)
+    if (savedCompletedEpoch > completedRetainedScanEpoch.get()) {
+      completedRetainedScanEpoch.set(savedCompletedEpoch)
+    }
+    val rawMap = prefs.getString(DATA_ITEM_FIRST_SEEN_EPOCHS_KEY, null)
+    if (!rawMap.isNullOrBlank()) {
+      try {
+        val obj = JSONObject(rawMap)
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val epoch = obj.optLong(k, 0L)
+          if (epoch > 0L) {
+            putBoundedLocked(dataItemFirstSeenScanEpoch, k, epoch)
+          }
+        }
+      } catch (_: Throwable) {}
+    }
+    scanOrderingStateLoaded = true
+  }
+
+  private fun persistScanOrderingStateLocked(
+    appCtx: Context,
+    completedEpoch: Long,
+    activeIdentities: Set<String>
+  ) {
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val editor = prefs.edit().putLong(COMPLETED_RETAINED_SCAN_EPOCH_KEY, completedEpoch)
+    if (activeIdentities.isEmpty()) {
+      editor.remove(DATA_ITEM_FIRST_SEEN_EPOCHS_KEY)
+    } else {
+      val obj = JSONObject()
+      for (id in activeIdentities) {
+        val epoch = dataItemFirstSeenScanEpoch[id]
+        if (epoch != null && epoch > 0L) {
+          obj.put(id, epoch)
+        }
+      }
+      if (obj.length() == 0) {
+        editor.remove(DATA_ITEM_FIRST_SEEN_EPOCHS_KEY)
+      } else {
+        editor.putString(DATA_ITEM_FIRST_SEEN_EPOCHS_KEY, obj.toString())
+      }
+    }
+    try {
+      editor.commit()
+    } catch (_: Throwable) {}
+  }
+
+  internal data class RetainedWatchItem(
+    val uri: Uri,
+    val json: String,
+    val ts: Long,
+    val seq: Long,
+    val isTerminal: Int,
+    val watchAccountGen: Long = 0L,
+    val producerNodeId: String = ""
+  )
+
+  private data class DeferredLiveWatchItem(
+    val barrierKey: String?,
+    val json: String,
+    val ts: Long,
+    val seq: Long,
+    val isTerminal: Int,
+    val arrivalOrder: Long,
+    val hasWatchClock: Boolean,
+    val firstScanEpoch: Long = 0L,
+    val authGen: Long = 0L,
+    val spilledFromPending: Boolean = false,
+    val producerNodeId: String = ""
+  )
+
+  private data class LiveMessageOrder(
+    val ts: Long,
+    val seq: Long,
+    val isTerminal: Int,
+    val hasWatchClock: Boolean
+  )
+
+  private data class PendingWorkoutEntry(
+    val json: String,
+    val dedupeKey: Triple<String, String, String>?,
+    val order: LiveMessageOrder
+  )
+
+  private fun compareClockedWorkoutOrder(a: LiveMessageOrder, b: LiveMessageOrder): Int {
+    if (a.ts != b.ts) return a.ts.compareTo(b.ts)
+    if (a.seq != b.seq) return a.seq.compareTo(b.seq)
+    return a.isTerminal.compareTo(b.isTerminal)
+  }
+
+  /**
+   * Anti-symmetric cross-queue predecessor relation between an unadmitted
+   * deferred/retained workout item and a row in `pending.json`. Uses the same
+   * session-wide [sessionAllClocked] rule as [orderDrainCandidates] so mixed
+   * clocked/unclocked sessions never disagree across queues or deadlock.
+   */
+  private fun isDeferredPredecessorOfPending(
+    deferredOrder: LiveMessageOrder,
+    deferredSpilledFromPending: Boolean,
+    pendingOrder: LiveMessageOrder,
+    sessionAllClocked: Boolean
+  ): Boolean {
+    if (sessionAllClocked && deferredOrder.hasWatchClock && pendingOrder.hasWatchClock) {
+      val cmp = compareClockedWorkoutOrder(deferredOrder, pendingOrder)
+      return if (cmp == 0) deferredSpilledFromPending else cmp < 0
+    }
+    if (deferredOrder.isTerminal != pendingOrder.isTerminal) {
+      return deferredOrder.isTerminal < pendingOrder.isTerminal
+    }
+    return deferredSpilledFromPending
+  }
+
+  private fun isPendingPredecessorOfDeferred(
+    pendingOrder: LiveMessageOrder,
+    deferredOrder: LiveMessageOrder,
+    deferredSpilledFromPending: Boolean,
+    sessionAllClocked: Boolean
+  ): Boolean {
+    return !isDeferredPredecessorOfPending(
+      deferredOrder,
+      deferredSpilledFromPending,
+      pendingOrder,
+      sessionAllClocked
+    )
+  }
+
+  private fun readPendingWorkoutEntriesByBarrierLocked(
+    appCtx: Context
+  ): Pair<Boolean, Map<String, List<PendingWorkoutEntry>>> {
+    val file = inboundQueueFile(appCtx)
+    if (!file.exists()) return true to emptyMap()
+    val byBarrier = HashMap<String, MutableList<PendingWorkoutEntry>>()
+    return try {
+      val arr = JSONArray(file.readText(Charsets.UTF_8))
+      for (i in 0 until arr.length()) {
+        val raw = arr.optString(i, "")
+        if (raw.isEmpty()) continue
+        val key = watchSessionBarrierKey(raw) ?: continue
+        val dedupe = try {
+          inboundDedupeKey(JSONObject(raw))
+        } catch (_: Throwable) {
+          null
+        }
+        byBarrier.getOrPut(key) { mutableListOf() }.add(
+          PendingWorkoutEntry(
+            json = raw,
+            dedupeKey = dedupe,
+            order = parseLiveMessageOrder(raw)
+          )
+        )
+      }
+      true to byBarrier
+    } catch (_: Throwable) {
+      false to emptyMap()
+    }
+  }
+
+  private fun hasEarlierPendingWorkoutEntry(
+    entries: List<PendingWorkoutEntry>?,
+    candidateJson: String,
+    candidateOrder: LiveMessageOrder,
+    candidateSpilledFromPending: Boolean,
+    sessionAllClocked: Boolean
+  ): Boolean {
+    if (entries.isNullOrEmpty()) return false
+    val candidateDedupe = try {
+      inboundDedupeKey(JSONObject(candidateJson))
+    } catch (_: Throwable) {
+      null
+    }
+    return entries.any { entry ->
+      val sameEvent = entry.json == candidateJson ||
+        (candidateDedupe != null && entry.dedupeKey == candidateDedupe)
+      !sameEvent && isPendingPredecessorOfDeferred(
+        entry.order,
+        candidateOrder,
+        candidateSpilledFromPending,
+        sessionAllClocked
+      )
+    }
+  }
+
+  private data class DrainCandidate(
+    val uri: Uri?,
+    val deferred: DeferredLiveWatchItem?,
+    val barrierKey: String?,
+    val json: String,
+    val ts: Long,
+    val seq: Long,
+    val isTerminal: Int,
+    val hasWatchClock: Boolean,
+    val causalScanEpoch: Long,
+    val sourceRank: Int,
+    val arrivalOrder: Long,
+    val watchAccountGen: Long = 0L,
+    val producerNodeId: String = ""
+  )
+
+  private fun parseLiveMessageOrder(rawJson: String): LiveMessageOrder {
+    return try {
+      val obj = JSONObject(rawJson)
+      val type = obj.optString("type", "").trim()
+      val isTerminal = if (type == "workoutStop" || type == "workoutDiscard") 1 else 0
+      val watchTs = obj.optLong("watchTs", 0L).takeIf { it > 0L }
+      val watchSeq = obj.optLong("watchSeq", 0L).takeIf { it > 0L } ?: 0L
+      if (watchTs != null) {
+        LiveMessageOrder(ts = watchTs, seq = watchSeq, isTerminal = isTerminal, hasWatchClock = true)
+      } else {
+        // Older watches do not stamp watchTs/watchSeq on live JSON; never mix
+        // phone receive wall-clock into watch producer timestamps.
+        LiveMessageOrder(ts = 0L, seq = 0L, isTerminal = isTerminal, hasWatchClock = false)
+      }
+    } catch (_: Throwable) {
+      LiveMessageOrder(ts = 0L, seq = 0L, isTerminal = 0, hasWatchClock = false)
+    }
+  }
+
+  private suspend fun fetchWatchDataItemsWithTimeout(
+    dataClient: DataClient,
+    timeoutMs: Long = 5_000L
+  ): List<RetainedWatchItem>? {
+    val task = dataClient.getDataItems(
+      Uri.parse("wear://*/sparky/transfer/watch/"),
+      DataClient.FILTER_PREFIX
+    )
+    return withTimeoutOrNull(timeoutMs) {
+      suspendCancellableCoroutine<List<RetainedWatchItem>?> { cont ->
+        task.addOnCompleteListener(Dispatchers.IO.asExecutor()) { completed ->
+          if (!completed.isSuccessful) {
+            if (cont.isActive) cont.resumeWith(Result.success(null))
+            return@addOnCompleteListener
+          }
+          val buffer = completed.result
+          if (buffer == null) {
+            if (cont.isActive) cont.resumeWith(Result.success(emptyList()))
+            return@addOnCompleteListener
+          }
+          val items = mutableListOf<RetainedWatchItem>()
+          try {
+            if (cont.isActive) {
+              for (item in buffer) {
+                val path = item.uri.path ?: continue
+                if (!path.startsWith("/sparky/transfer/watch/")) continue
+                val dataMap = DataMapItem.fromDataItem(item).dataMap
+                val json = dataMap.getString("json") ?: continue
+                val ts = dataMap.getLong("ts", 0L)
+                val seq = dataMap.getLong("seq", 0L)
+                val watchAccountGen = dataMap.getLong("watchAccountGen", 0L)
+                val isTerminal = if (
+                  path.startsWith("/sparky/transfer/watch/workoutStop/") ||
+                  path.startsWith("/sparky/transfer/watch/workoutDiscard/")
+                ) 1 else 0
+                items.add(
+                  RetainedWatchItem(
+                    uri = item.uri,
+                    json = json,
+                    ts = ts,
+                    seq = seq,
+                    isTerminal = isTerminal,
+                    watchAccountGen = watchAccountGen,
+                    producerNodeId = item.uri.host.orEmpty()
+                  )
+                )
+              }
+            }
+          } finally {
+            buffer.release()
+          }
+          if (cont.isActive) {
+            cont.resumeWith(Result.success(items))
+          }
+        }
+      }
+    }
+  }
+
+  private fun hasPendingRetainedWorkLocked(appCtx: Context): Boolean {
+    val hasDeferredOrPurge = synchronized(inboundLock) {
+      readPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx) != null ||
+        !deferredLiveLoaded.get() ||
+        deferredLiveMessages.isNotEmpty() ||
+        deferredLivePersistDirty ||
+        retainedBlockedSessionKeys.isNotEmpty()
+    }
+    return !retainedBaselineScanned.get() ||
+      hasDeferredOrPurge ||
+      hasUnadmittedRetainedItems.get() ||
+      retainedScanFailedPending.get()
+  }
+
+  private fun scheduleRetainedDrainRetry(appCtx: Context) {
+    val backoffDelaysMs = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+    synchronized(retainedDrainRetryLock) {
+      retainedDrainRetryRequestSeq += 1L
+      if (retainedDrainRetryJob?.isActive == true) {
+        retainedDrainRetryRescheduleRequested = true
+        return
+      }
+      retainedDrainRetryRescheduleRequested = false
+      val idx = retainedDrainRetryAttempt.coerceIn(0, backoffDelaysMs.lastIndex)
+      val delayMs = backoffDelaysMs[idx]
+      retainedDrainRetryAttempt = (retainedDrainRetryAttempt + 1).coerceAtMost(backoffDelaysMs.size)
+      retainedDrainRetryJob = scope.launch(Dispatchers.IO) {
+        val selfJob = coroutineContext[Job]
+        delay(delayMs)
+        watchDataItemDrainMutex.withLock {
+          var stillPending = false
+          try {
+            synchronized(retainedDrainRetryLock) {
+              retainedDrainRetryRescheduleRequested = false
+            }
+            if (hasPendingRetainedWorkLocked(appCtx)) {
+              val epoch = deferredOwnerEpoch.get()
+              synchronized(inboundLock) {
+                if (deferredLivePersistDirty && ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, epoch)) {
+                  persistDeferredLiveMessagesUnderInboundLock(appCtx, epoch)
+                }
+              }
+              val seen = drainRetainedWatchDataItemsLocked(appCtx)
+              stillPending = seen == null || hasPendingRetainedWorkLocked(appCtx)
+            }
+          } finally {
+            val observedRetrySeq = synchronized(retainedDrainRetryLock) { retainedDrainRetryRequestSeq }
+            val hasPendingNow = stillPending || hasPendingRetainedWorkLocked(appCtx)
+            synchronized(retainedDrainRetryLock) {
+              val wasCurrentJob = retainedDrainRetryJob === selfJob
+              val rescheduleRequested =
+                retainedDrainRetryRescheduleRequested ||
+                  retainedDrainRetryRequestSeq != observedRetrySeq
+              if (wasCurrentJob) {
+                retainedDrainRetryJob = null
+                retainedDrainRetryRescheduleRequested = false
+                if (stillPending || rescheduleRequested) {
+                  scheduleRetainedDrainRetry(appCtx)
+                } else if (!hasPendingNow) {
+                  retainedDrainRetryAttempt = 0
+                }
+              } else if (stillPending && retainedDrainRetryJob?.isActive != true) {
+                retainedDrainRetryRescheduleRequested = false
+                scheduleRetainedDrainRetry(appCtx)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun clearRetainedDrainRetryIfUnchanged(expectedRequestSeq: Long) {
+    synchronized(retainedDrainRetryLock) {
+      if (retainedDrainRetryRequestSeq != expectedRequestSeq) return
+      retainedDrainRetryAttempt = 0
+      retainedDrainRetryRescheduleRequested = false
+      retainedDrainRetryJob?.cancel()
+      retainedDrainRetryJob = null
+    }
+  }
+
+  internal fun watchSessionBarrierKey(rawJson: String): String? {
+    return try {
+      val obj = JSONObject(rawJson)
+      val type = obj.optString("type", "").trim()
+      if (
+        type != "setCompleted" &&
+        type != "setUncompleted" &&
+        type != "workoutStop" &&
+        type != "workoutDiscard" &&
+        type != "workoutEffort" &&
+        type != "workoutEdit" &&
+        type != "presetUpdateAnswer"
+      ) {
+        return null
+      }
+      val sessionId = obj.optString("sessionId", "").trim()
+      if (sessionId.isEmpty()) return null
+      val ownerId = obj.optString("ownerId", "").trim()
+      "$ownerId|$sessionId"
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /**
+   * Orders candidates per barrier group. When every candidate in a group carries
+   * a watch producer clock (`hasWatchClock`), sorts by exact producer tuple
+   * `(ts, seq, isTerminal, arrivalOrder)`. When any candidate in a group comes
+   * from an older watch without `watchTs`, orders non-terminal before terminal,
+   * respects scan-epoch causality (`causalScanEpoch`) and ranks retained
+   * DataItems (`sourceRank = 0`) ahead of unclocked live messages
+   * (`sourceRank = 1`) reconciled by the same scan so discovering a previously
+   * retained mutation during a live message's scan never puts it after that
+   * live message.
+   */
+  private fun orderDrainCandidates(
+    candidates: List<DrainCandidate>,
+    sessionAllClockedByBarrier: Map<String, Boolean>
+  ): List<DrainCandidate> {
+    if (candidates.size <= 1) return candidates
+    val grouped = LinkedHashMap<String?, MutableList<DrainCandidate>>()
+    for (c in candidates) {
+      grouped.getOrPut(c.barrierKey) { mutableListOf() }.add(c)
+    }
+    val ordered = ArrayList<DrainCandidate>(candidates.size)
+    for ((key, group) in grouped) {
+      val useClockedOrder = key != null &&
+        (sessionAllClockedByBarrier[key] ?: group.all { it.hasWatchClock })
+      if (useClockedOrder) {
+        group.sortWith(
+          compareBy<DrainCandidate>(
+            { it.ts },
+            { it.seq },
+            { it.isTerminal },
+            { it.arrivalOrder }
+          )
+        )
+      } else {
+        group.sortWith(
+          compareBy<DrainCandidate>(
+            { it.isTerminal },
+            { if (it.deferred?.spilledFromPending == true) 0 else 1 },
+            { it.causalScanEpoch },
+            { it.sourceRank },
+            { if (it.hasWatchClock) it.ts else 0L },
+            { if (it.hasWatchClock) it.seq else 0L },
+            { it.arrivalOrder }
+          )
+        )
+      }
+      ordered.addAll(group)
+    }
+    return ordered
+  }
+
+  /**
+   * Queries Play Services for all retained watch-to-phone DataItems, merges
+   * them with a snapshot of deferred live messages under per-(owner, session)
+   * head-of-line blocking on retryable admission failures, and updates
+   * [retainedBlockedSessionKeys]. Must be called while holding
+   * [watchDataItemDrainMutex].
+   *
+   * Returns the set of transfer identities observed in Play Services, or `null`
+   * if the deferred-queue read or Play Services query failed or the owner epoch
+   * changed.
+   */
+  private suspend fun drainRetainedWatchDataItemsLocked(
+    appCtx: Context,
+    expectedEpoch: Long? = null
+  ): Set<String>? {
+    val startEpoch = expectedEpoch ?: deferredOwnerEpoch.get()
+    val preScanReady = synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != startEpoch) return@synchronized false
+      ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, startEpoch)
+    }
+    if (!preScanReady) {
+      return null
+    }
+    kickPendingDataItemDeletionCleanup(appCtx)
+    val dataClient = Wearable.getDataClient(appCtx)
+    val scannedItems = try {
+      fetchWatchDataItemsWithTimeout(dataClient, 5_000L)
+    } catch (_: Throwable) {
+      null
+    }
+    if (scannedItems == null) {
+      retainedScanFailedPending.set(true)
+      return null
+    }
+    // Establish the admission cutoff AFTER Play Services returns so any live
+    // mutation persisted while the scan was in flight is merged and ordered
+    // alongside the scanned DataItems rather than bypassed by a later DataItem.
+    val (deferredSnapshot, pendingReadOk, pendingEntriesByBarrier) = synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != startEpoch) return@synchronized null
+      if (!ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, startEpoch)) {
+        return@synchronized null
+      }
+      val (pOk, pMap) = readPendingWorkoutEntriesByBarrierLocked(appCtx)
+      Triple(ArrayList(deferredLiveMessages), pOk, pMap)
+    } ?: return null
+    ensureScanOrderingStateLoadedLocked(appCtx)
+    val candidates = mutableListOf<DrainCandidate>()
+    val seenIdentities = HashSet<String>()
+    val maxDeferredScanEpoch = deferredSnapshot.maxOfOrNull { it.firstScanEpoch } ?: 0L
+    val maxRetainedScanEpoch = dataItemFirstSeenScanEpoch.values.maxOrNull() ?: 0L
+    val currentScanEpoch = maxOf(
+      completedRetainedScanEpoch.get(),
+      maxDeferredScanEpoch,
+      maxRetainedScanEpoch
+    ) + 1L
+    for (item in scannedItems) {
+      val identity = dataItemTransferIdentity(item.uri, item.json)
+      seenIdentities.add(identity)
+      val firstSeenEpoch = dataItemFirstSeenScanEpoch[identity] ?: currentScanEpoch.also {
+        putBoundedLocked(dataItemFirstSeenScanEpoch, identity, it)
+      }
+      candidates.add(
+        DrainCandidate(
+          uri = item.uri,
+          deferred = null,
+          barrierKey = watchSessionBarrierKey(item.json),
+          json = item.json,
+          ts = item.ts,
+          seq = item.seq,
+          isTerminal = item.isTerminal,
+          hasWatchClock = item.ts > 0L,
+          causalScanEpoch = firstSeenEpoch,
+          sourceRank = 0,
+          arrivalOrder = 0L,
+          watchAccountGen = item.watchAccountGen,
+          producerNodeId = item.producerNodeId
+        )
+      )
+    }
+    for (entry in deferredSnapshot) {
+      val effectiveScanEpoch = if (entry.firstScanEpoch > 0L) entry.firstScanEpoch else currentScanEpoch
+      candidates.add(
+        DrainCandidate(
+          uri = null,
+          deferred = entry,
+          barrierKey = entry.barrierKey,
+          json = entry.json,
+          ts = entry.ts,
+          seq = entry.seq,
+          isTerminal = entry.isTerminal,
+          hasWatchClock = entry.hasWatchClock,
+          causalScanEpoch = effectiveScanEpoch,
+          sourceRank = 1,
+          arrivalOrder = entry.arrivalOrder,
+          producerNodeId = entry.producerNodeId
+        )
+      )
+    }
+    val sessionAllClockedByBarrier = HashMap<String, Boolean>()
+    for (c in candidates) {
+      val k = c.barrierKey ?: continue
+      val prev = sessionAllClockedByBarrier[k] ?: true
+      sessionAllClockedByBarrier[k] = prev && c.hasWatchClock
+    }
+    for ((k, pEntries) in pendingEntriesByBarrier) {
+      val prev = sessionAllClockedByBarrier[k] ?: true
+      sessionAllClockedByBarrier[k] = prev && pEntries.all { it.order.hasWatchClock }
+    }
+    val orderedCandidates = orderDrainCandidates(candidates, sessionAllClockedByBarrier)
+    val blockedKeys = HashSet<String>()
+    val blockedEarliestOrders = HashMap<String, LiveMessageOrder>()
+    fun recordBlockedCandidateOrder(key: String, order: LiveMessageOrder) {
+      blockedKeys.add(key)
+      val existing = blockedEarliestOrders[key]
+      val allClocked = sessionAllClockedByBarrier[key] ?: (order.hasWatchClock && (existing?.hasWatchClock ?: true))
+      val effectiveOrder = if (allClocked) {
+        order
+      } else {
+        order.copy(ts = 0L, seq = 0L, hasWatchClock = false)
+      }
+      if (existing == null || isDeferredPredecessorOfPending(effectiveOrder, false, existing, allClocked)) {
+        blockedEarliestOrders[key] = effectiveOrder
+      } else if (!allClocked && existing.hasWatchClock) {
+        blockedEarliestOrders[key] = existing.copy(
+          ts = 0L,
+          seq = 0L,
+          isTerminal = minOf(existing.isTerminal, effectiveOrder.isTerminal),
+          hasWatchClock = false
+        )
+      }
+    }
+    val admittedDeferred = IdentityHashMap<DeferredLiveWatchItem, Boolean>()
+    val observedUnadmittedDeferred = IdentityHashMap<DeferredLiveWatchItem, Boolean>()
+    val heldByPendingBarrierKeys = HashSet<String>()
+    var anyAdmissionFailed = false
+    for (candidate in orderedCandidates) {
+      if (deferredOwnerEpoch.get() != startEpoch) {
+        return null
+      }
+      val barrierKey = candidate.barrierKey
+      val candidateOrder = LiveMessageOrder(
+        ts = candidate.ts,
+        seq = candidate.seq,
+        isTerminal = candidate.isTerminal,
+        hasWatchClock = candidate.hasWatchClock
+      )
+      if (barrierKey != null && blockedKeys.contains(barrierKey)) {
+        candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
+        continue
+      }
+      if (barrierKey != null) {
+        val candidateSpilled = candidate.deferred?.spilledFromPending == true
+        val sessionAllClocked = sessionAllClockedByBarrier[barrierKey] ?: candidateOrder.hasWatchClock
+        val heldByPending = !pendingReadOk || hasEarlierPendingWorkoutEntry(
+          entries = pendingEntriesByBarrier[barrierKey],
+          candidateJson = candidate.json,
+          candidateOrder = candidateOrder,
+          candidateSpilledFromPending = candidateSpilled,
+          sessionAllClocked = sessionAllClocked
+        )
+        if (heldByPending) {
+          anyAdmissionFailed = true
+          heldByPendingBarrierKeys.add(barrierKey)
+          recordBlockedCandidateOrder(barrierKey, candidateOrder)
+          candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
+          continue
+        }
+      }
+      if (candidate.uri != null) {
+        val admitted = admitOrDeleteDataItemLocked(
+          appCtx,
+          candidate.uri,
+          candidate.json,
+          expectedEpoch = startEpoch,
+          watchAccountGen = candidate.watchAccountGen,
+          producerNodeId = candidate.producerNodeId
+        )
+        if (deferredOwnerEpoch.get() != startEpoch) {
+          return null
+        }
+        if (!admitted) {
+          anyAdmissionFailed = true
+          if (barrierKey != null) {
+            recordBlockedCandidateOrder(barrierKey, candidateOrder)
+          }
+        }
+      } else {
+        if (isHeadlessInFlight(startEpoch, candidate.json)) {
+          anyAdmissionFailed = true
+          candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
+          continue
+        }
+        val outcome = handleIncomingJsonOutcome(
+          appCtx,
+          candidate.json,
+          expectedEpoch = startEpoch,
+          producerNodeId = candidate.producerNodeId
+        )
+        if (deferredOwnerEpoch.get() != startEpoch) {
+          return null
+        }
+        when (outcome) {
+          RouteOutcome.CONSUMED,
+          RouteOutcome.QUEUED_IN_PENDING -> {
+            candidate.deferred?.let { admittedDeferred[it] = true }
+          }
+          RouteOutcome.HANDED_OFF_HEADLESS_IN_DEFERRED -> {
+            anyAdmissionFailed = true
+            candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
+          }
+          RouteOutcome.REJECTED -> {
+            anyAdmissionFailed = true
+            if (barrierKey != null) {
+              recordBlockedCandidateOrder(barrierKey, candidateOrder)
+            }
+            candidate.deferred?.let { observedUnadmittedDeferred[it] = true }
+          }
+        }
+      }
+    }
+    var unblockedPendingFlush = false
+    var newlyHeldForPendingFlush = false
+    val committed = synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != startEpoch) {
+        return@synchronized false
+      }
+      if (admittedDeferred.isNotEmpty()) {
+        deferredLiveMessages.removeAll { admittedDeferred.containsKey(it) }
+      }
+      for (i in deferredLiveMessages.indices) {
+        val item = deferredLiveMessages[i]
+        if (item.firstScanEpoch == 0L && observedUnadmittedDeferred.containsKey(item)) {
+          deferredLiveMessages[i] = item.copy(firstScanEpoch = currentScanEpoch)
+        }
+      }
+      persistDeferredLiveMessagesUnderInboundLock(appCtx, startEpoch)
+      retainedBlockedSessionKeys.clear()
+      retainedBlockedSessionKeys.addAll(blockedKeys)
+      retainedBlockedSessionEarliestOrder.clear()
+      retainedBlockedSessionEarliestOrder.putAll(blockedEarliestOrders)
+      for (item in deferredLiveMessages) {
+        val key = item.barrierKey ?: continue
+        retainedBlockedSessionKeys.add(key)
+      }
+      unblockedPendingFlush = pendingFlushBlockedSessionKeys.removeAll { key ->
+        !retainedBlockedSessionKeys.contains(key)
+      }
+      pendingFlushWokenForHeldKeys.retainAll(heldByPendingBarrierKeys)
+      for (key in heldByPendingBarrierKeys) {
+        if (pendingFlushWokenForHeldKeys.add(key)) {
+          newlyHeldForPendingFlush = true
+        }
+      }
+      true
+    }
+    if (!committed) {
+      return null
+    }
+    completedRetainedScanEpoch.set(currentScanEpoch)
+    dataItemFirstSeenScanEpoch.keys.retainAll(seenIdentities)
+    persistScanOrderingStateLocked(appCtx, currentScanEpoch, seenIdentities)
+    hasUnadmittedRetainedItems.set(anyAdmissionFailed)
+    retainedScanFailedPending.set(false)
+    retainedBaselineScanned.set(true)
+    val observedRetrySeq = synchronized(retainedDrainRetryLock) { retainedDrainRetryRequestSeq }
+    if (!hasPendingRetainedWorkLocked(appCtx)) {
+      clearRetainedDrainRetryIfUnchanged(observedRetrySeq)
+    } else {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+    if ((unblockedPendingFlush || newlyHeldForPendingFlush) && activeModule != null) {
+      flushQueuedInboundEvents(appCtx)
+    }
+    return seenIdentities
+  }
+
+  private fun deferLiveMessageUnderInboundLock(
+    appCtx: Context,
+    barrierKey: String?,
+    json: String,
+    scheduleRetry: Boolean,
+    expectedEpoch: Long,
+    requireDurablePersist: Boolean = false,
+    spilledFromPending: Boolean = false,
+    replaceTargetRaw: String? = null,
+    producerNodeId: String = ""
+  ): Pair<Boolean, Boolean> {
+    if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
+    val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, expectedEpoch)
+    if (deferredOwnerEpoch.get() != expectedEpoch) return false to false
+    if (requireDurablePersist && !loaded) return false to false
+    val cleanProducerNodeId = producerNodeId.trim()
+    val incomingKey = try {
+      inboundDedupeKey(JSONObject(json))
+    } catch (_: Throwable) {
+      null
+    }
+    if (replaceTargetRaw != null && replaceTargetRaw != json) {
+      val replaceIdx = deferredLiveMessages.indexOfFirst { it.json == replaceTargetRaw }
+      if (replaceIdx >= 0) {
+        val backup = ArrayList(deferredLiveMessages)
+        val alreadyHasReplacement = deferredLiveMessages.indices.any { idx ->
+          if (idx == replaceIdx) return@any false
+          val existing = deferredLiveMessages[idx]
+          if (incomingKey != null) {
+            try {
+              inboundDedupeKey(JSONObject(existing.json)) == incomingKey
+            } catch (_: Throwable) {
+              false
+            }
+          } else {
+            existing.json == json
+          }
+        }
+        if (alreadyHasReplacement) {
+          deferredLiveMessages.removeAll { it.json == replaceTargetRaw }
+        } else {
+          val oldItem = deferredLiveMessages[replaceIdx]
+          val order = parseLiveMessageOrder(json)
+          deferredLiveMessages[replaceIdx] = oldItem.copy(
+            json = json,
+            ts = order.ts,
+            seq = order.seq,
+            isTerminal = order.isTerminal,
+            hasWatchClock = order.hasWatchClock,
+            spilledFromPending = oldItem.spilledFromPending || spilledFromPending,
+            producerNodeId = cleanProducerNodeId.ifEmpty { oldItem.producerNodeId }
+          )
+          var i = deferredLiveMessages.lastIndex
+          while (i > replaceIdx) {
+            if (deferredLiveMessages[i].json == replaceTargetRaw) {
+              deferredLiveMessages.removeAt(i)
+            }
+            i -= 1
+          }
+        }
+        val saved = if (loaded) {
+          persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)
+        } else {
+          deferredLivePersistDirty = true
+          false
+        }
+        if (requireDurablePersist && !saved) {
+          deferredLiveMessages.clear()
+          deferredLiveMessages.addAll(backup)
+          return false to false
+        }
+        val shouldRetry = (scheduleRetry || !saved) && deferredOwnerEpoch.get() == expectedEpoch
+        return saved to shouldRetry
+      }
+    }
+    val existingIdx = if (incomingKey != null) {
+      deferredLiveMessages.indexOfFirst { existing ->
+        try {
+          inboundDedupeKey(JSONObject(existing.json)) == incomingKey
+        } catch (_: Throwable) {
+          false
+        }
+      }
+    } else {
+      deferredLiveMessages.indexOfFirst { it.barrierKey == barrierKey && it.json == json }
+    }
+    val alreadyDeferred = existingIdx >= 0
+    var saved = loaded && !deferredLivePersistDirty
+    if (!alreadyDeferred) {
+      val order = parseLiveMessageOrder(json)
+      val currentAuthGen = appCtx
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getLong(CREDENTIALS_GENERATION_KEY, 0L)
+      val item = DeferredLiveWatchItem(
+        barrierKey = barrierKey,
+        json = json,
+        ts = order.ts,
+        seq = order.seq,
+        isTerminal = order.isTerminal,
+        arrivalOrder = deferredLiveArrivalCounter.incrementAndGet(),
+        hasWatchClock = order.hasWatchClock,
+        authGen = currentAuthGen,
+        spilledFromPending = spilledFromPending,
+        producerNodeId = cleanProducerNodeId
+      )
+      deferredLiveMessages.add(item)
+      saved = if (loaded) {
+        persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)
+      } else {
+        deferredLivePersistDirty = true
+        false
+      }
+      if (requireDurablePersist && !saved) {
+        deferredLiveMessages.remove(item)
+        return false to false
+      }
+    } else {
+      var upgradedExisting = false
+      var currentItem = deferredLiveMessages[existingIdx]
+      if (spilledFromPending && !currentItem.spilledFromPending) {
+        currentItem = currentItem.copy(spilledFromPending = true)
+        upgradedExisting = true
+      }
+      if (cleanProducerNodeId.isNotEmpty() && currentItem.producerNodeId.isEmpty()) {
+        currentItem = currentItem.copy(producerNodeId = cleanProducerNodeId)
+        upgradedExisting = true
+      }
+      if (upgradedExisting) {
+        deferredLiveMessages[existingIdx] = currentItem
+      }
+      if (loaded && (deferredLivePersistDirty || upgradedExisting)) {
+        saved = persistDeferredLiveMessagesUnderInboundLock(appCtx, expectedEpoch)
+        if (requireDurablePersist && !saved) {
+          return false to false
+        }
+      }
+    }
+    if (barrierKey != null) {
+      retainedBlockedSessionKeys.add(barrierKey)
+    }
+    val shouldRetry = (scheduleRetry || !saved) && deferredOwnerEpoch.get() == expectedEpoch
+    return saved to shouldRetry
+  }
+
+  private fun deferLiveMessage(
+    appCtx: Context,
+    barrierKey: String?,
+    json: String,
+    scheduleRetry: Boolean,
+    expectedEpoch: Long,
+    requireDurablePersist: Boolean = false,
+    producerNodeId: String = ""
+  ): Boolean {
+    val (saved, shouldScheduleRetry) = synchronized(inboundLock) {
+      deferLiveMessageUnderInboundLock(
+        appCtx = appCtx,
+        barrierKey = barrierKey,
+        json = json,
+        scheduleRetry = scheduleRetry,
+        expectedEpoch = expectedEpoch,
+        requireDurablePersist = requireDurablePersist,
+        producerNodeId = producerNodeId
+      )
+    }
+    if (shouldScheduleRetry) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+    return saved
+  }
+
+  /**
+   * Recovers any watch-to-phone DataItems left in Play Services after a
+   * transient local persistence failure or full detached queue.
+   */
+  fun drainRetainedWatchDataItems(context: Context) {
+    if (!isSupportedFlag.get()) return
+    val appCtx = context.applicationContext
+    kickPendingDataItemDeletionCleanup(appCtx)
+    scope.launch(Dispatchers.IO) {
+      watchDataItemDrainMutex.withLock {
+        val seen = drainRetainedWatchDataItemsLocked(appCtx)
+        if (seen == null) {
+          retainedScanFailedPending.set(true)
+          scheduleRetainedDrainRetry(appCtx)
+        }
+      }
+    }
+  }
+
+  private fun orderIncomingWatchDataItems(
+    items: List<RetainedWatchItem>
+  ): List<RetainedWatchItem> {
+    if (items.size <= 1) return items
+    val grouped = LinkedHashMap<String?, MutableList<RetainedWatchItem>>()
+    for (item in items) {
+      grouped.getOrPut(watchSessionBarrierKey(item.json)) { mutableListOf() }.add(item)
+    }
+    val ordered = ArrayList<RetainedWatchItem>(items.size)
+    for ((key, group) in grouped) {
+      val useClockedOrder = key != null && group.all { it.ts > 0L }
+      if (useClockedOrder) {
+        group.sortWith(compareBy<RetainedWatchItem>({ it.ts }, { it.seq }, { it.isTerminal }))
+      } else {
+        group.sortWith(
+          compareBy<RetainedWatchItem>(
+            { it.isTerminal },
+            { if (it.ts > 0L) it.ts else 0L },
+            { if (it.ts > 0L) it.seq else 0L }
+          )
+        )
+      }
+      ordered.addAll(group)
+    }
+    return ordered
+  }
+
+  /**
+   * Hands copied live DataItem payloads from [SparkyWearListenerService] off
+   * through the shared FIFO [watchIngressChannel] without blocking Play
+   * Services' listener callback thread, preserving strict receive order across
+   * both live messages and consecutive DataItem callbacks.
+   */
+  internal fun consumeIncomingWatchDataItems(
+    context: Context,
+    items: List<RetainedWatchItem>,
+    startEpoch: Long = deferredOwnerEpoch.get()
+  ) {
+    if (items.isEmpty()) return
+    isSupportedFlag.set(true)
+    val appCtx = context.applicationContext
+    val sorted = orderIncomingWatchDataItems(items)
+    ensureWatchIngressStarted(appCtx)
+    watchIngressChannel.trySend(WatchIngressItem.DataItemsBatch(appCtx, sorted, startEpoch))
+  }
+
+  private suspend fun processIncomingWatchDataItemsLocked(
+    appCtx: Context,
+    sorted: List<RetainedWatchItem>,
+    startEpoch: Long
+  ) {
+    if (deferredOwnerEpoch.get() != startEpoch) return
+    val needsFullDrain = synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != startEpoch) return@synchronized null
+      val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, startEpoch)
+      if (deferredOwnerEpoch.get() != startEpoch) return@synchronized null
+      val (pendingOk, pendingByBarrier) = readPendingWorkoutEntriesByBarrierLocked(appCtx)
+      !loaded ||
+        !pendingOk ||
+        deferredLiveMessages.isNotEmpty() ||
+        hasUnadmittedRetainedItems.get() ||
+        retainedScanFailedPending.get() ||
+        sorted.any { item ->
+          val key = watchSessionBarrierKey(item.json)
+          key != null && (
+            !retainedBaselineScanned.get() ||
+              retainedBlockedSessionKeys.contains(key) ||
+              hasEarlierPendingWorkoutEntry(
+                entries = pendingByBarrier[key],
+                candidateJson = item.json,
+                candidateOrder = LiveMessageOrder(
+                  ts = item.ts,
+                  seq = item.seq,
+                  isTerminal = item.isTerminal,
+                  hasWatchClock = item.ts > 0L
+                ),
+                candidateSpilledFromPending = false,
+                sessionAllClocked = item.ts > 0L &&
+                  sorted.all { other -> watchSessionBarrierKey(other.json) != key || other.ts > 0L } &&
+                  (pendingByBarrier[key] ?: emptyList()).all { it.order.hasWatchClock } &&
+                  deferredLiveMessages.filter { it.barrierKey == key }.all { it.hasWatchClock }
+              )
+          )
+        }
+    } ?: return
+    kickPendingDataItemDeletionCleanup(appCtx)
+    if (needsFullDrain) {
+      val seenIdentities = drainRetainedWatchDataItemsLocked(appCtx, expectedEpoch = startEpoch)
+      if (deferredOwnerEpoch.get() != startEpoch) return
+      if (seenIdentities == null) {
+        // Could not inspect earlier retained DataItems in Play Services:
+        // hold workout-session items so they cannot bypass unknown earlier
+        // retained mutations, while still processing independent events.
+        var anyPending = false
+        for (item in sorted) {
+          if (deferredOwnerEpoch.get() != startEpoch) return
+          val key = watchSessionBarrierKey(item.json)
+          if (key != null) {
+            addRetainedBlockedSessionKeyIfEpochCurrent(
+              key,
+              startEpoch,
+              LiveMessageOrder(item.ts, item.seq, item.isTerminal, item.ts > 0L)
+            )
+            anyPending = true
+            continue
+          }
+          if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
+            if (deferredOwnerEpoch.get() != startEpoch) return
+            hasUnadmittedRetainedItems.set(true)
+            anyPending = true
+          }
+        }
+        if (deferredOwnerEpoch.get() != startEpoch) return
+        if (anyPending || hasPendingRetainedWorkLocked(appCtx)) {
+          scheduleRetainedDrainRetry(appCtx)
+        }
+        return
+      }
+      // Process any item from this callback that Play Services did not return
+      // in the snapshot (if any), still honoring transfer identity dedupe
+      // and the updated blocked set.
+      for (item in sorted) {
+        if (deferredOwnerEpoch.get() != startEpoch) return
+        val identity = dataItemTransferIdentity(item.uri, item.json)
+        if (seenIdentities.contains(identity)) continue
+        val key = watchSessionBarrierKey(item.json)
+        if (key != null && retainedBlockedSessionKeys.contains(key)) {
+          continue
+        }
+        if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
+          if (deferredOwnerEpoch.get() != startEpoch) return
+          hasUnadmittedRetainedItems.set(true)
+          if (key != null) {
+            addRetainedBlockedSessionKeyIfEpochCurrent(
+              key,
+              startEpoch,
+              LiveMessageOrder(item.ts, item.seq, item.isTerminal, item.ts > 0L)
+            )
+          }
+          scheduleRetainedDrainRetry(appCtx)
+        }
+      }
+      return
+    }
+    for (item in sorted) {
+      if (deferredOwnerEpoch.get() != startEpoch) return
+      val key = watchSessionBarrierKey(item.json)
+      if (key != null && retainedBlockedSessionKeys.contains(key)) {
+        continue
+      }
+      if (!admitOrDeleteDataItemLocked(appCtx, item.uri, item.json, expectedEpoch = startEpoch, watchAccountGen = item.watchAccountGen, producerNodeId = item.producerNodeId)) {
+        if (deferredOwnerEpoch.get() != startEpoch) return
+        hasUnadmittedRetainedItems.set(true)
+        if (key != null) {
+          addRetainedBlockedSessionKeyIfEpochCurrent(
+            key,
+            startEpoch,
+            LiveMessageOrder(item.ts, item.seq, item.isTerminal, item.ts > 0L)
+          )
+        }
+        scheduleRetainedDrainRetry(appCtx)
+      }
+    }
+  }
+
+  private fun isWorkoutDirectSyncNoticeJson(rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      obj.optString("type", "").trim() == "watchDirectSynced" &&
+        obj.optString("domain", "").trim() == "workout"
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  /**
+   * Hands live MessageClient payloads from [SparkyWearListenerService] off to
+   * the shared FIFO [watchIngressChannel] without blocking the listener
+   * callback thread. Live workout `watchDirectSynced` notices are persisted
+   * synchronously to `direct_sync_notices.json` before returning so process
+   * exit cannot drop cache-invalidation notices. Workout-session messages are
+   * persisted immediately under [inboundLock] and coalesced behind a single
+   * pending drain pass; non-session messages preserve receive order until
+   * routing establishes per-owner state.
+   */
+  internal fun handleLiveWatchMessage(
+    context: Context,
+    json: String,
+    sourceNodeId: String = ""
+  ) {
+    isSupportedFlag.set(true)
+    val appCtx = context.applicationContext
+    val startEpoch = deferredOwnerEpoch.get()
+    val key = watchSessionBarrierKey(json)
+    val directSyncPersisted = if (isWorkoutDirectSyncNoticeJson(json)) {
+      enqueueDirectSyncNoticeJson(appCtx, json, expectedEpoch = startEpoch)
+    } else {
+      false
+    }
+    ensureWatchIngressStarted(appCtx)
+    watchIngressChannel.trySend(
+      WatchIngressItem.LiveMessage(
+        appCtx = appCtx,
+        json = json,
+        startEpoch = startEpoch,
+        barrierKey = key,
+        producerNodeId = sourceNodeId.trim(),
+        directSyncNoticePersisted = directSyncPersisted
+      )
+    )
+  }
+
+  fun ackDetachedWorkoutEvent(
+    context: Context,
+    type: String,
+    ownerId: String,
+    dedupeId: String
+  ): Boolean {
+    val cleanType = type.trim()
+    val cleanOwner = ownerId.trim()
+    val cleanDedupe = dedupeId.trim()
+    if (cleanType.isEmpty() || cleanDedupe.isEmpty()) return true
+    val acked = synchronized(inboundLock) {
+      val file = inboundQueueFile(context)
+      if (!file.exists()) return@synchronized true
+      val retained = JSONArray()
+      var removedAny = false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          val key = try {
+            inboundDedupeKey(JSONObject(raw))
+          } catch (_: Throwable) {
+            null
+          }
+          val matches = key != null &&
+            key.first == cleanType &&
+            (cleanOwner.isEmpty() || key.second.isEmpty() || key.second == cleanOwner) &&
+            key.third == cleanDedupe
+          if (matches) {
+            removedAny = true
+          } else {
+            retained.put(raw)
+          }
+        }
+      } catch (_: Throwable) {
+        return@synchronized false
+      }
+      if (removedAny) {
+        writeInboundQueueAtomicallyLocked(file, retained)
+      } else {
+        true
+      }
+    }
+    if (!acked) return false
+    drainRetainedWatchDataItems(context)
+    return true
+  }
+
+  private fun directSyncNoticeKey(
+    domain: String,
+    ownerId: String,
+    entryDate: String?,
+    sessionId: String?
+  ): String = "${domain.trim()}|${ownerId.trim()}|${entryDate?.trim().orEmpty()}|${sessionId?.trim().orEmpty()}"
+
+  private fun enqueueDirectSyncNoticeJson(
+    context: Context,
+    rawJson: String,
+    expectedEpoch: Long? = null
+  ): Boolean {
+    synchronized(inboundLock) {
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+        return false
+      }
+      val file = directSyncNoticeFile(context)
       val arr = if (file.exists()) {
         try {
           JSONArray(file.readText(Charsets.UTF_8))
         } catch (_: Throwable) {
-          JSONArray()
+          return false
         }
       } else {
         JSONArray()
       }
       val incomingKey = try {
         val obj = JSONObject(rawJson)
-        val type = obj.optString("type", "").trim()
-        val clientId = obj.optString("clientId", "").trim()
-        val dedupeId = clientId.ifEmpty {
-          if (type == "workoutStartRequested") obj.optString("sessionId", "").trim() else ""
-        }
-        val owner = obj.optString("ownerId", "").trim().ifEmpty {
-          obj.optString("serverId", "").trim()
-        }
-        if (type.isNotEmpty() && dedupeId.isNotEmpty()) Triple(type, owner, dedupeId) else null
+        directSyncNoticeKey(
+          obj.optString("domain", ""),
+          obj.optString("ownerId", ""),
+          obj.optString("entryDate", ""),
+          obj.optString("sessionId", "")
+        )
       } catch (_: Throwable) {
         null
       }
-      if (incomingKey != null) {
-        for (i in 0 until arr.length()) {
-          val existingRaw = arr.optString(i, "")
-          if (existingRaw.isEmpty()) continue
-          val matches = try {
+      val next = JSONArray()
+      for (i in 0 until arr.length()) {
+        val existingRaw = arr.optString(i, "")
+        if (existingRaw.isEmpty()) continue
+        if (incomingKey != null) {
+          val existingKey = try {
             val obj = JSONObject(existingRaw)
-            val existingType = obj.optString("type", "").trim()
-            val existingClientId = obj.optString("clientId", "").trim()
-            val existingDedupeId = existingClientId.ifEmpty {
-              if (existingType == "workoutStartRequested") obj.optString("sessionId", "").trim() else ""
-            }
-            val existingOwner = obj.optString("ownerId", "").trim().ifEmpty {
-              obj.optString("serverId", "").trim()
-            }
-            existingType == incomingKey.first &&
-              existingOwner == incomingKey.second &&
-              existingDedupeId == incomingKey.third
+            directSyncNoticeKey(
+              obj.optString("domain", ""),
+              obj.optString("ownerId", ""),
+              obj.optString("entryDate", ""),
+              obj.optString("sessionId", "")
+            )
           } catch (_: Throwable) {
-            false
+            null
           }
-          if (matches) {
-            return
+          if (existingKey == incomingKey) continue
+        }
+        next.put(existingRaw)
+      }
+      next.put(rawJson)
+      val trimmed = JSONArray()
+      val start = (next.length() - 32).coerceAtLeast(0)
+      for (i in start until next.length()) {
+        trimmed.put(next.getString(i))
+      }
+      return writeInboundQueueAtomicallyLocked(file, trimmed)
+    }
+  }
+
+  fun pendingDirectSyncNotices(context: Context): List<Map<String, Any?>> {
+    synchronized(inboundLock) {
+      val file = directSyncNoticeFile(context)
+      if (!file.exists()) return emptyList()
+      val out = mutableListOf<Map<String, Any?>>()
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          try {
+            val obj = JSONObject(raw)
+            val domain = obj.optString("domain", "").trim()
+            val ownerId = obj.optString("ownerId", "").trim()
+            val entryDate = obj.optString("entryDate", "").trim().takeIf { it.isNotEmpty() }
+            val clientId = obj.optString("clientId", "").trim().takeIf { it.isNotEmpty() }
+            val sessionId = obj.optString("sessionId", "").trim().takeIf { it.isNotEmpty() }
+            val map = mutableMapOf<String, Any?>(
+              "domain" to domain,
+              "ownerId" to ownerId,
+              "noticeKey" to directSyncNoticeKey(domain, ownerId, entryDate, sessionId)
+            )
+            if (entryDate != null) map["entryDate"] = entryDate
+            if (clientId != null) map["clientId"] = clientId
+            if (sessionId != null) map["sessionId"] = sessionId
+            out.add(map)
+          } catch (_: Throwable) {}
+        }
+      } catch (_: Throwable) {
+        return emptyList()
+      }
+      return out
+    }
+  }
+
+  fun ackDirectSyncNotice(context: Context, noticeKey: String) {
+    val cleanKey = noticeKey.trim()
+    if (cleanKey.isEmpty()) return
+    synchronized(inboundLock) {
+      val file = directSyncNoticeFile(context)
+      if (!file.exists()) return
+      val retained = JSONArray()
+      var removedAny = false
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          val existingKey = try {
+            val obj = JSONObject(raw)
+            directSyncNoticeKey(
+              obj.optString("domain", ""),
+              obj.optString("ownerId", ""),
+              obj.optString("entryDate", ""),
+              obj.optString("sessionId", "")
+            )
+          } catch (_: Throwable) {
+            null
+          }
+          if (existingKey == cleanKey) {
+            removedAny = true
+          } else {
+            retained.put(raw)
+          }
+        }
+      } catch (_: Throwable) {
+        return
+      }
+      if (removedAny) {
+        writeInboundQueueAtomicallyLocked(file, retained)
+      }
+    }
+    drainRetainedWatchDataItems(context)
+  }
+
+  private fun isOwnerMismatchedQueuedInboundRow(context: Context, rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      val type = obj.optString("type", "").trim()
+      val owner = when (type) {
+        "checkIn", "waterIntake", "waterDelete", "waterTapCancel", "medicationTaken", "fastStart", "fastEnd" ->
+          obj.optString("ownerId", "").trim()
+        "workoutStartRequested" -> obj.optString("serverId", "").trim()
+        else -> return false
+      }
+      val activeOwner = activeOwnerId(context)
+      owner.isEmpty() || activeOwner.isEmpty() || owner != activeOwner
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private enum class FlushRowClaim {
+    STOP,
+    SKIP,
+    DISPATCH
+  }
+
+  private data class FlushPassSummary(
+    val launchedHeadlessCount: Int,
+    val hadRetryableRemaining: Boolean
+  )
+
+  private fun isFastEndWaitingOnQueuedFastStart(context: Context, rawJson: String): Boolean {
+    return try {
+      val obj = JSONObject(rawJson)
+      if (obj.optString("type", "").trim() != "fastEnd") return false
+      val owner = obj.optString("ownerId", "").trim()
+      owner.isNotEmpty() && hasQueuedFastStartForOwner(context, owner)
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun cancelBackgroundPendingRetry() {
+    synchronized(pendingRetryLock) {
+      pendingRetryAttempt = 0
+      pendingRetryEpoch = -1L
+      pendingRetryRescheduleRequested = false
+      pendingRetryJob?.cancel()
+      pendingRetryJob = null
+    }
+  }
+
+  private fun resetBackgroundPendingRetryBackoffIfIdle(epoch: Long) {
+    synchronized(pendingRetryLock) {
+      if (pendingRetryEpoch == epoch && pendingRetryJob?.isActive != true) {
+        pendingRetryAttempt = 0
+      }
+    }
+  }
+
+  private fun flushPendingQueueRowsLocked(
+    appCtx: Context,
+    flushEpoch: Long,
+    requireActiveModule: Boolean
+  ): FlushPassSummary {
+    if (deferredOwnerEpoch.get() != flushEpoch) {
+      return FlushPassSummary(launchedHeadlessCount = 0, hadRetryableRemaining = false)
+    }
+    if (requireActiveModule && activeModule == null) {
+      return FlushPassSummary(launchedHeadlessCount = 0, hadRetryableRemaining = false)
+    }
+    val (readOk, items) = synchronized(inboundLock) {
+      if (deferredOwnerEpoch.get() != flushEpoch) return@synchronized true to emptyList<String>()
+      val file = inboundQueueFile(appCtx)
+      if (!file.exists()) return@synchronized true to emptyList<String>()
+      val dispatchList = mutableListOf<String>()
+      try {
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        for (i in 0 until arr.length()) {
+          val raw = arr.optString(i, "")
+          if (raw.isEmpty()) continue
+          dispatchList.add(raw)
+        }
+        true to dispatchList
+      } catch (_: Throwable) {
+        false to emptyList<String>()
+      }
+    }
+    if (!readOk) {
+      return FlushPassSummary(launchedHeadlessCount = 0, hadRetryableRemaining = true)
+    }
+    val blockedSessionKeys = HashSet<String>()
+    var launchedHeadlessCount = 0
+    var hadRetryableRemaining = false
+    for (raw in items) {
+      if (deferredOwnerEpoch.get() != flushEpoch) break
+      if (requireActiveModule && activeModule == null) break
+      val isDetached = isDetachedWorkoutJson(raw)
+      if (!requireActiveModule && activeModule == null) {
+        if (isDetached || !isHeadlessCapableJson(raw)) continue
+      }
+      // Leave owner-mismatched rows intact on disk so a concurrent switch to
+      // that owner can retain and flush them without loss.
+      if (isOwnerMismatchedQueuedInboundRow(appCtx, raw)) continue
+      val barrierKey = watchSessionBarrierKey(raw)
+      val claimKey = headlessClaimKey(raw)
+      val rowAction = synchronized(inboundLock) {
+        if (deferredOwnerEpoch.get() != flushEpoch) return@synchronized FlushRowClaim.STOP
+        if (!isRawStillInPendingQueueLocked(appCtx, raw)) {
+          return@synchronized FlushRowClaim.SKIP
+        }
+        if (barrierKey != null) {
+          val deferredReady = if (
+            deferredLiveMessages.isNotEmpty() ||
+            deferredLiveMessagesFile(appCtx).exists() ||
+            readPendingDiskPurgeRetainOwnerUnderInboundLock(appCtx) != null
+          ) {
+            ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, flushEpoch)
+          } else {
+            true
+          }
+          val pendingOrder = parseLiveMessageOrder(raw)
+          val pendingDedupe = try {
+            inboundDedupeKey(JSONObject(raw))
+          } catch (_: Throwable) {
+            null
+          }
+          val (pendingSnapshotOk, pendingByBarrier) = readPendingWorkoutEntriesByBarrierLocked(appCtx)
+          val deferredForBarrier = deferredLiveMessages.filter { it.barrierKey == barrierKey }
+          val retainedEarliest = retainedBlockedSessionEarliestOrder[barrierKey]
+          val sessionAllClocked = pendingSnapshotOk &&
+            pendingOrder.hasWatchClock &&
+            (pendingByBarrier[barrierKey] ?: emptyList()).all { it.order.hasWatchClock } &&
+            deferredForBarrier.all { it.hasWatchClock } &&
+            (retainedEarliest == null || retainedEarliest.hasWatchClock)
+          val blockedByEarlierDeferred = deferredForBarrier.any { deferred ->
+            val sameEvent = deferred.json == raw ||
+              (pendingDedupe != null && try {
+                inboundDedupeKey(JSONObject(deferred.json)) == pendingDedupe
+              } catch (_: Throwable) {
+                false
+              })
+            if (sameEvent) return@any false
+            val dOrder = LiveMessageOrder(
+              ts = deferred.ts,
+              seq = deferred.seq,
+              isTerminal = deferred.isTerminal,
+              hasWatchClock = deferred.hasWatchClock
+            )
+            isDeferredPredecessorOfPending(
+              dOrder,
+              deferred.spilledFromPending,
+              pendingOrder,
+              sessionAllClocked
+            )
+          }
+          val blockedByEarlierRetained = retainedEarliest?.let { bOrder ->
+            isDeferredPredecessorOfPending(
+              bOrder,
+              deferredSpilledFromPending = false,
+              pendingOrder = pendingOrder,
+              sessionAllClocked = sessionAllClocked
+            )
+          } ?: false
+          val blockedByDeferred = !deferredReady ||
+            !pendingSnapshotOk ||
+            blockedSessionKeys.contains(barrierKey) ||
+            blockedByEarlierDeferred ||
+            blockedByEarlierRetained
+          if (blockedByDeferred) {
+            blockedSessionKeys.add(barrierKey)
+            pendingFlushBlockedSessionKeys.add(barrierKey)
+            return@synchronized FlushRowClaim.SKIP
+          }
+        }
+        if (!isDetached && isHeadlessInFlightLocked(flushEpoch, claimKey)) {
+          if (requireActiveModule) {
+            flushSkippedInFlightClaims.add(flushEpoch to claimKey)
+          }
+          return@synchronized FlushRowClaim.SKIP
+        }
+        FlushRowClaim.DISPATCH
+      }
+      when (rowAction) {
+        FlushRowClaim.STOP -> break
+        FlushRowClaim.SKIP -> continue
+        FlushRowClaim.DISPATCH -> {}
+      }
+      if (!isDetached && !requireActiveModule && activeModule == null && isFastEndWaitingOnQueuedFastStart(appCtx, raw)) {
+        continue
+      }
+      val outcome = handleIncomingJsonOutcome(appCtx, raw, expectedEpoch = flushEpoch)
+      if (deferredOwnerEpoch.get() != flushEpoch) break
+      if (isDetached) {
+        // Keep detached workout ops persisted in pending.json until JS
+        // explicitly acknowledges durable persistence via ackDetachedWorkoutEvent.
+        if (outcome == RouteOutcome.REJECTED && barrierKey != null) {
+          blockedSessionKeys.add(barrierKey)
+        }
+        continue
+      }
+      when (outcome) {
+        RouteOutcome.CONSUMED -> {
+          removeExactInboundJson(appCtx, raw, expectedEpoch = flushEpoch)
+        }
+        RouteOutcome.HANDED_OFF_HEADLESS_IN_DEFERRED -> {
+          removeExactInboundJson(appCtx, raw, expectedEpoch = flushEpoch)
+          launchedHeadlessCount += 1
+          if (barrierKey != null) {
+            blockedSessionKeys.add(barrierKey)
+          }
+        }
+        RouteOutcome.QUEUED_IN_PENDING -> {
+          if (isHeadlessInFlight(flushEpoch, raw)) {
+            launchedHeadlessCount += 1
+          }
+        }
+        RouteOutcome.REJECTED -> {
+          hadRetryableRemaining = true
+          if (barrierKey != null) {
+            blockedSessionKeys.add(barrierKey)
           }
         }
       }
-      arr.put(rawJson)
-      val trimmed = JSONArray()
-      val start = (arr.length() - INBOUND_QUEUE_LIMIT).coerceAtLeast(0)
-      for (i in start until arr.length()) {
-        trimmed.put(arr.getString(i))
+    }
+    return FlushPassSummary(
+      launchedHeadlessCount = launchedHeadlessCount,
+      hadRetryableRemaining = hadRetryableRemaining
+    )
+  }
+
+  private fun scheduleBackgroundPendingRetry(appCtx: Context, targetEpoch: Long) {
+    if (deferredOwnerEpoch.get() != targetEpoch) return
+    val backoffDelaysMs = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+    synchronized(pendingRetryLock) {
+      if (deferredOwnerEpoch.get() != targetEpoch) return
+      if (pendingRetryEpoch != targetEpoch) {
+        pendingRetryJob?.cancel()
+        pendingRetryJob = null
+        pendingRetryAttempt = 0
+        pendingRetryRescheduleRequested = false
+        pendingRetryEpoch = targetEpoch
       }
-      writeInboundQueueAtomicallyLocked(file, trimmed)
+      if (pendingRetryJob?.isActive == true) {
+        pendingRetryRescheduleRequested = true
+        return
+      }
+      pendingRetryRescheduleRequested = false
+      val idx = pendingRetryAttempt.coerceIn(0, backoffDelaysMs.lastIndex)
+      val delayMs = backoffDelaysMs[idx]
+      pendingRetryAttempt = (pendingRetryAttempt + 1).coerceAtMost(backoffDelaysMs.size)
+      pendingRetryJob = scope.launch(Dispatchers.IO) {
+        val selfJob = coroutineContext[Job]
+        delay(delayMs)
+        var summary = FlushPassSummary(launchedHeadlessCount = 0, hadRetryableRemaining = false)
+        try {
+          if (deferredOwnerEpoch.get() != targetEpoch) return@launch
+          inboundFlushMutex.withLock {
+            if (deferredOwnerEpoch.get() != targetEpoch) return@withLock
+            summary = flushPendingQueueRowsLocked(
+              appCtx = appCtx,
+              flushEpoch = targetEpoch,
+              requireActiveModule = false
+            )
+          }
+        } finally {
+          synchronized(pendingRetryLock) {
+            if (pendingRetryJob === selfJob) {
+              pendingRetryJob = null
+              val epochStillCurrent = deferredOwnerEpoch.get() == targetEpoch
+              val reschedule = pendingRetryRescheduleRequested
+              pendingRetryRescheduleRequested = false
+              if (!epochStillCurrent) {
+                pendingRetryAttempt = 0
+                pendingRetryEpoch = -1L
+              } else if (reschedule || summary.hadRetryableRemaining) {
+                scheduleBackgroundPendingRetry(appCtx, targetEpoch)
+              } else if (summary.launchedHeadlessCount == 0) {
+                pendingRetryAttempt = 0
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -2328,28 +5598,28 @@ internal object WatchConnectivityHub {
     scope.launch {
       delay(800L)
       if (activeModule == null) return@launch
-      val items = synchronized(inboundLock) {
-        val file = inboundQueueFile(appCtx)
-        if (!file.exists()) return@synchronized emptyList<String>()
-        val list = try {
-          val arr = JSONArray(file.readText(Charsets.UTF_8))
-          (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotEmpty() } }
-        } catch (_: Throwable) {
-          emptyList()
-        }
-        file.delete()
-        list
+      inboundFlushMutex.withLock {
+        if (activeModule == null) return@withLock
+        val flushEpoch = deferredOwnerEpoch.get()
+        flushPendingQueueRowsLocked(
+          appCtx = appCtx,
+          flushEpoch = flushEpoch,
+          requireActiveModule = true
+        )
       }
-      for (raw in items) {
-        handleIncomingJson(appCtx, raw)
-      }
+      drainRetainedWatchDataItems(appCtx)
     }
   }
 
-  private fun acquireHeadlessCredentials(context: Context, expectedOwner: String): HeadlessCredentials? {
+  private fun acquireHeadlessCredentials(
+    context: Context,
+    expectedOwner: String,
+    expectedEpoch: Long? = null
+  ): HeadlessCredentials? {
     if (expectedOwner.isEmpty()) return null
     val appCtx = context.applicationContext
     synchronized(credentialsStateLock) {
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return null
       val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       val currentOwner = prefs.getString(TELEMETRY_OWNER_KEY, "") ?: ""
       if (currentOwner.isEmpty() || currentOwner != expectedOwner) return null
@@ -3169,7 +6439,8 @@ internal object WatchConnectivityHub {
     creds: HeadlessCredentials,
     payloadOwner: String,
     clientId: String,
-    entryId: String
+    entryId: String,
+    expectedEpoch: Long? = null
   ): Boolean {
     val (delStatus, _) = performHeadlessHttp(
       creds,
@@ -3180,7 +6451,13 @@ internal object WatchConnectivityHub {
     if (delStatus == HEADLESS_HTTP_OWNER_RETIRED) return true
     if (delStatus == 400 || delStatus == 422) {
       consumeCreatedWaterEntryId(context, payloadOwner, clientId)
-      removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
+      removeQueuedInboundEvent(
+        context,
+        clientId,
+        type = "waterTapCancel",
+        ownerId = payloadOwner,
+        expectedEpoch = expectedEpoch
+      )
       if (isHeadlessOwnerStillActive(context, creds) && clientId.isNotEmpty()) {
         sendMessageOrTransfer(
           context,
@@ -3192,7 +6469,13 @@ internal object WatchConnectivityHub {
     }
     if (delStatus !in 200..299 && delStatus != 404) return false
     consumeCreatedWaterEntryId(context, payloadOwner, clientId)
-    removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
+    removeQueuedInboundEvent(
+      context,
+      clientId,
+      type = "waterTapCancel",
+      ownerId = payloadOwner,
+      expectedEpoch = expectedEpoch
+    )
     if (!isHeadlessOwnerStillActive(context, creds)) return true
     val today = LocalDate.now().toString()
     val seqBeforeRead = readCachedContextSeq(context)
@@ -3787,6 +7070,643 @@ internal object WatchConnectivityHub {
     return exactMatch ?: if (allowLegacyFallback) legacyFallback else null
   }
 
+  private data class MedicationDoseWatermark(
+    val clientId: String,
+    val watchTs: Long,
+    val watchSeq: Long,
+    val phoneOrder: Long
+  )
+
+  private data class PendingForegroundMedicationAction(
+    val ownerId: String,
+    val entryDate: String,
+    val medicationId: String,
+    val scheduleId: String,
+    val clientId: String,
+    val watchTs: Long,
+    val watchSeq: Long,
+    val phoneOrder: Long,
+    val epoch: Long
+  )
+
+  private val medicationDoseOrderLock = Any()
+  private val medicationFirstSeenOrder = LinkedHashMap<String, Long>()
+  private val pendingForegroundMedActions = LinkedHashMap<String, PendingForegroundMedicationAction>()
+  private var lastMedicationPhoneOrder = 0L
+  private var medicationPhoneOrderSeeded = false
+
+  private fun medicationDoseKey(
+    ownerId: String,
+    entryDate: String,
+    medicationId: String,
+    scheduleId: String
+  ): String = "$ownerId|$entryDate|$medicationId|$scheduleId"
+
+  private fun nextMedicationPhoneOrderLocked(): Long {
+    val now = System.currentTimeMillis().coerceAtLeast(1L)
+    val next = if (now > lastMedicationPhoneOrder) now else lastMedicationPhoneOrder + 1L
+    lastMedicationPhoneOrder = next
+    return next
+  }
+
+  private fun clearMedicationDoseOrderState() {
+    synchronized(medicationDoseOrderLock) {
+      medicationFirstSeenOrder.clear()
+      pendingForegroundMedActions.clear()
+    }
+  }
+
+  private fun resolveMedicationPhoneOrder(
+    context: Context,
+    ownerId: String,
+    clientId: String,
+    persistedPhoneOrder: Long? = null
+  ): Long {
+    val cleanId = clientId.trim()
+    synchronized(medicationDoseOrderLock) {
+      if (!medicationPhoneOrderSeeded) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        for (wm in readMedicationDoseWatermarksLocked(prefs).values) {
+          if (wm.phoneOrder > lastMedicationPhoneOrder) {
+            lastMedicationPhoneOrder = wm.phoneOrder
+          }
+        }
+        medicationPhoneOrderSeeded = true
+      }
+      if (persistedPhoneOrder != null && persistedPhoneOrder > 0L) {
+        if (persistedPhoneOrder > lastMedicationPhoneOrder) {
+          lastMedicationPhoneOrder = persistedPhoneOrder
+        }
+        if (cleanId.isNotEmpty()) {
+          val key = "$ownerId|$cleanId"
+          val existing = medicationFirstSeenOrder[key]
+          if (existing == null || persistedPhoneOrder < existing) {
+            putBoundedLocked(medicationFirstSeenOrder, key, persistedPhoneOrder, maxSize = 256)
+          }
+          return medicationFirstSeenOrder[key] ?: persistedPhoneOrder
+        }
+        return persistedPhoneOrder
+      }
+      if (cleanId.isEmpty()) {
+        return nextMedicationPhoneOrderLocked()
+      }
+      val key = "$ownerId|$cleanId"
+      val existing = medicationFirstSeenOrder[key]
+      if (existing != null) return existing
+      val assigned = nextMedicationPhoneOrderLocked()
+      putBoundedLocked(medicationFirstSeenOrder, key, assigned, maxSize = 256)
+      return assigned
+    }
+  }
+
+  private fun isMedicationActionOlderThan(
+    clientId: String,
+    watchTs: Long,
+    watchSeq: Long,
+    phoneOrder: Long,
+    watermark: MedicationDoseWatermark
+  ): Boolean {
+    if (clientId.isNotEmpty() && watermark.clientId.isNotEmpty() && clientId == watermark.clientId) {
+      return false
+    }
+    if (watchTs > 0L && watermark.watchTs > 0L) {
+      if (watchTs != watermark.watchTs) return watchTs < watermark.watchTs
+      if (watchSeq > 0L && watermark.watchSeq > 0L && watchSeq != watermark.watchSeq) {
+        return watchSeq < watermark.watchSeq
+      }
+      return phoneOrder > 0L && watermark.phoneOrder > 0L && phoneOrder < watermark.phoneOrder
+    }
+    // Never treat missing/unknown arrival order (0L) as proof that a row is older.
+    return phoneOrder > 0L && watermark.phoneOrder > 0L && phoneOrder < watermark.phoneOrder
+  }
+
+  private fun readMedicationDoseWatermarksLocked(prefs: android.content.SharedPreferences): LinkedHashMap<String, MedicationDoseWatermark> {
+    val out = LinkedHashMap<String, MedicationDoseWatermark>()
+    val raw = prefs.getString(MEDICATION_DOSE_WATERMARKS_KEY, null) ?: return out
+    try {
+      val obj = JSONObject(raw)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val entry = obj.optJSONObject(k) ?: continue
+        out[k] = MedicationDoseWatermark(
+          clientId = entry.optString("clientId", ""),
+          watchTs = entry.optLong("watchTs", 0L),
+          watchSeq = entry.optLong("watchSeq", 0L),
+          phoneOrder = entry.optLong("phoneOrder", 0L)
+        )
+      }
+    } catch (_: Throwable) {}
+    return out
+  }
+
+  private fun isMedicationDoseActionSuperseded(
+    context: Context,
+    doseKey: String,
+    clientId: String,
+    watchTs: Long,
+    watchSeq: Long,
+    phoneOrder: Long
+  ): Boolean {
+    val appCtx = context.applicationContext
+    val watermark = synchronized(medicationDoseOrderLock) {
+      val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      readMedicationDoseWatermarksLocked(prefs)[doseKey]
+    } ?: return false
+    return isMedicationActionOlderThan(clientId, watchTs, watchSeq, phoneOrder, watermark)
+  }
+
+  private fun purgeOlderQueuedMedicationDoseActions(
+    context: Context,
+    ownerId: String,
+    entryDate: String,
+    medicationId: String,
+    scheduleId: String,
+    watermark: MedicationDoseWatermark,
+    expectedEpoch: Long?
+  ) {
+    val appCtx = context.applicationContext
+    var scheduleRetryForDeferred = false
+    synchronized(inboundLock) {
+      val curEpoch = deferredOwnerEpoch.get()
+      if (expectedEpoch != null && curEpoch != expectedEpoch) return
+      fun shouldDropRow(raw: String): Boolean {
+        return try {
+          val obj = JSONObject(raw)
+          if (obj.optString("type", "").trim() != "medicationTaken") return false
+          if (obj.optString("ownerId", "").trim() != ownerId) return false
+          if (obj.optString("entryDate", "").trim() != entryDate) return false
+          if (obj.optString("medicationId", "").trim() != medicationId) return false
+          if (obj.optString("scheduleId", "").trim() != scheduleId) return false
+          val rowClientId = obj.optString("clientId", "").trim()
+          val rowWatchTs = obj.optLong("watchTs", 0L).takeIf { it > 0L } ?: 0L
+          val rowWatchSeq = obj.optLong("watchSeq", 0L).takeIf { it > 0L } ?: 0L
+          val rowPhoneOrder = obj.optLong("phoneOrder", 0L).takeIf { it > 0L }
+            ?: synchronized(medicationDoseOrderLock) {
+              if (rowClientId.isNotEmpty()) medicationFirstSeenOrder["$ownerId|$rowClientId"] ?: 0L else 0L
+            }
+          isMedicationActionOlderThan(rowClientId, rowWatchTs, rowWatchSeq, rowPhoneOrder, watermark)
+        } catch (_: Throwable) {
+          false
+        }
+      }
+      val file = inboundQueueFile(appCtx)
+      if (file.exists()) {
+        val retained = JSONArray()
+        var removedAny = false
+        var readOk = true
+        try {
+          val arr = JSONArray(file.readText(Charsets.UTF_8))
+          for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            if (raw.isEmpty()) continue
+            if (shouldDropRow(raw)) {
+              removedAny = true
+            } else {
+              retained.put(raw)
+            }
+          }
+        } catch (_: Throwable) {
+          readOk = false
+        }
+        if (readOk && removedAny) {
+          writeInboundQueueAtomicallyLocked(file, retained)
+        }
+      }
+      if (deferredLiveMessages.isNotEmpty() || deferredLiveMessagesFile(appCtx).exists()) {
+        val loaded = ensureDeferredLiveMessagesLoadedUnderInboundLock(appCtx, curEpoch)
+        val removedDeferred = deferredLiveMessages.removeAll { item -> shouldDropRow(item.json) }
+        if (removedDeferred) {
+          val persisted = loaded && persistDeferredLiveMessagesUnderInboundLock(appCtx, curEpoch)
+          if (!persisted) {
+            deferredLivePersistDirty = true
+            scheduleRetryForDeferred = true
+          }
+        }
+      }
+    }
+    if (scheduleRetryForDeferred) {
+      scheduleRetainedDrainRetry(appCtx)
+    }
+  }
+
+  private fun recordSettledMedicationDoseWatermark(
+    context: Context,
+    ownerId: String,
+    entryDate: String,
+    medicationId: String,
+    scheduleId: String,
+    clientId: String,
+    watchTs: Long,
+    watchSeq: Long,
+    phoneOrder: Long,
+    expectedEpoch: Long?
+  ): Boolean {
+    val appCtx = context.applicationContext
+    val doseKey = medicationDoseKey(ownerId, entryDate, medicationId, scheduleId)
+    val nextWatermark = MedicationDoseWatermark(
+      clientId = clientId.trim(),
+      watchTs = watchTs,
+      watchSeq = watchSeq,
+      phoneOrder = phoneOrder
+    )
+    var persisted = false
+    val shouldPurge = synchronized(medicationDoseOrderLock) {
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return@synchronized false
+      val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val map = readMedicationDoseWatermarksLocked(prefs)
+      val existing = map[doseKey]
+      if (existing != null && isMedicationActionOlderThan(clientId, watchTs, watchSeq, phoneOrder, existing)) {
+        persisted = true
+        return@synchronized false
+      }
+      map.remove(doseKey)
+      map[doseKey] = nextWatermark
+      while (map.size > 128) {
+        val oldest = map.keys.iterator().next()
+        map.remove(oldest)
+      }
+      val outObj = JSONObject()
+      for ((k, v) in map) {
+        outObj.put(
+          k,
+          JSONObject()
+            .put("clientId", v.clientId)
+            .put("watchTs", v.watchTs)
+            .put("watchSeq", v.watchSeq)
+            .put("phoneOrder", v.phoneOrder)
+        )
+      }
+      persisted = try {
+        prefs.edit().putString(MEDICATION_DOSE_WATERMARKS_KEY, outObj.toString()).commit()
+      } catch (_: Throwable) {
+        false
+      }
+      persisted
+    }
+    if (shouldPurge) {
+      purgeOlderQueuedMedicationDoseActions(
+        context = appCtx,
+        ownerId = ownerId,
+        entryDate = entryDate,
+        medicationId = medicationId,
+        scheduleId = scheduleId,
+        watermark = nextWatermark,
+        expectedEpoch = expectedEpoch
+      )
+    }
+    return persisted
+  }
+
+  private fun recordForegroundMedicationDispatch(
+    ownerId: String,
+    entryDate: String,
+    medicationId: String,
+    scheduleId: String,
+    clientId: String,
+    watchTs: Long,
+    watchSeq: Long,
+    phoneOrder: Long,
+    epoch: Long
+  ) {
+    val cleanId = clientId.trim()
+    if (cleanId.isEmpty() || entryDate.isEmpty() || medicationId.isEmpty() || ownerId.isEmpty()) return
+    synchronized(medicationDoseOrderLock) {
+      putBoundedLocked(
+        pendingForegroundMedActions,
+        cleanId,
+        PendingForegroundMedicationAction(
+          ownerId = ownerId,
+          entryDate = entryDate,
+          medicationId = medicationId,
+          scheduleId = scheduleId,
+          clientId = cleanId,
+          watchTs = watchTs,
+          watchSeq = watchSeq,
+          phoneOrder = phoneOrder,
+          epoch = epoch
+        ),
+        maxSize = 128
+      )
+    }
+  }
+
+  internal fun recordForegroundMedicationAck(context: Context, clientId: String, ok: Boolean) {
+    val cleanId = clientId.trim()
+    if (cleanId.isEmpty()) return
+    val action = synchronized(medicationDoseOrderLock) {
+      pendingForegroundMedActions.remove(cleanId)
+    } ?: return
+    if (!ok) return
+    recordSettledMedicationDoseWatermark(
+      context = context,
+      ownerId = action.ownerId,
+      entryDate = action.entryDate,
+      medicationId = action.medicationId,
+      scheduleId = action.scheduleId,
+      clientId = action.clientId,
+      watchTs = action.watchTs,
+      watchSeq = action.watchSeq,
+      phoneOrder = action.phoneOrder,
+      expectedEpoch = action.epoch
+    )
+  }
+
+  private fun readBoundedStringMapLocked(
+    prefs: android.content.SharedPreferences,
+    key: String
+  ): LinkedHashMap<String, String> {
+    val out = LinkedHashMap<String, String>()
+    val raw = prefs.getString(key, null) ?: return out
+    try {
+      val obj = JSONObject(raw)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optString(k, "")
+        if (v.isNotEmpty()) out[k] = v
+      }
+    } catch (_: Throwable) {}
+    return out
+  }
+
+  private fun writeBoundedStringMapLocked(
+    editor: android.content.SharedPreferences.Editor,
+    key: String,
+    map: LinkedHashMap<String, String>,
+    maxSize: Int = 32
+  ) {
+    while (map.size > maxSize) {
+      val oldest = map.keys.iterator().next()
+      map.remove(oldest)
+    }
+    if (map.isEmpty()) {
+      editor.remove(key)
+    } else {
+      val obj = JSONObject()
+      for ((k, v) in map) {
+        obj.put(k, v)
+      }
+      editor.putString(key, obj.toString())
+    }
+  }
+
+  private fun readBoundedLongMapLocked(
+    prefs: android.content.SharedPreferences,
+    key: String
+  ): LinkedHashMap<String, Long> {
+    val out = LinkedHashMap<String, Long>()
+    val raw = prefs.getString(key, null) ?: return out
+    try {
+      val obj = JSONObject(raw)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optLong(k, 0L)
+        if (v > 0L) out[k] = v
+      }
+    } catch (_: Throwable) {}
+    return out
+  }
+
+  private fun writeBoundedLongMapLocked(
+    editor: android.content.SharedPreferences.Editor,
+    key: String,
+    map: LinkedHashMap<String, Long>,
+    maxSize: Int = 32
+  ) {
+    while (map.size > maxSize) {
+      val oldest = map.keys.iterator().next()
+      map.remove(oldest)
+    }
+    if (map.isEmpty()) {
+      editor.remove(key)
+    } else {
+      val obj = JSONObject()
+      for ((k, v) in map) {
+        obj.put(k, v)
+      }
+      editor.putString(key, obj.toString())
+    }
+  }
+
+  private fun watchGenMapKey(producerNodeId: String, watchAccountGen: Long): String {
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) "$cleanNode|$watchAccountGen" else watchAccountGen.toString()
+  }
+
+  private fun retiredWatchAccountGenFloorLocked(
+    prefs: android.content.SharedPreferences,
+    producerNodeId: String
+  ): Long {
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) {
+      readBoundedLongMapLocked(prefs, RETIRED_WATCH_ACCOUNT_GEN_FLOOR_BY_NODE_KEY)[cleanNode] ?: 0L
+    } else {
+      prefs.getLong(RETIRED_WATCH_ACCOUNT_GEN_FLOOR_KEY, 0L)
+    }
+  }
+
+  private fun recordMaxObservedWatchAccountGenLocked(
+    prefs: android.content.SharedPreferences,
+    editor: android.content.SharedPreferences.Editor,
+    producerNodeId: String,
+    watchAccountGen: Long
+  ): Boolean {
+    if (watchAccountGen <= 0L) return false
+    val cleanNode = producerNodeId.trim()
+    return if (cleanNode.isNotEmpty()) {
+      val map = readBoundedLongMapLocked(prefs, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY)
+      val prev = map[cleanNode] ?: 0L
+      if (watchAccountGen > prev) {
+        map.remove(cleanNode)
+        map[cleanNode] = watchAccountGen
+        writeBoundedLongMapLocked(editor, MAX_OBSERVED_WATCH_ACCOUNT_GEN_BY_NODE_KEY, map)
+        true
+      } else {
+        false
+      }
+    } else {
+      val prev = prefs.getLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, 0L)
+      if (watchAccountGen > prev) {
+        editor.putLong(MAX_OBSERVED_WATCH_ACCOUNT_GEN_KEY, watchAccountGen)
+        true
+      } else {
+        false
+      }
+    }
+  }
+
+  internal fun recordWatchWorkoutStartAssociation(
+    context: Context,
+    sessionId: String?,
+    ownerId: String?,
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = ""
+  ) {
+    val cleanOwner = ownerId?.trim().orEmpty()
+    val cleanSessionId = sessionId?.trim().orEmpty()
+    if (cleanOwner.isEmpty() || (cleanSessionId.isEmpty() && watchAccountGen <= 0L)) return
+    val appCtx = context.applicationContext
+    synchronized(credentialsStateLock) {
+      val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val activeOwner = prefs.getString(TELEMETRY_OWNER_KEY, "")?.trim().orEmpty()
+      if (activeOwner.isEmpty() || activeOwner != cleanOwner) return
+      val editor = prefs.edit()
+      if (cleanSessionId.isNotEmpty()) {
+        val sessionOwners = readBoundedStringMapLocked(prefs, KNOWN_WORKOUT_SESSION_OWNERS_KEY)
+        sessionOwners.remove(cleanSessionId)
+        sessionOwners[cleanSessionId] = cleanOwner
+        writeBoundedStringMapLocked(editor, KNOWN_WORKOUT_SESSION_OWNERS_KEY, sessionOwners)
+      }
+      if (watchAccountGen > 0L) {
+        val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
+        if (watchAccountGen > retiredFloor) {
+          val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
+          val genKey = watchGenMapKey(producerNodeId, watchAccountGen)
+          if (genOwners[genKey].isNullOrEmpty() || genOwners[genKey] == cleanOwner) {
+            genOwners.remove(genKey)
+            genOwners[genKey] = cleanOwner
+            writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
+          }
+          recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, watchAccountGen)
+        }
+      }
+      editor.apply()
+    }
+  }
+
+  private fun recordIncomingWatchOwnershipLocked(
+    appCtx: Context,
+    payload: Map<String, Any?>,
+    watchAccountGen: Long,
+    producerNodeId: String = ""
+  ) {
+    val explicitOwner = (payload["ownerId"] as? String)?.trim().orEmpty().ifEmpty {
+      (payload["serverId"] as? String)?.trim().orEmpty()
+    }
+    val sessionId = (payload["sessionId"] as? String)?.trim().orEmpty()
+    val payloadAccountGen = asDouble(payload["accountGen"])?.toLong()?.takeIf { it > 0L } ?: 0L
+    val effectiveWatchGen = if (watchAccountGen > 0L) watchAccountGen else payloadAccountGen
+    if (explicitOwner.isEmpty() && effectiveWatchGen <= 0L) return
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val activeOwner = prefs.getString(TELEMETRY_OWNER_KEY, "")?.trim().orEmpty()
+    val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
+    val editor = prefs.edit()
+    var mutated = false
+    if (explicitOwner.isNotEmpty() && effectiveWatchGen > 0L) {
+      val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
+      val genKey = watchGenMapKey(producerNodeId, effectiveWatchGen)
+      if (genOwners[genKey].isNullOrEmpty()) {
+        genOwners[genKey] = explicitOwner
+        writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
+        mutated = true
+      }
+    }
+    if (
+      effectiveWatchGen > 0L &&
+      (
+        (explicitOwner.isNotEmpty() && explicitOwner == activeOwner) ||
+          (explicitOwner.isEmpty() && !prefs.getBoolean(HR_OWNER_SWITCH_OCCURRED_KEY, false))
+      )
+    ) {
+      if (recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, effectiveWatchGen)) {
+        mutated = true
+      }
+    }
+    if (
+      explicitOwner.isNotEmpty() &&
+      explicitOwner == activeOwner &&
+      sessionId.isNotEmpty() &&
+      (effectiveWatchGen == 0L || effectiveWatchGen > retiredFloor)
+    ) {
+      val sessionOwners = readBoundedStringMapLocked(prefs, KNOWN_WORKOUT_SESSION_OWNERS_KEY)
+      val existing = sessionOwners[sessionId]
+      if (existing == null || existing == explicitOwner) {
+        sessionOwners.remove(sessionId)
+        sessionOwners[sessionId] = explicitOwner
+        writeBoundedStringMapLocked(editor, KNOWN_WORKOUT_SESSION_OWNERS_KEY, sessionOwners)
+        mutated = true
+      }
+    }
+    if (mutated) {
+      editor.apply()
+    }
+  }
+
+  /**
+   * Resolves and validates the producer owner for an incoming `heartRateBatch`
+   * while holding [credentialsStateLock]. Rejects batches from retired watch
+   * generations (scoped per producer node so a replacement watch starting at
+   * generation 1 is not blocked by an old watch's retired floor) or prior
+   * accounts, and refuses to relabel unassociated legacy batches to a new owner
+   * after an account switch or logout.
+   */
+  private fun resolveVerifiedHeartRateBatchOwnerLocked(
+    appCtx: Context,
+    payload: Map<String, Any?>,
+    watchAccountGen: Long,
+    producerNodeId: String = ""
+  ): String? {
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val activeOwner = prefs.getString(TELEMETRY_OWNER_KEY, "")?.trim().orEmpty()
+    if (activeOwner.isEmpty()) return null
+
+    val explicitOwner = (payload["ownerId"] as? String)?.trim().orEmpty()
+    // Detached batches must explicitly carry their owning config id so an
+    // ownerless/malformed detached payload is dropped rather than attributed
+    // to whichever config happens to be active on the phone.
+    if (payload["allowDetachedSync"] == true && explicitOwner.isEmpty()) return null
+    val payloadAccountGen = asDouble(payload["accountGen"])?.toLong()?.takeIf { it > 0L } ?: 0L
+    val effectiveWatchGen = if (watchAccountGen > 0L) watchAccountGen else payloadAccountGen
+    val sessionId = (payload["sessionId"] as? String)?.trim().orEmpty()
+
+    val retiredFloor = retiredWatchAccountGenFloorLocked(prefs, producerNodeId)
+    val genKey = if (effectiveWatchGen > 0L) watchGenMapKey(producerNodeId, effectiveWatchGen) else ""
+    val genOwner = if (genKey.isNotEmpty()) {
+      readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)[genKey]
+    } else {
+      null
+    }
+    val sessOwner = if (sessionId.isNotEmpty()) {
+      readBoundedStringMapLocked(prefs, KNOWN_WORKOUT_SESSION_OWNERS_KEY)[sessionId]
+    } else {
+      null
+    }
+
+    // Reject any conflicting or retired ownership signal BEFORE accepting any match.
+    if (explicitOwner.isNotEmpty() && explicitOwner != activeOwner) return null
+    if (effectiveWatchGen > 0L && effectiveWatchGen <= retiredFloor) return null
+    if (!genOwner.isNullOrEmpty() && genOwner != activeOwner) return null
+    if (!sessOwner.isNullOrEmpty() && sessOwner != activeOwner) return null
+
+    val positiveMatch =
+      explicitOwner == activeOwner ||
+        genOwner == activeOwner ||
+        sessOwner == activeOwner
+    if (!positiveMatch && prefs.getBoolean(HR_OWNER_SWITCH_OCCURRED_KEY, false)) {
+      return null
+    }
+
+    if (effectiveWatchGen > 0L) {
+      val editor = prefs.edit()
+      var mutated = false
+      if (positiveMatch && genOwner.isNullOrEmpty()) {
+        val genOwners = readBoundedStringMapLocked(prefs, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY)
+        genOwners[genKey] = activeOwner
+        writeBoundedStringMapLocked(editor, WATCH_ACCOUNT_GEN_OWNER_MAP_KEY, genOwners)
+        mutated = true
+      }
+      if (recordMaxObservedWatchAccountGenLocked(prefs, editor, producerNodeId, effectiveWatchGen)) {
+        mutated = true
+      }
+      if (mutated) {
+        editor.apply()
+      }
+    }
+    return activeOwner
+  }
+
   private suspend fun performHeadlessMedicationTaken(
     context: Context,
     clientId: String,
@@ -3796,15 +7716,40 @@ internal object WatchConnectivityHub {
     taken: Boolean,
     skipped: Boolean,
     payloadOwner: String,
-    rawJson: String?
+    rawJson: String?,
+    expectedEpoch: Long? = null,
+    watchTs: Long = 0L,
+    watchSeq: Long = 0L,
+    phoneOrder: Long = 0L
   ) {
-    if (entryDate.isEmpty() || medicationId.isEmpty() || payloadOwner.isEmpty()) return
+    if (entryDate.isEmpty() || medicationId.isEmpty() || payloadOwner.isEmpty()) {
+      removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+      return
+    }
+    val doseKey = medicationDoseKey(payloadOwner, entryDate, medicationId, scheduleId)
+    val effectivePhoneOrder = if (phoneOrder > 0L) phoneOrder else resolveMedicationPhoneOrder(context, payloadOwner, clientId)
     val doseMutex = medicationDoseMutex(payloadOwner, entryDate, medicationId, scheduleId)
     doseMutex.withLock {
       withContext(Dispatchers.IO) {
-        val creds = acquireHeadlessCredentials(context, payloadOwner)
+        if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+          return@withContext
+        }
+        if (isMedicationDoseActionSuperseded(context, doseKey, clientId, watchTs, watchSeq, effectivePhoneOrder)) {
+          removeCompletedHeadlessInbound(context, clientId, "medicationTaken", payloadOwner, rawJson, expectedEpoch)
+          if (
+            (expectedEpoch == null || deferredOwnerEpoch.get() == expectedEpoch) &&
+            activeOwnerId(context) == payloadOwner
+          ) {
+            sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
+          }
+          return@withContext
+        }
+        val creds = acquireHeadlessCredentials(context, payloadOwner, expectedEpoch)
         if (creds == null) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
+          if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+            return@withContext
+          }
+          if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           return@withContext
         }
         val encDate = URLEncoder.encode(entryDate, "UTF-8")
@@ -3820,12 +7765,12 @@ internal object WatchConnectivityHub {
         }
         if (lStatus !in 200..299 || lBody.isNullOrBlank()) {
           if (lStatus == 400 || lStatus == 422) {
-            removeQueuedInboundEvent(context, clientId, type = "medicationTaken", ownerId = payloadOwner)
+            removeCompletedHeadlessInbound(context, clientId, "medicationTaken", payloadOwner, rawJson, expectedEpoch)
             if (isHeadlessOwnerStillActive(context, creds)) {
               sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
             }
           } else if (rawJson != null) {
-            enqueueInboundJson(context, rawJson)
+            enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           }
           return@withContext
         }
@@ -3852,7 +7797,7 @@ internal object WatchConnectivityHub {
               HeadlessLegacyMedicationFallback.OWNER_RETIRED -> return@withContext
               HeadlessLegacyMedicationFallback.RETRY_LATER -> {
                 if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-                  enqueueInboundJson(context, rawJson)
+                  enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
                 }
                 return@withContext
               }
@@ -3911,8 +7856,24 @@ internal object WatchConnectivityHub {
             return@withContext
           }
           if (wStatus in 200..299 || (!wantSkip && !taken && wStatus == 404)) {
-            removeQueuedInboundEvent(context, clientId, type = "medicationTaken", ownerId = payloadOwner)
             if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+            val watermarkSaved = recordSettledMedicationDoseWatermark(
+              context = context,
+              ownerId = payloadOwner,
+              entryDate = entryDate,
+              medicationId = medicationId,
+              scheduleId = scheduleId,
+              clientId = clientId,
+              watchTs = watchTs,
+              watchSeq = watchSeq,
+              phoneOrder = effectivePhoneOrder,
+              expectedEpoch = expectedEpoch
+            )
+            if (!watermarkSaved) {
+              if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
+              return@withContext
+            }
+            removeCompletedHeadlessInbound(context, clientId, "medicationTaken", payloadOwner, rawJson, expectedEpoch)
             val nextDoseStatus = when {
               wantSkip -> "skipped"
               taken -> "taken"
@@ -3933,15 +7894,15 @@ internal object WatchConnectivityHub {
               mapOf("domain" to "medications", "ownerId" to payloadOwner, "entryDate" to entryDate)
             )
           } else if (wStatus == 400 || wStatus == 422) {
-            removeQueuedInboundEvent(context, clientId, type = "medicationTaken", ownerId = payloadOwner)
+            removeCompletedHeadlessInbound(context, clientId, "medicationTaken", payloadOwner, rawJson, expectedEpoch)
             if (isHeadlessOwnerStillActive(context, creds)) {
               sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
             }
           } else if (rawJson != null) {
-            enqueueInboundJson(context, rawJson)
+            enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           }
         } catch (_: Throwable) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
+          if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         }
       }
     }
@@ -3953,11 +7914,14 @@ internal object WatchConnectivityHub {
     presetId: String,
     requestedStartedAt: Long?,
     payloadOwner: String,
-    rawJson: String?
+    rawJson: String?,
+    expectedEpoch: Long? = null
   ) {
-    val creds = acquireHeadlessCredentials(context, payloadOwner)
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+    val creds = acquireHeadlessCredentials(context, payloadOwner, expectedEpoch)
     if (creds == null) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     val readCachedFastRev: () -> Long = {
@@ -3978,7 +7942,7 @@ internal object WatchConnectivityHub {
         val (freshKnown, freshFast) = fetchFreshFastState(creds)
         if (!freshKnown) {
           if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-            enqueueInboundJson(context, rawJson)
+            enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           }
           if (isHeadlessOwnerStillActive(context, creds)) {
             scheduleHeadlessFastReconcile(
@@ -3986,12 +7950,13 @@ internal object WatchConnectivityHub {
               ownerId = payloadOwner,
               expectedGeneration = creds.generation,
               clientId = clientId,
-              queueType = "fastStart"
+              queueType = "fastStart",
+              expectedEpoch = expectedEpoch
             )
           }
           return
         }
-        removeQueuedInboundEvent(context, clientId, type = "fastStart", ownerId = payloadOwner)
+        removeCompletedHeadlessInbound(context, clientId, "fastStart", payloadOwner, rawJson, expectedEpoch)
         clearInFlightForegroundFastStart(clientId, payloadOwner)
         if (!isHeadlessOwnerStillActive(context, creds)) return
         val settledPatchApplied = patchCachedContextAfterHeadlessWrite(
@@ -4006,9 +7971,9 @@ internal object WatchConnectivityHub {
         )
         if (!isHeadlessOwnerStillActive(context, creds)) return
         if (!settledPatchApplied) {
-          drainQueuedFastEndsForOwner(context, payloadOwner)
+          drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
           if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-            enqueueInboundJson(context, rawJson)
+            enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           }
           if (isHeadlessOwnerStillActive(context, creds)) {
             scheduleHeadlessFastReconcile(
@@ -4016,15 +7981,16 @@ internal object WatchConnectivityHub {
               ownerId = payloadOwner,
               expectedGeneration = creds.generation,
               clientId = clientId,
-              queueType = "fastStart"
+              queueType = "fastStart",
+              expectedEpoch = expectedEpoch
             )
           }
           return
         }
         cancelHeadlessFastReconcile(payloadOwner, "fastStart", clientId)
-        drainQueuedFastEndsForOwner(context, payloadOwner)
+        drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
       } else {
-        removeQueuedInboundEvent(context, clientId, type = "fastStart", ownerId = payloadOwner)
+        removeCompletedHeadlessInbound(context, clientId, "fastStart", payloadOwner, rawJson, expectedEpoch)
         clearInFlightForegroundFastStart(clientId, payloadOwner)
         if (isHeadlessOwnerStillActive(context, creds)) {
           sendMessageOrTransfer(
@@ -4032,7 +7998,7 @@ internal object WatchConnectivityHub {
             mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
             durable = false
           )
-          drainQueuedFastEndsForOwner(context, payloadOwner)
+          drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
         }
       }
       return
@@ -4046,7 +8012,7 @@ internal object WatchConnectivityHub {
       else -> null
     }
     if (presetSpec == null) {
-      removeQueuedInboundEvent(context, clientId, type = "fastStart", ownerId = payloadOwner)
+      removeCompletedHeadlessInbound(context, clientId, "fastStart", payloadOwner, rawJson, expectedEpoch)
       clearInFlightForegroundFastStart(clientId, payloadOwner)
       if (isHeadlessOwnerStillActive(context, creds)) {
         sendMessageOrTransfer(
@@ -4059,7 +8025,7 @@ internal object WatchConnectivityHub {
           ),
           durable = false
         )
-        drainQueuedFastEndsForOwner(context, payloadOwner)
+        drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
       }
       return
     }
@@ -4068,12 +8034,12 @@ internal object WatchConnectivityHub {
     val (cStatus, cBody) = performHeadlessHttp(creds, "/api/fasting/current", "GET", null)
     if (cStatus == HEADLESS_HTTP_OWNER_RETIRED) return
     if (cStatus !in 200..299 || cBody == null) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     val trimmed = cBody.trim()
     if (trimmed.isEmpty()) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     val existingManualFast: JSONObject? = if (trimmed == "null") {
@@ -4083,7 +8049,7 @@ internal object WatchConnectivityHub {
         val currentObj = JSONObject(trimmed)
         if (currentObj.optBoolean("is_auto_calculated", false)) null else currentObj
       } catch (_: Throwable) {
-        if (rawJson != null) enqueueInboundJson(context, rawJson)
+        if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         return
       }
     }
@@ -4134,14 +8100,14 @@ internal object WatchConnectivityHub {
       if (sStatus == HEADLESS_HTTP_OWNER_RETIRED) return
       if (sStatus !in 200..299) {
         if (sStatus == 400 || sStatus == 422) {
-          removeQueuedInboundEvent(context, clientId, type = "fastStart", ownerId = payloadOwner)
+          removeCompletedHeadlessInbound(context, clientId, "fastStart", payloadOwner, rawJson, expectedEpoch)
           if (isHeadlessOwnerStillActive(context, creds)) {
             recordFastStartClientSettled(context, payloadOwner, clientId, ok = false)
             sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
-            drainQueuedFastEndsForOwner(context, payloadOwner)
+            drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
           }
         } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         }
         return
       }
@@ -4213,7 +8179,7 @@ internal object WatchConnectivityHub {
         !existingManualFast.optBoolean("is_eating_window", false) &&
         !isTerminalFastJson(existingManualFast)
       ) {
-        if (rawJson != null) enqueueInboundJson(context, rawJson)
+        if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         return
       }
       if (parsedExisting == null || !isMatchingFastJsonForStart(existingManualFast, clientId, requestedStartedAt)) {
@@ -4221,7 +8187,7 @@ internal object WatchConnectivityHub {
       }
       confirmedFastJson = parsedExisting
     }
-    removeQueuedInboundEvent(context, clientId, type = "fastStart", ownerId = payloadOwner)
+    removeCompletedHeadlessInbound(context, clientId, "fastStart", payloadOwner, rawJson, expectedEpoch)
     if (!isHeadlessOwnerStillActive(context, creds)) return
     recordFastStartClientSettled(context, payloadOwner, clientId, ok = true)
     var fastAckSent = if (!replayRefreshFailed) {
@@ -4273,12 +8239,12 @@ internal object WatchConnectivityHub {
     }
     if (confirmedFastId != null) startSyncEvent["fastId"] = confirmedFastId
     activeModule?.emitEvent("onWatchServerSynced", startSyncEvent)
-    drainQueuedFastEndsForOwner(context, payloadOwner)
+    drainQueuedFastEndsForOwner(context, payloadOwner, expectedEpoch)
     if (fastAckSent) {
       cancelHeadlessFastReconcile(payloadOwner, "fastStart", clientId)
     } else {
       if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-        enqueueInboundJson(context, rawJson)
+        enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       }
       if (isHeadlessOwnerStillActive(context, creds)) {
         scheduleHeadlessFastReconcile(
@@ -4286,7 +8252,8 @@ internal object WatchConnectivityHub {
           ownerId = payloadOwner,
           expectedGeneration = creds.generation,
           clientId = clientId,
-          queueType = "fastStart"
+          queueType = "fastStart",
+          expectedEpoch = expectedEpoch
         )
       }
     }
@@ -4295,17 +8262,25 @@ internal object WatchConnectivityHub {
   internal suspend fun drainQueuedFastEndsForOwnerUnderMutex(context: Context, payloadOwner: String) {
     if (payloadOwner.isEmpty()) return
     val appCtx = context.applicationContext
+    val drainEpoch = deferredOwnerEpoch.get()
     val fastMutex = fastOwnerMutex(payloadOwner)
     fastMutex.withLock {
       withContext(Dispatchers.IO) {
-        drainQueuedFastEndsForOwner(appCtx, payloadOwner)
+        if (deferredOwnerEpoch.get() != drainEpoch) return@withContext
+        drainQueuedFastEndsForOwner(appCtx, payloadOwner, expectedEpoch = drainEpoch)
       }
     }
   }
 
-  private suspend fun drainQueuedFastEndsForOwner(context: Context, payloadOwner: String) {
+  private suspend fun drainQueuedFastEndsForOwner(
+    context: Context,
+    payloadOwner: String,
+    expectedEpoch: Long? = null
+  ) {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
     val queuedEnds = peekQueuedFastEndsForOwnerIfNoQueuedStart(context, payloadOwner)
     for (endRaw in queuedEnds) {
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
       val map = try {
         jsonObjectToMap(JSONObject(endRaw))
       } catch (_: Throwable) {
@@ -4322,7 +8297,8 @@ internal object WatchConnectivityHub {
         requestedStartedAt = endRequestedStartedAt,
         requestedEndedAt = endRequestedEndedAt,
         payloadOwner = payloadOwner,
-        rawJson = endRaw
+        rawJson = endRaw,
+        expectedEpoch = expectedEpoch
       )
     }
   }
@@ -4334,11 +8310,14 @@ internal object WatchConnectivityHub {
     requestedStartedAt: Long?,
     requestedEndedAt: Long?,
     payloadOwner: String,
-    rawJson: String?
+    rawJson: String?,
+    expectedEpoch: Long? = null
   ) {
-    val creds = acquireHeadlessCredentials(context, payloadOwner)
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+    val creds = acquireHeadlessCredentials(context, payloadOwner, expectedEpoch)
     if (creds == null) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     val readCachedFastRev: () -> Long = {
@@ -4352,7 +8331,7 @@ internal object WatchConnectivityHub {
       initialFast: JSONObject?,
       observedFastRev: Long
     ) {
-      removeQueuedInboundEvent(context, clientId, type = "fastEnd", ownerId = payloadOwner)
+      removeCompletedHeadlessInbound(context, clientId, "fastEnd", payloadOwner, rawJson, expectedEpoch)
       if (!isHeadlessOwnerStillActive(context, creds)) return
       recordFastEndClientSettled(context, payloadOwner, clientId, initialFast)
       var endAckSent = patchCachedContextAfterHeadlessWrite(
@@ -4387,7 +8366,7 @@ internal object WatchConnectivityHub {
         cancelHeadlessFastReconcile(payloadOwner, "fastEnd", clientId)
       } else {
         if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-          enqueueInboundJson(context, rawJson)
+          enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         }
         if (isHeadlessOwnerStillActive(context, creds)) {
           scheduleHeadlessFastReconcile(
@@ -4395,7 +8374,8 @@ internal object WatchConnectivityHub {
             ownerId = payloadOwner,
             expectedGeneration = creds.generation,
             clientId = clientId,
-            queueType = "fastEnd"
+            queueType = "fastEnd",
+            expectedEpoch = expectedEpoch
           )
         }
       }
@@ -4410,7 +8390,7 @@ internal object WatchConnectivityHub {
       val (freshKnown, freshFast) = fetchFreshFastState(creds)
       if (!freshKnown) {
         if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-          enqueueInboundJson(context, rawJson)
+          enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         }
         if (isHeadlessOwnerStillActive(context, creds)) {
           scheduleHeadlessFastReconcile(
@@ -4418,12 +8398,13 @@ internal object WatchConnectivityHub {
             ownerId = payloadOwner,
             expectedGeneration = creds.generation,
             clientId = clientId,
-            queueType = "fastEnd"
+            queueType = "fastEnd",
+            expectedEpoch = expectedEpoch
           )
         }
         return
       }
-      removeQueuedInboundEvent(context, clientId, type = "fastEnd", ownerId = payloadOwner)
+      removeCompletedHeadlessInbound(context, clientId, "fastEnd", payloadOwner, rawJson, expectedEpoch)
       if (!isHeadlessOwnerStillActive(context, creds)) return
       val settledAckSent = patchCachedContextAfterHeadlessWrite(
         context = context,
@@ -4440,32 +8421,33 @@ internal object WatchConnectivityHub {
         cancelHeadlessFastReconcile(payloadOwner, "fastEnd", clientId)
       } else {
         if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         }
         scheduleHeadlessFastReconcile(
           context = context,
           ownerId = payloadOwner,
           expectedGeneration = creds.generation,
           clientId = clientId,
-          queueType = "fastEnd"
+          queueType = "fastEnd",
+          expectedEpoch = expectedEpoch
         )
       }
       return
     }
     if (hasQueuedFastStartForOwner(context, payloadOwner)) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     var fastReadRev = readCachedFastRev()
     val (cStatus, cBody) = performHeadlessHttp(creds, "/api/fasting/current", "GET", null)
     if (cStatus == HEADLESS_HTTP_OWNER_RETIRED) return
     if (cStatus !in 200..299 || cBody == null) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     val trimmed = cBody.trim()
     if (trimmed.isEmpty()) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
     var settledFastJson: JSONObject? = null
@@ -4476,7 +8458,7 @@ internal object WatchConnectivityHub {
           if (!obj.optBoolean("is_eating_window", false)) {
             val calculatedFast = toWatchFastJson(obj)
             if (calculatedFast == null) {
-              if (rawJson != null) enqueueInboundJson(context, rawJson)
+              if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
               return
             }
             settledFastJson = calculatedFast
@@ -4485,12 +8467,12 @@ internal object WatchConnectivityHub {
           val id = if (obj.has("id") && !obj.isNull("id")) obj.optString("id", "").trim() else ""
           val startTime = if (obj.has("start_time") && !obj.isNull("start_time")) obj.optString("start_time", "").trim() else ""
           if (id.isEmpty() || startTime.isEmpty()) {
-            if (rawJson != null) enqueueInboundJson(context, rawJson)
+            if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
             return
           }
           val serverStartedAtMs = parseIsoMillis(startTime)
           if (requestedFastId.isNullOrEmpty() && requestedStartedAt == null) {
-            removeQueuedInboundEvent(context, clientId, type = "fastEnd", ownerId = payloadOwner)
+            removeCompletedHeadlessInbound(context, clientId, "fastEnd", payloadOwner, rawJson, expectedEpoch)
             if (isHeadlessOwnerStillActive(context, creds)) {
               sendMessageOrTransfer(
                 context,
@@ -4515,7 +8497,7 @@ internal object WatchConnectivityHub {
               !obj.optBoolean("is_eating_window", false) &&
               !isTerminalFastJson(obj)
             ) {
-              if (rawJson != null) enqueueInboundJson(context, rawJson)
+              if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
               return
             }
             finishFastEndWithReconciliation(activeWatchFast, fastReadRev)
@@ -4538,12 +8520,12 @@ internal object WatchConnectivityHub {
           if (eStatus == HEADLESS_HTTP_OWNER_RETIRED) return
           if (eStatus !in 200..299) {
             if (eStatus == 400 || eStatus == 422) {
-              removeQueuedInboundEvent(context, clientId, type = "fastEnd", ownerId = payloadOwner)
+              removeCompletedHeadlessInbound(context, clientId, "fastEnd", payloadOwner, rawJson, expectedEpoch)
               if (isHeadlessOwnerStillActive(context, creds)) {
                 sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
               }
             } else if (rawJson != null) {
-              enqueueInboundJson(context, rawJson)
+              enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
             }
             return
           }
@@ -4551,12 +8533,12 @@ internal object WatchConnectivityHub {
           val (freshKnown, freshFast) = fetchFreshFastState(creds)
           if (!isHeadlessOwnerStillActive(context, creds)) return
           if (!freshKnown) {
-            removeQueuedInboundEvent(context, clientId, type = "fastEnd", ownerId = payloadOwner)
+            removeCompletedHeadlessInbound(context, clientId, "fastEnd", payloadOwner, rawJson, expectedEpoch)
             if (!isHeadlessOwnerStillActive(context, creds)) return
             recordFastEndClientSettled(context, payloadOwner, clientId, null)
             activeModule?.emitEvent("onWatchServerSynced", mapOf("domain" to "fasting", "ownerId" to payloadOwner))
             if (rawJson != null && isHeadlessOwnerStillActive(context, creds)) {
-              enqueueInboundJson(context, rawJson)
+              enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
             }
             if (isHeadlessOwnerStillActive(context, creds)) {
               scheduleHeadlessFastReconcile(
@@ -4564,7 +8546,8 @@ internal object WatchConnectivityHub {
                 ownerId = payloadOwner,
                 expectedGeneration = creds.generation,
                 clientId = clientId,
-                queueType = "fastEnd"
+                queueType = "fastEnd",
+                expectedEpoch = expectedEpoch
               )
             }
             return
@@ -4572,7 +8555,7 @@ internal object WatchConnectivityHub {
           settledFastJson = freshFast
         }
       } catch (_: Throwable) {
-        if (rawJson != null) enqueueInboundJson(context, rawJson)
+        if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
         return
       }
     }
@@ -4606,20 +8589,28 @@ internal object WatchConnectivityHub {
     payloadOwner: String,
     rawJson: String?,
     preMintedSessionId: String? = null,
-    accountGen: Long? = null
+    accountGen: Long? = null,
+    expectedEpoch: Long? = null,
+    skipInitialSessionLookup: Boolean = false,
+    producerNodeId: String = ""
   ) {
+    if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
     val cleanPreMintedId = preMintedSessionId?.trim()?.takeIf { it.isNotEmpty() }
     val presetId = presetIdStr.toIntOrNull()
-    if (cleanPreMintedId == null && presetId == null) return
+    if (cleanPreMintedId == null && presetId == null) {
+      removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+      return
+    }
 
-    val creds = acquireHeadlessCredentials(context, payloadOwner)
+    val creds = acquireHeadlessCredentials(context, payloadOwner, expectedEpoch)
     if (creds == null) {
-      if (rawJson != null) enqueueInboundJson(context, rawJson)
+      if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) return
+      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       return
     }
 
     var recoveredSessionObj: JSONObject? = null
-    if (cleanPreMintedId != null) {
+    if (cleanPreMintedId != null && !skipInitialSessionLookup) {
       val (existingStatus, existingBody) = performHeadlessHttp(
         creds,
         "/api/exercise-preset-entries/${Uri.encode(cleanPreMintedId)}",
@@ -4634,7 +8625,7 @@ internal object WatchConnectivityHub {
             null
           }
           if (recoveredSessionObj == null) {
-            if (rawJson != null) enqueueInboundJson(context, rawJson)
+            if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
             return
           }
         }
@@ -4645,16 +8636,20 @@ internal object WatchConnectivityHub {
           // Session was not created yet; proceed to preset GET + POST below.
         }
         existingStatus in 400..499 && existingStatus != 408 && existingStatus != 429 -> {
+          removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
           return
         }
         else -> {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
+          if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
           return
         }
       }
     }
 
-    if (recoveredSessionObj == null && presetId == null) return
+    if (recoveredSessionObj == null && presetId == null) {
+      removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+      return
+    }
 
     val (pStatus, pBody) = if (presetId != null) {
       performHeadlessHttp(
@@ -4669,7 +8664,9 @@ internal object WatchConnectivityHub {
     if (pStatus == HEADLESS_HTTP_OWNER_RETIRED) return
     if (recoveredSessionObj == null && (pStatus !in 200..299 || pBody.isNullOrBlank())) {
       if (pStatus !in 400..499 || pStatus == 408 || pStatus == 429) {
-        if (rawJson != null) enqueueInboundJson(context, rawJson)
+        if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
+      } else {
+        removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
       }
       return
     }
@@ -4679,6 +8676,10 @@ internal object WatchConnectivityHub {
     fun enqueueWorkoutRecovery(sessionIdForRecovery: String?) {
       val cleanId = sessionIdForRecovery?.trim()?.takeIf { it.isNotEmpty() }
       if (cleanId != null) {
+        if (cleanPreMintedId != null && cleanPreMintedId == cleanId && rawJson != null) {
+          enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
+          return
+        }
         val recoveryJson = try {
           (if (!rawJson.isNullOrEmpty()) JSONObject(rawJson) else JSONObject())
             .put("type", "workoutStartRequested")
@@ -4694,9 +8695,14 @@ internal object WatchConnectivityHub {
         } catch (_: Throwable) {
           rawJson
         }
-        if (recoveryJson != null) enqueueInboundJson(context, recoveryJson)
+        if (recoveryJson != null) {
+          val saved = enqueueInboundOrDeferRetry(context, recoveryJson, expectedEpoch)
+          if (saved && rawJson != null && recoveryJson != rawJson && cleanPreMintedId != cleanId) {
+            removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+          }
+        }
       } else if (rawJson != null) {
-        enqueueInboundJson(context, rawJson)
+        enqueueInboundOrDeferRetry(context, rawJson, expectedEpoch)
       }
     }
 
@@ -4809,7 +8815,10 @@ internal object WatchConnectivityHub {
       val sessionObj: JSONObject = if (recoveredSessionObj != null) {
           recoveredSessionObj
         } else {
-          if (reqExArr.length() == 0 || presetId == null) return
+          if (reqExArr.length() == 0 || presetId == null) {
+            removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
+            return
+          }
           val createSessionId = cleanPreMintedId ?: UUID.randomUUID().toString()
           val createReq = JSONObject().apply {
             put("id", createSessionId)
@@ -4837,6 +8846,8 @@ internal object WatchConnectivityHub {
             if (cStatus !in 400..499 || cStatus == 408 || cStatus == 429) {
               recoverySessionId = createSessionId
               enqueueWorkoutRecovery(recoverySessionId)
+            } else {
+              removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
             }
             return
           }
@@ -5048,9 +9059,17 @@ internal object WatchConnectivityHub {
           startPayload["timeCapSeconds"] = timeCapSec
         }
         if (!isHeadlessOwnerStillActive(context, creds)) return
+        recordWatchWorkoutStartAssociation(
+          context = context,
+          sessionId = sessionId,
+          ownerId = payloadOwner,
+          watchAccountGen = accountGen ?: 0L,
+          producerNodeId = producerNodeId
+        )
         val transferResult = sendMessageOrTransfer(context, startPayload, durable = true, slotKey = "latest")
         if (transferResult.durableQueued) {
-          removeQueuedWorkoutRecovery(context, sessionId, payloadOwner)
+          removeQueuedWorkoutRecovery(context, sessionId, payloadOwner, expectedEpoch = expectedEpoch)
+          removeHeadlessPersistedInbound(context, rawJson, expectedEpoch)
         } else {
           enqueueWorkoutRecovery(sessionId)
         }
@@ -5087,10 +9106,12 @@ internal object WatchConnectivityHub {
     ownerId: String,
     expectedGeneration: Long,
     clientId: String,
-    queueType: String
+    queueType: String,
+    expectedEpoch: Long? = null
   ) {
     if (ownerId.isEmpty()) return
     val appCtx = context.applicationContext
+    val reconcileEpoch = expectedEpoch ?: deferredOwnerEpoch.get()
     val fastMutex = fastOwnerMutex(ownerId)
     val key = "$ownerId:$queueType:$clientId"
     var jobToCancel: Job? = null
@@ -5113,7 +9134,11 @@ internal object WatchConnectivityHub {
                 var attemptDone = false
                 var keepRegistered = false
                 try {
-                  val creds = acquireHeadlessCredentials(appCtx, ownerId)
+                  val creds = if (deferredOwnerEpoch.get() != reconcileEpoch) {
+                    null
+                  } else {
+                    acquireHeadlessCredentials(appCtx, ownerId, reconcileEpoch)
+                  }
                   if (creds == null || creds.generation != expectedGeneration) {
                     attemptDone = true
                   } else {
@@ -5148,14 +9173,20 @@ internal object WatchConnectivityHub {
                         if (!isHeadlessOwnerStillActive(appCtx, creds)) {
                           attemptDone = true
                         } else if (applied) {
-                          removeQueuedInboundEvent(appCtx, clientId, type = queueType, ownerId = ownerId)
+                          removeQueuedInboundEvent(
+                            appCtx,
+                            clientId,
+                            type = queueType,
+                            ownerId = ownerId,
+                            expectedEpoch = reconcileEpoch
+                          )
                           if (queueType == "fastStart") {
                             clearInFlightForegroundFastStart(clientId, ownerId)
                             val syncEvent = mutableMapOf<String, Any?>("domain" to "fasting", "ownerId" to ownerId)
                             if (clientId.isNotEmpty()) syncEvent["clientId"] = clientId
                             if (freshFast == null) syncEvent["fastStartOutcome"] = "terminal"
                             activeModule?.emitEvent("onWatchServerSynced", syncEvent)
-                            drainQueuedFastEndsForOwner(appCtx, ownerId)
+                            drainQueuedFastEndsForOwner(appCtx, ownerId, expectedEpoch = reconcileEpoch)
                           } else {
                             activeModule?.emitEvent(
                               "onWatchServerSynced",
@@ -5357,15 +9388,66 @@ internal object WatchConnectivityHub {
     asDouble(payload["reps"])?.let { event["reps"] = it }
     asDouble(payload["rpe"])?.let { event["rpe"] = it }
     if (payload["rpeOnly"] == true) event["rpeOnly"] = true
+    if (payload["requireAlreadyCompleted"] == true) event["requireAlreadyCompleted"] = true
     asInt(payload["duration"])?.let { event["duration"] = it }
     asDouble(payload["distanceKm"])?.let { event["distanceKm"] = it }
     (payload["completedAt"] as? String)?.let { event["completedAt"] = it }
+    (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
+    if (payload["allowDetachedSync"] == true) event["allowDetachedSync"] = true
+    if (payload["replay"] == true) event["replay"] = true
+    parseStrictPositiveRevision(payload["expectedRevision"])?.let {
+      event["expectedRevision"] = it
+    }
+    parseStrictPositiveRevision(payload["putBaseRevision"])?.let {
+      event["putBaseRevision"] = it
+    }
     return event
   }
 
-  private fun routePayload(context: Context, payload: Map<String, Any?>, rawJson: String? = null) {
+  private fun parseStrictPositiveRevision(rawRev: Any?): Int? = when (rawRev) {
+    is Int -> rawRev.takeIf { it > 0 }
+    is Long -> rawRev.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+    is Double -> rawRev.takeIf {
+      it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+    }?.toInt()
+    is Float -> rawRev.toDouble().takeIf {
+      it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE.toDouble() && kotlin.math.floor(it) == it
+    }?.toInt()
+    else -> null
+  }
+
+  private fun routePayloadOutcome(
+    context: Context,
+    payload: Map<String, Any?>,
+    rawJson: String? = null,
+    expectedEpoch: Long? = null,
+    watchAccountGen: Long = 0L,
+    producerNodeId: String = "",
+    skipDirectSyncNoticePersist: Boolean = false
+  ): RouteOutcome {
     val mod = activeModule
     val jsForeground = mod != null && isAppInForeground.get()
+    val retryEpoch = expectedEpoch ?: deferredOwnerEpoch.get()
+    if ((payload["type"] as? String) != "heartRateBatch") {
+      synchronized(credentialsStateLock) {
+        if (expectedEpoch == null || deferredOwnerEpoch.get() == expectedEpoch) {
+          recordIncomingWatchOwnershipLocked(
+            context.applicationContext,
+            payload,
+            watchAccountGen,
+            producerNodeId
+          )
+        }
+      }
+    }
+    fun enqueuePendingOrConsume(): RouteOutcome {
+      if (rawJson == null) return RouteOutcome.CONSUMED
+      return if (enqueueInboundJson(context, rawJson, expectedEpoch)) {
+        RouteOutcome.QUEUED_IN_PENDING
+      } else {
+        RouteOutcome.REJECTED
+      }
+    }
     when (payload["type"] as? String) {
       "watchDirectSynced" -> {
         val domain = payload["domain"] as? String ?: ""
@@ -5378,18 +9460,20 @@ internal object WatchConnectivityHub {
             context,
             clientId,
             type = "fastStart",
-            ownerId = ownerId
+            ownerId = ownerId,
+            expectedEpoch = retryEpoch
           )
           val clearedInFlightStart = clearInFlightForegroundFastStart(clientId, ownerId).isNotEmpty()
           if (removedQueuedStart || clearedInFlightStart) {
             val fastMutex = fastOwnerMutex(ownerId)
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
               fastMutex.withLock {
                 withContext(Dispatchers.IO) {
-                  val creds = acquireHeadlessCredentials(context, ownerId)
+                  if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                  val creds = acquireHeadlessCredentials(context, ownerId, retryEpoch)
                   if (creds != null && isHeadlessOwnerStillActive(context, creds)) {
                     recordFastStartClientSettled(context, ownerId, clientId, ok = true)
-                    drainQueuedFastEndsForOwner(context, ownerId)
+                    drainQueuedFastEndsForOwner(context, ownerId, expectedEpoch = retryEpoch)
                   }
                 }
               }
@@ -5405,14 +9489,27 @@ internal object WatchConnectivityHub {
         if (fastStartOutcome != null) event["fastStartOutcome"] = fastStartOutcome
         val fastId = (payload["fastId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         if (fastId != null) event["fastId"] = fastId
-        mod?.emitEvent("onWatchServerSynced", event)
+        val sessionId = (payload["sessionId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        if (sessionId != null) event["sessionId"] = sessionId
+        if (domain == "workout") {
+          event["noticeKey"] = directSyncNoticeKey(domain, ownerId, entryDate, sessionId)
+          if (
+            rawJson != null &&
+            !skipDirectSyncNoticePersist &&
+            !enqueueDirectSyncNoticeJson(context, rawJson, expectedEpoch)
+          ) {
+            return RouteOutcome.REJECTED
+          }
+        }
+        if (mod != null) {
+          mod.emitEvent("onWatchServerSynced", event)
+        }
       }
       "checkIn" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val clientId = payload["clientId"] as? String ?: ""
         val entryDate = payload["entryDate"] as? String ?: ""
@@ -5428,62 +9525,72 @@ internal object WatchConnectivityHub {
           bodyFat?.let { event["bodyFatPercentage"] = it }
           mod.emitEvent("onCheckIn", event)
         } else {
+          val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+            ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
           val checkInMutex = checkInOwnerMutex(payloadOwner)
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            checkInMutex.withLock {
-              withContext(Dispatchers.IO) {
-                val creds = acquireHeadlessCredentials(context, payloadOwner)
-                if (creds == null) {
-                  if (rawJson != null) enqueueInboundJson(context, rawJson)
-                  return@withContext
-                }
-                val seqBeforeWrite = readCachedContextSeq(context)
-                val body = JSONObject().apply {
-                  put("entry_date", entryDate)
-                  put("weight", weightKg)
-                  if (bodyFat != null) put("body_fat_percentage", bodyFat)
-                }
-                val (status, _) = performHeadlessHttp(creds, "/api/measurements/check-in", "POST", body)
-                if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
-                if (status in 200..299) {
-                  removeQueuedInboundEvent(context, clientId, type = "checkIn", ownerId = payloadOwner)
-                  if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
-                  sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
-                  val checkInApplied = patchCachedContextAfterHeadlessWrite(
-                    context = context,
-                    expectedOwner = payloadOwner,
-                    expectedGeneration = creds.generation,
-                    clientId = clientId,
-                    entryDate = entryDate,
-                    hasCheckIn = true,
-                    checkInWeightKg = weightKg,
-                    checkInBodyFat = bodyFat,
-                    checkInReadAfterSeq = seqBeforeWrite
-                  )
-                  if (!checkInApplied) {
-                    scheduleCheckInReconcile(
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              checkInMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                  val creds = acquireHeadlessCredentials(context, payloadOwner, retryEpoch)
+                  if (creds == null) {
+                    if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                    if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                    return@withContext
+                  }
+                  val seqBeforeWrite = readCachedContextSeq(context)
+                  val body = JSONObject().apply {
+                    put("entry_date", entryDate)
+                    put("weight", weightKg)
+                    if (bodyFat != null) put("body_fat_percentage", bodyFat)
+                  }
+                  val (status, _) = performHeadlessHttp(creds, "/api/measurements/check-in", "POST", body)
+                  if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
+                  if (status in 200..299) {
+                    removeCompletedHeadlessInbound(context, clientId, "checkIn", payloadOwner, rawJson, retryEpoch)
+                    if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
+                    val checkInApplied = patchCachedContextAfterHeadlessWrite(
                       context = context,
-                      ownerId = payloadOwner,
+                      expectedOwner = payloadOwner,
                       expectedGeneration = creds.generation,
                       clientId = clientId,
-                      entryDate = entryDate
+                      entryDate = entryDate,
+                      hasCheckIn = true,
+                      checkInWeightKg = weightKg,
+                      checkInBodyFat = bodyFat,
+                      checkInReadAfterSeq = seqBeforeWrite
                     )
+                    if (!checkInApplied) {
+                      scheduleCheckInReconcile(
+                        context = context,
+                        ownerId = payloadOwner,
+                        expectedGeneration = creds.generation,
+                        clientId = clientId,
+                        entryDate = entryDate
+                      )
+                    }
+                    activeModule?.emitEvent(
+                      "onWatchServerSynced",
+                      mapOf("domain" to "checkIn", "ownerId" to payloadOwner, "entryDate" to entryDate)
+                    )
+                  } else if (status == 400 || status == 422) {
+                    removeCompletedHeadlessInbound(context, clientId, "checkIn", payloadOwner, rawJson, retryEpoch)
+                    if (isHeadlessOwnerStillActive(context, creds)) {
+                      sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
+                    }
+                  } else if (rawJson != null) {
+                    enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
                   }
-                  activeModule?.emitEvent(
-                    "onWatchServerSynced",
-                    mapOf("domain" to "checkIn", "ownerId" to payloadOwner, "entryDate" to entryDate)
-                  )
-                } else if (status == 400 || status == 422) {
-                  removeQueuedInboundEvent(context, clientId, type = "checkIn", ownerId = payloadOwner)
-                  if (isHeadlessOwnerStillActive(context, creds)) {
-                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
-                  }
-                } else if (rawJson != null) {
-                  enqueueInboundJson(context, rawJson)
                 }
               }
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, rawJson)
             }
           }
+          return claim.outcome
         }
       }
       "credentialsAck" -> {
@@ -5530,117 +9637,139 @@ internal object WatchConnectivityHub {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          return
+          return RouteOutcome.CONSUMED
         }
         val clientId = (payload["clientId"] as? String)?.trim() ?: ""
-        if (clientId.isEmpty()) return
+        if (clientId.isEmpty()) return RouteOutcome.CONSUMED
+        val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+          ?: return RouteOutcome.REJECTED
         markWaterTapCancelled(context, payloadOwner, clientId)
-        removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
+        removeQueuedInboundEvent(
+          context,
+          clientId,
+          type = "waterIntake",
+          ownerId = payloadOwner,
+          expectedEpoch = retryEpoch
+        )
         if (jsForeground && mod != null) {
           mod.emitEvent(
             "onWaterTapCancel",
             mapOf("clientId" to clientId, "ownerId" to payloadOwner)
           )
         }
+        if (claim.alreadyInFlight) return claim.outcome
         val waterMutex = waterOwnerMutex(payloadOwner)
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-          waterMutex.withLock {
-            withContext(Dispatchers.IO) {
-              val committedEntryId = peekCreatedWaterEntryId(context, payloadOwner, clientId)
-              if (committedEntryId == COMMITTED_WATER_TAP_NO_ROW_ID) {
-                consumeCreatedWaterEntryId(context, payloadOwner, clientId)
-                removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
-                if (activeOwnerId(context) == payloadOwner) {
-                  sendMessageOrTransfer(
-                    context,
-                    mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
-                    durable = false
-                  )
-                  activeModule?.emitEvent(
-                    "onWatchServerSynced",
-                    mapOf("domain" to "water", "ownerId" to payloadOwner, "entryDate" to LocalDate.now().toString())
-                  )
-                }
-              } else if (committedEntryId != null) {
-                val creds = acquireHeadlessCredentials(context, payloadOwner)
-                if (creds == null) {
-                  if (rawJson != null) enqueueInboundJson(context, rawJson)
-                  return@withContext
-                }
-                val settled = executeCompensatingWaterDeleteHeadless(
-                  context = context,
-                  creds = creds,
-                  payloadOwner = payloadOwner,
-                  clientId = clientId,
-                  entryId = committedEntryId
-                )
-                if (!settled && rawJson != null) {
-                  enqueueInboundJson(context, rawJson)
-                }
-              } else {
-                val uncertainEntryDate = peekUncertainWaterWriteDate(context, payloadOwner, clientId)
-                if (uncertainEntryDate != null) {
-                  val creds = acquireHeadlessCredentials(context, payloadOwner)
-                  if (creds == null) {
-                    if (rawJson != null) enqueueInboundJson(context, rawJson)
-                    return@withContext
-                  }
-                  when (val lookup = findWaterLogEntryIdByClientIdWithStatus(creds, uncertainEntryDate, clientId)) {
-                    is WaterLogLookupResult.Found -> {
-                      val settled = executeCompensatingWaterDeleteHeadless(
-                        context = context,
-                        creds = creds,
-                        payloadOwner = payloadOwner,
-                        clientId = clientId,
-                        entryId = lookup.entryId
-                      )
-                      if (settled) {
-                        consumeUncertainWaterWrite(context, payloadOwner, clientId)
-                      } else if (rawJson != null) {
-                        enqueueInboundJson(context, rawJson)
-                      }
-                    }
-                    WaterLogLookupResult.Absent -> {
-                      consumeUncertainWaterWrite(context, payloadOwner, clientId)
-                      removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
-                      if (isHeadlessOwnerStillActive(context, creds)) {
-                        sendMessageOrTransfer(
-                          context,
-                          mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
-                          durable = false
-                        )
-                      }
-                    }
-                    WaterLogLookupResult.TransientError -> {
-                      if (rawJson != null) enqueueInboundJson(context, rawJson)
-                    }
-                  }
-                } else {
-                  removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
-                  if (!(jsForeground && mod != null) && activeOwnerId(context) == payloadOwner) {
+        scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+          try {
+            waterMutex.withLock {
+              withContext(Dispatchers.IO) {
+                if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                val committedEntryId = peekCreatedWaterEntryId(context, payloadOwner, clientId)
+                if (committedEntryId == COMMITTED_WATER_TAP_NO_ROW_ID) {
+                  consumeCreatedWaterEntryId(context, payloadOwner, clientId)
+                  removeCompletedHeadlessInbound(context, clientId, "waterTapCancel", payloadOwner, rawJson, retryEpoch)
+                  if (deferredOwnerEpoch.get() == retryEpoch && activeOwnerId(context) == payloadOwner) {
                     sendMessageOrTransfer(
                       context,
-                      mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                      mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
                       durable = false
                     )
+                    activeModule?.emitEvent(
+                      "onWatchServerSynced",
+                      mapOf("domain" to "water", "ownerId" to payloadOwner, "entryDate" to LocalDate.now().toString())
+                    )
+                  }
+                } else if (committedEntryId != null) {
+                  val creds = acquireHeadlessCredentials(context, payloadOwner, retryEpoch)
+                  if (creds == null) {
+                    if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                    if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                    return@withContext
+                  }
+                  val settled = executeCompensatingWaterDeleteHeadless(
+                    context = context,
+                    creds = creds,
+                    payloadOwner = payloadOwner,
+                    clientId = clientId,
+                    entryId = committedEntryId,
+                    expectedEpoch = retryEpoch
+                  )
+                  if (!settled && rawJson != null) {
+                    enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                  }
+                } else {
+                  val uncertainEntryDate = peekUncertainWaterWriteDate(context, payloadOwner, clientId)
+                  if (uncertainEntryDate != null) {
+                    val creds = acquireHeadlessCredentials(context, payloadOwner, retryEpoch)
+                    if (creds == null) {
+                      if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                      if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                      return@withContext
+                    }
+                    when (val lookup = findWaterLogEntryIdByClientIdWithStatus(creds, uncertainEntryDate, clientId)) {
+                      is WaterLogLookupResult.Found -> {
+                        val settled = executeCompensatingWaterDeleteHeadless(
+                          context = context,
+                          creds = creds,
+                          payloadOwner = payloadOwner,
+                          clientId = clientId,
+                          entryId = lookup.entryId,
+                          expectedEpoch = retryEpoch
+                        )
+                        if (settled) {
+                          consumeUncertainWaterWrite(context, payloadOwner, clientId)
+                        } else if (rawJson != null) {
+                          enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                        }
+                      }
+                      WaterLogLookupResult.Absent -> {
+                        consumeUncertainWaterWrite(context, payloadOwner, clientId)
+                        removeCompletedHeadlessInbound(context, clientId, "waterTapCancel", payloadOwner, rawJson, retryEpoch)
+                        if (isHeadlessOwnerStillActive(context, creds)) {
+                          sendMessageOrTransfer(
+                            context,
+                            mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                            durable = false
+                          )
+                        }
+                      }
+                      WaterLogLookupResult.TransientError -> {
+                        if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                      }
+                    }
+                  } else {
+                    removeCompletedHeadlessInbound(context, clientId, "waterTapCancel", payloadOwner, rawJson, retryEpoch)
+                    if (
+                      !(jsForeground && mod != null) &&
+                      deferredOwnerEpoch.get() == retryEpoch &&
+                      activeOwnerId(context) == payloadOwner
+                    ) {
+                      sendMessageOrTransfer(
+                        context,
+                        mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                        durable = false
+                      )
+                    }
                   }
                 }
               }
             }
+          } finally {
+            finishHeadlessInFlight(context, retryEpoch, rawJson)
           }
         }
+        return claim.outcome
       }
       "waterIntake" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val clientId = payload["clientId"] as? String ?: ""
         val entryDate = (payload["entryDate"] as? String)?.trim() ?: ""
         if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
-          removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
+          removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
           scope.launch {
             sendMessageOrTransfer(
               context,
@@ -5648,10 +9777,10 @@ internal object WatchConnectivityHub {
               durable = false
             )
           }
-          return
+          return RouteOutcome.CONSUMED
         }
         if (isWaterIntakeTapExpired(payload, entryDate)) {
-          removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
+          removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
           if (clientId.isNotEmpty()) {
             scope.launch {
               sendMessageOrTransfer(
@@ -5661,7 +9790,7 @@ internal object WatchConnectivityHub {
               )
             }
           }
-          return
+          return RouteOutcome.CONSUMED
         }
         val containerId = asInt(payload["containerId"]) ?: 0
         if (jsForeground && mod != null) {
@@ -5675,158 +9804,180 @@ internal object WatchConnectivityHub {
             )
           )
         } else {
+          val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+            ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
           val waterMutex = waterOwnerMutex(payloadOwner)
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            waterMutex.withLock {
-              withContext(Dispatchers.IO) {
-                if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
-                  removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
-                  if (activeOwnerId(context) == payloadOwner) {
-                    sendMessageOrTransfer(
-                      context,
-                      mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
-                      durable = false
-                    )
-                  }
-                  return@withContext
-                }
-                if (isWaterIntakeTapExpired(payload, entryDate)) {
-                  removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
-                  if (clientId.isNotEmpty() && activeOwnerId(context) == payloadOwner) {
-                    sendMessageOrTransfer(
-                      context,
-                      mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
-                      durable = false
-                    )
-                  }
-                  return@withContext
-                }
-                val creds = acquireHeadlessCredentials(context, payloadOwner)
-                if (creds == null) {
-                  if (rawJson != null) enqueueInboundJson(context, rawJson)
-                  return@withContext
-                }
-                if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
-                if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
-                  removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
-                  sendMessageOrTransfer(
-                    context,
-                    mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
-                    durable = false
-                  )
-                  return@withContext
-                }
-                val seqBeforeRead = readCachedContextSeq(context)
-                val body = JSONObject().apply {
-                  put("entry_date", entryDate)
-                  put("change_drinks", 1)
-                  put("container_id", containerId)
-                  if (clientId.isNotEmpty()) put("client_id", clientId)
-                }
-                if (clientId.isNotEmpty() && entryDate.isNotBlank()) {
-                  recordUncertainWaterWrite(context, payloadOwner, clientId, entryDate)
-                }
-                val (status, respText) = performHeadlessHttp(creds, "/api/measurements/water-intake", "POST", body)
-                if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
-                if (status in 200..299) {
-                  consumeUncertainWaterWrite(context, payloadOwner, clientId)
-                  removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
-                  if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
-                  val createdEntryId = extractExplicitWaterEntryId(respText)
-                    ?: findWaterLogEntryIdByClientId(creds, entryDate, clientId)
-                  if (clientId.isNotEmpty()) {
-                    recordCreatedWaterEntryId(
-                      context,
-                      payloadOwner,
-                      clientId,
-                      createdEntryId ?: COMMITTED_WATER_TAP_NO_ROW_ID
-                    )
-                  }
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              waterMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
                   if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
-                    val toDelete = createdEntryId
-                    if (toDelete != null) {
-                      val settled = executeCompensatingWaterDeleteHeadless(
-                        context = context,
-                        creds = creds,
-                        payloadOwner = payloadOwner,
-                        clientId = clientId,
-                        entryId = toDelete
+                    removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
+                    if (deferredOwnerEpoch.get() == retryEpoch && activeOwnerId(context) == payloadOwner) {
+                      sendMessageOrTransfer(
+                        context,
+                        mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                        durable = false
                       )
-                      if (!settled) {
-                        val retryCancelJson = JSONObject()
-                          .put("type", "waterTapCancel")
-                          .put("clientId", clientId)
-                          .put("ownerId", payloadOwner)
-                          .toString()
-                        enqueueInboundJson(context, retryCancelJson)
-                      }
-                    } else if (isHeadlessOwnerStillActive(context, creds)) {
-                      consumeCreatedWaterEntryId(context, payloadOwner, clientId)
-                      removeQueuedInboundEvent(context, clientId, type = "waterTapCancel", ownerId = payloadOwner)
+                    }
+                    return@withContext
+                  }
+                  if (isWaterIntakeTapExpired(payload, entryDate)) {
+                    removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
+                    if (
+                      clientId.isNotEmpty() &&
+                      deferredOwnerEpoch.get() == retryEpoch &&
+                      activeOwnerId(context) == payloadOwner
+                    ) {
                       sendMessageOrTransfer(
                         context,
                         mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
                         durable = false
                       )
-                      activeModule?.emitEvent(
-                        "onWatchServerSynced",
-                        mapOf("domain" to "water", "ownerId" to payloadOwner, "entryDate" to entryDate)
-                      )
                     }
                     return@withContext
                   }
-                  val newWaterMl = try {
-                    respText?.let { JSONObject(it).optDouble("water_ml") }?.takeIf { !it.isNaN() }
-                  } catch (_: Throwable) {
-                    null
+                  val creds = acquireHeadlessCredentials(context, payloadOwner, retryEpoch)
+                  if (creds == null) {
+                    if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                    if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                    return@withContext
                   }
-                  sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
-                  val waterTotalApplied = patchCachedContextAfterHeadlessWrite(
-                    context = context,
-                    expectedOwner = payloadOwner,
-                    expectedGeneration = creds.generation,
-                    clientId = clientId,
-                    entryDate = entryDate,
-                    newWaterConsumedMl = newWaterMl,
-                    waterReadAfterSeq = seqBeforeRead
-                  )
-                  if (newWaterMl == null || !waterTotalApplied) {
-                    scheduleWaterTotalReconcile(
+                  if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+                  if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
+                    removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
+                    sendMessageOrTransfer(
+                      context,
+                      mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                      durable = false
+                    )
+                    return@withContext
+                  }
+                  val seqBeforeRead = readCachedContextSeq(context)
+                  val body = JSONObject().apply {
+                    put("entry_date", entryDate)
+                    put("change_drinks", 1)
+                    put("container_id", containerId)
+                    if (clientId.isNotEmpty()) put("client_id", clientId)
+                  }
+                  if (clientId.isNotEmpty() && entryDate.isNotBlank()) {
+                    recordUncertainWaterWrite(context, payloadOwner, clientId, entryDate)
+                  }
+                  val (status, respText) = performHeadlessHttp(creds, "/api/measurements/water-intake", "POST", body)
+                  if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
+                  if (status in 200..299) {
+                    consumeUncertainWaterWrite(context, payloadOwner, clientId)
+                    removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
+                    if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+                    val createdEntryId = extractExplicitWaterEntryId(respText)
+                      ?: findWaterLogEntryIdByClientId(creds, entryDate, clientId)
+                    if (clientId.isNotEmpty()) {
+                      recordCreatedWaterEntryId(
+                        context,
+                        payloadOwner,
+                        clientId,
+                        createdEntryId ?: COMMITTED_WATER_TAP_NO_ROW_ID
+                      )
+                    }
+                    if (clientId.isNotEmpty() && isWaterTapCancelled(context, payloadOwner, clientId)) {
+                      val toDelete = createdEntryId
+                      if (toDelete != null) {
+                        val settled = executeCompensatingWaterDeleteHeadless(
+                          context = context,
+                          creds = creds,
+                          payloadOwner = payloadOwner,
+                          clientId = clientId,
+                          entryId = toDelete,
+                          expectedEpoch = retryEpoch
+                        )
+                        if (!settled) {
+                          val retryCancelJson = JSONObject()
+                            .put("type", "waterTapCancel")
+                            .put("clientId", clientId)
+                            .put("ownerId", payloadOwner)
+                            .toString()
+                          enqueueInboundOrDeferRetry(context, retryCancelJson, retryEpoch)
+                        }
+                      } else if (isHeadlessOwnerStillActive(context, creds)) {
+                        consumeCreatedWaterEntryId(context, payloadOwner, clientId)
+                        removeQueuedInboundEvent(
+                          context,
+                          clientId,
+                          type = "waterTapCancel",
+                          ownerId = payloadOwner,
+                          expectedEpoch = retryEpoch
+                        )
+                        sendMessageOrTransfer(
+                          context,
+                          mapOf("type" to "ack", "clientId" to clientId, "ok" to false),
+                          durable = false
+                        )
+                        activeModule?.emitEvent(
+                          "onWatchServerSynced",
+                          mapOf("domain" to "water", "ownerId" to payloadOwner, "entryDate" to entryDate)
+                        )
+                      }
+                      return@withContext
+                    }
+                    val newWaterMl = try {
+                      respText?.let { JSONObject(it).optDouble("water_ml") }?.takeIf { !it.isNaN() }
+                    } catch (_: Throwable) {
+                      null
+                    }
+                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
+                    val waterTotalApplied = patchCachedContextAfterHeadlessWrite(
                       context = context,
-                      ownerId = payloadOwner,
+                      expectedOwner = payloadOwner,
                       expectedGeneration = creds.generation,
                       clientId = clientId,
                       entryDate = entryDate,
-                      deletedWaterEntryId = null
+                      newWaterConsumedMl = newWaterMl,
+                      waterReadAfterSeq = seqBeforeRead
                     )
+                    if (newWaterMl == null || !waterTotalApplied) {
+                      scheduleWaterTotalReconcile(
+                        context = context,
+                        ownerId = payloadOwner,
+                        expectedGeneration = creds.generation,
+                        clientId = clientId,
+                        entryDate = entryDate,
+                        deletedWaterEntryId = null
+                      )
+                    }
+                    val waterSyncEvent = mutableMapOf<String, Any?>(
+                      "domain" to "water",
+                      "ownerId" to payloadOwner,
+                      "entryDate" to entryDate
+                    )
+                    if (clientId.isNotEmpty()) waterSyncEvent["clientId"] = clientId
+                    activeModule?.emitEvent("onWatchServerSynced", waterSyncEvent)
+                  } else if (status == 400 || status == 422) {
+                    consumeUncertainWaterWrite(context, payloadOwner, clientId)
+                    removeCompletedHeadlessInbound(context, clientId, "waterIntake", payloadOwner, rawJson, retryEpoch)
+                    if (isHeadlessOwnerStillActive(context, creds)) {
+                      sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
+                    }
+                  } else if (rawJson != null) {
+                    if (clientId.isEmpty() || !isWaterTapCancelled(context, payloadOwner, clientId)) {
+                      enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                    }
                   }
-                  val waterSyncEvent = mutableMapOf<String, Any?>(
-                    "domain" to "water",
-                    "ownerId" to payloadOwner,
-                    "entryDate" to entryDate
-                  )
-                  if (clientId.isNotEmpty()) waterSyncEvent["clientId"] = clientId
-                  activeModule?.emitEvent("onWatchServerSynced", waterSyncEvent)
-                } else if (status == 400 || status == 422) {
-                  consumeUncertainWaterWrite(context, payloadOwner, clientId)
-                  removeQueuedInboundEvent(context, clientId, type = "waterIntake", ownerId = payloadOwner)
-                  if (isHeadlessOwnerStillActive(context, creds)) {
-                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
-                  }
-                } else if (rawJson != null) {
-                  enqueueInboundJson(context, rawJson)
                 }
               }
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, rawJson)
             }
           }
+          return claim.outcome
         }
       }
       "waterDelete" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val clientId = payload["clientId"] as? String ?: ""
         val entryId = payload["entryId"] as? String ?: ""
@@ -5840,87 +9991,96 @@ internal object WatchConnectivityHub {
             )
           )
         } else {
+          val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+            ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
           val waterMutex = waterOwnerMutex(payloadOwner)
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            waterMutex.withLock {
-              withContext(Dispatchers.IO) {
-                val creds = acquireHeadlessCredentials(context, payloadOwner)
-                if (creds == null) {
-                  if (rawJson != null) enqueueInboundJson(context, rawJson)
-                  return@withContext
-                }
-                val (status, _) = performHeadlessHttp(
-                  creds,
-                  "/api/v2/measurements/water-intake/log/${Uri.encode(entryId)}",
-                  "DELETE",
-                  null
-                )
-                if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
-                if (status in 200..299 || status == 404) {
-                  removeQueuedInboundEvent(context, clientId, type = "waterDelete", ownerId = payloadOwner)
-                  if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
-                  val today = LocalDate.now().toString()
-                  val seqBeforeRead = readCachedContextSeq(context)
-                  val (totalStatus, totalBody) = performHeadlessHttp(
-                    creds,
-                    "/api/measurements/water-intake/${URLEncoder.encode(today, "UTF-8")}",
-                    "GET",
-                    null
-                  )
-                  val newWaterMl = try {
-                    if (totalStatus in 200..299) {
-                      totalBody?.let { JSONObject(it).optDouble("water_ml") }?.takeIf { !it.isNaN() }
-                    } else null
-                  } catch (_: Throwable) {
-                    null
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              waterMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                  val creds = acquireHeadlessCredentials(context, payloadOwner, retryEpoch)
+                  if (creds == null) {
+                    if (deferredOwnerEpoch.get() != retryEpoch) return@withContext
+                    if (rawJson != null) enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
+                    return@withContext
                   }
-                  if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
-                  sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
-                  val waterTotalApplied = patchCachedContextAfterHeadlessWrite(
-                    context = context,
-                    expectedOwner = payloadOwner,
-                    expectedGeneration = creds.generation,
-                    clientId = clientId,
-                    entryDate = today,
-                    newWaterConsumedMl = newWaterMl,
-                    waterReadAfterSeq = seqBeforeRead,
-                    deletedWaterEntryId = entryId
+                  val (status, _) = performHeadlessHttp(
+                    creds,
+                    "/api/v2/measurements/water-intake/log/${Uri.encode(entryId)}",
+                    "DELETE",
+                    null
                   )
-                  if (newWaterMl == null || !waterTotalApplied) {
-                    scheduleWaterTotalReconcile(
+                  if (status == HEADLESS_HTTP_OWNER_RETIRED) return@withContext
+                  if (status in 200..299 || status == 404) {
+                    removeCompletedHeadlessInbound(context, clientId, "waterDelete", payloadOwner, rawJson, retryEpoch)
+                    if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+                    val today = LocalDate.now().toString()
+                    val seqBeforeRead = readCachedContextSeq(context)
+                    val (totalStatus, totalBody) = performHeadlessHttp(
+                      creds,
+                      "/api/measurements/water-intake/${URLEncoder.encode(today, "UTF-8")}",
+                      "GET",
+                      null
+                    )
+                    val newWaterMl = try {
+                      if (totalStatus in 200..299) {
+                        totalBody?.let { JSONObject(it).optDouble("water_ml") }?.takeIf { !it.isNaN() }
+                      } else null
+                    } catch (_: Throwable) {
+                      null
+                    }
+                    if (!isHeadlessOwnerStillActive(context, creds)) return@withContext
+                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to true), durable = false)
+                    val waterTotalApplied = patchCachedContextAfterHeadlessWrite(
                       context = context,
-                      ownerId = payloadOwner,
+                      expectedOwner = payloadOwner,
                       expectedGeneration = creds.generation,
                       clientId = clientId,
                       entryDate = today,
+                      newWaterConsumedMl = newWaterMl,
+                      waterReadAfterSeq = seqBeforeRead,
                       deletedWaterEntryId = entryId
                     )
+                    if (newWaterMl == null || !waterTotalApplied) {
+                      scheduleWaterTotalReconcile(
+                        context = context,
+                        ownerId = payloadOwner,
+                        expectedGeneration = creds.generation,
+                        clientId = clientId,
+                        entryDate = today,
+                        deletedWaterEntryId = entryId
+                      )
+                    }
+                    val waterDeleteSyncEvent = mutableMapOf<String, Any?>(
+                      "domain" to "water",
+                      "ownerId" to payloadOwner
+                    )
+                    if (clientId.isNotEmpty()) waterDeleteSyncEvent["clientId"] = clientId
+                    activeModule?.emitEvent("onWatchServerSynced", waterDeleteSyncEvent)
+                  } else if (status == 400 || status == 422) {
+                    removeCompletedHeadlessInbound(context, clientId, "waterDelete", payloadOwner, rawJson, retryEpoch)
+                    if (isHeadlessOwnerStillActive(context, creds)) {
+                      sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
+                    }
+                  } else if (rawJson != null) {
+                    enqueueInboundOrDeferRetry(context, rawJson, retryEpoch)
                   }
-                  val waterDeleteSyncEvent = mutableMapOf<String, Any?>(
-                    "domain" to "water",
-                    "ownerId" to payloadOwner
-                  )
-                  if (clientId.isNotEmpty()) waterDeleteSyncEvent["clientId"] = clientId
-                  activeModule?.emitEvent("onWatchServerSynced", waterDeleteSyncEvent)
-                } else if (status == 400 || status == 422) {
-                  removeQueuedInboundEvent(context, clientId, type = "waterDelete", ownerId = payloadOwner)
-                  if (isHeadlessOwnerStillActive(context, creds)) {
-                    sendMessageOrTransfer(context, mapOf("type" to "ack", "clientId" to clientId, "ok" to false), durable = false)
-                  }
-                } else if (rawJson != null) {
-                  enqueueInboundJson(context, rawJson)
                 }
               }
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, rawJson)
             }
           }
+          return claim.outcome
         }
       }
       "medicationTaken" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val clientId = payload["clientId"] as? String ?: ""
         val entryDate = payload["entryDate"] as? String ?: ""
@@ -5928,7 +10088,40 @@ internal object WatchConnectivityHub {
         val scheduleId = payload["scheduleId"] as? String ?: ""
         val taken = payload["taken"] as? Boolean ?: true
         val skipped = payload["skipped"] as? Boolean ?: false
+        val watchTs = asDouble(payload["watchTs"])?.toLong()?.takeIf { it > 0L } ?: 0L
+        val watchSeq = asDouble(payload["watchSeq"])?.toLong()?.takeIf { it > 0L } ?: 0L
+        val persistedPhoneOrder = asDouble(payload["phoneOrder"])?.toLong()?.takeIf { it > 0L }
+        val phoneOrder = resolveMedicationPhoneOrder(context, payloadOwner, clientId, persistedPhoneOrder)
+        val doseKey = medicationDoseKey(payloadOwner, entryDate, medicationId, scheduleId)
+        if (
+          entryDate.isNotEmpty() &&
+          medicationId.isNotEmpty() &&
+          isMedicationDoseActionSuperseded(context, doseKey, clientId, watchTs, watchSeq, phoneOrder)
+        ) {
+          removeCompletedHeadlessInbound(context, clientId, "medicationTaken", payloadOwner, rawJson, retryEpoch)
+          if (clientId.isNotEmpty()) {
+            scope.launch {
+              sendMessageOrTransfer(
+                context,
+                mapOf("type" to "ack", "clientId" to clientId, "ok" to true),
+                durable = false
+              )
+            }
+          }
+          return RouteOutcome.CONSUMED
+        }
         if (jsForeground && mod != null) {
+          recordForegroundMedicationDispatch(
+            ownerId = payloadOwner,
+            entryDate = entryDate,
+            medicationId = medicationId,
+            scheduleId = scheduleId,
+            clientId = clientId,
+            watchTs = watchTs,
+            watchSeq = watchSeq,
+            phoneOrder = phoneOrder,
+            epoch = retryEpoch
+          )
           mod.emitEvent(
             "onMedicationTaken",
             mapOf(
@@ -5942,40 +10135,97 @@ internal object WatchConnectivityHub {
             )
           )
         } else {
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            performHeadlessMedicationTaken(
-              context = context,
-              clientId = clientId,
-              entryDate = entryDate,
-              medicationId = medicationId,
-              scheduleId = scheduleId,
-              taken = taken,
-              skipped = skipped,
-              payloadOwner = payloadOwner,
-              rawJson = rawJson
-            )
+          if (entryDate.isEmpty() || medicationId.isEmpty()) {
+            return RouteOutcome.CONSUMED
           }
+          val durableRawJson = if (rawJson != null && persistedPhoneOrder == null) {
+            try {
+              JSONObject(rawJson).put("phoneOrder", phoneOrder).toString()
+            } catch (_: Throwable) {
+              rawJson
+            }
+          } else {
+            rawJson
+          }
+          val claim = persistForHeadlessLaunch(
+            context = context,
+            rawJson = durableRawJson,
+            expectedEpoch = retryEpoch,
+            replaceOriginalRaw = if (durableRawJson != rawJson) rawJson else null
+          ) ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              performHeadlessMedicationTaken(
+                context = context,
+                clientId = clientId,
+                entryDate = entryDate,
+                medicationId = medicationId,
+                scheduleId = scheduleId,
+                taken = taken,
+                skipped = skipped,
+                payloadOwner = payloadOwner,
+                rawJson = durableRawJson,
+                expectedEpoch = retryEpoch,
+                watchTs = watchTs,
+                watchSeq = watchSeq,
+                phoneOrder = phoneOrder
+              )
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, durableRawJson)
+            }
+          }
+          return claim.outcome
         }
       }
       "setCompleted" -> {
+        val isDetached = payload["allowDetachedSync"] == true
+        var spilledSameSession = false
+        if (isDetached && rawJson != null) {
+          val enq = enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch)
+          if (!enq.persisted) return RouteOutcome.REJECTED
+          spilledSameSession = enq.spilledSameSession
+        }
+        if (spilledSameSession) {
+          return RouteOutcome.QUEUED_IN_PENDING
+        }
         if (mod != null) {
           mod.emitEvent("onSetCompleted", buildSetCompletedEvent(payload))
-        } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          if (isDetached) return RouteOutcome.QUEUED_IN_PENDING
+        } else if (!isDetached && rawJson != null) {
+          return enqueuePendingOrConsume()
+        } else if (isDetached) {
+          return RouteOutcome.QUEUED_IN_PENDING
         }
       }
       "setUncompleted" -> {
+        val isDetached = payload["allowDetachedSync"] == true
+        var spilledSameSession = false
+        if (isDetached && rawJson != null) {
+          val enq = enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch)
+          if (!enq.persisted) return RouteOutcome.REJECTED
+          spilledSameSession = enq.spilledSameSession
+        }
+        if (spilledSameSession) {
+          return RouteOutcome.QUEUED_IN_PENDING
+        }
         if (mod != null) {
-          mod.emitEvent(
-            "onSetUncompleted",
-            mapOf(
-              "clientId" to (payload["clientId"] as? String ?: ""),
-              "sessionId" to (payload["sessionId"] as? String ?: ""),
-              "setId" to (payload["setId"] as? String ?: "")
-            )
+          val event = mutableMapOf<String, Any?>(
+            "clientId" to (payload["clientId"] as? String ?: ""),
+            "sessionId" to (payload["sessionId"] as? String ?: ""),
+            "setId" to (payload["setId"] as? String ?: "")
           )
-        } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
+          if (isDetached) event["allowDetachedSync"] = true
+          if (payload["replay"] == true) event["replay"] = true
+          parseStrictPositiveRevision(payload["expectedRevision"])?.let { event["expectedRevision"] = it }
+          parseStrictPositiveRevision(payload["putBaseRevision"])?.let { event["putBaseRevision"] = it }
+          mod.emitEvent("onSetUncompleted", event)
+          if (isDetached) return RouteOutcome.QUEUED_IN_PENDING
+        } else if (!isDetached && rawJson != null) {
+          return enqueuePendingOrConsume()
+        } else if (isDetached) {
+          return RouteOutcome.QUEUED_IN_PENDING
         }
       }
       "restChanged" -> {
@@ -5987,7 +10237,7 @@ internal object WatchConnectivityHub {
         mod?.emitEvent("onRestChanged", event)
       }
       "setTimerStarted" -> {
-        val startedAt = asDouble(payload["startedAt"]) ?: return
+        val startedAt = asDouble(payload["startedAt"]) ?: return RouteOutcome.CONSUMED
         val event = mutableMapOf<String, Any?>(
           "sessionId" to (payload["sessionId"] as? String ?: ""),
           "setId" to (payload["setId"] as? String ?: ""),
@@ -5997,8 +10247,8 @@ internal object WatchConnectivityHub {
         mod?.emitEvent("onSetTimerStarted", event)
       }
       "setTimerStopped" -> {
-        val seconds = asInt(payload["seconds"]) ?: return
-        val startedAt = asDouble(payload["startedAt"]) ?: return
+        val seconds = asInt(payload["seconds"]) ?: return RouteOutcome.CONSUMED
+        val startedAt = asDouble(payload["startedAt"]) ?: return RouteOutcome.CONSUMED
         mod?.emitEvent(
           "onSetTimerStopped",
           mapOf(
@@ -6010,18 +10260,30 @@ internal object WatchConnectivityHub {
         )
       }
       "heartRateBatch" -> {
-        val event = synchronized(credentialsStateLock) {
+        val (event, rememberResult) = synchronized(credentialsStateLock) {
+          if (expectedEpoch != null && deferredOwnerEpoch.get() != expectedEpoch) {
+            return RouteOutcome.REJECTED
+          }
+          val verifiedOwner = resolveVerifiedHeartRateBatchOwnerLocked(
+            context.applicationContext,
+            payload,
+            watchAccountGen,
+            producerNodeId
+          ) ?: return RouteOutcome.CONSUMED
           synchronized(hrLock) {
-            val built = buildHeartRateEvent(context, payload)
+            val built = buildHeartRateEvent(payload, verifiedOwner)
             rememberHeartRateBatch(context, built)
-            built
           }
         }
-        mod?.emitEvent("onHeartRateBatch", event)
+        when (rememberResult) {
+          HeartRateRememberResult.STORED -> mod?.emitEvent("onHeartRateBatch", event)
+          HeartRateRememberResult.DROPPED -> return RouteOutcome.CONSUMED
+          HeartRateRememberResult.RETRY_LATER -> return RouteOutcome.REJECTED
+        }
       }
       "liveHeartRate" -> {
-        val bpm = asDouble(payload["bpm"]) ?: return
-        val at = asDouble(payload["at"]) ?: return
+        val bpm = asDouble(payload["bpm"]) ?: return RouteOutcome.CONSUMED
+        val at = asDouble(payload["at"]) ?: return RouteOutcome.CONSUMED
         mod?.emitEvent(
           "onLiveHeartRate",
           mapOf(
@@ -6033,23 +10295,54 @@ internal object WatchConnectivityHub {
         )
       }
       "workoutStop" -> {
+        val stopAllowDetached = payload["allowDetachedSync"] == true
+        var stopExpectedRev: Int? = null
+        if (payload.containsKey("expectedRevision") && payload["expectedRevision"] != null) {
+          stopExpectedRev = parseStrictPositiveRevision(payload["expectedRevision"])
+          if (stopExpectedRev == null) {
+            Log.w(TAG, "Rejecting workoutStop with invalid expectedRevision: ${payload["expectedRevision"]}")
+            return RouteOutcome.CONSUMED
+          }
+        }
+        var spilledSameSession = false
+        if (stopAllowDetached && rawJson != null) {
+          val enq = enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch)
+          if (!enq.persisted) return RouteOutcome.REJECTED
+          spilledSameSession = enq.spilledSameSession
+        }
+        if (spilledSameSession) {
+          return RouteOutcome.QUEUED_IN_PENDING
+        }
         if (mod != null) {
           val stopSessionId = payload["sessionId"] as? String ?: ""
+          val stopOwnerId = (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }
           for (completion in asMapList(payload["completedSets"])) {
             val event = buildSetCompletedEvent(completion, fallbackSessionId = stopSessionId)
             val setId = event["setId"] as? String ?: ""
             val clientId = event["clientId"] as? String ?: ""
             if (setId.isNotEmpty() && clientId.isNotEmpty()) {
               event["replay"] = true
+              if (stopAllowDetached) event["allowDetachedSync"] = true
+              if (stopOwnerId != null && (event["ownerId"] as? String).isNullOrBlank()) {
+                event["ownerId"] = stopOwnerId
+              }
               mod.emitEvent("onSetCompleted", event)
             }
           }
-          mod.emitEvent(
-            "onWorkoutStop",
-            mapOf("sessionId" to stopSessionId)
-          )
-        } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          val stopEvent = mutableMapOf<String, Any?>("sessionId" to stopSessionId)
+          (payload["clientId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { stopEvent["clientId"] = it }
+          if (stopOwnerId != null) stopEvent["ownerId"] = stopOwnerId
+          if (stopAllowDetached) stopEvent["allowDetachedSync"] = true
+          (payload["finishedAt"] as? String)?.takeIf { it.isNotBlank() }?.let { stopEvent["finishedAt"] = it }
+          asInt(payload["elapsedSeconds"])?.takeIf { it > 0 }?.let { stopEvent["elapsedSeconds"] = it }
+          if (stopExpectedRev != null) stopEvent["expectedRevision"] = stopExpectedRev
+          if (payload["conflictRetryConfirmed"] == true) stopEvent["conflictRetryConfirmed"] = true
+          mod.emitEvent("onWorkoutStop", stopEvent)
+          if (stopAllowDetached) return RouteOutcome.QUEUED_IN_PENDING
+        } else if (!stopAllowDetached && rawJson != null) {
+          return enqueuePendingOrConsume()
+        } else if (stopAllowDetached) {
+          return RouteOutcome.QUEUED_IN_PENDING
         }
       }
       "workoutDiscard" -> {
@@ -6057,10 +10350,33 @@ internal object WatchConnectivityHub {
           "sessionId" to (payload["sessionId"] as? String ?: "")
         )
         asDouble(payload["armedAt"])?.let { event["armedAt"] = it }
+        (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached) event["allowDetachedSync"] = true
+        if (payload.containsKey("expectedRevision") && payload["expectedRevision"] != null) {
+          val exactRev = parseStrictPositiveRevision(payload["expectedRevision"])
+          if (exactRev == null) {
+            Log.w(TAG, "Rejecting workoutDiscard with invalid expectedRevision: ${payload["expectedRevision"]}")
+            return RouteOutcome.CONSUMED
+          }
+          event["expectedRevision"] = exactRev
+        }
+        var spilledSameSession = false
+        if (isDetached && rawJson != null) {
+          val enq = enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch)
+          if (!enq.persisted) return RouteOutcome.REJECTED
+          spilledSameSession = enq.spilledSameSession
+        }
+        if (spilledSameSession) {
+          return RouteOutcome.QUEUED_IN_PENDING
+        }
         if (mod != null) {
           mod.emitEvent("onWorkoutDiscard", event)
-        } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          if (isDetached) return RouteOutcome.QUEUED_IN_PENDING
+        } else if (!isDetached && rawJson != null) {
+          return enqueuePendingOrConsume()
+        } else if (isDetached) {
+          return RouteOutcome.QUEUED_IN_PENDING
         }
       }
       "workoutStartRequested" -> {
@@ -6070,8 +10386,7 @@ internal object WatchConnectivityHub {
         val accountGen = asDouble(payload["accountGen"])?.toLong()?.takeIf { it > 0L }
         val activeOwner = activeOwnerId(context)
         if (serverId.isEmpty() || activeOwner.isEmpty() || serverId != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         if (preMintedSessionId == null && jsForeground && mod != null) {
           mod.emitEvent(
@@ -6082,20 +10397,94 @@ internal object WatchConnectivityHub {
             )
           )
         } else {
-          scope.launch {
-            performHeadlessWorkoutStart(context, presetId, serverId, rawJson, preMintedSessionId, accountGen)
+          if (preMintedSessionId == null && presetId.toIntOrNull() == null) {
+            return RouteOutcome.CONSUMED
           }
+          // Mint and durably persist a sessionId BEFORE the first POST so a
+          // process crash after server commit retries via GET lookup instead
+          // of creating a duplicate workout session.
+          val effectiveSessionId = preMintedSessionId ?: UUID.randomUUID().toString()
+          val durableRawJson = if (preMintedSessionId != null || rawJson == null) {
+            rawJson
+          } else {
+            try {
+              JSONObject(rawJson).put("sessionId", effectiveSessionId).toString()
+            } catch (_: Throwable) {
+              JSONObject()
+                .put("type", "workoutStartRequested")
+                .put("presetId", presetId)
+                .put("serverId", serverId)
+                .put("sessionId", effectiveSessionId)
+                .apply {
+                  if (accountGen != null && accountGen > 0L) {
+                    put("accountGen", accountGen)
+                  }
+                }
+                .toString()
+            }
+          }
+          val unmintedAliasKey = if (preMintedSessionId == null && presetId.isNotEmpty()) {
+            "w:$serverId|$presetId"
+          } else {
+            null
+          }
+          val claim = persistForHeadlessLaunch(
+            context = context,
+            rawJson = durableRawJson,
+            expectedEpoch = retryEpoch,
+            extraClaimKey = unmintedAliasKey,
+            replaceOriginalRaw = if (preMintedSessionId == null) rawJson else null
+          ) ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            withContext(Dispatchers.IO) {
+              try {
+                performHeadlessWorkoutStart(
+                  context = context,
+                  presetIdStr = presetId,
+                  payloadOwner = serverId,
+                  rawJson = durableRawJson,
+                  preMintedSessionId = effectiveSessionId,
+                  accountGen = accountGen,
+                  expectedEpoch = retryEpoch,
+                  skipInitialSessionLookup = preMintedSessionId == null,
+                  producerNodeId = producerNodeId
+                )
+              } finally {
+                finishHeadlessInFlight(context, retryEpoch, durableRawJson, extraClaimKey = unmintedAliasKey)
+              }
+            }
+          }
+          return claim.outcome
         }
       }
       "workoutEffort" -> {
-        val event = mapOf(
+        val event = mutableMapOf<String, Any?>(
           "sessionId" to (payload["sessionId"] as? String ?: ""),
           "rating" to (asInt(payload["rating"]) ?: 0)
         )
+        (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
+        val isDetached = payload["allowDetachedSync"] == true
+        if (isDetached) event["allowDetachedSync"] = true
+        (payload["exerciseEntryId"] as? String)?.takeIf { it.isNotBlank() }?.let {
+          event["exerciseEntryId"] = it
+        }
+        var spilledSameSession = false
+        if (isDetached && rawJson != null) {
+          val enq = enqueueInboundJsonWithSpillInfo(context, rawJson, expectedEpoch)
+          if (!enq.persisted) return RouteOutcome.REJECTED
+          spilledSameSession = enq.spilledSameSession
+        }
+        if (spilledSameSession) {
+          return RouteOutcome.QUEUED_IN_PENDING
+        }
         if (mod != null) {
           mod.emitEvent("onWorkoutEffort", event)
-        } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          if (isDetached) return RouteOutcome.QUEUED_IN_PENDING
+        } else if (!isDetached && rawJson != null) {
+          return enqueuePendingOrConsume()
+        } else if (isDetached) {
+          return RouteOutcome.QUEUED_IN_PENDING
         }
       }
       "runEffort" -> {
@@ -6106,7 +10495,7 @@ internal object WatchConnectivityHub {
         if (mod != null) {
           mod.emitEvent("onRunEffort", event)
         } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          return enqueuePendingOrConsume()
         }
       }
       "workoutEdit" -> {
@@ -6124,7 +10513,7 @@ internal object WatchConnectivityHub {
         if (mod != null) {
           mod.emitEvent("onWorkoutEdit", event)
         } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          return enqueuePendingOrConsume()
         }
       }
       "presetUpdateAnswer" -> {
@@ -6138,7 +10527,7 @@ internal object WatchConnectivityHub {
             )
           )
         } else if (rawJson != null) {
-          enqueueInboundJson(context, rawJson)
+          return enqueuePendingOrConsume()
         }
       }
       "recordingControl" -> {
@@ -6163,8 +10552,7 @@ internal object WatchConnectivityHub {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val presetId = payload["presetId"] as? String ?: ""
         val clientId = payload["clientId"] as? String ?: ""
@@ -6186,22 +10574,37 @@ internal object WatchConnectivityHub {
             throw e
           }
         } else {
+          val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+            ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
           val fastMutex = fastOwnerMutex(payloadOwner)
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            fastMutex.withLock {
-              withContext(Dispatchers.IO) {
-                performHeadlessFastStart(context, clientId, presetId, requestedStartedAt, payloadOwner, rawJson)
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              fastMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  performHeadlessFastStart(
+                    context = context,
+                    clientId = clientId,
+                    presetId = presetId,
+                    requestedStartedAt = requestedStartedAt,
+                    payloadOwner = payloadOwner,
+                    rawJson = rawJson,
+                    expectedEpoch = retryEpoch
+                  )
+                }
               }
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, rawJson)
             }
           }
+          return claim.outcome
         }
       }
       "fastEnd" -> {
         val payloadOwner = payload["ownerId"] as? String ?: ""
         val activeOwner = activeOwnerId(context)
         if (payloadOwner.isEmpty() || activeOwner.isEmpty() || payloadOwner != activeOwner) {
-          if (rawJson != null) enqueueInboundJson(context, rawJson)
-          return
+          return enqueuePendingOrConsume()
         }
         val clientId = payload["clientId"] as? String ?: ""
         val fastId = (payload["fastId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -6223,22 +10626,31 @@ internal object WatchConnectivityHub {
           }
           mod.emitEvent("onFastEndRequested", event)
         } else {
+          val claim = persistForHeadlessLaunch(context, rawJson, retryEpoch)
+            ?: return RouteOutcome.REJECTED
+          if (claim.alreadyInFlight) return claim.outcome
           val fastMutex = fastOwnerMutex(payloadOwner)
-          scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            fastMutex.withLock {
-              withContext(Dispatchers.IO) {
-                performHeadlessFastEnd(
-                  context,
-                  clientId,
-                  fastId,
-                  requestedStartedAt,
-                  endedAt,
-                  payloadOwner,
-                  rawJson
-                )
+          scope.launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try {
+              fastMutex.withLock {
+                withContext(Dispatchers.IO) {
+                  performHeadlessFastEnd(
+                    context = context,
+                    clientId = clientId,
+                    requestedFastId = fastId,
+                    requestedStartedAt = requestedStartedAt,
+                    requestedEndedAt = endedAt,
+                    payloadOwner = payloadOwner,
+                    rawJson = rawJson,
+                    expectedEpoch = retryEpoch
+                  )
+                }
               }
+            } finally {
+              finishHeadlessInFlight(context, retryEpoch, rawJson)
             }
           }
+          return claim.outcome
         }
       }
       "runLive" -> {
@@ -6282,6 +10694,7 @@ internal object WatchConnectivityHub {
         activeModule?.emitEvent("onRunFinished", event)
       }
     }
+    return RouteOutcome.CONSUMED
   }
 
   // ---- Heart-Rate Queue ----
@@ -6349,7 +10762,16 @@ internal object WatchConnectivityHub {
             droppedHrBatches += 1
             continue
           }
-          hrQueue.add(QueuedHrBatch(event = event, fileName = file.name, stored = true))
+          val loadedClientId = event["clientId"] as? String ?: ""
+          val legacyKey = if (loadedClientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+          hrQueue.add(
+            QueuedHrBatch(
+              event = event,
+              fileName = file.name,
+              stored = true,
+              legacyTransferKey = legacyKey
+            )
+          )
         } catch (_: Throwable) {
           file.delete()
           droppedHrBatches += 1
@@ -6390,7 +10812,7 @@ internal object WatchConnectivityHub {
     }
   }
 
-  private fun buildHeartRateEvent(context: Context, payload: Map<String, Any?>): Map<String, Any?> {
+  private fun buildHeartRateEvent(payload: Map<String, Any?>, verifiedOwner: String): Map<String, Any?> {
     val event = mutableMapOf<String, Any?>(
       "clientId" to (payload["clientId"] as? String ?: ""),
       "sessionId" to (payload["sessionId"] as? String ?: ""),
@@ -6399,9 +10821,26 @@ internal object WatchConnectivityHub {
     )
     asDouble(payload["activeEnergyKcal"])?.let { event["activeEnergyKcal"] = it }
     asDouble(payload["durationMinutes"])?.let { event["durationMinutes"] = it }
-    val ownerId = getTelemetryOwner(context)
-    if (ownerId.isNotEmpty()) {
-      event["ownerId"] = ownerId
+    val isDetached = payload["allowDetachedSync"] == true
+    if (isDetached) {
+      event["allowDetachedSync"] = true
+    }
+    val chunkGroupId = (payload["chunkGroupId"] as? String)?.trim().orEmpty()
+    val chunkIndex = asExactInt(payload["chunkIndex"])
+    val chunkCount = asExactInt(payload["chunkCount"])
+    if (
+      chunkGroupId.isNotEmpty() &&
+      chunkCount != null &&
+      chunkCount > 1 &&
+      chunkIndex != null &&
+      chunkIndex in 0 until chunkCount
+    ) {
+      event["chunkGroupId"] = chunkGroupId
+      event["chunkIndex"] = chunkIndex
+      event["chunkCount"] = chunkCount
+    }
+    if (verifiedOwner.isNotEmpty()) {
+      event["ownerId"] = verifiedOwner
     }
     val clientId = event["clientId"] as? String ?: ""
     val queueId = event["queueId"] as? String ?: ""
@@ -6411,28 +10850,93 @@ internal object WatchConnectivityHub {
     return event
   }
 
-  private fun rememberHeartRateBatch(context: Context, event: Map<String, Any?>) {
+  private enum class HeartRateRememberResult {
+    STORED,
+    DROPPED,
+    RETRY_LATER
+  }
+
+  private fun legacyHeartRateDedupeKey(event: Map<String, Any?>): String {
+    val canonical = JSONObject().apply {
+      put("ownerId", event["ownerId"] as? String ?: "")
+      put("sessionId", event["sessionId"] as? String ?: "")
+      put("exerciseEntryId", event["exerciseEntryId"] as? String ?: "")
+      put("samples", toJsonValue(asMapList(event["samples"])) ?: JSONArray())
+      asDouble(event["activeEnergyKcal"])?.let { put("activeEnergyKcal", it) }
+      asDouble(event["durationMinutes"])?.let { put("durationMinutes", it) }
+      (event["chunkGroupId"] as? String)?.takeIf { it.isNotEmpty() }?.let {
+        put("chunkGroupId", it)
+        put("chunkIndex", asExactInt(event["chunkIndex"]) ?: -1)
+        put("chunkCount", asExactInt(event["chunkCount"]) ?: -1)
+      }
+    }.toString()
+    return try {
+      val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(canonical.toByteArray(Charsets.UTF_8))
+      digest.joinToString("") { "%02x".format(it) }
+    } catch (_: Throwable) {
+      canonical
+    }
+  }
+
+  private fun rememberHeartRateBatch(
+    context: Context,
+    event: Map<String, Any?>
+  ): Pair<Map<String, Any?>, HeartRateRememberResult> {
     prepareHrQueue(context)
     val clientId = event["clientId"] as? String ?: ""
-    if (clientId.isNotEmpty() && hrQueue.any { (it.event["clientId"] as? String) == clientId }) {
-      return
+    val legacyTransferKey = if (clientId.isEmpty()) legacyHeartRateDedupeKey(event) else ""
+    val existing = if (clientId.isNotEmpty()) {
+      hrQueue.firstOrNull { (it.event["clientId"] as? String) == clientId }
+    } else {
+      hrQueue.firstOrNull {
+        (it.event["clientId"] as? String).isNullOrEmpty() &&
+          it.legacyTransferKey.isNotEmpty() &&
+          it.legacyTransferKey == legacyTransferKey
+      }
+    }
+    if (existing != null) {
+      return existing.event to if (existing.stored) {
+        HeartRateRememberResult.STORED
+      } else {
+        HeartRateRememberResult.RETRY_LATER
+      }
     }
     val ownerId = event["ownerId"] as? String ?: ""
     if (ownerId.isEmpty()) {
       droppedHrBatches += 1
-      return
+      return event to HeartRateRememberResult.DROPPED
     }
-    val encoded = mapToJsonObject(event).toString().toByteArray(Charsets.UTF_8)
+    val nowMs = System.currentTimeMillis()
+    val stampedEvent = if (asDouble(event["receivedAtMs"])?.let { it.isFinite() && it > 0.0 } == true) {
+      event
+    } else {
+      LinkedHashMap(event).apply {
+        put("receivedAtMs", nowMs.toDouble())
+      }
+    }
+    val encoded = mapToJsonObject(stampedEvent).toString().toByteArray(Charsets.UTF_8)
     if (encoded.size > HEART_RATE_BATCH_BYTE_LIMIT) {
       droppedHrBatches += 1
-      return
+      return stampedEvent to HeartRateRememberResult.DROPPED
     }
-    val fileName = "${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
+    val fileName = "$nowMs-${UUID.randomUUID()}.json"
     val dir = hrQueueDir(context)
-    val batch = QueuedHrBatch(event = event, fileName = fileName, stored = false)
+    val batch = QueuedHrBatch(
+      event = stampedEvent,
+      fileName = fileName,
+      stored = false,
+      legacyTransferKey = legacyTransferKey
+    )
     batch.stored = writeHrBatch(dir, batch)
     hrQueue.add(batch)
     trimHrQueue(context)
+    val result = if (batch.stored && hrQueue.any { it === batch }) {
+      HeartRateRememberResult.STORED
+    } else {
+      HeartRateRememberResult.RETRY_LATER
+    }
+    return stampedEvent to result
   }
 
   fun pendingHeartRateBatches(context: Context): List<Map<String, Any?>> {
@@ -6706,6 +11210,42 @@ internal object WatchConnectivityHub {
     }
   }
 
+  private fun asExactInt(value: Any?): Int? {
+    return when (value) {
+      is Int -> value
+      is Short -> value.toInt()
+      is Byte -> value.toInt()
+      is Long ->
+        if (value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) value.toInt() else null
+      is Double ->
+        if (
+          value.isFinite() &&
+          value == kotlin.math.truncate(value) &&
+          value >= Int.MIN_VALUE.toDouble() &&
+          value <= Int.MAX_VALUE.toDouble()
+        ) {
+          value.toInt()
+        } else {
+          null
+        }
+      is Float -> {
+        val d = value.toDouble()
+        if (
+          d.isFinite() &&
+          d == kotlin.math.truncate(d) &&
+          d >= Int.MIN_VALUE.toDouble() &&
+          d <= Int.MAX_VALUE.toDouble()
+        ) {
+          d.toInt()
+        } else {
+          null
+        }
+      }
+      is String -> value.trim().toIntOrNull()
+      else -> null
+    }
+  }
+
   private fun asMapList(value: Any?): List<Map<String, Any?>> {
     val list = value as? Iterable<*> ?: return emptyList()
     return list.mapNotNull { item ->
@@ -6848,6 +11388,7 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("sendAck") { clientId: String, ok: Boolean ->
       val ctx = appContext.reactContext ?: return@AsyncFunction
+      WatchConnectivityHub.recordForegroundMedicationAck(ctx, clientId, ok)
       val ownersToDrain = WatchConnectivityHub.clearFastStartAndCollectDrainOwners(ctx, clientId, ok)
       WatchConnectivityHub.scope.launch {
         WatchConnectivityHub.sendMessageOrTransfer(
@@ -6895,6 +11436,11 @@ class WatchConnectivityModule : Module() {
       if (activeOwner.isNotEmpty() && (payload["ownerId"] as? String).isNullOrEmpty()) {
         payload["ownerId"] = activeOwner
       }
+      WatchConnectivityHub.recordWatchWorkoutStartAssociation(
+        ctx,
+        sessionId = payload["sessionId"] as? String,
+        ownerId = payload["ownerId"] as? String
+      )
       WatchConnectivityHub.scope.launch {
         WatchConnectivityHub.sendMessageOrTransfer(ctx, payload, durable = true, slotKey = "latest")
       }
@@ -7066,6 +11612,24 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("takeDroppedHeartRateBatchCount") {
       WatchConnectivityHub.takeDroppedHeartRateBatchCount()
+    }
+
+    AsyncFunction("pendingDirectSyncNotices") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any?>>()
+      WatchConnectivityHub.pendingDirectSyncNotices(ctx)
+    }
+
+    AsyncFunction("ackDirectSyncNotice") { noticeKey: String ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction
+      WatchConnectivityHub.ackDirectSyncNotice(ctx, noticeKey)
+    }
+
+    AsyncFunction("ackDetachedWorkoutEvent") { type: String, ownerId: String, dedupeId: String ->
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      if (!WatchConnectivityHub.ackDetachedWorkoutEvent(ctx, type, ownerId, dedupeId)) {
+        throw IllegalStateException("Failed to acknowledge detached workout event")
+      }
     }
   }
 

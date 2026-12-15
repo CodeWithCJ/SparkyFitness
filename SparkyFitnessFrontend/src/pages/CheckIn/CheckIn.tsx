@@ -14,7 +14,10 @@ import { useCheckInPhotoDates } from '@/hooks/CheckIn/useCheckInPhotos';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EditFastDialog } from '../Fasting/EditFastDialog';
-import { useUpdateFastMutation } from '@/hooks/Fasting/useFasting';
+import {
+  useAddManualFastMutation,
+  useUpdateFastMutation,
+} from '@/hooks/Fasting/useFasting';
 import { FastingLog } from '@/types/fasting';
 import { CombinedMeasurement } from '@/types/checkin';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -100,6 +103,8 @@ const CheckIn = () => {
   const [editingFast, setEditingFast] = useState<FastingLog | null>(null);
   const [isEditFastOpen, setIsEditFastOpen] = useState(false);
   const { mutateAsync: updateFast } = useUpdateFastMutation();
+  const { mutateAsync: addManualFast } = useAddManualFastMutation();
+  const [isAddPastFastOpen, setIsAddPastFastOpen] = useState(false);
 
   const handleEditFastClick = (measurement: CombinedMeasurement) => {
     if (measurement.originalFast) {
@@ -254,6 +259,7 @@ const CheckIn = () => {
               )}
               shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
               handleEditFastClick={handleEditFastClick}
+              onAddPastFast={() => setIsAddPastFastOpen(true)}
               title={t('checkIn.recentFasts', 'Recent Fasts')}
               description={t(
                 'checkIn.recentFastsDescription',
@@ -379,6 +385,16 @@ const CheckIn = () => {
           onClose={() => setIsEditFastOpen(false)}
           fast={editingFast}
           onSave={updateFast}
+        />
+      )}
+      {showFasting && (
+        <EditFastDialog
+          mode="create"
+          isOpen={isAddPastFastOpen}
+          onClose={() => setIsAddPastFastOpen(false)}
+          fast={null}
+          onSave={updateFast}
+          onCreate={addManualFast}
         />
       )}
     </div>

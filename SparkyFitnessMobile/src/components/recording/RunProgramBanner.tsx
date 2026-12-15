@@ -250,7 +250,7 @@ const RunProgramBanner: React.FC<{
           testID="run-program-send-to-garmin-treadmill"
         >
           {t('garminPush.sendTreadmill', {
-            defaultValue: 'Send for treadmill',
+            defaultValue: 'Send indoor run to Garmin',
           })}
         </Button>
       ) : null}
@@ -280,7 +280,7 @@ const RunProgramBanner: React.FC<{
                   workouts: ease.count,
                   percent: Math.abs(ease.percent),
                   defaultValue:
-                    'Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to lower the injury risk?',
+                    'Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?',
                 })}
           </Text>
           <View className="flex-row gap-2">

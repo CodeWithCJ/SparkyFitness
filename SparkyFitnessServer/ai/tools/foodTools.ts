@@ -1176,6 +1176,11 @@ const foodUsageSchema = foodDateRangeSchema.merge(foodPaginationSchema).extend({
   food_id: z.string().min(1),
 });
 
+/** `HH:MM` or `HH:MM:SS` as a full `HH:MM:SS`, so equal times compare equal. */
+function fullTime(value: string): string {
+  return value.length === 5 ? `${value}:00` : value;
+}
+
 export function buildFoodTools(userId: string, tz: string) {
   return {
     sparky_manage_food: tool({
@@ -1195,7 +1200,7 @@ Actions:
 - list_diary(entry_date?) — the day's entries; for calories and macros eaten and left, use sparky_get_day_status
 - delete_entry(entry_id?|food_name?, entry_type?, entry_date?, meal_type?|meal_type_id?) — deletes one diary entry. Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today), with meal_type narrowing when the same food appears in several meals. Ambiguous names return the candidates with their ids instead of deleting.
 - delete_food(food_id?|food_name?) — deletes food + variants from library; logged diary entries are preserved
-- update_entry(entry_id?|food_name?, entry_type?, entry_date?, quantity?, unit?, meal_type_id?, meal_type?) — changes quantity/unit and/or moves the entry to another meal type (meal_type/meal_type_id is the NEW meal). Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today). Ambiguous names return the candidates with their ids instead of updating.
+- update_entry(entry_id?|food_name?, entry_type?, entry_date?, quantity?, unit?, entry_time?, meal_type_id?, meal_type?) — changes quantity/unit, the time of day (entry_time, HH:MM) and/or moves the entry to another meal type (meal_type/meal_type_id is the NEW meal). Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today). Ambiguous names return the candidates with their ids instead of updating.
 - update_food_variant(food_id|variant_id, serving_size?, serving_unit?, calories?, protein?, carbs?, fat?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ..., update_existing_entries?) — updates an existing food variant without deleting the food. Use this to add or change a drink's caffeine_mg, alcohol_g, or water_ml without recreating it. food_id (or variant_id) is mandatory: run search_food first and pass the resulting food_id. Do not call this with only nutrient fields — it cannot resolve a name. Defaults to leaving existing diary entries unchanged. With update_existing_entries=true, the active account's diary entries (any date) logged against the variant are overwritten from it: serving and nutrients, plus the parent food's name, brand and photos (diary-set photos are replaced; their files are deleted once nothing else uses them). Quantity is kept when the unit is unchanged; if the unit changes it is converted (g to oz) or, for units that do not convert (g to piece), the serving count is kept; an entry whose unit changes is left as it was when its quantity is unknown, or when the units do not convert and the old or new serving size is unknown. No undo.
 - copy_from_yesterday(target_date?, source_date?, meal_type_id?|meal_type?)
 - set_food_notes(food_id?|food_name?, notes) — Sets the markdown reference note on a saved food (how the user orders or prepares it, a recipe). Pass an empty string to clear it. It REPLACES the existing note, so when the user is adding to one, read the food first and send the merged text. Owner-only: it fails on someone else's shared or public food. Never write a note the user did not ask for.
@@ -1224,6 +1229,7 @@ Actions:
               args.entry_id &&
               (args.quantity !== undefined ||
                 args.unit ||
+                args.entry_time !== undefined ||
                 args.meal_type ||
                 args.meal_type_id)
             ) {
@@ -1430,6 +1436,7 @@ Actions:
           meal_type?: string;
           quantity?: number;
           unit?: string;
+          entry_time?: string;
         };
         const mealTypeRequiredActions = [
           'log_food',
@@ -1448,11 +1455,12 @@ Actions:
           args.action === 'update_entry' &&
           optionalMealFields.quantity === undefined &&
           optionalMealFields.unit === undefined &&
+          optionalMealFields.entry_time === undefined &&
           !optionalMealFields.meal_type_id &&
           !optionalMealFields.meal_type
         ) {
           return ERRORS.VALIDATION(
-            'update_entry requires quantity, unit, meal_type_id, or meal_type'
+            'update_entry requires quantity, unit, entry_time, meal_type_id, or meal_type'
           );
         }
         try {
@@ -3033,9 +3041,18 @@ Actions:
                         : {}),
                       quantity: entryQuantity,
                       unit: entryUnit,
+                      ...(args.entry_time !== undefined
+                        ? { entry_time: args.entry_time }
+                        : {}),
                       ...mealTypeUpdate,
                     },
-                    { preserveSnapshot: true }
+                    {
+                      preserveSnapshot: true,
+                      ...(args.entry_time !== undefined ||
+                      mealType !== undefined
+                        ? { syncParentMeal: true }
+                        : {}),
+                    }
                   );
                 } else {
                   // Lightweight parent read (no components) to decide whether
@@ -3061,8 +3078,36 @@ Actions:
                     mealType.id !== existingMeta.meal_type_id;
 
                   if (!quantityChanged && !unitChanged) {
-                    // No effective quantity/unit change: either a metadata-only
-                    // category move, or a genuine no-op.
+                    // No effective quantity/unit change: metadata-only edits
+                    // (category and/or time of day), or a genuine no-op.
+                    const timeChanged =
+                      args.entry_time !== undefined &&
+                      fullTime(args.entry_time) !==
+                        fullTime(existingMeta.entry_time ?? '');
+                    if (!mealTypeChanged && !timeChanged) {
+                      return formatConfirmation(
+                        'Entry already has the requested values.'
+                      );
+                    }
+                    const done: string[] = [];
+                    if (
+                      mealTypeChanged &&
+                      timeChanged &&
+                      mealType &&
+                      args.entry_time !== undefined
+                    ) {
+                      // Both fields in one transaction, so a failure leaves
+                      // neither changed.
+                      await foodEntryService.updateFoodEntryMealMetadata(
+                        userId,
+                        actorUserIdFor(userId),
+                        entryId,
+                        { mealTypeId: mealType.id, entryTime: args.entry_time }
+                      );
+                      return formatConfirmation(
+                        `Entry updated: meal type to ${mealType.name}, time to ${args.entry_time.slice(0, 5)}.`
+                      );
+                    }
                     if (mealTypeChanged) {
                       if (!mealType) {
                         return ERRORS.VALIDATION(
@@ -3075,12 +3120,19 @@ Actions:
                         entryId,
                         mealType.id
                       );
-                      return formatConfirmation(
-                        `Entry updated: meal type to ${mealType.name}.`
+                      done.push(`meal type to ${mealType.name}`);
+                    }
+                    if (timeChanged && args.entry_time !== undefined) {
+                      await foodEntryService.setFoodEntryMealTime(
+                        userId,
+                        actorUserIdFor(userId),
+                        entryId,
+                        args.entry_time
                       );
+                      done.push(`time to ${args.entry_time.slice(0, 5)}`);
                     }
                     return formatConfirmation(
-                      'Entry already has the requested values.'
+                      `Entry updated: ${done.join(', ')}.`
                     );
                   }
 
@@ -3104,6 +3156,9 @@ Actions:
                       entry_date: dayString(existing.entry_date),
                       quantity: args.quantity ?? existing.quantity,
                       unit: args.unit ?? existing.unit,
+                      ...(args.entry_time !== undefined
+                        ? { entry_time: args.entry_time }
+                        : {}),
                       ...mealTypeUpdate,
                       foods: existing.foods,
                     }
@@ -3122,8 +3177,16 @@ Actions:
                 quantityChanged ? `quantity to ${entryQuantity}` : '',
                 unitChanged ? `unit to ${entryUnit}` : '',
                 mealTypeChanged ? `meal type to ${mealType?.name}` : '',
+                args.entry_time !== undefined
+                  ? `time to ${args.entry_time.slice(0, 5)}`
+                  : '',
               ].filter(Boolean);
-              if (quantityChanged && unitChanged && !mealTypeChanged) {
+              if (
+                quantityChanged &&
+                unitChanged &&
+                !mealTypeChanged &&
+                args.entry_time === undefined
+              ) {
                 return formatConfirmation(
                   `Entry updated to ${entryQuantity} ${entryUnit}.`
                 );

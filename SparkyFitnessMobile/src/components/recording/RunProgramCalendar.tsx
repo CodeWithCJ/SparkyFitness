@@ -199,7 +199,7 @@ const RunProgramCalendar: React.FC<{
                 testID="run-program-send-all-to-garmin-treadmill"
               >
                 {t('garminPush.sendAllTreadmill', {
-                  defaultValue: 'Send all for treadmill',
+                  defaultValue: 'Send all indoor runs to Garmin',
                 })}
               </Button>
             </View>

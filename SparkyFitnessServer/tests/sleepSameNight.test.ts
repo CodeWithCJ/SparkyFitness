@@ -54,6 +54,24 @@ describe('keepMostDetailedSleepEntries', () => {
     ]);
   });
 
+  it('keeps a staged night over the same night a source only marked asleep (#4126)', () => {
+    const generic = entry(
+      'generic',
+      '2026-10-23T22:30:00Z',
+      '2026-10-24T07:30:00Z',
+      { stage_events: stages('asleep', 'awake', 'asleep', 'awake', 'asleep') }
+    );
+    const staged = entry(
+      'staged',
+      '2026-10-23T23:10:00Z',
+      '2026-10-24T06:50:00Z',
+      { source: 'Garmin', stage_events: stages('light', 'deep', 'rem') }
+    );
+    expect(ids(keepMostDetailedSleepEntries([generic, staged]))).toEqual([
+      'staged',
+    ]);
+  });
+
   it('keeps the night with more measures when both have the same stages', () => {
     const fewer = entry(
       'fewer',

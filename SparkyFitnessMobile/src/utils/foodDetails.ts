@@ -101,6 +101,15 @@ export function formatCaloriesForDisplay(value: number): string {
   return formatPreciseNumberForDisplay(value, 4);
 }
 
+/**
+ * A nutrient amount for a label: at most one decimal, in the app locale, as
+ * the web shows it (#2728). Whole numbers keep no trailing ".0".
+ */
+export function formatMacroForDisplay(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return formatPreciseNumberForDisplay(value, 1);
+}
+
 export function convertEquivalentVariantQuantity(
   quantity: number,
   fromServingSize: number | undefined,

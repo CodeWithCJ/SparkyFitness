@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import CalorieSettingsScreen from '../../src/screens/CalorieSettingsScreen';
 
 const mockMutate = jest.fn();
@@ -671,7 +672,9 @@ describe('CalorieSettingsScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Bezpieczne minimum')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'calorieSettings.safetyFloor.title'))
+    ).toBeTruthy();
     await act(async () => {
       await initializeI18n('en');
       await i18n.changeLanguage('en');

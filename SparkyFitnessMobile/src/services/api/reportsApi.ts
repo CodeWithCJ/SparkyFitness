@@ -1,11 +1,14 @@
 import {
   adaptiveTdeeRangeResponseSchema,
   type AdaptiveTdeeRangeResponse,
+  type DailyScoresResponse,
   type ExerciseDashboardSummary,
   type RunningEstimatesResponse,
   type FitnessFatigueResponse,
   type TrainingCalendarResponse,
   type TrainingConsistency,
+  type TrainingConsistencyModality,
+  type StrengthVolume,
   type TrainingLoad,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
@@ -59,11 +62,21 @@ export const fetchExerciseDashboard = (
     operation: 'fetch exercise dashboard',
   });
 
-export const fetchTrainingConsistency = (): Promise<TrainingConsistency> =>
+/** `modality` narrows the days and streak to strength or cardio workouts (#3516). */
+export const fetchTrainingConsistency = (
+  modality: TrainingConsistencyModality = 'all'
+): Promise<TrainingConsistency> =>
   apiFetch<TrainingConsistency>({
-    endpoint: '/api/reports/training-consistency',
+    endpoint: `/api/reports/training-consistency?modality=${modality}`,
     serviceName: 'Reports API',
     operation: 'fetch training consistency',
+  });
+
+export const fetchStrengthVolume = (): Promise<StrengthVolume> =>
+  apiFetch<StrengthVolume>({
+    endpoint: '/api/reports/strength-volume',
+    serviceName: 'Reports API',
+    operation: 'fetch strength volume',
   });
 
 export const fetchTrainingLoad = (): Promise<TrainingLoad> =>
@@ -71,6 +84,14 @@ export const fetchTrainingLoad = (): Promise<TrainingLoad> =>
     endpoint: '/api/reports/training-load',
     serviceName: 'Reports API',
     operation: 'fetch training load',
+  });
+
+/** The day's Recovery, Strain and Sleep scores (0 to 100, against the person's own history). */
+export const fetchDailyScores = (date: string): Promise<DailyScoresResponse> =>
+  apiFetch<DailyScoresResponse>({
+    endpoint: `/api/reports/daily-scores?date=${encodeURIComponent(date)}`,
+    serviceName: 'Reports API',
+    operation: 'fetch daily scores',
   });
 
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>

@@ -25,6 +25,7 @@ import {
 } from '../hooks/useGarminWorkoutPush';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
+import { useShareWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
@@ -126,6 +127,10 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     preset.user_id &&
     profile?.id === preset.user_id
   );
+
+  // Known to belong to someone else; false while the profile is loading.
+  const isOtherPersonsPreset =
+    profile?.id != null && profile.id !== preset.user_id;
 
   const isPublic = !!preset.is_public;
   const { updatePresetAsync, isPending: isSharePending } =
@@ -315,6 +320,12 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           deload_percent: exercise.deload_percent ?? null,
           amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
           amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+          // A copy of your own preset keeps its machines (#3990); someone
+          // else's machines can't be linked from your account. While the
+          // profile is still unknown the links are kept, never dropped.
+          machine_id: isOtherPersonsPreset
+            ? null
+            : (exercise.machine_id ?? null),
           sets: exercise.sets.map((set) => ({
             set_number: set.set_number,
             set_type: set.set_type,
@@ -341,10 +352,26 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     } catch {
       // useCreateWorkoutPreset already shows an error Toast on failure.
     }
-  }, [createPresetAsync, preset, navigation, t]);
+  }, [createPresetAsync, preset, navigation, t, isOtherPersonsPreset]);
+
+  const { shareProgram, isSharing } = useShareWorkoutProgram();
+  const shareFileItem: HeaderItem = {
+    kind: 'icon',
+    sfSymbol: 'doc.text',
+    ionicon: 'document-text-outline',
+    role: 'secondary',
+    disabled: isSharing,
+    onPress: () =>
+      shareProgram({ kind: 'preset', id: preset.id, name: preset.name }),
+    accessibilityLabel: t('workoutPrograms.share.action', {
+      defaultValue: 'Share as file',
+    }),
+    identifier: 'workout-preset-detail-share-file',
+  };
 
   const rightItems: HeaderItem[] = canManagePreset
     ? [
+        shareFileItem,
         {
           kind: 'icon',
           sfSymbol: isPublic ? 'lock.fill' : 'square.and.arrow.up',
@@ -373,14 +400,14 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           identifier: 'workout-preset-detail-edit',
         } as const,
       ]
-    : [];
+    : [shareFileItem];
 
   const header = useScreenHeader({
     title: preset.name,
     nativeTitle: preset.name,
     borderless: true,
     left: { kind: 'back' },
-    right: rightItems.length > 0 ? rightItems : null,
+    right: rightItems,
   });
 
   return (

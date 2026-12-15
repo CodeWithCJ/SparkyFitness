@@ -20,6 +20,8 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
 
+    const showSteppers = type === 'number' && props.step !== 'any';
+
     const inputElement = (
       <input
         type={type}
@@ -30,8 +32,8 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
             '[appearance:textfield]',
             '[&::-webkit-outer-spin-button]:appearance-none',
             '[&::-webkit-inner-spin-button]:appearance-none',
-            'pr-6',
           ],
+          showSteppers && 'pr-6',
           className
         )}
         ref={innerRef}
@@ -39,7 +41,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
       />
     );
 
-    if (type !== 'number') return inputElement;
+    if (!showSteppers) return inputElement;
 
     return (
       <div className="relative group/input w-full">
