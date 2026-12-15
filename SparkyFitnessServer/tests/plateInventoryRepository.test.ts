@@ -116,7 +116,7 @@ describe('plateInventoryRepository', () => {
     const read = query.mock.calls.find(([sql]) =>
       sql.includes('SELECT id, equipment FROM exercises')
     );
-    expect(read?.[0]).toContain('FOR UPDATE');
+    expect(read?.[0]).toContain('FOR NO KEY UPDATE');
     const update = query.mock.calls.find(([sql]) =>
       sql.includes('UPDATE exercises')
     );

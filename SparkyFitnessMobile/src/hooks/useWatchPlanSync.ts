@@ -7,8 +7,9 @@ import WatchConnectivity, {
 import { isTempSetId } from '../utils/workoutSession';
 import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
-import { plateInventoryQueryKey } from './queryKeys';
+import { gymMachinesQueryKey, plateInventoryQueryKey } from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchGymMachines } from '../services/api/gymMachinesApi';
 import { buildWatchWorkoutStartPayload } from './useStartLiveWorkout';
 import { sendWatchExerciseImages } from '../services/watchExerciseImages';
 
@@ -125,19 +126,29 @@ export function useWatchPlanSync(enabled: boolean): void {
 
     sync(useActiveWorkoutStore.getState());
     sendImages(useActiveWorkoutStore.getState());
-    // The plate inventory feeds the Plates tile; send it once it has loaded.
+    // The plate inventory feeds the Plates tile, and the gym machines decide
+    // which exercises are on a plate-loaded machine (no plates on the watch);
+    // send the plan again once either has loaded, whichever path armed it.
     void queryClient
       .prefetchQuery({
         queryKey: plateInventoryQueryKey,
         queryFn: fetchPlateInventory,
       })
       .catch(() => undefined);
+    void queryClient
+      .prefetchQuery({
+        queryKey: [...gymMachinesQueryKey],
+        queryFn: fetchGymMachines,
+      })
+      .catch(() => undefined);
     const unsubscribeInventory = queryClient
       .getQueryCache()
       .subscribe((event) => {
+        const root = event.query.queryKey[0];
         if (
           event.type === 'updated' &&
-          event.query.queryKey[0] === plateInventoryQueryKey[0]
+          (root === plateInventoryQueryKey[0] ||
+            root === gymMachinesQueryKey[0])
         ) {
           sync(useActiveWorkoutStore.getState());
         }

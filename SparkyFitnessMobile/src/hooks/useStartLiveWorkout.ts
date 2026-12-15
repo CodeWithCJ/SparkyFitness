@@ -27,6 +27,7 @@ import { buildOfflineStartSession } from '../offline/startOffline';
 import type { PendingSessionCreate } from '../stores/activeWorkoutStore';
 import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
+import { withTimeout } from '../utils/concurrency';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
 import {
   gymMachinesQueryKey,
@@ -163,20 +164,30 @@ async function loadPlateInventoryForStart() {
   }
 }
 
+/** How long a start waits for the gym machines before going on without them. */
+const GYM_MACHINES_START_WAIT_MS = 2_000;
+
 /**
  * Reads the gym machines into the cache when it has none yet, so the watch
  * plan (`watchPlateFields`) finds a plate-loaded machine an exercise names in
- * its equipment on a cold start too. A failure leaves the cache as it is.
+ * its equipment on a cold start too. The wait is bounded, so a slow or
+ * unreachable server never holds the start up: the read goes on, and
+ * `useWatchPlanSync` sends the plan again when it lands. A failure leaves the
+ * cache as it is.
  */
 async function loadGymMachinesForStart(): Promise<void> {
   try {
-    await queryClient.ensureQueryData({
-      queryKey: [...gymMachinesQueryKey],
-      queryFn: fetchGymMachines,
-    });
+    await withTimeout(
+      queryClient.ensureQueryData({
+        queryKey: [...gymMachinesQueryKey],
+        queryFn: fetchGymMachines,
+      }),
+      GYM_MACHINES_START_WAIT_MS,
+      'Gym machines for start'
+    );
   } catch {
     // The linked machine still applies; only a machine named in the
-    // equipment goes unrecognised, as before.
+    // equipment goes unrecognised until the machines arrive.
   }
 }
 

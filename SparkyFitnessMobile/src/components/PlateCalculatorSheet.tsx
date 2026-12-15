@@ -69,15 +69,24 @@ export default function PlateCalculatorSheet({
     machine,
   } = usePlateSetup(weightUnit, equipment, linkedMachine);
   // The page's − / + move the target to the next loadable weight. A step is
-  // only valid for the target and the plates it was worked out from, so a new
-  // target or a changed inventory (the saved one arriving) drops it.
+  // only valid for the target, the plates and the machine setup it was worked
+  // out from, so a new target, a changed inventory (the saved one arriving) or
+  // another machine setup (the machines arriving, or edited) drops it.
+  const machineSetup = machine
+    ? `${machine.name}|${machine.base_weight_kg ?? ''}|${machine.weight_horns ?? ''}`
+    : null;
   const [adjustedWeight, setAdjustedWeight] = useState<number | null>(null);
-  const [adjustedFrom, setAdjustedFrom] = useState({ targetWeight, inventory });
+  const [adjustedFrom, setAdjustedFrom] = useState({
+    targetWeight,
+    inventory,
+    machineSetup,
+  });
   if (
     adjustedFrom.targetWeight !== targetWeight ||
-    adjustedFrom.inventory !== inventory
+    adjustedFrom.inventory !== inventory ||
+    adjustedFrom.machineSetup !== machineSetup
   ) {
-    setAdjustedFrom({ targetWeight, inventory });
+    setAdjustedFrom({ targetWeight, inventory, machineSetup });
     setAdjustedWeight(null);
   }
   const shownTarget = adjustedWeight ?? targetWeight;

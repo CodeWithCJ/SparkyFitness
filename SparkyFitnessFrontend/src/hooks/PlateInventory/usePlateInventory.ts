@@ -124,10 +124,13 @@ export const useSavePlateInventoryMutation = () => {
 
 export const useResetPlateInventoryMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateExercises = useExerciseInvalidation();
   return useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+      // The named bars are gone, so their names no longer count as equipment.
+      invalidateExercises();
     },
     meta: {
       successMessage: i18n.t('plates.reset', 'Plates and bars reset.'),

@@ -1,6 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
 import { useWatchPlanSync } from '../../src/hooks/useWatchPlanSync';
+import { queryClient } from '../../src/hooks/queryClient';
+import {
+  gymMachinesQueryKey,
+  plateInventoryQueryKey,
+} from '../../src/hooks/queryKeys';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -12,6 +17,14 @@ jest.mock('../../modules/watch-connectivity', () => ({
     isSupported: jest.fn(() => true),
     updateWorkoutPlan: jest.fn(),
   },
+}));
+
+// The reads never answer here; a test puts what they would load in the cache.
+jest.mock('../../src/services/api/plateInventoryApi', () => ({
+  fetchPlateInventory: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock('../../src/services/api/gymMachinesApi', () => ({
+  fetchGymMachines: jest.fn(() => new Promise(() => {})),
 }));
 
 jest.mock('../../src/services/watchExerciseImages', () => ({
@@ -80,6 +93,43 @@ describe('useWatchPlanSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     __resetActiveWorkoutStoreForTests();
+    queryClient.removeQueries({ queryKey: [...gymMachinesQueryKey] });
+    queryClient.removeQueries({ queryKey: plateInventoryQueryKey });
+  });
+
+  it('drops the plates once the machines show the exercise is on a plate-loaded machine', () => {
+    const session = makeSession();
+    (
+      session.exercises[1]!.exercise_snapshot as { equipment?: string[] }
+    ).equipment = ['Barbell', 'Linear leg press'];
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({ watchArmedAt: ARMED_AT });
+    });
+    renderHook(() => useWatchPlanSync(true));
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+
+    act(() => {
+      queryClient.setQueryData(
+        [...gymMachinesQueryKey],
+        [
+          {
+            id: 'machine-1',
+            name: 'Linear leg press',
+            plate_loaded: true,
+            base_weight_kg: 68,
+            weight_horns: 2,
+          },
+        ]
+      );
+    });
+
+    expect(mockUpdateWorkoutPlan).toHaveBeenCalledTimes(1);
+    const plan = mockUpdateWorkoutPlan.mock.calls[0]![0] as {
+      exercises: { name: string; plates?: unknown }[];
+    };
+    const legPress = plan.exercises.find((e) => e.name === 'Leg Press');
+    expect(legPress?.plates).toBeUndefined();
   });
 
   it('sends nothing for the plan the watch was armed with', () => {

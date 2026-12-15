@@ -12,6 +12,8 @@ import {
  * Returns how many exercises changed. Runs inside the caller's transaction:
  * the rows are locked as they are read (in id order, so two renames never
  * wait on each other), so an exercise edit made meanwhile is not overwritten.
+ * NO KEY UPDATE, since no key changes: rows that reference an exercise (a
+ * workout entry being saved) can still be written meanwhile.
  */
 export async function renameEquipmentTagsOnExercises(
   client: PoolClient,
@@ -23,7 +25,7 @@ export async function renameEquipmentTagsOnExercises(
       WHERE user_id = $1 AND equipment IS NOT NULL
         AND equipment <> '' AND equipment <> '[]'
       ORDER BY id
-      FOR UPDATE`,
+      FOR NO KEY UPDATE`,
     [userId]
   );
   const ids: string[] = [];

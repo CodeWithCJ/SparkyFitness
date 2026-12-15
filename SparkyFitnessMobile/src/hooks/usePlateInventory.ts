@@ -85,7 +85,11 @@ export function usePlateInventoryMutations() {
   });
   const resetMutation = useMutation({
     mutationFn: deletePlateInventory,
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      // The named bars are gone, so their names no longer count as equipment.
+      invalidateEquipmentNameCaches(queryClient);
+    },
   });
 
   return { saveMutation, resetMutation };
