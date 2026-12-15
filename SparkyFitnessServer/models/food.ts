@@ -688,20 +688,23 @@ async function findFoodByClientId(userId: string, clientId: string) {
     client.release();
   }
 }
+async function selectFoodById(client: PoolClient, foodId: string) {
+  const result = await client.query(
+    `SELECT
+      f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+      f.fruit_veg_legume_percent, f.provider_nutriscore_grade, f.nutri_score_category,
+      ${DEFAULT_VARIANT_JSON_SQL}
+    FROM foods f
+    ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+    WHERE f.id = $1`,
+    [foodId]
+  );
+  return result.rows[0];
+}
 async function getFoodById(foodId: string, userId: string) {
   const client = await getClient(userId); // User-specific operation (RLS will handle access)
   try {
-    const result = await client.query(
-      `SELECT
-        f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
-        f.fruit_veg_legume_percent, f.provider_nutriscore_grade, f.nutri_score_category,
-        ${DEFAULT_VARIANT_JSON_SQL}
-      FROM foods f
-      ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
-      WHERE f.id = $1`,
-      [foodId]
-    );
-    return result.rows[0];
+    return await selectFoodById(client, foodId);
   } finally {
     client.release();
   }
@@ -2250,13 +2253,21 @@ async function backfillMissingComposition(
   return changed;
 }
 
-async function getGradedInputs(
-  foodId: string,
-  userId: string
-): Promise<string> {
+/**
+ * The food and its graded-inputs snapshot from one database snapshot, so the
+ * food checked against a provider is the one the snapshot describes.
+ */
+async function getFoodWithGradedInputs(foodId: string, userId: string) {
   const client = await getClient(userId);
   try {
-    return await gradedInputsSnapshot(client, foodId);
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const food = await selectFoodById(client, foodId);
+    const inputs = await gradedInputsSnapshot(client, foodId);
+    await client.query('COMMIT');
+    return { food, inputs };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -2344,7 +2355,7 @@ export default {
   findFoodByProviderExternalId,
   updateFoodVariantNutrition,
   backfillMissingComposition,
-  getGradedInputs,
+  getFoodWithGradedInputs,
   restoreProviderGrade,
   getFoodById,
   findFoodByClientId,

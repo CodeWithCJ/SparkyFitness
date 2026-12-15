@@ -11,7 +11,7 @@ vi.mock('../db/poolManager', () => ({
   getSystemClient: vi.fn(),
 }));
 
-const { restoreProviderGrade } = foodDb;
+const { restoreProviderGrade, getFoodWithGradedInputs } = foodDb;
 const FOOD_ID = 'food-1';
 const OTHER_FOOD_ID = 'food-2';
 const VARIANT_ID = 'variant-1';
@@ -327,5 +327,33 @@ describe('restoreProviderGrade', () => {
 
     expect(stored).toBe(false);
     expect(gradeWrites(client)).toHaveLength(0);
+  });
+});
+
+/**
+ * The food sent to Open Food Facts and the snapshot the restore compares
+ * against must come from one moment, or an edit and its undo between two
+ * separate reads would let a grade checked for other nutrients through.
+ */
+describe('getFoodWithGradedInputs', () => {
+  it('reads the food and the snapshot inside one repeatable-read transaction', async () => {
+    const client = {
+      query: vi.fn(async (sql: string) =>
+        sql.includes('LEFT JOIN food_variants')
+          ? { rows: [{ calories: '200' }] }
+          : { rows: [{ id: FOOD_ID }] }
+      ),
+      release: vi.fn(),
+    };
+    // @ts-expect-error mocked in test
+    getClient.mockResolvedValue(client);
+
+    const { food, inputs } = await getFoodWithGradedInputs(FOOD_ID, USER_ID);
+
+    const sql = client.query.mock.calls.map(([statement]) => String(statement));
+    expect(sql[0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    expect(sql.at(-1)).toBe('COMMIT');
+    expect(food).toEqual({ id: FOOD_ID });
+    expect(inputs).toBe(JSON.stringify([{ calories: '200' }]));
   });
 });

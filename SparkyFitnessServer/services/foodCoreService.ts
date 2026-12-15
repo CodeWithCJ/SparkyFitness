@@ -887,8 +887,8 @@ async function restoreVerifiedOffGrade(userId: string, foodId: string) {
 }
 
 async function putBackVerifiedOffGrade(userId: string, foodId: string) {
-  const inputsBefore = await foodRepository.getGradedInputs(foodId, userId);
-  const food = await foodRepository.getFoodById(foodId, userId);
+  const { food, inputs: inputsBefore } =
+    await foodRepository.getFoodWithGradedInputs(foodId, userId);
   if (
     food?.provider_type !== 'openfoodfacts' ||
     !food.provider_external_id ||

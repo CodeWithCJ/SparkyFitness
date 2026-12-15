@@ -1123,8 +1123,11 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
       is_default: true,
     } as never);
     vi.mocked(fetchProviderFoodDetails).mockResolvedValue(OFF_RESPONSE);
-    vi.mocked(foodRepository.getGradedInputs).mockResolvedValue(
-      GRADED_INPUTS as never
+    vi.mocked(foodRepository.getFoodWithGradedInputs).mockImplementation(
+      async (foodId, userId) => ({
+        food: await foodRepository.getFoodById(foodId, userId),
+        inputs: GRADED_INPUTS,
+      })
     );
   });
 
