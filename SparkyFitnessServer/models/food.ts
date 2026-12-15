@@ -2275,15 +2275,16 @@ async function restoreProviderGrade(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
-    const locked = await client.query(
-      'SELECT provider_nutriscore_grade FROM foods WHERE id = $1 FOR UPDATE',
+    // Hold the servings, so a serving edit either lands before the snapshot
+    // below or waits and then clears the grade written here. Servings first,
+    // then the food: a serving edit locks in that order too (its variant row,
+    // then the food row to clear the grade), so the two cannot deadlock.
+    await client.query(
+      'SELECT id FROM food_variants WHERE food_id = $1 ORDER BY id FOR UPDATE',
       [foodId]
     );
-    // Serving edits lock their variant row, not the food: hold the servings
-    // too, so an edit either lands before the snapshot below or waits and
-    // then clears the grade written here.
-    await client.query(
-      'SELECT id FROM food_variants WHERE food_id = $1 FOR UPDATE',
+    const locked = await client.query(
+      'SELECT provider_nutriscore_grade FROM foods WHERE id = $1 FOR UPDATE',
       [foodId]
     );
     const unchanged =

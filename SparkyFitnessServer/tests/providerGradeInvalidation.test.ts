@@ -273,7 +273,7 @@ describe('restoreProviderGrade', () => {
     expect(gradeWrites(client)).toHaveLength(1);
   });
 
-  it('locks the servings before reading the snapshot', async () => {
+  it('locks the servings before the food and before reading the snapshot', async () => {
     const client = clientAnswering(SNAPSHOT_BEFORE);
     // @ts-expect-error mocked in test
     getClient.mockResolvedValue(client);
@@ -287,13 +287,17 @@ describe('restoreProviderGrade', () => {
 
     const sql = client.query.mock.calls.map(([statement]) => String(statement));
     const servingLock = sql.findIndex((s) =>
-      /FROM food_variants WHERE food_id = \$1 FOR UPDATE/.test(s)
+      /FROM food_variants WHERE food_id = \$1 ORDER BY id FOR UPDATE/.test(s)
+    );
+    const foodLock = sql.findIndex((s) =>
+      /FROM foods WHERE id = \$1 FOR UPDATE/.test(s)
     );
     const snapshotRead = sql.findIndex((s) =>
       s.includes('LEFT JOIN food_variants')
     );
     expect(servingLock).toBeGreaterThan(-1);
-    expect(servingLock).toBeLessThan(snapshotRead);
+    expect(servingLock).toBeLessThan(foodLock);
+    expect(foodLock).toBeLessThan(snapshotRead);
   });
 
   it('skips the grade when an edit changed the scoring inputs meanwhile', async () => {
