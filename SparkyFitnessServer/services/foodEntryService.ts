@@ -3287,8 +3287,10 @@ async function getFoodEntryMealWithComponents(
     let totalCaffeineMg = 0;
     let totalWaterMl = 0;
     let totalAlcoholG = 0;
-    // Stays null until a component reports added sugars: unknown is not zero.
+    // One component with unknown added sugars makes the meal's total unknown,
+    // as the web recipe totals do: unknown is not zero.
     let totalAddedSugars: number | null = null;
+    let addedSugarsUnknown = false;
     // Custom nutrient totals, keyed by the user's nutrient name.
     const totalCustomNutrients: Record<string, number> = {};
     let totalCarbsForGI = 0;
@@ -3316,7 +3318,9 @@ async function getFoodEntryMealWithComponents(
       totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
       totalWaterMl += (entry.water_ml || 0) * ratio;
       totalAlcoholG += (entry.alcohol_g || 0) * ratio;
-      if (entry.added_sugars !== null && entry.added_sugars !== undefined) {
+      if (entry.added_sugars === null || entry.added_sugars === undefined) {
+        addedSugarsUnknown = true;
+      } else {
         totalAddedSugars =
           (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
       }
@@ -3416,7 +3420,7 @@ async function getFoodEntryMealWithComponents(
       caffeine_mg: totalCaffeineMg,
       water_ml: totalWaterMl,
       alcohol_g: totalAlcoholG,
-      added_sugars: totalAddedSugars,
+      added_sugars: addedSugarsUnknown ? null : totalAddedSugars,
       custom_nutrients: totalCustomNutrients,
       glycemic_index: getGlycemicIndexCategory(aggregatedGlycemicIndex),
     };
@@ -3468,8 +3472,9 @@ async function getFoodEntryMealsByDate(
       let totalCaffeineMg = 0;
       let totalWaterMl = 0;
       let totalAlcoholG = 0;
-      // Stays null until a component reports added sugars: unknown is not zero.
+      // One unknown component makes the total unknown, as above.
       let totalAddedSugars: number | null = null;
+      let addedSugarsUnknown = false;
       // Custom nutrient totals, keyed by the user's nutrient name.
       const totalCustomNutrients: Record<string, number> = {};
       let totalProtein = 0;
@@ -3499,7 +3504,9 @@ async function getFoodEntryMealsByDate(
         totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
         totalWaterMl += (entry.water_ml || 0) * ratio;
         totalAlcoholG += (entry.alcohol_g || 0) * ratio;
-        if (entry.added_sugars !== null && entry.added_sugars !== undefined) {
+        if (entry.added_sugars === null || entry.added_sugars === undefined) {
+          addedSugarsUnknown = true;
+        } else {
           totalAddedSugars =
             (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
         }
@@ -3646,7 +3653,7 @@ async function getFoodEntryMealsByDate(
         caffeine_mg: totalCaffeineMg,
         water_ml: totalWaterMl,
         alcohol_g: totalAlcoholG,
-        added_sugars: totalAddedSugars,
+        added_sugars: addedSugarsUnknown ? null : totalAddedSugars,
         custom_nutrients: totalCustomNutrients,
         glycemic_index: getGlycemicIndexCategory(aggregatedGlycemicIndex),
       });
