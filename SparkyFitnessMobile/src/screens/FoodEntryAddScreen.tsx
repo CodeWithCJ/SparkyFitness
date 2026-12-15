@@ -1551,6 +1551,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           caffeine_mg: activeVariant.caffeineMg,
           water_ml: activeVariant.waterMl,
           alcohol_g: activeVariant.alcoholG,
+          added_sugars: activeVariant.addedSugars,
           custom_nutrients:
             selectedExternalVariant?.custom_nutrients ??
             activeItem.customNutrients,
@@ -1621,6 +1622,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               caffeine_mg: scaleOpt(imperialSourceVariant.caffeine_mg),
               water_ml: scaleOpt(imperialSourceVariant.water_ml),
               alcohol_g: scaleOpt(imperialSourceVariant.alcohol_g),
+              added_sugars: scaleOpt(
+                imperialSourceVariant.added_sugars ?? undefined
+              ),
               ...(scaledCustomNutrients
                 ? { custom_nutrients: scaledCustomNutrients }
                 : {}),

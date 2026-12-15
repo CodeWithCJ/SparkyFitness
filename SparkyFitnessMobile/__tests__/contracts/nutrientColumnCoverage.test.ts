@@ -58,6 +58,12 @@ const DELIBERATE_OMISSIONS: Omission[] = [
       'DiaryCalorieMacroSummary lists food nutrients; water is tracked in the Water card.',
   },
   {
+    file: /^components\/DiaryCalorieMacroSummary\.tsx$/,
+    columns: ['added_sugars'],
+    reason:
+      'Its breakdown sums entries with a missing value as 0, but an unknown added_sugars must not read as 0 g.',
+  },
+  {
     file: /^types\/goals\.ts$/,
     columns: ['water_ml'],
     reason:
