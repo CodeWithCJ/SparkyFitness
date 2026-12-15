@@ -11,6 +11,7 @@ let mockUnitSelectionPayload: any;
 let mockUserAiConfigAllowed = false;
 let mockActiveAiServiceSetting: any = null;
 let mockUserPreferences: any = undefined;
+let mockNutriScoreOn = true;
 
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const React = require('react');
@@ -85,6 +86,11 @@ jest.mock('../../src/hooks/useUserAiConfigAllowed', () => ({
   useUserAiConfigAllowed: () => ({
     data: mockUserAiConfigAllowed,
     isLoading: false,
+  }),
+}));
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreOn,
   }),
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
@@ -2208,5 +2214,58 @@ describe('FoodForm calculate from macros (#2365)', () => {
     fireEvent.press(screen.getByText('Add Food'));
     const submitted = onSubmit.mock.calls.at(-1)![0];
     expect(Number(submitted.calories)).toBeCloseTo(165, 0);
+  });
+});
+
+describe('FoodForm Nutri-Score category', () => {
+  const CATEGORY_TITLE = 'Nutri-Score category';
+
+  const categoryPicker = () =>
+    mockBottomSheetPicker.mock.calls
+      .filter(([props]) => props.title === CATEGORY_TITLE)
+      .at(-1)?.[0];
+
+  beforeEach(() => {
+    mockBottomSheetPicker.mockClear();
+    mockNutriScoreOn = true;
+  });
+
+  it('keeps an unset category unset until one is picked', () => {
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm
+        initialValues={{ name: 'Soup' }}
+        onSubmit={onSubmit}
+        showNotes
+      />
+    );
+
+    expect(categoryPicker().value).toBe('');
+    expect(categoryPicker().options[0]).toEqual({
+      value: '',
+      label: 'Not set',
+    });
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit.mock.calls.at(-1)![0].nutriScoreCategory).toBe('');
+
+    act(() => categoryPicker().onSelect('beverage'));
+    act(() => categoryPicker().onSelect(''));
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit.mock.calls.at(-1)![0].nutriScoreCategory).toBe('');
+  });
+
+  it('hides the category while the Nutri-Score feature is off', () => {
+    mockNutriScoreOn = false;
+
+    const screen = render(
+      <FoodForm
+        initialValues={{ name: 'Soup' }}
+        onSubmit={jest.fn()}
+        showNotes
+      />
+    );
+
+    expect(categoryPicker()).toBeUndefined();
+    expect(screen.queryByText(CATEGORY_TITLE)).toBeNull();
   });
 });

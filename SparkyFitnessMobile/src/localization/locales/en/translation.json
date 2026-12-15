@@ -3893,6 +3893,7 @@
     "nutriScoreCategoryFatOilNut": "Fat, oil & nut",
     "nutriScoreCategoryCheese": "Cheese",
     "nutriScoreCategoryRedMeat": "Red meat",
+    "nutriScoreCategoryUnset": "Not set",
     "macroCalorieMismatch": "Entered energy does not match macros (~{{expected}} {{unit}})."
   },
   "exerciseEffort": {

@@ -27,6 +27,7 @@ import NamedFoodPortionsSection from './NamedFoodPortionsSection';
 import type { EditableFoodPortion } from '../utils/namedFoodPortions';
 import FormInput from './FormInput';
 import MarkdownNotesField from './MarkdownNotesField';
+import NutriScoreCategoryField from './NutriScoreCategoryField';
 import Icon from './Icon';
 import FoodUnitSelectorSheet from './FoodUnitSelectorSheet';
 import Switch from './ui/Switch';
@@ -76,13 +77,11 @@ import {
   CONFIDENCE_TONES,
   caloriesFromMacros,
   getConversionFactor,
-  NUTRI_SCORE_CATEGORIES,
   saltGramsToSodiumMg,
   shouldOfferAiConversion,
   sodiumMgToSaltGrams,
   type AiConfidence,
   type ConfidenceTone,
-  type NutriScoreCategory,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
@@ -517,24 +516,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
     );
     // The refs that go with the new form are written after it commits.
     setPendingCompatibleDraft({ variant });
-  };
-
-  const nutriScoreCategoryLabels: Record<NutriScoreCategory, string> = {
-    general: t('foodForm.nutriScoreCategoryGeneral', {
-      defaultValue: 'General',
-    }),
-    beverage: t('foodForm.nutriScoreCategoryBeverage', {
-      defaultValue: 'Beverage',
-    }),
-    fat_oil_nut: t('foodForm.nutriScoreCategoryFatOilNut', {
-      defaultValue: 'Fat, oil & nut',
-    }),
-    cheese: t('foodForm.nutriScoreCategoryCheese', {
-      defaultValue: 'Cheese',
-    }),
-    red_meat: t('foodForm.nutriScoreCategoryRedMeat', {
-      defaultValue: 'Red meat',
-    }),
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
@@ -1882,28 +1863,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
         */}
         {showNotes ? (
           <View className="mt-4">
-            <Text className="text-sm font-medium text-text-secondary mb-1">
-              {t('foodForm.nutriScoreCategory', {
-                defaultValue: 'Nutri-Score category',
-              })}
-            </Text>
-            <BottomSheetPicker
-              value={form.nutriScoreCategory || 'general'}
-              options={NUTRI_SCORE_CATEGORIES.map((value) => ({
-                value,
-                label: nutriScoreCategoryLabels[value],
-              }))}
+            <NutriScoreCategoryField
+              value={form.nutriScoreCategory}
               onSelect={(value) => update('nutriScoreCategory', value)}
-              title={t('foodForm.nutriScoreCategory', {
-                defaultValue: 'Nutri-Score category',
-              })}
             />
-            <Text className="text-xs text-text-muted mt-1 mb-4">
-              {t('foodForm.nutriScoreCategoryHint', {
-                defaultValue:
-                  'Beverages, fats, oils and nuts, cheese and red meat are scored differently from other foods.',
-              })}
-            </Text>
             <MarkdownNotesField
               images={noteImages}
               value={form.notes}
