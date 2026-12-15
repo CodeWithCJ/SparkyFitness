@@ -382,7 +382,7 @@ const FoodUnitSelector = ({
   );
 
   const optionalNutrient = useCallback(
-    (value: number | undefined) =>
+    (value: number | null | undefined) =>
       preserveInitialAmountUnit ? (value ?? undefined) : value || 0,
     [preserveInitialAmountUnit]
   );

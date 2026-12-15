@@ -17,15 +17,16 @@ export interface FoodVariant {
   protein: number;
   carbs: number;
   fat: number;
-  saturated_fat?: number;
+  /** Null means unknown (not zero), as for sodium, sugars and added_sugars. */
+  saturated_fat?: number | null;
   polyunsaturated_fat?: number;
   monounsaturated_fat?: number;
   trans_fat?: number;
   cholesterol?: number;
-  sodium?: number;
+  sodium?: number | null;
   potassium?: number;
   dietary_fiber?: number;
-  sugars?: number;
+  sugars?: number | null;
   vitamin_a?: number;
   vitamin_c?: number;
   calcium?: number;
