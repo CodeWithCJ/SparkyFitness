@@ -1052,3 +1052,58 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(rows[0]).not.toHaveProperty('provider_type');
   });
 });
+
+describe('updateFoodVariant after a refresh from Open Food Facts', () => {
+  const offFood = (calories: number) => ({
+    id: 'food-1',
+    provider_type: 'openfoodfacts',
+    provider_external_id: '3017620422003',
+    provider_nutriscore_grade: null,
+    nutri_score_category: 'beverage',
+    default_variant: { ...OFF_RESPONSE.default_variant, calories },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: 'variant-1',
+      food_id: 'food-1',
+    } as never);
+    vi.mocked(foodRepository.getFoodOwnerId).mockResolvedValue(
+      TEST_USER_ID as never
+    );
+    vi.mocked(foodRepository.updateFoodVariant).mockResolvedValue({
+      id: 'variant-1',
+      is_default: true,
+    } as never);
+    vi.mocked(fetchProviderFoodDetails).mockResolvedValue(OFF_RESPONSE);
+  });
+
+  it("puts Open Food Facts' grade back once the default serving matches it again", async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(
+      offFood(OFF_RESPONSE.default_variant.calories) as never
+    );
+
+    await foodCoreService.updateFoodVariant(TEST_USER_ID, 'variant-1', {
+      calories: OFF_RESPONSE.default_variant.calories,
+    } as never);
+
+    expect(foodRepository.updateFood).toHaveBeenCalledWith(
+      'food-1',
+      TEST_USER_ID,
+      { provider_nutriscore_grade: 'c' }
+    );
+  });
+
+  it('leaves the grade cleared when the edited serving differs from Open Food Facts', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(
+      offFood(350) as never
+    );
+
+    await foodCoreService.updateFoodVariant(TEST_USER_ID, 'variant-1', {
+      calories: 350,
+    } as never);
+
+    expect(foodRepository.updateFood).not.toHaveBeenCalled();
+  });
+});

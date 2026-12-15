@@ -859,6 +859,30 @@ async function getFoodVariantById(
 }
 
 /** Updates a variant the user owns, including its custom nutrient amounts. */
+/**
+ * A default-serving edit clears the OFF grade. When the serving now matches
+ * OFF again (the user saved a "refresh from source"), OFF's grade is put back.
+ */
+async function restoreVerifiedOffGrade(userId: string, foodId: string) {
+  const food = await foodRepository.getFoodById(foodId, userId);
+  if (
+    food?.provider_type !== 'openfoodfacts' ||
+    !food.provider_external_id ||
+    food.provider_nutriscore_grade
+  ) {
+    return;
+  }
+  const checked = await withTrustedProvenance(
+    { credentialUserId: signedInUserIdOr(userId), dataUserId: userId },
+    { ...food, ...food.default_variant } as FoodInput
+  );
+  if (checked.provider_nutriscore_grade) {
+    await foodRepository.updateFood(foodId, userId, {
+      provider_nutriscore_grade: checked.provider_nutriscore_grade,
+    });
+  }
+}
+
 async function updateFoodVariant(
   authenticatedUserId: string,
   variantId: string,
@@ -929,6 +953,9 @@ async function updateFoodVariant(
     );
     if (!updatedVariant) {
       throw new Error('Food variant not found.');
+    }
+    if (updatedVariant.is_default) {
+      await restoreVerifiedOffGrade(authenticatedUserId, variant.food_id);
     }
     return updatedVariant;
   } catch (error) {
