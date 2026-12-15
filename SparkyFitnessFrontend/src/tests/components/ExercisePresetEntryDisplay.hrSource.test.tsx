@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
-import { render } from '@testing-library/react';
 import ExercisePresetEntryDisplay from '@/pages/Diary/ExercisePresetEntryDisplay';
 import type { PresetSessionEntry } from '@/types/exercises';
+import { renderWithClient } from '@/tests/test-utils';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -60,7 +60,7 @@ const entryWith = (
   }) as unknown as PresetSessionEntry;
 
 const renderEntry = (presetEntry: PresetSessionEntry) =>
-  render(
+  renderWithClient(
     <ExercisePresetEntryDisplay
       presetEntry={presetEntry}
       currentUserId="user-1"
