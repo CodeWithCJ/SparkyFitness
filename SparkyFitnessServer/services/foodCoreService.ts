@@ -305,7 +305,12 @@ function matchesOffComposition(
       String(s?.serving_unit ?? '').toLowerCase() === unit
   );
   if (!offServing) return false;
-  const scale = size / Number(offServing.serving_size);
+  // Compare on the larger serving: a tiny client serving would shrink every
+  // expected amount under the absolute tolerance and let any values through.
+  const offSize = Number(offServing.serving_size);
+  const basis = Math.max(size, offSize);
+  const foodScale = basis / size;
+  const offScale = basis / offSize;
   // A per-food input, not per serving: unset scores as 0, same as the scorer.
   const sameFruitVegLegume = withinOffTolerance(
     amountOrZero(food.fruit_veg_legume_percent),
@@ -315,8 +320,9 @@ function matchesOffComposition(
     sameFruitVegLegume &&
     OFF_GRADE_NUTRIENTS.every((key) =>
       withinOffTolerance(
-        amountOrZero((food as unknown as Record<string, unknown>)[key]),
-        amountOrZero(offServing[key]) * scale
+        amountOrZero((food as unknown as Record<string, unknown>)[key]) *
+          foodScale,
+        amountOrZero(offServing[key]) * offScale
       )
     )
   );
