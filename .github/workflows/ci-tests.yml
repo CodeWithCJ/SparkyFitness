@@ -64,6 +64,8 @@ jobs:
             # change there can't break migration CI while the jobs gate out.
             migrations:
               - 'SparkyFitnessServer/db/migrations/**'
+              - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
+              - 'SparkyFitnessServer/tests/mainSleepOrder.integration.test.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/db/grantPermissions.ts'
               - 'SparkyFitnessServer/utils/dbMigrations.ts'

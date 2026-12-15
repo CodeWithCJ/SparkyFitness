@@ -51,7 +51,7 @@ function groupSameSleep<T>(
   items: readonly T[],
   place: (item: T) => SleepPlacement
 ) {
-  const placed = items.map((item, index) => ({ index, ...place(item) }));
+  const placed = items.map((item, index) => ({ item, index, ...place(item) }));
   const byDay = new Map<string, typeof placed>();
   for (const p of placed) {
     const day = byDay.get(p.day);
@@ -218,8 +218,8 @@ export function rankDaySleepEntries<T extends SameNightSleepEntry>(
 ): T[] {
   return groupSameSleep(entries, placeSleepEntry)
     .map((sleep) => ({
-      longest: mainSleepEntry(sleep.map((p) => entries[p.index]))!,
-      shown: entries[mostDetailed(sleep).index],
+      longest: mainSleepEntry(sleep.map((p) => p.item))!,
+      shown: mostDetailed(sleep).item,
     }))
     .sort((a, b) => compareMainSleep(a.longest, b.longest))
     .map((sleep) => sleep.shown);
