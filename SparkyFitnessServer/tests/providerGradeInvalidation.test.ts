@@ -82,6 +82,22 @@ describe('provider grade invalidation on serving edits', () => {
     expect(variant).not.toHaveProperty('graded_nutrients_changed');
   });
 
+  it('locks the food before clearing, even when it holds no grade', async () => {
+    answerUpdateWith(true);
+
+    await updateFoodVariant(VARIANT_ID, { calories: 90 }, USER_ID);
+
+    const sql = statements();
+    const foodLock = sql.indexOf(
+      'SELECT 1 FROM foods WHERE id = $1 FOR UPDATE'
+    );
+    const clear = sql.findIndex((s: string) =>
+      s.includes('provider_nutriscore_grade = NULL')
+    );
+    expect(foodLock).toBeGreaterThan(-1);
+    expect(foodLock).toBeLessThan(clear);
+  });
+
   it('keeps the grade when a variant edit leaves the graded nutrients alone', async () => {
     answerUpdateWith(false);
 
@@ -273,7 +289,7 @@ describe('restoreProviderGrade', () => {
     expect(gradeWrites(client)).toHaveLength(1);
   });
 
-  it('locks the servings before the food and before reading the snapshot', async () => {
+  it('locks only the food, before reading the snapshot', async () => {
     const client = clientAnswering(SNAPSHOT_BEFORE);
     // @ts-expect-error mocked in test
     getClient.mockResolvedValue(client);
@@ -286,17 +302,14 @@ describe('restoreProviderGrade', () => {
     );
 
     const sql = client.query.mock.calls.map(([statement]) => String(statement));
-    const servingLock = sql.findIndex((s) =>
-      /FROM food_variants WHERE food_id = \$1 ORDER BY id FOR UPDATE/.test(s)
-    );
     const foodLock = sql.findIndex((s) =>
       /FROM foods WHERE id = \$1 FOR UPDATE/.test(s)
     );
     const snapshotRead = sql.findIndex((s) =>
       s.includes('LEFT JOIN food_variants')
     );
-    expect(servingLock).toBeGreaterThan(-1);
-    expect(servingLock).toBeLessThan(foodLock);
+    expect(sql.some((s) => /food_variants[^;]*FOR UPDATE/.test(s))).toBe(false);
+    expect(foodLock).toBeGreaterThan(-1);
     expect(foodLock).toBeLessThan(snapshotRead);
   });
 

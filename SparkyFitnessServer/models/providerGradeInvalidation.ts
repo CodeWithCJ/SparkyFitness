@@ -42,6 +42,9 @@ export async function clearProviderGrade(
   client: PoolClient,
   foodId: string
 ): Promise<void> {
+  // Lock the food even when it has no grade, so a grade restore that holds
+  // this lock finishes first and is then cleared here (restoreProviderGrade).
+  await client.query('SELECT 1 FROM foods WHERE id = $1 FOR UPDATE', [foodId]);
   await client.query(
     `UPDATE foods SET provider_nutriscore_grade = NULL, updated_at = now()
      WHERE id = $1 AND provider_nutriscore_grade IS NOT NULL`,
