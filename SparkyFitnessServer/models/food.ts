@@ -763,7 +763,13 @@ async function updateFood(id: string, userId: string, foodData: FoodUpdate) {
         images = COALESCE($11::jsonb, images),
         notes = CASE WHEN $12::boolean THEN $13 ELSE notes END,
         fruit_veg_legume_percent = CASE WHEN $15::boolean THEN $16 ELSE fruit_veg_legume_percent END,
-        provider_nutriscore_grade = CASE WHEN $17::boolean THEN $18 ELSE provider_nutriscore_grade END,
+        provider_nutriscore_grade = CASE
+          WHEN $17::boolean THEN $18
+          -- The provider scored its own category and fruit/veg share; a
+          -- different one here makes the stored grade stale.
+          WHEN ($15::boolean AND $16 IS DISTINCT FROM fruit_veg_legume_percent)
+            OR ($19::boolean AND $20 IS DISTINCT FROM nutri_score_category) THEN NULL
+          ELSE provider_nutriscore_grade END,
         nutri_score_category = CASE WHEN $19::boolean THEN $20 ELSE nutri_score_category END,
         updated_at = now()
       WHERE id = $14

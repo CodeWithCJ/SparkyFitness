@@ -1,6 +1,6 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { updateFoodVariant } from '../models/foodVariant.js';
-import { updateFoodVariantNutrition } from '../models/food.js';
+import { updateFood, updateFoodVariantNutrition } from '../models/food.js';
 import { getClient } from '../db/poolManager.js';
 
 vi.mock('../db/poolManager', () => ({
@@ -157,5 +157,31 @@ describe('provider grade invalidation on serving edits', () => {
     expect(sqls[0]).toBe('BEGIN');
     expect(sqls.at(-1)).toBe('COMMIT');
     expect(gradeClears()).toHaveLength(1);
+  });
+});
+
+describe('provider grade invalidation on food edits', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let mockClient: any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient = {
+      query: vi.fn().mockResolvedValue({ rows: [{ id: FOOD_ID }] }),
+      release: vi.fn(),
+    };
+    // @ts-expect-error mocked in test
+    getClient.mockResolvedValue(mockClient);
+  });
+
+  it('clears the grade only when the category or fruit/veg share actually changes', async () => {
+    await updateFood(FOOD_ID, USER_ID, { nutri_score_category: 'beverage' });
+
+    const [sql, params] = mockClient.query.mock.calls[0];
+    expect(sql).toMatch(
+      /WHEN \(\$15::boolean AND \$16 IS DISTINCT FROM fruit_veg_legume_percent\)\s+OR \(\$19::boolean AND \$20 IS DISTINCT FROM nutri_score_category\) THEN NULL/
+    );
+    // $15 fvl present, $17 grade present, $19 category present
+    expect([params[14], params[16], params[18]]).toEqual([false, false, true]);
   });
 });
