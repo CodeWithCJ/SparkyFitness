@@ -462,8 +462,8 @@ export interface ImportedSessionWithoutHeartRate {
   /**
    * The workout's own timing from the raw record the import keeps beside its
    * entries, as stored text (Hevy's start and end, Liftosaur's start and
-   * duration in seconds). Unvalidated: the caller parses it and ignores what
-   * does not.
+   * duration in seconds), all four from the same record of the session.
+   * Unvalidated: the caller parses it and ignores what does not.
    */
   workout_start_time: string | null;
   workout_end_time: string | null;
@@ -503,20 +503,26 @@ export async function getImportedSessionsWithoutHeartRate(
                    OVER session)::float8 AS duration_minutes,
                 -- The workout's own timing from the raw record the import
                 -- keeps beside each entry, as text: a value that is not a
-                -- time must not fail the query, so the caller parses it.
-                MAX(raw_start_time) OVER session AS workout_start_time,
-                MAX(raw_end_time) OVER session AS workout_end_time,
-                MAX(raw_date) OVER session AS workout_date,
-                MAX(raw_duration_seconds) OVER session AS workout_duration_seconds
+                -- time must not fail the query, so the caller parses it. All
+                -- four come from one record of the session (raw_pick), so
+                -- entries whose records disagree cannot mix their fields.
+                FIRST_VALUE(raw_start_time) OVER raw_pick AS workout_start_time,
+                FIRST_VALUE(raw_end_time) OVER raw_pick AS workout_end_time,
+                FIRST_VALUE(raw_date) OVER raw_pick AS workout_date,
+                FIRST_VALUE(raw_duration_seconds) OVER raw_pick
+                  AS workout_duration_seconds
          FROM (
            SELECT e.*,
                   d.detail_data #>> '{workout,start_time}' AS raw_start_time,
                   d.detail_data #>> '{workout,end_time}' AS raw_end_time,
                   d.detail_data #>> '{workout,date}' AS raw_date,
-                  d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds
+                  d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds,
+                  d.created_at AS raw_created_at,
+                  d.id AS raw_id
            FROM exercise_entries e
            LEFT JOIN LATERAL (
-             SELECT detail_data FROM exercise_entry_activity_details
+             SELECT id, created_at, detail_data
+             FROM exercise_entry_activity_details
              WHERE exercise_entry_id = e.id
                AND provider_name = e.source
                AND detail_type = 'full_activity_data'
@@ -532,7 +538,15 @@ export async function getImportedSessionsWithoutHeartRate(
            AND entry_date BETWEEN $2::date AND $3::date
            AND source = ANY($4::text[])
            AND exercise_preset_entry_id IS NOT NULL
-         WINDOW session AS (PARTITION BY exercise_preset_entry_id)
+         WINDOW session AS (PARTITION BY exercise_preset_entry_id),
+                -- The same preference across the session: a record that
+                -- carries the workout's timing, then the oldest.
+                raw_pick AS (
+                  PARTITION BY exercise_preset_entry_id
+                  ORDER BY (raw_start_time IS NULL
+                            AND raw_duration_seconds IS NULL),
+                           raw_created_at NULLS LAST, raw_id NULLS LAST
+                )
          ORDER BY exercise_preset_entry_id, (exercise_entries.entry_time IS NULL),
                   exercise_entries.duration_minutes DESC NULLS LAST,
                   sort_order NULLS LAST, id

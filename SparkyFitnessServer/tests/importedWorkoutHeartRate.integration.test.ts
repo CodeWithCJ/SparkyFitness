@@ -16,6 +16,7 @@ import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
+import { getImportedSessionsWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
 
 function ownerClient() {
   return new pg.Client({
@@ -196,6 +197,44 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
 
     expect(await fill(timed)).toBe(false);
     expect((await heartRate(timed)).avg).toBeNull();
+  });
+
+  it("takes a session's timing from one raw record when its entries disagree", async () => {
+    const [timed, other] = await insertSession();
+    const raw = async (
+      entryId: string,
+      date: string,
+      durationSeconds: number,
+      createdAt: string
+    ) =>
+      db.query(
+        `INSERT INTO public.exercise_entry_activity_details
+           (exercise_entry_id, provider_name, detail_type, detail_data,
+            created_at, created_by_user_id, updated_by_user_id)
+         VALUES ($1, 'Liftosaur', 'full_activity_data', $2::jsonb, $3, $4, $4)`,
+        [
+          entryId,
+          JSON.stringify({ workout: { date, durationSeconds } }),
+          createdAt,
+          userId,
+        ]
+      );
+    // Taking each field's MAX on its own would pair the newer record's start
+    // with the older one's duration ('780' sorts after '3600' as text).
+    await raw(timed, '2026-11-25T12:16:00Z', 780, '2026-11-25T13:00:00Z');
+    await raw(other, '2026-11-25T12:20:00Z', 3600, '2026-11-26T09:00:00Z');
+
+    const sessions = await getImportedSessionsWithoutHeartRate(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      ['Liftosaur']
+    );
+    const session = sessions.find((candidate) => candidate.id === timed);
+    expect(session).toMatchObject({
+      workout_date: '2026-11-25T12:16:00Z',
+      workout_duration_seconds: '780',
+    });
   });
 
   describe('a pass started by a delegate', () => {
