@@ -36,6 +36,20 @@ export async function gradedInputsSnapshot(
   return JSON.stringify(result.rows);
 }
 
+// Locks a food's servings, then the food: the order a serving edit takes them
+// (its serving row, then the food in clearProviderGrade). A rewrite that
+// touches both in another order can deadlock against that edit.
+export async function lockServingsThenFood(
+  client: PoolClient,
+  foodId: string
+): Promise<void> {
+  await client.query(
+    'SELECT 1 FROM food_variants WHERE food_id = $1 ORDER BY id FOR UPDATE',
+    [foodId]
+  );
+  await client.query('SELECT 1 FROM foods WHERE id = $1 FOR UPDATE', [foodId]);
+}
+
 // A stored grade no longer describes the food once its default serving
 // changed.
 export async function clearProviderGrade(

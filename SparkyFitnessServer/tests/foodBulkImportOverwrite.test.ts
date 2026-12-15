@@ -272,3 +272,33 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(gradeCleared(calls)).toBe(false);
   });
 });
+
+/**
+ * A serving edit locks its serving row and then the food row. An overwrite
+ * that wrote the food first would hold the opposite pair and could deadlock
+ * against that edit, so it must lock the servings before it touches the food.
+ */
+describe('createFoodsInBulk — overwrite lock order', () => {
+  it('locks the servings, then the food, before writing either', async () => {
+    const calls = await runOverwriteImport({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 250,
+    });
+    const indexOf = (fragment: string) =>
+      calls.findIndex((c) => c.sql.includes(fragment));
+
+    const servingsLock = indexOf(
+      'FROM food_variants WHERE food_id = $1 ORDER BY id FOR UPDATE'
+    );
+    const foodLock = indexOf('FROM foods WHERE id = $1 FOR UPDATE');
+    const foodWrite = indexOf('UPDATE foods SET');
+    const servingWrite = indexOf('UPDATE food_variants SET');
+
+    expect(servingsLock).toBeGreaterThanOrEqual(0);
+    expect(calls[servingsLock].params).toEqual(['food-1']);
+    expect(foodLock).toBeGreaterThan(servingsLock);
+    expect(foodWrite).toBeGreaterThan(foodLock);
+    expect(servingWrite).toBeGreaterThan(foodLock);
+  });
+});

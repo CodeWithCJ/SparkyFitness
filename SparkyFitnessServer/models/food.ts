@@ -24,6 +24,7 @@ import {
   gradedInputsSnapshot,
   GRADED_NUTRIENTS_CHANGED_SQL,
   gradedBeforeFromSql,
+  lockServingsThenFood,
 } from './providerGradeInvalidation.js';
 import type {
   NutrientValue,
@@ -1738,6 +1739,7 @@ async function createFoodsInBulk(
       let gradedBefore: string | null = null;
       if (existingFoodId) {
         // Overwrite path: update the existing food record in place.
+        await lockServingsThenFood(client, existingFoodId);
         gradedBefore = await gradedInputsSnapshot(client, existingFoodId);
         await client.query(
           `UPDATE foods SET
