@@ -128,6 +128,39 @@ describe('update_existing_entries through the published food schema', () => {
   );
 });
 
+describe('added_sugars in the food schemas', () => {
+  const FOOD_ID = '00000000-0000-4000-8000-000000000001';
+  const addedSugarsOf = (value: unknown) => {
+    const result = manageFoodSchema.safeParse({
+      action: 'update_food_variant',
+      food_id: FOOD_ID,
+      added_sugars: value,
+    });
+    return result.success && 'added_sugars' in result.data
+      ? result.data.added_sugars
+      : 'refused';
+  };
+
+  it.each([null, '', '  '])('reads %j as unknown, not 0 g', (value) => {
+    expect(addedSugarsOf(value)).toBeUndefined();
+    expect(
+      manageFoodInput.safeParse({ action: 'create_food', added_sugars: value })
+        .data?.added_sugars
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [0, 0],
+    ['4.5', 4.5],
+  ])('keeps %j as %j', (value, expected) => {
+    expect(addedSugarsOf(value)).toBe(expected);
+  });
+
+  it.each([true, [3], -1])('refuses %j', (value) => {
+    expect(addedSugarsOf(value)).toBe('refused');
+  });
+});
+
 describe('published (flat) chatbot tool schemas', () => {
   const flatCases: Array<{
     name: string;

@@ -1,16 +1,12 @@
 import { z } from 'zod';
-import { dateSchema, optionalDateSchema, withDayNote } from './common.js';
+import {
+  blankAsUndefined,
+  dateSchema,
+  goalNumber,
+  optionalDateSchema,
+  withDayNote,
+} from './common.js';
 
-// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
-// those into 0, which set_goals stores as a 0 goal, so they mean "not given".
-// An explicit 0 is still a 0; booleans and arrays are refused, not coerced.
-const blankAsUndefined = (v: unknown) =>
-  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
-const goalNumber = () =>
-  z.preprocess((v) => {
-    const value = blankAsUndefined(v);
-    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
-  }, z.coerce.number().min(0).optional());
 const customNutrients = () =>
   z.preprocess(
     (v) =>
