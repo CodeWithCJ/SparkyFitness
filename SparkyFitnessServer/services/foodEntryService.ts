@@ -1,6 +1,9 @@
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
-import { moveDiaryEntries } from '../models/foodEntryMove.js';
+import {
+  moveDiaryEntries,
+  moveMealWaterEntries,
+} from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -2914,6 +2917,35 @@ async function updateFoodEntryMeal(
   foodEntryMealId: string,
   updatedMealData: LoggedMealInput
 ) {
+  const updated = await writeFoodEntryMeal(
+    authenticatedUserId,
+    actingUserId,
+    foodEntryMealId,
+    updatedMealData
+  );
+  // A meal-linked drink (#2898) follows its meal to another day.
+  if (updatedMealData.entry_date) {
+    await moveMealWaterEntries(
+      authenticatedUserId,
+      actingUserId,
+      foodEntryMealId,
+      updatedMealData.entry_date
+    ).catch((error: unknown) => {
+      log(
+        'warn',
+        `Could not move the water of food entry meal ${foodEntryMealId}:`,
+        error
+      );
+    });
+  }
+  return updated;
+}
+async function writeFoodEntryMeal(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  updatedMealData: LoggedMealInput
+) {
   log(
     'info',
     `updateFoodEntryMeal in foodEntryService: foodEntryMealId: ${foodEntryMealId}, updatedMealData: ${JSON.stringify(updatedMealData)}, authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}`
@@ -3621,6 +3653,35 @@ async function getFoodEntryMealsByDate(
   }
 }
 
+/** The days with a water row of this logged meal; empty when unreadable. */
+async function readMealWaterDays(
+  userId: string,
+  foodEntryMealId: string
+): Promise<Pick<LinkedWaterEntryRow, 'entry_date' | 'source'>[]> {
+  try {
+    const client = await getClient(userId);
+    try {
+      const result = await client.query(
+        `SELECT DISTINCT entry_date, source
+         FROM water_intake_entries
+         WHERE food_entry_meal_id = $1 AND user_id = $2`,
+        [foodEntryMealId, userId]
+      );
+      return result.rows;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    // A failed read only leaves the day's total to the next recompute.
+    log(
+      'warn',
+      `Could not read linked water rows for food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return [];
+  }
+}
+
 async function deleteFoodEntryMeal(
   authenticatedUserId: string,
   foodEntryMealId: string
@@ -3630,6 +3691,12 @@ async function deleteFoodEntryMeal(
     `deleteFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, foodEntryMealId: ${foodEntryMealId}`
   );
   try {
+    // A meal-linked drink (#2898) goes with its meal through the CASCADE, so
+    // its day's water total is rebuilt afterwards.
+    const linkedDays = await readMealWaterDays(
+      authenticatedUserId,
+      foodEntryMealId
+    );
     // foodRepository.deleteFoodEntryComponentsByFoodEntryMealId will be called due to ON DELETE CASCADE
     // on the food_entries.food_entry_meal_id foreign key.
     const success = await foodEntryMealRepository.deleteFoodEntryMeal(
@@ -3638,6 +3705,22 @@ async function deleteFoodEntryMeal(
     );
     if (!success) {
       throw new Error('Food entry meal not found or not authorized to delete.');
+    }
+    for (const { entry_date, source } of linkedDays) {
+      await measurementRepository
+        .recomputeWaterAggregateForUser(
+          authenticatedUserId,
+          authenticatedUserId,
+          String(entry_date).substring(0, 10),
+          source || 'manual'
+        )
+        .catch((error: unknown) => {
+          log(
+            'warn',
+            `Could not recompute the water aggregate after deleting food entry meal ${foodEntryMealId}:`,
+            error
+          );
+        });
     }
     return { message: 'Food entry meal deleted successfully.' };
   } catch (error) {

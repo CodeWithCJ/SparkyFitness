@@ -9,7 +9,11 @@ import '@testing-library/jest-dom';
 import CalculationSettings from '@/pages/Settings/CalculationSettings';
 import DailyProgress from '@/pages/Diary/DailyProgress';
 import { MemoryRouter } from 'react-router-dom';
-import { CALORIE_RULE_DEFAULTS } from '@workspace/shared';
+import {
+  addMonths,
+  CALORIE_RULE_DEFAULTS,
+  todayInZone,
+} from '@workspace/shared';
 import type { CalorieInputs } from '@workspace/shared';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -28,11 +32,15 @@ let mockAdaptiveFallback = false;
 let mockMethod = 'adaptive';
 let mockSeparate = false;
 let mockExerciseMacros = false;
+const mockSplit = [0, 100, 0];
+let mockBreastfeedingMode = 'off';
+let mockBabyBirthDate: string | null = null;
 let mockCyclingMode = 'off';
 let mockCyclingOffsets = [0, 0, 0, 0, 0, 0, 0];
 let mockCalorieCycling: unknown = undefined;
 let mockRemaining = 1300;
 let mockBurned = 0;
+let mockBmr = 1800;
 const defaultCalorieInputs: CalorieInputs = {
   rules: CALORIE_RULE_DEFAULTS,
   age: 36,
@@ -61,6 +69,11 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     goalModeCalculationMethod: mockMethod,
     adaptiveActivitySeparate: mockSeparate,
     adjustMacrosWithExercise: mockExerciseMacros,
+    exerciseMacroSplitMode: 'goal',
+    exerciseMacroSplit: mockSplit,
+    breastfeedingMode: mockBreastfeedingMode,
+    breastfeedingBabyBirthDate: mockBabyBirthDate,
+    breastfeedingKcalOverride: null,
     calorieCyclingMode: mockCyclingMode,
     calorieCyclingOffsets: mockCyclingOffsets,
     firstDayOfWeek: 1,
@@ -74,6 +87,9 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     getEnergyUnitString: () => mockEnergyUnit,
   }),
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/useInvalidateKeys', () => ({
   useDiaryInvalidation: () => jest.fn(),
   useDailyProgressInvalidation: () => jest.fn(),
@@ -85,7 +101,11 @@ jest.mock('@/hooks/Settings/useProfile', () => ({
   useProfileQuery: () => ({ data: { gender: 'male' } }),
 }));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
-  useCalculatedBMR: () => ({ bmr: 1800, weight: 80, height: 180 }),
+  useCalculatedBMR: () => ({
+    bmr: mockBmr,
+    weight: mockBmr > 0 ? 80 : 0,
+    height: mockBmr > 0 ? 180 : 0,
+  }),
   useAdaptiveTdee: () => ({
     data: {
       tdee: 2800,
@@ -150,11 +170,14 @@ beforeEach(() => {
   mockSeparate = false;
   mockCalorieInputs = defaultCalorieInputs;
   mockExerciseMacros = false;
+  mockBreastfeedingMode = 'off';
+  mockBabyBirthDate = null;
   mockCyclingMode = 'off';
   mockCyclingOffsets = [0, 0, 0, 0, 0, 0, 0];
   mockCalorieCycling = undefined;
   mockRemaining = 1300;
   mockBurned = 0;
+  mockBmr = 1800;
   mockWeeklyGoalPlans = [];
 });
 
@@ -523,7 +546,7 @@ describe('calorie cycling', () => {
 it('keeps exercise macro adjustment off by default and saves the explicit choice', async () => {
   render(<CalculationSettings />);
   const toggle = screen.getByRole('switch', {
-    name: 'Adjust percentage macro goals with exercise calories',
+    name: 'Adjust macro goals with exercise calories',
   });
   expect(toggle).not.toBeChecked();
   fireEvent.click(toggle);
@@ -541,7 +564,7 @@ it('loads and allows disabling saved exercise macro adjustment', async () => {
   mockExerciseMacros = true;
   render(<CalculationSettings />);
   const toggle = screen.getByRole('switch', {
-    name: 'Adjust percentage macro goals with exercise calories',
+    name: 'Adjust macro goals with exercise calories',
   });
   expect(toggle).toBeChecked();
   fireEvent.click(toggle);
@@ -551,6 +574,91 @@ it('loads and allows disabling saved exercise macro adjustment', async () => {
       expect.objectContaining({ adjustMacrosWithExercise: false })
     )
   );
+});
+
+it('offers the split only while macros follow exercise (#1955)', async () => {
+  render(<CalculationSettings />);
+  expect(screen.queryByText('Split extra calories')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('switch', {
+      name: 'Adjust macro goals with exercise calories',
+    })
+  );
+  fireEvent.click(screen.getByRole('radio', { name: 'Custom split' }));
+  fireEvent.click(screen.getByRole('button', { name: 'All carbs' }));
+
+  const save = screen.getByRole('button', { name: /Save Preferences/ });
+  const protein = screen.getByLabelText('Protein %');
+  fireEvent.change(protein, { target: { value: '30' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('Total: 130%');
+  expect(save).toBeDisabled();
+
+  fireEvent.change(protein, { target: { value: '0' } });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        exerciseMacroSplitMode: 'custom',
+        exerciseMacroSplit: [0, 100, 0],
+      })
+    )
+  );
+});
+
+describe('breastfeeding (#1929)', () => {
+  const monthsAgo = (months: number) => addMonths(todayInZone('UTC'), -months);
+
+  it('hides the fields while off', () => {
+    render(<CalculationSettings />);
+    expect(screen.queryByLabelText("Baby's date of birth")).toBeNull();
+  });
+
+  it('adds nothing when the goal rests on measured expenditure', () => {
+    mockBreastfeedingMode = 'exclusive';
+    mockBabyBirthDate = monthsAgo(2);
+    render(<CalculationSettings />);
+    expect(screen.getByTestId('breastfeeding-extra')).toHaveTextContent(
+      'Already included in your measured expenditure'
+    );
+  });
+
+  it('still reads the measured state when the profile has no height or weight', () => {
+    // The server estimates from default weight and height, so it knows the
+    // goal rests on measured expenditure where the preview's own BMR is 0.
+    mockBmr = 0;
+    mockBreastfeedingMode = 'exclusive';
+    mockBabyBirthDate = monthsAgo(2);
+    render(<CalculationSettings />);
+    expect(screen.getByTestId('breastfeeding-extra')).toHaveTextContent(
+      'Already included in your measured expenditure'
+    );
+  });
+
+  it('shows the extra calories and saves the own number', async () => {
+    mockMethod = 'manual';
+    mockBreastfeedingMode = 'partial';
+    mockBabyBirthDate = monthsAgo(8);
+    render(<CalculationSettings />);
+    expect(screen.getByTestId('breastfeeding-extra')).toHaveTextContent(
+      'Extra calories: +200 kcal/day'
+    );
+
+    fireEvent.change(screen.getByLabelText(/Use my own number/), {
+      target: { value: '350' },
+    });
+    expect(screen.getByTestId('breastfeeding-extra')).toHaveTextContent(
+      '+350 kcal/day'
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Save Preferences/ }));
+    await waitFor(() =>
+      expect(mockSave).toHaveBeenCalledWith(
+        expect.objectContaining({ breastfeedingKcalOverride: 350 })
+      )
+    );
+    expect(mockSave.mock.calls[0][0]).not.toHaveProperty(
+      'breastfeedingBabyBirthDate'
+    );
+  });
 });
 
 it('saves the opt-in only when Save Preferences is pressed', async () => {

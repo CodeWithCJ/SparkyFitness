@@ -2012,9 +2012,9 @@ describe('useCustomFoodForm', () => {
 
     // Update barcode manually
     act(() => {
-      result.current.updateField('barcode', '12345');
+      result.current.updateField('barcode', 'ab');
     });
-    expect(result.current.formData.barcode).toBe('12345');
+    expect(result.current.formData.barcode).toBe('ab');
 
     // Submit with invalid barcode (must fail validation)
     await act(async () => {
@@ -2025,7 +2025,7 @@ describe('useCustomFoodForm', () => {
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Validation Error',
-        description: 'Barcode must be 8-14 digits.',
+        description: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
       })
     );
     expect(mockSaveFood).not.toHaveBeenCalled();
@@ -2060,6 +2060,43 @@ describe('useCustomFoodForm', () => {
         foodData: expect.objectContaining({
           barcode: '123456789012',
         }),
+      })
+    );
+  });
+
+  it('saves a store label code with letters and rejects one with spaces', async () => {
+    mockFetchQuery.mockResolvedValue({ source: 'not_found', food: null });
+    const { result } = renderHook(() =>
+      useCustomFoodForm({
+        onSave: jest.fn(),
+      })
+    );
+    const submit = async () => {
+      await act(async () => {
+        await result.current.handleSubmit({
+          preventDefault: jest.fn(),
+        } as unknown as React.FormEvent);
+      });
+    };
+
+    act(() => {
+      result.current.updateField('name', 'Label food');
+      result.current.updateField('barcode', 'X 1');
+    });
+    await submit();
+    expect(mockSaveFood).not.toHaveBeenCalled();
+
+    mockToast.mockClear();
+    act(() => {
+      result.current.updateField('barcode', 'x00157jh7r');
+    });
+    await submit();
+    expect(mockToast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Validation Error' })
+    );
+    expect(mockSaveFood).toHaveBeenCalledWith(
+      expect.objectContaining({
+        foodData: expect.objectContaining({ barcode: 'x00157jh7r' }),
       })
     );
   });

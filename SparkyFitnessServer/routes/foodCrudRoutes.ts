@@ -22,6 +22,10 @@ import { isPublicFoodProvider } from '@workspace/shared';
 import { backfillOffAllergens } from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
+  INVALID_BARCODE_MESSAGE,
+  parseBarcodeParam,
+} from '../utils/barcodeParam.js';
+import {
   uploadImages,
   applyImageOrder,
   finalizeUploadedImages,
@@ -674,7 +678,7 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
  *         schema:
  *           type: string
  *         required: true
- *         description: The barcode to look up (8-14 digits).
+ *         description: The barcode to look up (8-14 digits, or a store label code of 4-48 letters and digits that is matched only against saved foods).
  *       - in: query
  *         name: providerId
  *         schema:
@@ -698,15 +702,13 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
  *         description: Invalid barcode format.
  */
 router.get('/barcode/:barcode', authenticate, async (req, res, next) => {
-  const { barcode } = req.params;
-  if (!/^\d{8,14}$/.test(barcode)) {
-    return res
-      .status(400)
-      .json({ error: 'Invalid barcode format. Must be 8-14 digits.' });
+  const parsedBarcode = parseBarcodeParam(req.params.barcode);
+  if (!parsedBarcode) {
+    return res.status(400).json({ error: INVALID_BARCODE_MESSAGE });
   }
   try {
     const result = await foodService.lookupBarcode(
-      barcode,
+      parsedBarcode.barcode,
 
       req.userId,
       // Absent means "use the user's default provider", so preserve undefined

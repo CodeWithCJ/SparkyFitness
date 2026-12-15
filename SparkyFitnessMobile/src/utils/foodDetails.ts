@@ -1,4 +1,5 @@
 import {
+  FOOD_FORM_UNIT_GROUPS,
   FOOD_VARIANT_NUTRIENT_FIELDS,
   parseNamedFoodPortion,
 } from '@workspace/shared';
@@ -425,9 +426,40 @@ export function selectDisplayVariant<
   return { displayVariant, orderedVariants };
 }
 
+// The words provider unit keys are made of, such as "fl_oz".
+const PROVIDER_UNIT_WORDS = new Set([
+  ...FOOD_FORM_UNIT_GROUPS.flatMap((group) =>
+    group.units.flatMap((unit) => unit.split(' '))
+  ),
+  'floz',
+  'fluid',
+  'ounce',
+  'gram',
+  'milliliter',
+  'tablespoon',
+  'teaspoon',
+  'glass',
+  'package',
+  'pack',
+  'each',
+  'small',
+  'medium',
+  'large',
+  'extra',
+  'regular',
+  'half',
+]);
+
+/**
+ * A provider unit key ("piece_large") reads as words. Anything else is shown
+ * exactly as saved, so a unit someone typed ("St._Bottle") is never rewritten.
+ */
 export function formatServingUnit(unit: string | undefined | null): string {
   if (!unit) return '';
-  return /[._]/.test(unit) ? formatServingDescription(unit) : unit;
+  const isProviderKey =
+    /[._]/.test(unit) &&
+    unit.split(/[._]/).every((word) => PROVIDER_UNIT_WORDS.has(word));
+  return isProviderKey ? formatServingDescription(unit) : unit;
 }
 
 function isMetricUnit(unit: string | undefined | null): boolean {
@@ -840,6 +872,7 @@ export function buildCreateFoodVariantInput(
     vitamin_a: variant.vitamin_a,
     vitamin_c: variant.vitamin_c,
     glycemic_index: variant.glycemic_index,
+    abv_percent: variant.abv_percent,
     custom_nutrients: variant.custom_nutrients ?? undefined,
     // AI-Assisted Unit Conversions provenance — when the variant originated
     // from an AI estimate (deferred draft from FoodUnitSelectorSheet), preserve

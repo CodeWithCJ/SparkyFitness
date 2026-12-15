@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useLiveExerciseUnits } from '../hooks/useExerciseDisplayUnit';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
@@ -273,11 +274,23 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   belowMedia,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferenceWeightUnit,
   onOpenPlateCalculator,
   ...setEditorProps
 }: PageProps) {
   const { t } = useTranslation();
+  // This exercise's unit: the preference unless the lifter switched it (#4049).
+  const {
+    weightUnit,
+    distanceUnit,
+    preferredWeightUnit,
+    switched: unitSwitched,
+    toggle: switchUnit,
+  } = useLiveExerciseUnits(
+    String(exercise.id),
+    preferenceWeightUnit,
+    setEditorProps.distanceUnit
+  );
   const [textPrimary, prColor, accent, heartRateColor] = useCSSVariable([
     '--color-text-primary',
     '--color-pr',
@@ -690,6 +703,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
           <FocusPlateStrip
             targetWeight={storedWeightInUnit(plateTarget, weightUnit)}
             weightUnit={weightUnit}
+            preferredWeightUnit={preferredWeightUnit}
             equipment={plateEquipment}
             onOpenCalculator={() =>
               onOpenPlateCalculator(plateSetId, plateTarget)
@@ -714,13 +728,16 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
 
         <ActiveWorkoutFocusSets
           exercise={exercise}
-          weightUnit={weightUnit}
           assumedSetValues={assumedSetValues}
           previousSets={previousSets}
           holdSetId={holdHere ? hold.setId : readySetId}
           holdCard={holdCard}
           holdReadyCard={holdReadyCard}
           {...setEditorProps}
+          weightUnit={weightUnit}
+          distanceUnit={distanceUnit}
+          onSwitchUnit={switchUnit}
+          unitSwitched={unitSwitched}
         />
 
         <AdaptiveSuggestionBanner

@@ -4,6 +4,9 @@ import '@testing-library/jest-dom';
 import { VariantCard } from '@/components/FoodSearch/VariantCard';
 import type { FoodVariant } from '@/types/food';
 
+jest.mock('@/components/UnitCombobox', () =>
+  jest.requireActual('@/tests/mocks/unitCombobox')
+);
 jest.mock('@/components/FoodSearch/NutrientFormGrid', () => ({
   NutrientGrid: () => (
     <div data-testid="nutrient-grid">

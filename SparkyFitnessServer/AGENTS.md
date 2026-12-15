@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-14_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -23,6 +23,7 @@ If a task also touches `shared/`, the frontend, or the mobile app, read the rele
 
 ## Current Snapshot
 
+- A water container links to a food (#2115) or a saved meal (#2898), never both; `upsertWaterIntake` logs either, and `services/savedMealLogger.ts` is the one-press meal log shared with action tags.
 - Owner-only Mealie ingredient import previews, reviewed food mappings, ordinary meal snapshots and explicit source nutrition sync use `/api/v2/recipe-imports`.
 
 - Dev boot path: `pnpm start` -> `nodemon` -> `tsx index.ts`

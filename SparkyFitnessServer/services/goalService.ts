@@ -34,7 +34,11 @@ import {
   hasAnyGPerKgMacro,
   macroModeOf,
   MACRO_KEYS,
-  resolveDayMacroTargets,
+  exerciseMacroCreditApplies,
+  resolveExerciseMacroTargets,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  lactationEnergy,
+  isMeasuredExpenditureGoal,
   resolveMacroGrams,
   type CalorieCyclingDay,
   type CalorieTargetResult,
@@ -46,6 +50,7 @@ import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
   computeExerciseMacroCredit,
+  projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
   type DeviceProjectionTotal,
 } from './calorieBalanceService.js';
@@ -489,6 +494,33 @@ async function getUserGoalsForRange(
         goalCalories = targetResult.finalTarget;
       }
 
+      // Extra calories while breastfeeding (#1929). After the safety floor, so
+      // a clamped target does not swallow it, and before cycling, so the
+      // week's high and low days include it.
+      const lactation = lactationEnergy({
+        day: dateStr,
+        mode: dayPreferences?.breastfeeding_mode,
+        babyBirthDate: dayPreferences?.breastfeeding_baby_birth_date,
+        overrideKcal: dayPreferences?.breastfeeding_kcal_override,
+        expenditureMeasured:
+          bmr > 0 &&
+          isMeasuredExpenditureGoal({
+            adjustmentMode,
+            calculationMethod: goalModeCalculationMethod,
+            tdee: adaptiveTdeeData?.tdee,
+            isFallback: adaptiveTdeeData?.isFallback,
+            daysOfData: adaptiveTdeeData?.daysOfData,
+          }),
+      });
+      goalCalories += lactation.addedKcal;
+      if (lactation.status !== 'off') {
+        // Someone acting for the person sees the amount, not the baby's age.
+        processedGoals.breastfeeding =
+          actorUserId === userId
+            ? lactation
+            : { ...lactation, source: null, stage: null };
+      }
+
       // Calorie cycling (#2327): spread the weekly budget over the weekdays.
       const cyclingPattern = dayPreferences
         ? calorieCyclingPattern(dayPreferences)
@@ -544,14 +576,20 @@ async function getUserGoalsForRange(
       (m) => macroModeOf(processedGoals, m) === 'percentage'
     );
     const hasGPerKgMacro = hasAnyGPerKgMacro(processedGoals);
-    if (hasPercentageMacro || hasGPerKgMacro) {
+    const dayPreferences = adjust ? preferencesOn(dateStr) : null;
+    // A custom split (#1955) also moves gram goals.
+    const creditApplies = exerciseMacroCreditApplies(
+      processedGoals,
+      dayPreferences ?? {}
+    );
+    if (hasPercentageMacro || hasGPerKgMacro || creditApplies) {
       // Grams follow the day's target before cycling; cycling then moves only carbs.
-      let macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
-      const dayPreferences = adjust ? preferencesOn(dateStr) : null;
-      if (hasPercentageMacro && dayPreferences?.adjust_macros_with_exercise) {
+      const macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
+      let exerciseCredit = 0;
+      if (creditApplies && dayPreferences) {
         // Use the same budget policy as the diary, including adaptive suppression
         // and Device Projection. Resting BMR is not exercise earn-back.
-        const credit = computeExerciseMacroCredit({
+        exerciseCredit = computeExerciseMacroCredit({
           date: dateStr,
           eatenCalories: 0,
           adjustedGoalCalories: macroCalories,
@@ -566,6 +604,7 @@ async function getUserGoalsForRange(
             ...dayPreferences,
             include_bmr_in_net_calories: false,
           },
+          extraGoalKcal: projectionExtraKcal(processedGoals),
           measurements: includeMacroCheckin
             ? {
                 weight: getMeasurementFieldForDate(dateStr, 'weight'),
@@ -583,7 +622,6 @@ async function getUserGoalsForRange(
             deviceTotal: deviceTotalsByDate.get(dateStr),
           }),
         });
-        macroCalories += credit;
       }
       const rawDayWeight =
         adjust &&
@@ -595,7 +633,11 @@ async function getUserGoalsForRange(
         rawDayWeight !== null && rawDayWeight !== undefined
           ? Number(rawDayWeight)
           : null;
-      const resolvedMacros = resolveDayMacroTargets({
+      const resolvedMacros = resolveExerciseMacroTargets({
+        creditKcal: exerciseCredit,
+        splitMode: dayPreferences?.exercise_macro_split_mode ?? 'goal',
+        split:
+          dayPreferences?.exercise_macro_split ?? DEFAULT_EXERCISE_MACRO_SPLIT,
         goal: processedGoals,
         macroCalories,
         dietaryFiber: Number(processedGoals.dietary_fiber) || 0,
@@ -609,6 +651,10 @@ async function getUserGoalsForRange(
         carbs: resolvedMacros.carbs,
         fat: resolvedMacros.fat,
       };
+      const { added } = resolvedMacros;
+      if (added.protein > 0 || added.carbs > 0 || added.fat > 0) {
+        processedGoals.exercise_macro_added = added;
+      }
     }
     if (
       cyclingDeltaKcal !== 0 &&

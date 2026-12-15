@@ -83,6 +83,8 @@ import {
   useAppPreferencesStore,
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
+import UnitChip from './UnitChip';
+import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 
@@ -94,6 +96,13 @@ interface Props {
   metricColumn: ActiveWorkoutMetricColumn;
   weightUnit: 'kg' | 'lbs';
   distanceUnit: 'km' | 'miles';
+  /**
+   * Switches this exercise between kg/lb or km/mi (#4049). With it the column
+   * header unit is a chip; `unitSwitched` says which kinds differ from the
+   * preference.
+   */
+  onSwitchUnit?: (kind: ExerciseUnitKind) => void;
+  unitSwitched?: { weight: boolean; distance: boolean };
   /**
    * Per-set assumed values (grey placeholders), index-aligned with
    * `exercise.sets`; from `resolveLiveAssumedSetValues`, as in the list.
@@ -900,6 +909,8 @@ function ActiveWorkoutFocusSets({
   metricColumn,
   weightUnit,
   distanceUnit,
+  onSwitchUnit,
+  unitSwitched,
   assumedSetValues,
   previousSets,
   onCompleteSet,
@@ -1055,6 +1066,8 @@ function ActiveWorkoutFocusSets({
           }
           mode="live"
           distanceUnit={distanceUnit}
+          onSwitchUnit={onSwitchUnit}
+          unitSwitched={unitSwitched?.distance}
           assumed={assumedSetValues?.[0] ?? null}
           state={
             cardioSetId == null
@@ -1127,13 +1140,23 @@ function ActiveWorkoutFocusSets({
             </Text>
           )}
           <View className="flex-row items-center gap-1" style={{ flex: 198 }}>
-            {modality !== 'reps_only' && (
-              <Text className={headerClass} style={{ flex: 82 }}>
-                {weightUnit === 'kg'
-                  ? t('workout.kg', { defaultValue: 'kg' })
-                  : t('workout.lbs', { defaultValue: 'lbs' })}
-              </Text>
-            )}
+            {modality !== 'reps_only' &&
+              (onSwitchUnit ? (
+                <UnitChip
+                  kind="weight"
+                  weightUnit={weightUnit}
+                  distanceUnit={distanceUnit}
+                  switched={unitSwitched?.weight ?? false}
+                  onPress={() => onSwitchUnit('weight')}
+                  style={{ flex: 82 }}
+                />
+              ) : (
+                <Text className={headerClass} style={{ flex: 82 }}>
+                  {weightUnit === 'kg'
+                    ? t('workout.kg', { defaultValue: 'kg' })
+                    : t('workout.lbs', { defaultValue: 'lbs' })}
+                </Text>
+              ))}
             <Text
               className={headerClass}
               style={{ flex: modality !== 'reps_only' ? 68 : 150 }}
@@ -1167,24 +1190,60 @@ function ActiveWorkoutFocusSets({
               <Text className={`flex-1 ${headerClass}`}>
                 {t('workout.sec', { defaultValue: 'Sec' })}
               </Text>
-              {modality === 'duration_distance' && (
+              {modality === 'duration_distance' &&
+                (onSwitchUnit ? (
+                  <UnitChip
+                    kind="distance"
+                    weightUnit={weightUnit}
+                    distanceUnit={distanceUnit}
+                    switched={unitSwitched?.distance ?? false}
+                    onPress={() => onSwitchUnit('distance')}
+                    className="flex-1"
+                  />
+                ) : (
+                  <Text className={`flex-1 ${headerClass}`}>
+                    {setDistanceUnitLabel(distanceUnit, modality)}
+                  </Text>
+                ))}
+            </>
+          ) : (
+            <>
+              {onSwitchUnit ? (
+                <UnitChip
+                  kind="weight"
+                  weightUnit={weightUnit}
+                  distanceUnit={distanceUnit}
+                  carry={isWeightDistanceModality(modality)}
+                  switched={unitSwitched?.weight ?? false}
+                  onPress={() => onSwitchUnit('weight')}
+                  className="flex-1"
+                />
+              ) : (
+                <Text className={`flex-1 ${headerClass}`}>
+                  {weightUnit === 'kg'
+                    ? t('workout.kg', { defaultValue: 'kg' })
+                    : t('workout.lbs', { defaultValue: 'lbs' })}
+                </Text>
+              )}
+              {isWeightDurationModality(modality) ? (
+                <Text className={`flex-1 ${headerClass}`}>
+                  {t('workout.sec', { defaultValue: 'Sec' })}
+                </Text>
+              ) : onSwitchUnit ? (
+                <UnitChip
+                  kind="distance"
+                  weightUnit={weightUnit}
+                  distanceUnit={distanceUnit}
+                  carry={isWeightDistanceModality(modality)}
+                  switched={unitSwitched?.distance ?? false}
+                  onPress={() => onSwitchUnit('distance')}
+                  className="flex-1"
+                />
+              ) : (
                 <Text className={`flex-1 ${headerClass}`}>
                   {setDistanceUnitLabel(distanceUnit, modality)}
                 </Text>
               )}
-            </>
-          ) : (
-            <>
-              <Text className={`flex-1 ${headerClass}`}>
-                {weightUnit === 'kg'
-                  ? t('workout.kg', { defaultValue: 'kg' })
-                  : t('workout.lbs', { defaultValue: 'lbs' })}
-              </Text>
-              <Text className={`flex-1 ${headerClass}`}>
-                {isWeightDurationModality(modality)
-                  ? t('workout.sec', { defaultValue: 'Sec' })
-                  : setDistanceUnitLabel(distanceUnit, modality)}
-              </Text>
             </>
           )}
           {metricTrigger}

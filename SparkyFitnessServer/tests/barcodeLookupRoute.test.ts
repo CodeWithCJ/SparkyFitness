@@ -38,22 +38,30 @@ describe('GET /food-crud/barcode/:barcode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-  it('should return 400 for barcode with letters', async () => {
-    const res = await request(app).get('/food-crud/barcode/abc12345');
-    expect(res.statusCode).toBe(400);
-    expect(res.body.error).toMatch(/Invalid barcode format/);
-    expect(foodService.lookupBarcode).not.toHaveBeenCalled();
+  it('should accept a store label code and look it up uppercased', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ...
+    foodService.lookupBarcode.mockResolvedValue({
+      source: 'not_found',
+      food: null,
+    });
+    const res = await request(app).get('/food-crud/barcode/x00157jh7r');
+    expect(res.statusCode).toBe(200);
+    expect(foodService.lookupBarcode).toHaveBeenCalledWith(
+      'X00157JH7R',
+      'user-123',
+      undefined,
+      'user-123'
+    );
   });
-  it('should return 400 for barcode shorter than 8 digits', async () => {
-    const res = await request(app).get('/food-crud/barcode/1234567');
-    expect(res.statusCode).toBe(400);
-    expect(res.body.error).toMatch(/Invalid barcode format/);
-  });
-  it('should return 400 for barcode longer than 14 digits', async () => {
-    const res = await request(app).get('/food-crud/barcode/123456789012345');
-    expect(res.statusCode).toBe(400);
-    expect(res.body.error).toMatch(/Invalid barcode format/);
-  });
+  it.each(['ab', 'X%201', 'A%2FB123', 'A'.repeat(49)])(
+    'should return 400 for the invalid code %s',
+    async (code) => {
+      const res = await request(app).get(`/food-crud/barcode/${code}`);
+      expect(res.statusCode).toBe(400);
+      expect(res.body.error).toMatch(/Invalid barcode format/);
+      expect(foodService.lookupBarcode).not.toHaveBeenCalled();
+    }
+  );
   it('should accept an 8-digit barcode', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodService.lookupBarcode.mockResolvedValue({

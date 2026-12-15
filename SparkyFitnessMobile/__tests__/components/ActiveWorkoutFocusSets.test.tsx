@@ -96,6 +96,9 @@ interface RenderOptions {
   tail?: boolean;
   /** A standard rest runs: logging a new set is locked. */
   logLocked?: boolean;
+  /** Unit switching (#4049): the chip handler and which kinds differ. */
+  onSwitchUnit?: (kind: 'weight' | 'distance') => void;
+  unitSwitched?: { weight: boolean; distance: boolean };
 }
 
 // The card opens on the first set to do unless the cursor says otherwise, so a
@@ -144,6 +147,8 @@ function renderSets(rawOptions: RenderOptions = {}) {
         metricColumn={options.metricColumn ?? 'rpe'}
         weightUnit={options.weightUnit ?? 'kg'}
         distanceUnit={options.distanceUnit ?? 'km'}
+        onSwitchUnit={options.onSwitchUnit}
+        unitSwitched={options.unitSwitched}
         assumedSetValues={options.assumed}
         previousSets={options.previousSets}
         focusedSetKey={options.focusedSetKey ?? null}
@@ -194,6 +199,52 @@ describe('ActiveWorkoutFocusSets', () => {
     // A set with no side did both sides; a left set counts once.
     expect(getByText('400')).toBeTruthy();
     expect(getByText('200')).toBeTruthy();
+  });
+
+  describe('unit switch chip (#4049)', () => {
+    it('shows the kg header as a chip that asks to switch', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderSets({ tail: true, onSwitchUnit });
+      fireEvent.press(
+        getByLabelText(
+          'Weight unit: kg. Double-tap to use lbs for this exercise'
+        )
+      );
+      expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+    });
+
+    it('shows a switched exercise in lb with its values and previous column', () => {
+      const { getByLabelText, getAllByText } = renderSets({
+        tail: true,
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+        unitSwitched: { weight: true, distance: false },
+        sets: [makeSet({ weight: 61.23 })],
+        previousSets: [
+          { setNumber: 1, setType: 'normal', weight: 50, reps: 8 },
+        ],
+      });
+      expect(getByLabelText('Weight for set 1').props.value).toBe('135');
+      expect(getAllByText('lbs').length).toBeGreaterThan(0);
+      expect(getAllByText(/110\.2/).length).toBeGreaterThan(0);
+    });
+
+    it('keeps a plain header without a switch handler', () => {
+      const { queryByLabelText } = renderSets({ tail: true });
+      expect(queryByLabelText(/Weight unit:/)).toBeNull();
+    });
+
+    it('puts a chip on both columns of a carry', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderSets({
+        modality: 'weight_distance',
+        onSwitchUnit,
+        sets: [makeSet({ weight: 20, reps: null, distance: 0.05 } as never)],
+      });
+      fireEvent.press(getByLabelText(/Distance unit: m\./));
+      expect(onSwitchUnit).toHaveBeenCalledWith('distance');
+      expect(getByLabelText(/Weight unit: kg\./)).toBeTruthy();
+    });
   });
 
   it('renders a row per set with weight, reps and the headers', () => {

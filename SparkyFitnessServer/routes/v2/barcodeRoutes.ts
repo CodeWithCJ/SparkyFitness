@@ -1,8 +1,9 @@
 import express, { type RequestHandler } from 'express';
+import { barcodeAlternativesResponseSchema } from '@workspace/shared';
 import {
-  barcodeValueSchema,
-  barcodeAlternativesResponseSchema,
-} from '@workspace/shared';
+  INVALID_BARCODE_MESSAGE,
+  parseBarcodeParam,
+} from '../../utils/barcodeParam.js';
 import { getBarcodeAlternatives } from '../../services/barcodeLookupService.js';
 import { enrichWithCustomNutrients } from '../../services/foodProviderDetailService.js';
 
@@ -12,16 +13,14 @@ const alternatives: RequestHandler<{ barcode: string }> = async (
   res,
   next
 ) => {
-  const barcode = barcodeValueSchema.safeParse(req.params.barcode);
-  if (!barcode.success) {
-    res
-      .status(400)
-      .json({ error: 'Invalid barcode format. Must be 8-14 digits.' });
+  const barcode = parseBarcodeParam(req.params.barcode);
+  if (!barcode) {
+    res.status(400).json({ error: INVALID_BARCODE_MESSAGE });
     return;
   }
   try {
     const result = await getBarcodeAlternatives(
-      barcode.data,
+      barcode.barcode,
       req.userId,
       req.authenticatedUserId ?? req.userId
     );

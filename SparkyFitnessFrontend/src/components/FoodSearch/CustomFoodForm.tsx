@@ -26,11 +26,19 @@ import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import { UNIT_GROUPS } from '@/constants/foodForm';
 import { deriveSavedAiUnits } from '@/utils/foodAiUnits';
-import { getConversionFactor, parseNamedFoodPortion } from '@workspace/shared';
+import {
+  canAddFoodUnit,
+  getConversionFactor,
+  parseNamedFoodPortion,
+} from '@workspace/shared';
+import { useAuth } from '@/hooks/useAuth';
 import { FoodImagePicker } from './FoodImagePicker';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenFoodFactsContribution';
-import { isOpenFoodFactsContributionCandidate } from '@/utils/openFoodFactsContribution';
+import {
+  hasContributableBarcode,
+  isOpenFoodFactsContributionCandidate,
+} from '@/utils/openFoodFactsContribution';
 import OpenFoodFactsContributionDialog from '@/pages/Foods/OpenFoodFactsContributionDialog';
 
 interface CustomFoodFormProps {
@@ -60,7 +68,7 @@ const CustomFoodForm = ({
     useOpenFoodFactsContributionAvailability();
   const [contributionFood, setContributionFood] = useState<Food | null>(null);
   const previewAfterSave = useRef(false);
-  const canOfferContribution =
+  const baseCanOfferContribution =
     contributionsAvailable &&
     (!food || isOpenFoodFactsContributionCandidate(food, contributionUserId));
 
@@ -92,6 +100,8 @@ const CustomFoodForm = ({
     applyProviderRefresh,
     addVariant,
     addNamedPortion,
+    applyTypedUnit,
+    foodUnits,
     portionUnit,
     duplicateVariant,
     removeVariant,
@@ -123,6 +133,9 @@ const CustomFoodForm = ({
     },
     aiEstimatesAvailable,
   });
+  // A store label code is never contributed: Open Food Facts takes GTINs only.
+  const canOfferContribution =
+    baseCanOfferContribution && hasContributableBarcode(formData.barcode);
 
   const {
     mutateAsync: refreshFoodFromSource,
@@ -156,6 +169,15 @@ const CustomFoodForm = ({
   );
 
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+
+  // Typed units go on your own food, or a new one (#4161, #1940).
+  const { user } = useAuth();
+  const canAddUnit = canAddFoodUnit({
+    saved: !!food?.id,
+    ownerId: food?.user_id,
+    viewerId: user?.id,
+    actingOnBehalf: !!user?.activeUserId && user.activeUserId !== user.id,
+  });
 
   // The food's default variant is the AI estimation source. Lookup by flag
   // rather than by position — submit-time validation guarantees exactly one.
@@ -296,6 +318,16 @@ const CustomFoodForm = ({
         compatibleUnits={compatibleUnitsByIndex[index] ?? []}
         onApplyAiEstimate={applyAiEstimate}
         onUpdate={updateVariant}
+        typedUnit={
+          canAddUnit
+            ? {
+                existingUnits: foodUnits,
+                portionUnit,
+                onAddPortion: addNamedPortion,
+                onUseUnit: applyTypedUnit,
+              }
+            : undefined
+        }
         onDuplicate={duplicateVariant}
         onRemove={removeVariant}
       />
@@ -367,7 +399,7 @@ const CustomFoodForm = ({
                     )}
                     value={formData.barcode}
                     onChange={(e) => updateField('barcode', e.target.value)}
-                    maxLength={14}
+                    maxLength={48}
                   />
                   <Button
                     type="button"
@@ -381,8 +413,8 @@ const CustomFoodForm = ({
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {t(
-                    'customFoodForm.barcodeHelp',
-                    'Standard barcodes are 8 to 14 digits.'
+                    'customFoodForm.barcodeHelpLabels',
+                    'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.'
                   )}
                 </p>
               </div>
@@ -472,7 +504,11 @@ const CustomFoodForm = ({
               onApplyMatch={applyProviderNutrientMatch}
             />
 
-            <NamedPortionEditor unit={portionUnit} onAdd={addNamedPortion}>
+            <NamedPortionEditor
+              unit={portionUnit}
+              onAdd={addNamedPortion}
+              existingUnits={foodUnits}
+            >
               {variants.map((variant, index) =>
                 parseNamedFoodPortion(variant.serving_unit) ? (
                   <NamedPortionSummary

@@ -313,6 +313,7 @@ describe('Measurement Service - Water Intake', () => {
         null,
         1.0,
         undefined,
+        null,
         null
       );
       expect(
@@ -347,6 +348,7 @@ describe('Measurement Service - Water Intake', () => {
         null,
         1.0,
         undefined,
+        null,
         null
       );
       expect(

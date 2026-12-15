@@ -2049,4 +2049,89 @@ describe('FoodForm calculate from macros (#2365)', () => {
     const submitted = onSubmit.mock.calls.at(-1)![0];
     expect(Number(submitted.calories)).toBeCloseTo(165, 0);
   });
+
+  it('makes the serving one typed unit with empty nutrients on Skip (#1940)', () => {
+    const onSubmit = jest.fn();
+    mockBottomSheetPicker.mockClear();
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Juice',
+          servingSize: '100',
+          servingUnit: 'ml',
+          calories: '40',
+          protein: '1',
+          carbs: '9',
+          fat: '0',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const picker = () =>
+      mockBottomSheetPicker.mock.calls
+        .map(([props]) => props)
+        .filter((props) => props.createOption)
+        .at(-1);
+    const option = picker().createOption('My bottle');
+    expect(option.label).toBe('Use "My bottle"');
+    act(() => picker().onSelect(option.value));
+    expect(screen.getByText('How much is 1 My bottle?')).toBeTruthy();
+    act(() => {
+      fireEvent.press(screen.getByText('Skip'));
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        servingSize: '1',
+        servingUnit: 'My bottle',
+        calories: '',
+        protein: '',
+      })
+    );
+  });
+
+  it('saves a skipped typed unit without the conversion warning (#1940)', () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    const onSubmit = jest.fn();
+    mockFoodUnitSelectorSheet.mockClear();
+    const variant = {
+      id: 'grams',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 70,
+      protein: 2,
+      carbs: 4,
+      fat: 6,
+    };
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Smoothie',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '70',
+        }}
+        unitSelector={{
+          variants: [variant],
+          selectedSelection: { kind: 'existing', variant },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    act(() =>
+      mockFoodUnitSelectorSheet.mock.lastCall[0].onCreateUnit('My bottle')
+    );
+    act(() => {
+      fireEvent.press(screen.getByText('Skip'));
+    });
+    fireEvent.press(screen.getByText('Add Food'));
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ servingSize: '1', servingUnit: 'My bottle' })
+    );
+    alert.mockRestore();
+  });
 });

@@ -104,7 +104,20 @@ import {
   cycleWeekTargets,
   weeklyGoalPlanInForce,
   type CalorieCyclingMode,
+  addMonths,
+  lactationEnergy,
+  isMeasuredExpenditureGoal,
+  CALORIE_CALCULATION_CONSTANTS,
+  isValidExerciseMacroSplit,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  BREASTFEEDING_KCAL_OVERRIDE_MAX,
+  type BreastfeedingMode,
+  type ExerciseMacroSplitMode,
 } from '@workspace/shared';
+import { ExerciseMacroSplitSettings } from '@/components/ExerciseMacroSplitSettings';
+import { BreastfeedingSettings } from '@/components/BreastfeedingSettings';
+import { parseExerciseMacroSplit } from '@/utils/exerciseMacroSplit';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { CalorieCyclingSettings } from '@/components/CalorieCyclingSettings';
 import { isCalorieCyclingPatternUseful } from '@/utils/calorieCycling';
 import { useWeeklyGoalPlans } from '@/hooks/Goals/useGoals';
@@ -212,6 +225,11 @@ const CalculationSettings = () => {
     calorieSafetyFloorValue: contextCalorieSafetyFloorValue,
     calorieCyclingMode: contextCalorieCyclingMode,
     calorieCyclingOffsets: contextCalorieCyclingOffsets,
+    exerciseMacroSplitMode: contextExerciseMacroSplitMode,
+    exerciseMacroSplit: contextExerciseMacroSplit,
+    breastfeedingMode: contextBreastfeedingMode,
+    breastfeedingBabyBirthDate: contextBreastfeedingBabyBirthDate,
+    breastfeedingKcalOverride: contextBreastfeedingKcalOverride,
     firstDayOfWeek,
     weightUnit,
     timezone,
@@ -243,6 +261,67 @@ const CalculationSettings = () => {
   const [adjustMacrosWithExercise, setAdjustMacrosWithExercise] = useState(
     contextAdjustMacrosWithExercise ?? false
   );
+  // An older server or a partial preference load may not have these yet.
+  const savedSplitMode: ExerciseMacroSplitMode =
+    contextExerciseMacroSplitMode ?? 'goal';
+  const savedSplit = contextExerciseMacroSplit ?? DEFAULT_EXERCISE_MACRO_SPLIT;
+  const [exerciseMacroSplitMode, setExerciseMacroSplitMode] =
+    useState(savedSplitMode);
+  const [exerciseSplitInputs, setExerciseSplitInputs] = useState<string[]>(
+    savedSplit.map(String)
+  );
+  useOnChange([savedSplitMode, savedSplit.join()], () => {
+    setExerciseMacroSplitMode(savedSplitMode);
+    setExerciseSplitInputs(savedSplit.map(String));
+  });
+  const exerciseSplit = parseExerciseMacroSplit(exerciseSplitInputs);
+  const splitBlocksSave =
+    adjustMacrosWithExercise &&
+    exerciseMacroSplitMode === 'custom' &&
+    !isValidExerciseMacroSplit(exerciseSplit);
+
+  const { isActingOnBehalf } = useActiveUser();
+  const savedBreastfeedingMode: BreastfeedingMode =
+    contextBreastfeedingMode ?? 'off';
+  const savedBabyBirthDate = contextBreastfeedingBabyBirthDate ?? '';
+  const savedOverrideKcal = contextBreastfeedingKcalOverride ?? null;
+  const overrideToText = (kcal: number | null) =>
+    kcal === null
+      ? ''
+      : String(Math.round(convertEnergy(kcal, 'kcal', energyUnit)));
+  const [breastfeedingMode, setBreastfeedingMode] = useState(
+    savedBreastfeedingMode
+  );
+  const [babyBirthDate, setBabyBirthDate] = useState(savedBabyBirthDate);
+  const [overrideText, setOverrideText] = useState(() =>
+    overrideToText(savedOverrideKcal)
+  );
+  useOnChange(
+    [savedBreastfeedingMode, savedBabyBirthDate, savedOverrideKcal, energyUnit],
+    () => {
+      setBreastfeedingMode(savedBreastfeedingMode);
+      setBabyBirthDate(savedBabyBirthDate);
+      setOverrideText(overrideToText(savedOverrideKcal));
+    }
+  );
+  // Untouched text keeps the stored kcal, so a unit round trip never changes it.
+  const overrideKcal =
+    overrideText === overrideToText(savedOverrideKcal)
+      ? savedOverrideKcal
+      : overrideText.trim() === ''
+        ? null
+        : Math.round(convertEnergy(Number(overrideText), energyUnit, 'kcal'));
+  const overrideInvalid =
+    overrideKcal !== null &&
+    !(overrideKcal >= 0 && overrideKcal <= BREASTFEEDING_KCAL_OVERRIDE_MAX);
+  const todayForBreastfeeding = todayInZone(timezone);
+  const birthDateInvalid =
+    babyBirthDate !== '' &&
+    babyBirthDate !== savedBabyBirthDate &&
+    (babyBirthDate > todayForBreastfeeding ||
+      babyBirthDate < addMonths(todayForBreastfeeding, -36));
+  const breastfeedingBlocksSave =
+    breastfeedingMode !== 'off' && (overrideInvalid || birthDateInvalid);
   const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighIn] =
     useState(contextAutoUpdateMacrosWithWeighIn ?? false);
   const [adaptiveActivitySeparate, setAdaptiveActivitySeparate] = useState(
@@ -470,7 +549,7 @@ const CalculationSettings = () => {
 
   const handleSave = async () => {
     if (goalMode === 'weekly' && !weeklyRateValid) return;
-    if (cyclingBlocksSave) return;
+    if (cyclingBlocksSave || splitBlocksSave || breastfeedingBlocksSave) return;
     setIsSaving(true);
     try {
       await saveAllPreferences({
@@ -500,6 +579,24 @@ const CalculationSettings = () => {
         calorieSafetyFloorValue,
         calorieCyclingMode: calorieCycling.mode,
         calorieCyclingOffsets: calorieCycling.offsets,
+        exerciseMacroSplitMode,
+        // An unfinished split is not sent: it cannot apply while it is off.
+        ...(isValidExerciseMacroSplit(exerciseSplit)
+          ? { exerciseMacroSplit: exerciseSplit }
+          : {}),
+        ...(!isActingOnBehalf && breastfeedingMode !== savedBreastfeedingMode
+          ? { breastfeedingMode }
+          : {}),
+        ...(!isActingOnBehalf &&
+        breastfeedingMode !== 'off' &&
+        babyBirthDate !== savedBabyBirthDate
+          ? { breastfeedingBabyBirthDate: babyBirthDate || null }
+          : {}),
+        ...(!isActingOnBehalf &&
+        breastfeedingMode !== 'off' &&
+        overrideKcal !== savedOverrideKcal
+          ? { breastfeedingKcalOverride: overrideKcal }
+          : {}),
       });
       invalidateDiary();
       invalidateDailyProgress();
@@ -688,9 +785,52 @@ const CalculationSettings = () => {
   // only use that floor with the adaptive method.
   const deficitCeilingPercent = previewResult.maxFeasibleDeficitPercent;
 
+  // goalService estimates the BMR from default weight and height when the
+  // profile has none, so a goal exists there where `bmr` here is 0.
+  const goalHasBmr =
+    bmr > 0 ||
+    (() => {
+      try {
+        return (
+          calculateBmr(
+            bmrAlgorithm,
+            weightKg || CALORIE_CALCULATION_CONSTANTS.DEFAULT_WEIGHT_KG,
+            heightCm || CALORIE_CALCULATION_CONSTANTS.DEFAULT_HEIGHT_CM,
+            age,
+            gender,
+            bodyFat
+          ) > 0
+        );
+      } catch {
+        return false;
+      }
+    })();
+
+  // Extra calories while breastfeeding (#1929), from the values on screen.
+  const lactation = lactationEnergy({
+    day: todayForBreastfeeding,
+    mode: isActingOnBehalf ? 'off' : breastfeedingMode,
+    babyBirthDate: babyBirthDate || null,
+    overrideKcal: overrideInvalid ? null : overrideKcal,
+    // The server works from default weight and height when the profile has
+    // none, so it still reads the measured state where the preview's own BMR
+    // is 0 (goalService): decide from the same inputs here.
+    expenditureMeasured:
+      goalHasBmr &&
+      isMeasuredExpenditureGoal({
+        adjustmentMode: calorieGoalAdjustmentMode,
+        calculationMethod: goalModeCalculationMethod,
+        tdee: adaptiveTdeeData?.tdee,
+        isFallback: adaptiveTdeeData?.isFallback,
+        daysOfData: adaptiveTdeeData?.daysOfData,
+      }),
+  });
+  const targetWithoutCycling = previewResult.finalTarget + lactation.addedKcal;
+
   // Calorie cycling (#2327): the same base and floor the server cycles from,
   // and what today gets with the pattern on screen.
-  const cyclingBaseTarget = bmr > 0 ? previewResult.finalTarget : rawManualGoal;
+  const cyclingBaseTarget =
+    bmr > 0 ? targetWithoutCycling : rawManualGoal + lactation.addedKcal;
   const cyclingFloor =
     previewResult.effectiveSafetyFloor ??
     resolveCalorieSafetyFloor(
@@ -727,7 +867,7 @@ const CalculationSettings = () => {
           floor: cyclingFloor,
         }).map((day) => day.target)
       )
-    : previewResult.finalTarget;
+    : targetWithoutCycling;
   // Maintain hides the callouts, but a cycled low day can still fall below
   // RMR or the clinical minimum with a custom or disabled floor.
   const showSafetyCallouts =
@@ -1721,7 +1861,7 @@ const CalculationSettings = () => {
             <Label htmlFor="adjust-macros-with-exercise">
               {t(
                 'calculationSettings.adjustMacrosWithExercise',
-                'Adjust percentage macro goals with exercise calories'
+                'Adjust macro goals with exercise calories'
               )}
             </Label>
             <Switch
@@ -1737,9 +1877,17 @@ const CalculationSettings = () => {
           >
             {t(
               'calculationSettings.adjustMacrosWithExerciseHint',
-              'Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.'
+              'Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.'
             )}
           </p>
+          {adjustMacrosWithExercise && (
+            <ExerciseMacroSplitSettings
+              mode={exerciseMacroSplitMode}
+              onModeChange={setExerciseMacroSplitMode}
+              inputs={exerciseSplitInputs}
+              onInputsChange={setExerciseSplitInputs}
+            />
+          )}
         </div>
 
         <div className="mb-4 rounded-lg border p-3 space-y-2">
@@ -1994,6 +2142,25 @@ const CalculationSettings = () => {
           energyUnitString={getEnergyUnitString(energyUnit)}
         />
 
+        {!isActingOnBehalf && (
+          <BreastfeedingSettings
+            mode={breastfeedingMode}
+            onModeChange={setBreastfeedingMode}
+            birthDate={babyBirthDate}
+            onBirthDateChange={setBabyBirthDate}
+            overrideText={overrideText}
+            onOverrideTextChange={setOverrideText}
+            overrideInvalid={overrideInvalid}
+            birthDateInvalid={birthDateInvalid}
+            today={todayForBreastfeeding}
+            energy={lactation}
+            formatEnergy={(kcal) =>
+              `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`
+            }
+            energyUnitString={getEnergyUnitString(energyUnit)}
+          />
+        )}
+
         {/* Live Preview & Diagnostics Callouts */}
         <div className="space-y-3">
           {/* Live Preview Panel */}
@@ -2118,7 +2285,7 @@ const CalculationSettings = () => {
                 <span className="font-bold text-base text-primary">
                   {Math.round(
                     convertEnergy(
-                      cyclingToday?.target ?? previewResult.finalTarget,
+                      cyclingToday?.target ?? targetWithoutCycling,
                       'kcal',
                       energyUnit
                     )
@@ -2228,6 +2395,9 @@ const CalculationSettings = () => {
                 adjustedManualGoal={currentGoalBase}
                 activityMultiplier={activityMultiplier}
                 bmrSource={measuredBmr != null ? 'measured' : undefined}
+                breastfeeding={
+                  lactation.status === 'off' ? undefined : lactation
+                }
                 calorieCycling={
                   cyclingToday
                     ? {
@@ -2711,7 +2881,9 @@ const CalculationSettings = () => {
         disabled={
           isSaving ||
           (goalMode === 'weekly' && !weeklyRateValid) ||
-          cyclingBlocksSave
+          cyclingBlocksSave ||
+          splitBlocksSave ||
+          breastfeedingBlocksSave
         }
       >
         <Save className="h-4 w-4 mr-2" />

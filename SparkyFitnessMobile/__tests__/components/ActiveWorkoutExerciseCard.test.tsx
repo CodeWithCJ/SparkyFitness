@@ -284,6 +284,61 @@ describe('ActiveWorkoutExerciseCard', () => {
     mockCapturePrBaseline.mockClear();
   });
 
+  describe('unit switch chip (#4049)', () => {
+    it('shows a tappable weight chip in edit mode that asks to switch', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onSwitchUnit,
+        unitSwitched: { weight: false, distance: false },
+      });
+      fireEvent.press(
+        getByLabelText(
+          'Weight unit: kg. Double-tap to use lbs for this exercise'
+        )
+      );
+      expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+    });
+
+    it('reads in lb when the form passes the switched unit and marks the chip', () => {
+      const { getByLabelText, getByText } = renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+        unitSwitched: { weight: true, distance: false },
+      });
+      expect(
+        getByLabelText(
+          'Weight unit: lbs. Double-tap to use kg for this exercise'
+        )
+      ).toBeTruthy();
+      expect(getByText('lbs')).toBeTruthy();
+    });
+
+    it('renders no chip in view mode or without a switch handler', () => {
+      const view = renderCard(true, {
+        mode: 'view',
+        onSwitchUnit: jest.fn(),
+      });
+      expect(view.queryByLabelText(/Weight unit:/)).toBeNull();
+      view.unmount();
+      const plain = renderCard(true, { mode: 'edit' });
+      expect(plain.queryByLabelText(/Weight unit:/)).toBeNull();
+    });
+
+    it('does not write the weight preference to the live store from an edit card', () => {
+      const store = jest.requireMock('../../src/stores/activeWorkoutStore')
+        .__storeState as { setWeightUnit: jest.Mock };
+      store.setWeightUnit.mockClear();
+      renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+      });
+      expect(store.setWeightUnit).not.toHaveBeenCalled();
+    });
+  });
+
   describe('column header per modality', () => {
     const withModality = (
       modality: string | null,

@@ -123,31 +123,35 @@ This setting determines **how physical activity changes your calorie budget** th
 
 ---
 
-### Percentage macro goals and exercise
+### Macro goals and exercise
 
-**Adjust percentage macro goals with exercise calories** is available in web
-Calculation Settings and mobile Calorie Settings. It is off by default.
+**Adjust macro goals with exercise calories** is in Calculation Settings on the web and
+Calorie Settings in the mobile app. It is off by default.
 
-When enabled, protein, carbohydrate and fat gram targets use your saved percentage
-split and the positive exercise calories credited by your calorie adjustment mode.
-For example, a 2,000 kcal goal plus 500 credited exercise calories uses 2,500 kcal
-for the macro calculation. With 50% exercise earn-back, it uses 2,250 kcal instead.
-The existing fiber calorie allocation is preserved; fiber and micronutrient targets
-do not increase.
+| Control                                       | What it does                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Adjust macro goals with exercise calories** | Lets the calories earned back from exercise raise your protein, carbs and fat targets.                                                      |
+| **Same as my goals** (default)                | The earned calories join the calorie total, so macros entered as percentages grow by their own share. Gram and g/kg goals stay as they are. |
+| **Custom split**                              | Splits the earned calories by your own percentages and adds the grams on top of your goals, whether they are in grams, percentages or g/kg. |
+| **All carbs**                                 | 0% protein, 100% carbs, 0% fat.                                                                                                             |
+| **Carbs + fat**                               | 0% protein, 50% carbs, 50% fat, by calories.                                                                                                |
+| **Protein %, Carbs %, Fat %**                 | Your own split in whole numbers.                                                                                                            |
+| **Total**                                     | Must be 100%. The web keeps **Save Preferences** off until it is; the app saves the split once it is.                                       |
+| Example line (web)                            | Shows what 200 kcal from exercise adds with the split on screen.                                                                            |
+| **+N g from exercise**                        | Under protein, carbs or fat in the Diary (web and app) and on the app's Dashboard, the grams that day's exercise added.                     |
 
-Fixed goals and goals entered directly in grams stay unchanged. Adaptive targets
-that already include activity do not earn it back again; **Count activity calories
-separately** can credit that day's resolved activity once. Device Projection uses
-the positive exercise-attributable increase above its no-activity budget and the
-base goal, without adding the workout again. Resting-only projection changes are
-not added as exercise.
+**Example.** With goals of 150 g protein, 250 g carbs and 70 g fat, 50% earn-back and a
+400 kcal workout, 200 kcal are earned back. With **All carbs** the day's carbs target is
+300 g; protein stays 150 g and fat 70 g.
 
-Targets follow the selected diary date and update when activity is edited, removed
-or synced. The saved base goals and percentage split remain unchanged. Changes to
-this option apply from today in your timezone, alongside the other recorded
-calorie settings. Earlier days keep their own on/off choice: enabling it does not
-raise past macro targets, and disabling it does not remove past exercise credit.
-Turning it off restores the existing macro calculation from today onward.
+The calories are first worked out by your exercise earn-back setting, then split. Exercise
+never takes anything away: no macro goes below your base goal. Fixed goals, and adaptive
+targets that already include activity, earn nothing back. Device Projection counts only the
+increase caused by exercise.
+
+Targets follow the selected diary date and update when activity is edited, removed or
+synced. Your saved goals never change. Changes apply from today in your timezone; earlier
+days keep their own setting. Your custom percentages are kept while the switch is off.
 
 ### Body-weight (`g/kg`) macro goals and weigh-ins
 
@@ -156,6 +160,39 @@ In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), yo
 **Auto-update g/kg macro goals after weigh-ins** is available in web Calculation Settings and mobile Calorie Settings. It is off by default.
 
 When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
+
+### Breastfeeding
+
+Making milk takes energy. Turn this on and SparkyFitness adds it to your calorie goal, and
+steps it down as your baby grows. It is off by default and shown to everyone.
+
+| Control | What it does |
+| --- | --- |
+| **Add calories while breastfeeding** | Turns the extra on. In the app, turning it on first asks for the date of birth. |
+| **Baby's date of birth** | Decides the amount. It must be within the last 3 years. Only you can see it. |
+| **Only breast milk** | The full amount. |
+| **Breast milk and other food or formula** (app: **Mixed feeding**) | Half the amount. |
+| **Extra calories: +N/day** | What today's goal gets. |
+| **How this is worked out** | A short explanation. |
+| **Use my own number** | Replaces the worked-out amount, up to 1500 kcal, at any age. Leave it empty to use the calculation. |
+| **Already included in your measured expenditure** | Shown when your goal comes from a settled Adaptive TDEE. Nothing is added, your own number included. |
+| Missing date | Nothing is added until you enter it. |
+| From 12 months | Nothing is worked out any more; your own number still applies. |
+
+**The amounts.** About 500 kcal a day until the baby has completed 6 months, then about 400
+until 12 months. These are the milk energy figures from the Institute of Medicine's Dietary
+Reference Intakes for Energy (2005); the FAO/WHO/UNU report _Human energy requirements_
+(2004) gives similar costs. The 170 kcal a day the IOM subtracts for weight loss after birth
+is not subtracted here: your weight goal already sets how fast you lose weight, and
+subtracting it again would count the deficit twice.
+
+**Why Adaptive TDEE adds nothing.** Adaptive TDEE is measured from what you eat and how your
+weight moves, so milk is already part of it. It follows changes in feeding over some weeks.
+
+The Diary shows **+N kcal breastfeeding** (or that it is already included), and the target
+breakdown has the same step. Changes apply from today; earlier days keep their setting.
+Family members who can see your diary see the total goal and that line, not your settings
+or the date. It is an estimate, not medical advice; ask your midwife or doctor.
 
 ## 4. Goal Mode & Caloric Deficits
 

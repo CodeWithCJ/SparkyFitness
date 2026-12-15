@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-14_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 
@@ -19,6 +19,8 @@ _Last updated: 2026-12-11_
 `schemas/api/FoodAssistant.api.zod.ts` and `schemas/database/FoodAssistant.zod.ts` define lasting preferences, versioned tasks, unresolved ingredients and idempotent operation records. All state is owner-only; these additive contracts do not change existing chat clients.
 
 ## Structure
+
+- Manual provider sync (#3621): `integrations/manualSync.ts` (with `schemas/api/ManualSync.api.zod.ts`) is the one definition of which providers can be synced by hand (`MANUAL_SYNC_PROVIDER_TYPES`, Google Health included), which provider rows can sync (`canManuallySync`, `manualSyncTargets`), each type's route and body (`manualSyncRequest`), how an answer reads (`readManualSyncResponse`, `readManualSyncError`: a 409 `SYNC_ALREADY_RUNNING` is busy, not failed) and the sequential `runManualSync`. It takes no fetcher: the web and the mobile app each pass their own `post`. Ids and data only, no prose.
 
 - Mealie ingredient imports: `utils/recipeImport.ts` preserves explicit compatible quantities, bounds unresolved matching batches to twenty rows, adapts normalized Mealie food search for recipe browsing, and merges suggestions without replacing confirmed mappings in web and mobile. The API contract remains in `schemas/api/RecipeImport.api.zod.ts`.
 

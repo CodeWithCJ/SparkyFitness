@@ -2,6 +2,7 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
+import { isGtinBarcode } from '@workspace/shared';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   sanitizeCustomNutrients,
@@ -1131,6 +1132,16 @@ async function lookupBarcode(
         source: 'local',
         food: localFood,
         ...sourceMetadata('local', 'Saved food'),
+      };
+    }
+    // A store label (Code 128 / Code 39, e.g. an Amazon FNSKU) is not a GTIN:
+    // it is found only among the person's own and shared foods, never sent to
+    // a provider.
+    if (!isGtinBarcode(barcode)) {
+      return {
+        source: 'not_found',
+        food: null,
+        ...(options.includeProviderMetadata ? { providerId: null } : {}),
       };
     }
     // Load user preferences once for provider resolution, language, and auto-scale

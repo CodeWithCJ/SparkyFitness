@@ -94,6 +94,7 @@ async function getExternalDataProviders(
       `SELECT edp.id, edp.user_id, edp.provider_name, edp.provider_type, edp.is_active, edp.base_url, 
               edp.is_public,
               edp.encrypted_access_token, edp.sync_frequency, edp.sort_order,
+              CASE WHEN edp.user_id = $1 THEN edp.last_sync_at END AS last_sync_at,
               edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
               edp.encrypted_app_key, edp.app_key_iv, edp.app_key_tag,
               ept.is_strictly_private, ept.categories, ept.required_fields, ept.field_labels, ept.supports_barcode

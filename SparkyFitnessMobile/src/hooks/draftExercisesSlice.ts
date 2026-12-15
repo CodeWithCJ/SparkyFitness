@@ -7,13 +7,20 @@ import {
 } from '@workspace/shared';
 import {
   getDefaultRestSec,
+  isWeightDistanceModality,
   moveDraftExerciseItem,
+  parseSetWeight,
+  resolveSnapshotModality,
+  setDistanceFromKm,
+  setDistanceToKm,
   normalizeDraftSupersetGroups,
   supersetDraftExercises,
   ungroupDraftExercise,
 } from '../utils/workoutSession';
 import type { Exercise } from '../types/exercise';
 import { newUuid } from '../utils/ids';
+import { parseDecimalInput } from '../utils/numericInput';
+import { weightFromKg, weightToKg } from '../utils/unitConversions';
 import type {
   WorkoutDraftExercise,
   WorkoutDraftSet,
@@ -90,6 +97,17 @@ export type DraftExercisesAction =
     }
   | { type: 'REMOVE_SET'; exerciseClientId: string; setClientId: string }
   | {
+      /**
+       * Show one exercise in the other weight (kg/lb) or distance (km/mi) unit
+       * (#4049). A carry flips both. `preferred` is the account's units, which
+       * the draft leaves absent while it matches.
+       */
+      type: 'SWITCH_EXERCISE_UNIT';
+      clientId: string;
+      kind: 'weight' | 'distance';
+      preferred: { weight: 'kg' | 'lbs'; distance: 'km' | 'miles' };
+    }
+  | {
       type: 'UPDATE_SET_FIELD';
       exerciseClientId: string;
       setClientId: string;
@@ -117,6 +135,67 @@ export type DraftExercisesAction =
   | { type: 'SUPERSET_WITH'; currentClientId: string; pickedClientId: string }
   | { type: 'UNGROUP_EXERCISE'; clientId: string }
   | { type: 'REORDER_EXERCISES'; fromItemIndex: number; toItemIndex: number };
+
+interface UnitPair {
+  weight: 'kg' | 'lbs';
+  distance: 'km' | 'miles';
+}
+
+function roundedText(value: number, decimals: number): string {
+  const factor = 10 ** decimals;
+  return String(Math.round(value * factor) / factor);
+}
+
+/**
+ * One set's weight and distance text in the exercise's new units. Switching
+ * back to the units the text started in, with the values untouched, restores
+ * the exact original text, so toggling never drifts (60 kg -> 132.3 lb -> 60).
+ */
+function switchSetUnits(
+  set: WorkoutDraftSet,
+  modality: ReturnType<typeof resolveSnapshotModality>,
+  from: UnitPair,
+  to: UnitPair
+): WorkoutDraftSet {
+  const origin = set.unitOrigin;
+  if (
+    origin != null &&
+    origin.weightUnit === to.weight &&
+    origin.distanceUnit === to.distance
+  ) {
+    const { unitOrigin: _origin, ...restored } = set;
+    return { ...restored, weight: origin.weight, distance: origin.distance };
+  }
+  const weightValue = parseSetWeight(set.weight, modality);
+  const distanceValue = parseDecimalInput(set.distance ?? '');
+  return {
+    ...set,
+    weight:
+      from.weight === to.weight || Number.isNaN(weightValue)
+        ? set.weight
+        : roundedText(
+            weightFromKg(weightToKg(weightValue, from.weight), to.weight),
+            to.weight === 'lbs' ? 1 : 2
+          ),
+    distance:
+      from.distance === to.distance || Number.isNaN(distanceValue)
+        ? set.distance
+        : roundedText(
+            setDistanceFromKm(
+              setDistanceToKm(distanceValue, from.distance, modality),
+              to.distance,
+              modality
+            ),
+            2
+          ),
+    unitOrigin: origin ?? {
+      weightUnit: from.weight,
+      weight: set.weight,
+      distanceUnit: from.distance,
+      distance: set.distance ?? '',
+    },
+  };
+}
 
 export function draftExercisesReducer(
   exercises: WorkoutDraftExercise[],
@@ -337,6 +416,51 @@ export function draftExercisesReducer(
         };
       });
 
+    case 'SWITCH_EXERCISE_UNIT':
+      return exercises.map((exercise) => {
+        if (exercise.clientId !== action.clientId) return exercise;
+        const modality = resolveSnapshotModality({
+          modality: exercise.exerciseModality,
+          category: exercise.exerciseCategory,
+        });
+        const both = isWeightDistanceModality(modality);
+        const from = {
+          weight: exercise.weightUnit ?? action.preferred.weight,
+          distance: exercise.distanceUnit ?? action.preferred.distance,
+        };
+        const to = {
+          weight:
+            both || action.kind === 'weight'
+              ? from.weight === 'kg'
+                ? ('lbs' as const)
+                : ('kg' as const)
+              : from.weight,
+          distance:
+            both || action.kind === 'distance'
+              ? from.distance === 'km'
+                ? ('miles' as const)
+                : ('km' as const)
+              : from.distance,
+        };
+        const {
+          weightUnit: _weightUnit,
+          distanceUnit: _distanceUnit,
+          ...rest
+        } = exercise;
+        return {
+          ...rest,
+          ...(to.weight !== action.preferred.weight
+            ? { weightUnit: to.weight }
+            : {}),
+          ...(to.distance !== action.preferred.distance
+            ? { distanceUnit: to.distance }
+            : {}),
+          sets: exercise.sets.map((set) =>
+            switchSetUnits(set, modality, from, to)
+          ),
+        };
+      });
+
     case 'UPDATE_SET_FIELD':
       return exercises.map((exercise) => {
         if (exercise.clientId !== action.exerciseClientId) return exercise;
@@ -344,6 +468,12 @@ export function draftExercisesReducer(
           ...exercise,
           sets: exercise.sets.map((set) => {
             if (set.clientId !== action.setClientId) return set;
+            // A typed weight or distance is the new truth: the original text
+            // from before a unit switch no longer applies.
+            if (action.field === 'weight' || action.field === 'distance') {
+              const { unitOrigin: _origin, ...edited } = set;
+              return { ...edited, [action.field]: action.value };
+            }
             // Drafts hold duration as `number | null` (not a display string),
             // so the seconds text parses here and the persisted draft shape
             // stays unchanged.
@@ -480,6 +610,12 @@ export function useDraftExerciseActions(
     setClientId: string,
     field: 'weight' | 'reps' | 'duration' | 'distance',
     value: string
+  ) => void;
+  /** Show one exercise in the other unit (#4049); see SWITCH_EXERCISE_UNIT. */
+  switchExerciseUnit: (
+    exerciseClientId: string,
+    kind: 'weight' | 'distance',
+    preferred: { weight: 'kg' | 'lbs'; distance: 'km' | 'miles' }
   ) => void;
   updateSetMeta: (
     exerciseClientId: string,
@@ -621,6 +757,19 @@ export function useDraftExerciseActions(
           setClientId,
           field,
           value,
+        });
+      },
+      switchExerciseUnit: (
+        exerciseClientId: string,
+        kind: 'weight' | 'distance',
+        preferred: { weight: 'kg' | 'lbs'; distance: 'km' | 'miles' }
+      ) => {
+        exercisesModifiedRef.current = true;
+        dispatch({
+          type: 'SWITCH_EXERCISE_UNIT',
+          clientId: exerciseClientId,
+          kind,
+          preferred,
         });
       },
       updateSetMeta: (

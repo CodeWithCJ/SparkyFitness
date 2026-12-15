@@ -1,12 +1,14 @@
 import React from 'react';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import MealAddScreen from '../../src/screens/MealAddScreen';
 import { useCreateMeal, useMeal, useUpdateMeal } from '../../src/hooks';
 import { consumePendingMealIngredientSelection } from '../../src/services/mealBuilderSelection';
+import { fetchMeal } from '../../src/services/api/mealsApi';
 import type { Meal, MealIngredientDraft } from '../../src/types/meals';
 
 const mockUseFocusEffect = jest.fn();
@@ -38,6 +40,10 @@ jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
     carbDisplayBasis: 'total',
     defaultFoodServingUnit: 'metric',
   })),
+}));
+
+jest.mock('../../src/services/api/mealsApi', () => ({
+  fetchMeal: jest.fn(),
 }));
 
 jest.mock('../../src/services/mealBuilderSelection', () => ({
@@ -181,9 +187,11 @@ describe('MealAddScreen', () => {
 
   const renderScreen = (routeOverride: any = route) =>
     render(
-      <SafeAreaProvider initialMetrics={{ insets, frame }}>
-        <MealAddScreen navigation={navigation} route={routeOverride} />
-      </SafeAreaProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <MealAddScreen navigation={navigation} route={routeOverride} />
+        </SafeAreaProvider>
+      </QueryClientProvider>
     );
 
   beforeEach(() => {
@@ -657,6 +665,132 @@ describe('MealAddScreen', () => {
       ingredientIndex: 0,
       returnDepth: 1,
       selectedVariantOverride: expect.any(Object),
+    });
+  });
+
+  describe('linked sub-meals', () => {
+    const linkedRow = (
+      overrides: Partial<MealIngredientDraft> = {}
+    ): MealIngredientDraft => ({
+      item_type: 'meal',
+      child_meal_id: 'meal-pesto',
+      food_name: 'Basil Pesto',
+      brand: null,
+      quantity: 2,
+      unit: 'serving',
+      serving_size: 4,
+      serving_unit: 'serving',
+      calories: 400,
+      protein: 8,
+      carbs: 4,
+      fat: 40,
+      ...overrides,
+    });
+
+    const addLinkedRow = (row: MealIngredientDraft) => {
+      mockConsumePendingMealIngredientSelection.mockReturnValueOnce({
+        ingredient: row,
+      } as ReturnType<typeof consumePendingMealIngredientSelection>);
+      act(() => {
+        focusCallback?.();
+      });
+    };
+
+    it('saves a linked row without a variant id', async () => {
+      const screen = renderScreen();
+      addLinkedRow(linkedRow());
+      fireEvent.changeText(
+        screen.getByPlaceholderText('e.g. Chicken Rice Bowl'),
+        'Pesto Pasta'
+      );
+      pressAction(screen, navigation, 'Save');
+
+      await waitFor(() => {
+        expect(mockCreateMealAsync).toHaveBeenCalledTimes(1);
+      });
+      expect(mockToast.show).not.toHaveBeenCalled();
+      const row = mockCreateMealAsync.mock.calls[0][0].foods[0];
+      expect(row).toMatchObject({
+        item_type: 'meal',
+        child_meal_id: 'meal-pesto',
+        quantity: 2,
+        unit: 'serving',
+      });
+      expect(row.variant_id).toBeUndefined();
+    });
+
+    it('opens the picker with subMeals excluding the meal being edited', () => {
+      const meal = buildMeal();
+      mockUseMeal.mockReturnValue({
+        meal,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const screen = renderScreen({
+        ...route,
+        params: { mode: 'edit', mealId: meal.id, initialMeal: meal },
+      });
+
+      fireEvent.press(screen.getByText('Add Food'));
+
+      expect(navigation.push).toHaveBeenCalledWith('FoodSearch', {
+        pickerMode: 'meal-builder',
+        subMeals: { excludeMealId: 'meal-1' },
+      });
+    });
+
+    it('edits a linked row through the meal quantity screen', async () => {
+      const child = buildMeal({
+        id: 'meal-pesto',
+        name: 'Basil Pesto',
+        total_servings: 4,
+      });
+      (fetchMeal as jest.Mock).mockResolvedValue(child);
+      const screen = renderScreen();
+      addLinkedRow(linkedRow());
+
+      fireEvent.press(screen.getByText(/Basil Pesto/));
+
+      await waitFor(() => {
+        expect(navigation.navigate).toHaveBeenCalledWith('FoodEntryAdd', {
+          item: expect.objectContaining({ source: 'meal', id: 'meal-pesto' }),
+          pickerMode: 'meal-builder',
+          ingredientIndex: 0,
+          returnDepth: 1,
+          initialQuantity: 2,
+        });
+      });
+    });
+
+    it('offers only Remove for a linked meal that was deleted', () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const screen = renderScreen();
+      addLinkedRow(linkedRow({ child_meal_id: undefined }));
+
+      fireEvent.press(screen.getByText(/Basil Pesto/));
+
+      expect(navigation.navigate).not.toHaveBeenCalled();
+      const buttons = alertSpy.mock.calls[0][2] as { text: string }[];
+      expect(buttons.map((b) => b.text)).toEqual(['Delete', 'Cancel']);
+      alertSpy.mockRestore();
+    });
+
+    it('removes a linked row', () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const screen = renderScreen();
+      addLinkedRow(linkedRow({ child_meal_id: undefined }));
+      fireEvent.press(screen.getByText(/Basil Pesto/));
+      const buttons = alertSpy.mock.calls[0][2] as {
+        text: string;
+        onPress?: () => void;
+      }[];
+      act(() => {
+        buttons[0].onPress?.();
+      });
+
+      expect(screen.queryByText(/Basil Pesto/)).toBeNull();
+      alertSpy.mockRestore();
     });
   });
 });

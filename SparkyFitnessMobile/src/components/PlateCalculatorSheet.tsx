@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import {
@@ -24,6 +25,8 @@ interface PlateCalculatorSheetProps {
   /** The set's weight in the person's weight unit, as shown; null if blank. */
   targetWeight: number | null;
   weightUnit: PlateUnit;
+  /** The account's unit, when this exercise was switched to another (#4049). */
+  preferredWeightUnit?: PlateUnit;
   equipment?: readonly string[] | null;
   /** Names the set under the target weight on the page. */
   exerciseName?: string;
@@ -47,14 +50,26 @@ export default function PlateCalculatorSheet({
   onClose,
   targetWeight,
   weightUnit,
+  preferredWeightUnit,
   equipment,
   exerciseName,
   setNumber,
   onUseWeight,
 }: PlateCalculatorSheetProps) {
   const { t } = useTranslation();
-  const { inventory, isLoading: inventoryLoading } =
+  const { inventory: savedInventory, isLoading: inventoryLoading } =
     usePlateInventory(weightUnit);
+  // A switched exercise (#4049) loads from the standard plates of its own unit
+  // when the saved plates are in the other one.
+  const inventory = useMemo(
+    () =>
+      inventoryForExerciseUnit(
+        savedInventory,
+        weightUnit,
+        preferredWeightUnit ?? weightUnit
+      ),
+    [savedInventory, weightUnit, preferredWeightUnit]
+  );
   // The page's − / + move the target to the next loadable weight. A step is
   // only valid for the target and the plates it was worked out from, so a new
   // target or a changed inventory (the saved one arriving) drops it.

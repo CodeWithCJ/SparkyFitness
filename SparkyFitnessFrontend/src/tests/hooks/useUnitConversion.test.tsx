@@ -253,7 +253,7 @@ describe('useUnitConversion', () => {
     );
   });
 
-  it('requires a positive factor before building a custom unit variant', () => {
+  it('requires a positive factor before building a non-convertible unit variant', () => {
     const gramsVariant = createVariant({
       id: 'grams',
       serving_size: 10,
@@ -269,8 +269,7 @@ describe('useUnitConversion', () => {
     );
 
     act(() => {
-      result.current.handleUnitChange('__custom__');
-      result.current.setPendingUnit('scoop');
+      result.current.handleUnitChange('scoop');
     });
 
     expect(result.current.buildConvertedVariant()).toBeNull();

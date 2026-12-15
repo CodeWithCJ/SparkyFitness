@@ -224,3 +224,7 @@ describe('food unit presentation localization', () => {
     });
   });
 });
+
+it('passes a typed unit through unchanged (#4161)', () => {
+  expect(localizeFoodUnit('My bottle', i18n.t)).toBe('My bottle');
+});

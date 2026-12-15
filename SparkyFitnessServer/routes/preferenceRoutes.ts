@@ -72,6 +72,24 @@ const validateVoicePreferences: RequestHandler = (req, res, next) => {
   next();
 };
 
+/**
+ * Someone acting for the owner never reads the breastfeeding setting (#1929),
+ * so their saves leave it as the owner set it.
+ */
+function withoutOwnerOnlyWrites(
+  req: express.Request,
+  body: Record<string, unknown>
+): Record<string, unknown> {
+  if (!req.authenticatedUserId || req.authenticatedUserId === req.userId) {
+    return body;
+  }
+  const copy = { ...body };
+  delete copy.breastfeeding_mode;
+  delete copy.breastfeeding_baby_birth_date;
+  delete copy.breastfeeding_kcal_override;
+  return copy;
+}
+
 // Like actionTagRoutes and plateInventoryRoutes: someone acting for the owner
 // gets a message about this, not the account-linking default.
 const requireOwnFeatures = createRequireSelfActor({
@@ -254,7 +272,7 @@ router.put(
   authenticate,
   validateVoicePreferences,
   async (req, res, next) => {
-    const preferenceData = req.body;
+    const preferenceData = withoutOwnerOnlyWrites(req, req.body);
     try {
       const updatedPreferences = await preferenceService.updateUserPreferences(
         req.userId,
@@ -384,7 +402,7 @@ router.post(
   authenticate,
   validateVoicePreferences,
   async (req, res, next) => {
-    const preferenceData = req.body;
+    const preferenceData = withoutOwnerOnlyWrites(req, req.body);
     try {
       const newPreferences = await preferenceService.upsertUserPreferences(
         req.userId,

@@ -2431,6 +2431,7 @@ describe('FoodFormScreen', () => {
 
     await waitFor(() =>
       expect(consumePendingContainerLinkSelection()).toEqual({
+        kind: 'food',
         foodId: 'saved-food-1',
         variantId: 'saved-variant-1',
         foodName: 'Custom Meal Food',
@@ -3021,13 +3022,13 @@ describe('FoodFormScreen', () => {
     });
   });
 
-  it('blocks save and toasts when the barcode is not 8-14 digits', () => {
+  it('blocks save and toasts when the barcode is neither a product code nor a label code', () => {
     const screen = renderScreen({
       mode: 'create-food',
       pickerMode: 'library',
     });
 
-    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), '12345');
+    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), 'A B');
     fireEvent.press(screen.getByText('Save'));
 
     expect(mockSaveFoodAsync).not.toHaveBeenCalled();

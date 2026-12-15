@@ -27,6 +27,10 @@ import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import BottomSheetPicker from '../components/BottomSheetPicker';
+import FoodUnitAmountSheet from '../components/FoodUnitAmountSheet';
+import { useAddFoodUnit } from '../hooks/useAddFoodUnit';
+import { useFood } from '../hooks/useFoods';
+import { localizeFoodUnit } from '../utils/foodUnitLocalization';
 import EntryImageOverride from '../components/EntryImageOverride';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -35,8 +39,13 @@ import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import {
+  buildFoodUnitVariant,
+  canAddFoodUnit,
+  checkFoodUnitName,
   clockInZone,
   computeFoodNutritionDelta,
+  foodPortionReference,
+  getFoodPortionUnit,
   isCookedWeightUnit,
   toHourMinute,
 } from '@workspace/shared';
@@ -138,6 +147,9 @@ const foodEntryToUnitVariant = (entry: FoodEntry): FoodUnitVariant => ({
   glycemic_index: entry.glycemic_index,
   custom_nutrients: entry.custom_nutrients ?? null,
 });
+
+// Picker value of the "Use typed name" row.
+const NEW_UNIT_PREFIX = '__new-unit__:';
 
 const entryToDisplayValues = (entry: FoodEntry) => ({
   servingSize: entry.serving_size,
@@ -550,6 +562,73 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const scaled = (value: number) => value * editServings;
   const servingSizeRef = useRef(displayValues.servingSize);
   const servingUnitRef = useRef(displayValues.servingUnit);
+
+  // "Pick or type" (#4161, #1940): a typed name adds a unit to your own food.
+  const { food: entryFood } = useFood(entry.food_id ?? undefined, {
+    enabled: canEdit && isEditing,
+  });
+  const { addUnit } = useAddFoodUnit();
+  const [newUnitName, setNewUnitName] = useState<string | null>(null);
+  const canAddUnit =
+    canEdit &&
+    !!entry.food_id &&
+    !!entryFood &&
+    !!variants &&
+    !adjustedValues &&
+    !quantityLocked &&
+    canAddFoodUnit({
+      saved: true,
+      ownerId: entryFood.user_id,
+      viewerId: profile?.id,
+    });
+  const foodUnitVariants = buildLocalUnitVariants(variants);
+  // A food with no weight or volume serving counts the unit shown.
+  const newUnitReference = foodPortionReference(foodUnitVariants) ?? {
+    ...selectedUnitSelection?.variant,
+    serving_size: displayValues.servingSize,
+    serving_unit: displayValues.servingUnit,
+    calories: displayValues.calories,
+    protein: displayValues.protein,
+    carbs: displayValues.carbs,
+    fat: displayValues.fat,
+  };
+  const createUnitOption = (query: string) => {
+    const check = checkFoodUnitName(
+      query,
+      selectorVariants.map((variant) => variant.serving_unit)
+    );
+    return check.ok
+      ? {
+          label: t('foodUnit.useTyped', {
+            defaultValue: 'Use "{{name}}"',
+            name: check.name,
+          }),
+          value: `${NEW_UNIT_PREFIX}${check.name}`,
+        }
+      : null;
+  };
+  const handleSaveNewUnit = async (amount: number) => {
+    if (newUnitName === null || !entry.food_id) return;
+    const built = buildFoodUnitVariant({
+      name: newUnitName,
+      amount,
+      reference: newUnitReference,
+    });
+    if (!built) throw new Error('No serving to measure the unit against');
+    const unit = await addUnit({
+      foodId: entry.food_id,
+      saved: true,
+      built,
+    });
+    setNewUnitName(null);
+    setCreatedVariantOverride(unit);
+    updateEdit({
+      selectedVariantId: unit.id,
+      adjustedValues: null,
+      adjustedCustomNutrients: undefined,
+      quantityText: '1',
+    });
+  };
 
   const mealPickerOptions = mealTypes.map((mealType) => ({
     label: mealTypeLabel(mealType),
@@ -1229,14 +1308,26 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                       count: editServings,
                     })}
                   </Text>
-                  {variantPickerOptions.length > 1 ? (
+                  {variantPickerOptions.length > 1 || canAddUnit ? (
                     <BottomSheetPicker
                       value={selectedVariantId ?? variantPickerOptions[0]?.id}
                       options={variantPickerOptions.map((variant) => ({
                         label: variant.label,
                         value: variant.id,
                       }))}
-                      onSelect={handleVariantChange}
+                      createOption={canAddUnit ? createUnitOption : undefined}
+                      searchPlaceholder={
+                        canAddUnit
+                          ? t('foodUnit.pickOrType', {
+                              defaultValue: 'Pick or type a unit',
+                            })
+                          : undefined
+                      }
+                      onSelect={(value) =>
+                        value.startsWith(NEW_UNIT_PREFIX)
+                          ? setNewUnitName(value.slice(NEW_UNIT_PREFIX.length))
+                          : handleVariantChange(value)
+                      }
                       title={t('foodEntryView.selectServing', {
                         defaultValue: 'Select Serving',
                       })}
@@ -1780,6 +1871,15 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         </Animated.View>
       </ScrollView>
 
+      <FoodUnitAmountSheet
+        name={newUnitName}
+        unitLabel={
+          getFoodPortionUnit(newUnitReference.serving_unit) ??
+          localizeFoodUnit(newUnitReference.serving_unit, t)
+        }
+        onSave={handleSaveNewUnit}
+        onClose={() => setNewUnitName(null)}
+      />
       {canEdit && (
         <CopyMealSheet
           ref={copySheetRef}

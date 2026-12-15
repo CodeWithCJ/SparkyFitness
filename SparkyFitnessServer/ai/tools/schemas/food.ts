@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NOTES_MAX_LENGTH } from '@workspace/shared';
+import { NOTES_MAX_LENGTH, barcodeValueSchema } from '@workspace/shared';
 import {
   dateSchema,
   flagSchema,
@@ -23,10 +23,7 @@ const notesSchema = z.string().max(NOTES_MAX_LENGTH).optional();
 
 // Keep barcode as a string so leading zeroes survive. This matches the existing
 // barcode lookup contract rather than assuming a single barcode standard.
-const foodBarcodeSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{8,14}$/, 'Barcode must be 8-14 digits');
+const foodBarcodeSchema = barcodeValueSchema;
 
 // Mirrors the web/mobile "Quick Add" checkbox (foods.is_quick_food). Shared by
 // the strict create_food union member and the flat published input schema so

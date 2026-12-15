@@ -1,6 +1,8 @@
 import type {
+  BreastfeedingMode,
   CalorieCyclingMode,
   CalorieSafetyFloorMode,
+  ExerciseMacroSplitMode,
   FoodQuantityMode,
   GoalMode,
   GoalModeCalculationMethod,
@@ -75,6 +77,14 @@ export interface UserPreferences {
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
   auto_update_macros_with_weigh_in?: boolean;
+  /** How exercise calories are split across the macros (#1955). */
+  exercise_macro_split_mode?: ExerciseMacroSplitMode;
+  /** Protein, carbs and fat percentages of the custom split. */
+  exercise_macro_split?: number[];
+  /** Extra calories while breastfeeding (#1929). */
+  breastfeeding_mode?: BreastfeedingMode;
+  breastfeeding_baby_birth_date?: string | null;
+  breastfeeding_kcal_override?: number | null;
   /** Calorie cycling (#2327): off, training vs rest, or a custom weekday pattern. */
   calorie_cycling_mode?: CalorieCyclingMode;
   /** One whole percentage per weekday, index 0 = Sunday, -40 to 40. */

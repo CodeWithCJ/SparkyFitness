@@ -451,6 +451,25 @@ describe('sparky_manage_goals', () => {
     expect(result).toContain('- **Alcohol:** 20 g\n');
   });
 
+  it('get_goals says what breastfeeding added to the day', async () => {
+    vi.mocked(goalService.getUserGoals).mockResolvedValue({
+      calories: 2500,
+      breastfeeding: {
+        status: 'added',
+        calculatedKcal: 500,
+        addedKcal: 500,
+        source: 'calculated',
+        stage: 'months0to6',
+      },
+    });
+    expect(
+      await tools.sparky_manage_goals.execute!(
+        { action: 'get_goals', target_date: '2026-06-01' },
+        opts
+      )
+    ).toContain('- **Breastfeeding:** includes +500 kcal\n');
+  });
+
   it('get_goals says how calorie cycling changed the day', async () => {
     vi.mocked(goalService.getUserGoals).mockResolvedValue({
       calories: 2161,

@@ -16,6 +16,7 @@ import {
   resolveFoodDisplayValues,
   resolveLocalPickerVariantId,
   formatServingDescription,
+  formatServingUnit,
   selectDisplayVariant,
   toPersistedServingUnit,
 } from '../../src/utils/foodDetails';
@@ -76,6 +77,20 @@ function makeDisplayVariant(
 ) {
   return { serving_size, serving_unit, serving_description };
 }
+
+describe('formatServingUnit', () => {
+  it('reads a provider unit key as words', () => {
+    expect(formatServingUnit('fl_oz')).toBe('fl oz');
+    expect(formatServingUnit('piece_large')).toBe('piece large');
+  });
+
+  it.each(['My bottle', 'St._Bottle', 'no.1', 'my_shaker'])(
+    'shows the typed unit %s exactly as saved',
+    (unit) => {
+      expect(formatServingUnit(unit)).toBe(unit);
+    }
+  );
+});
 
 describe('formatServingDescription', () => {
   it('replaces underscores with spaces', () => {

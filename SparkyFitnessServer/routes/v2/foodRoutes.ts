@@ -19,6 +19,10 @@ import {
 } from '../../services/externalFoodSearchService.js';
 import { getFoodProviderMetadata } from '@workspace/shared';
 import {
+  INVALID_BARCODE_MESSAGE,
+  parseBarcodeParam,
+} from '../../utils/barcodeParam.js';
+import {
   fetchProviderFoodDetails,
   enrichWithCustomNutrients,
   normalizeFoodForResponse,
@@ -37,14 +41,13 @@ const barcodeHandler: RequestHandler<{ barcode: string }> = async (
   res,
   next
 ) => {
-  const barcode = req.params.barcode;
+  const parsedBarcode = parseBarcodeParam(req.params.barcode);
 
-  if (!/^\d{8,14}$/.test(barcode)) {
-    res
-      .status(400)
-      .json({ error: 'Invalid barcode format. Must be 8-14 digits.' });
+  if (!parsedBarcode) {
+    res.status(400).json({ error: INVALID_BARCODE_MESSAGE });
     return;
   }
+  const barcode = parsedBarcode.barcode;
 
   const { signal, cleanup } = createResponseAbortSignal(res);
   try {

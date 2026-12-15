@@ -237,7 +237,7 @@ export const searchBarcodeV2 = async (
   if (providerId) params['providerId'] = providerId;
 
   return barcodeLookupResponseSchema.parse(
-    await apiCall(`/v2/foods/barcode/${barcode}`, {
+    await apiCall(`/v2/foods/barcode/${encodeURIComponent(barcode)}`, {
       method: 'GET',
       params,
     })

@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { exerciseWeightUnit, type ExerciseUnits } from './exerciseUnits';
 import type {
   AdaptiveAdjustment,
   ExerciseCoachingSignal,
@@ -545,6 +546,9 @@ export function buildExercisesPayload(
       ? parseDecimalInput(exercise.calories ?? '')
       : NaN;
 
+    // An exercise switched on the form (#4049) was typed in its own unit.
+    const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
+    const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
     const sets = exercise.sets.map((set, setIndex) => {
       const weight = parseSetWeight(set.weight, modality);
       const reps = parseInt(set.reps, 10);
@@ -556,12 +560,12 @@ export function buildExercisesPayload(
         ...(set.serverId !== undefined ? { id: set.serverId } : {}),
         set_number: setIndex + 1,
         set_type: set.setType ?? null,
-        weight: isNaN(weight) ? null : weightToKg(weight, weightUnit),
+        weight: isNaN(weight) ? null : weightToKg(weight, exerciseWeightUnit),
         reps: isNaN(reps) ? null : reps,
         duration: set.duration ?? null,
         distance: isNaN(distance)
           ? null
-          : setDistanceToKm(distance, distanceUnit, modality),
+          : setDistanceToKm(distance, exerciseDistanceUnit, modality),
         ...(set.restTime != null ? { rest_time: set.restTime } : {}),
         notes: set.notes ?? null,
         rpe: set.rpe ?? null,
@@ -1021,6 +1025,9 @@ export function draftExerciseToCardExercise(
       : {}),
   };
   const modality = resolveSnapshotModality(snapshot);
+  // An exercise switched on the form (#4049) was typed in its own unit.
+  weightUnit = exercise.weightUnit ?? weightUnit;
+  distanceUnit = exercise.distanceUnit ?? distanceUnit;
   return {
     id: exercise.clientId,
     exercise_id: exercise.exerciseId,
@@ -1179,6 +1186,8 @@ export function formatRecentSessionSet(
  * own name fallback and formatting.
  */
 export interface ActiveSetDescription {
+  /** Session exercise id, so a formatter can pick that exercise's unit. */
+  entryId: string;
   /** Snapshot name; null when the exercise carries no snapshot name. */
   exerciseName: string | null;
   setNumber: number;
@@ -1201,6 +1210,7 @@ export function describeActiveSet(
     const modality = resolveSnapshotModality(exercise.exercise_snapshot);
     const durationLike = isDurationModality(modality);
     return {
+      entryId: exercise.id,
       exerciseName: exercise.exercise_snapshot?.name ?? null,
       setNumber: set.set_number,
       setCount: exercise.sets.length,
@@ -1819,6 +1829,8 @@ export interface LiveAssumeSources {
   plannedSetValues: Record<string, PlannedSetValues>;
   exerciseConfigs?: Record<string, LiveExerciseConfig>;
   weightUnit?: 'kg' | 'lbs';
+  /** Per-exercise unit switches (#4049); an exercise's own unit wins. */
+  exerciseUnits?: ExerciseUnits;
   workoutFormat?: WorkoutFormat;
   /** Adaptive signals per library `exercise_id` (issue #1560). */
   coachingSignals?: Record<string, ExerciseCoachingSignal | null>;
@@ -1876,7 +1888,11 @@ export function resolveLiveAssumedSetValues(
     exercise.exercise_id
   ) ?? []
 ): AssumedSetValues[] {
-  const weightUnit = sources.weightUnit ?? 'kg';
+  const weightUnit = exerciseWeightUnit(
+    sources.exerciseUnits,
+    String(exercise.id),
+    sources.weightUnit ?? 'kg'
+  );
   const config = sources.exerciseConfigs?.[String(exercise.id)];
   const progression =
     config == null
@@ -3024,6 +3040,8 @@ export function buildPresetExercisesPayload(
         modality: exercise.exerciseModality,
         category: exercise.exerciseCategory,
       });
+      const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
+      const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
       return {
         exercise_id: exercise.exerciseId,
         image_url: exercise.images[0] ?? null,
@@ -3050,7 +3068,9 @@ export function buildPresetExercisesPayload(
             set_number: setIndex + 1,
             set_type: set.setType ?? 'normal',
             reps: isNaN(reps) ? null : reps,
-            weight: isNaN(weight) ? null : weightToKg(weight, weightUnit),
+            weight: isNaN(weight)
+              ? null
+              : weightToKg(weight, exerciseWeightUnit),
             // Modality-gated like the live builders: a session's junk duration
             // on a weights exercise must not become preset structure, and
             // distance is only meaningful on cardio sets.
@@ -3059,7 +3079,7 @@ export function buildPresetExercisesPayload(
               : null,
             distance:
               modalityStoresDistance(modality) && !isNaN(distance)
-                ? setDistanceToKm(distance, distanceUnit, modality)
+                ? setDistanceToKm(distance, exerciseDistanceUnit, modality)
                 : null,
             rest_time: set.restTime ?? null,
             notes: set.notes ?? null,
@@ -3294,7 +3314,11 @@ function withSavedWarmupShares(
     plannedWorkingKg ??
     null;
   const config = sources?.exerciseConfigs?.[String(exercise.id)];
-  const unit = sources?.weightUnit ?? 'kg';
+  const unit = exerciseWeightUnit(
+    sources?.exerciseUnits,
+    String(exercise.id),
+    sources?.weightUnit ?? 'kg'
+  );
   const options = {
     increment: config?.warmup_increment ?? undefined,
     barWeightKg: config?.warmup_bar_kg ?? undefined,

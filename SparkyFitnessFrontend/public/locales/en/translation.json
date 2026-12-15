@@ -168,6 +168,7 @@
     "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g"
   },
   "barcodeLookup": {
+    "codeNotLinked": "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
     "title": "Barcode results",
     "yourFoods": "Your foods",
     "fallback": "Fallback",
@@ -1250,10 +1251,39 @@
     "selectEnergyUnitPlaceholder": "Select energy unit",
     "useExternalBmr": "Use measured BMR from check-ins and synced devices",
     "useExternalBmrHint": "Off by default — your chosen formula is always used until you turn this on. When enabled, a BMR recorded on a check-in or synced from a smart scale or health provider replaces the formula for that day, provided it is physiologically plausible for you. Some devices report BMR as a running daily total rather than a rate, which is why this is opt-in.",
-    "adjustMacrosWithExercise": "Adjust percentage macro goals with exercise calories",
-    "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "adjustMacrosWithExercise": "Adjust macro goals with exercise calories",
+    "adjustMacrosWithExerciseHint": "Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.",
     "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
-    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting."
+    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "exerciseMacroSplitTitle": "Split extra calories",
+    "exerciseMacroSplitModeGoal": "Same as my goals",
+    "exerciseMacroSplitModeCustom": "Custom split",
+    "exerciseMacroSplitPresetAllCarbs": "All carbs",
+    "exerciseMacroSplitPresetCarbsFat": "Carbs + fat",
+    "exerciseMacroSplitProtein": "Protein %",
+    "exerciseMacroSplitCarbs": "Carbs %",
+    "exerciseMacroSplitFat": "Fat %",
+    "exerciseMacroSplitTotal": "Total: {{total}}%",
+    "exerciseMacroSplitTotalInvalid": "Total: {{total}}%. Use whole numbers that add up to 100.",
+    "exerciseMacroSplitExample": "{{energy}} kcal from exercise adds {{parts}}.",
+    "exerciseMacroSplitHint": "Added on top of your macro goals, in grams too. Your goals never go down.",
+    "breastfeeding": {
+      "title": "Breastfeeding",
+      "switch": "Add calories while breastfeeding",
+      "babyBirthDate": "Baby's date of birth",
+      "birthDateInvalid": "Pick a date in the last 3 years, not in the future.",
+      "feedingExclusive": "Only breast milk",
+      "feedingPartial": "Breast milk and other food or formula",
+      "extraCalories": "Extra calories: +{{energy}}/day",
+      "includedInMeasured": "Already included in your measured expenditure",
+      "needsBirthDate": "Enter your baby's date of birth to work out the extra calories.",
+      "ended": "No extra calories are worked out from 12 months. Use your own number if you still need one.",
+      "howTitle": "How this is worked out",
+      "howText": "Milk takes about 500 kcal a day in the first 6 months and about 400 from 6 to 12 months; half that with other food or formula. Weight loss is not subtracted, because your weight goal already covers it. When your goal comes from measured expenditure, milk is already counted.",
+      "override": "Use my own number ({{unit}} per day)",
+      "overrideHint": "Leave empty to use the worked-out value. Up to 1500 kcal.",
+      "notMedicalAdvice": "An estimate, not medical advice. Ask your midwife or doctor."
+    }
   },
   "aboutDialog": {
     "title": "About SparkyFitness",
@@ -2105,6 +2135,7 @@
     "syncAll": "Sync all active providers",
     "syncingAll": "Syncing all providers...",
     "noActiveProviders": "No active providers found to sync.",
+    "alreadyRunning": "{{provider}} is already syncing.",
     "syncCompleted_one": "Successfully synchronized {{count}} provider.",
     "syncCompleted_other": "Successfully synchronized {{count}} providers.",
     "syncFailed_one": "Failed to synchronize {{count}} provider.",
@@ -4856,7 +4887,13 @@
     "nutrientBreakdown": "Daily Nutrient Breakdown",
     "nutrientBreakdownDescription": "Progress across all macros and micronutrients for {{date}}. Click any nutrient to see contributing foods.",
     "setTimeForEntries": "Set time for entries",
-    "setTimeForEntriesDescription": "Choose which entries in this meal to update and set their time."
+    "setTimeForEntriesDescription": "Choose which entries in this meal to update and set their time.",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} breastfeeding",
+      "included": "Breastfeeding: included in measured expenditure",
+      "stepLabel": "Breastfeeding:"
+    },
+    "fromExercise": "+{{grams}} g from exercise"
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -4967,7 +5004,9 @@
       "customAmount": "Custom amount",
       "customAmountTitle": "Log Custom Water Amount",
       "customAmountDescription": "Enter a one-off amount in {{unit}} without changing your containers.",
-      "logAmount": "Log"
+      "logAmount": "Log",
+      "linkedMealRemovedTitle": "Meal Removed",
+      "linkedMealRemoved": "The linked meal was also removed from your food diary."
     },
     "copyFoodEntryDialog": {
       "title": "Copy Food Entries",
@@ -6970,6 +7009,7 @@
       "forceScanResult": "Force scan result:"
     },
     "manualInput": {
+      "placeholderCode": "Barcode or label code",
       "title": "Enter Barcode Manually",
       "placeholder": "Enter barcode",
       "submitButton": "Submit Barcode"
@@ -7094,6 +7134,7 @@
     "barcodePlaceholder": "e.g. 012345678905",
     "scan": "Scan",
     "barcodeHelp": "Standard barcodes are 8 to 14 digits.",
+    "barcodeHelpLabels": "Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.",
     "dataSource": "Data source",
     "refreshFromSource": "Refresh from source",
     "unitVariants": "Unit Variants",
@@ -7109,7 +7150,12 @@
     "notesLabel": "Notes",
     "notesHelp": "Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.",
     "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans",
-    "sharePublicLabel": "Share this food publicly"
+    "sharePublicLabel": "Share this food publicly",
+    "portionErrors": {
+      "long": "Use {{max}} characters or fewer.",
+      "duplicate": "This food already has that unit.",
+      "chars": "Don't use parentheses."
+    }
   },
   "customMeasurements": {
     "title": "Custom Measurements - {{date}}",
@@ -8937,7 +8983,7 @@
     "volumePlaceholder": "e.g., 500",
     "servings": "Servings per Container",
     "servingsPlaceholder": "e.g., 4",
-    "modeLinked": "One press logs the food below into your diary and credits its water.",
+    "modeLinked": "One press logs the food or meal below into your diary and credits its water.",
     "modePlain": "One press credits this volume of plain water.",
     "unit": "Unit",
     "liter": "liter",
@@ -8948,10 +8994,7 @@
     "servingsCount_other": "{{count}} servings",
     "deleted": "Water container deleted.",
     "primaryUpdated": "Primary container updated.",
-    "linkFood": "Link to Food Item",
-    "linkedFood": "Linked Food",
     "unlinkFood": "Unlink",
-    "searchFood": "Search Food to Link",
     "selectMealType": "Meal Category",
     "selectMealTypePlaceholder": "Select meal category (optional)",
     "hydrationFactor": "Hydration Factor",
@@ -8963,9 +9006,9 @@
     "updated": "Water container updated.",
     "quantity": "Quantity",
     "tabWater": "Water",
-    "tabDrink": "Drink (linked food)",
-    "linkFoodRequired": "Link a food first",
-    "linkFoodRequiredHint": "A drink container logs a food, so pick the one this container holds.",
+    "tabDrink": "Drink (linked food or meal)",
+    "linkFoodRequired": "Link a food or meal first",
+    "linkFoodRequiredHint": "A drink container logs a food or a meal, so pick the one this container holds.",
     "perPress": "One press logs",
     "changeQuantity": "Change quantity/unit",
     "hydrationFactorExample": "At {{factor}}, one press adds {{credited}} {{unit}} to your water ring out of the drink’s {{total}} {{unit}}. Calories, caffeine and alcohol always count in full.",
@@ -8977,7 +9020,19 @@
     "linkedFoodServingMeal": "Linked Food: {{food}} ({{serving}}) • {{meal}}",
     "linkedFoodServing": "Linked Food: {{food}} ({{serving}})",
     "linkedFoodMeal": "Linked Food: {{food}} • {{meal}}",
-    "linkedFoodOnly": "Linked Food: {{food}}"
+    "linkedFoodOnly": "Linked Food: {{food}}",
+    "linkFoodOrMeal": "Link to food or meal",
+    "searchFoodOrMeal": "Search a food or meal to link",
+    "linkedItem": "Linked food or meal",
+    "mealBadge": "Meal",
+    "glassVolume": "Glass volume",
+    "mealQuantityTitle": "Link {{name}}",
+    "mealQuantityHint": "How much of this meal one press logs.",
+    "linkMeal": "Link meal",
+    "mealUnavailable": "Meal unavailable",
+    "linkedMealServingMeal": "Linked meal: {{meal}} ({{serving}}) • {{mealType}}",
+    "linkedMealServing": "Linked meal: {{meal}} ({{serving}})",
+    "mealNeedsVolume": "Enter the glass volume for a meal drink."
   },
   "homeFasting": {
     "startNew": "Start a New Fast",
@@ -9012,9 +9067,6 @@
     "now": "Now",
     "setMealDefault": "Set to meal default ({{time}})",
     "default": "Default",
-    "customUnit": "Custom unit...",
-    "unitName": "Unit name",
-    "unitNamePlaceholder": "e.g. slice, bar, scoop",
     "numberPlaceholder": "e.g. 1",
     "manualConversion": "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
     "aiEstimateConfidence": "AI estimate ({{confidence}} confidence)",
@@ -9038,7 +9090,6 @@
     "loadingUnits": "Loading units...",
     "quantity": "Quantity",
     "unit": "Unit",
-    "customUnit": "Custom unit...",
     "meal": "Meal",
     "selectMeal": "Select meal",
     "timeOptional": "Time (optional)",
@@ -9048,8 +9099,6 @@
     "now": "Now",
     "setMealDefault": "Set to meal default ({{time}})",
     "default": "Default",
-    "unitName": "Unit name",
-    "unitNamePlaceholder": "e.g. slice, bar, scoop",
     "numberPlaceholder": "e.g. 1",
     "manualConversion": "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
     "aiEstimateConfidence": "AI estimate ({{confidence}} confidence)",
@@ -10144,7 +10193,8 @@
       "pleaseCorrectTheErrorsIn": "Please correct the errors in the unit variants.",
       "atLeastOneVariantMust": "At least one variant must be marked as the default unit.",
       "onlyOneVariantCanBe": "Only one variant can be marked as the default unit.",
-      "barcodeMustBe814": "Barcode must be 8-14 digits."
+      "barcodeMustBe814": "Barcode must be 8-14 digits.",
+      "barcodeFormat": "Use 8 to 14 digits, or 4 to 48 letters and digits."
     },
     "useFoodVariants": {
       "failedToCreateFoodVariant": "Failed to create food variant.",
@@ -10495,6 +10545,7 @@
     "bodyweightPercentageHelp": "Percentage of your bodyweight lifted for this exercise (default 100%)."
   },
   "foodSearch": {
+    "codeNotLinked": "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
     "barcodeScanner": {
       "engine": "Engine",
       "camera": "Camera",
@@ -13222,5 +13273,18 @@
     "otherColumns": "Other columns. Ticked ones are kept in each day's note.",
     "ambiguousDates": "These dates could also be {{format}}. Check the preview.",
     "tooLarge": "This file is too large to import in one go (at most 10,000 days and 50,000 symptoms). Split it and import the parts."
+  },
+  "unitCombobox": {
+    "placeholder": "Pick or type a unit",
+    "useTyped": "Use \"{{name}}\"",
+    "noMatches": "No matches"
+  },
+  "foodUnitAmount": {
+    "title": "How much is 1 {{name}}?",
+    "description": "The size of the new unit.",
+    "amount": "Amount ({{unit}})",
+    "save": "Save",
+    "skip": "Skip",
+    "saveFailed": "Couldn't save the unit"
   }
 }

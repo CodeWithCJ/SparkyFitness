@@ -1732,6 +1732,41 @@ const options = {
               description:
                 'One raw percentage per weekday, index 0 = Sunday. The server scales the pattern so the week totals the daily goal x 7 while that goal is steady, keeps cycled days at or above the safety floor, and moves carbs (fat only once a low day uses up all of its carbs). When the daily goal is already at or below the safety floor (or the floor is disabled and the pattern is even), every day stays at the daily goal.',
             },
+            exercise_macro_split_mode: {
+              type: 'string',
+              enum: ['goal', 'custom'],
+              description:
+                'How calories earned back from exercise are split across the macros (#1955), used while adjust_macros_with_exercise is on: goal scales percentage macros; custom adds the grams of exercise_macro_split on top of the day’s macros.',
+            },
+            exercise_macro_split: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 100 },
+              minItems: 3,
+              maxItems: 3,
+              description:
+                'Protein, carbs and fat percentages of the earned-back calories. Must add up to 100.',
+            },
+            breastfeeding_mode: {
+              type: 'string',
+              enum: ['off', 'exclusive', 'partial'],
+              description:
+                'Extra calories while breastfeeding (#1929). Owner only.',
+            },
+            breastfeeding_baby_birth_date: {
+              type: 'string',
+              format: 'date',
+              nullable: true,
+              description:
+                'Birth date the extra calories are worked out from. Owner only; never in goal or summary responses.',
+            },
+            breastfeeding_kcal_override: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 1500,
+              nullable: true,
+              description:
+                'Own number of extra kcal per day instead of the calculated one. Owner only.',
+            },
             chart_scale_mode: {
               type: 'string',
               enum: [...CHART_SCALE_MODES],

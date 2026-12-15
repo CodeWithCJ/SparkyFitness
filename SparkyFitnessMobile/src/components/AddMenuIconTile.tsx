@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 
 import Icon, { type IconName } from './Icon';
@@ -22,31 +22,95 @@ export function useAddMenuTintColors(): Record<AddMenuTint, string> {
   return { accent, green, violet, red, amber, sky, pink };
 }
 
+/** How a sync item is doing (#3621): a spinner while it runs, then a badge. */
+export type AddMenuTileStatus = 'running' | 'ok' | 'partial' | 'failed';
+
+/**
+ * A small round badge: a check for a sync that worked, a warning for one that
+ * finished with a problem (partial and failed alike). The ring is the colour of
+ * what sits behind it, like an app-icon badge.
+ */
+export const AddMenuStatusBadge: React.FC<{
+  status: 'ok' | 'partial' | 'failed';
+  ringColor: string;
+  /** The outer size: a 14 pt disc inside a 2 pt ring. */
+  size?: number;
+}> = ({ status, ringColor, size = 18 }) => {
+  const { green, amber } = useAddMenuTintColors();
+  const color = status === 'ok' ? green : amber;
+  return (
+    <View
+      testID={`add-menu-status-${status}`}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color,
+        borderWidth: 2,
+        borderColor: ringColor,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Icon
+        name={status === 'ok' ? 'checkmark' : 'warning'}
+        size={size - 8}
+        color="#ffffff"
+      />
+    </View>
+  );
+};
+
 /** An icon on a softly tinted rounded square. */
 const AddMenuIconTile: React.FC<{
   icon: IconName;
   color: string;
   size: 'card' | 'row';
-}> = ({ icon, color, size }) => {
+  /** A sync item's state; `ringColor` is the colour behind the tile. */
+  status?: AddMenuTileStatus;
+  ringColor?: string;
+}> = ({ icon, color, size, status, ringColor }) => {
   const box = size === 'card' ? 52 : 40;
+  const iconSize = size === 'card' ? 26 : 20;
   return (
-    <View
-      style={{
-        width: box,
-        height: box,
-        borderRadius: size === 'card' ? 18 : 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-      }}
-    >
+    <View style={{ width: box, height: box }}>
       <View
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: color, opacity: 0.14 },
-        ]}
-      />
-      <Icon name={icon} size={size === 'card' ? 26 : 20} color={color} />
+        style={{
+          width: box,
+          height: box,
+          borderRadius: size === 'card' ? 18 : 12,
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: color, opacity: 0.14 },
+          ]}
+        />
+        {status === 'running' ? (
+          // The spinner takes the icon's footprint, so the layout holds still.
+          <View
+            style={{ width: iconSize, height: iconSize }}
+            className="items-center justify-center"
+          >
+            <ActivityIndicator
+              testID="add-menu-status-running"
+              size="small"
+              color={color}
+            />
+          </View>
+        ) : (
+          <Icon name={icon} size={iconSize} color={color} />
+        )}
+      </View>
+      {status && status !== 'running' ? (
+        <View style={{ position: 'absolute', right: -4, bottom: -4 }}>
+          <AddMenuStatusBadge status={status} ringColor={ringColor ?? '#fff'} />
+        </View>
+      ) : null}
     </View>
   );
 };

@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 import CalorieSettingsScreen from '../../src/screens/CalorieSettingsScreen';
@@ -53,6 +53,30 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
           )
         )
       ),
+  };
+});
+
+jest.mock('../../src/components/CalendarSheet', () => {
+  const ReactModule = require('react');
+  const { Pressable: MockPressable, Text: MockText } = require('react-native');
+  return {
+    __esModule: true,
+    default: ReactModule.forwardRef(
+      (
+        { onSelectDate }: { onSelectDate: (date: string) => void },
+        ref: unknown
+      ) => {
+        ReactModule.useImperativeHandle(ref, () => ({
+          present: () => {},
+          dismiss: () => {},
+        }));
+        return ReactModule.createElement(
+          MockPressable,
+          { onPress: () => onSelectDate('2026-10-14') },
+          ReactModule.createElement(MockText, null, 'pick-birth-date')
+        );
+      }
+    ),
   };
 });
 
@@ -116,6 +140,124 @@ describe('CalorieSettingsScreen', () => {
     expect(screen.getByText(/Current-day device total calories/)).toBeTruthy();
   });
 
+  it('offers the split only while macros follow exercise (#1955)', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent.press(screen.getByText('Custom split'));
+    expect(mockMutate).toHaveBeenCalledWith({
+      exercise_macro_split_mode: 'custom',
+    });
+  });
+
+  it('saves a preset split and keeps an unfinished total back', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    mockPreferences.exercise_macro_split_mode = 'custom';
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent.press(screen.getByText('All carbs'));
+    expect(mockMutate).toHaveBeenCalledWith({
+      exercise_macro_split_mode: 'custom',
+      exercise_macro_split: [0, 100, 0],
+    });
+
+    mockMutate.mockClear();
+    const protein = screen.getByLabelText('Protein %');
+    fireEvent.changeText(protein, '30');
+    fireEvent(protein, 'blur');
+    expect(screen.getByText(/Total: 130%/)).toBeTruthy();
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('saves the breastfeeding switch together with the date (#1929)', () => {
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent(screen.getByLabelText('Breastfeeding'), 'valueChange', true);
+    expect(mockMutate).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText('pick-birth-date'));
+    expect(mockMutate).toHaveBeenCalledWith({
+      breastfeeding_mode: 'exclusive',
+      breastfeeding_baby_birth_date: '2026-10-14',
+    });
+  });
+
+  // The keyboard is mocked: capture what the screen listens for.
+  const keyboardHideHandlers: (() => void)[] = [];
+  const hideKeyboard = () => keyboardHideHandlers.forEach((fn) => fn());
+  beforeEach(() => {
+    keyboardHideHandlers.length = 0;
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+      event: string,
+      handler: () => void
+    ) => {
+      if (event === 'keyboardDidHide') keyboardHideHandlers.push(handler);
+      return { remove: jest.fn() };
+    }) as unknown as typeof Keyboard.addListener);
+  });
+
+  it('saves a valid split when the keyboard hides without a blur (#1955)', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    mockPreferences.exercise_macro_split_mode = 'custom';
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent.changeText(screen.getByLabelText('Protein %'), '20');
+    fireEvent.changeText(screen.getByLabelText('Carbs %'), '60');
+    fireEvent.changeText(screen.getByLabelText('Fat %'), '20');
+    expect(mockMutate).not.toHaveBeenCalled();
+    act(() => {
+      hideKeyboard();
+    });
+    expect(mockMutate).toHaveBeenCalledWith({
+      exercise_macro_split_mode: 'custom',
+      exercise_macro_split: [20, 60, 20],
+    });
+  });
+
+  it('saves the own number when the keyboard hides without a blur (#1929)', () => {
+    mockPreferences.breastfeeding_mode = 'exclusive';
+    mockPreferences.breastfeeding_baby_birth_date = '2026-10-14';
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent.changeText(screen.getByLabelText(/Use my own number/), '350');
+    act(() => {
+      hideKeyboard();
+    });
+    expect(mockMutate).toHaveBeenCalledWith({
+      breastfeeding_kcal_override: 350,
+    });
+  });
+
+  it('lets the switch go off again after the date sheet was closed (#1929)', () => {
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    fireEvent(screen.getByLabelText('Breastfeeding'), 'valueChange', true);
+    expect(screen.getByLabelText('Breastfeeding').props.value).toBe(true);
+    fireEvent(screen.getByLabelText('Breastfeeding'), 'valueChange', false);
+    expect(screen.getByLabelText('Breastfeeding').props.value).toBe(false);
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('clears the own number with null', () => {
+    mockPreferences.breastfeeding_mode = 'exclusive';
+    mockPreferences.breastfeeding_baby_birth_date = '2026-10-14';
+    mockPreferences.breastfeeding_kcal_override = 350;
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    const input = screen.getByLabelText(/Use my own number/);
+    fireEvent.changeText(input, '');
+    fireEvent(input, 'blur');
+    expect(mockMutate).toHaveBeenCalledWith({
+      breastfeeding_kcal_override: null,
+    });
+  });
+
   it.each([false, true])(
     'shows and updates the exercise macro preference from %s',
     (enabled) => {
@@ -124,7 +266,7 @@ describe('CalorieSettingsScreen', () => {
         <CalorieSettingsScreen navigation={navigation} route={route} />
       );
       const toggle = screen.getByLabelText(
-        'Adjust percentage macro goals with exercise calories'
+        'Adjust macro goals with exercise calories'
       );
       expect(toggle.props.value).toBe(enabled);
       fireEvent(toggle, 'valueChange', !enabled);

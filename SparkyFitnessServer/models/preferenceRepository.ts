@@ -165,6 +165,11 @@ async function updateUserPreferences(
         variation_suggestions_enabled = COALESCE($75, variation_suggestions_enabled),
         carb_display_basis = COALESCE($76, carb_display_basis),
         default_food_serving_unit = COALESCE($77, default_food_serving_unit),
+        exercise_macro_split_mode = COALESCE($78, exercise_macro_split_mode),
+        exercise_macro_split = COALESCE($79::smallint[], exercise_macro_split),
+        breastfeeding_mode = COALESCE($80, breastfeeding_mode),
+        breastfeeding_baby_birth_date = CASE WHEN $82 THEN $81::date ELSE breastfeeding_baby_birth_date END,
+        breastfeeding_kcal_override = CASE WHEN $84 THEN $83::smallint ELSE breastfeeding_kcal_override END,
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -246,6 +251,13 @@ async function updateUserPreferences(
         preferenceData.variation_suggestions_enabled,
         preferenceData.carb_display_basis,
         preferenceData.default_food_serving_unit,
+        preferenceData.exercise_macro_split_mode,
+        preferenceData.exercise_macro_split,
+        preferenceData.breastfeeding_mode,
+        preferenceData.breastfeeding_baby_birth_date,
+        preferenceData.breastfeeding_baby_birth_date !== undefined,
+        preferenceData.breastfeeding_kcal_override,
+        preferenceData.breastfeeding_kcal_override !== undefined,
       ]
     );
     return result.rows[0];
@@ -366,6 +378,11 @@ async function upsertUserPreferences(
        variation_suggestions_enabled,
        carb_display_basis,
        default_food_serving_unit,
+       exercise_macro_split_mode,
+       exercise_macro_split,
+       breastfeeding_mode,
+       breastfeeding_baby_birth_date,
+       breastfeeding_kcal_override,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -427,6 +444,11 @@ async function upsertUserPreferences(
        COALESCE($75, TRUE),
        COALESCE($76, 'total'),
        COALESCE($77, 'metric'),
+       COALESCE($78, 'goal'),
+       COALESCE($79::smallint[], '{0,100,0}'),
+       COALESCE($80, 'off'),
+       $81::date,
+       $83::smallint,
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -510,6 +532,11 @@ async function upsertUserPreferences(
        variation_suggestions_enabled = COALESCE($75, user_preferences.variation_suggestions_enabled),
        carb_display_basis = COALESCE($76, user_preferences.carb_display_basis),
        default_food_serving_unit = COALESCE($77, user_preferences.default_food_serving_unit),
+       exercise_macro_split_mode = COALESCE($78, user_preferences.exercise_macro_split_mode),
+       exercise_macro_split = COALESCE($79::smallint[], user_preferences.exercise_macro_split),
+       breastfeeding_mode = COALESCE($80, user_preferences.breastfeeding_mode),
+       breastfeeding_baby_birth_date = CASE WHEN $82 THEN EXCLUDED.breastfeeding_baby_birth_date ELSE user_preferences.breastfeeding_baby_birth_date END,
+       breastfeeding_kcal_override = CASE WHEN $84 THEN EXCLUDED.breastfeeding_kcal_override ELSE user_preferences.breastfeeding_kcal_override END,
        updated_at = now()
      RETURNING *`,
       [
@@ -590,6 +617,13 @@ async function upsertUserPreferences(
         preferenceData.variation_suggestions_enabled,
         preferenceData.carb_display_basis,
         preferenceData.default_food_serving_unit,
+        preferenceData.exercise_macro_split_mode,
+        preferenceData.exercise_macro_split,
+        preferenceData.breastfeeding_mode,
+        preferenceData.breastfeeding_baby_birth_date,
+        preferenceData.breastfeeding_baby_birth_date !== undefined,
+        preferenceData.breastfeeding_kcal_override,
+        preferenceData.breastfeeding_kcal_override !== undefined,
       ]
     );
     return result.rows[0];
