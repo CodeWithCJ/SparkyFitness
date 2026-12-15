@@ -8,7 +8,7 @@ import {
 
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
-  default: { isSupported: jest.fn(() => true) },
+  default: { isSupported: jest.fn(() => true), isPaired: jest.fn(() => true) },
 }));
 
 function sessionWith(modality: string, set: Record<string, unknown>) {
@@ -121,5 +121,33 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(set.carry).toBeUndefined();
     expect(set.weighted).toBeUndefined();
     expect(set.timed).toBeUndefined();
+  });
+
+  it('sanitizes NaN and infinite numeric fields in the start payload', () => {
+    const session = sessionWith('weight_reps', {
+      weight: NaN,
+      reps: Infinity,
+      rest_time: NaN,
+    });
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({
+        timeCapSeconds: NaN,
+        startedAt: NaN,
+      });
+    });
+    const payload = buildWatchWorkoutStartPayload(
+      session,
+      ((_key: string, opts?: { defaultValue?: string }) =>
+        opts?.defaultValue ?? '') as never,
+      Date.now()
+    );
+    const set = payload.exercises[0].sets[0];
+    expect(set.targetWeightKg).toBeNull();
+    expect(set.targetReps).toBeNull();
+    expect(Number.isFinite(set.restSeconds)).toBe(true);
+    expect(Number.isFinite(set.restAfterSeconds)).toBe(true);
+    expect(payload.timeCapSeconds).toBeNull();
+    expect(payload.startedAt).toBeNull();
   });
 });

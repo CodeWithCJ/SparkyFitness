@@ -101,6 +101,7 @@ const queuedHeartRateBatches: {
 jest.mock('../../modules/watch-connectivity', () => {
   const mockModule = {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     stopWorkout: jest.fn(),
     pendingHeartRateBatches: jest.fn(async () => [...queuedHeartRateBatches]),
     setTelemetryOwner: jest.fn(async () => undefined),
