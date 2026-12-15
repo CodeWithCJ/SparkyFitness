@@ -113,6 +113,7 @@ import TreadmillSettingsScreen from '../screens/TreadmillSettingsScreen';
 import HeartRateZonesSettingsScreen from '../screens/HeartRateZonesSettingsScreen';
 import ServerSettingsScreen from '../screens/ServerSettingsScreen';
 import PasskeySettingsScreen from '../screens/PasskeySettingsScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import AppSettingsScreen from '../screens/AppSettingsScreen';
 import NotificationSettingsScreen from '../screens/NotificationSettingsScreen';
 import AboutScreen from '../screens/AboutScreen';
@@ -309,6 +310,7 @@ export const SafeWarmupSettings = withErrorBoundary(WarmupSettingsScreen, 'Warmu
 export const SafeHeartRateZonesSettings = withErrorBoundary(HeartRateZonesSettingsScreen, 'HeartRateZonesSettings', { canGoBack: true });
 export const SafeServerSettings = withErrorBoundary(ServerSettingsScreen, 'ServerSettings', { canGoBack: true });
 export const SafePasskeySettings = withErrorBoundary(PasskeySettingsScreen, 'PasskeySettings', { canGoBack: true });
+export const SafeChangePassword = withErrorBoundary(ChangePasswordScreen, 'ChangePassword', { canGoBack: true });
 export const SafeAppSettings = withErrorBoundary(AppSettingsScreen, 'AppSettings', { canGoBack: true });
 export const SafeNotificationSettings = withErrorBoundary(NotificationSettingsScreen, 'NotificationSettings', { canGoBack: true });
 export const SafeAbout = withErrorBoundary(AboutScreen, 'About', { canGoBack: true });

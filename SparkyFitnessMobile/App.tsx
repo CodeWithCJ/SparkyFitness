@@ -172,6 +172,7 @@ import {
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
+  SafeChangePassword,
   SafeAppSettings,
   SafeNotificationSettings,
   SafeAbout,
@@ -1549,6 +1550,11 @@ function AppContent() {
             name="PasskeySettings"
             component={SafePasskeySettings}
             options={createStackScreenOptions(t('screens.passkeys', { defaultValue: 'Passkeys' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="ChangePassword"
+            component={SafeChangePassword}
+            options={createStackScreenOptions(t('changePassword.title', { defaultValue: 'Change password' }), { headerBackTitle: t('screens.serverSettings', { defaultValue: 'Server Settings' }) })}
           />
           <Stack.Screen
             name="AppSettings"

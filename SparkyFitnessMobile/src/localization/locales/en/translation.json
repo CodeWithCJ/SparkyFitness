@@ -1289,7 +1289,17 @@
     "removeHeader": "Remove header {{number}}",
     "hideHeaderValue": "Hide header value",
     "showHeaderValue": "Show header value",
-    "noStandardMethods": "No standard sign-in methods are currently enabled on this server. Please use an API Key or contact an administrator."
+    "noStandardMethods": "No standard sign-in methods are currently enabled on this server. Please use an API Key or contact an administrator.",
+    "forgotPassword": "Forgot password?",
+    "forgotPasswordScreen": {
+      "title": "Reset password",
+      "intro": "Enter the email address of your account. We'll send you a link to set a new password.",
+      "send": "Send reset link",
+      "emailRequired": "Please enter your email address.",
+      "sendFailed": "The reset link could not be sent. Check the server address and try again.",
+      "sent": "If an account exists for {{email}}, we sent a link to reset the password. Open it, set a new password, then sign in here with it.",
+      "backToSignIn": "Back to sign in"
+    }
   },
   "onboarding": {
     "subtitle": "Your self-hosted fitness tracker",
@@ -13010,5 +13020,20 @@
       "readFailed": "Could not open the file",
       "fromFile": "Import from file"
     }
+  },
+  "changePassword": {
+    "title": "Change password",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "save": "Change password",
+    "success": "Password changed",
+    "currentRequired": "Please enter your current password.",
+    "tooShort": "The new password must be at least {{min}} characters.",
+    "mismatch": "The new passwords do not match.",
+    "wrongCurrent": "The current password is not correct.",
+    "noPassword": "This account has no password yet. It signs in another way, for example with SSO or a passkey.",
+    "failed": "The password could not be changed. Please try again.",
+    "signInAgain": "Please sign in again with the new password."
   }
 }
