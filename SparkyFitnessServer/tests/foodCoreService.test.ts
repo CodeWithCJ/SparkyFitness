@@ -1106,4 +1106,18 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
 
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
   });
+
+  it('still answers with the saved serving when putting the grade back fails', async () => {
+    vi.mocked(foodRepository.getFoodById).mockRejectedValue(
+      new Error('read failed')
+    );
+
+    const saved = await foodCoreService.updateFoodVariant(
+      TEST_USER_ID,
+      'variant-1',
+      { calories: 350 } as never
+    );
+
+    expect(saved).toEqual({ id: 'variant-1', is_default: true });
+  });
 });

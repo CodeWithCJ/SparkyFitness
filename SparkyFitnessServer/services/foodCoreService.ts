@@ -4,6 +4,7 @@ import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
 import { signedInUserIdOr } from '../db/poolManager.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
+import { describeError } from '../utils/errors.js';
 import {
   sanitizeCustomNutrients,
   normalizeBarcode,
@@ -858,12 +859,23 @@ async function getFoodVariantById(
   }
 }
 
-/** Updates a variant the user owns, including its custom nutrient amounts. */
 /**
  * A default-serving edit clears the OFF grade. When the serving now matches
  * OFF again (the user saved a "refresh from source"), OFF's grade is put back.
+ * Best effort: the serving is already saved, so a failure here only logs.
  */
 async function restoreVerifiedOffGrade(userId: string, foodId: string) {
+  try {
+    await putBackVerifiedOffGrade(userId, foodId);
+  } catch (error) {
+    log(
+      'warn',
+      `Restoring the Open Food Facts grade failed for food ${foodId}: ${describeError(error)}`
+    );
+  }
+}
+
+async function putBackVerifiedOffGrade(userId: string, foodId: string) {
   const food = await foodRepository.getFoodById(foodId, userId);
   if (
     food?.provider_type !== 'openfoodfacts' ||
@@ -883,6 +895,7 @@ async function restoreVerifiedOffGrade(userId: string, foodId: string) {
   }
 }
 
+/** Updates a variant the user owns, including its custom nutrient amounts. */
 async function updateFoodVariant(
   authenticatedUserId: string,
   variantId: string,
