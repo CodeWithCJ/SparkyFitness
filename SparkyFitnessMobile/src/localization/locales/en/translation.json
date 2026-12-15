@@ -601,7 +601,11 @@
       "addSetLabel": "Add set",
       "heartRateFor": "Average heart rate for {{name}}",
       "liveHeartRateFor": "Current heart rate for {{name}}",
-      "heartRateUnit": "bpm"
+      "heartRateUnit": "bpm",
+      "heartRateSource": {
+        "watch": "Watch",
+        "headphones": "Headphones"
+      }
     },
     "nextSet": "Next Set",
     "now": {
@@ -1792,6 +1796,9 @@
     "duckMusic": "Lower music during cues",
     "duckMusicSubtitle": "Briefly turn down music from other apps while a workout beep or spoken cue plays.",
     "duckMusicAccessibility": "Lower music during cues",
+    "headphoneHeartRate": "Headphone heart rate",
+    "headphoneHeartRateSubtitle": "Show heart rate from AirPods Pro 3 during a strength workout. Opens a workout session on your iPhone; with an Apple Watch paired it only starts if the watch sends nothing.",
+    "headphoneHeartRateAccessibility": "Headphone heart rate",
     "warmupCalculator": "Warm-up calculator",
     "warmupCalculatorSubtitle": "The ramp, and the weights it rounds to, for warm-up sets you add to an exercise.",
     "treadmillStride": "Treadmill & stride",
@@ -5121,6 +5128,7 @@
       "calories": "Calories",
       "energy": "Energy",
       "avgHeartRate": "Avg HR",
+      "avgHeartRateFrom": "Avg HR · {{source}}",
       "maxHeartRate": "Max HR",
       "effort": "Effort"
     },
@@ -5200,6 +5208,7 @@
       "calories": "Calories",
       "distance": "Distance",
       "avgHeartRate": "Avg Heart Rate",
+      "avgHeartRateFrom": "Avg Heart Rate · {{source}}",
       "caloriesCounted": "Counted in daily total",
       "steps": "Steps",
       "pace": "Pace",
@@ -5299,6 +5308,7 @@
       "sets": "Sets",
       "calories": "Calories",
       "avgHeartRate": "Avg HR",
+      "avgHeartRateFrom": "Avg HR · {{source}}",
       "maxHeartRate": "Max HR",
       "distance": "Distance",
       "averageRpe": "Average RPE"
@@ -8390,6 +8400,7 @@
       "duration": "Duration",
       "pace": "Pace",
       "avgHeartRate": "Avg heart rate",
+      "avgHeartRateFrom": "Avg heart rate · {{source}}",
       "caloriesLabel": "Calories",
       "route": "Route",
       "routeA11y": "Route of this workout, from the green dot to the red ring",

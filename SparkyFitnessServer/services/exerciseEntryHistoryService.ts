@@ -219,6 +219,10 @@ function _buildExerciseEntryWithSnapshot(
     notes: (entryData.notes as string) ?? null,
     distance: (entryData.distance as number) ?? null,
     avg_heart_rate: (entryData.avg_heart_rate as number) ?? null,
+    hr_source:
+      entryData.hr_source === 'watch' || entryData.hr_source === 'headphones'
+        ? entryData.hr_source
+        : null,
     steps: (entryData.steps as number) ?? null,
     superset_group: (entryData.superset_group as number) ?? null,
     workout_plan_assignment_id:
