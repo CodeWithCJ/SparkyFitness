@@ -381,10 +381,15 @@ async function withTrustedProvenance(
     return food;
   }
   const verified = verification.food;
-  food.provider_nutriscore_grade = matchesOffComposition(food, verified)
-    ? (verified.provider_nutriscore_grade ?? null)
-    : null;
   food.nutri_score_category ||= verified.nutri_score_category ?? null;
+  // The grade is only valid for the category OFF scored it under.
+  const sameCategory =
+    (food.nutri_score_category ?? 'general') ===
+    (verified.nutri_score_category ?? 'general');
+  food.provider_nutriscore_grade =
+    sameCategory && matchesOffComposition(food, verified)
+      ? (verified.provider_nutriscore_grade ?? null)
+      : null;
   return food;
 }
 

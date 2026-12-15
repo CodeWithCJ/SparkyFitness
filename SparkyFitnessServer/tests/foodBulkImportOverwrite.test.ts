@@ -21,12 +21,17 @@ interface QueryCall {
  * exists with one matching variant, and returns every query it issued.
  */
 async function runOverwriteImport(
-  variant: Record<string, unknown>
+  variant: Record<string, unknown>,
+  gradedSnapshots: unknown[][] = []
 ): Promise<QueryCall[]> {
   const calls: QueryCall[] = [];
+  let snapshot = 0;
   const client = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       calls.push({ sql, params });
+      if (sql.includes('LEFT JOIN food_variants v')) {
+        return { rows: gradedSnapshots[snapshot++] ?? [] };
+      }
       if (sql.includes('SELECT id, name, brand FROM foods')) {
         return { rows: [{ id: 'food-1', name: 'Oats', brand: 'Acme' }] };
       }
@@ -247,13 +252,23 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(update?.params.slice(5, 7)).toEqual([null, null]);
   });
 
-  it('clears the stored provider grade on overwrite', async () => {
-    const calls = await runOverwriteImport({
-      serving_size: 100,
-      serving_unit: 'g',
-      calories: 250,
-    });
-    const update = calls.find((c) => c.sql.includes('UPDATE foods SET'));
-    expect(update?.sql).toContain('provider_nutriscore_grade = NULL');
+  const gradeCleared = (calls: QueryCall[]) =>
+    calls.some((c) => c.sql.includes('SET provider_nutriscore_grade = NULL'));
+  const row = { serving_size: 100, serving_unit: 'g', calories: 250 };
+
+  it('clears the stored provider grade when the overwrite changes a scoring input', async () => {
+    const calls = await runOverwriteImport(row, [
+      [{ calories: '200' }],
+      [{ calories: '250' }],
+    ]);
+    expect(gradeCleared(calls)).toBe(true);
+  });
+
+  it('keeps the stored provider grade when the overwrite changes no scoring input', async () => {
+    const calls = await runOverwriteImport(row, [
+      [{ calories: '250' }],
+      [{ calories: '250' }],
+    ]);
+    expect(gradeCleared(calls)).toBe(false);
   });
 });

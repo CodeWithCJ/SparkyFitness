@@ -21,6 +21,7 @@ import {
 import { ValidationError } from '../utils/errors.js';
 import {
   clearProviderGrade,
+  gradedInputsSnapshot,
   GRADED_NUTRIENTS_CHANGED_SQL,
   gradedBeforeFromSql,
 } from './providerGradeInvalidation.js';
@@ -1725,8 +1726,10 @@ async function createFoodsInBulk(
         `${food.name}|${brandKey(food.brand)}`
       );
       let foodId: string;
+      let gradedBefore: string | null = null;
       if (existingFoodId) {
         // Overwrite path: update the existing food record in place.
+        gradedBefore = await gradedInputsSnapshot(client, existingFoodId);
         await client.query(
           `UPDATE foods SET
              is_custom = $2,
@@ -1737,8 +1740,6 @@ async function createFoodsInBulk(
              -- value, like the variant nutrients below.
              fruit_veg_legume_percent = COALESCE($6, fruit_veg_legume_percent),
              nutri_score_category = COALESCE($7, nutri_score_category),
-             -- The row rewrites the nutrients a stored provider grade describes.
-             provider_nutriscore_grade = NULL,
              updated_at = now()
            WHERE id = $1`,
           [
@@ -1922,6 +1923,13 @@ async function createFoodsInBulk(
           );
         }
         totalVariantsCreated++;
+      }
+      // An overwrite that left every scoring input as it was keeps the grade.
+      if (
+        gradedBefore !== null &&
+        (await gradedInputsSnapshot(client, foodId)) !== gradedBefore
+      ) {
+        await clearProviderGrade(client, foodId);
       }
     }
     await client.query('COMMIT');

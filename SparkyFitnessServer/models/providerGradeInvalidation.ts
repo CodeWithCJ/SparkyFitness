@@ -1,17 +1,6 @@
 import type { PoolClient } from 'pg';
 
-// The serving columns an Open Food Facts Nutri-Score grade describes.
-const GRADED_VARIANT_COLUMNS = [
-  'serving_size',
-  'serving_unit',
-  'calories',
-  'fat',
-  'saturated_fat',
-  'sugars',
-  'sodium',
-  'protein',
-  'dietary_fiber',
-] as const;
+import { GRADED_VARIANT_FIELDS as GRADED_VARIANT_COLUMNS } from '@workspace/shared';
 
 // Join this into `UPDATE food_variants ... FROM` so RETURNING can compare the
 // row with its values from before the statement.
@@ -26,8 +15,27 @@ export const GRADED_NUTRIENTS_CHANGED_SQL = `((food_variants.is_default IS TRUE 
   AND ROW(${GRADED_VARIANT_COLUMNS.map((column) => `food_variants.${column}`).join(', ')})
   IS DISTINCT FROM ROW(${GRADED_VARIANT_COLUMNS.map((column) => `graded_before.before_${column}`).join(', ')})) AS graded_nutrients_changed`;
 
+// Every input a grade depends on: the food's own scoring fields plus its
+// default serving. Compare two snapshots around a multi-statement rewrite (the
+// CSV overwrite in food.ts) to tell whether the grade still applies.
+export async function gradedInputsSnapshot(
+  client: PoolClient,
+  foodId: string
+): Promise<string> {
+  const result = await client.query(
+    `SELECT f.fruit_veg_legume_percent, f.nutri_score_category,
+       ${GRADED_VARIANT_COLUMNS.map((column) => `v.${column}`).join(', ')}
+     FROM foods f
+     LEFT JOIN food_variants v ON v.food_id = f.id AND v.is_default
+     WHERE f.id = $1
+     ORDER BY v.id`,
+    [foodId]
+  );
+  return JSON.stringify(result.rows);
+}
+
 // A stored grade no longer describes the food once its default serving
-// changed; the CSV overwrite in food.ts clears it the same way.
+// changed.
 export async function clearProviderGrade(
   client: PoolClient,
   foodId: string
