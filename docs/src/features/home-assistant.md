@@ -36,6 +36,7 @@ A sensor reads *unknown* when the server has nothing for it or its feature is of
 | Action | Fields |
 | --- | --- |
 | `sparkyfitness.log_water` | `amount_ml`, 1 or more |
+| `sparkyfitness.log_drink` | `container`, a water container or drink preset name or id; `drinks`, 1 to 20, 1 by default |
 | `sparkyfitness.log_medication` | `medication`, a name or an id; `once_per_day`, off by default |
 | `sparkyfitness.log_oral_care` | `care_type`, `brushing` by default |
 | `sparkyfitness.log_weight` | `weight_kg`, 1 to 700 |
@@ -44,6 +45,8 @@ A sensor reads *unknown* when the server has nothing for it or its feature is of
 | `sparkyfitness.end_fast` | None |
 
 **once_per_day** skips the dose when that medication is already logged today, so a button pressed twice logs one dose. Two calls in the same moment can still both log.
+
+**Log drink.** `sparkyfitness.log_drink` logs a saved water container or quick-add drink preset (including any linked food entry and hydration factor), rather than a raw millilitre amount.
 
 ## Good to know
 
