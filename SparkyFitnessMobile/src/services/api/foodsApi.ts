@@ -1,7 +1,7 @@
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
-import type { NutriScoreCategory } from '@workspace/shared';
+import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
 import { putCacheRows } from '../../offline/cacheStore';
 import {
@@ -39,6 +39,21 @@ export const fetchFood = async (foodId: string): Promise<FoodItem> =>
       ]),
     read: (db, serverConfigId) => readSavedFood(db, serverConfigId, foodId),
   });
+
+/**
+ * The food's health score as the server now holds it. Only the server knows
+ * whether a save kept, dropped or restored the Open Food Facts grade.
+ * Undefined when the food cannot be read or an older server sends no score.
+ */
+export const fetchFoodHealthScore = async (
+  foodId: string
+): Promise<FoodHealthScore | undefined> => {
+  try {
+    return (await fetchFood(foodId)).health_score;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Fetches the list of recent and top foods.

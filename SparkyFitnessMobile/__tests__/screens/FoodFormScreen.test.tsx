@@ -21,6 +21,7 @@ import { consumePendingActionTagSelection } from '../../src/services/actionTagSe
 import { consumePendingContainerLinkSelection } from '../../src/services/waterContainerLinkSelection';
 import {
   createFoodVariant,
+  fetchFoodHealthScore,
   fetchFoodVariants,
   saveFood,
   updateFood,
@@ -28,6 +29,7 @@ import {
   deleteFoodVariant,
   updateFoodEntriesSnapshot,
 } from '../../src/services/api/foodsApi';
+import type { FoodHealthScore } from '@workspace/shared';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
 import type { FoodEntry } from '../../src/types/foodEntries';
 import type { FoodItem, FoodVariantDetail } from '../../src/types/foods';
@@ -131,6 +133,7 @@ jest.mock('../../src/services/api/foodsApi', () => {
     }),
     updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
     fetchFoodVariants: jest.fn(() => Promise.resolve([])),
+    fetchFoodHealthScore: jest.fn(() => Promise.resolve(undefined)),
     saveFood: jest.fn(),
   };
 });
@@ -4002,6 +4005,92 @@ describe('FoodFormScreen', () => {
     fireEvent.press(renderEdit('beverage').getByText('Save'));
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     expect(updateFood).not.toHaveBeenCalled();
+  });
+
+  describe('health score returned after an edit save', () => {
+    const shownBeforeSave: FoodHealthScore = {
+      nutri_score: { grade: 'b', score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+    const heldByServer: FoodHealthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: { brazil: ['sodium'], chile: [], mexico: [] },
+    };
+
+    it.each([
+      ['the server score', heldByServer, heldByServer],
+      [
+        'the score shown before the save when the reload fails',
+        undefined,
+        shownBeforeSave,
+      ],
+    ])('returns %s', async (_case, serverScore, expected) => {
+      answerSyncPrompt('keep');
+      jest.mocked(fetchFoodHealthScore).mockResolvedValue(serverScore);
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 250,
+            serving_unit: 'ml',
+            calories: 90,
+            protein: 2,
+            carbs: 12,
+            fat: 3,
+            is_default: true,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const values = {
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: '250',
+        servingUnit: 'ml',
+        calories: '90',
+        protein: '2',
+        carbs: '12',
+        fat: '3',
+      };
+      mockSubmittedFoodFormData = { ...mockSubmittedFoodFormData, ...values };
+
+      const screen = renderScreen({
+        mode: 'edit-food',
+        item: {
+          id: 'food-1',
+          name: 'Tomato Soup',
+          brand: 'Brand Co',
+          servingSize: 250,
+          servingUnit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          source: 'local',
+          originalItem: {},
+          healthScore: shownBeforeSave,
+        },
+        initialValues: values,
+        returnKey: 'FoodDetail-key',
+        foodId: 'food-1',
+        variantId: 'variant-1',
+      });
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+
+      expect(navigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            params: expect.objectContaining({
+              updatedItem: expect.objectContaining({ healthScore: expected }),
+            }),
+          }),
+        })
+      );
+    });
   });
 
   it('resends a reverted Nutri-Score category after an edit save whose response failed', async () => {

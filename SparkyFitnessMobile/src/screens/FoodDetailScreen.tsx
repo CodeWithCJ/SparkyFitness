@@ -46,7 +46,11 @@ import {
   useToggleFavorite,
 } from '../hooks';
 import { foodDeletionImpactQueryKey, foodsQueryKey } from '../hooks/queryKeys';
-import { getFoodDeletionImpact, updateFood } from '../services/api/foodsApi';
+import {
+  fetchFoodHealthScore,
+  getFoodDeletionImpact,
+  updateFood,
+} from '../services/api/foodsApi';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import {
   buildExternalVariantOptions,
@@ -277,17 +281,19 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         foodId: food.id,
         variantId: selectedVariant.id,
       });
-      // The score is computed from the default serving.
-      setFood((prev) => ({
-        ...prev,
-        healthScore: scoreFoodForServing(prev, selectedVariant),
-      }));
       Toast.show({
         type: 'success',
         text1: t('foodDetail.defaultServingUpdated', {
           defaultValue: 'Default serving updated',
         }),
       });
+      const serverScore = await fetchFoodHealthScore(food.id);
+      // The score follows the default serving; estimate it here only when the
+      // server's cannot be read.
+      setFood((prev) => ({
+        ...prev,
+        healthScore: serverScore ?? scoreFoodForServing(prev, selectedVariant),
+      }));
     } catch (error) {
       Toast.show({
         type: 'error',

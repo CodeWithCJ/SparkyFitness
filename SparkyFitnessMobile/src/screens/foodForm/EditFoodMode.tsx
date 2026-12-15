@@ -34,9 +34,10 @@ import {
   useCreateFoodVariant,
   useFoodVariants,
 } from '../../hooks/useFoodVariants';
-import { healthScoreAfterSave, parseOptional } from '../../types/foodInfo';
+import { parseOptional } from '../../types/foodInfo';
 import {
   createFoodVariant,
+  fetchFoodHealthScore,
   fetchFoodVariants,
   deleteFoodVariant,
   setDefaultFoodVariant,
@@ -232,26 +233,9 @@ export function EditFoodMode({
   const { createVariant } = useCreateFoodVariant();
   const { variants } = useFoodVariants(foodId, { enabled: true });
 
-  // Score from the default serving the server now holds: the edited serving
-  // may not be the default, and the server drops a provider grade only when
-  // the default's graded values changed.
-  const scoreAfterSave = async (
-    data: FoodFormData
-  ): Promise<FoodHealthScore | null> => {
-    try {
-      const saved = await fetchFoodVariants(foodId);
-      const defaultAfter = saved.find((variant) => variant.is_default);
-      if (!defaultAfter) return null;
-      return healthScoreAfterSave(
-        item,
-        variants?.find((variant) => variant.is_default),
-        defaultAfter,
-        data.nutriScoreCategory || null
-      );
-    } catch {
-      return null;
-    }
-  };
+  // Keep the score shown before the save when the server's cannot be read.
+  const scoreAfterSave = async (): Promise<FoodHealthScore | null> =>
+    (await fetchFoodHealthScore(foodId)) ?? item.healthScore ?? null;
   const savedUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
     [variants]
@@ -887,7 +871,7 @@ export function EditFoodMode({
                   item,
                   returnedFormData,
                   nextVariantId,
-                  await scoreAfterSave(returnedFormData)
+                  await scoreAfterSave()
                 ),
                 updatedSelectedVariantId: nextVariantId,
               }),
@@ -1008,7 +992,7 @@ export function EditFoodMode({
             item,
             returnedFormData,
             nextVariantId,
-            await scoreAfterSave(returnedFormData)
+            await scoreAfterSave()
           ),
           updatedSelectedVariantId: nextVariantId,
         }),
