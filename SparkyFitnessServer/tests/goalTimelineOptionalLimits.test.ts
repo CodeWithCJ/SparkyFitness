@@ -43,3 +43,35 @@ describe('manageGoalTimeline optional caffeine/alcohol limits', () => {
     });
   });
 });
+
+describe('manageGoalTimeline added sugars ceiling', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(customNutrientService.getCustomNutrients).mockResolvedValue([]);
+  });
+
+  const saved = async (extra: Record<string, unknown>) => {
+    await goalService.manageGoalTimeline(userId, {
+      p_start_date: testDate,
+      p_cascade: false,
+      p_calories: 2000,
+      ...extra,
+    });
+    return vi.mocked(goalRepository.upsertGoal).mock.calls[0][0].added_sugars;
+  };
+
+  it('leaves the field out when an older client omits it', async () => {
+    expect(await saved({})).toBeUndefined();
+  });
+
+  it.each([null, ''])(
+    'clears the ceiling for an explicit %j',
+    async (value) => {
+      expect(await saved({ p_added_sugars: value })).toBeNull();
+    }
+  );
+
+  it('keeps an intentional zero', async () => {
+    expect(await saved({ p_added_sugars: 0 })).toBe(0);
+  });
+});

@@ -167,7 +167,7 @@ async function upsertGoal(goalData: any) {
         custom_nutrients = EXCLUDED.custom_nutrients,
         caffeine_mg = EXCLUDED.caffeine_mg,
         alcohol_g = EXCLUDED.alcohol_g,
-        added_sugars = EXCLUDED.added_sugars,
+        added_sugars = CASE WHEN $43::boolean THEN EXCLUDED.added_sugars ELSE user_goals.added_sugars END,
         -- A client that predates the steps goal omits it; keep the stored value.
         target_steps = CASE WHEN $37::boolean THEN EXCLUDED.target_steps ELSE user_goals.target_steps END,
         updated_at = now()
@@ -215,6 +215,7 @@ async function upsertGoal(goalData: any) {
         goalData.fat_g_per_kg ?? null,
         goalData.macro_reference_weight_kg ?? null,
         goalData.added_sugars ?? null,
+        goalData.added_sugars !== undefined,
       ]
     );
     return result.rows[0];

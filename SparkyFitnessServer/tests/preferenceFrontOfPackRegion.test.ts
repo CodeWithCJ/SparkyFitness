@@ -40,4 +40,13 @@ describe('front-of-pack region preference validation', () => {
       })
     ).rejects.toMatchObject({ status: 400 });
   });
+
+  it('answers 400 for a non-string value that cannot be printed', async () => {
+    const malformed = {
+      front_of_pack_region: { toString: null },
+    } as unknown as UserPreferencesMutator;
+    await expect(
+      preferenceService.updateUserPreferences('user-1', 'user-1', malformed)
+    ).rejects.toMatchObject({ status: 400 });
+  });
 });

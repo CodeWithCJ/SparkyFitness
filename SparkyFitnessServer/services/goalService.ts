@@ -989,7 +989,11 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       // not a limit of 0 (both are tracked as maximums).
       caffeine_mg: cleanNumber(blankToNull(p_caffeine_mg), true),
       alcohol_g: cleanNumber(blankToNull(p_alcohol_g), true),
-      added_sugars: cleanNumber(blankToNull(p_added_sugars), true),
+      // Omitted (older client) leaves the stored ceiling alone, like steps.
+      added_sugars:
+        p_added_sugars === undefined
+          ? undefined
+          : cleanNumber(blankToNull(p_added_sugars), true),
       target_exercise_calories_burned: cleanNumber(
         p_target_exercise_calories_burned
       ),

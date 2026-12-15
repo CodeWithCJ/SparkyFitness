@@ -49,4 +49,14 @@ describe('meal model search query builder', () => {
     );
     expect(sql).toContain('LIMIT $8');
   });
+
+  it('borrows live added sugars only when the variant keeps the snapshot serving', async () => {
+    mockClient.query.mockResolvedValueOnce({ rows: [{ id: 'meal-1' }] });
+    await mealDb.getMealById('meal-1', 'user-1');
+    const [ingredientSql] = mockClient.query.mock.calls[1];
+    expect(ingredientSql).toContain(
+      'COALESCE(mf.added_sugars, CASE WHEN mf.serving_size IS NULL OR (mf.serving_size = fv.serving_size AND mf.serving_unit IS NOT DISTINCT FROM fv.serving_unit) THEN fv.added_sugars END) AS added_sugars'
+    );
+    expect(ingredientSql).toContain('COALESCE(mf.sugars, fv.sugars) AS sugars');
+  });
 });

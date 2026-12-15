@@ -361,7 +361,7 @@ async function validateEnumPreferences(preferenceData: EnumPreferenceInput) {
     if (value !== undefined && !allowed.includes(value)) {
       throw Object.assign(
         new Error(
-          `Invalid ${field}: '${value}'. Must be one of: ${allowed.join(', ')}.`
+          `Invalid ${field}: ${typeof value === 'string' ? `'${value}'` : typeof value}. Must be one of: ${allowed.join(', ')}.`
         ),
         { status: 400 }
       );

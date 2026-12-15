@@ -267,6 +267,7 @@ async function getTabularFoodData(
         cfe.water_ml,
         cfe.alcohol_g,
         cfe.added_sugars,
+        cfe.added_sugars AS known_added_sugars,
         cfe.serving_size,
         cfe.serving_unit,
         cfe.food_entry_meal_id${
@@ -358,6 +359,8 @@ async function getTabularFoodData(
         SUM(cfe_meal.water_ml) AS water_ml,
         SUM(cfe_meal.alcohol_g) AS alcohol_g,
         CASE WHEN COUNT(cfe_meal.added_sugars) = COUNT(*) THEN SUM(cfe_meal.added_sugars) END AS added_sugars,
+        -- The known part, for daily totals, which count unknown as zero.
+        SUM(cfe_meal.added_sugars) AS known_added_sugars,
         1 AS serving_size, -- Treat meal as single serving unit for calculations
         'serving' AS serving_unit,
         fem.id AS food_entry_meal_id${
