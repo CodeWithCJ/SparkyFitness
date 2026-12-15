@@ -392,7 +392,10 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
   const providerNutrientUnitsByLabel: Record<string, string> = {};
   for (const n of food.foodNutrients || []) {
     const id = resolveUsdaNutrientId(n);
-    const value = n.value ?? n.amount ?? 0;
+    const value = n.value ?? n.amount;
+    // A row without an amount is unknown, not 0: leaving it out keeps the
+    // nullable Nutri-Score inputs null.
+    if (value === undefined || value === null) continue;
     if (id !== undefined && id !== null) {
       nutrients[id] = value;
     }
@@ -474,10 +477,7 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
         alcohol_g: Math.round((nutrients[1018] || 0) * scale * 10) / 10,
         // FDC nutrient id 1235 = Sugars, added (g/100g). Absent stays null:
         // unknown is not zero for the Nutri-Score added-sugar warnings.
-        added_sugars:
-          nutrients[1235] === undefined
-            ? null
-            : Math.round(nutrients[1235] * scale * 10) / 10,
+        added_sugars: scaledOrNull(nutrients[1235], scale, 10),
         provider_nutrients: scaleProviderNutrients(
           providerNutrientsByLabel,
           scale
