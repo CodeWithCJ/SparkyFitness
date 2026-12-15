@@ -553,6 +553,7 @@ async function attachChunk(
           undefined,
           undefined,
           source.provider,
+          undefined,
           { onlyIfSessionHasNoHeartRate: true }
         );
       if (!written) continue;

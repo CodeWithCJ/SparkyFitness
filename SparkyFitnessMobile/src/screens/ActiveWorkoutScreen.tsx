@@ -36,6 +36,7 @@ import {
   StickySetInputAccessoryBar,
   useDeactivateOnKeyboardDismiss,
   type SetAccessoryAction,
+  type ActivateSetOptions,
   type SetInputField,
 } from '../components/SetRowChrome';
 import { MetricColumnMenu } from '../components/WorkoutMenus';
@@ -81,6 +82,7 @@ import Button from '../components/ui/Button';
 import { useActiveWorkoutAutosave } from '../hooks/useActiveWorkoutAutosave';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import { usePreferences } from '../hooks/usePreferences';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { getActiveServerConfig } from '../services/storage';
@@ -110,11 +112,14 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  exerciseOffersSides,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWarmupSetType,
   quantizeSetWeightKg,
   resolveCurrentSetId,
   SET_TYPE_OPTIONS,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
@@ -123,6 +128,7 @@ import { useActiveWorkoutIntervalLifecycle } from '../hooks/useActiveWorkoutInte
 import { useActiveWorkoutDiscard } from '../hooks/useActiveWorkoutDiscard';
 import { useActiveWorkoutFinish } from '../hooks/useActiveWorkoutFinish';
 import { useActiveWorkoutExerciseActions } from '../hooks/useActiveWorkoutExerciseActions';
+import { useHydrateWorkoutExerciseSettings } from '../hooks/useHydrateWorkoutExerciseSettings';
 import { useLiveCoachingSignals } from '../hooks/useLiveCoachingSignals';
 import { FocusLogLockContext } from '../components/focusLogLock';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -131,6 +137,10 @@ type Props = RootStackScreenProps<'ActiveWorkout'>;
 
 /** Breathing room kept between the sets and the floating focus rest card. */
 const FOCUS_REST_OVERLAY_GAP = 16;
+
+/** Whether a logged record opens the full-screen PR card (Workout settings). */
+const celebratesRecords = () =>
+  useAppPreferencesStore.getState().focusCelebrateRecords;
 
 function ActiveWorkoutScreen({ navigation, route }: Props) {
   useLiveCoachingSignals();
@@ -169,7 +179,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   const { preferences } = usePreferences();
-  const weightUnit = (preferences?.default_weight_unit ?? 'kg') as 'kg' | 'lbs';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { getImageSource } = useExerciseImageSource();
@@ -243,6 +253,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     setFocusedSetKeyState(key);
   }, []);
   const [focusedField, setFocusedField] = useState<SetInputField>('weight');
+  // The inputs the focused editor shows, in order, when it reports them (a
+  // superset page's has no RPE): Next walks them and never offers a field
+  // the editor cannot focus.
+  const [focusedFields, setFocusedFields] = useState<
+    readonly SetInputField[] | null
+  >(null);
 
   // While a set is being edited the autosave holds the server's replies back
   // from the keyboard (see useActiveWorkoutAutosave).
@@ -342,6 +358,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const warmupDumbbellRounding = useAppPreferencesStore(
     (s) => s.warmupDumbbellRounding
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
       if (!warmupCalculatorEnabled) return false;
@@ -352,7 +370,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       if (
         ex?.sets.some(
           (s) =>
-            s.set_type === 'warmup' &&
+            isWarmupSetType(s.set_type) &&
             (completedSetIds[String(s.id)] != null || s.completed_at != null)
         )
       ) {
@@ -367,7 +385,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory,
+            exerciseConfigs[entryId]?.machine?.weight_stack
           )
         ).length > 0
       );
@@ -381,6 +401,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupMethod,
       warmupPlateRounding,
       warmupDumbbellRounding,
+      plateInventory,
+      exerciseConfigs,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -397,11 +419,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             useAppPreferencesStore.getState(),
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory,
+            exerciseConfigs[entryId]?.machine?.weight_stack
           )
         );
     },
-    [warmupWeightKg, weightUnit, session]
+    [warmupWeightKg, weightUnit, session, plateInventory, exerciseConfigs]
   );
 
   const handleReorderMove = useCallback((from: number, to: number) => {
@@ -473,6 +497,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     runNavigationAction,
     setRestSheetRef,
   });
+  // An exercise can arrive without how weight and reps count; without it the
+  // set menu has no left and right sides.
+  useHydrateWorkoutExerciseSettings();
 
   const [metricMenu, setMetricMenu] = useState<{
     anchor: AnchorRect;
@@ -545,8 +572,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   const handleActivateSet = useCallback(
-    (setKey: string, field: Exclude<SetInputField, 'rpe'>) => {
+    (
+      setKey: string,
+      field: Exclude<SetInputField, 'rpe'>,
+      options?: ActivateSetOptions
+    ) => {
       setFocusedField(field);
+      setFocusedFields(options?.fields ?? null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -554,6 +586,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const handleActivateRpe = useCallback(
     (setKey: string) => {
       setFocusedField('rpe');
+      setFocusedFields(null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -691,7 +724,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const focusedIsDurationDistance =
       resolveSnapshotModality(focusedExercise?.exercise_snapshot) ===
       'duration_distance';
-    const nextField = focusedEntryIsCardioForm
+    const computedNextField = focusedEntryIsCardioForm
       ? focusedField === 'duration'
         ? ('distance' as const)
         : null
@@ -705,6 +738,15 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
               metricColumn === 'rpe'
             ? ('rpe' as const)
             : null;
+    // An editor that reports its inputs walks them in its own order (a
+    // weighted hold: weight -> seconds); otherwise the modality's walk.
+    const reportedIndex = focusedFields?.indexOf(focusedField) ?? -1;
+    const nextField =
+      focusedFields == null
+        ? computedNextField
+        : reportedIndex >= 0
+          ? (focusedFields[reportedIndex + 1] ?? null)
+          : null;
     const focusedSetCompleted = completedSetIds[focusedSetId] != null;
     const showCalculator =
       focusedField === 'weight' &&
@@ -768,6 +810,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   }, [
     focusedSetKey,
     focusedField,
+    focusedFields,
     session,
     setRenderKeys,
     completedSetIds,
@@ -792,7 +835,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   // What the focus view shows after a logged set: the effort sheet (only with
-  // the effort column on and no effort yet), then the PR card for a record.
+  // the effort column on and no effort yet), then the PR card for a record
+  // (unless Celebrate records is off).
   const [postSet, setPostSet] = useState<{
     setId: string;
     stage: 'effort' | 'pr';
@@ -808,8 +852,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       return;
     const modality = resolveSnapshotModality(exercise.exercise_snapshot);
     const column = useAppPreferencesStore.getState().activeWorkoutMetricColumn;
-    const effective =
-      isMetricClampedToRpe(modality) && column !== 'rir' ? 'rpe' : column;
+    const effective = effectiveMetricColumn(column, modality);
     const effortColumnOn = effective === 'rpe' || effective === 'rir';
     const hasEffort = set.rpe != null || set.rir != null;
     if (
@@ -819,7 +862,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       !isWarmupSetType(set.set_type)
     ) {
       setPostSet({ setId, stage: 'effort' });
-    } else if (state.prSetIds[setId]) {
+    } else if (state.prSetIds[setId] && celebratesRecords()) {
       setPostSet({ setId, stage: 'pr' });
     }
   }, []);
@@ -939,6 +982,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       if (set) return set.set_type ?? 'normal';
     }
     return null;
+  }, [setTypeMenu, session]);
+  const setSideCurrent = useMemo(() => {
+    if (setTypeMenu == null || session == null) return null;
+    for (const exercise of session.exercises) {
+      const set = exercise.sets.find((s) => String(s.id) === setTypeMenu.setId);
+      if (set) return set.side ?? null;
+    }
+    return null;
+  }, [setTypeMenu, session]);
+  // Side items only on a one-sided exercise, or one with a side already set.
+  const setSideAllowed = useMemo(() => {
+    if (setTypeMenu == null || session == null) return false;
+    const exercise = session.exercises.find((e) =>
+      e.sets.some((s) => String(s.id) === setTypeMenu.setId)
+    );
+    return exercise != null && exerciseOffersSides(exercise);
   }, [setTypeMenu, session]);
 
   const { handleDiscard } = useActiveWorkoutDiscard({
@@ -1209,7 +1268,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       );
     }
     const isPr =
-      postSetId != null && useActiveWorkoutStore.getState().prSetIds[postSetId];
+      postSetId != null &&
+      useActiveWorkoutStore.getState().prSetIds[postSetId] &&
+      celebratesRecords();
     setPostSet(isPr ? { setId: postSet.setId, stage: 'pr' } : null);
   };
   const prDetail = (() => {
@@ -1554,6 +1615,30 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           )
         }
         onSelectType={handleSelectSetType}
+        currentSide={setSideCurrent}
+        onSelectSide={
+          setSideAllowed
+            ? (side) => {
+                const setId = setTypeMenu?.setId;
+                if (setId != null) {
+                  useActiveWorkoutStore
+                    .getState()
+                    .updateSetField(setId, { side });
+                }
+              }
+            : undefined
+        }
+        onAddOtherSide={
+          setSideAllowed
+            ? () => {
+                const setId = setTypeMenu?.setId;
+                if (setId != null) {
+                  useActiveWorkoutStore.getState().addOtherSideSet(setId);
+                }
+                setSetTypeMenu(null);
+              }
+            : undefined
+        }
         onSelectMetric={(metric) =>
           useAppPreferencesStore.getState().setActiveWorkoutMetricColumn(metric)
         }

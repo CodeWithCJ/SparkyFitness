@@ -47,7 +47,8 @@ export function trailingMean(
   values: readonly number[],
   window: number
 ): number[] {
-  const size = Math.max(1, Math.floor(window));
+  const safeWindow = Number.isFinite(window) ? window : 1;
+  const size = Math.max(1, Math.floor(safeWindow));
   return values.map((_, i) => {
     const from = Math.max(0, i - size + 1);
     let sum = 0;
@@ -72,4 +73,113 @@ export function exponentialMovingAverage(
       i === 0 ? values[0]! : out[i - 1]! + a * (values[i]! - out[i - 1]!);
   }
   return out;
+}
+
+/**
+ * Ordinary least-squares polynomial regression of degree `order` evaluated at each `xs[i]`.
+ * Normalizes `xs` into `[-1, 1]` so high-order powers stay numerically stable across long
+ * date ranges. Falls back to the mean if `xs` has zero span or the system is singular.
+ */
+export function polynomialFit(
+  xs: readonly number[],
+  ys: readonly number[],
+  order: number
+): number[] {
+  const n = Math.min(xs.length, ys.length);
+  if (n === 0) return [];
+  if (n === 1) return [ys[0]!];
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let sumY = 0;
+  for (let i = 0; i < n; i++) {
+    const x = xs[i]!;
+    const y = ys[i]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return new Array<number>(n).fill(NaN);
+    }
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    sumY += y;
+  }
+  const span = maxX - minX;
+  const meanY = sumY / n;
+  if (span === 0) return new Array<number>(n).fill(meanY);
+
+  const safeOrder = Number.isFinite(order) ? order : 1;
+  const deg = Math.min(Math.max(1, Math.floor(safeOrder)), n - 1);
+  const size = deg + 1;
+  const us = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    us[i] = (2 * (xs[i]! - minX)) / span - 1;
+  }
+
+  // Build normal equations A * c = b.
+  const A: number[][] = Array.from({ length: size }, () =>
+    new Array<number>(size).fill(0)
+  );
+  const b = new Array<number>(size).fill(0);
+  for (let i = 0; i < n; i++) {
+    const u = us[i]!;
+    const y = ys[i]!;
+    let uPow = 1;
+    const powers = new Array<number>(2 * deg + 1);
+    for (let p = 0; p <= 2 * deg; p++) {
+      powers[p] = uPow;
+      uPow *= u;
+    }
+    for (let r = 0; r < size; r++) {
+      b[r]! += y * powers[r]!;
+      for (let c = 0; c < size; c++) {
+        A[r]![c]! += powers[r + c]!;
+      }
+    }
+  }
+
+  // Gaussian elimination with partial pivoting.
+  for (let col = 0; col < size; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(A[col]![col]!);
+    for (let r = col + 1; r < size; r++) {
+      const val = Math.abs(A[r]![col]!);
+      if (val > maxVal) {
+        maxVal = val;
+        pivotRow = r;
+      }
+    }
+    if (maxVal < 1e-12 * Math.max(1, n))
+      return new Array<number>(n).fill(meanY);
+    if (pivotRow !== col) {
+      [A[col], A[pivotRow]] = [A[pivotRow]!, A[col]!];
+      [b[col], b[pivotRow]] = [b[pivotRow]!, b[col]!];
+    }
+    const pivot = A[col]![col]!;
+    for (let r = col + 1; r < size; r++) {
+      const factor = A[r]![col]! / pivot;
+      if (factor === 0) continue;
+      for (let c = col; c < size; c++) {
+        A[r]![c]! -= factor * A[col]![c]!;
+      }
+      b[r]! -= factor * b[col]!;
+    }
+  }
+
+  const coeffs = new Array<number>(size).fill(0);
+  for (let r = size - 1; r >= 0; r--) {
+    let sum = b[r]!;
+    for (let c = r + 1; c < size; c++) {
+      sum -= A[r]![c]! * coeffs[c]!;
+    }
+    coeffs[r] = sum / A[r]![r]!;
+  }
+
+  return us.map((u) => {
+    let acc = 0;
+    let uPow = 1;
+    for (let k = 0; k < size; k++) {
+      acc += coeffs[k]! * uPow;
+      uPow *= u;
+    }
+    return acc;
+  });
 }

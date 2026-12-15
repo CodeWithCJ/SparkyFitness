@@ -13,7 +13,7 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 }));
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 app.use((req, res, next) => {
   req.userId = 'testUser';
   next();
@@ -128,6 +128,20 @@ describe('Cycle Routes V2', () => {
         { date: '2026-03-02', flow_level: 'light' },
       ]
     );
+  });
+
+  it('PUT /logs (bulk) refuses more than 5000 logs and says why', async () => {
+    vi.mocked(cycleRepository.bulkUpsertFlowLogs).mockClear();
+    const logs = Array.from({ length: 5001 }, () => ({
+      date: '2026-03-01',
+      flow_level: 'light',
+    }));
+
+    const res = await request(app).put('/api/v2/cycle/logs').send(logs);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.formErrors).toHaveLength(1);
+    expect(cycleRepository.bulkUpsertFlowLogs).not.toHaveBeenCalled();
   });
 
   it('POST /cycles creates a manual cycle and recomputes', async () => {

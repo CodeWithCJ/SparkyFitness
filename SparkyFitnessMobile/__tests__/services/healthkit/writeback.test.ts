@@ -22,6 +22,7 @@ import {
   removeWrittenData,
 } from '../../../src/services/healthkit/writeback';
 import i18n, { initializeI18n } from '../../../src/localization/i18n';
+import { catalogText } from '../../helpers/catalogText';
 
 jest.mock('../../../src/services/api/dailySummaryApi', () => ({
   fetchDailySummary: jest.fn(),
@@ -214,7 +215,7 @@ describe('writebackPhase', () => {
     prefs({ writebackNutritionEnabled: true });
     await writebackPhase(['2026-06-01']);
     expect(mockSaveCorrelation.mock.calls[0][4]).toMatchObject({
-      Meal: 'Śniadanie',
+      Meal: catalogText('pl', 'mealTypes.breakfast'),
     });
     await i18n.changeLanguage('en');
   });

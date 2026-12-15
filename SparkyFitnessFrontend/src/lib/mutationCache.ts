@@ -48,8 +48,12 @@ export const createMutationCache = () =>
       // hiding 401/429/500 detail from the user (e.g. Garmin auth, MFA,
       // rate-limit reasons all collapsed to "Failed to connect to Garmin.").
       const errDetail = err instanceof Error && err.message ? err.message : '';
+      // A message that already names the detail (`Failed to delete meal:
+      // {{errorMessage}}`) is shown as it is, not with the detail twice.
       const description =
-        resolvedErrorMessage && errDetail && errDetail !== resolvedErrorMessage
+        resolvedErrorMessage &&
+        errDetail &&
+        !resolvedErrorMessage.includes(errDetail)
           ? `${resolvedErrorMessage} — ${errDetail}`
           : resolvedErrorMessage ||
             errDetail ||

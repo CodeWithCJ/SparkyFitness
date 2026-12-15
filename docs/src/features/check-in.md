@@ -1,5 +1,7 @@
 # Check-In
 
+![The Check-In page with its seven tabs](/screenshots/check-in/check-in.png)
+
 The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into seven tabs.
 
 ## Measurements tab
@@ -109,3 +111,7 @@ Each screen shows **Step N of 3**. **Save & continue** saves the step and opens 
 The check-in keeps to logging the day, so the photos step leaves out **Compare**, **Time-lapse** and the **Log weight** shortcuts (weight has its own step). Open Progress Photos from the Add menu for those.
 
 Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → Quick Actions**.
+
+If a tab is missing, check **Settings → Profile & Account → Features**.
+
+Next step: [Measurements](/features/measurements) to carry on from here.

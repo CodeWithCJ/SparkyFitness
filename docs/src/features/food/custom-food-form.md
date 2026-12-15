@@ -1,54 +1,60 @@
 # Custom Food Form
 
-This page will explain how to use the Custom Food Form in SparkyFitness.
-When you add a food, you'll have the option to add a custom food like here:
-<img width="1101" height="538" alt="grafik" src="https://github.com/user-attachments/assets/fad48cce-b235-4a92-ad55-b69ca618b49c" />
+Build a food by hand when no provider has it: a home recipe, a local brand, a restaurant dish.
 
-Choosing Custom Food will open a window where you can input a name, brand and both macronutrients and micronutrients
-<img width="1079" height="827" alt="grafik" src="https://github.com/user-attachments/assets/2683d48a-c9eb-4bea-bc1f-e97a4c51a42c" />
+Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on the Foods page. The dialog is titled **Add New Food** and the form inside it **Add Custom Food**.
 
+## The fields
+
+![Add Custom Food, top: name, brand, barcode, the two checkboxes and the first portion row](/screenshots/food/custom-food-top.png)
+
+![Add Custom Food, bottom: the unit variant and the nutrition fields](/screenshots/food/custom-food-bottom.png)
+
+*The form is long. The first picture shows the name, the barcode and **Named portions**; the second shows the **Unit Variants** row and **Nutrition per 100 g**.*
+
+| Control | What it does |
+| --- | --- |
+| **Food Name** | Required. How the food is listed and searched |
+| **Brand** | Optional. Shown beside the name |
+| **Barcode** | Optional. **Scan** reads one; standard barcodes are 8 to 14 digits |
+| **Quick Add (don't save to my food list for future use)** | Logs the food once, without keeping it in your library |
+| **Unit Variants** | **Serving Size**, **Unit Type**, **Default** and **Auto-Scale**, then the nutrition for that amount |
+| **Nutrition per 100 g** | **Calories (kcal)**, **Protein (g)**, **Carbohydrates (g)**, **Fat (g)**, then fiber, sugars, sodium and the rest |
+| **Calculate from macros** | Fills calories from your values: 4 per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol |
+| **Share this food publicly** | Lets everyone search it. It starts from your default for new foods |
+| **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
+| **Notes** | Markdown notes you see each time you log the food |
+
+**Calculate from macros** appears once a macro has a value. It changes nothing until you press it, so a label's own calorie figure stays as printed.
+
+## Share publicly
+
+A new food carries a **Share this food publicly** switch. It starts from your **Share new foods publicly** [default](/features/settings/preferences), and you can change it for each food. It applies to a food you save to your library; a quick-add food stays private.
 
 ## Named portions
 
-On web and mobile, keep the label's reference serving (for example, **100 g**)
-and enter its nutrients as usual. In **Named portions**, choose **Add portion**,
-enter a name such as **packet**, and enter the weight of one packet, for example
-**150 g**. Save the food to keep both choices in the same library entry.
+Keep the label's reference serving and enter its nutrients. Then add a portion with a name and its size. The portion's nutrients follow from the reference: if 100 g has 120 kcal, a 150 g packet has 180 kcal. When you log the food, choose grams or the portion and type how many.
 
-The portion's nutrients are calculated from the reference serving. If 100 g has
-120 kcal, one 150 g packet has 180 kcal. When logging the food, select grams for
-an arbitrary weight or select **packet (150 g)** and enter the number of packets.
-Half a packet has 90 kcal; two packets have 360 kcal.
-
-For a reference serving measured in volume, define portions in millilitres,
-for example **bottle (500 ml)**. A weight reference needs a weight portion and a
-volume reference needs a volume portion. The app cannot convert between grams
-and millilitres without a known density.
-
-Named portions and gram or millilitre quantities belong to one food; you do not
-need to create another food for each package size. **Equivalent sizes** remain
-available for alternate descriptions of the same nutrient amount, such as
-**1 packet = 2 pieces**.
+A reference in grams needs a weight portion, and a reference in millilitres needs a volume one. The app cannot convert between the two without a density.
 
 ## Notes
 
-Foods and meals have an optional **Notes** field for the details you want to
-remember every time you log them — how you order a particular dish, a
-preparation tweak, or a full recipe.
+A note can hold up to 4,000 characters. The editor has **Write** and **Preview** modes, with buttons for bold, italic, links, code and lists.
 
-Notes support Markdown. The editor has **Write** and **Preview** modes, plus
-buttons for bold, italic, links, code, and lists. A note can be up to 4,000
-characters.
+The note shows while you edit the food, and read-only while you log it. People you share your library with can read it, and only you can change it.
 
-Where a note shows up:
+A diary entry has its own note. It is never copied from the food's note, and a note follows its entry when you copy the entry to another day.
 
-* On the food or meal itself, whenever you edit it.
-* Read-only while you are logging that food or meal, so the details are in
-  front of you at the moment you need them.
-* To anyone you share your food library with — they can read your notes but
-  only you can change them.
+## Try it first
 
-Diary entries have their own separate note, for something specific to one
-occasion. It is never copied from the food's note, and editing one never
-changes the other. A note follows its entry when you copy entries to another
-day.
+1. Open **Foods**, press **Add New Food**, then **Custom Food**.
+2. Type the **Food Name** and the calories for 100 g, with protein, carbs and fat.
+3. Press **Calculate from macros** to fill calories from the macros, or leave your own figure.
+4. Press **Add Food**.
+
+You see the food in the Foods table with a **Private** badge until you share it.
+
+If it does not work, check the **Food Name** and the unit you entered the numbers in: the form saves nothing without a name.
+
+
+Next step: [Food Search](/features/food/food-search) to carry on from here.

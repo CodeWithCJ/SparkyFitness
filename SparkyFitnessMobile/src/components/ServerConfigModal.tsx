@@ -67,6 +67,7 @@ import {
   fetchWithTimeout,
 } from '../utils/concurrency';
 import { useSideInsets } from '../hooks/useVerticalBar';
+import ForgotPasswordLink from './ForgotPasswordLink';
 
 type AuthTab = 'signIn' | 'apiKey';
 
@@ -1035,6 +1036,11 @@ const ServerConfigModal: React.FC<ServerConfigModalProps> = ({
                         </Button>
                       </View>
                     </View>
+                    <ForgotPasswordLink
+                      serverUrl={serverUrl}
+                      initialEmail={email}
+                      proxyHeaders={proxyHeadersToRecord(cleanedHeaders())}
+                    />
                   </>
                 )}
 
@@ -1171,6 +1177,7 @@ const ServerConfigModal: React.FC<ServerConfigModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

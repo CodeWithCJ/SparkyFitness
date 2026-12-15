@@ -1,3 +1,4 @@
+import { macroCalorieMismatch, toStoredTotalCarbs } from '@workspace/shared';
 import React, {
   useEffect,
   useLayoutEffect,
@@ -73,6 +74,7 @@ import {
 } from '../utils/labelScanFood';
 import {
   CONFIDENCE_TONES,
+  caloriesFromMacros,
   getConversionFactor,
   saltGramsToSodiumMg,
   shouldOfferAiConversion,
@@ -81,7 +83,7 @@ import {
   type ConfidenceTone,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import { energyUnitLabel } from '../utils/energyUnit';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 export type { FoodFormData };
@@ -221,6 +223,13 @@ function resolveCompatibleDraft(
   };
 }
 
+/** A typed number of grams, or null while the field is blank or unreadable. */
+const macroGrams = (text: string): number | null => {
+  if (text.trim() === '') return null;
+  const value = parseDecimalInput(text);
+  return Number.isFinite(value) ? value : null;
+};
+
 const FoodForm: React.FC<FoodFormProps> = ({
   initialValues,
   nutritionLabelScan,
@@ -256,6 +265,25 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const [form, setForm] = useState<FoodFormData>(() =>
     buildDisplayFormState(initialValues)
   );
+  const nextServingKey = `${initialValues?.servingSize ?? ''}|${initialValues?.servingUnit ?? ''}`;
+  const [syncedServingKey, setSyncedServingKey] = useState(nextServingKey);
+  if (syncedServingKey !== nextServingKey) {
+    setSyncedServingKey(nextServingKey);
+    const nextUnit = initialValues?.servingUnit;
+    const nextSize = initialValues?.servingSize;
+    if (nextUnit && nextSize) {
+      setForm((prev) => {
+        const isUntouchedDefault =
+          (prev.servingUnit === 'g' && prev.servingSize === '100') ||
+          (prev.servingUnit === 'oz' && prev.servingSize === '1');
+        if (!isUntouchedDefault) return prev;
+        if (prev.servingUnit === nextUnit && prev.servingSize === nextSize) {
+          return prev;
+        }
+        return { ...prev, servingSize: nextSize, servingUnit: nextUnit };
+      });
+    }
+  }
   const [showMoreNutrients, setShowMoreNutrients] = useState(false);
 
   const { isConnected } = useServerConnection();
@@ -331,6 +359,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
+  const useNetCarbs =
+    userPreferences?.show_net_carbs === true ||
+    userPreferences?.carb_display_basis === 'excluding_fiber';
   const aiEstimatesAvailable =
     userAiConfigAllowed === true &&
     !!activeAiServiceSetting &&
@@ -599,6 +630,28 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const caloriesInput = useEnergyInputText(form.calories, (value) =>
     update('calories', value)
   );
+  // 4 kcal per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol
+  // (#2365). Offered once a macro has a value, and never changes anything unasked.
+  const rawCarbsForKcal = macroGrams(form.carbs);
+  const effectiveCarbsForKcal =
+    useNetCarbs && rawCarbsForKcal != null
+      ? toStoredTotalCarbs(
+          rawCarbsForKcal,
+          macroGrams(form.fiber) ?? 0,
+          'excluding_fiber'
+        )
+      : rawCarbsForKcal;
+  const macroKcal = caloriesFromMacros({
+    protein: macroGrams(form.protein),
+    carbs: effectiveCarbsForKcal,
+    fat: macroGrams(form.fat),
+    alcohol: macroGrams(form.alcoholG),
+  });
+  const handleCalculateFromMacros = () => {
+    if (macroKcal === null) return;
+    // Typed through the calories input, so the form keeps kcal whatever the account shows.
+    caloriesInput.onChangeText(String(roundedEnergy(macroKcal, energyUnit)));
+  };
 
   useEffect(() => {
     if (form.servingSize || form.servingUnit) {
@@ -1512,6 +1565,61 @@ const FoodForm: React.FC<FoodFormProps> = ({
               }}
               keyboardType="decimal-pad"
             />
+            {macroKcal !== null ? (
+              <TouchableOpacity
+                onPress={handleCalculateFromMacros}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={t('foodForm.calculateFromMacros', {
+                  defaultValue: 'Calculate from macros',
+                })}
+                className="self-start"
+              >
+                <Text className="text-sm font-semibold text-accent-primary">
+                  {t('foodForm.calculateFromMacros', {
+                    defaultValue: 'Calculate from macros',
+                  })}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {(() => {
+              const cal = parseDecimalInput(form.calories || '');
+              const p = parseDecimalInput(form.protein || '');
+              const c = parseDecimalInput(form.carbs || '');
+              const fib = parseDecimalInput(form.fiber || '');
+              const effectiveC =
+                useNetCarbs && Number.isFinite(c)
+                  ? toStoredTotalCarbs(
+                      c,
+                      Number.isFinite(fib) ? fib : 0,
+                      'excluding_fiber'
+                    )
+                  : c;
+              const f = parseDecimalInput(form.fat || '');
+              const a = parseDecimalInput(form.alcoholG || '');
+              const mismatch = macroCalorieMismatch({
+                calories: Number.isFinite(cal) ? cal : null,
+                protein: Number.isFinite(p) ? p : null,
+                carbs: Number.isFinite(effectiveC) ? effectiveC : null,
+                fat: Number.isFinite(f) ? f : null,
+                alcohol: Number.isFinite(a) ? a : null,
+              });
+              if (!mismatch) return null;
+              return (
+                <Text className="text-xs text-amber-600 dark:text-amber-400">
+                  {t('foodForm.macroCalorieMismatch', {
+                    defaultValue:
+                      'Entered energy does not match macros (~{{expected}} {{unit}}).',
+                    expected: Math.round(
+                      energyUnit === 'kJ'
+                        ? mismatch.expectedKcal * 4.184
+                        : mismatch.expectedKcal
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                  })}
+                </Text>
+              );
+            })()}
           </View>
           <View className="flex-row gap-3">
             {renderNumericField(
@@ -1522,7 +1630,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
               'carbs'
             )}
             {renderNumericField(
-              t('nutrients.carbs', { defaultValue: 'Carbs' }),
+              useNetCarbs
+                ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
+                : t('nutrients.carbs', { defaultValue: 'Carbs' }),
               'carbs',
               'g',
               false,

@@ -136,7 +136,10 @@ describe('FoodPhotoLogEntryScreen', () => {
     });
   });
 
-  const renderScreen = (saveFoodPayload = buildSaveFoodPayload()) =>
+  const renderScreen = (
+    saveFoodPayload = buildSaveFoodPayload(),
+    photoUris?: string[]
+  ) =>
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <SafeAreaProvider initialMetrics={{ insets, frame }}>
@@ -149,6 +152,7 @@ describe('FoodPhotoLogEntryScreen', () => {
                 date: '2026-05-18',
                 mode: 'combined' as const,
                 saveFoodPayload,
+                photoUris,
               },
             }}
           />
@@ -178,6 +182,34 @@ describe('FoodPhotoLogEntryScreen', () => {
       meal_type_id: 'mt-1',
       entry_date: '2026-05-18',
     });
+  });
+
+  it('sends the estimate photos with the entry, in the order they were taken', async () => {
+    const screen = renderScreen(buildSaveFoodPayload(), [
+      'file:///plate.jpg',
+      'file:///label.jpg',
+    ]);
+
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(addEntryAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(addEntryAsync.mock.calls[0][0].entryImages).toEqual({
+      order: ['__new__0', '__new__1'],
+      newUris: ['file:///plate.jpg', 'file:///label.jpg'],
+    });
+  });
+
+  it('sends no entry photos when the flow carried none', async () => {
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(addEntryAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(addEntryAsync.mock.calls[0][0].entryImages).toBeUndefined();
   });
 
   it('renders the recap from saveFoodPayload (not from estimate)', () => {

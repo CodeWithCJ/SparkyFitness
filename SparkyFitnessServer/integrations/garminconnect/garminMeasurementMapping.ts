@@ -484,7 +484,8 @@ const garminMeasurementMapping: GarminMeasurementMappingRecord = {
     targetType: 'custom',
     name: 'Recovery Time',
     dataType: 'numeric',
-    measurementType: 'hours',
+    // Garmin reports recovery time in minutes (garminconnect TrainingReadiness).
+    measurementType: 'minutes',
     frequency: 'Daily',
   },
   training_load: {

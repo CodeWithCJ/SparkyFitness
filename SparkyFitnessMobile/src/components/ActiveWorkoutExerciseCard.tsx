@@ -16,6 +16,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
+import ExerciseMachineLine from './ExerciseMachineLine';
+import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import SafeImage from './SafeImage';
 import ImageLightbox from './ImageLightbox';
 import CompletionCheck from './CompletionCheck';
@@ -51,6 +53,7 @@ import {
   alignPreviousSets,
   buildWorkingSetNumbers,
   isDurationModality,
+  effectiveMetricColumn,
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
@@ -68,8 +71,10 @@ import {
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  gymMachineTitle,
   isBodyweightModality,
   usesBarbell,
+  type GymMachineResponse,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import {
@@ -81,8 +86,12 @@ import {
   useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
+import {
+  useLiveHeartRate,
+  useLiveHeartRateStore,
+} from '../stores/liveHeartRateStore';
+import { heartRateSourceLabel as heartRateSourceLabelFor } from '../utils/heartRateSourceLabel';
 import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
-import { useLiveHeartRate } from '../stores/liveHeartRateStore';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import AdaptiveSuggestionBanner from './AdaptiveSuggestionBanner';
 import ProgressionHintBanner from './ProgressionHintBanner';
@@ -247,6 +256,16 @@ interface ActiveWorkoutExerciseCardProps {
     exerciseId: string,
     patch: ExerciseProgressionPatch
   ) => void;
+  /**
+   * Preset edit only: the person's gym machines (#3990). With
+   * onUpdateProgression, renders a machine picker.
+   */
+  machines?: readonly GymMachineResponse[];
+  /**
+   * `machines` comes from a server read made after the form opened, so a
+   * linked machine missing from it really was deleted.
+   */
+  machinesConfirmed?: boolean;
 }
 
 /** A stored kg increment shown in the lifter's unit, trimmed for an input. */
@@ -369,6 +388,8 @@ function ActiveWorkoutExerciseCard({
   onEditFieldChange,
   onRegisterAccessoryHandle,
   onUpdateProgression,
+  machines,
+  machinesConfirmed = false,
 }: ActiveWorkoutExerciseCardProps) {
   const { t } = useTranslation();
   const readOnly = mode === 'view';
@@ -432,8 +453,7 @@ function ActiveWorkoutExerciseCard({
   const clampedToRpe = isMetricClampedToRpe(modality);
   // The per-set ramp only means something where sets carry a weight.
   const weightRampApplies = !durationLike && modality !== 'reps_only';
-  const effectiveMetricColumn =
-    clampedToRpe && metricColumn !== 'rir' ? 'rpe' : metricColumn;
+  const effectiveColumn = effectiveMetricColumn(metricColumn, modality);
   // Live, edit, and preview fetch the stats baseline so progression overload evaluates
   const shouldFetchStats = mode !== 'view' || Boolean(excludePresetEntryId);
   const { data: stats } = useExerciseStats(
@@ -528,6 +548,35 @@ function ActiveWorkoutExerciseCard({
   const isWeightProgression =
     (editMode === 'rep_goal' || editMode === 'fixed') &&
     editIncrementType === 'weight';
+  // The machine comes with the card in forms, and from the preset captured at
+  // start in a live workout (#3990); it replaces the free-text equipment.
+  const liveConfig = useActiveWorkoutStore((s) =>
+    isLive ? s.exerciseConfigs[String(exercise.id)] : undefined
+  );
+  const machine = exercise.machine ?? liveConfig?.machine ?? null;
+  const machineSettingsEditor = useMachineSettingsEditor();
+  const equipmentBrand =
+    exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
+  const linkedMachineMissing =
+    machines != null &&
+    exercise.machine_id != null &&
+    !machines.some((m) => m.id === exercise.machine_id);
+  // Only a fresh list proves a deletion: clear that link so the save isn't
+  // rejected. Until then a cached list may just not know the machine yet.
+  const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
+  useEffect(() => {
+    if (linkedMachineDeleted && onUpdateProgression) {
+      onUpdateProgression(exercise.id, { machineId: null, machine: null });
+    }
+  }, [linkedMachineDeleted, onUpdateProgression, exercise.id]);
+  const machineOptions = useMemo(
+    () =>
+      linkedMachineMissing && !linkedMachineDeleted && exercise.machine
+        ? [exercise.machine, ...(machines ?? [])]
+        : [...(machines ?? [])],
+    [linkedMachineMissing, linkedMachineDeleted, exercise.machine, machines]
+  );
+
   const handleCommitProgression = useCallback(
     (patch: ExerciseProgressionPatch) => {
       onUpdateProgression?.(exercise.id, patch);
@@ -647,6 +696,18 @@ function ActiveWorkoutExerciseCard({
   // During a live workout, the newest reading the watch sent for this
   // exercise instead; the saved average only exists once the workout is.
   const liveBpm = useLiveHeartRate(isLive ? String(exercise.id) : null);
+  // What measured it, when known: a live reading says so itself (the phone's
+  // own reading is marked, the watch's is not); a saved one carries the entry's
+  // `hr_source`, which stays empty for synced and older workouts.
+  const liveHeartRateSource = useLiveHeartRateStore((s) =>
+    s.reading?.source === 'phone' ? 'headphones' : 'watch'
+  );
+  const heartRateSource = readOnly
+    ? (exercise.hr_source ?? null)
+    : liveBpm != null
+      ? liveHeartRateSource
+      : null;
+  const heartRateSourceLabel = heartRateSourceLabelFor(t, heartRateSource);
   // Live readings take the person's heart rate zone color, as on the watch.
   const liveZoneColor = useHeartRateZoneColor(liveBpm);
   const heartRateText = (() => {
@@ -830,11 +891,11 @@ function ActiveWorkoutExerciseCard({
               >
                 {name}
               </Text>
-              {exercise.equipment_brand ? (
-                <Text className="text-xs text-text-muted mt-0.5">
-                  {exercise.equipment_brand}
-                </Text>
-              ) : null}
+              <ExerciseMachineLine
+                machine={machine}
+                equipmentBrand={equipmentBrand}
+                showNotes={false}
+              />
             </View>
             <Text
               className="text-sm text-text-muted"
@@ -893,6 +954,7 @@ function ActiveWorkoutExerciseCard({
             autoPlay={false}
           />
         ) : null}
+        {isLive && !readOnly ? machineSettingsEditor.modal : null}
         <Pressable
           onPress={() => onToggleExpanded(exercise.id)}
           onLongPress={longPressMenu}
@@ -910,11 +972,13 @@ function ActiveWorkoutExerciseCard({
           >
             {name}
           </Text>
-          {exercise.equipment_brand ? (
-            <Text className="text-xs text-text-muted mt-0.5">
-              {exercise.equipment_brand}
-            </Text>
-          ) : null}
+          <ExerciseMachineLine
+            machine={machine}
+            equipmentBrand={equipmentBrand}
+            onEditSettings={
+              isLive && !readOnly ? machineSettingsEditor.openEditor : undefined
+            }
+          />
         </Pressable>
         {!readOnly && (
           <Pressable
@@ -953,6 +1017,74 @@ function ActiveWorkoutExerciseCard({
         {/* Apple-Style Modern Progression Configuration (Preset Edit Mode) */}
         {isEdit && onUpdateProgression != null && (
           <View className="mt-2 mb-1 px-1">
+            {machines != null && (
+              <View className="mb-2" testID="exercise-machine-picker">
+                <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
+                  {t('machines.machine', { defaultValue: 'Machine' })}
+                </Text>
+                <View className="flex-row flex-wrap gap-1.5">
+                  {[
+                    {
+                      id: null,
+                      title: t('machines.noMachine', {
+                        defaultValue: 'No machine',
+                      }),
+                    },
+                    ...machineOptions.map((option) => ({
+                      id: option.id,
+                      title: gymMachineTitle(option),
+                    })),
+                  ].map((option) => {
+                    const selected =
+                      (exercise.machine_id ?? null) === option.id;
+                    return (
+                      <Pressable
+                        key={option.id ?? 'none'}
+                        onPress={() => {
+                          const picked =
+                            option.id == null
+                              ? null
+                              : (machineOptions.find(
+                                  (m) => m.id === option.id
+                                ) ?? null);
+                          handleCommitProgression({
+                            machineId: option.id,
+                            machine: picked
+                              ? {
+                                  id: picked.id,
+                                  name: picked.name,
+                                  label: picked.label,
+                                  brand: picked.brand,
+                                  notes: picked.notes,
+                                }
+                              : null,
+                          });
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={option.title}
+                        className={`px-2.5 py-1.5 rounded-lg border ${
+                          selected
+                            ? 'bg-accent-primary/15 border-accent-primary'
+                            : 'bg-raised border-border-subtle'
+                        }`}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          className={`text-xs ${
+                            selected
+                              ? 'font-semibold text-text-primary'
+                              : 'text-text-secondary'
+                          }`}
+                        >
+                          {option.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
             <Pressable
               onPress={() => setProgressionEditorOpen((prev) => !prev)}
               accessibilityRole="button"
@@ -1547,6 +1679,7 @@ function ActiveWorkoutExerciseCard({
                 valueColor={
                   !readOnly ? (liveZoneColor ?? undefined) : undefined
                 }
+                sourceLabel={heartRateSourceLabel}
                 accessibilityLabel={
                   readOnly
                     ? t('activeWorkout.exercise.heartRateFor', {
@@ -1691,7 +1824,7 @@ function ActiveWorkoutExerciseCard({
                   className="text-xs font-semibold uppercase"
                   style={{ color: accentPrimary }}
                 >
-                  {metricColumnLabel(effectiveMetricColumn)}
+                  {metricColumnLabel(effectiveColumn)}
                 </Text>
                 <Icon name="chevron-down" size={10} color={accentPrimary} />
               </Pressable>
@@ -1730,12 +1863,16 @@ function ActiveWorkoutExerciseCard({
                 <ActiveWorkoutSetRow
                   set={effectiveSet}
                   modality={modality}
+                  loadConvention={exercise.exercise_snapshot?.load_convention}
+                  bodyweightPercentage={
+                    exercise.exercise_snapshot?.bodyweight_percentage
+                  }
                   bodyWeightKg={bodyWeightKg}
                   distanceUnit={distanceUnit}
                   renderKey={renderKey}
                   displayNumber={workingSetNumbers[index]}
                   state={state}
-                  metricColumn={effectiveMetricColumn}
+                  metricColumn={effectiveColumn}
                   weightUnit={weightUnit}
                   previousSet={
                     readOnly ? undefined : (alignedPreviousSets[index] ?? null)

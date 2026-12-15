@@ -4,6 +4,7 @@ import { PlusCircle, Edit, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { GoalPreset } from '@/types/goals';
+import { toDisplayCarbs } from '@workspace/shared';
 
 interface GoalPresetsSectionProps {
   handleCreatePresetClick: () => void;
@@ -19,7 +20,8 @@ export const GoalPresetsSection = ({
   goalPresets,
 }: GoalPresetsSectionProps) => {
   const { t } = useTranslation();
-  const { energyUnit, convertEnergy, getEnergyUnitString } = usePreferences();
+  const { energyUnit, convertEnergy, getEnergyUnitString, showNetCarbs } =
+    usePreferences();
 
   return (
     <Card>
@@ -55,7 +57,13 @@ export const GoalPresetsSection = ({
                         convertEnergy(preset.calories, 'kcal', energyUnit)
                       ),
                       protein: Math.round(preset.protein || 0),
-                      carbs: Math.round(preset.carbs || 0),
+                      carbs: Math.round(
+                        toDisplayCarbs(
+                          preset.carbs || 0,
+                          preset.dietary_fiber || 0,
+                          showNetCarbs ? 'excluding_fiber' : 'total'
+                        )
+                      ),
                       fat: Math.round(preset.fat || 0),
                       energyUnit: getEnergyUnitString(energyUnit),
                       defaultValue:

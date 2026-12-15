@@ -20,6 +20,19 @@ jest.mock('../../src/hooks', () => ({
   useUpdateExercise: jest.fn(),
 }));
 
+// The account's "share new exercises publicly" default (#2435).
+let mockShareExercisesPublic = false;
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    shareFoodsPublic: false,
+    shareExercisesPublic: mockShareExercisesPublic,
+  }),
+}));
+afterEach(() => {
+  mockShareExercisesPublic = false;
+});
+
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {
@@ -211,6 +224,41 @@ describe('ExerciseFormScreen — buildEditPayload', () => {
     expect(
       buildEditPayload(baseExercise, state, baseExercise.calories_per_hour)
     ).toEqual({});
+  });
+
+  it('preserves the stored category when its picker label is normalized', () => {
+    const exercise: Exercise = {
+      ...baseExercise,
+      category: ' Mobility ',
+      modality: 'duration',
+    };
+    const state = {
+      name: exercise.name,
+      category: 'mobility',
+      modality: 'duration',
+      modalityManuallySet: true,
+      caloriesPerHourText: String(exercise.calories_per_hour),
+      description: exercise.description ?? '',
+      equipment: exercise.equipment ?? [],
+      primaryMuscles: exercise.primary_muscles ?? [],
+      secondaryMuscles: exercise.secondary_muscles ?? [],
+      instructions: joinLines(exercise.instructions),
+      level: exercise.level ?? null,
+      force: exercise.force ?? null,
+      mechanic: exercise.mechanic ?? null,
+    };
+    expect(
+      buildEditPayload(exercise, state, exercise.calories_per_hour)
+    ).toEqual({});
+    expect(
+      buildEditPayload(
+        exercise,
+        { ...state, category: 'cardio' },
+        exercise.calories_per_hour
+      )
+    ).toEqual({
+      category: 'cardio',
+    });
   });
 
   it('includes only fields that changed', () => {
@@ -419,6 +467,95 @@ describe('ExerciseFormScreen — create mode', () => {
     expect(
       screen.getByRole('button', { name: /^Health activity type: Automatic/ })
     ).toBeTruthy();
+  });
+
+  describe('sharing a new exercise (#2435)', () => {
+    const SHARE = 'Share this exercise publicly';
+    const route = {
+      key: 'ExerciseForm-key',
+      name: 'ExerciseForm' as const,
+      params: { mode: 'create-exercise' as const },
+    };
+    const renderCreate = (createExerciseAsync: jest.Mock) => {
+      mockUseCreateExercise.mockReturnValue({
+        createExerciseAsync,
+        isPending: false,
+      } as any);
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <ExerciseFormScreen navigation={navigation} route={route as any} />
+        </SafeAreaProvider>
+      );
+      fireEvent.changeText(
+        screen.getByPlaceholderText('e.g. Bulgarian Split Squat'),
+        'Rowing'
+      );
+      return screen;
+    };
+
+    it.each([false, true])(
+      'starts the switch from the account default (%s) and sends it',
+      async (accountDefault) => {
+        mockShareExercisesPublic = accountDefault;
+        const createExerciseAsync = jest.fn().mockResolvedValue(baseExercise);
+        const screen = renderCreate(createExerciseAsync);
+        expect(screen.getByLabelText(SHARE).props.value).toBe(accountDefault);
+        pressAction(screen, navigation, 'Save');
+        await waitFor(() => {
+          expect(createExerciseAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ shared_with_public: accountDefault })
+          );
+        });
+      }
+    );
+
+    it('lets the switch override the account default for this exercise', async () => {
+      mockShareExercisesPublic = true;
+      const createExerciseAsync = jest.fn().mockResolvedValue(baseExercise);
+      const screen = renderCreate(createExerciseAsync);
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      pressAction(screen, navigation, 'Save');
+      await waitFor(() => {
+        expect(createExerciseAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ shared_with_public: false })
+        );
+      });
+    });
+
+    it('locks the switch while the exercise is being saved', () => {
+      mockUseCreateExercise.mockReturnValue({
+        createExerciseAsync: jest.fn(),
+        isPending: true,
+      } as any);
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <ExerciseFormScreen navigation={navigation} route={route as any} />
+        </SafeAreaProvider>
+      );
+      expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+    });
+
+    it('is not offered when editing an exercise', () => {
+      mockUseUpdateExercise.mockReturnValue({
+        updateExerciseAsync: jest.fn(),
+        isPending: false,
+      } as any);
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <ExerciseFormScreen
+            navigation={navigation}
+            route={
+              {
+                key: 'ExerciseForm-key',
+                name: 'ExerciseForm',
+                params: { mode: 'edit-exercise', exercise: baseExercise },
+              } as any
+            }
+          />
+        </SafeAreaProvider>
+      );
+      expect(screen.queryByLabelText(SHARE)).toBeNull();
+    });
   });
 
   it('follows the category-derived modality until the picker is touched', async () => {

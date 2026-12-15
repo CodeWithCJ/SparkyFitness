@@ -45,7 +45,11 @@ import {
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { buildWarmupDrafts, hasLoggedWarmup } from '../utils/warmupDrafts';
-import { WARMUP_REST_SEC, usesBarbell } from '@workspace/shared';
+import {
+  WARMUP_REST_SEC,
+  usesBarbell,
+  type GymMachineResponse,
+} from '@workspace/shared';
 import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
 import type {
   ActiveSetPatch,
@@ -58,6 +62,7 @@ import type {
 } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -110,6 +115,10 @@ interface WorkoutFormExerciseListProps {
     exerciseClientId: string,
     patch: ExerciseProgressionPatch
   ) => void;
+  /** Preset form only: the person's gym machines for the machine picker (#3990). */
+  machines?: readonly GymMachineResponse[];
+  /** `machines` was read after the form opened (see the card). */
+  machinesConfirmed?: boolean;
   /**
    * Enables the per-exercise inline calories field (workout edit). Absent for
    * the create and preset forms, which have no stored calories to override.
@@ -215,6 +224,8 @@ const WorkoutFormExerciseList = forwardRef<
     onRemoveExercise,
     setExerciseRest,
     setExerciseProgression,
+    machines,
+    machinesConfirmed,
     setExerciseCalories,
     setExerciseNotes,
     onReplaceExercise,
@@ -645,6 +656,8 @@ const WorkoutFormExerciseList = forwardRef<
       warmupDumbbellRounding,
     ]
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
 
   const overflowMenuItems = useMemo<ActionSheetItem[]>(() => {
     if (overflowMenu == null) return [];
@@ -713,7 +726,12 @@ const WorkoutFormExerciseList = forwardRef<
       const card = cardExercises.find((c) => c.id === clientId);
       const warmups =
         card != null && target != null && !hasLoggedWarmup(target.sets)
-          ? buildWarmupDrafts(card, weightUnit, warmupPreferences)
+          ? buildWarmupDrafts(
+              card,
+              weightUnit,
+              warmupPreferences,
+              plateInventory
+            )
           : [];
       if (warmups.length > 0) {
         items.push({
@@ -779,6 +797,7 @@ const WorkoutFormExerciseList = forwardRef<
     addWarmupSets,
     weightUnit,
     warmupPreferences,
+    plateInventory,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,
@@ -839,6 +858,8 @@ const WorkoutFormExerciseList = forwardRef<
             onEditFieldChange={handleEditFieldChange}
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
             onUpdateProgression={setExerciseProgression}
+            machines={machines}
+            machinesConfirmed={machinesConfirmed}
           />
         );
 

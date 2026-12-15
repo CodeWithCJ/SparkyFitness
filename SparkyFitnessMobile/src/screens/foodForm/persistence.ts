@@ -5,7 +5,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { FoodFormData } from '../../components/FoodForm';
 import { parseOptional } from '../../types/foodInfo';
 import { updateFoodVariant, updateFood } from '../../services/api/foodsApi';
-import { foodVariantsQueryKey, foodsQueryKey } from '../../hooks/queryKeys';
+import { foodVariantsQueryKey } from '../../hooks/queryKeys';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
@@ -14,6 +15,11 @@ import type {
 } from '../../types/foodUnitVariants';
 import { parseDecimalInput } from '../../utils/numericInput';
 import { customNutrientsMatch } from '../../utils/foodDetails';
+import {
+  toDisplayCarbs,
+  toStoredTotalCarbs,
+  type CarbDisplayBasis,
+} from '@workspace/shared';
 
 export const FOOD_VARIANT_FIELDS: (keyof FoodFormData)[] = [
   'servingSize',
@@ -298,28 +304,6 @@ export function hasFoodFormChanges(
   });
 }
 
-export function invalidateFoodCaches(
-  queryClient: QueryClient,
-  foodId: string
-): void {
-  for (const queryKey of [
-    foodVariantsQueryKey(foodId),
-    foodsQueryKey,
-    ['foodsLibrary'],
-    ['foodSearch'],
-    ['foodDetail', foodId],
-    ['favorites'],
-    ['meals'],
-    ['mealDetail'],
-    ['mealPlans'],
-    ['mealPlanTemplate'],
-    ['dailySummary'],
-    ['foodEntryMealDetail'],
-  ]) {
-    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
-  }
-}
-
 function updateFoodVariantCache(
   queryClient: QueryClient,
   updatedVariant: FoodVariantDetail
@@ -412,14 +396,20 @@ export function buildVariantFromInitialValues(
 }
 
 export function buildFormValuesFromVariant(
-  variant: FoodUnitVariant
+  variant: FoodUnitVariant,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): Partial<FoodFormData> {
+  const displayCarbs = toDisplayCarbs(
+    variant.carbs,
+    variant.dietary_fiber ?? 0,
+    carbDisplayBasis
+  );
   return {
     servingSize: String(variant.serving_size),
     servingUnit: variant.serving_unit,
     calories: String(variant.calories),
     protein: String(variant.protein),
-    carbs: String(variant.carbs),
+    carbs: String(displayCarbs),
     fat: String(variant.fat),
     fiber: variant.dietary_fiber != null ? String(variant.dietary_fiber) : '',
     saturatedFat:
@@ -449,6 +439,7 @@ export async function persistFoodEdits({
   variantInitialValues,
   variantInitialCustomNutrients,
   foodInitialValues,
+  carbDisplayBasis = 'total',
 }: {
   queryClient: QueryClient;
   foodId: string;
@@ -459,6 +450,7 @@ export async function persistFoodEdits({
   /** The variant's stored custom-nutrient values, to detect custom-only edits. */
   variantInitialCustomNutrients?: Record<string, string | number> | null;
   foodInitialValues: Partial<FoodFormData>;
+  carbDisplayBasis?: CarbDisplayBasis;
 }): Promise<boolean> {
   // Custom nutrients live outside the form fields, so a change to them alone
   // must still count as a variant change or it is never sent.
@@ -486,7 +478,11 @@ export async function persistFoodEdits({
         serving_unit: data.servingUnit || 'serving',
         calories: parseDecimalInput(data.calories) || 0,
         protein: parseDecimalInput(data.protein) || 0,
-        carbs: parseDecimalInput(data.carbs) || 0,
+        carbs: toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        ),
         fat: parseDecimalInput(data.fat) || 0,
         dietary_fiber: parseOptional(data.fiber),
         saturated_fat: parseOptional(data.saturatedFat),

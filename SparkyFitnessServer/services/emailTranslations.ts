@@ -9,7 +9,8 @@ import { findUserIdByEmail } from '../models/userRepository.js';
 // disk can never leave a mail without a subject or body.
 import enCatalog from '../locales/en/translation.json' with { type: 'json' };
 
-export type EmailTemplateKey = 'passwordReset' | 'mfaCode' | 'magicLink';
+export type EmailTemplateKey =
+  'passwordReset' | 'mfaCode' | 'magicLink' | 'emailVerification';
 
 export interface EmailTemplate {
   subject: string;
@@ -44,12 +45,14 @@ interface RawEmailCatalog {
   passwordReset: PasswordResetStrings;
   mfaCode: MfaCodeStrings;
   magicLink: MagicLinkStrings;
+  emailVerification: MagicLinkStrings;
 }
 
 type EmailCatalog = Partial<{
   passwordReset: Partial<PasswordResetStrings>;
   mfaCode: Partial<MfaCodeStrings>;
   magicLink: Partial<MagicLinkStrings>;
+  emailVerification: Partial<MagicLinkStrings>;
 }>;
 
 export const DEFAULT_EMAIL_LANGUAGE = 'en';
@@ -247,6 +250,45 @@ function buildMagicLink(
 }
 
 /**
+ * Builds HTML and text versions of the email verification email.
+ */
+function buildEmailVerification(
+  pick: (field: keyof MagicLinkStrings) => string,
+  values: Record<string, string>
+): EmailTemplate {
+  const intro = pick('intro');
+  const actionPrompt = pick('actionPrompt');
+  const expiry = pick('expiry');
+  const ignoreNotice = pick('ignoreNotice');
+  const verifyUrl = values.verifyUrl || '';
+  const escapedUrl = escapeHtml(verifyUrl);
+
+  const bodyHtml = [
+    `<p>${escapeHtml(intro)}</p>`,
+    `<p>${escapeHtml(actionPrompt)}</p>`,
+    `<p><a href="${escapedUrl}">${escapedUrl}</a></p>`,
+    `<p>${escapeHtml(expiry)}</p>`,
+    `<p>${escapeHtml(ignoreNotice)}</p>`,
+  ].join('');
+
+  const bodyText = [
+    intro,
+    actionPrompt,
+    '',
+    verifyUrl,
+    '',
+    expiry,
+    ignoreNotice,
+  ].join('\n');
+
+  return {
+    subject: pick('subject'),
+    bodyHtml,
+    bodyText,
+  };
+}
+
+/**
  * Returns subject and bodies of an email in the requested language. Each
  * sentence falls back to English on its own when the language has no file or
  * the file lacks that string. HTML markup and link tags are constructed in
@@ -279,6 +321,8 @@ export function getEmailTemplate(
       return buildMfaCode(pick, values);
     case 'magicLink':
       return buildMagicLink(pick, values);
+    case 'emailVerification':
+      return buildEmailVerification(pick, values);
   }
 }
 

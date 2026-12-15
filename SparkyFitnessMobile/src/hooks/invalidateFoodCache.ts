@@ -8,6 +8,7 @@ import {
   fastingRootQueryKey,
   foodEntriesRangeRootQueryKey,
   foodsQueryKey,
+  foodVariantsQueryKey,
   waterIntakeLogQueryKey,
 } from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
@@ -59,4 +60,27 @@ export function invalidateFoodCache(
     queryKey: foodEntriesRangeRootQueryKey,
     refetchType: 'all',
   });
+}
+
+/** Refreshes everything that shows a library food after the food itself changed. */
+export function invalidateFoodCaches(
+  queryClient: QueryClient,
+  foodId: string
+): void {
+  for (const queryKey of [
+    foodVariantsQueryKey(foodId),
+    foodsQueryKey,
+    ['foodsLibrary'],
+    ['foodSearch'],
+    ['foodDetail', foodId],
+    ['favorites'],
+    ['meals'],
+    ['mealDetail'],
+    ['mealPlans'],
+    ['mealPlanTemplate'],
+    ['dailySummary'],
+    ['foodEntryMealDetail'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  }
 }

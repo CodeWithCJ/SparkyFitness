@@ -10,9 +10,18 @@ import { getResolvedExerciseCaloriesRange } from '../services/exerciseCalorieRan
 import { getExerciseAlternatives } from '../services/exerciseAlternativesService.js';
 import { setWorkoutFeedbackForEntry } from '../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
+import { getWorkoutCoachingSettings } from '../services/workoutCoachingService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { manageExerciseInput } from '../ai/tools/schemas/exercise.js';
 import { withFixedActor } from '../db/poolManager.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  fillEmptyEntryMusclesForUser,
+  findOwnExercisesNamed,
+  hasAssistedPlannedSets,
+  mergeExercises,
+  MergeExercisesError,
+} from '../models/exerciseMerge.js';
 
 vi.mock('../services/exerciseService', () => ({
   default: {
@@ -24,6 +33,7 @@ vi.mock('../services/exerciseService', () => ({
     updateExerciseEntry: vi.fn(),
     deleteExerciseEntry: vi.fn(),
     getExerciseById: vi.fn(),
+    updateExercise: vi.fn(),
     getExerciseProgressData: vi.fn(),
     logWorkoutPresetGrouped: vi.fn(),
     createGroupedWorkoutSession: vi.fn(),
@@ -50,6 +60,7 @@ vi.mock('../models/exercise', () => ({
 vi.mock('../models/exerciseEntry', () => ({
   default: {
     getExerciseDiaryRange: vi.fn(),
+    getExerciseDiaryPage: vi.fn(),
     getDailyExerciseTotalsRange: vi.fn(),
     getRecentExerciseEntries: vi.fn(),
     getExerciseUsage: vi.fn(),
@@ -60,6 +71,24 @@ vi.mock('../models/workoutPresetRepository', () => ({
     getWorkoutPresetByName: vi.fn(),
   },
 }));
+vi.mock('../models/exerciseMerge', () => {
+  class MergeExercisesError extends Error {
+    constructor(
+      public readonly code: string,
+      message: string
+    ) {
+      super(message);
+    }
+  }
+  return {
+    ACTIVE_CALORIES: 'Active Calories',
+    mergeExercises: vi.fn(),
+    findOwnExercisesNamed: vi.fn().mockResolvedValue([]),
+    hasAssistedPlannedSets: vi.fn().mockResolvedValue(false),
+    fillEmptyEntryMusclesForUser: vi.fn(),
+    MergeExercisesError,
+  };
+});
 vi.mock('../services/exerciseCalorieRangeService', () => ({
   getResolvedExerciseCaloriesRange: vi.fn(),
   getResolvedExerciseCaloriesTotal: vi.fn(),
@@ -76,6 +105,7 @@ vi.mock('../services/workoutCoachingService', () => {
   class WorkoutSessionNotFoundError extends Error {}
   return {
     setWorkoutFeedbackForEntry: vi.fn(),
+    getWorkoutCoachingSettings: vi.fn(),
     WorkoutEntryNotInSessionError,
     WorkoutSessionNotFoundError,
   };
@@ -136,6 +166,24 @@ describe('sparky_manage_exercise validation', () => {
 });
 
 describe('search_exercises', () => {
+  it('passes each listed equipment name as a filter of its own', async () => {
+    vi.mocked(exerciseService.searchExercisesPaginated).mockResolvedValue({
+      exercises: [],
+      totalCount: 0,
+    });
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'search_exercises',
+        searchTerm: 'row',
+        equipment: ['barbell', 'dumbbell'],
+      },
+      opts
+    );
+    expect(
+      vi.mocked(exerciseService.searchExercisesPaginated).mock.calls[0]?.[3]
+    ).toEqual(['barbell', 'dumbbell']);
+  });
+
   it('renders the paginated catalog matches', async () => {
     vi.mocked(exerciseService.searchExercisesPaginated).mockResolvedValue({
       exercises: [
@@ -276,7 +324,9 @@ describe('create_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise "Running" created.');
+    expect(result).toBe(
+      `✅ Exercise "Running" already exists (ID: ${EXERCISE_ID}); nothing was created.`
+    );
     expect(exerciseService.createExercise).not.toHaveBeenCalled();
   });
 
@@ -292,7 +342,9 @@ describe('create_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise "Jump Rope" created.');
+    expect(result).toBe(
+      `✅ Exercise "Jump Rope" created (ID: ${EXERCISE_ID}). No primary muscles set, so its sets don't count toward muscle coverage in training_review and suggest_alternatives can't match on it until update_exercise sets primary_muscles.`
+    );
     expect(exerciseService.createExercise).toHaveBeenCalledWith('user-1', {
       name: 'Jump Rope',
       category: 'custom',
@@ -351,11 +403,150 @@ describe('create_exercise', () => {
       opts
     );
 
-    expect(result).toBe('✅ Exercise "Plank" created.');
+    expect(result).toContain(
+      `✅ Exercise "Plank" created (ID: ${EXERCISE_ID}).`
+    );
     expect(exerciseService.createExercise).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({ name: 'Plank', modality: 'duration' })
     );
+  });
+
+  it('stores muscles and equipment as the exercise editors resolve them', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Chin Up',
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'create_exercise',
+        name: 'Chin Up',
+        primary_muscles: 'Lats, Biceps, lats',
+        secondary_muscles: ['rear delts', 'Grip'],
+        equipment: ['Pull-up bar', 'Olympic Bar 20kg'],
+      },
+      opts
+    );
+
+    expect(exerciseService.createExercise).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        primary_muscles: ['lats', 'biceps'],
+        secondary_muscles: ['shoulders', 'Grip'],
+        equipment: ['body only', 'Olympic Bar 20kg'],
+      })
+    );
+    expect(result).toBe(
+      `✅ Exercise "Chin Up" created (ID: ${EXERCISE_ID}). Kept as written, not a known muscle: Grip. training_review and suggest_alternatives only count the known muscle names. Kept as written, not standard equipment: Olympic Bar 20kg (fine for the user's own named bar or machine).`
+    );
+  });
+
+  it('names close exercises with muscles when none were given', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      {
+        id: EXERCISE_ID_2,
+        name: 'Deadlift (Barbell)',
+        primary_muscles: ['hamstrings', 'glutes'],
+      },
+      { id: 'no-muscles', name: 'Deadlift Wide Grip', primary_muscles: [] },
+    ]);
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Deadlift',
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'create_exercise', name: 'Deadlift' },
+      opts
+    );
+
+    expect(result).toBe(
+      `✅ Exercise "Deadlift" created (ID: ${EXERCISE_ID}). No primary muscles set, so its sets don't count toward muscle coverage in training_review and suggest_alternatives can't match on it until update_exercise sets primary_muscles. Similar exercises: "Deadlift (Barbell)" (ID: ${EXERCISE_ID_2}): hamstrings, glutes.`
+    );
+  });
+
+  it('searches word by word when the full name finds only the new exercise', async () => {
+    vi.mocked(exerciseService.searchExercises).mockImplementation(
+      async (_u, term) =>
+        // The new exercise is found only once it exists.
+        term === 'Row (Plate Loaded)'
+          ? vi.mocked(exerciseService.createExercise).mock.calls.length > 0
+            ? [
+                {
+                  id: EXERCISE_ID,
+                  name: 'Row (Plate Loaded)',
+                  primary_muscles: [],
+                },
+                // A legacy `[null]` list holds no muscles.
+                {
+                  id: 'legacy-row',
+                  name: 'Row (Plate Loaded) Legacy',
+                  primary_muscles: [null],
+                },
+              ]
+            : []
+          : term === 'row'
+            ? [
+                {
+                  id: EXERCISE_ID_2,
+                  name: 'Barbell Row',
+                  primary_muscles: ['lats'],
+                },
+              ]
+            : []
+    );
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Row (Plate Loaded)',
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'create_exercise', name: 'Row (Plate Loaded)' },
+      opts
+    );
+
+    expect(result).toContain(
+      `Similar exercises: "Barbell Row" (ID: ${EXERCISE_ID_2}): lats.`
+    );
+  });
+
+  it('leaves an existing exercise unchanged and says how to set its muscles', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID, name: 'Chin Up', user_id: 'user-1' },
+    ]);
+    const own = await tools.sparky_manage_exercise.execute!(
+      { action: 'create_exercise', name: 'chin up', primary_muscles: ['lats'] },
+      opts
+    );
+    expect(own).toBe(
+      `✅ Exercise "Chin Up" already exists (ID: ${EXERCISE_ID}); nothing was created. Nothing was changed on it: use update_exercise to set its muscles or equipment.`
+    );
+    // A family delegate can't use update_exercise, so isn't sent there.
+    const delegate = await withFixedActor('family-delegate', () =>
+      tools.sparky_manage_exercise.execute!(
+        {
+          action: 'create_exercise',
+          name: 'chin up',
+          primary_muscles: ['lats'],
+        },
+        opts
+      )
+    );
+    expect(delegate).toBe(
+      `✅ Exercise "Chin Up" already exists (ID: ${EXERCISE_ID}); nothing was created. Nothing was changed on it: only the account owner can edit its muscles or equipment.`
+    );
+
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID, name: 'Chin Up', user_id: null },
+    ]);
+    const library = await tools.sparky_manage_exercise.execute!(
+      { action: 'create_exercise', name: 'Chin Up', equipment: 'barbell' },
+      opts
+    );
+    expect(library).toContain("It is not the user's own");
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
   });
 
   it('rejects a modality outside the enum', async () => {
@@ -467,6 +658,138 @@ describe('log_exercise', () => {
     expect(result).toMatch(/^Error \[VALIDATION\]/);
     expect(result).toContain('entry_date');
     expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('passes a negative (assisted) weight on to the insert', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(result).toContain('Exercise logged');
+    const [, , data] = vi.mocked(exerciseService.createExerciseEntry).mock
+      .calls[0];
+    expect(data.sets?.[0]).toMatchObject({ reps: 8, weight: -20 });
+  });
+
+  it('refuses a negative weight before creating a new exercise for it', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_name: 'Assisted Dips',
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(result).toContain('Nothing was logged');
+    expect(result).toContain('modality: bodyweight_reps');
+    expect(exerciseService.createExercise).not.toHaveBeenCalled();
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('says why when the exercise is not a bodyweight one', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+      new ValidationError(
+        'Negative weight is only valid on a bodyweight exercise.'
+      )
+    );
+    const logged = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(logged).toContain(
+      'Nothing was logged. Negative weight is only valid on a bodyweight exercise.'
+    );
+
+    vi.mocked(exerciseService.updateExerciseEntry).mockRejectedValue(
+      new ValidationError(
+        'Negative weight is only valid on a bodyweight exercise.'
+      )
+    );
+    const updated = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -20 }],
+      },
+      opts
+    );
+    expect(updated).toContain(
+      'Nothing was changed. Negative weight is only valid on a bodyweight exercise.'
+    );
+  });
+
+  it('removes the exercise it created when the insert is refused', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    vi.mocked(exerciseService.createExercise).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Sled Push',
+    } as any);
+    vi.mocked(exerciseDb.getExerciseDeletionImpact).mockResolvedValue({
+      totalReferences: 0,
+    } as any);
+    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+      new ValidationError('Some rule the insert checks.')
+    );
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_name: 'Sled Push',
+        entry_date: '2026-06-10',
+        sets: [{ reps: 8, weight: 40 }],
+      },
+      opts
+    );
+    expect(result).toContain(
+      'Nothing was logged. Some rule the insert checks.'
+    );
+    expect(exerciseService.deleteExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID
+    );
+  });
+
+  it('update_exercise_entry passes a negative weight on, and still caps it', async () => {
+    vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue(
+      undefined as never
+    );
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -12.5 }],
+      },
+      opts
+    );
+    const [, , , data] = vi.mocked(exerciseService.updateExerciseEntry).mock
+      .calls[0];
+    expect(data.sets?.[0]).toMatchObject({ weight: -12.5 });
+
+    vi.mocked(exerciseService.updateExerciseEntry).mockClear();
+    const tooBig = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise_entry',
+        entry_id: ENTRY_ID,
+        sets: [{ reps: 8, weight: -100_000_000 }],
+      },
+      opts
+    );
+    expect(String(tooBig)).toContain('weight');
+    expect(exerciseService.updateExerciseEntry).not.toHaveBeenCalled();
   });
 
   it('update_exercise_entry remaps a single misfiled start_date to entry_date and moves the entry', async () => {
@@ -1392,10 +1715,13 @@ describe('log_workout', () => {
   it('rejects a deeply nested set as invalid input, not a database error', async () => {
     mockLibrary();
     mockSession();
-    let set: Record<string, unknown> = { reps: 1 };
-    for (let i = 0; i < 20000; i++) set = { sets: [set] };
+    // Built as text: JSON.stringify recurses and overflows the stack at this
+    // depth on some platforms, before the code under test is reached.
+    const depth = 20000;
+    const nestedSet =
+      '{"sets":['.repeat(depth) + '{"reps":1}' + ']}'.repeat(depth);
     const result = await logWorkout({
-      exercises: JSON.stringify([{ exercise_name: 'Plank', sets: [set] }]),
+      exercises: `[{"exercise_name":"Plank","sets":[${nestedSet}]}]`,
     });
     expect(result).toContain('Unrecognized key');
     expect(result).not.toContain('DB_ERROR');
@@ -4148,6 +4474,7 @@ describe('get_exercise_details (manage action)', () => {
     expect(result).toBe(
       '### Bench Press\n\n' +
         '*A classic chest press.*\n\n' +
+        `**ID:** ${EXERCISE_ID} (read-only here: a library or shared exercise, or the user acts for another account)\n` +
         '**Category:** Strength\n' +
         '**Equipment:** Barbell\n' +
         '**Muscles:** Chest, Triceps\n\n' +
@@ -4176,6 +4503,444 @@ describe('get_exercise_details (manage action)', () => {
       opts
     );
     expect(result).toBe(NOT_FOUND_RESOURCE_TEXT);
+  });
+});
+
+describe('get_exercise_details shows what update_exercise can change', () => {
+  it('shows the ID, ownership, modality and secondary muscles', async () => {
+    vi.mocked(exerciseService.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Chin Up',
+      category: 'custom',
+      modality: 'bodyweight_reps',
+      equipment: '["body only"]',
+      primary_muscles: '["lats"]',
+      secondary_muscles: '["biceps"]',
+      user_id: 'user-1',
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'get_exercise_details', exercise_id: EXERCISE_ID },
+      opts
+    );
+    expect(result).toBe(
+      '### Chin Up\n\n' +
+        `**ID:** ${EXERCISE_ID} (the user's own; update_exercise can change it)\n` +
+        '**Category:** custom\n' +
+        '**Modality:** bodyweight_reps\n' +
+        '**Equipment:** body only\n' +
+        '**Muscles:** lats\n' +
+        '**Secondary muscles:** biceps\n\n'
+    );
+  });
+});
+
+describe('update_exercise', () => {
+  const ownRow = {
+    id: EXERCISE_ID,
+    name: 'Chin Up',
+    user_id: 'user-1',
+    primary_muscles: null,
+    secondary_muscles: null,
+    equipment: null,
+  };
+
+  it('changes only the given fields and fills empty muscles on logged entries', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue({
+      ...ownRow,
+      primary_muscles: '["lats","biceps"]',
+      secondary_muscles: null,
+      equipment: '["body only"]',
+    });
+    vi.mocked(fillEmptyEntryMusclesForUser).mockResolvedValue(3);
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        primary_muscles: ['Lats', 'biceps'],
+        equipment: 'pull-up bar',
+      },
+      opts
+    );
+
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      { primary_muscles: ['lats', 'biceps'], equipment: ['body only'] }
+    );
+    expect(fillEmptyEntryMusclesForUser).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID
+    );
+    expect(result).toBe(
+      `✅ Exercise "Chin Up" updated (ID: ${EXERCISE_ID}). Primary muscles: lats, biceps; secondary: none; equipment: body only. 3 logged entries without muscles took these.`
+    );
+  });
+
+  it('does not touch entries when no muscles change', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue({
+      ...ownRow,
+      name: 'Chin-Up',
+      category: 'Strength',
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        name: 'Chin-Up',
+        category: 'Strength',
+        description: '',
+      },
+      opts
+    );
+
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      { name: 'Chin-Up', category: 'Strength', description: '' }
+    );
+    expect(fillEmptyEntryMusclesForUser).not.toHaveBeenCalled();
+    expect(result).toContain('✅ Exercise "Chin-Up" updated');
+  });
+
+  it('sets the activity type back to Automatic with null', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue(ownRow);
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        health_activity_type: null,
+      },
+      opts
+    );
+
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      { health_activity_type: null }
+    );
+  });
+
+  it("prefers the user's own exercise when looked up by name, hidden or not", async () => {
+    vi.mocked(findOwnExercisesNamed).mockResolvedValueOnce([
+      { id: EXERCISE_ID, name: 'chin up', is_quick_exercise: true },
+    ]);
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue(ownRow);
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_name: 'Chin Up',
+        calories_per_hour: 400,
+      },
+      opts
+    );
+
+    expect(findOwnExercisesNamed).toHaveBeenCalledWith('user-1', 'Chin Up');
+    expect(exerciseDb.getExerciseById).toHaveBeenCalledWith(
+      EXERCISE_ID,
+      'user-1'
+    );
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      { calories_per_hour: 400 }
+    );
+  });
+
+  it('refuses a library exercise found by name', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID_2, name: 'Chin Up', user_id: null },
+    ]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_name: 'chin up',
+        calories_per_hour: 400,
+      },
+      opts
+    );
+    expect(result).toContain('FORBIDDEN');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('asks for an ID when several own exercises have the name', async () => {
+    vi.mocked(findOwnExercisesNamed).mockResolvedValueOnce([
+      { id: EXERCISE_ID, name: 'Deadlift', is_quick_exercise: false },
+      { id: EXERCISE_ID_2, name: 'deadlift', is_quick_exercise: true },
+    ]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_name: 'Deadlift',
+        primary_muscles: ['hamstrings'],
+      },
+      opts
+    );
+    expect(result).toContain(`${EXERCISE_ID}, ${EXERCISE_ID_2}`);
+    expect(result).toContain('merge_exercises');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('refuses a modality an assisted preset or plan set cannot take', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(hasAssistedPlannedSets).mockResolvedValueOnce(true);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        modality: 'weight_reps',
+      },
+      opts
+    );
+    expect(hasAssistedPlannedSets).toHaveBeenCalledWith('user-1', EXERCISE_ID);
+    expect(result).toContain('negative (assisted) weight');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('allows a bodyweight modality without checking assisted sets', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue(ownRow);
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        modality: 'bodyweight_reps',
+      },
+      opts
+    );
+    expect(hasAssistedPlannedSets).not.toHaveBeenCalled();
+    expect(exerciseService.updateExercise).toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, 'an exercise'],
+    [true, 'a hidden exercise'],
+  ])(
+    'refuses a rename to the name of another own exercise (hidden: %s)',
+    async (hidden, what) => {
+      vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+      vi.mocked(findOwnExercisesNamed).mockResolvedValueOnce([
+        { id: EXERCISE_ID, name: 'Chin Up', is_quick_exercise: false },
+        { id: EXERCISE_ID_2, name: 'Pull Up', is_quick_exercise: hidden },
+      ]);
+      const result = await tools.sparky_manage_exercise.execute!(
+        {
+          action: 'update_exercise',
+          exercise_id: EXERCISE_ID,
+          name: 'pull up',
+        },
+        opts
+      );
+      expect(findOwnExercisesNamed).toHaveBeenCalledWith('user-1', 'pull up');
+      expect(result).toBe(
+        `Error [VALIDATION]: The user already has ${what} named "Pull Up" (ID: ${EXERCISE_ID_2}). Nothing was changed; to combine the two, use merge_exercises.`
+      );
+      expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['Active Calories', 'Walking'],
+    ['Walk', 'Active Calories'],
+  ])('refuses renaming %s to %s', async (from, to) => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      ...ownRow,
+      name: from,
+    });
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'update_exercise', exercise_id: EXERCISE_ID, name: to },
+      opts
+    );
+    expect(result).toBe(
+      'Error [VALIDATION]: "Active Calories" holds the calories health data imports; it can\'t be renamed, and no other exercise can take its name.'
+    );
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('reports a saved update whose entry fill failed, and a rename', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([]);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue({
+      ...ownRow,
+      name: 'Chin-Up',
+      primary_muscles: '["lats"]',
+    });
+    vi.mocked(fillEmptyEntryMusclesForUser).mockRejectedValue(
+      new Error('timeout')
+    );
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        name: 'Chin-Up',
+        primary_muscles: ['lats'],
+      },
+      opts
+    );
+    expect(result).toBe(
+      `✅ Exercise "Chin-Up" updated (ID: ${EXERCISE_ID}). Primary muscles: lats; secondary: none; equipment: none. The logged entries without muscles could not be given them this time. To retry, read the muscles now saved with get_exercise_details and send those to update_exercise with exercise_id=${EXERCISE_ID}. Entries logged before keep the name "Chin Up".`
+    );
+  });
+
+  it('refuses a library exercise', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+      ...ownRow,
+      user_id: null,
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        primary_muscles: ['lats'],
+      },
+      opts
+    );
+    expect(result).toContain('Error [FORBIDDEN]');
+    expect(result).toContain('duplicate_exercise');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('says when the exercise is not found or nothing would change', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(undefined);
+    expect(
+      await tools.sparky_manage_exercise.execute!(
+        { action: 'update_exercise', exercise_id: EXERCISE_ID, name: 'X' },
+        opts
+      )
+    ).toContain('Error [NOT_FOUND]');
+    expect(
+      await tools.sparky_manage_exercise.execute!(
+        { action: 'update_exercise', exercise_id: EXERCISE_ID },
+        opts
+      )
+    ).toContain('Error [VALIDATION]: Nothing to update');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it("refuses update_exercise in a family member's account", async () => {
+    const result = await withFixedActor('family-delegate', () =>
+      tools.sparky_manage_exercise.execute!(
+        {
+          action: 'update_exercise',
+          exercise_id: EXERCISE_ID,
+          primary_muscles: ['lats'],
+        },
+        opts
+      )
+    );
+    expect(result).toContain('Error [FORBIDDEN]');
+    expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+});
+
+describe('merge_exercises', () => {
+  const merged = {
+    keep_exercise_id: EXERCISE_ID,
+    keep_name: 'Deadlift (Barbell)',
+    removed_exercise_ids: [EXERCISE_ID_2],
+    moved_diary_entries: 12,
+    moved_preset_items: 1,
+    moved_plan_items: 0,
+    filled_entry_muscles: 12,
+    other_modality_entries: 2,
+  };
+
+  it('says nothing about renamed entries when no diary entry moved', async () => {
+    vi.mocked(mergeExercises).mockResolvedValue({
+      ...merged,
+      moved_diary_entries: 0,
+      filled_entry_muscles: 0,
+      other_modality_entries: 0,
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'merge_exercises',
+        keep_exercise_id: EXERCISE_ID,
+        remove_exercise_ids: `${EXERCISE_ID_2}`,
+      },
+      opts
+    );
+    expect(result).toBe(
+      `✅ Merged 1 exercise into "Deadlift (Barbell)" (${EXERCISE_ID}) and deleted it. Moved: 1 workout preset item.`
+    );
+  });
+
+  it('merges and reports what moved', async () => {
+    vi.mocked(mergeExercises).mockResolvedValue(merged);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'merge_exercises',
+        keep_exercise_id: EXERCISE_ID,
+        remove_exercise_ids: `${EXERCISE_ID_2}`,
+      },
+      opts
+    );
+    expect(mergeExercises).toHaveBeenCalledWith('user-1', EXERCISE_ID, [
+      EXERCISE_ID_2,
+    ]);
+    expect(result).toBe(
+      `✅ Merged 1 exercise into "Deadlift (Barbell)" (${EXERCISE_ID}) and deleted it. Moved: 12 diary entries, 1 workout preset item. The moved entries now carry the name "Deadlift (Barbell)", so progress shows one series and personal records count them with the kept exercise's entries of that name; their sets are as logged. 12 entries without muscles took the kept exercise's. 2 moved entries were logged with another modality than the kept exercise's and keep it.`
+    );
+  });
+
+  it('never infers the merge from its ids alone', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        keep_exercise_id: EXERCISE_ID,
+        remove_exercise_ids: [EXERCISE_ID_2],
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(mergeExercises).not.toHaveBeenCalled();
+  });
+
+  it('turns merge refusals into tool errors', async () => {
+    vi.mocked(mergeExercises).mockRejectedValue(
+      new MergeExercisesError('FORBIDDEN', 'Another account uses x')
+    );
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'merge_exercises',
+        keep_exercise_id: EXERCISE_ID,
+        remove_exercise_ids: [EXERCISE_ID_2],
+      },
+      opts
+    );
+    expect(result).toBe('Error [FORBIDDEN]: Another account uses x');
+  });
+
+  it("refuses merge_exercises in a family member's account", async () => {
+    const result = await withFixedActor('family-delegate', () =>
+      tools.sparky_manage_exercise.execute!(
+        {
+          action: 'merge_exercises',
+          keep_exercise_id: EXERCISE_ID,
+          remove_exercise_ids: [EXERCISE_ID_2],
+        },
+        opts
+      )
+    );
+    expect(result).toContain('Error [FORBIDDEN]');
+    expect(mergeExercises).not.toHaveBeenCalled();
+  });
+
+  it('rejects merge_exercises without remove_exercise_ids', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'merge_exercises', keep_exercise_id: EXERCISE_ID },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(mergeExercises).not.toHaveBeenCalled();
   });
 });
 
@@ -4321,11 +5086,13 @@ describe('sparky_get_exercise_details', () => {
         name: 'Bench Press',
         category: 'Strength',
         muscle_groups: ['Chest', 'Triceps'],
+        secondary_muscles: [],
         equipment: ['Barbell'],
         level: 'intermediate',
         calories_per_hour: 400,
         description: null,
         is_custom: false,
+        own: true,
         instructions: ['Lie on the bench.'],
         images: [],
       })
@@ -4414,9 +5181,10 @@ describe('sparky_search_exercises', () => {
 
 describe('sparky_get_exercise_diary', () => {
   it('lets a single date override the range and wraps entries plus sets', async () => {
-    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
       entries: [{ id: 'ee-1' }],
       sets: [{ id: 's-1' }],
+      totalCount: 1,
     });
 
     const result = await tools.sparky_get_exercise_diary.execute!(
@@ -4428,29 +5196,175 @@ describe('sparky_get_exercise_diary', () => {
       JSON.stringify({
         start_date: '2026-06-10',
         end_date: '2026-06-10',
+        total_count: 1,
+        has_more: false,
+        next_offset: null,
         entries: [{ id: 'ee-1' }],
         sets: [{ id: 's-1' }],
       })
     );
-    expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
       'user-1',
       '2026-06-10',
-      '2026-06-10'
+      '2026-06-10',
+      { limit: 20, offset: 0, includeDailyEnergy: false }
     );
   });
 
   it('defaults to today (UTC) when no dates are given', async () => {
-    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
       entries: [],
       sets: [],
+      totalCount: 0,
     });
     await tools.sparky_get_exercise_diary.execute!({}, opts);
     const today = todayInZone('UTC');
-    expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
       'user-1',
       today,
-      today
+      today,
+      { limit: 20, offset: 0, includeDailyEnergy: false }
     );
+  });
+
+  it('reads limit and offset sent as strings, and clamps a limit over the maximum', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [],
+      sets: [],
+      totalCount: 0,
+    });
+    await tools.sparky_get_exercise_diary.execute!(
+      {
+        date: '2026-06-10',
+        limit: '5' as unknown as number,
+        offset: null as unknown as number,
+      },
+      opts
+    );
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-10',
+      '2026-06-10',
+      { limit: 5, offset: 0, includeDailyEnergy: false }
+    );
+
+    await tools.sparky_get_exercise_diary.execute!(
+      { date: '2026-06-10', limit: 200 },
+      opts
+    );
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenLastCalledWith(
+      'user-1',
+      '2026-06-10',
+      '2026-06-10',
+      { limit: 50, offset: 0, includeDailyEnergy: false }
+    );
+
+    // Only whole numbers are read from strings.
+    const hex = await tools.sparky_get_exercise_diary.execute!(
+      { date: '2026-06-10', offset: '0x10' as unknown as number },
+      opts
+    );
+    expect(String(hex)).toContain('offset');
+    // A digit string too big for the database is refused here as well.
+    const huge = await tools.sparky_get_exercise_diary.execute!(
+      {
+        date: '2026-06-10',
+        offset: '99999999999999999999' as unknown as number,
+      },
+      opts
+    );
+    expect(String(huge)).toContain('offset');
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('pages a range and says where the next page starts', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [{ id: 'ee-21' }, { id: 'ee-22' }],
+      sets: [],
+      totalCount: 45,
+    });
+
+    const result = JSON.parse(
+      (await tools.sparky_get_exercise_diary.execute!(
+        {
+          start_date: '2026-06-01',
+          end_date: '2026-06-14',
+          limit: 2,
+          offset: 20,
+          include_daily_energy: 'true' as unknown as boolean, // as models send it
+        },
+        opts
+      )) as string
+    );
+
+    expect(result).toMatchObject({
+      total_count: 45,
+      has_more: true,
+      next_offset: 22,
+    });
+    expect(exerciseEntryDb.getExerciseDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-01',
+      '2026-06-14',
+      { limit: 2, offset: 20, includeDailyEnergy: true }
+    );
+  });
+
+  it('drops catalog fields that repeat the entry and rounds long fractions to four digits', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryPage).mockResolvedValue({
+      entries: [
+        {
+          id: 'ee-1',
+          exercise_name: 'Running',
+          category: 'Cardio',
+          exercise_name_from_catalog: 'Running',
+          exercise_category_from_catalog: 'Cardio',
+          duration_minutes: 25.001942133903505,
+          calories_burned: 209.16179544985798,
+          distance: 2.82,
+          avg_heart_rate: 148,
+          avg_speed_mps: 0.004321987,
+          elevation_gain_meters: 12345.678,
+        },
+        {
+          id: 'ee-2',
+          exercise_name: 'Morning run',
+          category: 'custom',
+          exercise_name_from_catalog: 'Running',
+          exercise_category_from_catalog: 'Cardio',
+        },
+      ],
+      sets: [],
+      totalCount: 2,
+    });
+
+    const result = JSON.parse(
+      (await tools.sparky_get_exercise_diary.execute!(
+        { date: '2026-06-10' },
+        opts
+      )) as string
+    );
+
+    expect(result.entries).toEqual([
+      {
+        id: 'ee-1',
+        exercise_name: 'Running',
+        category: 'Cardio',
+        duration_minutes: 25,
+        calories_burned: 209.2,
+        distance: 2.82,
+        avg_heart_rate: 148,
+        avg_speed_mps: 0.004322,
+        elevation_gain_meters: 12345.7,
+      },
+      {
+        id: 'ee-2',
+        exercise_name: 'Morning run',
+        category: 'custom',
+        exercise_name_from_catalog: 'Running',
+        exercise_category_from_catalog: 'Cardio',
+      },
+    ]);
   });
 });
 
@@ -5263,6 +6177,13 @@ describe('rate_workout (manage action)', () => {
 });
 
 describe('get_workout_coaching (manage action)', () => {
+  beforeEach(() => {
+    vi.mocked(getWorkoutCoachingSettings).mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: true,
+    });
+  });
+
   const baseSignal = {
     exercise_id: EXERCISE_ID,
     last_performed_date: '2026-09-24',
@@ -5316,6 +6237,27 @@ describe('get_workout_coaching (manage action)', () => {
         '- **Cable Fly** (last done 2026-09-24): done in most recent workouts; consider a variation (suggest_alternatives)\n\n' +
         'The user can decline any change in the app ("Use my usual").'
     );
+  });
+
+  it('leaves the variation hint out when it is turned off', async () => {
+    vi.mocked(exerciseService.getExerciseById).mockResolvedValue({
+      id: EXERCISE_ID,
+      name: 'Cable Fly',
+    });
+    vi.mocked(getWorkoutCoachingSettings).mockResolvedValue({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+    vi.mocked(getWorkoutCoachingSignals).mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [{ ...baseSignal, sessions_in_variation_window: 7 }],
+    });
+    const result = await tools.sparky_manage_exercise.execute!(
+      { action: 'get_workout_coaching', exercise_id: EXERCISE_ID },
+      opts
+    );
+    expect(result).not.toContain('consider a variation');
+    expect(result).toContain('no change: normal progression');
   });
 
   it('says when adaptive suggestions are off', async () => {

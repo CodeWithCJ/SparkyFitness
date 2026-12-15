@@ -283,3 +283,20 @@ export const getFoodDetailsV2 = async (
     params,
   });
 };
+
+export interface LastLoggedPortion {
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+}
+
+/** The amount and unit the person last logged for a food, or null (#3929). */
+export const getLastLoggedPortion = async (
+  foodId: string
+): Promise<LastLoggedPortion | null> => {
+  const response = await apiCall<LastLoggedPortion | null>(
+    `/food-entries/last-portion/${foodId}`,
+    { method: 'GET', suppress404Toast: true }
+  );
+  return response ?? null;
+};

@@ -44,6 +44,7 @@ import {
 } from '../services/storage';
 import { addLog } from '../services/LogService';
 import { useSideInsets } from '../hooks/useVerticalBar';
+import ForgotPasswordLink from './ForgotPasswordLink';
 
 interface ReauthModalProps {
   visible: boolean;
@@ -496,6 +497,7 @@ const ReauthModal: React.FC<ReauthModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"
@@ -588,6 +590,15 @@ const ReauthModal: React.FC<ReauthModalProps> = ({
                         autoComplete="password"
                       />
                     </View>
+                    {authSettings?.email.enabled === true && (
+                      <ForgotPasswordLink
+                        serverUrl={currentUrl}
+                        initialEmail={email}
+                        proxyHeaders={proxyHeadersToRecord(
+                          config?.proxyHeaders
+                        )}
+                      />
+                    )}
                   </>
                 )}
 

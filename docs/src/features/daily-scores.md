@@ -1,0 +1,82 @@
+# Daily Scores
+
+Three rings for the day, on the Diary and on the app's Dashboard. Each runs from 0 to 100 and is judged against your own recent history, not an age table.
+
+1. Open the **Diary** and find the **Daily scores** card.
+2. Press **What moved them** under a ring.
+3. Read the parts that built the number.
+
+## If it does not work
+
+A ring with no data, or one that stays on **Learning**, means no device data arrived yet. Check that a device sends HRV, resting heart rate or sleep; 14 nights are needed before the score is judged.
+
+![The Daily scores card: Recovery, Strain and Sleep](/screenshots/diary/cards/daily-scores.png)
+
+| Ring | Answers | Needs |
+| --- | --- | --- |
+| Recovery | How recovered do you look this morning? | Overnight HRV or resting heart rate |
+| Strain | How much did the day ask? | Workouts, or heart rate during the day |
+| Sleep | How well did you sleep? | A sleep record from any source |
+
+**What moved them** opens the parts behind a score. A score with no data says no data. It is never 0.
+
+## Recovery
+
+| Part | Weight | Judged against |
+| --- | --- | --- |
+| HRV | 45% | The last 7 nights against your usual range |
+| Resting heart rate | 30% | The last 7 nights against your usual range |
+| Recent sleep | 25% | The last 7 days against your sleep need |
+| Training form | none | Shown as context, not scored |
+
+**Your usual range** is the median of the 60 nights before the last 7, give or take half a standard deviation. The band needs 14 nights, and the last-7 average needs at least 3 nights in it. A new device starts its own range: Apple Health reports SDNN, while Garmin and Oura report RMSSD.
+
+High is 70 and above, moderate 45 to 69, low below 45. HRV above your usual, or resting heart rate below it, is never punished.
+
+## Strain
+
+Your day against your own hardest day. The anchor is the 95th-percentile day of the last 90 days, never below 100. With fewer than 14 days of load a default of 250 is used and the ring says it is still learning.
+
+**Load** is minutes in a zone times the zone number. **Lifting** counts from the sets when that gives more: session effort × minutes × 0.5. **All-day heart rate** counts only in zone 2 and above, and adds at most 15% of the anchor. A watch workout and a lifting session for the same time count once.
+
+The bands describe the day; they never set a target. Under 10 is rest, 10 to 39 light, 40 to 69 moderate, 70 to 89 hard, 90 and above very hard.
+
+## Sleep
+
+Every night gets a SparkyFitness score, from any source. A device's own score is kept beside it, and the screen shows the device's number when there is one, labelled with the source. Sparky's score stands in for a night the source did not score.
+
+| Part | Weight | Full marks |
+| --- | --- | --- |
+| Time asleep | 45 | At your sleep need, and a need under 7 hours is read as 7 |
+| Regular schedule | 25 | Mid-sleep spread of 30 minutes or less over the last 7 nights |
+| Interruptions | 20 | Little awake time and few awakenings, or efficiency when only that is known |
+| Deep and REM | 10 | Deep 10 to 25% and REM 15 to 30% of sleep |
+
+A part with no data drops out and the rest are rescaled, so a source without sleep stages is not marked down. The score is worked out when the night is saved.
+
+## The formula
+
+```
+raw load = workout load + all-day heart rate load
+strain   = 100 × ln(1 + 4 × raw load / anchor) / ln(1 + 4), at most 100
+```
+
+Workout load is the Edwards method: minutes in each heart-rate zone times the zone number. A workout with no heart rate counts as moderate. Lifting keeps heart rate low, so it is counted from the sets when that gives more: session effort × minutes × 0.5, where a set's effort is `10 − RIR`, else its RPE, and a working set with neither counts as RPE 8. A watch workout and a logged lifting session for the same time count once.
+
+## Recovery caps
+
+The score is held at 69 or below when the HRV part or the resting rate part falls below 40. Respiration more than 2 standard deviations above your usual, or skin temperature above it two nights running, caps the score too. They are warnings, never diagnoses. A measure shows **Learning** until it has 14 baseline nights.
+
+## Training load
+
+Recovery, strain and sleep sit beside a training-load card that compares this week with your usual week. The acute:chronic ratio is descriptive: it says how the week compares, not whether you are at risk.
+
+## API and upgrading
+
+The figures come from `GET /api/reports/daily-scores`, and the app and the website draw the same numbers. A night's score is worked out when the night is saved, so older nights keep the score they had.
+
+## What it is not
+
+Not a diagnosis, and no way to predict illness or injury. The scores do not compare one person with another, and the training-load ratio is descriptive: nothing says "danger". The figures come from `GET /api/reports/daily-scores`.
+
+Next step: [Reports](/features/reports) to carry on from here.

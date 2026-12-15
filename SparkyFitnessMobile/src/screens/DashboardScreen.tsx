@@ -5,7 +5,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import { hasSupplementNutrition, isShownByFeature } from '@workspace/shared';
+import {
+  hasSupplementNutrition,
+  isShownByFeature,
+  toDisplayCarbs,
+} from '@workspace/shared';
 import React, {
   useCallback,
   useEffect,
@@ -59,6 +63,7 @@ import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
+import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -93,6 +98,8 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
+  dailyScoresRootQueryKey,
+  waterContainersQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -530,6 +537,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const trainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.trainingLoadCardVisible
   );
+  const dailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.dailyScoresCardVisible
+  );
 
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
@@ -586,6 +596,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       refetchCaffeine(),
       // The intake curve cards and FastingCard own their own queries; nudge them on pull-to-refresh.
       invalidateIntakeKinetics(queryClient),
+      // HydrationCard water containers / quick-add drinks can change on web or another device.
+      queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
@@ -611,6 +623,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
         : Promise.resolve(),
+      // DailyScoresDashboardCard owns its query too.
+      dailyScoresCardVisible
+        ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
+        : Promise.resolve(),
     ]);
     setRefreshing(false);
   }, [
@@ -622,6 +638,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     refetchNutrientPrefs,
     refetchCaffeine,
     trainingLoadCardVisible,
+    dailyScoresCardVisible,
     challengesCardVisible,
     queryClient,
   ]);
@@ -777,7 +794,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }
 
     const { eaten, burned, remaining, goal, progress } = summary.calorieBalance;
-    const showNetCarbs = preferences.show_net_carbs === true;
+    const showNetCarbs =
+      preferences.show_net_carbs === true ||
+      preferences.carb_display_basis === 'excluding_fiber';
 
     return (
       <ScrollView
@@ -957,7 +976,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           if (nutrientKey === 'protein')
                             goal = summary.protein.goal || undefined;
                           else if (nutrientKey === 'carbs')
-                            goal = summary.carbs.goal || undefined;
+                            goal =
+                              summary.carbs.goal > 0
+                                ? showNetCarbs
+                                  ? toDisplayCarbs(
+                                      summary.carbs.goal,
+                                      summary.fiber.goal ?? 0,
+                                      'excluding_fiber'
+                                    )
+                                  : summary.carbs.goal
+                                : undefined;
                           else if (nutrientKey === 'fat')
                             goal = summary.fat.goal || undefined;
                           else if (nutrientKey === 'dietary_fiber')
@@ -1175,6 +1203,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 return trainingLoadCardVisible ? (
                   <TrainingLoadDashboardCard
                     key="trainingLoad"
+                    navigation={navigation}
+                  />
+                ) : null;
+              case 'dailyScores':
+                return dailyScoresCardVisible ? (
+                  <DailyScoresDashboardCard
+                    key="dailyScores"
                     navigation={navigation}
                   />
                 ) : null;

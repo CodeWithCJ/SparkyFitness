@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Alert, AppState, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { catalogText } from '../helpers/catalogText';
 import {
   __resetNotificationStateForTests,
   cancelAllScheduledNotifications,
@@ -138,14 +139,16 @@ describe('notifications service', () => {
       await registerLocalizedNotificationPresentation();
       expect(mockSetChannel).toHaveBeenLastCalledWith(
         'medication-reminders',
-        expect.objectContaining({ name: 'Przypomnienia o lekach' })
+        expect.objectContaining({
+          name: catalogText('pl', 'notifications.channels.medicationReminders'),
+        })
       );
       expect(mockSetCategory).toHaveBeenCalledWith(
         'medication-reminder',
         expect.arrayContaining([
           expect.objectContaining({
             identifier: 'medication-taken',
-            buttonTitle: 'Oznacz jako przyjęty',
+            buttonTitle: catalogText('pl', 'notifications.actions.logAsTaken'),
           }),
         ])
       );

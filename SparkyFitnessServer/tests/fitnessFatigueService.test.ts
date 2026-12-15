@@ -49,11 +49,18 @@ const zones = vi.mocked(heartRateZoneService);
 const noVitals = {
   sleepHours: null,
   restingHeartRate: null,
-  restingHeartRateBaseline: null,
-  restingHeartRateBaselineNights: 0,
   hrv: null,
-  hrvBaseline: null,
-  hrvBaselineNights: 0,
+  respiration: null,
+  skinTemperature: null,
+};
+/** Seven nights of HRV sitting in the person's usual range. */
+const usualHrv = {
+  current: 60,
+  lastNight: 60,
+  recentNights: 7,
+  baseline: 60,
+  spread: 0.1,
+  nights: 40,
 };
 
 describe('getFitnessFatigue', () => {
@@ -97,7 +104,8 @@ describe('getFitnessFatigue', () => {
   it('falls back to the default need when no daily need is stored', async () => {
     repo.getReadinessVitals.mockResolvedValue({ ...noVitals, sleepHours: 4 });
     const result = await getFitnessFatigue('u1', 'u1');
-    expect(result.readiness.factors.sleep).toBe(50);
+    // 4 of the default 8.25 hours, the default Sleep Science uses too.
+    expect(result.readiness.factors.sleep).toBe(48);
   });
 });
 
@@ -115,18 +123,25 @@ describe('getRecoveryScore', () => {
     repo.getReadinessVitals.mockResolvedValue({
       ...noVitals,
       sleepHours: 6,
+      hrv: usualHrv,
     });
     const score = await getRecoveryScore('user-1', '2026-11-04', 8);
-    // Only sleep is known: 6 of the 8 hours needed.
-    expect(score).toBe(75);
+    // HRV in range (0.45 at 100) and 6 of the 8 hours needed (0.25 at 75).
+    expect(score).toBe(91);
     expect(repo.getReadinessVitals).toHaveBeenCalledWith(
       'user-1',
       '2026-11-04',
-      '2026-11-03',
-      '2026-10-20'
+      // The last seven nights, and the 60 before them as the usual.
+      '2026-10-29',
+      '2026-08-30'
     );
     // The caller's need wins over the stored one, which it is replacing.
     expect(sleep.getDailyNeed).not.toHaveBeenCalled();
+  });
+
+  it('is null from sleep alone, without HRV or resting heart rate', async () => {
+    repo.getReadinessVitals.mockResolvedValue({ ...noVitals, sleepHours: 8 });
+    expect(await getRecoveryScore('user-1', '2026-11-04', 8)).toBeNull();
   });
 
   it('is null with no sleep, vitals or training to go on', async () => {

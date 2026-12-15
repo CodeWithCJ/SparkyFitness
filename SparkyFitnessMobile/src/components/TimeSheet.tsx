@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import Button from './ui/Button';
@@ -16,6 +16,8 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
+  SheetScrollBody,
 } from './ui/sheetChrome';
 import { usePreferences } from '../hooks/usePreferences';
 import {
@@ -90,6 +92,11 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     // Seeded at present() so an open sheet doesn't re-seed to "now" on parent
     // re-renders while the value is still empty.
     const [displayed, setDisplayed] = useState('');
+    const [isOpen, setIsOpen] = useState(false);
+
+    const dismissSheet = useCallback(() => {
+      bottomSheetRef.current?.dismiss();
+    }, []);
 
     useImperativeHandle(ref, () => ({
       present: (initialTime?: string) => {
@@ -97,8 +104,26 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
         setDisplayed(dateToTimeString(timeStringToDate(timeToSeed)));
         bottomSheetRef.current?.present();
       },
-      dismiss: () => bottomSheetRef.current?.dismiss(),
+      dismiss: dismissSheet,
     }));
+
+    useSheetHardwareBack(isOpen, dismissSheet);
+
+    const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+      if (toIndex >= 0) {
+        setIsOpen(true);
+      }
+    }, []);
+
+    const handleSheetChange = useCallback((index: number) => {
+      if (index >= 0) {
+        setIsOpen(true);
+      }
+    }, []);
+
+    const handleDismiss = useCallback(() => {
+      setIsOpen(false);
+    }, []);
 
     const renderBackdrop = useSheetBackdrop();
 
@@ -147,8 +172,11 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
         containerComponent={sheetContainer}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
+        onAnimate={handleAnimate}
+        onChange={handleSheetChange}
+        onDismiss={handleDismiss}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2">
+        <SheetScrollBody className="pb-safe-or-5 px-2">
           <DateTimePicker
             mode="single"
             date={timeStringToDate(displayed || value)}
@@ -167,7 +195,7 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
               {t('common.done', { defaultValue: 'Done' })}
             </Button>
           </View>
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

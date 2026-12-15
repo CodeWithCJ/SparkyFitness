@@ -12,14 +12,18 @@ import {
   LayoutAnimation,
   StyleSheet,
 } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { useTranslation } from 'react-i18next';
 
 import AddMenuIconTile, { useAddMenuTintColors } from './AddMenuIconTile';
 import Icon, { type IconName } from './Icon';
-import { useSheetBackdrop, useSheetHardwareBack } from './ui/sheetChrome';
+import {
+  useSheetBackdrop,
+  useSheetHardwareBack,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import {
   ADD_MENU_CARD_LABELS,
   ADD_MENU_ITEM_ICONS,
@@ -678,7 +682,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2.5" style={notchPadding}>
+        <SheetScrollBody className="pb-safe-or-5 px-2.5" style={notchPadding}>
           {showExerciseMenu ? (
             <>
               <View className="flex-row items-center justify-between px-3 pt-1 pb-3">
@@ -816,7 +820,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
               {actionLines}
             </>
           )}
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

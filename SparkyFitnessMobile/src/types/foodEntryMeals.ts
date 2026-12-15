@@ -117,5 +117,5 @@ export interface FoodEntryMealUpdateData {
   unit?: string;
   meal_template_id?: string | null;
   entry_total_servings?: number | null;
-  foods: MealFoodPayload[];
+  foods?: MealFoodPayload[];
 }

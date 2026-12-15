@@ -571,7 +571,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     const calls = vi.mocked(
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
     ).mock.calls;
-    expect(calls[0]![10]).toEqual({ onlyIfSessionHasNoHeartRate: true });
+    expect(calls[0]![11]).toEqual({ onlyIfSessionHasNoHeartRate: true });
     // The overlap the first one would have taken stays with the second.
     expect(calls[1]![3]).toHaveLength(14);
   });

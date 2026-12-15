@@ -16,7 +16,8 @@ const setLoad = (entry: ExerciseProgressResponse, set: ProgressSet): number =>
   effectiveLoadKg(
     set.weight,
     resolveExerciseModality(entry.modality, entry.category),
-    entry.body_weight_kg
+    entry.body_weight_kg,
+    entry.bodyweight_percentage
   );
 
 // Per-entry values come from the shared rule the mobile exercise card uses

@@ -166,6 +166,7 @@ export default function BarcodeSources({ context, disabled, onSelect }: Props) {
         </Text>
       )}
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={visible}
         transparent
         animationType="slide"

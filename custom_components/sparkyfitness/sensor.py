@@ -217,7 +217,13 @@ SENSORS: tuple[SparkySensorDescription, ...] = (
         key="sleep_score",
         translation_key="sleep_score",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _num((d.sleep or {}).get("sleep_score"), 0),
+        # The score the device or provider reported, else Sparky's own for a
+        # night the source did not score (Apple Health, Health Connect, manual).
+        value_fn=lambda d: _num(
+            ((d.sleep or {}).get("sleep_score") or None)
+            or (d.sleep or {}).get("sparky_sleep_score"),
+            0,
+        ),
     ),
     SparkySensorDescription(
         key="mood",

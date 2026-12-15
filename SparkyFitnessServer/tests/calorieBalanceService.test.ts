@@ -190,7 +190,7 @@ describe('resolveExerciseCalories via computeCalorieBalance', () => {
    * 138 kcal of background steps. The correct credit is max(774, 641 + 138) = 779.
    * The Reports page used to sum them and credit 1415.
    */
-  test('takes the device summary over logged + steps, never their sum', () => {
+  test('caps background step fallback at the device active-calories summary (#3612)', () => {
     const balance = computeCalorieBalance(
       inputs({
         exercise: { activeCalories: 774, otherCalories: 641, activitySteps: 0 },
@@ -198,11 +198,21 @@ describe('resolveExerciseCalories via computeCalorieBalance', () => {
       })
     );
 
-    expect(balance.burned).toBe(779);
+    expect(balance.burned).toBe(774);
     expect(balance.burned).not.toBe(1415);
-    // 774 < 641 + 138, so the logged arm wins the max here — but the point is that the
-    // two arms are compared, not added.
-    expect(balance.exerciseSource).toBe('logged');
+    expect(balance.exerciseSource).toBe('active');
+  });
+
+  test('does not let step-calorie fallback exceed active calories when workouts omit steps (#3612)', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        exercise: { activeCalories: 634, otherCalories: 318, activitySteps: 0 },
+        backgroundStepCalories: 410,
+      })
+    );
+
+    expect(balance.burned).toBe(634);
+    expect(balance.exerciseSource).toBe('active');
   });
 
   /**

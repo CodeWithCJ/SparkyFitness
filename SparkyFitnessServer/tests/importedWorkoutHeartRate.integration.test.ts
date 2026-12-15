@@ -110,6 +110,7 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       undefined,
       undefined,
       'Fitbit',
+      undefined,
       { onlyIfSessionHasNoHeartRate: true }
     );
 

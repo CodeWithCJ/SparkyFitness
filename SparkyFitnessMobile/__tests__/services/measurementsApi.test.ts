@@ -3,6 +3,7 @@ import {
   fetchWaterContainers,
   changeWaterIntake,
   logCustomWaterAmount,
+  updateWaterIntakeLogTime,
   upsertCheckIn,
 } from '../../src/services/api/measurementsApi';
 import {
@@ -555,6 +556,40 @@ describe('measurementsApi', () => {
       });
 
       expect(result).toEqual(responseData);
+    });
+  });
+
+  describe('updateWaterIntakeLogTime', () => {
+    const testConfig: ServerConfig = {
+      id: 'test-id',
+      url: 'https://example.com',
+      apiKey: 'test-api-key-12345',
+    };
+
+    test('patches loggedAt timestamp for a water intake log entry', async () => {
+      const updated = {
+        id: 'log-123',
+        logged_at: '2026-11-02T08:30:00.000Z',
+      };
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(updated),
+      });
+
+      const result = await updateWaterIntakeLogTime(
+        'log-123',
+        '2026-11-02T08:30:00.000Z'
+      );
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/v2/measurements/water-intake/log/log-123',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ loggedAt: '2026-11-02T08:30:00.000Z' }),
+        })
+      );
+      expect(result).toEqual(updated);
     });
   });
 });

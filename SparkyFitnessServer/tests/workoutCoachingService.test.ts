@@ -2,15 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getExerciseEntrySessionId,
   getSessionFeedbackRows,
+  getAdaptiveSuggestionsSetting,
   getSessionOwnership,
+  getVariationSuggestionsSetting,
   replaceSessionFeedback,
+  setAdaptiveSuggestionsSetting,
+  setVariationSuggestionsSetting,
 } from '../models/workoutFeedbackRepository.js';
 import {
   WorkoutEntryNotInSessionError,
   WorkoutFeedbackValidationError,
   WorkoutSessionNotFoundError,
+  getWorkoutCoachingSettings,
   getWorkoutSessionFeedback,
   setWorkoutFeedbackForEntry,
+  updateWorkoutCoachingSettings,
   updateWorkoutSessionFeedback,
 } from '../services/workoutCoachingService.js';
 
@@ -21,6 +27,8 @@ vi.mock('../models/workoutFeedbackRepository.js', () => ({
   getExerciseEntrySessionId: vi.fn(),
   getAdaptiveSuggestionsSetting: vi.fn(),
   setAdaptiveSuggestionsSetting: vi.fn(),
+  getVariationSuggestionsSetting: vi.fn(),
+  setVariationSuggestionsSetting: vi.fn(),
 }));
 
 const SESSION = 'session-1';
@@ -252,5 +260,60 @@ describe('setWorkoutFeedbackForEntry', () => {
     expect(vi.mocked(replaceSessionFeedback).mock.calls[1][4]).toEqual(
       new Map([['e1', { difficulty: null, pain: true, painNote: 'wrist' }]])
     );
+  });
+});
+
+describe('workout coaching settings (#3167)', () => {
+  it('answers both switches', async () => {
+    vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(getVariationSuggestionsSetting).mockResolvedValue(false);
+
+    await expect(getWorkoutCoachingSettings('u1', 'u1')).resolves.toEqual({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+  });
+
+  it('turns the variation suggestion off when the app sends it', async () => {
+    vi.mocked(setAdaptiveSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(setVariationSuggestionsSetting).mockResolvedValue(false);
+
+    await expect(
+      updateWorkoutCoachingSettings('u1', {
+        adaptive_suggestions: true,
+        variation_suggestions: false,
+      })
+    ).resolves.toEqual({
+      adaptive_suggestions: true,
+      variation_suggestions: false,
+    });
+    expect(setVariationSuggestionsSetting).toHaveBeenCalledWith('u1', false);
+  });
+
+  it('leaves the variation switch alone for an app that does not send it', async () => {
+    vi.mocked(setAdaptiveSuggestionsSetting).mockResolvedValue(false);
+    vi.mocked(getVariationSuggestionsSetting).mockResolvedValue(false);
+
+    await expect(
+      updateWorkoutCoachingSettings('u1', { adaptive_suggestions: false })
+    ).resolves.toEqual({
+      adaptive_suggestions: false,
+      variation_suggestions: false,
+    });
+    expect(setVariationSuggestionsSetting).not.toHaveBeenCalled();
+  });
+
+  it('leaves the adaptive switch alone when only the variation one is sent', async () => {
+    vi.mocked(setAdaptiveSuggestionsSetting).mockClear();
+    vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(false);
+    vi.mocked(setVariationSuggestionsSetting).mockResolvedValue(true);
+
+    await expect(
+      updateWorkoutCoachingSettings('u1', { variation_suggestions: true })
+    ).resolves.toEqual({
+      adaptive_suggestions: false,
+      variation_suggestions: true,
+    });
+    expect(setAdaptiveSuggestionsSetting).not.toHaveBeenCalled();
   });
 });

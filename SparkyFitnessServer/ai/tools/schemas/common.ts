@@ -143,3 +143,25 @@ export const optionalDateSchema = z
   .describe(
     `Date in YYYY-MM-DD format (defaults to today). ${DAY_TIMEZONE_NOTE}`
   );
+
+// Models often send a list of ids as one comma-separated string, or a
+// single id where a list is expected.
+export function splitIdList(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (text.startsWith('[')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // A cut-off list is left as a string so the ID check refuses it,
+      // rather than acting on the IDs that made it through. A closed one
+      // without quotes ([id, id]) is split below.
+      if (!text.endsWith(']')) return text;
+    }
+  }
+  return text
+    .replace(/^\[|\]$/g, '')
+    .split(/[\s,;]+/)
+    .map((id) => id.trim().replace(/^["']|["']$/g, ''))
+    .filter((id) => id.length > 0);
+}

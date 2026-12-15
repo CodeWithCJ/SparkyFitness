@@ -717,7 +717,7 @@ async function processWithingsSleepData(
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       time_asleep_in_seconds: summary.data.total_sleep_time || 0,
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
-      sleep_score: summary.data.sleep_score || 0,
+      sleep_score: summary.data.sleep_score || null,
       source: 'Withings',
       // @ts-expect-error TS(2339): Property 'data' does not exist on type 'never'.
       awake_count: summary.data.wakeupcount || 0,

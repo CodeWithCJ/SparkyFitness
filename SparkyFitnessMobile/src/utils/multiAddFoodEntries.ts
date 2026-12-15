@@ -79,6 +79,8 @@ export interface MultiAddDraft {
   mealTypeId: string;
   /** Calendar-day string (YYYY-MM-DD) the entries are logged to. */
   entryDate: string;
+  /** Time of day ('HH:MM') for every entry of the batch; '' or absent logs none (#2731). */
+  entryTime?: string;
 }
 
 export type MultiAddDraftConversion =
@@ -151,7 +153,7 @@ export function convertDraftToPayload(
     quantity,
     unit: variant.serving_unit,
     entry_date: draft.entryDate,
-    entry_time: null,
+    entry_time: draft.entryTime || null,
     notes: null,
   };
 

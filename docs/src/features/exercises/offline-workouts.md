@@ -1,5 +1,7 @@
 # Offline Workouts
 
+![The exercise card on the Diary](/screenshots/diary/cards/exercise.png)
+
 The mobile app can run a workout with no connection to your server: in a gym with no signal, while travelling, or while your server is down for an update. The workout is kept on your phone and uploaded once your server can be reached again.
 
 Offline workouts are on iPhone and Android. The website needs a connection.
@@ -19,6 +21,18 @@ This refresh runs by itself when the app is open and connected, at most every si
 
 If you try to start a workout offline before the phone has ever refreshed, the app tells you to connect once first. That rule keeps a workout from being logged in the wrong weight unit.
 
+## Log a workout offline
+
+1. Open the app while it can reach your server, so it saves what a workout needs.
+2. Go offline.
+3. Start a saved workout, a plan workout for today, or an empty one.
+4. Log your sets as usual. Each set is kept on the phone.
+5. Finish the workout. It shows on the Diary at once and uploads when the server is back.
+
+You see the workout in the Diary with a mark that it is waiting to upload. The mark goes when the upload finishes.
+
+If it does not work, the app asks you to connect first. Then open it once while it can reach your server and run **Settings → Offline → Refresh now**.
+
 ## What works offline
 
 - Start a saved workout, a workout your plan puts on today, or an empty workout.
@@ -32,11 +46,11 @@ If you try to start a workout offline before the phone has ever refreshed, the a
 
 - Log a workout after the fact (**Log past workout**, or the **Add workout** form) and edit a workout you already logged. The change is kept on your phone and uploads later, like any other offline workout.
 
-- Log a drink with the **+** button on the Dashboard's water card (the Dashboard shows your calories and the water card while your server cannot be reached), with a quick-add drink, or with the water page on your Apple Watch. The drink is kept on your phone and uploads later, and the amount shown goes up at once. Each press is uploaded once: if the connection drops while uploading, sending it again does not add a second drink. Taking a drink off (**−**) works offline too: a drink still waiting is simply cancelled, otherwise your latest drink is removed from your server when it can be reached. A container linked to a food counts the same amount of water offline as it will once uploaded, and the food it logs (with its calories) shows in the Diary at once when that food is kept on the phone. The water total is the amount your server had at last load plus the drinks waiting, so it is correct after the upload.
+- Log a drink with the **+** button on the Dashboard's water card (the Dashboard shows your calories and the water card while your server cannot be reached), with a quick-add drink, or with the water page on your Apple Watch. The drink is kept on your phone and uploads later, and the amount shown goes up at once. Each press is uploaded once: if the connection drops while uploading, sending it again does not add a second drink. Taking a drink off (**−**) works offline too: a drink still waiting is cancelled at once, otherwise your latest drink is removed from your server when it can be reached. A container linked to a food counts the same amount of water offline as it will once uploaded, and the food it logs (with its calories) shows in the Diary at once when that food is kept on the phone. The water total is the amount your server had at last load plus the drinks waiting, so it is correct after the upload.
 
-- Delete a food entry from the Diary with no connection. An entry that is still waiting to upload is simply taken out of the queue; one your server already has is removed when it can be reached, and it disappears from the Diary and the totals at once. You can change an entry with no connection: how much you ate, the serving, the meal, the date, the time and the note (tap it in the offline Diary, or use the serving sheet). The change shows at once, including in the calorie totals (an entry moved to another day leaves the first day and appears on the new one), and uploads later; an entry that is still waiting simply uploads with the new amount (a waiting entry can change only its amount). You can also edit a logged meal from the last week (its name, servings, ingredients, meal, date, time and note): it shows as one entry at once and uploads later. Photos and copying an entry need a connection. You can delete a logged meal offline: the whole meal leaves the Diary and the totals at once and is removed when your server can be reached.
+- Delete a food entry from the Diary with no connection. An entry that is still waiting to upload is taken out of the queue; one your server already has is removed when it can be reached, and it disappears from the Diary and the totals at once. You can change an entry with no connection: how much you ate, the serving, the meal, the date, the time and the note (tap it in the offline Diary, or use the serving sheet). The change shows at once, including in the calorie totals (an entry moved to another day leaves the first day and appears on the new one), and uploads later; an entry that is still waiting uploads with the new amount (a waiting entry can change only its amount). You can also edit a logged meal from the last week (its name, servings, ingredients, meal, date, time and note): it shows as one entry at once and uploads later. Photos and copying an entry need a connection. You can delete a logged meal offline: the whole meal leaves the Diary and the totals at once and is removed when your server can be reached.
 - Scan a barcode with no connection: a food in your library with that barcode is found and can be logged. A barcode your phone does not know needs a connection, because only your server can look it up with the food providers.
-- Create a new food and log it with no connection: a plain food (name, serving and nutrition, no picture, no extra servings, not imported from a provider) is kept on your phone with the entry and uploaded together, and the entry shows in the Diary at once. The food appears in your library after the upload. You can also make a plain new food just for your library, and log more of a food that is still waiting: it shows at the top of the offline food list until it uploads.
+- Create a new food and log it with no connection: a plain food (name, serving and nutrition, no picture, no extra servings, not imported from a provider) is kept on your phone with the entry and uploaded together, and the entry shows in the Diary at once. The food appears in your library after the upload. You can also make a plain new food only for your library, and log more of a food that is still waiting: it shows at the top of the offline food list until it uploads.
 - Log a saved meal with no connection: find it in Log food by name, log it, and it uploads later like a food entry. Meals you make up on the spot, label scans and AI photo logging still need a connection.
 
 These need a connection: deleting past workouts, creating new exercises or saved workouts, online exercise search, suggested alternatives, reports, label scans and AI photo food logging, and the AI assistant.
@@ -103,3 +117,5 @@ A workout started from your watch while the phone is offline works the same way:
 Offline workouts need a server from the same release or later. An older server cannot accept workouts started offline: they stay on the phone, show **The server did not accept it** in **Settings → Offline**, and upload after the server is updated. Workouts started online keep working with an older server.
 
 Nothing new needs to be configured on the server.
+
+Next step: [Benchmark Workouts](/features/exercises/workouts-to-health) to carry on from here.

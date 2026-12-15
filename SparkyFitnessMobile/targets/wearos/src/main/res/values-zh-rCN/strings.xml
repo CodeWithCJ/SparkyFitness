@@ -453,4 +453,5 @@
     <string name="notification_workout_paused">%1$s · 已暂停</string>
     <string name="ongoing_activity_workout_cd">%1$s 进行中，点击返回</string>
     <string name="ongoing_activity_workout_paused_cd">%1$s 已暂停，点击返回</string>
+    <string name="workout_heart_rate_cd">心率，每分钟 %1$d 次</string>
 </resources>

@@ -18,10 +18,30 @@ export const workoutCoachingSettingsSchema = z
      * progression behaves exactly as it did before feedback existed.
      */
     adaptive_suggestions: z.boolean(),
+    /**
+     * Whether the "try a variation?" suggestion shows during a workout (#3167).
+     * An older app that does not send it leaves it as it is; the answer always
+     * carries it, on by default.
+     */
+    variation_suggestions: z.boolean().optional(),
   })
   .strict();
 export type WorkoutCoachingSettings = z.infer<
   typeof workoutCoachingSettingsSchema
+>;
+
+/**
+ * A change to the settings: only the switches sent are written, so saving one
+ * can never write the other from a stale or missing copy.
+ */
+export const workoutCoachingSettingsUpdateSchema = z
+  .object({
+    adaptive_suggestions: z.boolean().optional(),
+    variation_suggestions: z.boolean().optional(),
+  })
+  .strict();
+export type WorkoutCoachingSettingsUpdate = z.infer<
+  typeof workoutCoachingSettingsUpdateSchema
 >;
 
 // --- Feedback ---

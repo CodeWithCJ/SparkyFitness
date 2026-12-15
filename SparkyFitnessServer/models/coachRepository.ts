@@ -1,7 +1,7 @@
 import { getClient } from '../db/poolManager.js';
 import { DAILY_MOOD_VALUE_SQL } from './moodRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
-import { workoutEntryPredicateSql } from '../utils/exerciseLoadSql.js';
+import { countedSessionsSql } from '../utils/exerciseLoadSql.js';
 
 // Aggregate queries backing the chatbot coach tools (sparky_get_health_summary,
 // sparky_analyze_trends, sparky_get_30day_trends, sparky_detect_patterns,
@@ -43,8 +43,10 @@ async function getExerciseAggregates(
   try {
     const result = await client.query(
       `SELECT
-        COALESCE(SUM(calories_burned), 0)::numeric AS total_calories_burned,
-        (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS workout_count
+        COALESCE(SUM(COALESCE(calories_applied, calories_burned)), 0)::numeric AS total_calories_burned,
+        (SELECT COUNT(*) FROM (${countedSessionsSql(
+          'e.user_id = $1 AND e.entry_date >= $2 AND e.entry_date <= $3'
+        )}) sessions)::int AS workout_count
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3`,
       [userId, startDate, endDate]
@@ -161,10 +163,13 @@ async function get30DayExerciseAggregates(userId: string, endDate: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT
-        (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS total_workouts,
-        (COUNT(DISTINCT entry_date) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS active_days,
-        COALESCE(SUM(calories_burned), 0)::numeric AS total_calories_burned
+      `WITH sessions AS (${countedSessionsSql(
+        "e.user_id = $1 AND e.entry_date > ($2::date - INTERVAL '30 days') AND e.entry_date <= $2::date"
+      )})
+       SELECT
+        (SELECT COUNT(*) FROM sessions)::int AS total_workouts,
+        (SELECT COUNT(DISTINCT entry_date) FROM sessions)::int AS active_days,
+        COALESCE(SUM(COALESCE(calories_applied, calories_burned)), 0)::numeric AS total_calories_burned
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date`,
       [userId, endDate]
@@ -207,7 +212,7 @@ async function get30DaySleepAggregates(userId: string, endDate: string) {
         COALESCE(AVG(duration_in_seconds), 0)::numeric AS avg_duration_seconds,
         COALESCE(AVG(sleep_score), 0)::numeric AS avg_sleep_score
        FROM (
-         SELECT DISTINCT ON (entry_date) duration_in_seconds, sleep_score
+         SELECT DISTINCT ON (entry_date) duration_in_seconds, COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score
          FROM sleep_entries
          WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date
          ORDER BY ${MAIN_SLEEP_ORDER_SQL}
@@ -269,7 +274,7 @@ async function getDailyCorrelationRows(
         GROUP BY entry_date
       ),
       daily_sleep AS (
-        SELECT DISTINCT ON (entry_date) entry_date, duration_in_seconds, sleep_score
+        SELECT DISTINCT ON (entry_date) entry_date, duration_in_seconds, COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score
         FROM sleep_entries
         WHERE user_id = $1 AND entry_date >= $3::date - $2::int
         ORDER BY ${MAIN_SLEEP_ORDER_SQL}

@@ -1,4 +1,5 @@
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   formatElapsedClock,
   formatHoursMinutes,
@@ -60,12 +61,12 @@ describe('formatHoursMinutes', () => {
       options: { defaultValue: string; minutes?: number; hours?: number }
     ) => {
       if (key === 'fastingCard.duration.minutes')
-        return `${options.minutes ?? 0} min`;
-      return `${options.hours ?? 0} godz. ${options.minutes ?? 0} min`;
+        return `${options.minutes ?? 0} T:min`;
+      return `${options.hours ?? 0} T:hr ${options.minutes ?? 0} T:min`;
     }) as never;
 
-    expect(formatHoursMinutes(47 * 60 * 1000, pl)).toBe('47 min');
-    expect(formatHoursMinutes(107 * 60 * 1000, pl)).toBe('1 godz. 47 min');
+    expect(formatHoursMinutes(47 * 60 * 1000, pl)).toBe('47 T:min');
+    expect(formatHoursMinutes(107 * 60 * 1000, pl)).toBe('1 T:hr 47 T:min');
   });
 
   test('clamps negative input to zero', () => {
@@ -85,8 +86,8 @@ describe('computeFastTimerValues', () => {
       options: { defaultValue: string; minutes?: number; hours?: number }
     ) => {
       if (key === 'fastingCard.duration.minutes')
-        return `${options.minutes ?? 0} min`;
-      return `${options.hours ?? 0} godz. ${options.minutes ?? 0} min`;
+        return `${options.minutes ?? 0} T:min`;
+      return `${options.hours ?? 0} T:hr ${options.minutes ?? 0} T:min`;
     }) as never;
     const v = computeFastTimerValues(start, target, now, pl);
 
@@ -94,7 +95,7 @@ describe('computeFastTimerValues', () => {
     expect(v.goalHours).toBe(16);
     expect(v.hhmmss).toBe('14:12:38');
     expect(Math.round(v.progress * 100)).toBe(89);
-    expect(v.remainingLabel).toBe('1 godz. 47 min');
+    expect(v.remainingLabel).toBe('1 T:hr 47 T:min');
     expect(v.stage.key).toBe('catabolic');
   });
 
@@ -179,8 +180,8 @@ describe('formatFastingStats', () => {
       },
       i18n.t
     );
-    expect(polish.avgFastUnit).toBe('godz.');
-    expect(polish.totalUnit).toBe('godz.');
+    expect(polish.avgFastUnit).toBe(catalogText('pl', 'time.hoursShort'));
+    expect(polish.totalUnit).toBe(catalogText('pl', 'time.hoursShort'));
     // The locale-aware formatter must render a decimal comma in Polish, not
     // the English decimal point, while the numeric value is unchanged.
     expect(polish.avgFastValue).toBe('15,8');
@@ -253,7 +254,15 @@ describe('formatLastFast', () => {
       buildFast({ duration_minutes: 120, end_time: now }),
       polishT
     );
-    expect(result).toBe('Ostatni post: 2 godz. 0 min · dzisiaj');
+    expect(result).toBe(
+      catalogText('pl', 'fastingCard.lastFastWithDate', {
+        duration: catalogText('pl', 'fastingCard.duration.hoursMinutes', {
+          hours: 2,
+          minutes: 0,
+        }),
+        date: catalogText('pl', 'date.today').toLowerCase(),
+      })
+    );
   });
 });
 
