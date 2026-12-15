@@ -8,6 +8,7 @@ import {
   getFoodPortionUnit,
   parseNamedFoodPortion,
   toStoredTotalCarbs,
+  type FoodHealthScore,
 } from '@workspace/shared';
 import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import {
@@ -33,7 +34,7 @@ import {
   useCreateFoodVariant,
   useFoodVariants,
 } from '../../hooks/useFoodVariants';
-import { parseOptional, scoreFoodForServing } from '../../types/foodInfo';
+import { healthScoreAfterSave, parseOptional } from '../../types/foodInfo';
 import {
   createFoodVariant,
   fetchFoodVariants,
@@ -94,31 +95,15 @@ type EditFoodParams = Extract<
 function buildUpdatedFoodInfo(
   item: FoodInfoItem,
   data: FoodFormData,
-  variantId: string
+  variantId: string,
+  healthScore: FoodHealthScore | null
 ): FoodInfoItem {
-  const nutriScoreCategory = data.nutriScoreCategory || null;
   const servingSize = parseDecimalInput(data.servingSize) || item.servingSize;
   const servingUnit = data.servingUnit || item.servingUnit;
   return {
     ...item,
-    nutriScoreCategory,
-    healthScore: scoreFoodForServing(
-      item,
-      {
-        serving_size: servingSize,
-        serving_unit: servingUnit,
-        calories: parseDecimalInput(data.calories) || 0,
-        protein: parseDecimalInput(data.protein) || 0,
-        fat: parseDecimalInput(data.fat) || 0,
-        saturated_fat: parseOptional(data.saturatedFat),
-        trans_fat: parseOptional(data.transFat),
-        sodium: parseOptional(data.sodium),
-        dietary_fiber: parseOptional(data.fiber),
-        sugars: parseOptional(data.sugars),
-        added_sugars: parseOptional(data.addedSugars),
-      },
-      nutriScoreCategory
-    ),
+    nutriScoreCategory: data.nutriScoreCategory || null,
+    healthScore,
     name: data.name,
     brand: data.brand || null,
     servingSize,
@@ -246,6 +231,27 @@ export function EditFoodMode({
   const imagesChanged = pickerImagesDiffer(pickerImages, item?.images);
   const { createVariant } = useCreateFoodVariant();
   const { variants } = useFoodVariants(foodId, { enabled: true });
+
+  // Score from the default serving the server now holds: the edited serving
+  // may not be the default, and the server drops a provider grade only when
+  // the default's graded values changed.
+  const scoreAfterSave = async (
+    data: FoodFormData
+  ): Promise<FoodHealthScore | null> => {
+    try {
+      const saved = await fetchFoodVariants(foodId);
+      const defaultAfter = saved.find((variant) => variant.is_default);
+      if (!defaultAfter) return null;
+      return healthScoreAfterSave(
+        item,
+        variants?.find((variant) => variant.is_default),
+        defaultAfter,
+        data.nutriScoreCategory || null
+      );
+    } catch {
+      return null;
+    }
+  };
   const savedUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
     [variants]
@@ -880,7 +886,8 @@ export function EditFoodMode({
                 updatedItem: buildUpdatedFoodInfo(
                   item,
                   returnedFormData,
-                  nextVariantId
+                  nextVariantId,
+                  await scoreAfterSave(returnedFormData)
                 ),
                 updatedSelectedVariantId: nextVariantId,
               }),
@@ -1000,7 +1007,8 @@ export function EditFoodMode({
           updatedItem: buildUpdatedFoodInfo(
             item,
             returnedFormData,
-            nextVariantId
+            nextVariantId,
+            await scoreAfterSave(returnedFormData)
           ),
           updatedSelectedVariantId: nextVariantId,
         }),

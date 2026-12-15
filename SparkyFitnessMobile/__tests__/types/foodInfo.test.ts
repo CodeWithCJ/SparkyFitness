@@ -1,6 +1,7 @@
 import {
   buildNutrientDisplayList,
   foodItemToFoodInfo,
+  healthScoreAfterSave,
   scoreFoodForServing,
   type FoodInfoItem,
 } from '../../src/types/foodInfo';
@@ -171,5 +172,48 @@ describe('scoreFoodForServing', () => {
       score: null,
       source: 'provider',
     });
+  });
+});
+
+describe('healthScoreAfterSave', () => {
+  const PROVIDER_GRADE = 'b';
+  const graded = {
+    id: 'food-1',
+    name: 'Cereal',
+    healthScore: {
+      nutri_score: { grade: PROVIDER_GRADE, score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    },
+  } as unknown as FoodInfoItem;
+  const defaultServing = {
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 380,
+    sugars: 40,
+    saturated_fat: 1,
+    sodium: 100,
+  };
+
+  it('keeps the provider grade when the default serving is unchanged', () => {
+    const score = healthScoreAfterSave(
+      graded,
+      defaultServing,
+      { ...defaultServing, sugars: '40' },
+      null
+    );
+
+    expect(score.nutri_score?.source).toBe('provider');
+    expect(score.nutri_score?.grade).toBe(PROVIDER_GRADE);
+  });
+
+  it('drops the provider grade once the default serving changes', () => {
+    const score = healthScoreAfterSave(
+      graded,
+      defaultServing,
+      { ...defaultServing, sugars: 0 },
+      null
+    );
+
+    expect(score.nutri_score?.source).not.toBe('provider');
   });
 });

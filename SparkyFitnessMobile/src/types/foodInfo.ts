@@ -5,6 +5,7 @@ import type { BarcodeFood } from '../services/api/externalFoodSearchApi';
 import type { TFunction } from 'i18next';
 import {
   computeFoodHealthScore,
+  gradedServingChanged,
   type FoodHealthScore,
   type HealthScoreVariantInput,
   type NutriScoreCategory,
@@ -251,6 +252,25 @@ export const scoreFoodForServing = (
     default_variant: defaultVariant,
   });
 };
+
+/**
+ * The score to show after an edit is saved. The server drops a provider grade
+ * once the default serving's graded values change, so the screen does too;
+ * an edit to another serving keeps it.
+ */
+export const healthScoreAfterSave = (
+  item: FoodInfoItem,
+  defaultBefore: HealthScoreVariantInput | undefined,
+  defaultAfter: HealthScoreVariantInput,
+  nutriScoreCategory: NutriScoreCategory | null
+): FoodHealthScore =>
+  scoreFoodForServing(
+    gradedServingChanged(defaultBefore, defaultAfter)
+      ? { ...item, healthScore: null }
+      : item,
+    defaultAfter,
+    nutriScoreCategory
+  );
 
 export const foodItemToFoodInfo = (
   item: FoodItem | TopFoodItem
