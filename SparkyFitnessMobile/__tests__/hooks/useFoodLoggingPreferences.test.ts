@@ -27,6 +27,8 @@ describe('useFoodLoggingPreferences', () => {
       quantityMode: 'last_used',
       shareFoodsPublic: true,
       shareExercisesPublic: true,
+      carbDisplayBasis: 'total',
+      foodServingUnit: 'metric',
     });
   });
 
@@ -44,6 +46,8 @@ describe('useFoodLoggingPreferences', () => {
       quantityMode: 'current',
       shareFoodsPublic: false,
       shareExercisesPublic: false,
+      carbDisplayBasis: 'total',
+      foodServingUnit: 'metric',
     });
   });
 
@@ -52,6 +56,8 @@ describe('useFoodLoggingPreferences', () => {
       quantityMode: 'current',
       shareFoodsPublic: false,
       shareExercisesPublic: false,
+      carbDisplayBasis: 'total',
+      foodServingUnit: 'metric',
     });
   });
 

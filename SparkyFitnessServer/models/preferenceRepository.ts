@@ -163,6 +163,8 @@ async function updateUserPreferences(
         default_food_share_public = COALESCE($73, default_food_share_public),
         default_exercise_share_public = COALESCE($74, default_exercise_share_public),
         variation_suggestions_enabled = COALESCE($75, variation_suggestions_enabled),
+        carb_display_basis = COALESCE($76, carb_display_basis),
+        default_food_serving_unit = COALESCE($77, default_food_serving_unit),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -242,6 +244,8 @@ async function updateUserPreferences(
         preferenceData.default_food_share_public,
         preferenceData.default_exercise_share_public,
         preferenceData.variation_suggestions_enabled,
+        preferenceData.carb_display_basis,
+        preferenceData.default_food_serving_unit,
       ]
     );
     return result.rows[0];
@@ -360,6 +364,8 @@ async function upsertUserPreferences(
        default_food_share_public,
        default_exercise_share_public,
        variation_suggestions_enabled,
+       carb_display_basis,
+       default_food_serving_unit,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -419,6 +425,8 @@ async function upsertUserPreferences(
        COALESCE($73, FALSE),
        COALESCE($74, FALSE),
        COALESCE($75, TRUE),
+       COALESCE($76, 'total'),
+       COALESCE($77, 'metric'),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -500,6 +508,8 @@ async function upsertUserPreferences(
        default_exercise_share_public = COALESCE($74, user_preferences.default_exercise_share_public),
        -- Read $75 directly rather than EXCLUDED, for the same reason as $53.
        variation_suggestions_enabled = COALESCE($75, user_preferences.variation_suggestions_enabled),
+       carb_display_basis = COALESCE($76, user_preferences.carb_display_basis),
+       default_food_serving_unit = COALESCE($77, user_preferences.default_food_serving_unit),
        updated_at = now()
      RETURNING *`,
       [
@@ -578,6 +588,8 @@ async function upsertUserPreferences(
         preferenceData.default_food_share_public,
         preferenceData.default_exercise_share_public,
         preferenceData.variation_suggestions_enabled,
+        preferenceData.carb_display_basis,
+        preferenceData.default_food_serving_unit,
       ]
     );
     return result.rows[0];

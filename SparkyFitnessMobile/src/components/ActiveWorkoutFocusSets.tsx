@@ -183,6 +183,8 @@ interface FocusSetRowProps {
   bodyWeightKg: number | null;
   /** How the exercise's weight and reps count toward volume (#3157). */
   loadConvention?: string | null;
+  /** Percentage of bodyweight lifted for bodyweight exercises (1–200, default 100). */
+  bodyweightPercentage?: number | null;
   /** This row holds the keyboard; `activeField` names the input. */
   isFocused: boolean;
   activeField: SetInputField;
@@ -221,6 +223,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   onToggleSetDetail,
   bodyWeightKg,
   loadConvention,
+  bodyweightPercentage,
   isFocused,
   activeField,
   nextSetKey,
@@ -813,7 +816,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
                   modality,
                   bodyWeightKg,
                   weightUnit,
-                  loadConvention
+                  loadConvention,
+                  bodyweightPercentage
                 )}
               </Text>
             </View>
@@ -1223,6 +1227,9 @@ function ActiveWorkoutFocusSets({
             weightStepFrom={weightStepFrom}
             bodyWeightKg={bodyWeightKg}
             loadConvention={exercise.exercise_snapshot?.load_convention}
+            bodyweightPercentage={
+              exercise.exercise_snapshot?.bodyweight_percentage
+            }
             onPressSetType={onPressSetType}
             onToggleSetDetail={onToggleSetDetail}
             onCompleteSet={onCompleteSet}

@@ -11,9 +11,11 @@ import { syncUserGroups } from './utils/oidcGroupSync.js';
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
 import {
+  isSmtpConfigured,
   sendPasswordResetEmail,
   sendMagicLinkEmail,
   sendEmailMfaCode,
+  sendVerificationEmail,
 } from './services/emailService.js';
 import { resolveEmailLanguage } from './services/emailTranslations.js';
 import { createDefaultNutrientPreferencesForUser } from './services/nutrientDisplayPreferenceService.js';
@@ -455,7 +457,7 @@ const auth = betterAuth({
     // /api/auth/sign-in/email and /sign-up/email with the identical response
     // Better Auth would have sent, so nothing outside can tell the difference.
     enabled: isDemoMode() || !isEmailLoginDisabled(),
-    requireEmailVerification: false,
+    requireEmailVerification: isSmtpConfigured(),
     minPasswordLength: 8,
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(
@@ -592,30 +594,23 @@ const auth = betterAuth({
       },
     },
   },
+  emailVerification: {
+    sendOnSignUp: isSmtpConfigured(),
+    sendOnSignIn: isSmtpConfigured(),
+    autoSignInAfterVerification: true,
+    expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
+    sendVerificationEmail: async ({ user, url }) => {
+      const lang = await resolveEmailLanguage({
+        userId: user.id,
+        email: user.email,
+      });
+      await sendVerificationEmail(user.email, url, lang);
+    },
+  },
   account: {
     accountLinking: {
       enabled: true,
-      // Better Auth 1.7 refuses to link an SSO identity to an existing user
-      // unless that user's email is already verified locally (it guards against
-      // an attacker pre-registering an unverified account at a victim's address
-      // and capturing their first SSO sign-in).
-      //
-      // SparkyFitness has no email-verification flow to satisfy that gate:
-      // `requireEmailVerification` is false, no verification email is ever sent,
-      // and there is no verify route -- so nothing sets email_verified except
-      // an incidental magic-link sign-in, which itself needs SMTP that many
-      // self-hosted instances never configure. Leaving the gate on therefore
-      // breaks SSO permanently for every existing account rather than prompting
-      // anyone to verify anything.
-      //
-      // The residual risk needs signup to be open on this instance AND the
-      // attacker to register the victim's address before the victim's first SSO
-      // login; SPARKY_FITNESS_DISABLE_SIGNUP closes that off entirely.
-      //
-      // NOTE: deprecated upstream -- the gate becomes unconditional in the next
-      // minor, so real email verification (or auto-verifying on a trusted IdP
-      // assertion) has to land before that upgrade.
-      requireLocalEmailVerified: false,
+      requireLocalEmailVerified: isSmtpConfigured(),
       // Use a getter to ensure Better Auth always checks the current state of our dynamic list
       get trustedProviders() {
         log(
@@ -790,6 +785,9 @@ const auth = betterAuth({
                   message:
                     'New account registration is disabled for this login provider.',
                 });
+              }
+              if (provider && provider.trust_email_verified === true) {
+                user = { ...user, emailVerified: true };
               }
             } catch (error) {
               // Re-throw APIErrors, log others

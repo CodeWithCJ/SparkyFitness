@@ -80,6 +80,9 @@ import {
   isCookedWeightUnit,
   isRecipeImportProviderType,
   evaluateArithmetic,
+  convertMetricServingForPreference,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import CookedWeightSection, {
   type CookedWeightResult,
@@ -563,44 +566,26 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const { preferences } = usePreferences({
     enabled: isConnected || connectionStatus === 'unreachable',
   });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
   const [selectedMealId, setSelectedMealId] = useState<string | undefined>(
     route.params?.mealTypeId
   );
-  // When editing an existing meal ingredient, pre-populate adjustedValues from
-  // the ingredient's stored nutrition snapshot so the form shows the actual
-  // saved values, not the API variant which may differ.
-  const [adjustedValues, setAdjustedValues] = useState<FoodFormData | null>(
-    () => {
-      if (ingredientIndex === undefined) return null;
-      return {
-        name: item.name,
-        brand: item.brand ?? '',
-        // A meal ingredient carries a nutrition snapshot, not a note; the note
-        // belongs to the food and to the diary entry, not to this row.
-        notes: '',
-        servingSize: item.servingSize != null ? String(item.servingSize) : '',
-        servingUnit: item.servingUnit,
-        calories: item.calories != null ? String(item.calories) : '',
-        protein: item.protein != null ? String(item.protein) : '',
-        carbs: item.carbs != null ? String(item.carbs) : '',
-        fat: item.fat != null ? String(item.fat) : '',
-        fiber: toFormString(item.fiber),
-        saturatedFat: toFormString(item.saturatedFat),
-        transFat: toFormString(item.transFat),
-        sodium: toFormString(item.sodium),
-        sugars: toFormString(item.sugars),
-        potassium: toFormString(item.potassium),
-        cholesterol: toFormString(item.cholesterol),
-        calcium: toFormString(item.calcium),
-        iron: toFormString(item.iron),
-        vitaminA: toFormString(item.vitaminA),
-        vitaminC: toFormString(item.vitaminC),
-        caffeineMg: toFormString(item.caffeineMg),
-        waterMl: toFormString(item.waterMl),
-        alcoholG: toFormString(item.alcoholG),
-      };
-    }
+  const [adjustedState, setAdjustedState] = useState<{
+    values: FoodFormData;
+    basis: 'total' | 'excluding_fiber';
+  } | null>(null);
+  const adjustedValues = adjustedState?.values ?? null;
+  const setAdjustedValues = useCallback(
+    (next: FoodFormData | null) => {
+      setAdjustedState(
+        next
+          ? { values: next, basis: showNetCarbs ? 'excluding_fiber' : 'total' }
+          : null
+      );
+    },
+    [showNetCarbs]
   );
   // Custom-nutrient overrides returned from the adjust screen. `undefined`
   // means "not adjusted" (fall back to the variant/item snapshot).
@@ -732,7 +717,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // Where the amount starts when a food is opened to log (#3929). Only a food being
   // added starts from the setting: one carrying its own amount (an entry being
   // edited), a meal, a recipe import and a unit already chosen keep theirs.
-  const { quantityMode } = useFoodLoggingPreferences();
+  const { quantityMode, foodServingUnit } = useFoodLoggingPreferences();
   // A food from search, recents or the library carries its default variant's id, which is
   // no choice of the person's; only another variant counts as one.
   const defaultVariantId =
@@ -753,6 +738,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     string | undefined
   >();
   const [appliedServingKey, setAppliedServingKey] = useState<
+    string | undefined
+  >();
+  const [appliedImperialKey, setAppliedImperialKey] = useState<
     string | undefined
   >();
   // A unit picked by the person: the late labelled-serving and last-used starts leave it alone.
@@ -1057,7 +1045,11 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       servingUnit: adjustedValues.servingUnit || activeVariant.servingUnit,
       calories: parseDecimalInput(adjustedValues.calories) || 0,
       protein: parseDecimalInput(adjustedValues.protein) || 0,
-      carbs: parseDecimalInput(adjustedValues.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(adjustedValues.carbs) || 0,
+        parseOptional(adjustedValues.fiber) ?? 0,
+        adjustedState?.basis ?? 'total'
+      ),
       fat: parseDecimalInput(adjustedValues.fat) || 0,
       fiber: parseOptional(adjustedValues.fiber),
       saturatedFat: parseOptional(adjustedValues.saturatedFat),
@@ -1076,6 +1068,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     };
   }, [
     adjustedValues,
+    adjustedState?.basis,
     activeVariant,
     isMealItem,
     effectiveMealFoods,
@@ -1519,8 +1512,127 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           : formatConvertedQuantity(amount)
       );
     },
-    [buildConvertedVariant, quantity, shownUnitVariant]
+    [buildConvertedVariant, quantity, setAdjustedValues, shownUnitVariant]
   );
+
+  // #3745: Default raw metric mass/volume servings to oz / fl oz when user prefers imperial.
+  const labelledAppliedThisRender = Boolean(
+    labelledStart && labelledStartKey !== appliedServingKey
+  );
+  const imperialWaitingForLast =
+    isLocalFood &&
+    quantityMode === 'last_used' &&
+    (lastPortionQuery.isPending || Boolean(lastStart));
+  const imperialSourceVariant =
+    shownUnitVariant ??
+    (!isLocalFood && !isMealItem
+      ? {
+          id: selectedExternalVariant?.id ?? activeItem.id,
+          serving_size: activeVariant.servingSize,
+          serving_unit: activeVariant.servingUnit,
+          calories: activeVariant.calories,
+          protein: activeVariant.protein,
+          carbs: activeVariant.carbs,
+          fat: activeVariant.fat,
+          dietary_fiber: activeVariant.fiber,
+          saturated_fat: activeVariant.saturatedFat,
+          trans_fat: activeVariant.transFat,
+          cholesterol: activeVariant.cholesterol,
+          sodium: activeVariant.sodium,
+          potassium: activeVariant.potassium,
+          sugars: activeVariant.sugars,
+          vitamin_a: activeVariant.vitaminA,
+          vitamin_c: activeVariant.vitaminC,
+          calcium: activeVariant.calcium,
+          iron: activeVariant.iron,
+          caffeine_mg: activeVariant.caffeineMg,
+          water_ml: activeVariant.waterMl,
+          alcohol_g: activeVariant.alcoholG,
+          custom_nutrients:
+            selectedExternalVariant?.custom_nutrients ??
+            activeItem.customNutrients,
+        }
+      : null);
+  const imperialCandidateKey =
+    startsFromSetting &&
+    !isSelectionMode &&
+    !labelledAppliedThisRender &&
+    foodServingUnit === 'imperial' &&
+    !unitChosen &&
+    !quantityEdited &&
+    !imperialWaitingForLast &&
+    imperialSourceVariant
+      ? `${activeItem.id}:${imperialSourceVariant.id ?? ''}:${foodServingUnit}`
+      : undefined;
+  if (imperialCandidateKey && imperialCandidateKey !== appliedImperialKey) {
+    setAppliedImperialKey(imperialCandidateKey);
+    if (imperialSourceVariant) {
+      const convertedPref = convertMetricServingForPreference(
+        imperialSourceVariant.serving_size,
+        imperialSourceVariant.serving_unit,
+        foodServingUnit
+      );
+      if (convertedPref.unit !== imperialSourceVariant.serving_unit) {
+        let converted = shownUnitVariant
+          ? buildConvertedVariant(convertedPref.unit)
+          : null;
+        if (
+          !converted &&
+          !isLocalFood &&
+          imperialSourceVariant.serving_size > 0
+        ) {
+          const factor = convertQuantityToUnit(
+            1,
+            convertedPref.unit,
+            imperialSourceVariant.serving_unit
+          );
+          if (factor !== undefined) {
+            const ratio = factor / imperialSourceVariant.serving_size;
+            const scaleOpt = (v: number | undefined) =>
+              v != null ? v * ratio : undefined;
+            const scaledCustomNutrients = imperialSourceVariant.custom_nutrients
+              ? Object.fromEntries(
+                  Object.entries(imperialSourceVariant.custom_nutrients).map(
+                    ([k, v]) => [k, typeof v === 'number' ? v * ratio : v]
+                  )
+                )
+              : undefined;
+            converted = {
+              serving_size: 1,
+              serving_unit: convertedPref.unit,
+              calories: (imperialSourceVariant.calories || 0) * ratio,
+              protein: (imperialSourceVariant.protein || 0) * ratio,
+              carbs: (imperialSourceVariant.carbs || 0) * ratio,
+              fat: (imperialSourceVariant.fat || 0) * ratio,
+              dietary_fiber: scaleOpt(imperialSourceVariant.dietary_fiber),
+              saturated_fat: scaleOpt(imperialSourceVariant.saturated_fat),
+              trans_fat: scaleOpt(imperialSourceVariant.trans_fat),
+              cholesterol: scaleOpt(imperialSourceVariant.cholesterol),
+              sodium: scaleOpt(imperialSourceVariant.sodium),
+              potassium: scaleOpt(imperialSourceVariant.potassium),
+              sugars: scaleOpt(imperialSourceVariant.sugars),
+              vitamin_a: scaleOpt(imperialSourceVariant.vitamin_a),
+              vitamin_c: scaleOpt(imperialSourceVariant.vitamin_c),
+              calcium: scaleOpt(imperialSourceVariant.calcium),
+              iron: scaleOpt(imperialSourceVariant.iron),
+              caffeine_mg: scaleOpt(imperialSourceVariant.caffeine_mg),
+              water_ml: scaleOpt(imperialSourceVariant.water_ml),
+              alcohol_g: scaleOpt(imperialSourceVariant.alcohol_g),
+              ...(scaledCustomNutrients
+                ? { custom_nutrients: scaledCustomNutrients }
+                : {}),
+            };
+          }
+        }
+        if (converted) {
+          setSelectedVariantOverride({ ...converted, id: FORM_DRAFT_UNIT_ID });
+          if (quantityMode !== 'blank') {
+            setQuantityText(String(convertedPref.quantity));
+          }
+        }
+      }
+    }
+  }
 
   const handleVariantChange = useCallback(
     (variantId: string) => {
@@ -1594,6 +1706,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       quantityText,
       quantity,
       selectedVariantId,
+      setAdjustedValues,
       startsBlank,
       variants,
       displayValues,
@@ -2381,7 +2494,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         servingUnit: displayValues.servingUnit,
         calories: String(displayValues.calories),
         protein: String(displayValues.protein),
-        carbs: String(displayValues.carbs),
+        carbs: String(
+          toDisplayCarbs(
+            displayValues.carbs,
+            displayValues.fiber ?? 0,
+            showNetCarbs ? 'excluding_fiber' : 'total'
+          )
+        ),
         fat: String(displayValues.fat),
         fiber: toFormString(displayValues.fiber),
         saturatedFat: toFormString(displayValues.saturatedFat),
@@ -2413,6 +2532,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedValues,
     displayValues,
     displayVariantNutrition,
+    showNetCarbs,
   ]);
 
   const showHeaderActions = activeItem.source !== 'meal' && !recipeImportTarget;

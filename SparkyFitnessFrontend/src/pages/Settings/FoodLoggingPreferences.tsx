@@ -1,8 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import {
+  CARB_DISPLAY_BASES,
   FOOD_QUANTITY_MODES,
+  FOOD_SERVING_UNITS,
   NUTRIENT_DISPLAY_MODES,
+  type CarbDisplayBasis,
   type FoodQuantityMode,
+  type FoodServingUnitPreference,
   type NutrientDisplayMode,
 } from '@workspace/shared';
 import { Label } from '@/components/ui/label';
@@ -43,6 +47,20 @@ export const FoodLoggingPreferences = () => {
     consumed: t('settings.foodLogging.display.consumed', 'Eaten so far'),
     remaining: t('settings.foodLogging.display.remaining', 'Left for today'),
     both: t('settings.foodLogging.display.both', 'Eaten and left'),
+  };
+  const carbBasisLabels: Record<CarbDisplayBasis, string> = {
+    total: t('settings.foodLogging.carbBasis.total', 'Total carbs (US)'),
+    excluding_fiber: t(
+      'settings.foodLogging.carbBasis.excludingFiber',
+      'Excluding fiber (UK / EU)'
+    ),
+  };
+  const servingUnitLabels: Record<FoodServingUnitPreference, string> = {
+    metric: t('settings.foodLogging.servingUnit.metric', 'Metric (g / ml)'),
+    imperial: t(
+      'settings.foodLogging.servingUnit.imperial',
+      'Imperial (oz / fl oz)'
+    ),
   };
 
   return (
@@ -104,6 +122,58 @@ export const FoodLoggingPreferences = () => {
               {NUTRIENT_DISPLAY_MODES.map((mode) => (
                 <SelectItem key={mode} value={mode}>
                   {displayLabels[mode]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label id="food-logging-carb-basis-label">
+            {t(
+              'settings.foodLogging.carbBasisLabel',
+              'Carbohydrate nutrition label format'
+            )}
+          </Label>
+          <Select
+            value={prefs.carbDisplayBasis}
+            onValueChange={(v) =>
+              prefs.setCarbDisplayBasis(v as CarbDisplayBasis)
+            }
+          >
+            <SelectTrigger aria-labelledby="food-logging-carb-basis-label">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CARB_DISPLAY_BASES.map((basis) => (
+                <SelectItem key={basis} value={basis}>
+                  {carbBasisLabels[basis]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label id="food-logging-serving-unit-label">
+            {t(
+              'settings.foodLogging.servingUnitLabel',
+              'Default food serving unit'
+            )}
+          </Label>
+          <Select
+            value={prefs.foodServingUnit}
+            onValueChange={(v) =>
+              prefs.setFoodServingUnit(v as FoodServingUnitPreference)
+            }
+          >
+            <SelectTrigger aria-labelledby="food-logging-serving-unit-label">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FOOD_SERVING_UNITS.map((unit) => (
+                <SelectItem key={unit} value={unit}>
+                  {servingUnitLabels[unit]}
                 </SelectItem>
               ))}
             </SelectContent>

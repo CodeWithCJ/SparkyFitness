@@ -639,9 +639,16 @@ export function setVolumeKg(
   set: Pick<ExerciseEntrySetResponse, 'weight' | 'reps' | 'side'>,
   modality: ExerciseModality = 'weight_reps',
   bodyWeightKg: number | null = null,
-  loadConvention?: string | null
+  loadConvention?: string | null,
+  bodyweightPercentage?: number | null
 ): number {
-  return sharedSetVolumeKg(set, modality, bodyWeightKg, loadConvention);
+  return sharedSetVolumeKg(
+    set,
+    modality,
+    bodyWeightKg,
+    loadConvention,
+    bodyweightPercentage
+  );
 }
 
 /**
@@ -652,10 +659,16 @@ export function setVolumeKg(
 export function setLoadKg(
   weightKg: number | null,
   modality: ExerciseModality,
-  bodyWeightKg: number | null
+  bodyWeightKg: number | null,
+  bodyweightPercentage?: number | null
 ): number | null {
   if (!isBodyweightModality(modality)) return weightKg;
-  return effectiveLoadKg(weightKg, modality, bodyWeightKg);
+  return effectiveLoadKg(
+    weightKg,
+    modality,
+    bodyWeightKg,
+    bodyweightPercentage
+  );
 }
 
 /** Total working volume for an exercise entry. Warmup sets are excluded. */
@@ -666,17 +679,27 @@ export function getExerciseVolumeKg(
       modality?: string | null;
       category?: string | null;
       load_convention?: string | null;
+      bodyweight_percentage?: number | null;
     } | null;
   },
   bodyWeightKg: number | null = null
 ): number {
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
   const loadConvention = exercise.exercise_snapshot?.load_convention;
+  const bodyweightPercentage =
+    exercise.exercise_snapshot?.bodyweight_percentage;
   return exercise.sets.reduce(
     (total, set) =>
       isWarmupSetType(set.set_type)
         ? total
-        : total + setVolumeKg(set, modality, bodyWeightKg, loadConvention),
+        : total +
+          setVolumeKg(
+            set,
+            modality,
+            bodyWeightKg,
+            loadConvention,
+            bodyweightPercentage
+          ),
     0
   );
 }
@@ -940,6 +963,8 @@ export interface WorkoutCardExercise {
     modality?: string | null;
     /** How logged weight and reps count toward volume (`total` when absent). */
     load_convention?: string | null;
+    /** Percentage of bodyweight lifted for bodyweight exercises (1–200). */
+    bodyweight_percentage?: number | null;
     images?: string[] | null;
     mechanic?: string | null;
     /** Used to round dumbbell warm-ups to dumbbell steps. */
@@ -986,6 +1011,9 @@ export function draftExerciseToCardExercise(
     // An exercise added or swapped in while editing has no saved snapshot.
     ...(exercise.loadConvention
       ? { load_convention: exercise.loadConvention as ExerciseLoadConvention }
+      : {}),
+    ...(exercise.bodyweightPercentage != null
+      ? { bodyweight_percentage: exercise.bodyweightPercentage }
       : {}),
   };
   const modality = resolveSnapshotModality(snapshot);
@@ -2601,7 +2629,8 @@ export function buildWorkoutCompletionSummary(
         set,
         modality,
         bodyWeightKg,
-        exercise.exercise_snapshot?.load_convention
+        exercise.exercise_snapshot?.load_convention,
+        exercise.exercise_snapshot?.bodyweight_percentage
       );
       // Carry distances stay out of the workout's distance total: that tile
       // reads as running/cycling distance.

@@ -10,7 +10,7 @@ import {
 } from '@/utils/nutrientUtils';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
-import { NUTRIENT_DISPLAY_MODES } from '@workspace/shared';
+import { NUTRIENT_DISPLAY_MODES, toDisplayCarbs } from '@workspace/shared';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import EditGoalsForToday from '@/pages/Goals/EditGoalsForToday';
 import { useMemo, useState } from 'react';
@@ -103,8 +103,10 @@ const NutritionSummaryCard = ({
   foodEntries = [],
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
-  const { nutrientDisplayMode, setNutrientDisplayMode } =
+  const { nutrientDisplayMode, setNutrientDisplayMode, carbDisplayBasis } =
     useFoodLoggingPreferences();
+  const effectiveNetCarbs =
+    showNetCarbs || carbDisplayBasis === 'excluding_fiber';
   // Eaten -> left -> both -> eaten (#2792), saved on the account.
   const cycleDisplayMode = () => {
     const next =
@@ -209,19 +211,29 @@ const NutritionSummaryCard = ({
               dayTotals.custom_nutrients?.[nutrient] ??
               0;
             const displayNutrient =
-              nutrient === 'carbs' && showNetCarbs ? 'net_carbs' : nutrient;
+              nutrient === 'carbs' && effectiveNetCarbs
+                ? 'net_carbs'
+                : nutrient;
             const comparisonTotal =
-              nutrient === 'carbs' && showNetCarbs
+              nutrient === 'carbs' && effectiveNetCarbs
                 ? getNetCarbsValue(dayTotals.carbs, dayTotals.dietary_fiber)
                 : total;
             const rawGoal =
               nutrient === 'calories' && calorieBudget !== undefined
                 ? calorieBudget
                 : goals[nutrient as keyof ExpandedGoals];
-            const goal =
+            const baseGoal =
               typeof rawGoal === 'number'
                 ? rawGoal
                 : (goals.custom_nutrients?.[nutrient] ?? 0);
+            const goal =
+              nutrient === 'carbs' && effectiveNetCarbs
+                ? toDisplayCarbs(
+                    baseGoal,
+                    goals.dietary_fiber ?? 0,
+                    'excluding_fiber'
+                  )
+                : baseGoal;
 
             const displayTotal =
               nutrient === 'calories'
@@ -434,17 +446,25 @@ const NutritionSummaryCard = ({
                 dayTotals.custom_nutrients?.[nutrient] ??
                 0;
               const comparisonTotal =
-                nutrient === 'carbs' && showNetCarbs
+                nutrient === 'carbs' && effectiveNetCarbs
                   ? getNetCarbsValue(dayTotals.carbs, dayTotals.dietary_fiber)
                   : rawTotal;
               const rawGoal =
                 nutrient === 'calories' && calorieBudget !== undefined
                   ? calorieBudget
                   : goals[nutrient as keyof ExpandedGoals];
-              const goal =
+              const baseGoal =
                 typeof rawGoal === 'number'
                   ? rawGoal
                   : (goals.custom_nutrients?.[nutrient] ?? 0);
+              const goal =
+                nutrient === 'carbs' && effectiveNetCarbs
+                  ? toDisplayCarbs(
+                      baseGoal,
+                      goals.dietary_fiber ?? 0,
+                      'excluding_fiber'
+                    )
+                  : baseGoal;
               const unit =
                 nutrient === 'calories'
                   ? getEnergyUnitString(energyUnit)
@@ -468,7 +488,7 @@ const NutritionSummaryCard = ({
               const percentage =
                 goal > 0 ? Math.min((comparisonTotal / goal) * 100, 100) : 0;
               const label =
-                nutrient === 'carbs' && showNetCarbs
+                nutrient === 'carbs' && effectiveNetCarbs
                   ? t('nutrition.netCarbs', 'Net Carbs')
                   : t(metadata.label, metadata.defaultLabel);
               const isExpanded = selectedBreakdownNutrient === nutrient;

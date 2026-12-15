@@ -3849,7 +3849,29 @@
       "shareFoods": "Share new foods publicly by default",
       "shareFoodsHint": "The switch on a new food starts on. You can still change it for each food.",
       "shareExercises": "Share new exercises publicly by default",
-      "shareExercisesHint": "The switch on a new exercise starts on. You can still change it for each exercise."
+      "shareExercisesHint": "New exercises use this saved sharing default. You can change sharing for each exercise from the exercise list after creation.",
+      "carbBasisLabel": "Carbohydrate nutrition label format",
+      "carbBasis": {
+        "total": "Total carbohydrates (US)",
+        "excludingFiber": "Excluding fiber (UK / EU)"
+      },
+      "servingUnitLabel": "Default food serving unit",
+      "servingUnit": {
+        "metric": "Metric (g / ml)",
+        "imperial": "Imperial (oz / fl oz)"
+      }
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "description": "Receive HTTP POST notifications when you log foods, exercises, water, check-ins, or complete fasts.",
+      "name": "Name",
+      "url": "Endpoint URL",
+      "secret": "Signing Secret (optional)",
+      "add": "Add Webhook",
+      "created": "Webhook created successfully.",
+      "test": "Test",
+      "testSuccess": "Webhook test succeeded.",
+      "testFailed": "Webhook test failed."
     }
   },
   "admin": {
@@ -4010,7 +4032,8 @@
       "error": "Error",
       "logoUploadFailed": "Provider created, but logo upload failed.",
       "logo2": "{{display_name}} logo",
-      "loadFailed": "Failed to load OIDC providers."
+      "loadFailed": "Failed to load OIDC providers.",
+      "trustEmailVerified": "Trust provider email_verified claim"
     },
     "userManagement": {
       "title": "User Management",
@@ -8189,7 +8212,20 @@
       "sending": "Sending...",
       "sendResetLink": "Send Reset Link",
       "backToSignIn": "Back to Sign In"
-    }
+    },
+    "verifyEmailTitle": "Email Verification",
+    "verifyingEmail": "Verifying your email address...",
+    "verifyEmailSuccess": "Your email has been verified!",
+    "verifyEmailFailed": "Email verification failed. The link may have expired.",
+    "verifyEmailMissingToken": "Missing verification token.",
+    "verificationEmailSent": "Verification email sent! Please check your inbox.",
+    "verificationEmailResent": "Verification email resent!",
+    "resendVerificationEmail": "Resend verification email",
+    "resendingVerification": "Sending...",
+    "resendVerificationFailed": "Failed to resend verification email.",
+    "checkInbox": "Account created! Please check your email and click the verification link before signing in.",
+    "continueToApp": "Continue to App",
+    "backToLogin": "Back to Sign In"
   },
   "copied": "Copied!",
   "copyFoodEntryDialog": {
@@ -10450,7 +10486,9 @@
     },
     "level": "Level:",
     "force": "Force:",
-    "mechanic": "Mechanic:"
+    "mechanic": "Mechanic:",
+    "bodyweightPercentage": "Bodyweight %",
+    "bodyweightPercentageHelp": "Percentage of your bodyweight lifted for this exercise (default 100%)."
   },
   "foodSearch": {
     "barcodeScanner": {
@@ -10547,7 +10585,8 @@
       "vitC": "vit c",
       "iron": "iron",
       "calcium": "calcium",
-      "gi": "GI"
+      "gi": "GI",
+      "netCarbs": "net carbs"
     },
     "providerNutrientViewer": {
       "alreadyMapped": "Already mapped",

@@ -1847,6 +1847,9 @@ function ActiveWorkoutExerciseCard({
                   set={effectiveSet}
                   modality={modality}
                   loadConvention={exercise.exercise_snapshot?.load_convention}
+                  bodyweightPercentage={
+                    exercise.exercise_snapshot?.bodyweight_percentage
+                  }
                   bodyWeightKg={bodyWeightKg}
                   distanceUnit={distanceUnit}
                   renderKey={renderKey}

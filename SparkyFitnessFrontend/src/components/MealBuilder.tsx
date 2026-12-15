@@ -28,6 +28,7 @@ import MealUnitSelector from '@/pages/Foods/MealUnitSelector';
 import LinkedMealPreviewDialog from './LinkedMealPreviewDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  toDisplayCarbs,
   toHourMinute,
   userHourMinute,
   MEAL_SERVING_PRECISION,
@@ -174,6 +175,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     energyUnit,
     convertEnergy,
     timezone,
+    showNetCarbs,
   } = usePreferences();
   const { t } = useTranslation();
 
@@ -1588,18 +1590,30 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                                 : Number(customVal) || 0;
                           }
 
+                          const effectiveVal =
+                            key === 'carbs' && showNetCarbs
+                              ? toDisplayCarbs(
+                                  val * scale,
+                                  (Number(mf.dietary_fiber) || 0) * scale,
+                                  'excluding_fiber'
+                                )
+                              : val * scale;
+
                           const displayVal =
                             key === 'calories'
                               ? Math.round(
                                   convertEnergy(val * scale, 'kcal', energyUnit)
                                 )
-                              : formatNutrientValue(key, val * scale, []);
+                              : formatNutrientValue(key, effectiveVal, []);
 
                           const unit =
                             key === 'calories'
                               ? getEnergyUnitString(energyUnit)
                               : meta.unit;
-                          const label = t(meta.label, meta.defaultLabel);
+                          const label =
+                            key === 'carbs' && showNetCarbs
+                              ? t('nutrition.netCarbs', 'Net Carbs')
+                              : t(meta.label, meta.defaultLabel);
 
                           return (
                             <span key={key} className={`${meta.color} mr-2`}>
@@ -1832,7 +1846,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             {visibleNutrients.map((key) => {
               const meta = getNutrientMetadata(key);
               const rawVal = mealTotals[key] || 0;
-              const val = rawVal * displayScale;
+              const scaledVal = rawVal * displayScale;
+              const val =
+                key === 'carbs' && showNetCarbs
+                  ? toDisplayCarbs(
+                      scaledVal,
+                      (mealTotals['dietary_fiber'] || 0) * displayScale,
+                      'excluding_fiber'
+                    )
+                  : scaledVal;
               const displayVal =
                 key === 'calories'
                   ? formatNutrientValue(
@@ -1845,10 +1867,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 key === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : meta.unit;
+              const label =
+                key === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel);
 
               return (
                 <div key={key} className="whitespace-nowrap">
-                  {t(meta.label, meta.defaultLabel)}: {displayVal}
+                  {label}: {displayVal}
                   {unit}
                 </div>
               );

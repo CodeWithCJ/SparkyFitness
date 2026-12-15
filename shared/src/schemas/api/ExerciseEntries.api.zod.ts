@@ -105,6 +105,7 @@ export const exerciseSnapshotResponseSchema = z
     category: z.string().nullable(),
     modality: exerciseModalitySchema.nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()).nullable(),
     primary_muscles: z.array(z.string()).nullable(),
     secondary_muscles: z.array(z.string()).nullable(),
@@ -684,6 +685,7 @@ export const exerciseProgressResponseSchema = z.object({
   modality: exerciseModalitySchema.nullable().optional(),
   /** How the entry's logged weight and reps count toward volume; missing is `total`. */
   load_convention: exerciseLoadConventionSchema.optional(),
+  bodyweight_percentage: z.coerce.number().nullable().optional(),
   /** The entry's own stored modality (null when unset), as training_review reads it. */
   entry_modality: z.string().nullable().optional(),
   exercise_name: z.string().nullable().optional(),

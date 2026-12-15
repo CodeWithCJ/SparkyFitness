@@ -638,6 +638,7 @@ async function getExerciseEntries(
          ee.mechanic AS exercise_mechanic,
          ee.modality AS exercise_modality,
          ee.load_convention AS exercise_load_convention,
+         ee.bodyweight_percentage::float8 AS exercise_bodyweight_percentage,
          COALESCE(epe.workout_format, 'standard') AS workout_format,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)

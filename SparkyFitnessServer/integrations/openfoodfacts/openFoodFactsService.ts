@@ -9,6 +9,8 @@ import { log } from '../../config/logging.js';
 import {
   normalizeNutrientUnit,
   alcoholGramsForServing,
+  isUkEuOpenFoodFactsProduct,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import package$0 from '../../package.json' with { type: 'json' };
 import { PARTIAL_SERVING_DATA } from '../../utils/foodRanking.js';
@@ -84,6 +86,7 @@ const OFF_FIELDS = [
   'serving_quantity_unit',
   'product_quantity_unit',
   'nutriments',
+  'countries_tags',
   'allergens_tags',
   'traces_tags',
   // Product photos: front image preferred, plain image_url as fallback.
@@ -401,8 +404,20 @@ function offCodeAliases(code: string): string[] {
 
 /** Converts a Search-a-licious hit into the Product Opener product shape. */
 function productFromSearchHit(hit: SearchALiciousHit): OffProduct {
+  const rawCountries = (hit as { countries?: unknown }).countries;
+  const countriesTags =
+    hit.countries_tags ??
+    (Array.isArray(rawCountries)
+      ? rawCountries.filter((c): c is string => typeof c === 'string')
+      : typeof rawCountries === 'string'
+        ? rawCountries
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : undefined);
   return {
     ...hit,
+    ...(countriesTags ? { countries_tags: countriesTags } : {}),
     brands: Array.isArray(hit.brands) ? hit.brands.join(', ') : hit.brands,
   };
 }
@@ -769,16 +784,24 @@ async function searchOpenFoodFacts(
       );
     }
 
+    const searchALiciousFields = fields.map((f) =>
+      f === 'countries_tags' ? 'countries' : f
+    );
     const data = await requestSearchALicious(
       query,
       page,
       pageSize,
       language,
-      fields
+      searchALiciousFields
     );
     const brandHits =
       page === 1
-        ? await searchBrandHits(data.hits, query, language, fields)
+        ? await searchBrandHits(
+            data.hits,
+            query,
+            language,
+            searchALiciousFields
+          )
         : [];
     // Brand hits are added to page 1 on top of its own hits, so no plain hit is
     // pushed off the page: page 2 starts at the plain offset as usual. A brand
@@ -1352,6 +1375,24 @@ function mapOpenFoodFactsProduct(
     parseOffNumber(nutriments['alcohol_100g']) ??
     parseOffNumber(nutriments['alcohol_serving']) ??
     parseOffNumber(nutriments['alcohol']);
+  const isUkEu = isUkEuOpenFoodFactsProduct(
+    (product as { countries_tags?: string[] }).countries_tags
+  );
+  const rawCarbs =
+    Math.round(
+      getOffNutrient100g(nutriments, 'carbohydrates', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const dietaryFiber =
+    Math.round(
+      getOffNutrient100g(nutriments, 'fiber', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const normalizedCarbs = isUkEu
+    ? toStoredTotalCarbs(rawCarbs, dietaryFiber, 'net')
+    : rawCarbs;
   const defaultVariant = {
     serving_size: servingSize,
     serving_unit: servingUnit,
@@ -1364,16 +1405,7 @@ function mapOpenFoodFactsProduct(
           scale *
           10
       ) / 10,
-    carbs:
-      Math.round(
-        getOffNutrient100g(
-          nutriments,
-          'carbohydrates',
-          declaredServingQuantity
-        ) *
-          scale *
-          10
-      ) / 10,
+    carbs: normalizedCarbs,
     fat:
       Math.round(
         getOffNutrient100g(nutriments, 'fat', declaredServingQuantity) *

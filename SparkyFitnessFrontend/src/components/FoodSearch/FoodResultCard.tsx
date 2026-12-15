@@ -36,6 +36,7 @@ interface NutrientGridConfig {
   convertEnergy: (val: number, from: EnergyUnit, to: EnergyUnit) => number;
   getEnergyUnitString: (unit: EnergyUnit) => string;
   customNutrients: UserCustomNutrient[];
+  showNetCarbs?: boolean;
 }
 
 interface FoodResultCardProps {
@@ -308,6 +309,7 @@ const FoodResultCard = ({
                     convertEnergy={nutrientConfig.convertEnergy}
                     getEnergyUnitString={nutrientConfig.getEnergyUnitString}
                     customNutrients={nutrientConfig.customNutrients}
+                    showNetCarbs={nutrientConfig.showNetCarbs}
                   />
                 )}
                 <p className="text-xs text-gray-500 mt-1">

@@ -6,7 +6,11 @@ import {
   foodNutrientCache,
   getFatSecretAccessToken,
 } from '../integrations/fatsecret/fatsecretService.js';
-import { isPublicFoodProvider, type FoodProviderType } from '@workspace/shared';
+import {
+  isPublicFoodProvider,
+  normalizeSearchText,
+  type FoodProviderType,
+} from '@workspace/shared';
 import { getFatSecretNutrients } from './foodIntegrationService.js';
 import {
   rankProviderMatches,
@@ -307,7 +311,15 @@ export async function searchProviderFoods(
     signal: opts.signal,
   };
 
-  const result = await adapter.search(ctx, query, page, pageSize);
+  let result = await adapter.search(ctx, query, page, pageSize);
+  const stripped = normalizeSearchText(query);
+  if (
+    (!result.foods || result.foods.length === 0) &&
+    stripped &&
+    stripped !== query.trim()
+  ) {
+    result = await adapter.search(ctx, stripped, page, pageSize);
+  }
   const ranked = rankProviderMatches(result.foods as ProviderFoodItem[], query);
 
   return { foods: ranked, pagination: result.pagination };

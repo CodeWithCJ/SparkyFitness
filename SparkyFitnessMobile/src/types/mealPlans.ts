@@ -6,6 +6,7 @@ export interface MealPlanNutritionSnapshot {
   protein: number;
   carbs: number;
   fat: number;
+  fiber?: number;
 }
 
 export interface MealPlanPickerTarget {
