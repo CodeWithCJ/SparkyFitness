@@ -272,6 +272,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',

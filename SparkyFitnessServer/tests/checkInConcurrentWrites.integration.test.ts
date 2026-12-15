@@ -110,14 +110,16 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
           userId,
           userId,
           5000,
-          '2026-09-20'
+          '2026-09-20',
+          'Fitbit'
         ),
       () =>
         measurementRepository.upsertStepData(
           userId,
           userId,
           8000,
-          '2026-09-20'
+          '2026-09-20',
+          'Fitbit'
         ),
     ]);
 
@@ -133,14 +135,16 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
           userId,
           userId,
           '2026-09-21',
-          { weight: 80 }
+          { weight: 80 },
+          'Fitbit'
         ),
       () =>
         measurementRepository.upsertCheckInMeasurements(
           userId,
           userId,
           '2026-09-21',
-          { body_fat_percentage: 20 }
+          { body_fat_percentage: 20 },
+          'Fitbit'
         ),
     ]);
 
@@ -156,6 +160,7 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
           {
             entryDate: '2026-09-22',
             measurements: { weight: 81, steps: 3000 },
+            source: 'Fitbit',
           },
         ]),
       () =>
@@ -163,6 +168,7 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
           {
             entryDate: '2026-09-22',
             measurements: { body_fat_percentage: 21, steps: 4000 },
+            source: 'Fitbit',
           },
         ]),
     ]);

@@ -73,8 +73,16 @@ describe('processHealthData per-record error contract', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-      { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { steps: 5000 },
+        source: 'HealthKit',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { weight: 70.5 },
+        source: 'HealthKit',
+      },
     ]);
   });
 
@@ -93,9 +101,21 @@ describe('processHealthData per-record error contract', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { waist: 82 } },
-      { entryDate: '2025-02-01', measurements: { neck: 38 } },
-      { entryDate: '2025-02-01', measurements: { hips: 95 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { waist: 82 },
+        source: 'CSV_Import',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { neck: 38 },
+        source: 'CSV_Import',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { hips: 95 },
+        source: 'CSV_Import',
+      },
     ]);
   });
 

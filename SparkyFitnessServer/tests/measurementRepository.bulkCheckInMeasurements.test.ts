@@ -52,8 +52,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { steps: 5000 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -88,8 +96,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
-        { entryDate: '2025-02-01', measurements: { weight: 71 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 71 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -124,8 +140,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
-        { entryDate: '2025-02-02', measurements: { steps: 900 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-02',
+          measurements: { steps: 900 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -163,7 +187,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     await measurementRepository.bulkUpsertCheckInMeasurements(
       'user-1',
       'acting-1',
-      [{ entryDate: '2026-07-07', measurements: { steps: 4252, weight: 70.5 } }]
+      [
+        {
+          entryDate: '2026-07-07',
+          measurements: { steps: 4252, weight: 70.5 },
+          source: 'HealthKit',
+        },
+      ]
     );
 
     const update = findCall('UPDATE check_in_measurements');
@@ -177,7 +207,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     const result = await measurementRepository.bulkUpsertCheckInMeasurements(
       'user-1',
       'acting-1',
-      [{ entryDate: '2025-02-01', measurements: { malicious_column: 1 } }]
+      [
+        {
+          entryDate: '2025-02-01',
+          measurements: { malicious_column: 1 },
+          source: 'HealthKit',
+        },
+      ]
     );
 
     // Nothing writable → no SELECT/UPDATE/INSERT, and the entry maps to null
@@ -200,7 +236,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       measurementRepository.bulkUpsertCheckInMeasurements(
         'user-1',
         'acting-1',
-        [{ entryDate: '2025-02-01', measurements: { weight: 70.5 } }]
+        [
+          {
+            entryDate: '2025-02-01',
+            measurements: { weight: 70.5 },
+            source: 'HealthKit',
+          },
+        ]
       )
     ).rejects.toThrow('insert failed');
 

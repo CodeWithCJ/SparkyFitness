@@ -831,8 +831,13 @@ describe('bodyWaterMassHandler.handleBatch', () => {
       {
         entryDate: '2026-08-03',
         measurements: { body_water_percentage: 56.25 },
+        source: 'manual',
       },
-      { entryDate: '2026-08-03', measurements: { weight: 80 } },
+      {
+        entryDate: '2026-08-03',
+        measurements: { weight: 80 },
+        source: 'manual',
+      },
     ]);
     expect(
       measurementRepository.getCheckInMeasurementsByDateRange
@@ -857,7 +862,11 @@ describe('bodyWaterMassHandler.handleBatch', () => {
       measurementRepository.getCheckInMeasurementsByDateRange
     ).toHaveBeenCalledWith('user-1', '2026-08-03', '2026-08-03');
     expect(writtenRows()).toEqual([
-      { entryDate: '2026-08-03', measurements: { body_water_percentage: 55 } },
+      {
+        entryDate: '2026-08-03',
+        measurements: { body_water_percentage: 55 },
+        source: 'manual',
+      },
     ]);
   });
 
@@ -878,7 +887,11 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     expect(outcomes[0].status).toBe('skipped');
     expect(outcomes[1].status).toBe('success');
     expect(writtenRows()).toEqual([
-      { entryDate: '2026-08-02', measurements: { weight: 80 } },
+      {
+        entryDate: '2026-08-02',
+        measurements: { weight: 80 },
+        source: 'manual',
+      },
     ]);
   });
 
@@ -2005,8 +2018,16 @@ describe('check-in handlers with clinical_import weight and height', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith('user-1', 'actor-1', [
-      { entryDate: '2026-11-27', measurements: { height: 178 } },
-      { entryDate: '2026-11-28', measurements: { weight: 80.9 } },
+      {
+        entryDate: '2026-11-27',
+        measurements: { height: 178 },
+        source: 'clinical_import',
+      },
+      {
+        entryDate: '2026-11-28',
+        measurements: { weight: 80.9 },
+        source: 'clinical_import',
+      },
     ]);
   });
 
@@ -2042,8 +2063,16 @@ describe('check-in handlers with clinical_import weight and height', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith('user-1', 'actor-1', [
-      { entryDate: '2026-11-27', measurements: { weight: 81.0 } },
-      { entryDate: '2026-11-28', measurements: { weight: 80.0 } },
+      {
+        entryDate: '2026-11-27',
+        measurements: { weight: 81.0 },
+        source: 'clinical_import',
+      },
+      {
+        entryDate: '2026-11-28',
+        measurements: { weight: 80.0 },
+        source: 'manual',
+      },
     ]);
   });
 

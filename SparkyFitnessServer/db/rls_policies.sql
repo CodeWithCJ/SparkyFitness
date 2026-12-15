@@ -24,6 +24,7 @@ BEGIN
   FOR table_name IN SELECT unnest(ARRAY[
     'ai_service_settings',
     'check_in_measurements',
+    'check_in_measurement_sources',
     'check_in_photos',
     'custom_categories',
     'custom_measurements',
@@ -830,6 +831,7 @@ WITH CHECK (admin_user_id = current_user_id() AND is_admin());
 
 -- Diary access tables
 SELECT create_checkin_policy('check_in_measurements');
+SELECT create_checkin_policy('check_in_measurement_sources');
 SELECT create_checkin_policy('check_in_photos');
 -- Custom categories/measurements are surfaced through the check-in feature and
 -- every /measurements route is guarded by checkPermissionMiddleware('checkin'),

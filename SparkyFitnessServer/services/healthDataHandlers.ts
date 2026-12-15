@@ -853,6 +853,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     entryDate: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     measurements: Record<string, any>;
+    source: string;
   }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
@@ -993,6 +994,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       index: i,
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
+      // Sourceless posts count as typed in, as for every other health type.
+      source: entries[i].entry?.source || 'manual',
     });
   }
   if (writes.length > 0) {
@@ -1000,16 +1003,20 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements }) => ({
+        writes.map(({ entryDate, measurements, source }) => ({
           entryDate,
           measurements,
+          source,
         }))
       );
       writes.forEach((write, position) => {
-        outcomes[write.index] = {
-          status: 'success',
-          data: written?.[position],
-        };
+        outcomes[write.index] =
+          written?.[position] === null
+            ? {
+                status: 'skipped',
+                reason: 'A higher-ranked source already has this for the day.',
+              }
+            : { status: 'success', data: written?.[position] };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
