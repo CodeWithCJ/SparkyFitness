@@ -16,7 +16,7 @@ import {
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from './exerciseEntryService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { isShuttingDown, trackBackgroundWork } from '../utils/shutdownHooks.js';
 
 /**
  * Fills in heart rate for strength workouts imported from apps that record
@@ -311,12 +311,14 @@ async function withUserLock(
  * passes therefore run one after another under an advisory lock, and each
  * reads what the one before it stored.
  *
- * A pass tries the lock once and is skipped when another pass holds it or
- * the instance's slots are taken: the Hevy and Liftosaur syncs await it, and
+ * A pass tries the lock once: the Hevy and Liftosaur syncs await it, and
  * their manual sync routes reply only then, so waiting would hold the request
- * open. A skipped pass loses nothing, since the next sync or upload of those
- * days checks them again. `waitForLock` waits instead (up to LOCK_WAIT_MS),
- * for the upload's fill, which runs in the background.
+ * open. When another pass holds the lock or the instance's slots are taken,
+ * it returns 0 and starts one waiting pass over the same days in the
+ * background instead, so the range is not lost: a full sync covers years that
+ * later incremental syncs never check again. `waitForLock` waits from the
+ * start (up to LOCK_WAIT_MS), for the upload's fill, which already runs in
+ * the background.
  *
  * `actingUserId` is who the workouts are written as: the delegate whose
  * upload started the pass, so the database checks their own access when the
@@ -340,9 +342,22 @@ export async function attachHeartRateToImportedWorkouts(
       waitForLock
     );
     if (attached === null) {
+      if (!waitForLock && !isShuttingDown()) {
+        log(
+          'info',
+          `[importedWorkoutHeartRate] Filling ${startDate} to ${endDate} for user ${userId} in the background: another pass was running or no slot was free.`
+        );
+        void trackBackgroundWork(
+          attachHeartRateToImportedWorkouts(userId, startDate, endDate, {
+            actingUserId,
+            waitForLock: true,
+          })
+        );
+        return 0;
+      }
       log(
         'info',
-        `[importedWorkoutHeartRate] Skipped filling ${startDate} to ${endDate} for user ${userId}: another pass was running or no slot was free.`
+        `[importedWorkoutHeartRate] Skipped filling ${startDate} to ${endDate} for user ${userId}: another pass was still running.`
       );
       return 0;
     }

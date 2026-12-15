@@ -70,8 +70,15 @@ vi.mock('../db/poolManager.js', () => ({
     };
   }),
 }));
+const { backgroundWork } = vi.hoisted(() => ({
+  backgroundWork: [] as Promise<unknown>[],
+}));
 vi.mock('../utils/shutdownHooks.js', () => ({
   isShuttingDown: vi.fn(() => false),
+  trackBackgroundWork: vi.fn(<T>(work: Promise<T>) => {
+    backgroundWork.push(work);
+    return work;
+  }),
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('Europe/Berlin'),
@@ -141,6 +148,7 @@ beforeEach(() => {
   lockState.unlockFails = false;
   lockState.released = [];
   lockState.refusedReleases = 0;
+  backgroundWork.length = 0;
 });
 
 describe('readingsBySource', () => {
@@ -742,20 +750,52 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
   });
 
-  it('skips, without waiting, when another pass holds the lock', async () => {
+  it('returns at once when another pass holds the lock and fills the days in the background', async () => {
     lockState.held.add(LOCK_KEY);
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
 
     await expect(
       attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
         nowMs: NOW,
       })
     ).resolves.toBe(0);
-    expect(getSystemClient).toHaveBeenCalledTimes(1);
     expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
-    expect(lockState.released).toEqual([false]);
+    // The refused connection went back to the pool whole.
+    expect(lockState.released.every((destroyed) => !destroyed)).toBe(true);
+    expect(backgroundWork).toHaveLength(1);
+
+    // The background pass waits for the lock, then covers the same days.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getImportedSessionsWithoutHeartRate).not.toHaveBeenCalled();
+    lockState.held.delete(LOCK_KEY);
+    await Promise.all(backgroundWork);
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledTimes(1);
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
+      userId,
+      '2026-11-22',
+      '2026-11-27',
+      expect.anything()
+    );
+    // Only one retry, however long it waited.
+    expect(backgroundWork).toHaveLength(1);
+    expect(lockState.held.size).toBe(0);
   });
 
-  it('skips, without queueing, when both slots are taken', async () => {
+  it('starts no background pass once shutdown begins', async () => {
+    lockState.held.add(LOCK_KEY);
+    vi.mocked(isShuttingDown)
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+
+    await expect(
+      attachHeartRateToImportedWorkouts(userId, '2026-11-25', '2026-11-25', {
+        nowMs: NOW,
+      })
+    ).resolves.toBe(0);
+    expect(backgroundWork).toHaveLength(0);
+  });
+
+  it('returns at once when both slots are taken and fills the days in the background', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -779,9 +819,16 @@ describe('attachHeartRateToImportedWorkouts', () => {
       })
     ).resolves.toBe(0);
     expect(getSystemClient).toHaveBeenCalledTimes(2);
+    expect(backgroundWork).toHaveLength(1);
 
     release();
-    await Promise.all(running);
+    await Promise.all([...running, ...backgroundWork]);
+    expect(getImportedSessionsWithoutHeartRate).toHaveBeenCalledWith(
+      'user-c',
+      '2026-11-22',
+      '2026-11-27',
+      expect.anything()
+    );
     expect(lockState.held.size).toBe(0);
   });
 
