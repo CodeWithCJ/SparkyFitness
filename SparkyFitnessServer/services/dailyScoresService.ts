@@ -108,7 +108,8 @@ async function getAllDayStepsByDay(
     userId,
     'steps',
     addDays(startDay, -1),
-    endDay
+    // A row stored under another timezone's day can hold local-day samples.
+    addDays(endDay, 1)
   );
   // provider -> local day -> samples
   const perProvider = new Map<

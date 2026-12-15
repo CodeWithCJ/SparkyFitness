@@ -196,6 +196,7 @@ export interface AllDayActivityLoad {
 }
 
 const MINUTE_MS = 60_000;
+const CADENCE_EPSILON = 1e-9;
 
 function insideWindow(ms: number, windows: readonly TimeWindow[]): boolean {
   return windows.some((w) => ms >= w.startMs && ms < w.endMs);
@@ -287,12 +288,14 @@ export function allDayActivityLoad(
   const lightByMinute = new Map<number, number>();
   // Fraction of each minute covered by slower walking, to total its duration.
   const lightSeconds = new Map<number, number>();
+  const briskSeconds = new Map<number, number>();
   for (const sample of steps) {
     const startMs = Date.parse(sample.t);
     const seconds = Number(sample.seconds);
     const count = Number(sample.steps);
     if (!Number.isFinite(startMs) || !(seconds > 0) || !(count > 0)) continue;
-    const cadence = count / (seconds / 60);
+    // A hair of tolerance, so a split interval at exactly a threshold keeps its class.
+    const cadence = count / (seconds / 60) + CADENCE_EPSILON;
     if (cadence < LIGHT_WALK_STEPS_PER_MINUTE) continue;
     const brisk = cadence >= BRISK_WALK_STEPS_PER_MINUTE;
     const target = brisk ? walkByMinute : lightByMinute;
@@ -301,7 +304,7 @@ export function allDayActivityLoad(
     // Only the time of the interval that falls outside every workout.
     for (const [from, to] of outsideWindows(startMs, endMs, workoutWindows)) {
       creditSpan(target, from, to, weight);
-      if (!brisk) creditSpan(lightSeconds, from, to, 1);
+      creditSpan(brisk ? briskSeconds : lightSeconds, from, to, 1);
     }
   }
 
@@ -323,8 +326,12 @@ export function allDayActivityLoad(
     load += Math.max(heart, walk);
     walkingLoad += walk;
     briskWeight += brisk;
-    if (brisk === 0 && walk > 0) {
-      lightMinutes += Math.min(lightSeconds.get(minute) ?? 0, 1);
+    // Slower walking that shares a minute with brisk walking keeps the part
+    // of the minute the brisk walking does not cover.
+    const light = lightSeconds.get(minute) ?? 0;
+    if (light > 0) {
+      const briskTime = briskSeconds.get(minute) ?? 0;
+      lightMinutes += Math.min(light, Math.max(0, 1 - briskTime));
     }
   }
   return {

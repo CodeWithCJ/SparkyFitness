@@ -201,7 +201,11 @@ export function heartRateWindows(
   start: Date,
   end: Date
 ): { start: Date; end: Date }[] {
-  const from = Math.max(start.getTime(), end.getTime() - MAX_DAYS * DAY_MS);
+  // Whole minutes, so no per-minute steps bucket crosses a window's start.
+  const from =
+    Math.floor(
+      Math.max(start.getTime(), end.getTime() - MAX_DAYS * DAY_MS) / 60_000
+    ) * 60_000;
   const windows: { start: Date; end: Date }[] = [];
   for (let s = from; s < end.getTime(); s += CHUNK_DAYS * DAY_MS) {
     windows.push({
