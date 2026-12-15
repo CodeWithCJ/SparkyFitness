@@ -966,7 +966,7 @@ describe('foodCoreService provenance trust boundary', () => {
     }
   });
 
-  it('ignores a forged grade and provider_type on update', async () => {
+  it('ignores a forged grade, provider_type and provider id on update', async () => {
     vi.mocked(foodRepository.getFoodOwnerId).mockResolvedValue(
       TEST_USER_ID as never
     );
@@ -978,12 +978,14 @@ describe('foodCoreService provenance trust boundary', () => {
       name: 'Renamed',
       nutri_score_category: 'fat_oil_nut',
       provider_type: 'openfoodfacts',
+      provider_external_id: '0000000000000',
       provider_nutriscore_grade: FORGED_GRADE,
     } as never);
 
     const sent = vi.mocked(foodRepository.updateFood).mock.calls[0][2];
     expect(sent).not.toHaveProperty('provider_nutriscore_grade');
     expect(sent).not.toHaveProperty('provider_type');
+    expect(sent).not.toHaveProperty('provider_external_id');
     expect(sent).toMatchObject({
       name: 'Renamed',
       nutri_score_category: 'fat_oil_nut',

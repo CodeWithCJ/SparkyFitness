@@ -553,6 +553,7 @@ async function updateFood(
     const {
       provider_nutriscore_grade: _forgedGrade,
       provider_type: _forgedType,
+      provider_external_id: _forgedExternalId,
       ...editableFoodData
     } = foodData;
 
