@@ -11,15 +11,17 @@
  * overlaps the night for at least half of the shorter one, and it is complete
  * when it spans at least 80% of the night. Detail is compared in the same
  * order: stages recorded (deep, light, REM, awake), other measures (score,
- * HRV, resting heart rate, SpO2, respiration, stress, body battery), stage
- * segments, then length. So a shorter staged watch night beats a longer
+ * HRV, resting heart rate, SpO2, respiration, stress, body battery), then
+ * length. So a shorter staged watch night beats a longer
  * unstaged phone estimate of it, while a nap, staged or not, never stands in
  * for the night.
  *
- * Differences from the reports' rule, both rare: overlap is measured against
- * the longest record only (the reports also join records through a chain),
- * and stages are counted from the summary columns, which are worked out from
- * the stage events.
+ * Differences from the reports' rule, all rare: the reports also prefer finer
+ * staging (more stage segments) before length, left out here because counting
+ * stage rows for every night made a four-year history about six times slower;
+ * overlap is measured against the longest record only (the reports also join
+ * records through a chain); and stages are counted from the summary columns,
+ * which are worked out from the stage events.
  *
  * `table` is how the query names `sleep_entries` (its alias, if it has one);
  * the subqueries refer to it to read the row being ordered.
@@ -40,15 +42,13 @@ export function mainSleepOrderSql(table = 'sleep_entries'): string {
     .map((kind) => `(COALESCE(${table}.${kind}_sleep_seconds, 0) > 0)::int`)
     .join(' + ');
   const measures = `num_nonnulls(${table}.sleep_score, ${table}.avg_overnight_hrv, ${table}.resting_heart_rate, ${table}.average_spo2_value, ${table}.average_respiration_value, ${table}.avg_sleep_stress, ${table}.body_battery_change)`;
-  const segments = `(SELECT COUNT(*) FROM sleep_entry_stages stage WHERE stage.entry_id = ${table}.id)`;
   return [
     `${table}.entry_date`,
-    `${sameCompleteSleep} DESC NULLS LAST`,
-    // Detail only ranks records of that night: any other record, such as a nap
-    // in a query that left the night out, goes by length.
-    `CASE WHEN ${sameCompleteSleep} THEN ${stageKinds} END DESC NULLS LAST`,
-    `CASE WHEN ${sameCompleteSleep} THEN ${measures} END DESC NULLS LAST`,
-    `CASE WHEN ${sameCompleteSleep} THEN ${segments} END DESC NULLS LAST`,
+    // One key, so the night is looked up once per row: the records of that
+    // night sort first, by detail (arrays compare element by element). Any
+    // other record, such as a nap in a query that left the night out, has no
+    // key and goes by length.
+    `CASE WHEN ${sameCompleteSleep} THEN ARRAY[${stageKinds}, ${measures}] END DESC NULLS LAST`,
     `${table}.duration_in_seconds DESC NULLS LAST`,
     `${table}.bedtime ASC`,
     `${table}.id`,
