@@ -79,7 +79,8 @@ const SAME_SERVING_FALLBACK_COLUMNS: ReadonlySet<string> = new Set([
 ]);
 function liveFallback(column: string): string {
   if (!SAME_SERVING_FALLBACK_COLUMNS.has(column)) return `fv.${column}`;
-  return `CASE WHEN mf.serving_size IS NULL OR (mf.serving_size = fv.serving_size AND mf.serving_unit IS NOT DISTINCT FROM fv.serving_unit) THEN fv.${column} END`;
+  // Compare the serving the row reports (snapshot, else live) with the variant's.
+  return `CASE WHEN COALESCE(mf.serving_size, fv.serving_size) = fv.serving_size AND COALESCE(mf.serving_unit, fv.serving_unit) IS NOT DISTINCT FROM fv.serving_unit THEN fv.${column} END`;
 }
 function mealFoodsSelect(snapshotOnly: boolean): string {
   const nutrition = MEAL_SNAPSHOT_COLUMNS.map(
