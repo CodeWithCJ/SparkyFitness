@@ -122,6 +122,12 @@ export function copyFingerprintFor(version: FoodEntryCopyFingerprintVersion) {
 /**
  * Every fingerprint the server accepts for a version. Clients built before
  * added sugars send the to-user form without that key.
+ *
+ * shortcut: the legacy form does not see an added sugars edit made after the
+ * review, so such a row is still copied for those clients (every other field
+ * is still checked). There is no minimum app version to gate on; drop the
+ * second entry once mobile builds older than the release that shipped added
+ * sugars are no longer supported, and the test that sends the legacy form.
  */
 export function acceptedCopyFingerprints(
   version: FoodEntryCopyFingerprintVersion
