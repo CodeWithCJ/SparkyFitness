@@ -240,7 +240,10 @@ function hasScoreInputs(
  * not a beverage (soup) is measured per 100 ml and judged against the liquid
  * warning limits, but never scored: the Nutri-Score beverage algorithm is for
  * beverages only and converting ml to g needs a density the model does not
- * carry. A volume unit never makes a food a beverage by itself.
+ * carry. A volume unit never makes a food a beverage by itself. For the same
+ * reason a beverage served in a mass unit gets no Nutri-Score: its table is per
+ * 100 ml. Its warnings use the liquid limits on the per-100 g values, taking a
+ * drink as about 1 g/ml, since those are screening thresholds, not a label claim.
  */
 export function nutrientsPer100(
   variant: HealthScoreVariantInput | null | undefined,
@@ -251,6 +254,8 @@ export function nutrientsPer100(
   const unitCategory = getUnitCategory(unit);
   if (!variant || !unitCategory || size === null || size <= 0) return null;
   const unscoredLiquid = unitCategory === 'volume' && category !== 'beverage';
+  const basisMismatch =
+    (unitCategory === 'volume') !== (category === 'beverage');
 
   const baseUnit = unitCategory === 'volume' ? 'ml' : 'g';
   const scale = 100 / (size * getConversionFactor(baseUnit, unit)!);
@@ -273,7 +278,7 @@ export function nutrientsPer100(
     category,
     isLiquid: category === 'beverage' || unscoredLiquid,
     hasScoreInputs:
-      !unscoredLiquid && hasScoreInputs(variant, category, amounts),
+      !basisMismatch && hasScoreInputs(variant, category, amounts),
     addedSugars: scaled(variant.added_sugars),
     fat: per100(variant.fat),
     transFat: per100(variant.trans_fat),

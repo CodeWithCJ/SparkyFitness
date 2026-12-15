@@ -11,7 +11,7 @@ A food scored by SparkyFitness gets no grade when:
 * it lacks calories, sugars, saturated fat or sodium (or total fat for oils and nuts);
 * its default serving has no per-100 basis ("piece", "serving");
 * every nutrient is zero, as in a zero-calorie drink;
-* it is a solid whose default serving is in a volume unit. Only the default serving is scored, so give it a mass unit.
+* it is a solid whose default serving is in a volume unit, or a Beverage whose default serving is in a mass unit. Only the default serving is scored, so give a solid a mass unit and a drink a volume unit.
 
 ## The fields
 

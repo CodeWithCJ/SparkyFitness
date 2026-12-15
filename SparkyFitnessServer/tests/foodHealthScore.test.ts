@@ -563,3 +563,28 @@ describe('values exactly on a limit', () => {
     expect(warnings.brazil).toContain('sodium');
   });
 });
+
+describe('beverage served by mass', () => {
+  const juiceIn = (unit: 'ml' | 'g') =>
+    computeFoodHealthScore({
+      nutri_score_category: 'beverage',
+      default_variant: {
+        serving_size: 250,
+        serving_unit: unit,
+        calories: 200,
+        sugars: 26,
+        saturated_fat: 0,
+        sodium: 5,
+      },
+    });
+
+  it('gets no Nutri-Score, since the beverage table is per 100 ml', () => {
+    expect(juiceIn('ml').nutri_score?.source).toBe('computed');
+    expect(juiceIn('g').nutri_score).toBeNull();
+  });
+
+  it('keeps the liquid warning limits', () => {
+    expect(juiceIn('g').warnings.chile).toEqual(juiceIn('ml').warnings.chile);
+    expect(juiceIn('g').warnings.chile).toContain('calories');
+  });
+});
