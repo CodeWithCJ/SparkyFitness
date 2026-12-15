@@ -41,6 +41,7 @@ import {
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
 import exerciseDb from '../../models/exercise.js';
+import externalProviderRepository from '../../models/externalProviderRepository.js';
 import exerciseEntryDb from '../../models/exerciseEntry.js';
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import {
@@ -132,6 +133,8 @@ const VALID_ACTIONS = [
   'suggest_alternatives',
   'rate_workout',
   'get_workout_coaching',
+  'search_free_exercise_db',
+  'import_free_exercise_db',
 ];
 
 type WorkoutPresetSetRow = {
@@ -1622,8 +1625,10 @@ export function buildExerciseTools(userId: string, tz: string) {
 
 Actions:
 - search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?)
-- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?) — use category Mobility for stretches and mobility drills, then log them by exercise_id. Always set primary_muscles (and equipment): training_review and suggest_alternatives skip an exercise without them. Muscle names: ${CANONICAL_MUSCLES.join(', ')}. Equipment: ${CANONICAL_EQUIPMENT.join(', ')}. Returns the ID; an existing exercise of that name is returned instead and left unchanged.
-- update_exercise(exercise_id?|exercise_name?, name?, category?, calories_per_hour?, description?, modality?, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?) — changes the user's own exercise; fields left out stay as they are, a list replaces the stored one ([] clears it), and health_activity_type null sets it back to automatic. Logged entries without muscles take the new ones. Library and shared exercises can't be edited: duplicate_exercise first.
+- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, force?:pull|push|static, level?:beginner|intermediate|expert, mechanic?:isolation|compound, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?, instructions?, images?, shared_with_public?) — use category Mobility for stretches and mobility drills, then log them by exercise_id. force/level/mechanic are closed lists (case-insensitive, stored lowercase) and muscles/equipment are canonicalised to the app's taxonomy. primary_muscles, secondary_muscles and equipment take an array or a comma-separated string; instructions takes an array or newline-separated text; images takes an array of URLs or local paths. Always set primary_muscles (and equipment): training_review and suggest_alternatives skip an exercise without them. Muscle names: ${CANONICAL_MUSCLES.join(', ')}. Equipment: ${CANONICAL_EQUIPMENT.join(', ')}. Returns the ID; an existing exercise of that name is returned instead and left unchanged.
+- search_free_exercise_db(searchTerm, muscleGroup?, equipment?, limit?, offset?) — searches the Free Exercise DB library (read-only) and returns each hit's name, category, muscles, equipment, level/force/mechanic and its ID
+- import_free_exercise_db(free_exercise_db_id) — imports that Free Exercise DB sheet as the user's own exercise, filling every field (muscles, equipment, force/level/mechanic, instructions, images); idempotent, re-importing returns the existing copy
+- update_exercise(exercise_id?|exercise_name?, name?, category?, calories_per_hour?, description?, modality?, health_activity_type?, primary_muscles?, secondary_muscles?, equipment?, force?, level?, mechanic?, instructions?, images?, shared_with_public?) — changes the user's own exercise; fields left out stay as they are, a list replaces the stored one ([] clears it), and health_activity_type null sets it back to automatic. Logged entries without muscles take the new ones. Library and shared exercises can't be edited: duplicate_exercise first.
 - merge_exercises(keep_exercise_id, remove_exercise_ids) — folds duplicates (e.g. "Deadlift" and "Deadlift (Barbell)") into keep_exercise_id: their diary entries with sets, workout preset items and workout plan items move to it, the moved entries take its name so progress and personal records show one series, and the duplicates are deleted. keep_exercise_id may be the user's own or a library exercise; only the user's own, non-public exercises can be removed, and not one a family member used in their own account. Up to 20 ids. Not in a family member's account. No undo: show the user what will be merged and get a yes first.
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
@@ -1889,8 +1894,16 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   secondary_muscles: metadata.secondary_muscles,
                 }),
                 ...(metadata.equipment && { equipment: metadata.equipment }),
+                // Omitted attributes stay undefined, exactly like modality
+                // above: the repository writes NULL for them, which is what a
+                // bare creation used to do.
+                force: args.force,
+                level: args.level,
+                mechanic: args.mechanic,
+                instructions: args.instructions,
+                images: args.images,
                 is_custom: true,
-                shared_with_public: false,
+                shared_with_public: args.shared_with_public ?? false,
                 source: 'manual',
               });
               const noMuscles =
@@ -1922,12 +1935,18 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   description: args.description,
                   modality: args.modality,
                   health_activity_type: args.health_activity_type,
+                  force: args.force,
+                  level: args.level,
+                  mechanic: args.mechanic,
+                  instructions: args.instructions,
+                  images: args.images,
+                  shared_with_public: args.shared_with_public,
                   ...metadata,
                 }).filter(([, value]) => value !== undefined)
               );
               if (Object.keys(update).length === 0) {
                 return ERRORS.VALIDATION(
-                  'Nothing to update: pass name, category, calories_per_hour, description, modality, health_activity_type, primary_muscles, secondary_muscles or equipment.'
+                  'Nothing to update: pass name, category, calories_per_hour, description, modality, health_activity_type, force, level, mechanic, primary_muscles, secondary_muscles, equipment, instructions, images or shared_with_public.'
                 );
               }
               let row: ExerciseCatalogRow | undefined;
@@ -2100,6 +2119,96 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 }
                 throw error;
               }
+            }
+
+            case 'search_free_exercise_db': {
+              // The provider row is per user: resolve it instead of pinning an
+              // id, which would drift for any other account.
+              const providers =
+                await externalProviderRepository.getActiveProvidersByTypes(
+                  userId,
+                  ['free-exercise-db']
+                );
+              const provider = providers[0];
+              if (!provider) {
+                return ERRORS.VALIDATION(
+                  'No active "free-exercise-db" provider for this user. Add it in Settings → External providers first.'
+                );
+              }
+              const { limit, offset } = normalizePagination(
+                args.limit,
+                args.offset
+              );
+              // The provider pages by (page, pageSize), but a caller may ask
+              // for any offset: formatList returns a continuation offset that
+              // stops after the items it showed, which is rarely a page
+              // boundary. So the window is read from the page covering the
+              // offset (and the one after it when the offset falls inside it)
+              // and sliced to the exact positions asked for.
+              const page = Math.floor(offset / limit) + 1;
+              const skip = offset - (page - 1) * limit;
+              const readPage = (pageNumber: number) =>
+                exerciseService.searchExternalExercises(
+                  userId,
+                  args.searchTerm,
+                  provider.id,
+                  'free-exercise-db',
+                  args.equipment ? splitCommaList(args.equipment) : [],
+                  args.muscleGroup ? [args.muscleGroup] : [],
+                  'en',
+                  pageNumber,
+                  limit
+                );
+              const first = await readPage(page);
+              let totalCount = first.pagination.totalCount;
+              let items = (
+                skip > 0 ? first.items.slice(skip) : first.items
+              ) as Array<{
+                id: string;
+                name: string;
+                category?: string | null;
+                force?: string | null;
+                level?: string | null;
+                mechanic?: string | null;
+                equipment?: string[] | null;
+                primary_muscles?: string[] | null;
+                secondary_muscles?: string[] | null;
+              }>;
+              if (
+                skip > 0 &&
+                items.length < limit &&
+                offset + items.length < totalCount
+              ) {
+                const next = await readPage(page + 1);
+                items = items
+                  .concat(next.items as typeof items)
+                  .slice(0, limit);
+                totalCount = next.pagination.totalCount;
+              }
+              const hasMore = offset + items.length < totalCount;
+              return formatList(
+                items,
+                `Free Exercise DB: "${args.searchTerm}"`,
+                (e) =>
+                  `**${e.name}** (${e.category || 'Uncategorized'})\n  Muscles: ${e.primary_muscles?.join(', ') || 'N/A'} | Equipment: ${e.equipment?.join(', ') || 'None'}\n  Level: ${e.level || 'N/A'} | Force: ${e.force || 'N/A'} | Mechanic: ${e.mechanic || 'N/A'}\n  ID (for import_free_exercise_db): ${e.id}`,
+                {
+                  total_count: totalCount,
+                  has_more: hasMore,
+                  next_offset: hasMore ? offset + items.length : null,
+                }
+              );
+            }
+
+            case 'import_free_exercise_db': {
+              // Idempotent server-side: re-importing returns the existing copy.
+              const exercise =
+                await exerciseService.addFreeExerciseDBExerciseToUserExercises(
+                  userId,
+                  args.free_exercise_db_id
+                );
+              return formatConfirmation(
+                `Exercise "${exercise.name}" imported from Free Exercise DB (source id "${args.free_exercise_db_id}") with its muscles, equipment, force/level/mechanic, instructions and images.`
+              );
             }
 
             case 'duplicate_exercise': {

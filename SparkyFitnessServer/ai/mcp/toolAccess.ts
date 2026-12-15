@@ -18,6 +18,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // exercise
   sparky_manage_exercise: [
     'search_exercises',
+    'search_free_exercise_db',
     'list_exercise_diary',
     'get_workout_presets',
     'get_workout_preset',
