@@ -513,17 +513,27 @@ export function extractGarminTelemetryFields(
   const activeCaloriesValue = firstInt(activity, ['active_calories']);
 
   const weather = asRecord(payload.weather) ?? {};
+  const measurementSystem = str(weather.measurementSystem)?.toLowerCase();
+  const isMetricWeather = measurementSystem === 'metric';
   const rawWeatherTemp = firstNum(weather, [
     'temp',
     'apparentTemp',
     'currentTemp',
   ]);
   const weatherTempCelsius =
-    rawWeatherTemp !== null ? ((rawWeatherTemp - 32) * 5) / 9 : null;
+    rawWeatherTemp !== null
+      ? isMetricWeather
+        ? rawWeatherTemp
+        : ((rawWeatherTemp - 32) * 5) / 9
+      : null;
 
   const rawWindSpeed = firstNum(weather, ['windSpeed']);
   const weatherWindSpeedMps =
-    rawWindSpeed !== null ? rawWindSpeed * 0.44704 : null;
+    rawWindSpeed !== null
+      ? isMetricWeather
+        ? rawWindSpeed / 3.6
+        : rawWindSpeed * 0.44704
+      : null;
 
   const weatherTypeDTO = asRecord(weather.weatherTypeDTO);
   const weatherCondition = str(weatherTypeDTO?.desc) ?? str(weather.conditions);

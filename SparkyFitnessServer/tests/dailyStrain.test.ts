@@ -61,12 +61,31 @@ describe('sessionLoad with a muscular part', () => {
     expect(sessionLoad(base, floors)).toBe(80);
   });
 
-  it('keeps the heart rate path when a watch recorded it', () => {
+  it('keeps the heart rate path when it says more than the sets', () => {
+    // 40 min at 150 bpm is far above 20 points of lifting.
     const withHr = sessionLoad(
-      { ...base, avgHeartRate: 150, muscularLoad: 170 },
+      { ...base, avgHeartRate: 150, muscularLoad: 20 },
       floors
     );
-    expect(withHr).not.toBe(170);
+    expect(withHr).toBeGreaterThan(20);
+    expect(
+      sessionLoadParts({ ...base, avgHeartRate: 150, muscularLoad: 20 }, floors)
+        .muscular
+    ).toBe(0);
+  });
+
+  it('counts the sets when a quiet watch under-reads a lifting session', () => {
+    // A leg day held in zone 1: 10 min of zone 1 is 10 points, 8 x 10 x 0.5 = 40.
+    const parts = sessionLoadParts(
+      {
+        durationMinutes: 10,
+        avgHeartRate: 100,
+        zoneSeconds: [{ zoneIndex: 1, seconds: 600 }],
+        muscularLoad: 40,
+      },
+      floors
+    );
+    expect(parts).toEqual({ load: 40, muscular: 40 });
   });
 });
 
@@ -217,10 +236,15 @@ describe('caps and parts', () => {
       muscular: 170,
     });
     expect(sessionLoadParts(base, floors)).toEqual({ load: 80, muscular: 0 });
-    const withHr = sessionLoadParts(
+    const hrWins = sessionLoadParts(
+      { ...base, avgHeartRate: 150, muscularLoad: 20 },
+      floors
+    );
+    expect(hrWins.muscular).toBe(0);
+    const setsWin = sessionLoadParts(
       { ...base, avgHeartRate: 150, muscularLoad: 170 },
       floors
     );
-    expect(withHr.muscular).toBe(0);
+    expect(setsWin).toEqual({ load: 170, muscular: 170 });
   });
 });

@@ -20,7 +20,7 @@ import { FoodImageSourceProvider } from './src/components/FoodImageSourceProvide
 import { LightboxProvider } from './src/components/LightboxProvider';
 import { Uniwind, useUniwind, useCSSVariable } from 'uniwind';
 
-import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
+import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, usePhoneHeartRate, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
 import { useCycleSheetLabel } from './src/hooks/useAddMenuItemLabel';
 import { configureRunLiveActivity } from './src/services/runLiveActivity';
 import { useWatchWorkoutStart } from './src/hooks/useWatchWorkoutStart';
@@ -30,7 +30,9 @@ import {
   type StartLiveWorkoutNavigation,
 } from './src/hooks/useStartLiveWorkout';
 import WatchConnectivity from './modules/watch-connectivity';
+import { useWatchConnectivity } from './src/hooks/useWatchConnectivity';
 import { useAppStartup } from './src/hooks/useAppStartup';
+import { useScreenOrientationPreference } from './src/hooks/useScreenOrientationPreference';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
 import { useAppBootstrap } from './src/hooks/useAppBootstrap';
 import { useAppLanguageForegroundSync } from './src/hooks/useAppLanguageForegroundSync';
@@ -67,6 +69,9 @@ import {
   SafeTrainingCalendar,
   SafeWatchRunLive,
   SafeRunPrograms,
+  SafeWorkoutSplits,
+  SafeWorkoutSplitImport,
+  SafeWorkoutProgramImport,
   SafeRunProgramEdit,
   SafeRoutes,
   SafeRouteDetail,
@@ -137,7 +142,13 @@ import {
   SafeEquipment,
   SafeShoes,
   SafeShoeForm,
+  SafeBikes,
+  SafeBikeForm,
+  SafeBikeDetail,
+  SafeBikeComponentForm,
   SafePlateInventory,
+  SafeMachines,
+  SafeMachineForm,
   SafeAiSettings,
   SafeFoodSettings,
   SafeCustomNutrients,
@@ -161,6 +172,7 @@ import {
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
+  SafeChangePassword,
   SafeAppSettings,
   SafeNotificationSettings,
   SafeAbout,
@@ -362,7 +374,7 @@ function WatchWorkoutGate() {
     []
   );
   const { startLiveWorkout } = useStartLiveWorkout(watchStartNavigation);
-  useWatchWorkoutBridge(
+  const { ingestPhoneHeartRate } = useWatchWorkoutBridge(
     watchSupported,
     isServerConnected,
     setTelemetryPending,
@@ -387,10 +399,15 @@ function WatchWorkoutGate() {
   );
   useWatchPlanSync(watchSupported);
   useWatchWorkoutEdit(watchSupported);
+  // Headphone heart rate (AirPods Pro 3) comes through a workout session on
+  // the phone. With a watch paired it only steps in when the watch is silent.
+  const { isPaired: watchPaired } = useWatchConnectivity();
+  usePhoneHeartRate(watchPaired, ingestPhoneHeartRate);
   return null;
 }
 
 function AppContent() {
+  useScreenOrientationPreference();
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const {
@@ -719,6 +736,21 @@ function AppContent() {
             name="RunPrograms"
             component={SafeRunPrograms}
             options={createStackScreenOptions(t('screens.runPrograms', { defaultValue: 'Training programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="WorkoutSplits"
+            component={SafeWorkoutSplits}
+            options={createStackScreenOptions(t('screens.workoutSplits', { defaultValue: 'Workout programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="WorkoutSplitImport"
+            component={SafeWorkoutSplitImport}
+            options={createStackScreenOptions(t('workoutSplits.import.screenTitle', { defaultValue: 'Add program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
+          />
+          <Stack.Screen
+            name="WorkoutProgramImport"
+            component={SafeWorkoutProgramImport}
+            options={createStackScreenOptions(t('workoutPrograms.import.screenTitle', { defaultValue: 'Add workouts' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="RunProgramRace"
@@ -1400,9 +1432,39 @@ function AppContent() {
             options={createStackScreenOptions(t('shoes.title', { defaultValue: 'Shoes' }), { headerBackTitle: t('shoes.title', { defaultValue: 'Shoes' }) })}
           />
           <Stack.Screen
+            name="Bikes"
+            component={SafeBikes}
+            options={createStackScreenOptions(t('bikes.title', { defaultValue: 'Bikes' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="BikeForm"
+            component={SafeBikeForm}
+            options={createStackScreenOptions(t('bikes.title', { defaultValue: 'Bikes' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="BikeDetail"
+            component={SafeBikeDetail}
+            options={createStackScreenOptions(t('bikes.title', { defaultValue: 'Bikes' }), { headerBackTitle: t('bikes.title', { defaultValue: 'Bikes' }) })}
+          />
+          <Stack.Screen
+            name="BikeComponentForm"
+            component={SafeBikeComponentForm}
+            options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="PlateInventory"
             component={SafePlateInventory}
             options={createStackScreenOptions(t('plates.title', { defaultValue: 'Plates & bars' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="Machines"
+            component={SafeMachines}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="MachineForm"
+            component={SafeMachineForm}
+            options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('machines.title', { defaultValue: 'Machines' }) })}
           />
           <Stack.Screen
             name="DashboardSettings"
@@ -1488,6 +1550,11 @@ function AppContent() {
             name="PasskeySettings"
             component={SafePasskeySettings}
             options={createStackScreenOptions(t('screens.passkeys', { defaultValue: 'Passkeys' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="ChangePassword"
+            component={SafeChangePassword}
+            options={createStackScreenOptions(t('changePassword.title', { defaultValue: 'Change password' }), { headerBackTitle: t('screens.serverSettings', { defaultValue: 'Server Settings' }) })}
           />
           <Stack.Screen
             name="AppSettings"

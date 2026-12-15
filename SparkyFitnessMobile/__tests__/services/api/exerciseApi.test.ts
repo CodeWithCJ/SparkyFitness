@@ -805,6 +805,25 @@ describe('exerciseApi', () => {
     });
   });
 
+  describe('transformExerciseRow load_convention', () => {
+    const baseRow = { id: 'ex-1', name: 'Row', category: 'strength' };
+
+    it('keeps a valid volume counting value', () => {
+      expect(
+        transformExerciseRow({ ...baseRow, load_convention: 'per_side' })
+          .load_convention
+      ).toBe('per_side');
+    });
+
+    it('leaves it absent for an older server or a bad value', () => {
+      expect(transformExerciseRow(baseRow).load_convention).toBeUndefined();
+      expect(
+        transformExerciseRow({ ...baseRow, load_convention: 'double' })
+          .load_convention
+      ).toBeUndefined();
+    });
+  });
+
   describe('calculateCaloriesBurned', () => {
     test('returns 0 for empty array', () => {
       expect(calculateCaloriesBurned([])).toBe(0);

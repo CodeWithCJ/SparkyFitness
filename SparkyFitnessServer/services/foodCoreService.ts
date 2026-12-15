@@ -411,7 +411,8 @@ async function createFood(
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
-        authenticatedUserId
+        authenticatedUserId,
+        { includeFamily: false }
       );
       // A selected provider product has its own identity. Another source's
       // barcode match must not replace that choice or overwrite a custom food.

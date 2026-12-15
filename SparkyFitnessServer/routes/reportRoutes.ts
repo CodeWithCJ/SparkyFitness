@@ -14,6 +14,7 @@ import {
   isDayString,
   MAX_TRAINING_CALENDAR_DAYS,
   trainingCalendarQuerySchema,
+  trainingConsistencyQuerySchema,
 } from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
@@ -316,12 +317,26 @@ router.get('/exercise-dashboard', authenticate, async (req, res, next) => {
  *       - in: query
  *         name: userId
  *         schema: { type: 'string', format: 'uuid' }
+ *       - in: query
+ *         name: modality
+ *         description: Which workouts count for the days, streak and weekly sets. Defaults to all.
+ *         schema: { type: 'string', enum: [all, strength, cardio], default: all }
  *     responses:
  *       200:
  *         description: Training consistency over the last 26 weeks.
+ *       400:
+ *         description: An unknown modality.
  */
 router.get('/training-consistency', authenticate, async (req, res, next) => {
   const { userId } = req.query;
+  // `modality` narrows the days and streak to strength or cardio workouts
+  // (#3516); left out it counts every workout, as before.
+  const parsedQuery = trainingConsistencyQuerySchema.safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res
+      .status(400)
+      .json({ error: 'modality must be all, strength or cardio.' });
+  }
   const targetUserId = userId || req.userId;
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
@@ -342,7 +357,8 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   try {
     const data = await reportService.getTrainingConsistency(
       req.userId,
-      String(targetUserId)
+      String(targetUserId),
+      parsedQuery.data.modality
     );
     res.status(200).json(data);
   } catch (error) {

@@ -29,14 +29,15 @@ const SLEEP_STAGE_RANK: Record<InternalSleepStage, number> = {
   unknown: -1,
 };
 
-// Internal stage -> stored output stage. 'core' and 'asleep_generic' both collapse
-// to 'light'; they are only kept distinct internally for the ranking above.
+// Internal stage -> stored output stage. 'core' is Apple's light sleep;
+// 'asleep_generic' (asleepUnspecified) is stored as 'asleep', sleep the source
+// did not stage (#4126), so it is never counted as light.
 const SLEEP_STAGE_OUTPUT: Record<InternalSleepStage, SleepStageType> = {
   deep: 'deep',
   rem: 'rem',
   core: 'light',
   awake: 'awake',
-  asleep_generic: 'light',
+  asleep_generic: 'asleep',
   in_bed: 'in_bed',
   unknown: 'unknown',
 };
@@ -141,9 +142,11 @@ const finalizeSession = (
   let light = 0;
   let rem = 0;
   let awake = 0;
+  let unstaged = 0;
   const stage_events: SleepStageEvent[] = segments.map((seg) => {
     const duration = (seg.endMs - seg.startMs) / 1000;
     if (seg.stage_type === 'deep') deep += duration;
+    else if (seg.stage_type === 'asleep') unstaged += duration;
     else if (seg.stage_type === 'light') light += duration;
     else if (seg.stage_type === 'rem') rem += duration;
     else if (seg.stage_type === 'awake') awake += duration;
@@ -154,11 +157,12 @@ const finalizeSession = (
       duration_in_seconds: duration,
     };
   });
-  // "Time asleep" = deep + light + rem, matching the server's authoritative recompute
-  // (sumAsleepSeconds). Excludes awake, in_bed, and unknown so mobile and server never
-  // carry two definitions of the same field. The server recomputes from stage_events
-  // and discards this value, but keeping them in sync avoids a latent divergence.
-  const timeAsleep = deep + light + rem;
+  // "Time asleep" = deep + light + rem + asleep (unstaged), matching the server's
+  // authoritative recompute (sumAsleepSeconds). Excludes awake, in_bed, and unknown so
+  // mobile and server never carry two definitions of the same field. The server
+  // recomputes from stage_events and discards this value, but keeping them in sync
+  // avoids a latent divergence.
+  const timeAsleep = deep + light + rem + unstaged;
 
   const result: AggregatedSleepSession = {
     type: 'SleepSession',

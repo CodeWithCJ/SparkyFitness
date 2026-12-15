@@ -1,6 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { todayInZone, moodValueToTag } from '@workspace/shared';
+import { z } from 'zod';
 import { buildCheckinTools } from '../ai/tools/checkinTools.js';
+import { manageCheckinInput } from '../ai/tools/schemas/checkin.js';
 import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import moodRepository, {
@@ -1197,9 +1199,91 @@ describe('list_checkin_diary', () => {
         '- ACTIVE (16:8): 2026-06-01 20:00\n' +
         '\n' +
         '## Custom Metrics\n' +
-        '- **Blood Pressure**: 120\n' +
+        '- **Blood Pressure**: 120 mmHg\n' +
         '\n'
     );
+  });
+
+  it('lists synced custom metrics only with include_custom, with units', async () => {
+    mockEmptyDiary();
+    const custom = (
+      name: string,
+      value: string,
+      unit: string,
+      source: string,
+      display_name: string | null = null
+    ) => ({
+      id: name,
+      value,
+      notes: null,
+      source,
+      entry_date: '2026-06-01',
+      created_at: '2026-06-01T09:00:00Z',
+      custom_categories: { name, display_name, measurement_type: unit },
+    });
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      custom('walking_speed_max', '4.61', 'm/s', 'HealthKit'),
+      custom('hrv_avg', '40.25', 'ms', 'Health Connect', 'HRV'),
+      custom('Coffee', '2', 'cups', 'manual'),
+      custom('Headache', '3', 'N/A', 'sparky'),
+      custom('Blood sugar', '', 'mg/dL', 'manual'),
+    ]);
+
+    const hidden = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+    expect(hidden).toBe(
+      '### Check-in Diary: 2026-06-01\n\n' +
+        '## Custom Metrics\n' +
+        '- **Blood sugar**: \n' +
+        '- **Coffee**: 2 cups\n' +
+        '- **Headache**: 3\n' +
+        '- 2 synced values (HealthKit, Health Connect) not shown; pass include_custom: true to list them.\n' +
+        '\n'
+    );
+
+    const shown = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'list_checkin_diary',
+        entry_date: '2026-06-01',
+        include_custom: true,
+      },
+      opts
+    );
+    expect(shown).toBe(
+      '### Check-in Diary: 2026-06-01\n\n' +
+        '## Custom Metrics\n' +
+        '- **Blood sugar**: \n' +
+        '- **Coffee**: 2 cups\n' +
+        '- **Headache**: 3\n' +
+        '- **HRV**: 40.25 ms (Health Connect)\n' +
+        '- **walking_speed_max**: 4.61 m/s (HealthKit)\n' +
+        '\n'
+    );
+  });
+
+  it('says only synced values exist when every custom value is hidden', async () => {
+    mockEmptyDiary();
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      {
+        id: 'x',
+        value: '52',
+        source: 'HealthKit',
+        entry_date: '2026-06-01',
+        custom_categories: { name: 'heart_rate_min', measurement_type: 'bpm' },
+      },
+    ]);
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+    expect(result).not.toContain('No check-in data');
+    expect(result).toContain('1 synced value (HealthKit) not shown');
   });
 
   it('renders fasting times from pg Date objects as local date and time', async () => {
@@ -1362,6 +1446,25 @@ describe('list_checkin_diary', () => {
     expect(result).toContain('- 12:00 8/10\n');
   });
 
+  it('reads empty metrics or paging placeholders with entry_date as a diary call', async () => {
+    for (const blank of [
+      { metrics: [] },
+      { metrics: '[]' },
+      { metrics: undefined },
+      { limit: null, offset: '' },
+      { limit: undefined, offset: null },
+    ]) {
+      mockEmptyDiary();
+      const result = await tools.sparky_manage_checkin.execute!(
+        { entry_date: '2026-06-01', ...blank } as unknown as {
+          action: 'list_checkin_diary';
+        },
+        opts
+      );
+      expect(result).toContain('### Check-in Diary: 2026-06-01');
+    }
+  });
+
   it('defaults to today and reports an empty diary', async () => {
     mockEmptyDiary();
 
@@ -1433,89 +1536,503 @@ describe('get_fasting_status', () => {
 });
 
 describe('get_biometrics_history', () => {
-  it('renders oldest-first with converted units', async () => {
+  const synced = (day: string, name: string, value: string, unit = 'bpm') => ({
+    id: `${day}-${name}`,
+    value,
+    source: 'HealthKit',
+    entry_date: day,
+    entry_timestamp: `${day}T00:00:00.000Z`,
+    custom_categories: { id: name, name, measurement_type: unit },
+  });
+
+  function mockHistory(
+    standard: Record<string, unknown>[],
+    custom: Record<string, unknown>[] = []
+  ) {
+    vi.mocked(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).mockResolvedValue(standard);
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValue(custom);
+  }
+
+  async function history(args: Record<string, unknown>) {
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { action: 'get_biometrics_history', ...args },
+      opts
+    )) as string;
+    return { result, json: JSON.parse(result.split('\n\n---\n')[0]!) };
+  }
+
+  it('returns one compact row per day, newest first, without ids or empty fields', async () => {
     vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
       default_weight_unit: 'lbs',
     });
-    vi.mocked(
-      measurementService.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([
-      {
-        entry_date: '2026-06-02',
-        weight: 80,
-        body_fat_percentage: 22,
-        steps: 9000,
-      },
-      { entry_date: '2026-06-01', weight: 81, steps: null },
-    ]);
-
-    vi.mocked(
-      measurementService.getCustomMeasurementEntriesByDateRange
-    ).mockResolvedValue([
-      {
-        id: 'custom-1',
-        category_id: 'category-1',
-        value: 82,
-        entry_date: '2026-06-02',
-        entry_timestamp: '2026-06-02T07:30:00.000Z',
-        custom_categories: {
-          id: 'category-1',
-          name: 'Abdomen',
-          measurement_type: 'cm',
-          data_type: 'numeric',
+    mockHistory(
+      [
+        {
+          id: 'row-2',
+          user_id: 'user-1',
+          entry_date: '2026-06-02',
+          weight: 80,
+          body_fat_percentage: '22.0',
+          muscle_mass_kg: '35.00',
+          steps: 9000,
+          neck: null,
+          updated_at: new Date('2026-06-02T06:10:00Z'),
         },
-      },
-    ]);
-
-    const result = await tools.sparky_manage_checkin.execute!(
-      {
-        action: 'get_biometrics_history',
-        start_date: '2026-06-01',
-        end_date: '2026-06-02',
-      },
-      opts
+        {
+          id: 'row-1',
+          user_id: 'user-1',
+          entry_date: '2026-06-01',
+          weight: 81,
+          steps: null,
+          updated_at: new Date('2026-06-01T06:05:00Z'),
+        },
+      ],
+      [
+        {
+          id: 'custom-1',
+          value: '82',
+          source: 'manual',
+          entry_date: '2026-06-02',
+          custom_categories: {
+            id: 'category-1',
+            name: 'Abdomen',
+            measurement_type: 'cm',
+          },
+        },
+      ]
     );
 
-    const history = JSON.parse(result as string);
-    expect(history.standard_measurements).toHaveLength(2);
-    expect(history.standard_measurements[0]).toMatchObject({
-      entry_date: '2026-06-01',
-      value_date: '2026-06-01',
-      weight: 81 * 2.20462262,
+    const { json } = await history({
+      start_date: '2026-06-01',
+      end_date: '2026-06-02',
     });
-    expect(history.custom_measurements[0]).toMatchObject({
-      id: 'custom-1',
-      entry_date: '2026-06-02',
-      value_date: '2026-06-02',
-      custom_categories: { name: 'Abdomen', measurement_type: 'cm' },
+
+    expect(json).toEqual({
+      start_date: '2026-06-01',
+      end_date: '2026-06-02',
+      weight_unit: 'lbs',
+      measurement_unit: 'cm',
+      total_count: 2,
+      has_more: false,
+      next_offset: null,
+      days: [
+        {
+          date: '2026-06-02',
+          weight: 176.37,
+          steps: 9000,
+          body_fat: 22,
+          muscle_mass: 77.16,
+          updated_at: '2026-06-02T06:10:00.000Z',
+          custom: [
+            { name: 'Abdomen', value: '82', unit: 'cm', source: 'manual' },
+          ],
+        },
+        {
+          date: '2026-06-01',
+          weight: 178.57,
+          updated_at: '2026-06-01T06:05:00.000Z',
+        },
+      ],
     });
     expect(
       measurementService.getCheckInMeasurementsByDateRange
     ).toHaveBeenCalledWith('user-1', 'user-1', '2026-06-01', '2026-06-02');
   });
 
-  it('defaults to the full history range', async () => {
-    vi.mocked(
-      measurementService.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([]);
-
-    vi.mocked(
-      measurementService.getCustomMeasurementEntriesByDateRange
-    ).mockResolvedValue([]);
-    const result = await tools.sparky_manage_checkin.execute!(
-      { action: 'get_biometrics_history' },
-      opts
+  it('leaves synced custom metrics out unless include_custom is set', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          steps: 5000,
+          updated_at: '2026-06-01T23:00:00Z',
+        },
+      ],
+      [
+        synced('2026-06-01', 'heart_rate_min', '52'),
+        synced('2026-06-01', 'walking_speed_max', '4.61', 'm/s'),
+        {
+          ...synced('2026-06-02', 'respiratory_rate_min', '7.5'),
+          source: 'Health Connect',
+        },
+      ]
     );
 
-    expect(JSON.parse(result as string)).toEqual({
+    const { json } = await history({});
+    expect(json.days).toEqual([
+      {
+        date: '2026-06-01',
+        steps: 5000,
+        updated_at: '2026-06-01T23:00:00.000Z',
+      },
+    ]);
+    expect(json.custom_left_out).toBe(
+      '3 synced custom metric values (HealthKit, Health Connect) in this range left out. Pass include_custom: true, or use get_custom_metrics_history.'
+    );
+
+    // A row without a source counts as entered by hand; under metrics it is
+    // left out and named as such, never as an empty source.
+    const withMetrics = await history({ metrics: 'steps' });
+    expect(withMetrics.json.custom_left_out).toBe(
+      '3 custom metric values (HealthKit, Health Connect) in this range left out. Pass include_custom: true, or use get_custom_metrics_history.'
+    );
+
+    const all = await history({ include_custom: 'true' });
+    expect(all.json.custom_left_out).toBeUndefined();
+    expect(all.json.days).toEqual([
+      {
+        date: '2026-06-02',
+        custom: [
+          {
+            name: 'respiratory_rate_min',
+            value: '7.5',
+            unit: 'bpm',
+            source: 'Health Connect',
+          },
+        ],
+      },
+      {
+        date: '2026-06-01',
+        steps: 5000,
+        updated_at: '2026-06-01T23:00:00.000Z',
+        custom: [
+          {
+            name: 'heart_rate_min',
+            value: '52',
+            unit: 'bpm',
+            source: 'HealthKit',
+          },
+          {
+            name: 'walking_speed_max',
+            value: '4.61',
+            unit: 'm/s',
+            source: 'HealthKit',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps only the requested metrics and the days that have them', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-03',
+          steps: 7000,
+          updated_at: '2026-06-03T22:00:00Z',
+        },
+        {
+          entry_date: '2026-06-02',
+          weight: 80,
+          waist: 90,
+          steps: 6000,
+          updated_at: '2026-06-02T06:00:00Z',
+        },
+        {
+          entry_date: '2026-06-01',
+          body_fat_percentage: 16.025,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      [{ ...synced('2026-06-02', 'Mood note', '3'), source: 'manual' }]
+    );
+
+    const { json } = await history({ metrics: ['weight', 'body_fat'] });
+    expect(json.total_count).toBe(2);
+    expect(json.days).toEqual([
+      {
+        date: '2026-06-02',
+        weight: 80,
+        updated_at: '2026-06-02T06:00:00.000Z',
+      },
+      {
+        date: '2026-06-01',
+        body_fat: 16.03,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
+    expect(json.custom_left_out).toContain(
+      '1 custom metric value (manual) in this range left out'
+    );
+
+    // Messy model input: one string, stored column names, any case.
+    const messy = await history({ metrics: ' Weight, BODY_FAT_PERCENTAGE ' });
+    expect(messy.json.days).toEqual(json.days);
+    const encoded = await history({ metrics: '["weights", "bodyfat"]' });
+    expect(encoded.json.days).toEqual(json.days);
+  });
+
+  it('names a value without a source as such in the left-out note', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          weight: 80,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      [
+        { ...synced('2026-06-01', 'Coffee', '2', 'cups'), source: null },
+        synced('2026-06-01', 'heart_rate_min', '52'),
+      ]
+    );
+    const { json } = await history({ metrics: ['weight'] });
+    expect(json.custom_left_out).toContain('(no source, HealthKit)');
+  });
+
+  it('publishes metrics as a string or an array', () => {
+    const schema = z.toJSONSchema(manageCheckinInput, { io: 'input' });
+    const types = JSON.stringify(
+      (schema.properties as Record<string, unknown>).metrics
+    ).match(/"type":"\w+"/g);
+    expect(types).toEqual(
+      expect.arrayContaining(['"type":"string"', '"type":"array"'])
+    );
+  });
+
+  it('rejects booleans and arrays as page counts', async () => {
+    mockHistory([{ entry_date: '2026-06-01', weight: 80 }]);
+    for (const paging of [
+      { limit: true },
+      { limit: [2] },
+      { offset: [2] },
+      { offset: false },
+      { limit: '2.5' },
+      { limit: ' 1e2 ' },
+    ]) {
+      const result = (await tools.sparky_manage_checkin.execute!(
+        { action: 'get_biometrics_history', ...paging } as unknown as {
+          action: 'get_biometrics_history';
+        },
+        opts
+      )) as string;
+      expect(result).toContain('Error');
+    }
+    const ok = await history({ limit: ' 2 ', offset: 0 });
+    expect(ok.json.days).toHaveLength(1);
+  });
+
+  it('rejects an oversized metrics value quickly, without scanning it', async () => {
+    mockHistory([]);
+    const quotes = `a${"'".repeat(200_000)}a`;
+    for (const metrics of [quotes, [quotes], Array(500).fill('weight')]) {
+      const started = Date.now();
+      const result = (await tools.sparky_manage_checkin.execute!(
+        {
+          action: 'get_biometrics_history',
+          metrics: metrics as unknown as ['weight'],
+        },
+        opts
+      )) as string;
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(result).toContain('Error');
+    }
+    expect(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown metric with the valid names', async () => {
+    mockHistory([]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'get_biometrics_history',
+        metrics: ['weight', 'bloodsugar'] as unknown as ['weight'],
+      },
+      opts
+    )) as string;
+    expect(result).toContain('Error');
+    expect(result).toContain('resting_heart_rate');
+    expect(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('pages through days with limit and offset', async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      entry_date: `2026-06-0${5 - i}`,
+      weight: 80 + i,
+      updated_at: `2026-06-0${5 - i}T06:00:00Z`,
+    }));
+    mockHistory(rows);
+
+    const first = await history({ limit: 2 });
+    expect(first.json.days.map((d: { date: string }) => d.date)).toEqual([
+      '2026-06-05',
+      '2026-06-04',
+    ]);
+    expect(first.json).toMatchObject({
+      total_count: 5,
+      has_more: true,
+      next_offset: 2,
+    });
+
+    // A model filling every field sends null or "" for "not set".
+    const blank = await history({ limit: null, offset: '' });
+    expect(blank.json).toMatchObject({ total_count: 5, has_more: false });
+    expect(blank.json.days).toHaveLength(5);
+
+    const last = await history({ limit: '2', offset: '4' });
+    expect(last.json.days.map((d: { date: string }) => d.date)).toEqual([
+      '2026-06-01',
+    ]);
+    expect(last.json).toMatchObject({ has_more: false, next_offset: null });
+  });
+
+  it('fits 30 days of weight in one reply even with many synced metrics', async () => {
+    const days = Array.from({ length: 30 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10);
+      return d;
+    });
+    mockHistory(
+      days.map((day, i) => ({
+        id: `r${i}`,
+        user_id: 'user-1',
+        entry_date: day,
+        weight: 96 + i / 10,
+        steps: 8000 + i,
+        bmr: 2200,
+        neck: null,
+        hips: null,
+        updated_at: `${day}T05:30:00.000Z`,
+      })),
+      days.flatMap((day) =>
+        Array.from({ length: 25 }, (_, k) =>
+          synced(day, `healthkit_metric_${k}`, '12.5')
+        )
+      )
+    );
+
+    const { result, json } = await history({
+      start_date: days[0],
+      end_date: days[29],
+      metrics: ['weight'],
+    });
+    expect(result).not.toContain('truncated');
+    expect(json.days).toHaveLength(30);
+    expect(json.days[0]).toEqual({
+      date: days[29],
+      weight: 98.9,
+      updated_at: `${days[29]}T05:30:00.000Z`,
+    });
+  });
+
+  it('caps one day of custom values so the reply stays whole JSON', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          weight: 80,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      Array.from({ length: 25 }, (_, k) => ({
+        ...synced('2026-06-01', `note_metric_${k}`, 'x'.repeat(390), 'N/A'),
+        source: 'manual',
+      }))
+    );
+
+    const { result, json } = await history({});
+    expect(result).not.toContain('truncated');
+    const day = json.days[0];
+    expect(day.weight).toBe(80);
+    expect(day.custom.length).toBeLessThan(25);
+    expect(day.custom_not_shown).toBe(
+      `${25 - day.custom.length} more custom values this day; use get_custom_metrics_history with start_date and end_date 2026-06-01 for all of them, adding category_name for one metric if that is still too long.`
+    );
+  });
+
+  it('keeps entered values and their notes when a day is capped', async () => {
+    mockHistory(
+      [],
+      [
+        ...Array.from({ length: 25 }, (_, k) =>
+          synced('2026-06-01', `synced_metric_${k}`, 'y'.repeat(300))
+        ),
+        {
+          ...synced('2026-06-01', 'Coffee', '2', 'unit'),
+          source: 'manual',
+          notes: 'after lunch',
+        },
+      ]
+    );
+    const { json } = await history({ include_custom: true });
+    expect(json.days[0].custom[0]).toEqual({
+      name: 'Coffee',
+      value: '2',
+      source: 'manual',
+      notes: 'after lunch',
+    });
+    expect(json.days[0].custom_not_shown).toMatch(/^\d+ more custom values/);
+  });
+
+  it('defaults to the full history range', async () => {
+    mockHistory([]);
+    const { json } = await history({});
+    expect(json).toEqual({
       start_date: '1970-01-01',
       end_date: '9999-12-31',
-      standard_measurements: [],
-      custom_measurements: [],
+      weight_unit: 'kg',
+      measurement_unit: 'cm',
+      total_count: 0,
+      has_more: false,
+      next_offset: null,
+      days: [],
     });
     expect(
       measurementService.getCheckInMeasurementsByDateRange
     ).toHaveBeenCalledWith('user-1', 'user-1', '1970-01-01', '9999-12-31');
+  });
+
+  it('reads a paging call without an action as a history request', async () => {
+    mockHistory([
+      {
+        entry_date: '2026-06-02',
+        weight: 80,
+        updated_at: '2026-06-02T06:00:00Z',
+      },
+      {
+        entry_date: '2026-06-01',
+        weight: 81,
+        updated_at: '2026-06-01T06:00:00Z',
+      },
+    ]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { offset: 1, limit: 1 },
+      opts
+    )) as string;
+    expect(JSON.parse(result).days).toEqual([
+      {
+        date: '2026-06-01',
+        weight: 81,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('reads metrics without an action as a history request', async () => {
+    mockHistory([
+      {
+        entry_date: '2026-06-01',
+        weight: 80,
+        updated_at: '2026-06-01T06:00:00Z',
+      },
+    ]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { metrics: ['weight'] },
+      opts
+    )) as string;
+    expect(JSON.parse(result).days).toEqual([
+      {
+        date: '2026-06-01',
+        weight: 80,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
   });
 });
 
@@ -1729,7 +2246,7 @@ describe('check-in tool output size and local times', () => {
     expect(result).toBe(
       '### Check-in Diary: 2026-06-01\n\n' +
         '## Custom Metrics\n' +
-        '- **HRV**: 42.67\n' +
+        '- **HRV**: 42.67 ms\n' +
         '- **Raw Stress Data**: (raw data series, not shown) — Source: Garmin\n' +
         '\n'
     );
@@ -2162,6 +2679,7 @@ describe('check-in tool output size and local times', () => {
         action: 'get_biometrics_history',
         start_date: '2026-11-01',
         end_date: '2026-11-01',
+        include_custom: true,
       },
       opts
     )) as string;

@@ -91,7 +91,9 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const { preferences } = usePreferences({ enabled: isConnected });
   const frontOfPackRegion = preferences?.front_of_pack_region ?? 'none';
   const { isEnabled: isFeatureEnabled } = useMobileFeatures();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
   const [food, setFood] = useState(item);
 
   const isLocalFood = food.source === 'local';

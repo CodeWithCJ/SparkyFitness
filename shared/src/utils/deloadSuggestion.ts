@@ -101,6 +101,8 @@ export interface DeloadEntry extends MuscleEntry {
   exercise_name?: string;
   /** Exercise modality; entries without a known one are not used for 1RM. */
   exercise_modality?: string | null;
+  /** Bodyweight percentage lifted (1–200, default 100). */
+  bodyweight_percentage?: number | null;
   sets?: DeloadSet[] | null;
 }
 
@@ -174,7 +176,12 @@ function collectLifts(
     for (const set of entry.sets ?? []) {
       if (isWarmupSetType(set.set_type)) continue;
       const reps = Number(set.reps) || 0;
-      const loadKg = effectiveLoadKg(set.weight, modality, bodyWeightKg);
+      const loadKg = effectiveLoadKg(
+        set.weight,
+        modality,
+        bodyWeightKg,
+        entry.bodyweight_percentage
+      );
       if (reps <= 0 || reps > E1RM_MAX_REPS || loadKg <= 0) continue;
       const rpe = effortOf(set);
       const bucket = lift.byWeek.get(weekStart) ?? [];

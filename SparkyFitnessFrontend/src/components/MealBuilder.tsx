@@ -29,6 +29,7 @@ import MealUnitSelector from '@/pages/Foods/MealUnitSelector';
 import LinkedMealPreviewDialog from './LinkedMealPreviewDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  toDisplayCarbs,
   toHourMinute,
   userHourMinute,
   MEAL_SERVING_PRECISION,
@@ -87,7 +88,8 @@ interface MealBuilderProps {
   initialTotalAmount?: number | null;
   // May be async: the diary edit dialog persists staged entry photos here, so
   // callers must await it rather than floating the promise.
-  onSave?: () => void | Promise<void>;
+  // `loggedMealId` is the diary meal a new food-diary log created.
+  onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
 }
 
@@ -148,6 +150,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     energyUnit,
     convertEnergy,
     timezone,
+    showNetCarbs,
   } = usePreferences();
   const { t } = useTranslation();
 
@@ -614,7 +617,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     toast({
       title: t('mealBuilder.successTitle', 'Success'),
       description: t('mealBuilder.mealAddedToMeal', {
-        mealName: meal.name,
+        name: meal.name,
         defaultValue: `${meal.name} added to meal.`,
       }),
     });
@@ -722,7 +725,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       toast({
         title: t('mealBuilder.successTitle', 'Success'),
         description: t('mealBuilder.foodUpdatedInMeal', {
-          foodName: food.name,
+          name: food.name,
           defaultValue: `${food.name} updated in meal.`,
         }),
       });
@@ -1137,6 +1140,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       };
 
       try {
+        let loggedMealId: string | undefined;
         if (foodEntryId) {
           // Use foodEntryId for an update
           await updateFoodEntryMeal({
@@ -1144,9 +1148,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             data: foodEntryMealData,
           });
         } else {
-          await createFoodEntryMeal(foodEntryMealData);
+          const logged = await createFoodEntryMeal(foodEntryMealData);
+          loggedMealId = logged?.id;
         }
-        await onSave?.();
+        await onSave?.(loggedMealId);
       } catch (err) {
         error(loggingLevel, 'Error updating food diary meal entry:', err);
       }
@@ -1537,18 +1542,30 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                                 : Number(customVal) || 0;
                           }
 
+                          const effectiveVal =
+                            key === 'carbs' && showNetCarbs
+                              ? toDisplayCarbs(
+                                  val * scale,
+                                  (Number(mf.dietary_fiber) || 0) * scale,
+                                  'excluding_fiber'
+                                )
+                              : val * scale;
+
                           const displayVal =
                             key === 'calories'
                               ? Math.round(
                                   convertEnergy(val * scale, 'kcal', energyUnit)
                                 )
-                              : formatNutrientValue(key, val * scale, []);
+                              : formatNutrientValue(key, effectiveVal, []);
 
                           const unit =
                             key === 'calories'
                               ? getEnergyUnitString(energyUnit)
                               : meta.unit;
-                          const label = t(meta.label, meta.defaultLabel);
+                          const label =
+                            key === 'carbs' && showNetCarbs
+                              ? t('nutrition.netCarbs', 'Net Carbs')
+                              : t(meta.label, meta.defaultLabel);
 
                           return (
                             <span key={key} className={`${meta.color} mr-2`}>
@@ -1781,7 +1798,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             {visibleNutrients.map((key) => {
               const meta = getNutrientMetadata(key);
               const rawVal = mealTotals[key] || 0;
-              const val = rawVal * displayScale;
+              const scaledVal = rawVal * displayScale;
+              const val =
+                key === 'carbs' && showNetCarbs
+                  ? toDisplayCarbs(
+                      scaledVal,
+                      (mealTotals['dietary_fiber'] || 0) * displayScale,
+                      'excluding_fiber'
+                    )
+                  : scaledVal;
               const displayVal =
                 key === 'calories'
                   ? formatNutrientValue(
@@ -1794,10 +1819,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 key === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : meta.unit;
+              const label =
+                key === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel);
 
               return (
                 <div key={key} className="whitespace-nowrap">
-                  {t(meta.label, meta.defaultLabel)}: {displayVal}
+                  {label}: {displayVal}
                   {unit}
                 </div>
               );
@@ -1876,11 +1905,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           title={
             editingMealComponent
               ? t('mealBuilder.editLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Edit ${selectedMealForQuantitySelection.name}`,
                 })
               : t('mealBuilder.addLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Add ${selectedMealForQuantitySelection.name} to meal`,
                 })
           }

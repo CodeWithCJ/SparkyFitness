@@ -68,10 +68,10 @@ describe('exercise model search query builder', () => {
         '%lunge barbell%',
       ]);
 
-      expect(sql).toContain('name ILIKE $1');
-      expect(sql).toContain('name ILIKE $2');
+      expect(sql).toContain('unaccent(name) ILIKE unaccent($1)');
+      expect(sql).toContain('unaccent(name) ILIKE unaccent($2)');
       expect(sql).toContain(
-        '(CASE WHEN LOWER(name) = LOWER($3::text) THEN 0 WHEN name ILIKE $4::text THEN 1 WHEN name ~* $5::text THEN 2 WHEN name ILIKE $6::text THEN 3 ELSE 4 END), name ASC'
+        '(CASE WHEN LOWER(unaccent(name)) = LOWER(unaccent($3::text)) THEN 0 WHEN unaccent(name) ILIKE unaccent($4::text) THEN 1 WHEN unaccent(name) ~* unaccent($5::text) THEN 2 WHEN unaccent(name) ILIKE unaccent($6::text) THEN 3 ELSE 4 END), name ASC'
       );
     });
 
@@ -97,6 +97,45 @@ describe('exercise model search query builder', () => {
     });
   });
 
+  it('uses the same case-insensitive library category and muscle filters for rows and counts', async () => {
+    await exerciseDb.getExercisesWithPagination(
+      'user-1',
+      null,
+      'mobility',
+      'mine',
+      [],
+      ['shoulders'],
+      10,
+      0
+    );
+    await exerciseDb.countExercises(
+      'user-1',
+      null,
+      'mobility',
+      'mine',
+      [],
+      ['shoulders']
+    );
+    for (const [sql] of mockClient.query.mock.calls) {
+      expect(sql).toContain('LOWER(BTRIM(category)) = LOWER(BTRIM($1))');
+      expect(sql).toContain(
+        'primary_muscles::jsonb ?| ARRAY[$3] OR secondary_muscles::jsonb ?| ARRAY[$3]'
+      );
+    }
+    expect(mockClient.query.mock.calls[0]?.[1]).toEqual([
+      'mobility',
+      'user-1',
+      'shoulders',
+      10,
+      0,
+    ]);
+    expect(mockClient.query.mock.calls[1]?.[1]).toEqual([
+      'mobility',
+      'user-1',
+      'shoulders',
+    ]);
+  });
+
   describe('countExercises', () => {
     it('uses split terms but does not push exact match parameter for counting', async () => {
       await exerciseDb.countExercises(
@@ -115,7 +154,9 @@ describe('exercise model search query builder', () => {
       // It should only have the split term patterns.
       expect(params).toEqual(['%lunge%', '%barbell%']);
       expect(sql).toContain('SELECT COUNT(*)');
-      expect(sql).toContain('name ILIKE $1 AND name ILIKE $2');
+      expect(sql).toContain(
+        'unaccent(name) ILIKE unaccent($1) AND unaccent(name) ILIKE unaccent($2)'
+      );
     });
   });
 
@@ -135,10 +176,10 @@ describe('exercise model search query builder', () => {
         '%lunge barbell%',
       ]);
       expect(sql).toContain(
-        'WHERE is_quick_exercise = FALSE AND name ILIKE $1 AND name ILIKE $2'
+        'WHERE is_quick_exercise = FALSE AND unaccent(name) ILIKE unaccent($1) AND unaccent(name) ILIKE unaccent($2)'
       );
       expect(sql).toContain(
-        'ORDER BY (CASE WHEN LOWER(name) = LOWER($3::text) THEN 0 WHEN name ILIKE $4::text THEN 1 WHEN name ~* $5::text THEN 2 WHEN name ILIKE $6::text THEN 3 ELSE 4 END), name ASC'
+        'ORDER BY (CASE WHEN LOWER(unaccent(name)) = LOWER(unaccent($3::text)) THEN 0 WHEN unaccent(name) ILIKE unaccent($4::text) THEN 1 WHEN unaccent(name) ~* unaccent($5::text) THEN 2 WHEN unaccent(name) ILIKE unaccent($6::text) THEN 3 ELSE 4 END), name ASC'
       );
       expect(sql).toContain('LIMIT 50');
     });
@@ -167,12 +208,14 @@ describe('exercise model search query builder', () => {
       expect(countSql).toContain('SELECT COUNT(*)::int AS count');
       // Count query should only receive split terms for the where clauses
       expect(countParams).toEqual(['%lunge%', '%barbell%']);
-      expect(countSql).toContain('name ILIKE $1 AND name ILIKE $2');
+      expect(countSql).toContain(
+        'unaccent(name) ILIKE unaccent($1) AND unaccent(name) ILIKE unaccent($2)'
+      );
 
       // Check SELECT query
       const [selectSql, selectParams] = mockClient.query.mock.calls[1];
       expect(selectSql).toContain(
-        'ORDER BY (CASE WHEN LOWER(name) = LOWER($3::text) THEN 0 WHEN name ILIKE $4::text THEN 1 WHEN name ~* $5::text THEN 2 WHEN name ILIKE $6::text THEN 3 ELSE 4 END), name ASC'
+        'ORDER BY (CASE WHEN LOWER(unaccent(name)) = LOWER(unaccent($3::text)) THEN 0 WHEN unaccent(name) ILIKE unaccent($4::text) THEN 1 WHEN unaccent(name) ~* unaccent($5::text) THEN 2 WHEN unaccent(name) ILIKE unaccent($6::text) THEN 3 ELSE 4 END), name ASC'
       );
       expect(selectSql).toContain('LIMIT $7 OFFSET $8');
       expect(selectParams).toEqual([

@@ -134,10 +134,16 @@ export function useFocusHold({
     setId: string;
     endsAt: number;
   } | null>(null);
-  // The hold this view started, the only one it logs on its own: the set and
-  // that timer's start, so a stopwatch restarted elsewhere (the list view, the
-  // watch) on the same set is not taken for it.
-  const ownedRef = useRef<{ setId: string; startedAt: number } | null>(null);
+  // The hold this view started, the only one it logs on its own: the set, its
+  // stable birth render key (so recovery remapping -1 -> 301 keeps ownership),
+  // its timer start (so a stopwatch restarted elsewhere is not taken for it),
+  // and whether the finish cue has already played for this hold.
+  const ownedRef = useRef<{
+    setId: string;
+    birthKey: string;
+    startedAt: number;
+    cued: boolean;
+  } | null>(null);
   const onFinishRef = useRef(onFinish);
   useEffect(() => {
     onFinishRef.current = onFinish;
@@ -175,8 +181,9 @@ export function useFocusHold({
     // The start cue, as the watch plays at the end of Get ready.
     playIntervalCue('work');
     const startedAt = Date.now();
+    const birthKey = store.setRenderKeys[id] ?? id;
     store.startSetTimer(id, startedAt);
-    ownedRef.current = { setId: id, startedAt };
+    ownedRef.current = { setId: id, birthKey, startedAt, cued: false };
   }, []);
 
   // Get ready runs out into the hold.
@@ -196,36 +203,52 @@ export function useFocusHold({
     onFinishRef.current(id);
   }, []);
 
+  // Stable birth key for the active hold target (unchanged across -1 -> 301
+  // adoption and unrelated set edits, keeping `session` out of timer deps).
+  const currentBirthKey =
+    setId != null ? (setRenderKeys[setId] ?? setId) : null;
+
   // A countdown started here cues at zero and then keeps counting up: the set
   // is logged by the tap that ends the hold, with the time actually held, so
   // going past the plan is possible (a plank held longer than last time).
   useEffect(() => {
+    const ownsCurrentSet =
+      ownedRef.current != null &&
+      ((currentBirthKey != null &&
+        ownedRef.current.birthKey === currentBirthKey) ||
+        ownedRef.current.setId === setId);
     // A stopped timer releases this hold, so a later start elsewhere is not
     // logged from here.
-    if (startedAt == null && ownedRef.current?.setId === setId) {
+    if (startedAt == null && ownsCurrentSet) {
       ownedRef.current = null;
     }
     if (
       setId == null ||
       startedAt == null ||
       targetSec == null ||
-      ownedRef.current?.setId !== setId ||
+      !ownsCurrentSet ||
+      ownedRef.current == null ||
       ownedRef.current.startedAt !== startedAt
     ) {
       return;
     }
     // "Log at zero" ends the hold at the plan; "Keep counting" ends it at twice
-    // the plan so a forgotten hold cannot run for hours.
-    const timer = setTimeout(
-      () => {
-        playIntervalCue('finish');
-        fireSuccessHaptic();
-        if (useAppPreferencesStore.getState().focusHoldAtZero === 'log') {
-          finish(setId);
-        }
-      },
-      Math.max(0, startedAt + targetSec * 1000 - Date.now())
-    );
+    // the plan so a forgotten hold cannot run for hours. Play the finish cue
+    // strictly once per hold even if the set ID changes post-zero.
+    const timer = !ownedRef.current.cued
+      ? setTimeout(
+          () => {
+            if (!ownedRef.current || ownedRef.current.cued) return;
+            ownedRef.current.cued = true;
+            playIntervalCue('finish');
+            fireSuccessHaptic();
+            if (useAppPreferencesStore.getState().focusHoldAtZero === 'log') {
+              finish(setId);
+            }
+          },
+          Math.max(0, startedAt + targetSec * 1000 - Date.now())
+        )
+      : null;
     const capTimer = setTimeout(
       () => {
         if (useAppPreferencesStore.getState().focusHoldAtZero === 'keep') {
@@ -235,10 +258,10 @@ export function useFocusHold({
       Math.max(0, startedAt + targetSec * 2000 - Date.now())
     );
     return () => {
-      clearTimeout(timer);
+      if (timer != null) clearTimeout(timer);
       clearTimeout(capTimer);
     };
-  }, [setId, startedAt, targetSec, finish]);
+  }, [setId, currentBirthKey, startedAt, targetSec, finish]);
 
   const start = useCallback(
     (otherSetId?: string) => {

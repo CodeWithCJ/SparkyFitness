@@ -4,6 +4,7 @@ import {
   exportCustomMeasurement,
   exportExerciseEntries,
   exportFoodDiary,
+  formatCustomChartData,
 } from '@/utils/reportUtil';
 import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
@@ -440,6 +441,59 @@ describe('exportCustomMeasurement', () => {
       'May 15, 2026',
       '',
       `'=HYPERLINK("http://x","y")`,
+    ]);
+  });
+});
+
+describe('formatCustomChartData', () => {
+  const reading = (
+    entry_date: string,
+    entry_timestamp: string,
+    value: number,
+    source: string,
+    entry_hour: number | null = null
+  ) =>
+    ({
+      category_id: 'cat-1',
+      entry_date,
+      entry_hour,
+      entry_timestamp,
+      value,
+      notes: null,
+      source,
+    }) as unknown as CustomMeasurementsResponse;
+
+  const format = (frequency: string, rows: CustomMeasurementsResponse[]) =>
+    formatCustomChartData(
+      {
+        id: 'cat-1',
+        name: 'Sample Metric',
+        measurement_type: 'units',
+        frequency,
+      } as unknown as CustomCategoriesResponse,
+      rows,
+      'ERROR',
+      (value) => value,
+      'cm'
+    );
+
+  it('keeps each reading source for hourly and all-readings categories', () => {
+    const points = format('All', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual', 8),
+      reading('2026-03-01', '2026-03-01T09:00:00Z', 11, 'withings', 9),
+    ]);
+    expect(points.map((p) => p.source)).toEqual(['manual', 'withings']);
+  });
+
+  it('keeps the source of the latest reading kept for a daily category', () => {
+    const points = format('Daily', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual'),
+      reading('2026-03-01', '2026-03-01T20:00:00Z', 12, 'withings'),
+      reading('2026-03-02', '2026-03-02T08:00:00Z', 13, 'manual'),
+    ]);
+    expect(points).toEqual([
+      { date: '2026-03-01', value: 12, notes: null, source: 'withings' },
+      { date: '2026-03-02', value: 13, notes: null, source: 'manual' },
     ]);
   });
 });

@@ -72,6 +72,7 @@ export default function RecipeImportSyncConfirmation({
   }
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible
       transparent
       animationType="fade"

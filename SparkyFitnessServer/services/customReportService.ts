@@ -30,11 +30,65 @@ const NUTRIENT_COLUMNS: Partial<
   sugars: 'sugars',
   sodium: 'sodium',
   saturatedFat: 'saturated_fat',
+  polyunsaturatedFat: 'polyunsaturated_fat',
+  monounsaturatedFat: 'monounsaturated_fat',
+  transFat: 'trans_fat',
   cholesterol: 'cholesterol',
   potassium: 'potassium',
   calcium: 'calcium',
   iron: 'iron',
+  vitaminA: 'vitamin_a',
+  vitaminC: 'vitamin_c',
 };
+
+const BODY_MEASUREMENT_COLUMNS: Partial<
+  Record<CustomReportExtraMetricKey, repo.BodyMeasurementColumn>
+> = {
+  bodyFat: 'body_fat_percentage',
+  waist: 'waist',
+  neck: 'neck',
+  hips: 'hips',
+  muscleMass: 'muscle_mass_kg',
+  boneMass: 'bone_mass_kg',
+  bodyWater: 'body_water_percentage',
+  bmr: 'bmr',
+};
+
+const DAILY_HEALTH_COLUMNS: Partial<
+  Record<CustomReportExtraMetricKey, repo.DailyHealthMetricColumn>
+> = {
+  stressLevel: 'avg_stress_level',
+  maxStressLevel: 'max_stress_level',
+  bodyBatteryMax: 'body_battery_highest',
+  bodyBatteryMin: 'body_battery_lowest',
+  bodyBatteryCharged: 'body_battery_charged',
+  bodyBatteryDrained: 'body_battery_drained',
+  floorsAscended: 'floors_ascended',
+  readinessScore: 'training_readiness_score',
+  chronicTrainingLoad: 'chronic_training_load',
+  acuteTrainingLoad: 'acute_training_load',
+  acwrRatio: 'acwr_ratio',
+};
+
+const SLEEP_METRIC_KEYS = new Set<repo.SleepMetricExpr>([
+  'deepSleepMinutes',
+  'remSleepMinutes',
+  'lightSleepMinutes',
+  'awakeSleepMinutes',
+  'sleepEfficiency',
+  'sleepStress',
+  'awakeCount',
+  'restlessMoments',
+  'spo2',
+  'lowestSpo2',
+]);
+
+const EXERCISE_METRIC_KEYS = new Set<repo.ExerciseMetricKind>([
+  'exerciseCalories',
+  'exerciseDistance',
+  'workoutCount',
+  'elevationGain',
+]);
 
 function isCompareMetric(key: CustomReportMetricKey): key is CompareMetricKey {
   return key in COMPARE_METRICS;
@@ -125,12 +179,48 @@ export async function getCustomReportData(
       if (key === 'water') {
         return [key, await repo.getWaterDays(userId, startDate, endDate)];
       }
-      if (key === 'bodyFat' || key === 'waist') {
+      const bodyCol =
+        BODY_MEASUREMENT_COLUMNS[key as CustomReportExtraMetricKey];
+      if (bodyCol) {
         return [
           key,
           await repo.getBodyMeasurementDays(
             userId,
-            key === 'bodyFat' ? 'body_fat_percentage' : 'waist',
+            bodyCol,
+            startDate,
+            endDate
+          ),
+        ];
+      }
+      const healthCol = DAILY_HEALTH_COLUMNS[key as CustomReportExtraMetricKey];
+      if (healthCol) {
+        return [
+          key,
+          await repo.getDailyHealthMetricDays(
+            userId,
+            healthCol,
+            startDate,
+            endDate
+          ),
+        ];
+      }
+      if (SLEEP_METRIC_KEYS.has(key as repo.SleepMetricExpr)) {
+        return [
+          key,
+          await repo.getSleepMetricDays(
+            userId,
+            key as repo.SleepMetricExpr,
+            startDate,
+            endDate
+          ),
+        ];
+      }
+      if (EXERCISE_METRIC_KEYS.has(key as repo.ExerciseMetricKind)) {
+        return [
+          key,
+          await repo.getExerciseMetricDays(
+            userId,
+            key as repo.ExerciseMetricKind,
             startDate,
             endDate
           ),
@@ -140,6 +230,76 @@ export async function getCustomReportData(
         return [
           key,
           await repo.getBloodPressureDays(userId, key, startDate, endDate),
+        ];
+      }
+      if (key === 'bloodGlucose') {
+        return [
+          key,
+          await repo.getBloodGlucoseDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'bodyTemperature') {
+        return [
+          key,
+          await repo.getBodyTemperatureDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'fastingHours') {
+        const tz = ctx?.tz ?? (await loadUserTimezone(userId));
+        return [
+          key,
+          await repo.getFastingHoursDays(userId, startDate, endDate, tz),
+        ];
+      }
+      if (key === 'respirationRate') {
+        return [
+          key,
+          await repo.getRespirationRateDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'medicationDoses') {
+        return [
+          key,
+          await repo.getMedicationDoseDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'medicationAdherence') {
+        return [
+          key,
+          await repo.getMedicationAdherenceDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'glp1DoseMg') {
+        return [key, await repo.getGlp1DoseDays(userId, startDate, endDate)];
+      }
+      if (key === 'symptomSeverity') {
+        return [
+          key,
+          await repo.getSymptomSeverityDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'peakSymptomSeverity') {
+        return [
+          key,
+          await repo.getPeakSymptomSeverityDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'symptomCount') {
+        return [
+          key,
+          await repo.getSymptomCountDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'oralCareSessions') {
+        return [
+          key,
+          await repo.getOralCareSessionDays(userId, startDate, endDate),
+        ];
+      }
+      if (key === 'brushingMinutes') {
+        return [
+          key,
+          await repo.getBrushingMinutesDays(userId, startDate, endDate),
         ];
       }
       if (!ctx) return [key, {}];

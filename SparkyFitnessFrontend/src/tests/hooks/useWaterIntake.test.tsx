@@ -5,7 +5,9 @@ import {
   useWaterIntakeQuery,
   useManualWaterIntakeQuery,
   useFoodWaterIntakeQuery,
+  useLogCustomWaterAmountMutation,
 } from '@/hooks/Diary/useWaterIntake';
+import { waterIntakeKeys } from '@/api/keys/diary';
 import * as waterIntakeService from '@/api/Diary/waterIntakteService';
 
 jest.mock('@/api/Diary/waterIntakteService');
@@ -18,6 +20,11 @@ const mockedGetWaterIntakeForDate =
     typeof waterIntakeService.getWaterIntakeForDate
   >;
 
+const mockedLogCustomWaterAmount =
+  waterIntakeService.logCustomWaterAmount as jest.MockedFunction<
+    typeof waterIntakeService.logCustomWaterAmount
+  >;
+
 const createWrapper = () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -25,7 +32,7 @@ const createWrapper = () => {
   const Wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
-  return { Wrapper };
+  return { Wrapper, queryClient };
 };
 
 describe('useWaterIntake day-totals selectors (#1557, #1629)', () => {
@@ -108,5 +115,35 @@ describe('useWaterIntake day-totals selectors (#1557, #1629)', () => {
     await waitFor(() => expect(totalHook.result.current.isSuccess).toBe(true));
     expect(totalHook.result.current.data).toBe(500);
     expect(foodHook.result.current.data).toBe(0);
+  });
+
+  it('logs a custom water amount and invalidates daily and log queries', async () => {
+    mockedLogCustomWaterAmount.mockResolvedValue({ water_ml: 180 });
+
+    const { Wrapper, queryClient } = createWrapper();
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = renderHook(() => useLogCustomWaterAmountMutation(), {
+      wrapper: Wrapper,
+    });
+
+    result.current.mutate({
+      entry_date: '2026-09-05',
+      water_ml: 180,
+      user_id: 'user-1',
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(mockedLogCustomWaterAmount).toHaveBeenCalledWith({
+      entry_date: '2026-09-05',
+      water_ml: 180,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: waterIntakeKeys.daily('2026-09-05', 'user-1'),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: waterIntakeKeys.log('2026-09-05', 'user-1'),
+    });
   });
 });

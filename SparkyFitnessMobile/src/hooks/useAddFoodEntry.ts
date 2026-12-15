@@ -8,6 +8,7 @@ import Toast from 'react-native-toast-message';
 import {
   createFoodVariant,
   fetchFoodVariants,
+  applyExplicitSharing,
   type CreateFoodVariantPayload,
   saveFood,
   type SaveFoodPayload,
@@ -47,6 +48,7 @@ import {
   findWaitingFood,
   isPendingFoodId,
   isQueueableFoodCreate,
+  sharingNeedsServer,
   pendingFoodClientId,
   queueFoodCreate,
 } from '../offline/foodCreateHandOver';
@@ -142,6 +144,12 @@ export interface AddFoodEntryInput {
   deferredEquivalentVariants?: Omit<CreateFoodVariantPayload, 'food_id'>[];
   /** Reuse the food saved by this form's earlier attempt without another POST. */
   savedFood?: FoodItem;
+  /**
+   * A share choice the person made for the new food (#2435). If the server matched an existing
+   * food of theirs instead of creating one, that food keeps its own sharing, so the choice is
+   * applied to it after the save.
+   */
+  explicitSharing?: boolean;
   /**
    * Photos to upload with the food being created. Without this, a food created
    * from the diary saves with no picture even though the user attached one.
@@ -316,6 +324,7 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       const startedUnder = accountGeneration();
       const queueable =
         !input.savedFood &&
+        !sharingNeedsServer(saveFoodPayload, input.explicitSharing) &&
         isQueueableFoodCreate({
           food: saveFoodPayload,
           hasImages: Boolean(input.saveFoodImages),
@@ -364,6 +373,11 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
           }
           throw error;
         }
+        const beforeSharing = saved;
+        saved = await applyExplicitSharing(saved, input.explicitSharing);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (saved !== beforeSharing)
+          invalidateFoodCaches(queryClient, saved.id);
         options?.onFoodSaved?.(saved);
       }
 

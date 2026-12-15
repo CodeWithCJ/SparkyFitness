@@ -87,6 +87,14 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
   }
 
+  // A rotation starts a new list (see its `key`), with every image back at 1x,
+  // so paging must not stay locked for a zoom that is gone.
+  const [listWidth, setListWidth] = useState(width);
+  if (width !== listWidth) {
+    setListWidth(width);
+    setZoomed(false);
+  }
+
   useEffect(() => {
     if (!visible || !autoplay || images.length < 2) return;
 
@@ -136,6 +144,7 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent={false}
       animationType="fade"
@@ -144,13 +153,16 @@ const ImageLightbox: React.FC<ImageLightboxProps> = ({
     >
       <View className="flex-1 bg-black">
         <FlatList
+          // The offsets depend on the width, so a rotation starts a new list
+          // on the image being viewed.
+          key={width}
           ref={listRef}
           data={images}
           horizontal
           pagingEnabled
           scrollEnabled={!zoomed}
           showsHorizontalScrollIndicator={false}
-          initialScrollIndex={initialIndex}
+          initialScrollIndex={index}
           getItemLayout={getItemLayout}
           keyExtractor={(item, i) => `${i}:${item}`}
           onScrollBeginDrag={stopAutoplay}

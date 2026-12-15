@@ -66,6 +66,7 @@ import {
   clampTreadmillPercent,
   type TreadmillCorrection,
 } from '../utils/treadmillCorrection';
+import type { ScreenOrientationPreference } from '../utils/screenOrientation';
 import { newUuid } from '../utils/ids';
 
 const STORE_KEY = '@SparkyFitness/app-preferences';
@@ -113,6 +114,7 @@ export const DEFAULT_REST_SEC = 90;
 export const PREFERENCE_DEFAULTS = {
   hapticsEnabled: true,
   soundsEnabled: true,
+  screenOrientation: 'auto' as ScreenOrientationPreference,
   notificationsEnabled: true,
   restTimerNotificationsEnabled: true,
   fastingGoalNotificationsEnabled: true,
@@ -169,6 +171,7 @@ export const PREFERENCE_DEFAULTS = {
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
   duckMusicDuringCues: false,
+  phoneHeartRateEnabled: false,
   workoutKeepAwakeEnabled: false,
   focusNextSetOnRestEnd: true,
   plannedValuesAsPlaceholders: false,
@@ -193,7 +196,7 @@ export const PREFERENCE_DEFAULTS = {
   watchComplications: null as WatchComplicationDefinition[] | null,
   watchBuiltInStyles: {} as WatchBuiltInStyles,
   watchDoubleTapEnabled: true,
-  watchRpeEnabled: false,
+  watchRpeEnabled: true,
   watchSetScreenMetrics: true,
   watchUpNextPage: false,
   watchLargerText: false,
@@ -205,6 +208,7 @@ export const PREFERENCE_DEFAULTS = {
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
+  focusCelebrateRecords: true,
   watchNutrientOrder: [] as string[],
   shownWatchNutrients: [...DEFAULT_WATCH_NUTRIENTS] as string[],
   watchSetInputStyle: 'crown' as WatchSetInputStyle,
@@ -229,6 +233,7 @@ export const PREFERENCE_DEFAULTS = {
 export type AppPreferencesData = {
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
+  screenOrientation: ScreenOrientationPreference;
   notificationsEnabled: boolean;
   restTimerNotificationsEnabled: boolean;
   fastingGoalNotificationsEnabled: boolean;
@@ -306,6 +311,13 @@ export type AppPreferencesData = {
    * (#1560). Off by default: cues normally mix over music untouched.
    */
   duckMusicDuringCues: boolean;
+  /**
+   * Read heart rate from headphones with a sensor (AirPods Pro 3) through a
+   * workout session on the iPhone during a live strength workout. Off by
+   * default: it opens a HealthKit workout session, so it is the person's
+   * choice (Settings > Workout Settings).
+   */
+  phoneHeartRateEnabled: boolean;
   workoutKeepAwakeEnabled: boolean;
   /**
    * When a rest runs out on its own, put the cursor in the next set's first
@@ -404,6 +416,8 @@ export type AppPreferencesData = {
   focusHoldAtZero: FocusHoldAtZero;
   /** Whether the focus view's set table shows the Previous column. */
   focusShowPrevious: boolean;
+  /** Whether a personal record logged in the focus view opens the full-screen PR card. */
+  focusCelebrateRecords: boolean;
   /**
    * Order of the nutrients the watch's Goals page can list (standard keys and
    * custom nutrient names). Empty until the wearer drags one.
@@ -425,6 +439,7 @@ export type AppPreferencesData = {
 export interface AppPreferencesState extends AppPreferencesData {
   setHapticsEnabled: (value: boolean) => void;
   setSoundsEnabled: (value: boolean) => void;
+  setScreenOrientation: (value: ScreenOrientationPreference) => void;
   setNotificationsEnabled: (value: boolean) => void;
   setRestTimerNotificationsEnabled: (value: boolean) => void;
   setFastingGoalNotificationsEnabled: (value: boolean) => void;
@@ -482,6 +497,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setRestTimerSoundEnabled: (value: boolean) => void;
   setRestChimeThroughSilent: (value: boolean) => void;
   setDuckMusicDuringCues: (value: boolean) => void;
+  setPhoneHeartRateEnabled: (value: boolean) => void;
   setWorkoutKeepAwakeEnabled: (value: boolean) => void;
   setFocusNextSetOnRestEnd: (value: boolean) => void;
   setPlannedValuesAsPlaceholders: (value: boolean) => void;
@@ -527,6 +543,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
+  setFocusCelebrateRecords: (value: boolean) => void;
   setWatchNutrientOrder: (order: string[]) => void;
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
   setWatchSetInputStyle: (value: WatchSetInputStyle) => void;
@@ -611,6 +628,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
 
       setHapticsEnabled: (value) => set({ hapticsEnabled: value }),
       setSoundsEnabled: (value) => set({ soundsEnabled: value }),
+      setScreenOrientation: (value) => set({ screenOrientation: value }),
       setNotificationsEnabled: (value) => set({ notificationsEnabled: value }),
       setRestTimerNotificationsEnabled: (value) =>
         set({ restTimerNotificationsEnabled: value }),
@@ -706,6 +724,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setRestChimeThroughSilent: (value) =>
         set({ restChimeThroughSilent: value }),
       setDuckMusicDuringCues: (value) => set({ duckMusicDuringCues: value }),
+      setPhoneHeartRateEnabled: (value) =>
+        set({ phoneHeartRateEnabled: value }),
       setWorkoutKeepAwakeEnabled: (value) =>
         set({ workoutKeepAwakeEnabled: value }),
       setFocusNextSetOnRestEnd: (value) =>
@@ -855,6 +875,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
+      setFocusCelebrateRecords: (value) =>
+        set({ focusCelebrateRecords: value }),
       setWatchPageHidden: (key, isHidden) =>
         set((state) => ({
           hiddenWatchPages: withMembership(
@@ -891,6 +913,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       partialize: (state) => ({
         hapticsEnabled: state.hapticsEnabled,
         soundsEnabled: state.soundsEnabled,
+        screenOrientation: state.screenOrientation,
         notificationsEnabled: state.notificationsEnabled,
         restTimerNotificationsEnabled: state.restTimerNotificationsEnabled,
         fastingGoalNotificationsEnabled: state.fastingGoalNotificationsEnabled,
@@ -950,6 +973,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
         duckMusicDuringCues: state.duckMusicDuringCues,
+        phoneHeartRateEnabled: state.phoneHeartRateEnabled,
         workoutKeepAwakeEnabled: state.workoutKeepAwakeEnabled,
         focusNextSetOnRestEnd: state.focusNextSetOnRestEnd,
         plannedValuesAsPlaceholders: state.plannedValuesAsPlaceholders,
@@ -986,6 +1010,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
+        focusCelebrateRecords: state.focusCelebrateRecords,
         watchNutrientOrder: state.watchNutrientOrder,
         shownWatchNutrients: state.shownWatchNutrients,
         watchSetInputStyle: state.watchSetInputStyle,

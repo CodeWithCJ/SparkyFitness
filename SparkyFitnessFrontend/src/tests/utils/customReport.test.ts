@@ -15,6 +15,7 @@ import {
   type CustomReportRow,
   customReportToCsv,
   customReportUnitLabel,
+  polynomialFit,
   saveCustomReportBodySchema,
   type CustomReportConfig,
   type CustomReportDisplayUnits,
@@ -510,6 +511,212 @@ describe('extra metrics', () => {
       series: [series('bp', { kind: 'metric', metric: 'systolic' })],
     };
     expect(customReportConfigSchema.safeParse(without).success).toBe(true);
+  });
+
+  it('accepts configurable smoothing window, polynomial order, markers, and placements', () => {
+    const config = {
+      version: 1,
+      bucket: 'day',
+      placements: ['nutrition', 'measurements'],
+      series: [
+        {
+          ...series('w_sma', { kind: 'metric', metric: 'weight' }),
+          smoothing: 'sma',
+          smoothingWindow: 14,
+          showMarkers: true,
+        },
+        {
+          ...series('w_poly', { kind: 'metric', metric: 'weight' }),
+          smoothing: 'polynomial',
+          polyOrder: 3,
+          showMarkers: false,
+        },
+      ],
+    };
+    expect(customReportConfigSchema.safeParse(config).success).toBe(true);
+
+    // Out-of-bounds window or polynomial order is rejected.
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        series: [
+          {
+            ...series('w', { kind: 'metric', metric: 'weight' }),
+            smoothing: 'sma',
+            smoothingWindow: 1,
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        series: [
+          {
+            ...series('w', { kind: 'metric', metric: 'weight' }),
+            smoothing: 'polynomial',
+            polyOrder: 6,
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    // Upper/non-integer bounds and duplicate/unknown placements are rejected.
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        series: [
+          {
+            ...series('w', { kind: 'metric', metric: 'weight' }),
+            smoothing: 'sma',
+            smoothingWindow: 91,
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        series: [
+          {
+            ...series('w', { kind: 'metric', metric: 'weight' }),
+            smoothing: 'polynomial',
+            polyOrder: 1,
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        placements: ['nutrition', 'nutrition'],
+        series: [series('w', { kind: 'metric', metric: 'weight' })],
+      }).success
+    ).toBe(false);
+    expect(
+      customReportConfigSchema.safeParse({
+        version: 1,
+        bucket: 'day',
+        placements: ['workouts'],
+        series: [series('w', { kind: 'metric', metric: 'weight' })],
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe('configurable smoothing and polynomial fit', () => {
+  it('uses custom smoothingWindow for SMA', () => {
+    const cfg: CustomReportConfig = {
+      version: 1,
+      bucket: 'day',
+      series: [
+        {
+          ...series('w', { kind: 'metric', metric: 'weight' }),
+          smoothing: 'sma',
+          smoothingWindow: 3,
+        },
+      ],
+    };
+    const rows = buildCustomReportRows(
+      cfg,
+      {
+        weight: {
+          '2026-11-01': 80,
+          '2026-11-02': 82,
+          '2026-11-03': 84,
+          '2026-11-04': 86,
+        },
+      },
+      { firstDayOfWeek: 1, units: UNITS }
+    );
+    expect(rows.map((r) => r.values['w'])).toEqual([80, 81, 82, 84]);
+  });
+
+  it('fits a quadratic polynomial exactly to y = x^2', () => {
+    const cfg: CustomReportConfig = {
+      version: 1,
+      bucket: 'day',
+      series: [
+        {
+          ...series('w', { kind: 'metric', metric: 'weight' }),
+          smoothing: 'polynomial',
+          polyOrder: 2,
+        },
+      ],
+    };
+    const rows = buildCustomReportRows(
+      cfg,
+      {
+        weight: {
+          '2026-11-01': 1,
+          '2026-11-02': 4,
+          '2026-11-03': 9,
+          '2026-11-04': 16,
+          '2026-11-05': 25,
+        },
+      },
+      { firstDayOfWeek: 1, units: UNITS }
+    );
+    expect(rows[0]!.values['w']).toBeCloseTo(1, 6);
+    expect(rows[1]!.values['w']).toBeCloseTo(4, 6);
+    expect(rows[2]!.values['w']).toBeCloseTo(9, 6);
+    expect(rows[3]!.values['w']).toBeCloseTo(16, 6);
+    expect(rows[4]!.values['w']).toBeCloseTo(25, 6);
+  });
+
+  it('preserves date gaps when fitting polynomial in week buckets', () => {
+    const cfg: CustomReportConfig = {
+      version: 1,
+      bucket: 'week',
+      series: [
+        {
+          ...series('w', { kind: 'metric', metric: 'weight' }),
+          smoothing: 'polynomial',
+          polyOrder: 2,
+        },
+      ],
+    };
+    // Weeks at t = 0, 2, 3, 4 (gap at week 1): y = t^2
+    const rows = buildCustomReportRows(
+      cfg,
+      {
+        weight: {
+          '2026-11-02': 0,
+          '2026-11-16': 4,
+          '2026-11-23': 9,
+          '2026-11-30': 16,
+        },
+      },
+      { firstDayOfWeek: 1, units: UNITS }
+    );
+    expect(rows[0]!.values['w']).toBeCloseTo(0, 6);
+    expect(rows[1]!.values['w']).toBeCloseTo(4, 6);
+    expect(rows[2]!.values['w']).toBeCloseTo(9, 6);
+    expect(rows[3]!.values['w']).toBeCloseTo(16, 6);
+  });
+
+  it('handles polynomialFit edge cases safely', () => {
+    expect(polynomialFit([], [], 2)).toEqual([]);
+    expect(polynomialFit([5], [42], 3)).toEqual([42]);
+    // Duplicate xs (zero span) falls back to mean.
+    expect(polynomialFit([2, 2, 2], [10, 20, 30], 2)).toEqual([20, 20, 20]);
+    // Fewer points than order clamps degree to n - 1.
+    const twoPts = polynomialFit([0, 2], [10, 20], 5);
+    expect(twoPts[0]).toBeCloseTo(10, 6);
+    expect(twoPts[1]).toBeCloseTo(20, 6);
+    // Constant ys stays constant.
+    const flat = polynomialFit([0, 1, 2, 3], [5, 5, 5, 5], 3);
+    flat.forEach((v) => expect(v).toBeCloseTo(5, 6));
+    // Non-finite order falls back to degree 1 without throwing.
+    const badOrder = polynomialFit([0, 1, 2], [1, 2, 3], Number.NaN);
+    expect(badOrder[0]).toBeCloseTo(1, 6);
+    expect(badOrder[2]).toBeCloseTo(3, 6);
   });
 });
 

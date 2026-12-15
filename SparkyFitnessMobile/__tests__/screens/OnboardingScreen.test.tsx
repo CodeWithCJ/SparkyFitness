@@ -35,6 +35,7 @@ jest.mock('../../src/services/api/authService', () => ({
   fetchAuthSettings: jest.fn(),
   setPendingProxyHeaders: jest.fn(),
   clearPendingProxyHeaders: jest.fn(),
+  requestPasswordReset: jest.fn(),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -279,6 +280,32 @@ describe('OnboardingScreen', () => {
       expect(result.getByText('API Key')).toBeTruthy();
       expect(result.getByText('Connect')).toBeTruthy();
       expect(result.getByText('Back')).toBeTruthy();
+    });
+
+    test('shows Forgot password? when the server has email sign-in enabled', async () => {
+      mockFetchAuthSettings.mockResolvedValue({
+        trusted_origin: null,
+        email: { enabled: true },
+        oidc: { enabled: false, providers: [] },
+        signup_disabled: false,
+      });
+      const result = renderScreen();
+      await goToPage2(result);
+
+      expect(result.getByText('Forgot password?')).toBeTruthy();
+    });
+
+    test('leaves out Forgot password? when the server disables email sign-in', async () => {
+      mockFetchAuthSettings.mockResolvedValue({
+        trusted_origin: null,
+        email: { enabled: false },
+        oidc: { enabled: false, providers: [] },
+        signup_disabled: false,
+      });
+      const result = renderScreen();
+      await goToPage2(result);
+
+      expect(result.queryByText('Forgot password?')).toBeNull();
     });
 
     test('Back returns to page 1 with URL preserved', async () => {

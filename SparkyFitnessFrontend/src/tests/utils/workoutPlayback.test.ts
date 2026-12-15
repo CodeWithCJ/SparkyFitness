@@ -1,3 +1,4 @@
+import { presetInventory } from '@workspace/shared';
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
@@ -26,6 +27,10 @@ import {
   setWorkoutPlaybackPointer,
   toggleWorkoutSetCompletion,
   updateWorkoutSetAtPointer,
+  mergeLoadAdjustments,
+  scaleDraftWarmups,
+  snapDraftExerciseToMachineStack,
+  type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -564,6 +569,79 @@ describe('workoutPlayback utils', () => {
     expect(lbWeights).toEqual([140, 112.5, 90]);
   });
 
+  describe('on a machine with a weight stack (#3990)', () => {
+    // 4 kg steps from 4 to 24, then 5 kg steps up to 109.
+    const latMachine = {
+      id: 'machine-1',
+      name: 'Lat pulldown',
+      label: null,
+      brand: null,
+      notes: null,
+      weight_stack: {
+        unit: 'kg' as const,
+        ranges: [
+          { from: 4, step: 4, to: 24 },
+          { from: 29, step: 5, to: 109 },
+        ],
+        add_ons: [],
+      },
+    };
+    const latDraft = (ramp: number | null, weights: number[]) =>
+      createWorkoutPlaybackDraftFromPreset(
+        {
+          id: 'preset-lat',
+          user_id: 'user-1',
+          name: 'Back',
+          exercises: [
+            {
+              exercise_id: 'exercise-1',
+              exercise_name: 'Lat pulldown',
+              ramp_increment: ramp,
+              machine: latMachine,
+              sets: weights.map((weight, i) => ({
+                set_number: i + 1,
+                reps: 10,
+                rest_time: 90,
+                weight,
+              })),
+            },
+          ],
+        } as unknown as WorkoutPreset,
+        '2026-12-11'
+      ).exercises[0]!;
+
+    it('puts planned weights on the nearest weight the machine has', () => {
+      const snapped = snapDraftExerciseToMachineStack(latDraft(null, [32, 31]));
+      expect(snapped.sets.map((s) => s.weight)).toEqual([34, 29]);
+      const onStack = latDraft(null, [34, 39]);
+      expect(snapDraftExerciseToMachineStack(onStack)).toBe(onStack);
+    });
+
+    it('only lowers warm-up and drop sets onto the stack', () => {
+      const draft = latDraft(null, [32, 32, 32]);
+      const withTypes = {
+        ...draft,
+        sets: draft.sets.map((set, i) => ({
+          ...set,
+          set_type: i === 0 ? 'Warm-up' : i === 2 ? 'Drop Set' : set.set_type,
+        })),
+      };
+      // 32 lies between 29 and 34: the working set takes the nearer 34, the
+      // warm-up and the drop set go down to 29.
+      expect(
+        snapDraftExerciseToMachineStack(withTypes).sets.map((s) => s.weight)
+      ).toEqual([29, 34, 29]);
+    });
+
+    it('ramps from the snapped first working set along the stack', () => {
+      const ramped = applyWeightRampToDraftExercise(
+        snapDraftExerciseToMachineStack(latDraft(2.5, [32, 32, 32])),
+        'kg'
+      );
+      expect(ramped.sets.map((s) => s.weight)).toEqual([34, 39, 44]);
+    });
+  });
+
   describe('applyWeightRampToDraftExercise', () => {
     const LB = 0.45359237;
     const rampPreset = (
@@ -930,9 +1008,14 @@ describe('#1995 phase 1 resume lifecycle', () => {
         {
           id: 'entry-1',
           exercise_id: 'exercise-1',
-          exercise_snapshot: { name: 'Bench Press' },
+          exercise_snapshot: {
+            name: 'Bench Press',
+            load_convention: 'per_hand',
+          },
           sets: [
             {
+              id: 11,
+              side: 'left',
               set_number: 1,
               reps: 8,
               weight: 80,
@@ -960,6 +1043,21 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
   });
 
+  it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    expect(draft.exercises[0]!.load_convention).toBe('per_hand');
+    expect(draft.exercises[0]!.sets[0]!.side).toBe('left');
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    const sets = (
+      update.exercises as unknown as {
+        sets: { id?: number; side?: string }[];
+      }[]
+    )[0]!.sets;
+    expect(sets[0]).toMatchObject({ id: 11, side: 'left' });
+  });
+
   it('presents the draft revision on the finish update so concurrent edits are refused, not overwritten', () => {
     const draft = createWorkoutPlaybackDraftFromSession(
       buildResumedSession(5)
@@ -970,5 +1068,111 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect((update.exercises as unknown as { id?: string }[])[0]!.id).toBe(
       'entry-1'
     );
+  });
+});
+
+describe('saved warm-ups in the load pass (#3835)', () => {
+  const exercise = (
+    weights: number[],
+    overrides: Partial<WorkoutPlaybackExerciseDraft> = {}
+  ): WorkoutPlaybackExerciseDraft =>
+    ({
+      exercise_id: 'squat',
+      exercise_name: 'Squat',
+      notes: null,
+      equipment: ['Barbell'],
+      sets: weights.map((weight, index) => ({
+        set_number: index + 1,
+        set_type: index < 2 ? 'Warm-up' : 'Working Set',
+        reps: 5,
+        weight,
+        completed: false,
+        completed_at: null,
+      })),
+      ...overrides,
+    }) as unknown as WorkoutPlaybackExerciseDraft;
+
+  it('scales saved warm-ups to the working weight and keeps the bar', () => {
+    const saved = exercise([20, 40, 60]);
+    const progressed = exercise([20, 40, 102.5]);
+    expect(
+      scaleDraftWarmups(
+        progressed,
+        saved,
+        'kg',
+        presetInventory('kg')
+      ).sets.map((s) => s.weight)
+    ).toEqual([20, 67.5, 102.5]);
+    // With no bar known, the 20 kg warm-up scales too (1/3 of 102.5 is 35).
+    expect(
+      scaleDraftWarmups(progressed, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([35, 67.5, 102.5]);
+  });
+
+  it('caps a warm-up saved at the working weight under it after a deload', () => {
+    // Saved: bar, 100 kg, then 100 kg working; deloaded to 90 kg today.
+    const saved = exercise([20, 100, 100]);
+    const deloaded = exercise([20, 100, 90]);
+    expect(
+      scaleDraftWarmups(deloaded, saved, 'kg', presetInventory('kg')).sets.map(
+        (s) => s.weight
+      )
+    ).toEqual([20, 87.5, 90]);
+  });
+
+  it('leaves a warm-up with no loadable step under the working weight empty', () => {
+    // No bar: 0.5 kg before 60 is 0.67 kg of 80, 0 on the 2.5 kg step.
+    const saved = exercise([20, 0.5, 60]);
+    const moved = exercise([20, 0.5, 80]);
+    expect(
+      scaleDraftWarmups(moved, saved, 'kg', null).sets.map((s) => s.weight)
+    ).toEqual([27.5, null, 80]);
+    // A warm-up saved without a weight stays as it is.
+    const blank = exercise([20, 40, 60]);
+    blank.sets[1]!.weight = null;
+    const blankMoved = exercise([20, 40, 80]);
+    blankMoved.sets[1]!.weight = null;
+    expect(
+      scaleDraftWarmups(blankMoved, blank, 'kg', null).sets[1]?.weight
+    ).toBeNull();
+  });
+
+  it('leaves the draft alone when nothing moved or a set is logged', () => {
+    const saved = exercise([20, 40, 60]);
+    expect(scaleDraftWarmups(saved, saved, 'kg', null)).toBe(saved);
+    const logged = exercise([20, 40, 102.5]);
+    logged.sets[0]!.completed = true;
+    expect(scaleDraftWarmups(logged, saved, 'kg', null)).toBe(logged);
+  });
+
+  it('applies results only to exercises unchanged since the pass started', () => {
+    const squat = exercise([20, 40, 60]);
+    const bench = exercise([20, 30, 50], { exercise_id: 'bench' });
+    const started = [squat, bench];
+    const adjusted = [exercise([20, 67.5, 102.5]), exercise([20, 50, 82.5])];
+    // The lifter logged a bench set while the pass was waiting.
+    const loggedBench = {
+      ...bench,
+      sets: bench.sets.map((s, i) => (i === 0 ? { ...s, completed: true } : s)),
+    };
+    const merged = mergeLoadAdjustments(
+      [squat, loggedBench],
+      started,
+      adjusted
+    );
+    expect(merged[0]).toBe(adjusted[0]);
+    expect(merged[1]).toBe(loggedBench);
+  });
+
+  it('keeps the results for an exercise only moved within (a set tapped)', () => {
+    const squat = exercise([20, 40, 60]);
+    const adjusted = exercise([20, 67.5, 102.5], { ramp_base_weight: 102.5 });
+    // Selecting a set stamps the exercise's start time: a new object with the
+    // same sets, which is not an edit.
+    const tapped = { ...squat, started_at: '2026-11-30T08:00:00.000Z' };
+    const [merged] = mergeLoadAdjustments([tapped], [squat], [adjusted]);
+    expect(merged!.sets).toBe(adjusted.sets);
+    expect(merged!.ramp_base_weight).toBe(102.5);
+    expect(merged!.started_at).toBe('2026-11-30T08:00:00.000Z');
   });
 });

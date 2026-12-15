@@ -274,7 +274,8 @@ function optionalSum(
   field: keyof FoodEntry
 ): number | undefined {
   const hasValue = entries.some((entry) => typeof entry[field] === 'number');
-  return hasValue ? Math.round(sumField(entries, field)) : undefined;
+  // Unrounded: the nutrient list shows one decimal (#2728).
+  return hasValue ? sumField(entries, field) : undefined;
 }
 
 /** Result type for calculateMealNutrition — standard display values plus custom nutrient aggregates. */
@@ -290,9 +291,10 @@ export function calculateMealNutrition(entries: FoodEntry[]): MealNutrition {
       servingSize: 1,
       servingUnit: 'meal',
       calories: Math.round(sumField(entries, 'calories')),
-      protein: Math.round(sumField(entries, 'protein')),
-      carbs: Math.round(sumField(entries, 'carbs')),
-      fat: Math.round(sumField(entries, 'fat')),
+      // Grams stay unrounded; the meal page shows one decimal like the web (#2728).
+      protein: sumField(entries, 'protein'),
+      carbs: sumField(entries, 'carbs'),
+      fat: sumField(entries, 'fat'),
       fiber: optionalSum(entries, 'dietary_fiber'),
       saturatedFat: optionalSum(entries, 'saturated_fat'),
       sodium: optionalSum(entries, 'sodium'),

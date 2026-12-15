@@ -510,6 +510,26 @@ describe('AIServiceSettings', () => {
     });
   });
 
+  it('shows the stored audio-input flag when editing a service', async () => {
+    mockGetAIServices.mockResolvedValue([
+      {
+        ...mockUserServices[0],
+        service_type: 'openai_compatible',
+        supports_audio_input: true,
+      },
+    ]);
+    renderWithClient(<AIServiceSettings />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Service' })
+    );
+
+    const voiceToggle = await screen.findByRole('switch', {
+      name: 'Show this configuration in the Voice list',
+    });
+    expect(voiceToggle).toBeChecked();
+  });
+
   it('deletes a user service with confirmation', async () => {
     mockDeleteAIService.mockResolvedValue(true);
 

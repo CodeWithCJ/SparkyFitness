@@ -185,7 +185,7 @@ describe('preferenceRepository bootstrapUserTimezoneIfUnset', () => {
         });
       }
       const [sql, params] = mockClient.query.mock.calls[0];
-      expect(sql).toContain('front_of_pack_region = COALESCE($71');
+      expect(sql).toContain('front_of_pack_region = COALESCE($78');
       expect(params.slice(47, 58)).toEqual([
         true,
         14,
@@ -199,8 +199,8 @@ describe('preferenceRepository bootstrapUserTimezoneIfUnset', () => {
         true,
         -0.25,
       ]);
-      expect(params[70]).toBe('brazil');
-      expect(params).toHaveLength(71);
+      expect(params[77]).toBe('brazil');
+      expect(params).toHaveLength(78);
     }
   );
 

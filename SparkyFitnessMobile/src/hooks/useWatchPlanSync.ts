@@ -23,6 +23,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
   return JSON.stringify([
     plan.exercises.map((exercise) => [
       exercise.exerciseEntryId,
+      exercise.exerciseId ?? null,
       exercise.name,
       exercise.supersetRun,
       exercise.bodyweight ?? false,
@@ -31,11 +32,14 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
       exercise.imageKey ?? null,
       exercise.imageCount ?? null,
       exercise.muscle ?? null,
+      exercise.perSide ?? false,
       exercise.sets.map((set) => [
         set.setId,
         set.setType,
         set.restSeconds,
         set.restAfterSeconds,
+        set.side ?? null,
+        set.sideSwitchSetId ?? null,
       ]),
     ]),
     plan.setOrder,

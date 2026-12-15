@@ -1,35 +1,47 @@
 # Plate Calculator
 
-Work out which plates go on each side of the bar for the weight you want to lift, using the bars and plates you actually own.
+![The Plates & bars card with the standard set](/screenshots/exercises/equipment/plates-card.png)
 
----
+Which plates go on each side of the bar for the weight you want, using the plates you own.
 
 ## Set up your plates
 
-1. Open the **Equipment** section: on the web it is at the bottom of the **Exercises** page; in the mobile app it is **Library > Equipment > Plates & bars**.
-2. Pick **Use kg plates** or **Use lb plates** to start from a standard set, so you do not have to type anything:
-   - **kg:** 25, 20, 15, 10, 5, 2.5, 1.25 and 0.5, with a 20 kg bar (plus a 15 kg women's bar, an EZ bar and a trap bar).
-   - **lb:** 45, 35, 25, 10, 5, 2.5 and 1.25, with a 45 lb bar (plus a 35 lb women's bar, an EZ bar and a trap bar).
-3. Change how many **pairs** of each plate you have. A pair is one plate for each side. Set a size to 0 pairs to leave it unused.
-4. Add odd plates, such as 1 kg plates or 0.25 kg change plates, with **Add plate**. Weights can have up to three decimals.
-5. Edit the bars you own: name, weight and type (barbell, women's bar, EZ bar, trap bar or other).
-6. Switch on **Collars count** if the collars you use weigh something, and enter the weight of **one** collar.
+Find it in **Equipment**: on the web at the bottom of the Exercises page, in the app under **Library → Equipment → Plates & bars**.
 
-Plates are measured in the unit you pick for the inventory. If your app is set to another unit, the calculator converts the target weight exactly and tells you the result in the inventory's unit.
+1. Open **Exercises → Equipment → Plates & bars**.
+2. Press **Use kg plates** or **Use lb plates**.
+3. Set the **Pairs** you own. Set a size to 0 pairs to leave it out.
+4. Press **Add plate** for an odd size, such as 1 kg.
+5. Edit the **Bars** your gym has, and turn on **Collars count** if you use them.
+6. Open a set of a barbell exercise and press the plates button. You see the bar weight, the plates for **each side**, heaviest first, and the total.
 
-## Using the calculator
+If it does not work, the suggestion is short. Then check **Pairs**: the calculator can only use plates you say you own.
 
-For a barbell, EZ bar or trap bar exercise, open the **Plates** action while you log a set:
+| Step | What it does |
+| --- | --- |
+| Use kg plates / Use lb plates | Loads a standard set, so you do not type anything |
+| Pairs | How many pairs of each plate you have. Set a size to 0 pairs to leave it out |
+| Add plate | Adds an odd size, such as a 1 kg plate or a 0.25 kg change plate. Up to three decimals |
+| Bars | Edit the name, weight and type of each bar: barbell, women's bar, EZ bar, trap bar or other |
+| Collars count | Adds the weight of one collar to the bar |
 
-- **Mobile:** in the live workout, use **Plate calculator** in the set menu (the menu a set number opens), or **Calculator** on the keyboard bar while the weight is selected; in the set editor use the plates button next to the weight.
-- **Web:** open the workout in the workout player on the Diary, then use the dumbbell button on a set's row.
+The standard kg set is 25, 20, 15, 10, 5, 2.5, 1.25 and 0.5 kg with a 20 kg bar. The lb set is 45, 35, 25, 10, 5, 2.5 and 1.25 lb with a 45 lb bar.
 
-You see the bar weight, the plates for **each side** (heaviest first) and the total. Pick another bar if the suggested one is not the one you are using.
+Plates are measured in the unit you pick for the inventory. If the app uses another unit, the calculator converts the target exactly and shows the result in the inventory's unit.
 
-If the weight cannot be built with your plates, nothing is rounded for you. The calculator shows the nearest weight you **can** load below and above the target and how far each one is from it.
+## Use it on a set
 
-The calculator finds every weight your plates can make, so it still gets it right when you own only one pair of a size, or have unusual plates. It uses the fewest plates, and the heaviest plates first when there is a choice.
+For a barbell, EZ bar or trap bar exercise, open the plates action while you log a set:
 
-## Sharing
+- **App:** **Plate calculator** in the set menu, **Calculator** on the keyboard bar while the weight is selected, or the plates button beside the weight in the set editor.
+- **Web:** open the workout in the player, then the dumbbell button on a set's row.
 
-The plate inventory is private to you: nobody you share your diary with can read or change it. Someone logging workouts on your behalf sees the calculator with the standard preset for your weight unit instead of your own plates.
+You see the bar weight, the plates for **each side** from heaviest down, and the total. Pick another bar if the suggested one is wrong.
+
+If your plates cannot make the weight, nothing is rounded for you. The calculator gives the nearest weight you can load below and above the target, and how far each one is from it.
+
+The calculator finds every weight your plates can make, so it still gets it right when you own only one pair of a size or have odd plates. It uses the fewest plates, and the heaviest plates first when there is a choice.
+
+The inventory is private: nobody you share your diary with can read or change it. Someone logging on your behalf sees the standard set for your unit instead of your own plates.
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

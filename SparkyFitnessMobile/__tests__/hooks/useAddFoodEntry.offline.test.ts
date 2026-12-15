@@ -308,6 +308,46 @@ describe('useAddFoodEntry creating a food while the server is unreachable', () =
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
+  it('does not queue a barcode food when the person chose a share setting (#2435)', async () => {
+    // Replayed later, a plain create would keep the sharing of a food the server matches by
+    // barcode, so the choice could not be applied.
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: { ...food, barcode: '0123456789012' },
+        explicitSharing: false,
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      )
+    );
+    expect(mockQueueFoodCreate).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('still keeps a barcode food on the phone when no share choice was made', async () => {
+    mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
+    mockQueueFoodCreate.mockResolvedValue(true);
+    const { result, onSuccess } = setup();
+
+    await act(async () => {
+      result.current.addEntry({
+        saveFoodPayload: { ...food, barcode: '0123456789012' },
+        createEntryPayload: entry,
+      });
+    });
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(mockQueueFoodCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('does not queue a new food whose equivalent servings need the server', async () => {
     mockSaveFood.mockRejectedValue(new TypeError('Network request failed'));
     mockQueueFoodCreate.mockResolvedValue(true);

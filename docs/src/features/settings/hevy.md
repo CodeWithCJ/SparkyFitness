@@ -1,5 +1,52 @@
 # Hevy
 
+![The Add New Data Provider form with Hevy chosen](/screenshots/settings/providers/hevy.png)
+
+Imports your Hevy workouts, sets and muscle groups.
+
+## Connect
+
+Copy the key from Hevy **Settings → API Key**. Then go to **Settings → Developer & Integrations → Food & Exercise Data Providers**, press **Add New Data Provider**, pick **Hevy** and paste the key. Give it a **Provider Name** and turn on **Activate this provider**, or it saves and never syncs. **Sync entire history on connect** imports every past workout at once. Press **Add Provider**; the first import starts at once.
+
+After **Save** the card shows Hevy and a sync starts, and the workouts appear in the Diary.
+
+If a workout is missing, check the Hevy login and press **Sync**.
+
+## Sync frequency
+
+**Sync Frequency** sits on the add form and on the provider card.
+
+| Choice | When it runs |
+| --- | --- |
+| Manual | Only when you press **Sync**. This is the default |
+| Hourly | Once an hour |
+| Daily at 21:00 | Once an evening, in your SparkyFitness timezone. Hevy only |
+
+The daily run needs the server up in the evening, and only a run at or after 21:00 that covers today counts. A missed evening is not repaid the next day. **Sync** works at any time whatever the setting.
+
+## What syncs
+
+Each workout becomes one session with its exercises and sets: reps, weight in kg or lb, warm-up sets, RPE and notes.
+
+**Muscles.** Target and synergist muscles come from the Hevy template, and they feed the muscle reports, the body map and the recovery view. Missing muscles are filled in later; muscles you set yourself are never overwritten. To fill an old import, run **Sync** over your history once.
+
+**Corrections stay.** A later sync updates the same session and keeps your calorie link, notes, edited sets, heart rate and the session name.
+
+**Removals.** After a complete sync, a workout deleted in Hevy is removed here. A workout outside the synced range is kept.
+
+## Link the health recording
+
+A Hevy workout has sets but no measured calories. Open **Link a synced workout** on the entry: the Diary exercise entry on the web, or **Activity Detail** in the app. Pick the Health Connect or Apple Health recording, then choose which calories count: this workout, the synced one, the higher, the lower, the average, or a number you type. Unlink at any time; both entries stay.
+
+## When a workout cannot be matched
+
+Two identical exercise blocks can leave the match unclear. The sync then fails for that workout and names it, so corrections never land on the wrong exercise. To fix it:
+
+1. Note the corrections you want to keep.
+2. Delete that imported Hevy workout from the diary.
+3. Run the Hevy sync again for a range that covers it.
+4. Reapply the corrections, then link the health recording again.
+
 ## Automatic sync
 
 When adding or editing a Hevy provider, choose **Manual**, **Hourly**, or **Daily at 21:00** under **Sync Frequency**. New connections default to **Manual**, and existing manual connections stay manual until you change the setting. Keep the provider active to enable automatic sync.
@@ -36,3 +83,5 @@ Removing one of two identical exercise blocks in Hevy can make it impossible to 
 4. Reapply your local corrections and use **Link a synced workout** to restore the Health Connect or Apple Health calorie link.
 
 Deleting the local workout removes its corrections and calorie link. It does not delete the workout in Hevy or the separate health recording; that recording counts its own calories until you link the imported workout again. Other stored workouts are unaffected.
+
+Next step: [External Providers](/features/settings/external-providers) to carry on from here.

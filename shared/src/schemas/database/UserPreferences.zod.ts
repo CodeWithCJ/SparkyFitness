@@ -11,6 +11,8 @@ import { CHART_SCALE_MODES } from '../../constants/chartConstants.ts';
 import { MAX_GOAL_MODE_WEEKLY_CHANGE_KG } from '../../utils/calorieCalculations.ts';
 import { HR_ZONE_METHODS } from '../../utils/heartRateZones.ts';
 import { GLUCOSE_UNITS } from '../../constants/bloodGlucose.ts';
+import { CARB_DISPLAY_BASES } from '../../utils/carbBasis.ts';
+import { FOOD_SERVING_UNITS } from '../../utils/foodServingUnit.ts';
 import { TEMPERATURE_UNITS } from '../../utils/temperatureUnit.ts';
 import {
   BAC_DISPLAY_UNITS,
@@ -24,6 +26,10 @@ import {
   MIN_WEIGHT_TREND_EMA_ALPHA,
   WEIGHT_TREND_METHODS,
 } from '../../utils/smoothing.ts';
+import {
+  FOOD_QUANTITY_MODES,
+  NUTRIENT_DISPLAY_MODES,
+} from '../../constants/foodLoggingPreferences.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -80,6 +86,8 @@ export const userPreferencesSchema = z.object({
   body_fat_algorithm: z.string(),
   include_bmr_in_net_calories: z.boolean(),
   show_net_carbs: z.boolean(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean(),
   default_distance_unit: z.string(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -151,7 +159,15 @@ export const userPreferencesSchema = z.object({
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS),
   // How the weight trend on charts is smoothed. Display only: it never reaches the
   // calorie maths, which keep their own trend.
+  // Where the quantity starts when logging a food (#3929), how nutrient totals
+  // show against goals (#2792) and whether new foods and exercises are shared
+  // publicly by default (#2435).
+  default_food_quantity_mode: z.enum(FOOD_QUANTITY_MODES),
+  nutrient_display_mode: z.enum(NUTRIENT_DISPLAY_MODES),
+  default_food_share_public: z.boolean(),
+  default_exercise_share_public: z.boolean(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS),
+  variation_suggestions_enabled: z.boolean(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -196,6 +212,8 @@ export const userPreferencesInitializerSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -271,7 +289,12 @@ export const userPreferencesInitializerSchema = z.object({
     .max(BAC_ELIMINATION_RATE_RANGE.max)
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
+  default_food_quantity_mode: z.enum(FOOD_QUANTITY_MODES).optional(),
+  nutrient_display_mode: z.enum(NUTRIENT_DISPLAY_MODES).optional(),
+  default_food_share_public: z.boolean().optional(),
+  default_exercise_share_public: z.boolean().optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)
@@ -315,6 +338,8 @@ export const userPreferencesMutatorSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -390,7 +415,12 @@ export const userPreferencesMutatorSchema = z.object({
     .max(BAC_ELIMINATION_RATE_RANGE.max)
     .optional(),
   bac_display_unit: z.enum(BAC_DISPLAY_UNITS).optional(),
+  default_food_quantity_mode: z.enum(FOOD_QUANTITY_MODES).optional(),
+  nutrient_display_mode: z.enum(NUTRIENT_DISPLAY_MODES).optional(),
+  default_food_share_public: z.boolean().optional(),
+  default_exercise_share_public: z.boolean().optional(),
   weight_trend_smoothing: z.enum(WEIGHT_TREND_METHODS).optional(),
+  variation_suggestions_enabled: z.boolean().optional(),
   weight_trend_ema_alpha: z
     .number()
     .min(MIN_WEIGHT_TREND_EMA_ALPHA)

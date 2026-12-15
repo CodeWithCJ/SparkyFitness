@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeNutrientName } from '@workspace/shared';
+import {
+  convertNutrientAmount,
+  normalizeNutrientName,
+  normalizeNutrientUnit,
+} from '@workspace/shared';
 import {
   buildAliasIndex,
   applyCustomNutrientMatches,
@@ -17,6 +21,44 @@ describe('normalizeNutrientName', () => {
     const once = normalizeNutrientName('Magnesium, Mg');
     expect(normalizeNutrientName(once)).toBe(once);
   });
+});
+
+describe('microgram unit aliases', () => {
+  it('normalizes Greek mu to the canonical microgram unit', () => {
+    expect(normalizeNutrientUnit('μg')).toBe('µg');
+  });
+
+  it('converts Greek mu in the source unit', () => {
+    const result = convertNutrientAmount(2, 'μg', 'mg');
+    expect(result).not.toBeNull();
+    expect(result).toBeCloseTo(0.002, 12);
+  });
+
+  it('converts Greek mu in the target unit', () => {
+    const result = convertNutrientAmount(2, 'mg', 'μg');
+    expect(result).not.toBeNull();
+    expect(result).toBeCloseTo(2000, 10);
+  });
+});
+
+describe('unknown nutrient units', () => {
+  it.each(['constructor', '__proto__'])(
+    'preserves unknown unit %s as a string',
+    (unit) => {
+      expect(normalizeNutrientUnit(' ' + unit + ' ')).toBe(unit);
+    }
+  );
+
+  it.each(['constructor', '__proto__'])(
+    'does not convert unknown unit %s to or from known units',
+    (unit) => {
+      expect(convertNutrientAmount(2, unit, 'mg')).toBeNull();
+      expect(convertNutrientAmount(2, 'mg', unit)).toBeNull();
+      expect(convertNutrientAmount(2, unit, 'kcal')).toBeNull();
+      expect(convertNutrientAmount(2, 'kcal', unit)).toBeNull();
+      expect(convertNutrientAmount(2, unit, unit)).toBe(2);
+    }
+  );
 });
 
 describe('buildAliasIndex', () => {
@@ -104,6 +146,28 @@ describe('applyCustomNutrientMatches', () => {
         .custom_nutrients
     ).toEqual({ Magnesium: 400 });
   });
+
+  it.each([
+    { amount: 5.91724e-7, from: 'g', to: 'g', expected: 5.91724e-7 },
+    { amount: 4e-10, from: 'g', to: 'g', expected: 4e-10 },
+    { amount: 4e-7, from: 'mg', to: 'g', expected: 4e-10 },
+    { amount: 4e-10, from: 'g', to: 'kg', expected: 4e-13 },
+    { amount: 4e-13, from: 'kg', to: 'ng', expected: 0.4 },
+    { amount: 11.700000000000001, from: 'mg', to: 'mg', expected: 11.7 },
+  ])(
+    'preserves significant digits for $amount $from to $to',
+    ({ amount, from, to, expected }) => {
+      const index = buildAliasIndex([{ name: 'Vitamin B12', unit: to }]);
+      const variant = {
+        provider_nutrients: { 'vitamin b12': amount },
+        provider_nutrient_units: { 'vitamin b12': from },
+      };
+      applyCustomNutrientMatches([{ default_variant: variant }], index);
+      expect(variant).toHaveProperty('custom_nutrients', {
+        'Vitamin B12': expected,
+      });
+    }
+  );
 
   it('retains the raw provider value when units are incompatible (e.g. IU)', () => {
     const index = buildAliasIndex([

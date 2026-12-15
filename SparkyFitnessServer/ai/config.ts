@@ -13,7 +13,7 @@ function getDefaultModel(serviceType?: string | null): string {
     case 'anthropic':
       return 'claude-sonnet-4-6';
     case 'google':
-      return 'gemini-2.5-flash';
+      return 'gemini-3.5-flash-lite';
     case 'mistral':
       return 'mistral-small-latest';
     case 'groq':
@@ -43,7 +43,7 @@ function getDefaultVisionModel(serviceType?: string | null): string {
     case 'anthropic':
       return 'claude-haiku-4-5';
     case 'google':
-      return 'gemini-2.5-flash';
+      return 'gemini-3.5-flash-lite';
     case 'mistral':
       return 'mistral-small-latest';
     case 'groq':

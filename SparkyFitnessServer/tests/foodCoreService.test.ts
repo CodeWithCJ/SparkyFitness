@@ -80,7 +80,8 @@ describe('foodCoreService.createFood', () => {
     );
     expect(foodRepository.findFoodByBarcode).toHaveBeenCalledWith(
       '3017620422003',
-      TEST_USER_ID
+      TEST_USER_ID,
+      { includeFamily: false }
     );
     expect(foodRepository.createFood).not.toHaveBeenCalled();
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
@@ -297,7 +298,8 @@ describe('foodCoreService.createFood', () => {
     const result = await foodCoreService.createFood(TEST_USER_ID, foodData);
     expect(foodRepository.findFoodByBarcode).toHaveBeenCalledWith(
       '3017620422003',
-      TEST_USER_ID
+      TEST_USER_ID,
+      { includeFamily: false }
     );
     expect(foodRepository.createFood).toHaveBeenCalledWith(
       expect.objectContaining({

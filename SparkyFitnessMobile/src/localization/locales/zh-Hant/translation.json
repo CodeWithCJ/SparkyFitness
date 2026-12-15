@@ -1083,6 +1083,17 @@
       "subtitle": "用於血糖圖表。",
       "saveFailed": "無法儲存血糖單位。",
       "loadFailed": "無法載入偏好設定。點一下重試。"
+    },
+    "weightTrendSmoothing": {
+      "title": "體重趨勢平滑",
+      "subtitle": "圖表上的體重趨勢線與目標日期如何平滑。卡路里目標不受影響。",
+      "sma": "7 天平均",
+      "ema": "指數",
+      "strengthTitle": "平滑強度",
+      "strengthSubtitle": "比例越高，對新量測反應越快；比例越低，越能隱藏每日的波動。",
+      "strengthValue": "每日新資料佔 {{percent}}%",
+      "saveFailed": "無法儲存體重趨勢平滑設定。",
+      "loadFailed": "無法載入偏好設定。點選以重試。"
     }
   },
   "languageSettings": {
@@ -1187,7 +1198,8 @@
       "oralCare": "刷牙提醒",
       "mindfulness": "冥想計時器",
       "challenges": "挑戰",
-      "coaches": "教練"
+      "coaches": "教練",
+      "immunizations": "疫苗提醒"
     },
     "actions": {
       "completeSet": "完成該組",
@@ -1251,6 +1263,11 @@
       "bodyWithOwn": "{{leader}} 以 {{total}} 領先。您排第 {{rank}}，共 {{ownTotal}}。本週今晚結束。",
       "bodyYouLead": "您以 {{total}} 領先。本週今晚結束。",
       "title": "{{name}}：本週誰領先"
+    },
+    "immunization": {
+      "title": "疫苗到期",
+      "dueToday": "{{name}} 今日到期。",
+      "dueSoon_other": "{{name}} 尚餘 {{count}} 天到期。"
     }
   },
   "activeWorkout": {
@@ -1794,7 +1811,9 @@
       "challenges": "挑戰",
       "challengesSubtitle": "與朋友家人一起玩群組排行榜",
       "bloodPressure": "血壓",
-      "bloodPressureSubtitle": "讀數、平均值與趨勢"
+      "bloodPressureSubtitle": "讀數、平均值與趨勢",
+      "immunizations": "疫苗接種",
+      "immunizationsSubtitle": "您接種過的疫苗與下次到期時間"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趨勢",
@@ -1858,7 +1877,11 @@
     "labReportImport": "匯入報告",
     "bloodPressure": "血壓",
     "bloodPressureAdd": "新增讀數",
-    "bloodPressureEdit": "編輯讀數"
+    "bloodPressureEdit": "編輯讀數",
+    "immunizations": "疫苗接種",
+    "immunizationAdd": "新增疫苗紀錄",
+    "immunizationEdit": "編輯疫苗紀錄",
+    "immunizationImport": "匯入紀錄"
   },
   "healthCategories": {
     "Common": "常用",
@@ -2387,7 +2410,9 @@
     "summary": "日記摘要",
     "summarySubtitle": "顯示卡路里和巨量營養素",
     "customNutrientDisplay": "自定義營養素顯示",
-    "limitDescription_other": "此處最多可顯示 {{count}} 種自定義營養素。"
+    "limitDescription_other": "此處最多可顯示 {{count}} 種自定義營養素。",
+    "liveDailyTotals": "即時每日總計",
+    "liveDailyTotalsSubtitle": "新增或編輯食物時，即時顯示每日卡路里與三大營養素總計"
   },
   "about": {
     "title": "關於",
@@ -2457,7 +2482,10 @@
     "oralCareAddReminder": "新增提醒",
     "challengeWeek": "每週領先",
     "challengeWeekSubtitle": "每個挑戰週的最後一晚：通知您所參加的每週挑戰誰領先",
-    "challenges": "挑戰"
+    "challenges": "挑戰",
+    "immunizations": "疫苗",
+    "immunizationReminders": "疫苗提醒",
+    "immunizationRemindersSubtitle": "疫苗到期前一週與當天皆有提醒"
   },
   "workoutSettings": {
     "title": "訓練設定",
@@ -3503,7 +3531,12 @@
     "sodiumShort": "鈉",
     "saltShort": "鹽",
     "sodiumOption": "鈉（毫克）",
-    "saltOption": "鹽（克）"
+    "saltOption": "鹽（克）",
+    "saveOnlyThisServing": "僅改「{{unitLabel}}」",
+    "saveOnlyThisServingDesc": "僅更新此份量，並將其與配對的份量分開。",
+    "saveAllPairedServings": "全部配對份量",
+    "saveAllPairedServingsDesc": "「{{unitLabel}}」與其配對的份量一併更新。",
+    "saveAsNewServingDesc": "現有份量保持不變，另外新增一個份量。"
   },
   "exerciseHistory": {
     "noSetData": "無組資料",
@@ -3533,8 +3566,8 @@
     "updateNutritionPhotos": "更新營養與照片",
     "saveNutritionTitle": "儲存營養",
     "overwriteMessage": "「{{unitLabel}}」已是已儲存的變體。你想用這些數值更新它，還是另存為新變體？",
-    "saveAsNew": "另存為新",
-    "updateExisting": "更新現有",
+    "saveAsNew": "新增為新份量",
+    "updateExisting": "更新已儲存份量",
     "missingName": "缺少名稱",
     "nameRequired": "請輸入食物名稱。",
     "invalidServingSize": "無效的每份大小",
@@ -3551,7 +3584,12 @@
     "saveNutritionFailed": "無法儲存營養供日後使用",
     "editFoodTitle": "編輯食物",
     "adjustNutritionTitle": "調整營養",
-    "saveNutritionFuture": "儲存營養供日後使用"
+    "saveNutritionFuture": "儲存營養供日後使用",
+    "saveOnlyThisServing": "僅改「{{unitLabel}}」",
+    "saveOnlyThisServingDesc": "僅更新此份量，並將其與配對的份量分開。",
+    "saveAllPairedServings": "全部配對份量",
+    "saveAllPairedServingsDesc": "「{{unitLabel}}」與其配對的份量一併更新。",
+    "saveAsNewServingDesc": "現有份量保持不變，另外新增一個份量。"
   },
   "foodPhotoImprove": {
     "grams": "公克",
@@ -4807,7 +4845,18 @@
     "logFood": "記錄食物",
     "deleteFood": "刪除食物",
     "notes": "備註",
-    "deleteSheetTitle": "刪除食物"
+    "deleteSheetTitle": "刪除食物",
+    "defaultBadge": "預設",
+    "defaultServingHint": "如要變更預設或刪除，請先切換到另一個份量。",
+    "setAsDefault": "設為預設",
+    "deleteServing": "刪除份量",
+    "defaultServingUpdated": "預設份量已更新",
+    "defaultServingUpdateFailed": "無法更新預設份量",
+    "cannotDeleteDefaultServing": "請先將另一個份量設為預設",
+    "deleteServingTitle": "刪除份量？",
+    "deleteServingMessage": "從此食物移除「{{serving}}」？已記錄的日記不受影響。",
+    "servingDeleted": "份量已刪除",
+    "servingDeleteFailed": "無法刪除份量"
   },
   "foodEntryView": {
     "saveChanges": "儲存食物條目更改",
@@ -5146,7 +5195,8 @@
       "updateExercise": "更新動作失敗",
       "deleteExercise": "刪除動作失敗",
       "editPermission": "你沒有許可權編輯此動作。",
-      "deletePermission": "你沒有許可權刪除此動作。"
+      "deletePermission": "你沒有許可權刪除此動作。",
+      "updateNotes": "無法儲存備註"
     },
     "confirm": {
       "deleteWorkoutTitle": "刪除訓練？",
@@ -5646,6 +5696,42 @@
       "title": "心情",
       "loadFailed": "無法載入心情資料",
       "empty": "此期間沒有心情紀錄"
+    },
+    "bloodPressure": {
+      "title": "血壓",
+      "loadFailed": "無法載入血壓資料",
+      "empty": "此期間沒有血壓讀數"
+    },
+    "expenditure": {
+      "title": "消耗",
+      "subtitle": "依您的體重與飲食紀錄估算每日燃燒的能量。屬於估算，非實測。",
+      "loadFailed": "無法載入您的消耗估算",
+      "emptyTitle": "此期間尚無足夠資料",
+      "emptyBody": "個人化估算需要 {{span}} 天內至少 {{weighIns}} 次量體重，以及 {{calorieDays}} 天的飲食紀錄。在此之前會採用您個人資料的公式。",
+      "emptyProgress": "目前累計：{{weighIns}} 次量體重與 {{calorieDays}} 天飲食。",
+      "now": "目前",
+      "avgIntake": "平均攝取",
+      "status": "狀態",
+      "weeklyNote": "範圍這麼長時每週一個資料點。每點皆依您的紀錄與當時的卡路里設定計算。",
+      "dailyNote": "每天皆依您的紀錄與當時的卡路里設定重新計算，因此修正舊紀錄會重繪過去的線。",
+      "legend": {
+        "held": "近期無量體重",
+        "fading": "逐步退回",
+        "fallback": "僅用公式"
+      },
+      "limit": {
+        "above": "您的紀錄顯示更高。限制在公式 {{value}} {{unit}} 之內；請檢查活動量是否過低。",
+        "below": "您的紀錄顯示更低。限制在公式 {{value}} {{unit}} 之內；請檢查活動量是否過高。",
+        "unknown": "限制在公式 {{value}} {{unit}} 之內。請檢查您的活動量。"
+      },
+      "state": {
+        "atLimit": "已達上限",
+        "measured": "自適應估算",
+        "learning": "仍在學習中",
+        "held": "沿用上次（近期無量體重）",
+        "fading": "逐步退回公式",
+        "fallback": "公式估算（未實測）"
+      }
     }
   },
   "exerciseLibrary": {
@@ -7326,7 +7412,8 @@
       "degreesF": "{{value}}°F",
       "caloriesWithUnit": "{{value}} {{unit}}",
       "splits": "分段",
-      "effort": "用力程度"
+      "effort": "用力程度",
+      "paceByZoneFailed": "無法載入依心率區間的配速"
     },
     "consistency": {
       "title": "訓練穩定性",
@@ -7400,8 +7487,7 @@
       "level": {
         "high": "可以進行高強度訓練。",
         "moderate": "適合一般訓練，但不建議最高強度。",
-        "low": "尚未恢復。建議輕鬆日或休息。",
-        "noData": "資料不足。請記錄運動與睡眠以查看準備度。"
+        "low": "尚未恢復。建議輕鬆日或休息。"
       },
       "form": {
         "fresh": "狀態清爽：近期訓練相對您已建立的基礎偏輕。",
@@ -7415,19 +7501,58 @@
         "restingHeartRate": "靜息心率",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms，對比您平時的 {{baseline}} ms",
-        "hrvNights": "{{current}} ms，對比您平時的 {{baseline}} ms（{{count}} 晚中位數）",
-        "restingHeartRate": "{{current}} bpm，對比您平時的 {{baseline}} bpm",
-        "restingHeartRateNights": "{{current}} bpm，對比您平時的 {{baseline}} bpm（{{count}} 晚中位數）"
-      },
       "loadFailed": "無法載入您的準備度。",
       "outOf": "準備度（滿分 100）",
       "fitness": "體能",
       "fatigue": "疲勞",
       "formLabel": "狀態",
-      "title": "準備度與狀態",
-      "subtitle": "依訓練狀態、睡眠與靜息心率，評估您今天的準備程度。"
+      "title": "準備度與狀態"
+    },
+    "paceByZone": {
+      "title": "依心率區間的配速",
+      "subtitle": "以您跑步的每月平均，將配速趨勢對應您的心率區間。",
+      "secondsShort": "秒",
+      "zone2": "第 2 區 輕鬆有氧",
+      "zone2Hint": "低強度訓練的每月平均配速。",
+      "zone2Faster_other": "有氧能力有進步（{{count}} 個月內 {{change}}）",
+      "zone2Slower_other": "輕鬆配速變慢（{{count}} 個月內 {{change}}）",
+      "zone2Steady_other": "輕鬆配速 {{count}} 個月內大致穩定",
+      "zone3": "第 3 區 節奏跑",
+      "zone3Hint": "中等強度訓練的每月平均配速。",
+      "zone3Faster_other": "節奏跑能力有進步（{{count}} 個月內 {{change}}）",
+      "zone3Slower_other": "節奏跑配速變慢（{{count}} 個月內 {{change}}）",
+      "zone3Steady_other": "節奏跑配速 {{count}} 個月內大致穩定"
+    },
+    "volume": {
+      "title": "每週肌肉訓練量",
+      "subtitle": "每塊肌肉的吃力組數，對照每週 {{min}} 至 {{max}} 組。一組在其主要肌肉計 1，在輔助肌肉計 0.5；熱身組與標記為輕鬆的組不計。",
+      "thisWeek": "本週",
+      "lastWeek": "上週",
+      "noSets": "近幾週沒有記錄任何吃力組。",
+      "loadFailed": "無法載入您每週的肌肉訓練量。",
+      "status": {
+        "under": "偏低",
+        "inRange": "範圍內",
+        "over": "偏高",
+        "building": "建立中"
+      },
+      "deload": {
+        "title": "考慮安排減載週",
+        "intro": "下週（{{weekStart}}），試著做平時組數的 {{setsMin}} 至 {{setsMax}}%，重量使用平時的 {{loadMin}} 至 {{loadMax}}%。",
+        "targets": "每塊肌肉的吃力組數",
+        "adviceOnly": "僅為建議。您的計畫與訓練課程完全未變更。",
+        "ok": "目前不需要減載。",
+        "notEnoughData": "記錄幾週力量訓練後，即可取得減載建議。",
+        "recentlyDeloaded": "您上週已減輕訓練，因此不建議再減載。"
+      },
+      "reason": {
+        "e1rm_dropping": "估算最大重量比高峰低了 {{value}}%：{{items}}。",
+        "e1rm_stalled": "連續兩週以上沒有新的估算最大重量：{{items}}。",
+        "rpe_rising": "相同重量感覺更吃力（{{items}}）。",
+        "high_volume": "連續兩週超過 {{max}} 組：{{items}}。",
+        "readiness_low": "訓練準備度比您近期基準低 {{value}}%。",
+        "hrv_low": "夜間 HRV 比您近期基準低 {{value}}%。"
+      }
     }
   },
   "aiSettings": {
@@ -8313,7 +8438,8 @@
       "noRange": "請在個人資料加入出生日期，即可看到 Zone 2 的心率範圍。在此之前請依說話測試。",
       "zoneCheck": "Zone 檢查：在平坦熟悉的路線以與上次相同的強度跑，記錄配速與感覺是否輕鬆。若相同心率現在配速更快，代表您的有氧能力正在進步。",
       "driftNote": "長跑時心率會上升幾下，因此 20 分鐘後範圍上限會略為放寬。"
-    }
+    },
+    "calories": "卡路里（估算）"
   },
   "goals": {
     "title": "目標",
@@ -8753,7 +8879,9 @@
       "measurementTimeline": "測量時間軸",
       "oralCareBrushesChart": "每日刷牙次數圖",
       "oralCareMinutesChart": "刷牙分鐘圖",
-      "oralCareSummary": "連續紀錄與其他護理"
+      "oralCareSummary": "連續紀錄與其他護理",
+      "expenditureChart": "消耗圖表",
+      "strengthVolume": "每週肌肉訓練量"
     },
     "hydrationSections": "水分報告",
     "measurementsSections": "身體測量報告",
@@ -9900,6 +10028,14 @@
     "bloodPressure": {
       "title": "血壓",
       "description": "記錄血壓讀數，追蹤趨勢。"
+    },
+    "fasting": {
+      "title": "斷食",
+      "description": "計時斷食，附目標、歷史與報告。關閉期間目標提示會停止，開啟後恢復；進行中的斷食會繼續運行。"
+    },
+    "immunizations": {
+      "title": "疫苗接種",
+      "description": "記錄您接種過的疫苗，包括劑次、批號與下次到期日。"
     }
   },
   "addMenuSettings": {
@@ -10055,15 +10191,16 @@
       "mealTypeHint": "依一日時間會使用各餐別的慣常時間，與快速記錄相同。",
       "foodOrMeal": "食物或餐點",
       "foodOrMealPlaceholder": "選擇一項食物或一個餐點",
-      "allowAmountAdjustment": "確認時可調整數量／倍數",
-      "allowAmountAdjustmentHint": "在確認提示中可選擇快速預設或自訂數量，同時保留預設已選。",
-      "advancedMode": "進階預設與 ml 模式",
+      "allowAmountAdjustment": "掃描時可調整份量",
+      "allowAmountAdjustmentHint": "掃描時會開啟確認選擇器，可調整份量或選擇預設值。",
+      "advancedMode": "自訂預設與即掃即記錄",
       "allowCustomTimestamp": "掃描時可自訂時間",
-      "allowCustomTimestampHint": "關閉時會以目前時間即時記錄。開啟時，掃描期間會顯示時間欄位。",
+      "allowCustomTimestampHint": "掃描時開啟確認選擇器並附時間欄位，不以目前時間記錄。",
       "presetAmountsLabel": "預設數量（飲品用 ml，或件數）",
       "tapToLog": "點選數量立即記錄",
       "tooManyPresets": "最多輸入 8 個預設數量",
-      "invalidPresetAmount": "每個預設數量必須是大於 0 且最多 10000 的有效數字"
+      "invalidPresetAmount": "每個預設數量必須是大於 0 且最多 10000 的有效數字",
+      "advancedModeHint": "覆寫預設的快速份量，或點選預設即立即記錄。"
     },
     "unsupportedTitle": "這支手機無法使用 NFC 標籤",
     "unsupportedSubtitle": "NFC 標籤需要支援 NFC 的手機。",
@@ -10296,7 +10433,12 @@
       "indoor": "跑步機",
       "indoorNote": "在跑步機上沒有 GPS 追蹤。測驗會計時，完成時您輸入跑步機顯示的距離與坡度。會以室內跑儲存，並標記為體能測驗。",
       "outdoorNote": "戶外使用您手機的 GPS 記錄，作為一次跑步，並在活動標記為體能測驗。",
-      "sameAsLast": "建議此項，因為您上次也是如此。"
+      "sameAsLast": "建議此項，因為您上次也是如此。",
+      "watchNote": "您的手錶會以自身的 GPS 與心率感應器記錄測試，跑步資料傳到手機後由手機計分。到達標記時手錶會震動，開啟語音提示時也會語音提示。",
+      "inclineTitle": "跑步機坡度（%）",
+      "inclineInvalid": "坡度請填 0 至 15。",
+      "inclineHint": "手錶跑步會以此坡度計分。1% 視同戶外平地。若不清楚請留空。",
+      "indoorWatchNote": "您的手錶會記錄跑步機測試，跑步資料傳到手機後由手機計分。請同時啟動跑步機與手錶。5K 測試在跑步機顯示 5 km 時結束跑步。結束後，請在手錶輸入跑步機顯示的距離，結果將依此計算。"
     },
     "delete": {
       "title": "刪除此測驗？",
@@ -10316,7 +10458,8 @@
       "5k": "5K 用時 {{time}}",
       "cooperMiles": "12 分鐘內 {{distance}} mi",
       "cooperMeters": "12 分鐘內 {{distance}} m",
-      "30min": "最後 20 分鐘 {{pace}}"
+      "30min": "最後 20 分鐘 {{pace}}",
+      "derivedWithRace": "5K 配速 {{race}}（{{time}}）。閾值配速 {{pace}} 是您可以維持約一小時的較慢配速。"
     },
     "describe": {
       "5k": "以您能穩定維持的最快速度跑 5 公里。時間會設定您的配速。",
@@ -10752,7 +10895,7 @@
     "confirmSync": "確認營養同步",
     "syncReviewHelp": "更新 Mealie 前，請核對並確認目前已儲存餐點的營養。日誌變更為分開處理。",
     "syncNeedsCompleteMeal": "同步前，請先核對已儲存餐點的食材並補齊營養。",
-    "sourceIngredient": "Mealie 食材",
+    "sourceIngredient": "食譜食材",
     "savedChoice": "已儲存選擇",
     "savedSuggestion": "由上次匯入建議",
     "confirmSavedChoice": "確認已儲存選擇",
@@ -10827,14 +10970,14 @@
     "synced": "營養已同步至 Mealie。",
     "sync": "同步營養至 Mealie",
     "previewFailed": "無法預覽食譜。",
-    "selectProvider": "請選擇您已設定的 Mealie 來源。",
+    "selectProvider": "選擇您已設定的食譜來源。",
     "loadingRecipes": "正在載入食譜…",
-    "noProvider": "請先在「設定」設定已啟用的 Mealie 食物供應商。",
-    "search": "搜尋 Mealie 食譜",
+    "noProvider": "請先在設定啟用一個 Mealie 或 Tandoor 食物供應商。",
+    "search": "搜尋食譜",
     "noRecipes": "找不到食譜。",
     "previous": "上一頁",
     "next": "下一頁",
-    "title": "匯入 Mealie 食材",
+    "title": "匯入食譜食材",
     "ownerOnly": "請切換到您自己的個人檔案才能匯入或同步食譜。",
     "suggestFailed": "無法載入建議。請自行選擇食物。",
     "finishReview": "儲存前請確認每項食材。",
@@ -10843,9 +10986,26 @@
     "reviewIngredients": "核對食材",
     "recipeYield_other": "食譜可做 {{servings}} 份",
     "noDeclaredNutrition": "沒有申報營養",
-    "missingNutritionHint": "此 Mealie 食譜沒有申報營養。請以配對到的食材計算。",
+    "missingNutritionHint": "此食譜未申報營養資料。請以配對到的食材計算。",
     "importAsMeal": "將食材匯入為餐點",
-    "searchMacros": "蛋白質 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g"
+    "searchMacros": "蛋白質 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g",
+    "macroProteinShort": "蛋 {{value}} g",
+    "macroCarbsShort": "碳 {{value}} g",
+    "macroFatShort": "脂 {{value}} g",
+    "macroProteinVerbose": "蛋白質 {{value}} g",
+    "macroCarbsVerbose": "碳水 {{value}} g",
+    "macroFatVerbose": "脂肪 {{value}} g",
+    "perServingPreview": "每份",
+    "nutritionSummary": "整份食譜營養預覽",
+    "nutritionPending": "確認所有食材皆有完整營養與相容單位，才能預覽整份食譜的總計。未知數值不會當作零計算。",
+    "confirmedCount_other": "已確認 {{formattedCount}}／{{total}} 項食材",
+    "removeIngredient": "移除 {{name}}",
+    "perServingSuffix": "每份",
+    "hideOtherMatches": "隱藏其他配對",
+    "showOtherMatches_other": "另有 {{count}} 個配對",
+    "matchingProgress": "配對中 {{done}}／{{total}}…",
+    "suggestingProgress": "產生建議中 {{done}}／{{total}}…",
+    "confirmAllSuggested": "確認全部建議"
   },
   "measurementTimeline": {
     "glucose": "血糖（CGM）",
@@ -11894,5 +12054,79 @@
   },
   "writebackVo2Max": {
     "label": "估算 VO2 max"
+  },
+  "liveDailyTotals": {
+    "loading": "載入每日總計…",
+    "dayTotal": "每日總計",
+    "dayRemaining": "剩餘",
+    "leftShort": "剩",
+    "macroConsumedWithGoal": "{{consumed}}／{{goal}}g",
+    "macroConsumed": "{{value}}g",
+    "macroLeft": "剩 {{value}}g",
+    "macroOver": "-{{value}}g",
+    "accessibilityLabel": "即時每日總計",
+    "toggleHint": "點選以切換「已攝取」與「剩餘」總計"
+  },
+  "workoutNotes": {
+    "title": "備註",
+    "empty": "尚無備註。",
+    "add": "新增備註",
+    "edit": "編輯備註",
+    "placeholder": "感覺如何？有什麼想記下來？",
+    "syncedHint": "此運動下次同步時，您的備註仍會保留。",
+    "saved": "備註已儲存"
+  },
+  "immunizations": {
+    "add": "新增疫苗紀錄",
+    "administeredBy": "接種者",
+    "code": "疫苗代碼（選填）",
+    "date": "接種日期",
+    "dateFuture": "接種日期不能為未來。",
+    "deleteFailed": "無法刪除疫苗紀錄",
+    "deleteMessage": "刪除此疫苗紀錄？刪除後無法復原。",
+    "deleteTitle": "刪除疫苗紀錄",
+    "dose": "劑次",
+    "doseInvalid": "劑次必須為 1 至 20。",
+    "doseShort": "第 {{n}} 劑",
+    "dueBeforeGiven": "下次到期日不能早於接種日期。",
+    "empty": "尚無疫苗紀錄。把您接種過的疫苗加入，集中在一處查看。",
+    "form": {
+      "accountChanged": "開啟此表單期間帳戶已切換，未儲存任何資料。"
+    },
+    "loadFailed": "無法載入您的疫苗紀錄。",
+    "lot": "批號",
+    "moreActions": "更多操作",
+    "nextDue": "下次到期",
+    "nextDueOptional": "下次到期（選填）",
+    "notSet": "未設定",
+    "notesPlaceholder": "新增備註（選填）",
+    "saveFailed": "無法儲存疫苗紀錄",
+    "site": "接種部位",
+    "status": {
+      "dueSoon": "即將到期",
+      "overdue": "已逾期"
+    },
+    "vaccine": "疫苗",
+    "import": {
+      "accountChanged": "讀取此紀錄後帳戶已切換，未儲存任何資料。請重新匯入。",
+      "alreadyRecorded": "已記錄",
+      "cameraDenied": "拍照需要開啟相機權限。",
+      "chooseAnother": "選擇其他紀錄",
+      "choosePdf": "選擇 PDF",
+      "choosePhoto": "選擇照片或截圖",
+      "cta": "從紀錄匯入",
+      "include": "包含 {{name}}",
+      "intro": "選擇一份疫苗紀錄 PDF，或拍攝照片／截圖。您的 AI 供應商會讀取內容，儲存前您可以逐項核對。檔案本身不會保存。",
+      "nothingNew": "未存入新紀錄，這些疫苗先前已記錄。",
+      "pickFailed": "無法開啟該檔案。",
+      "reading": "正在讀取您的紀錄…",
+      "reviewHint": "請核對紀錄中的疫苗。當日已有的會預設不勾選。",
+      "saveCount_other": "儲存 {{count}} 項疫苗紀錄",
+      "saveFailed": "無法確認紀錄是否已儲存。重試前請先查看疫苗清單。",
+      "saved_other": "已儲存 {{count}} 項疫苗紀錄",
+      "scanFailed": "無法讀取該紀錄。",
+      "takePhoto": "拍照",
+      "tooLarge": "該 PDF 過大無法讀取（上限 14 MB）。"
+    }
   }
 }

@@ -43,10 +43,10 @@ describe('convertEnergyValue', () => {
 // resolveExerciseCalories
 // ---------------------------------------------------------------------------
 describe('resolveExerciseCalories', () => {
-  it('returns sum of logged and steps when greater than active', () => {
-    // workoutPlusSteps = 300 + 100 = 400. 400 > 200.
+  it('caps background step fallback when logged exercises exceed active calories (#3612)', () => {
+    // logged (300) > active (200), so background steps are capped to 0.
     expect(resolveExerciseCalories(300, 200, 100)).toEqual({
-      calories: 400,
+      calories: 300,
       source: 'logged',
     });
   });
@@ -67,11 +67,10 @@ describe('resolveExerciseCalories', () => {
     });
   });
 
-  it('steps take priority over active calories if steps are higher', () => {
-    // workoutPlusSteps = 0 + 500 = 500. 500 > 100.
+  it('caps background step fallback at active calories when active calories exist (#3612)', () => {
     expect(resolveExerciseCalories(0, 100, 500)).toEqual({
-      calories: 500,
-      source: 'steps',
+      calories: 100,
+      source: 'active',
     });
   });
 

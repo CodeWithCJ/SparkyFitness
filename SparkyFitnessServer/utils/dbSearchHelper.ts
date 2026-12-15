@@ -26,7 +26,9 @@ export function buildSqlSearch(
       .filter((t: string) => t.length > 0);
 
     terms.forEach((term: string) => {
-      whereClauses.push(`${nameColumn} ILIKE $${paramIndex}`);
+      whereClauses.push(
+        `unaccent(${nameColumn}) ILIKE unaccent($${paramIndex})`
+      );
       queryParams.push(`%${term}%`);
       paramIndex++;
     });
@@ -48,7 +50,7 @@ export function buildSqlRelevanceOrder(
   const term = searchTerm.trim();
   const i = baseParamIndex;
   return {
-    orderClause: `(CASE WHEN LOWER(${nameColumn}) = LOWER($${i}::text) THEN 0 WHEN ${nameColumn} ILIKE $${i + 1}::text THEN 1 WHEN ${fullColumn} ~* $${i + 2}::text THEN 2 WHEN ${fullColumn} ILIKE $${i + 3}::text THEN 3 ELSE 4 END)`,
+    orderClause: `(CASE WHEN LOWER(unaccent(${nameColumn})) = LOWER(unaccent($${i}::text)) THEN 0 WHEN unaccent(${nameColumn}) ILIKE unaccent($${i + 1}::text) THEN 1 WHEN unaccent(${fullColumn}) ~* unaccent($${i + 2}::text) THEN 2 WHEN unaccent(${fullColumn}) ILIKE unaccent($${i + 3}::text) THEN 3 ELSE 4 END)`,
     queryParams: [
       term,
       `${term}%`,

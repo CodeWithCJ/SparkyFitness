@@ -116,6 +116,7 @@ export const AnnouncementModal: React.FC = () => {
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

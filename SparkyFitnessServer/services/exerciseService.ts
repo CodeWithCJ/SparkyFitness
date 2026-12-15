@@ -16,6 +16,11 @@ import { downloadImage } from '../utils/imageDownloader.js';
 import calorieCalculationService, {
   type PreparedCalorieEstimator,
 } from './CalorieCalculationService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
@@ -50,6 +55,35 @@ import {
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  EXERCISE_IMPORT_MAX_IMAGES,
+  EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
+  EXERCISE_IMPORT_MAX_ROWS,
+  exerciseImportImageUrls,
+} from '@workspace/shared';
+
+/**
+ * Refuses an import whose rows list more images than one request may fetch,
+ * before anything is saved or downloaded, so no row silently loses images.
+ */
+function assertImportImageLimits(rows: readonly { images?: unknown }[]): void {
+  let total = 0;
+  rows.forEach((row, index) => {
+    const count = exerciseImportImageUrls(row.images).length;
+    if (count > EXERCISE_IMPORT_MAX_IMAGES_PER_ROW) {
+      throw new ValidationError(
+        `Row ${index + 1} lists ${count} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES_PER_ROW} per exercise).`
+      );
+    }
+    total += count;
+  });
+  if (total > EXERCISE_IMPORT_MAX_IMAGES) {
+    throw new ValidationError(
+      `This import lists ${total} images (maximum ${EXERCISE_IMPORT_MAX_IMAGES} per import). Split it into smaller files.`
+    );
+  }
+}
 
 async function getExercisesWithPagination(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -502,6 +536,22 @@ async function createExerciseEntry(
         );
       }
     }
+    if (isUserInitiatedWebhookSource(newEntry?.source ?? entryData?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'exercise.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryData?.entry_date,
+          exercise_name: newEntry?.exercise_name ?? entryData?.exercise_name,
+          duration_minutes:
+            newEntry?.duration_minutes ?? entryData?.duration_minutes,
+          calories_burned:
+            newEntry?.calories_burned ?? entryData?.calories_burned,
+        },
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
+      );
+    }
     return newEntry;
   } catch (error) {
     log(
@@ -625,8 +675,20 @@ async function updateExerciseEntry(
         (resolvedRequest.exercise_id !== undefined ||
           existingEntry.exercise_id === estimateExerciseId)
       ) {
+        // An edit of the same exercise rates the sets by the volume counting
+        // the entry holds under the lock, which another person's later change
+        // to a shared exercise has not reached, whether the request leaves the
+        // exercise out or repeats its id. A replaced exercise uses the
+        // library's.
+        const loggedConvention =
+          (resolvedRequest.exercise_id === undefined ||
+            resolvedRequest.exercise_id === existingEntry.exercise_id) &&
+          typeof existingEntry.load_convention === 'string'
+            ? existingEntry.load_convention
+            : undefined;
         const caloriesPerHour = estimateCaloriesFromSets?.(
-          resolvedRequest.sets
+          resolvedRequest.sets,
+          loggedConvention
         );
         // A watch-measured figure (active_calories) beats the formula, same
         // rule as the grouped-session edit path.
@@ -1181,7 +1243,8 @@ async function searchExternalExercises(
           category: exercise.category?.name ?? 'Uncategorized',
           modality: deriveExerciseModality(
             exercise.category?.name,
-            exercise.equipment.map((e) => e.name)
+            exercise.equipment.map((e) => e.name),
+            exercise.name
           ),
           calories_per_hour: 0,
           source: 'wger',
@@ -1234,7 +1297,8 @@ async function searchExternalExercises(
         category: exercise.category,
         modality: deriveExerciseModality(
           exercise.category,
-          normalizeToStringArray(exercise.equipment)
+          normalizeToStringArray(exercise.equipment),
+          exercise.name
         ),
         calories_per_hour: 0,
         description: exercise.description,
@@ -1447,7 +1511,10 @@ async function addNutritionixExerciseToUserExercises(
 }
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
-  freeExerciseDBId: string
+  freeExerciseDBId: string,
+  // Called with the new exercise's id only when this call inserted it (not when
+  // an existing copy was returned), so a caller can undo just its own inserts.
+  onCreated?: (exerciseId: string) => void
 ) {
   const { default: freeExerciseDBService } =
     await import('../integrations/freeexercisedb/FreeExerciseDBService.js');
@@ -1531,6 +1598,14 @@ async function addFreeExerciseDBExerciseToUserExercises(
       instructions,
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       category: exerciseDetails.category,
+      modality: deriveExerciseModality(
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        exerciseDetails.category,
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        normalizeToStringArray(exerciseDetails.equipment),
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        exerciseDetails.name
+      ),
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       images: localImagePaths.filter((p): p is string => p !== null), // Local upload paths — createExercise handles JSON.stringify
       calories_per_hour:
@@ -1548,6 +1623,7 @@ async function addFreeExerciseDBExerciseToUserExercises(
       shared_with_public: false, // Imported exercises are private by default
     };
     const newExercise = await exerciseDb.createExercise(exerciseData);
+    onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
     log(
@@ -1737,6 +1813,12 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
       log('error', 'CSV parsing error:', fatal);
       throw new Error(fatal.message);
     }
+    if (data.length > EXERCISE_IMPORT_MAX_ROWS) {
+      throw new ValidationError(
+        `Too many exercises in one file (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+      );
+    }
+    assertImportImageLimits(data);
     const warningRowIndices = new Set<number>();
     if (warnings.length > 0) {
       log('warn', 'CSV parsing warnings:', warnings);
@@ -1805,8 +1887,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
         };
         // Handle images: download and store local paths
         if (row.images) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const imageUrls = row.images.split(',').map((url: any) => url.trim());
+          const imageUrls = exerciseImportImageUrls(row.images);
           const localImagePaths = [];
           const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
           for (const imageUrl of imageUrls) {
@@ -2070,6 +2151,62 @@ async function createOrReplayGroupedWorkoutSession(
   }
 }
 
+const AUTOSAVE_MUTATION_RECEIPT_PROVIDER = 'SparkyFitnessMobile';
+const AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE =
+  'autosave_mutation_receipt_raw_data';
+
+function stampAutosaveMutationReceiptDetailData(
+  providerName: string,
+  detailType: string,
+  detailData: unknown,
+  committedRevisionRaw: unknown
+): unknown {
+  if (
+    providerName !== AUTOSAVE_MUTATION_RECEIPT_PROVIDER ||
+    detailType !== AUTOSAVE_MUTATION_RECEIPT_DETAIL_TYPE
+  ) {
+    return detailData;
+  }
+  let normalizedDetailData = detailData;
+  if (typeof normalizedDetailData === 'string') {
+    try {
+      normalizedDetailData = JSON.parse(normalizedDetailData);
+    } catch {
+      throw createServiceError(
+        400,
+        'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+      );
+    }
+  }
+  if (
+    normalizedDetailData === null ||
+    normalizedDetailData === undefined ||
+    typeof normalizedDetailData !== 'object' ||
+    Array.isArray(normalizedDetailData)
+  ) {
+    throw createServiceError(
+      400,
+      'Invalid autosave mutation receipt detail_data: expected a JSON object.'
+    );
+  }
+  const sanitized: Record<string, unknown> = {
+    ...(normalizedDetailData as Record<string, unknown>),
+  };
+  delete sanitized.committed_revision;
+  const parsedRevision =
+    committedRevisionRaw !== null && committedRevisionRaw !== undefined
+      ? Number(committedRevisionRaw)
+      : null;
+  if (
+    parsedRevision !== null &&
+    Number.isInteger(parsedRevision) &&
+    parsedRevision > 0
+  ) {
+    sanitized.committed_revision = parsedRevision;
+  }
+  return sanitized;
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -2178,14 +2315,21 @@ async function createGroupedWorkoutSession(
       sessionData.activity_details.length > 0
     ) {
       for (const detail of sessionData.activity_details) {
+        const providerName = detail.provider_name || 'SparkyFitness';
+        const detailType = detail.detail_type || 'wod_score';
         await activityDetailsRepository._createActivityDetailWithClient(
           client,
           {
             exercise_entry_id: null,
             exercise_preset_entry_id: presetEntry.id,
-            provider_name: detail.provider_name || 'SparkyFitness',
-            detail_type: detail.detail_type || 'wod_score',
-            detail_data: detail.detail_data,
+            provider_name: providerName,
+            detail_type: detailType,
+            detail_data: stampAutosaveMutationReceiptDetailData(
+              providerName,
+              detailType,
+              detail.detail_data,
+              presetEntry?.revision
+            ),
             created_by_user_id: actingUserId || userId,
             updated_by_user_id: actingUserId || userId,
           }
@@ -2519,14 +2663,21 @@ async function updateGroupedWorkoutSession(
       }
       if (updateData.activity_details.length > 0) {
         for (const detail of updateData.activity_details) {
+          const providerName = detail.provider_name || 'SparkyFitness';
+          const detailType = detail.detail_type || 'wod_score';
           await activityDetailsRepository._createActivityDetailWithClient(
             client,
             {
               exercise_entry_id: null,
               exercise_preset_entry_id: presetEntryId,
-              provider_name: detail.provider_name || 'SparkyFitness',
-              detail_type: detail.detail_type || 'wod_score',
-              detail_data: detail.detail_data,
+              provider_name: providerName,
+              detail_type: detailType,
+              detail_data: stampAutosaveMutationReceiptDetailData(
+                providerName,
+                detailType,
+                detail.detail_data,
+                updatedPresetEntry?.revision
+              ),
               created_by_user_id: actingUserId || userId,
               updated_by_user_id: actingUserId || userId,
             }
@@ -2697,6 +2848,7 @@ async function updateExerciseEntriesSnapshot(
       calories_per_hour: exercise.calories_per_hour,
       modality: exercise.modality,
       health_activity_type: exercise.health_activity_type ?? null,
+      load_convention: exercise.load_convention,
     };
     // Update all relevant exercise entries for the authenticated user
     await exerciseRepository.updateExerciseEntriesSnapshot(
@@ -2731,6 +2883,7 @@ async function importExercisesFromJson(
   let failedCount = 0;
   const failedRows = [];
   const duplicates = [];
+  assertImportImageLimits(exercisesArray);
   for (const exerciseData of exercisesArray) {
     try {
       const exerciseName = exerciseData.name ? exerciseData.name.trim() : null;
@@ -2792,10 +2945,7 @@ async function importExercisesFromJson(
       };
       // Handle images: download and store local paths
       if (exerciseData.images) {
-        const imageUrls = exerciseData.images
-          .split(',')
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          .map((url: any) => url.trim());
+        const imageUrls = exerciseImportImageUrls(exerciseData.images);
         const localImagePaths = [];
         const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
         for (const imageUrl of imageUrls) {

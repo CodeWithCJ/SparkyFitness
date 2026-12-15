@@ -27,9 +27,12 @@ import {
   primaryMusclesOf,
   bodyWeightOnDay,
   effectiveLoadKg,
+  volumeMultiplier,
   epleyOneRepMaxKg,
   resolveExerciseModality,
   buildTrainingConsistency,
+  filterEntriesByModality,
+  type TrainingConsistencyModality,
   computeTrainingLoad,
   computeFitnessFatigue,
   computeRunningEstimates,
@@ -129,9 +132,11 @@ interface WorkoutEntry {
   exercise_force?: string;
   exercise_mechanic?: string;
   exercise_modality?: string | null;
+  exercise_load_convention?: string | null;
   sets?: Array<{
     weight?: string | number;
     reps?: string | number;
+    side?: 'left' | 'right' | null;
   }>;
   exercises?: {
     primary_muscles?: string;
@@ -439,6 +444,10 @@ async function getReportsData(
           entry.exercise_modality,
           entry.exercise_category
         ),
+        load_convention: entry.exercise_load_convention ?? 'total',
+        bodyweight_percentage:
+          (entry as { exercise_bodyweight_percentage?: number | null })
+            .exercise_bodyweight_percentage ?? 100,
       },
     }));
 
@@ -881,8 +890,14 @@ async function getExerciseDashboardData(
         entry.sets.forEach((set: any) => {
           const weight = setLoad(entry, set);
           const reps = parseInt(set.reps) || 0;
+          // The exercise's load convention counts per-hand weights and
+          // per-side reps in volume; 1RM and PRs below keep the logged weight.
+          const volumeFactor = volumeMultiplier(
+            entry.exercise_load_convention,
+            set.side
+          );
           // Calculate total volume and reps
-          totalVolume += weight * reps;
+          totalVolume += weight * reps * volumeFactor;
           totalReps += reps;
 
           if (isStrengthFormat) {
@@ -919,7 +934,7 @@ async function getExerciseDashboardData(
           }
           for (const muscle of primaryMuscles) {
             muscleGroupVolume[muscle] =
-              (muscleGroupVolume[muscle] || 0) + weight * reps;
+              (muscleGroupVolume[muscle] || 0) + weight * reps * volumeFactor;
           }
         });
       }
@@ -969,7 +984,8 @@ async function getExerciseDashboardData(
  */
 async function getTrainingConsistency(
   authenticatedUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  modality: TrainingConsistencyModality = 'all'
 ): Promise<TrainingConsistency> {
   try {
     const timezone = await loadUserTimezone(targetUserId);
@@ -987,9 +1003,12 @@ async function getTrainingConsistency(
     // Synced calorie summaries are logged as exercise entries but are not
     // workouts, the same exclusion the exercise dashboard makes.
     return buildTrainingConsistency(
-      entries.filter(
-        (entry: { exercise_name?: string }) =>
-          entry.exercise_name !== 'Active Calories'
+      filterEntriesByModality(
+        entries.filter(
+          (entry: { exercise_name?: string }) =>
+            entry.exercise_name !== 'Active Calories'
+        ),
+        modality
       ),
       today,
       TRAINING_CONSISTENCY_WEEKS,
@@ -1246,7 +1265,20 @@ async function getStrengthVolume(
       range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
       muscles: volume.rows,
       deload: suggestDeload({
-        entries,
+        entries: entries.map(
+          (
+            entry: PlannedCheckEntry & {
+              bodyweight_percentage?: number | null;
+              exercise_bodyweight_percentage?: number | null;
+            }
+          ) => ({
+            ...entry,
+            bodyweight_percentage:
+              entry.bodyweight_percentage ??
+              entry.exercise_bodyweight_percentage ??
+              null,
+          })
+        ),
         today,
         firstDayOfWeek,
         bodyWeights,

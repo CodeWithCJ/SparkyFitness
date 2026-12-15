@@ -10,8 +10,148 @@ import {
   heightUnitEnum,
   measurementsUnitEnum,
   fastingStatusEnum,
+  flagSchema,
   withDayNote,
 } from './common.js';
+
+// Fields get_biometrics_history can return, named like log_biometrics' params.
+export const BIOMETRIC_METRICS = [
+  'weight',
+  'height',
+  'neck',
+  'waist',
+  'hips',
+  'steps',
+  'body_fat',
+  'muscle_mass',
+  'bone_mass',
+  'body_water',
+  'bmr',
+  'resting_heart_rate',
+] as const;
+
+// Stored column names models copy from older output, and common shorthands.
+const METRIC_ALIASES: Record<string, string> = {
+  body_fat_percentage: 'body_fat',
+  bodyfat: 'body_fat',
+  muscle_mass_kg: 'muscle_mass',
+  bone_mass_kg: 'bone_mass',
+  body_water_percentage: 'body_water',
+  rhr: 'resting_heart_rate',
+  resting_hr: 'resting_heart_rate',
+};
+
+// Limits checked before any normalizing, so an oversized value is rejected
+// without being scanned: the published input type caps the string, the array
+// and its items; parseMetrics caps what a comma split of the string yields.
+// Twelve metrics with spacing and quotes fit easily.
+const METRICS_MAX_CHARS = 1000;
+const METRICS_MAX_ENTRIES = BIOMETRIC_METRICS.length * 2;
+const METRIC_NAME_MAX_CHARS = 64;
+// Not a metric name, so the enum rejects it and lists the valid ones.
+const METRICS_TOO_LONG = 'metrics_value_too_long';
+
+const WRAPPING_CHARS = new Set(['"', "'", '[', ']']);
+
+// Quotes and brackets left around a name by a half-parsed JSON array, removed
+// in one pass from each end.
+function stripWrapping(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && WRAPPING_CHARS.has(text[start]!)) start++;
+  while (end > start && WRAPPING_CHARS.has(text[end - 1]!)) end--;
+  return text.slice(start, end);
+}
+
+function metricName(item: string): string {
+  if (item.length > METRIC_NAME_MAX_CHARS) return METRICS_TOO_LONG;
+  const name = stripWrapping(item.trim())
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (Object.hasOwn(METRIC_ALIASES, name)) return METRIC_ALIASES[name]!;
+  // "weights", "steps" vs "step": fold a plural onto a known name.
+  const known = BIOMETRIC_METRICS as readonly string[];
+  if (!known.includes(name) && known.includes(name.replace(/s$/, ''))) {
+    return name.replace(/s$/, '');
+  }
+  if (!known.includes(name) && known.includes(`${name}s`)) return `${name}s`;
+  return name;
+}
+
+// Models send one string ("weight, body_fat"), a JSON-encoded array, or an
+// array. Blank or empty means no filter.
+function parseMetrics(value: unknown): unknown {
+  if (value === null) return undefined;
+  let list: unknown = value;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text.startsWith('[')) {
+      try {
+        list = JSON.parse(text);
+      } catch {
+        list = text.split(',');
+      }
+    } else {
+      list = text.split(',');
+    }
+  }
+  if (!Array.isArray(list)) return list;
+  if (list.length > METRICS_MAX_ENTRIES) return [METRICS_TOO_LONG];
+  const names = list.map((item) =>
+    typeof item === 'string' ? metricName(item) : item
+  );
+  const filled = names.filter((name) => name !== '');
+  return filled.length > 0 ? [...new Set(filled)] : undefined;
+}
+
+// null or "" from a model means "not set".
+const blankToUndefined = (value: unknown) =>
+  value === null || (typeof value === 'string' && value.trim() === '')
+    ? undefined
+    : value;
+
+// Published as a string or an array, so a client that checks the declared
+// type before calling accepts both forms; both end as the same enum array.
+const biometricMetricsSchema = z
+  .union([
+    z.string().max(METRICS_MAX_CHARS),
+    z.array(z.string().max(METRIC_NAME_MAX_CHARS)).max(METRICS_MAX_ENTRIES),
+  ])
+  .nullish()
+  .transform(parseMetrics)
+  .pipe(z.array(z.enum(BIOMETRIC_METRICS)).optional())
+  .describe(
+    `Only these standard fields (${BIOMETRIC_METRICS.join(', ')}) and the days that have one of them; custom metrics then only with include_custom. An array or one comma-separated string`
+  );
+
+// True when a metrics value reads as "no filter" (missing, null, "", [] or
+// "[]"), so the key can be dropped before the action is chosen.
+export function metricsUnset(value: unknown): boolean {
+  const parsed = biometricMetricsSchema.safeParse(value);
+  return parsed.success && parsed.data === undefined;
+}
+
+const includeCustomSchema = flagSchema.describe(
+  'get_biometrics_history / list_checkin_diary: also list custom metric values that came from a health app, device or import (HealthKit, Health Connect, Garmin, ...). Off by default'
+);
+
+// null or "" means "not set"; a digit string becomes a number. Anything else
+// (true, [2], "2.5") is left for the number check to reject, never coerced.
+const pageCount = (value: unknown) => {
+  const blank = blankToUndefined(value);
+  return typeof blank === 'string' && /^\s*\d+\s*$/.test(blank)
+    ? Number(blank)
+    : blank;
+};
+
+const historyLimitSchema = z
+  .preprocess(pageCount, z.number().int().min(1).max(366).optional())
+  .describe('Days per page (1-366, default 60)');
+
+const historyOffsetSchema = z
+  .preprocess(pageCount, z.number().int().min(0).optional())
+  .describe('Days to skip, from the newest (default 0)');
 
 const logBiometricsSchema = z
   .object({
@@ -214,6 +354,7 @@ const listCheckinDiarySchema = z
   .object({
     action: z.literal('list_checkin_diary'),
     entry_date: optionalDateSchema,
+    include_custom: includeCustomSchema,
   })
   .strict();
 
@@ -232,6 +373,10 @@ const getBiometricsHistorySchema = z
     end_date: dateSchema
       .optional()
       .describe(withDayNote('End date for the history range')),
+    metrics: biometricMetricsSchema,
+    include_custom: includeCustomSchema,
+    limit: historyLimitSchema,
+    offset: historyOffsetSchema,
   })
   .strict();
 
@@ -510,4 +655,9 @@ export const manageCheckinInput = z.object({
   end_date: dateSchema
     .optional()
     .describe(withDayNote('End date for the history range')),
+  // get_biometrics_history / list_checkin_diary
+  metrics: biometricMetricsSchema,
+  include_custom: includeCustomSchema,
+  limit: historyLimitSchema,
+  offset: historyOffsetSchema,
 });

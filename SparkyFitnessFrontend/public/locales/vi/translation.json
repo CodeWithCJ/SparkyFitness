@@ -3448,7 +3448,6 @@
       "restingHeartRate": "Nhịp tim lúc nghỉ"
     },
     "title": "Mức sẵn sàng và phong độ",
-    "subtitle": "Mức độ sẵn sàng hôm nay, dựa trên phong độ tập luyện, giấc ngủ và nhịp tim lúc nghỉ.",
     "loadFailed": "Không tải được dữ liệu về mức sẵn sàng và phong độ.",
     "outOf": "điểm sẵn sàng trên 100",
     "fitness": "Thể lực",
@@ -3458,20 +3457,13 @@
     "level": {
       "high": "Sẵn sàng cho một buổi tập nặng.",
       "moderate": "Có thể tập như thường lệ, nhưng nên tránh gắng sức tối đa.",
-      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi.",
-      "noData": "Chưa đủ dữ liệu. Hãy ghi lại buổi tập và giấc ngủ để xem mức độ sẵn sàng."
+      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi."
     },
     "status": {
       "fresh": "Sung sức: tải tập gần đây nhẹ so với mức thể lực bạn đã tích lũy.",
       "tired": "Mệt mỏi: tải tập gần đây cao so với mức thể lực bạn đã tích lũy.",
       "neutral": "Cân bằng: tải tập gần đây phù hợp với mức thể lực bạn đã tích lũy.",
       "learning": "Hệ thống vẫn đang xác định mức thông thường của bạn. Hãy tiếp tục ghi dữ liệu."
-    },
-    "vital": {
-      "hrv": "{{current}} ms so với mức thông thường của bạn là {{baseline}} ms",
-      "hrvNights": "{{current}} ms so với mức thông thường của bạn là {{baseline}} ms (trung vị của {{count}} đêm)",
-      "restingHeartRate": "{{current}} nhịp/phút so với mức thông thường của bạn là {{baseline}} nhịp/phút",
-      "restingHeartRateNights": "{{current}} nhịp/phút so với mức thông thường của bạn là {{baseline}} nhịp/phút (trung vị của {{count}} đêm)"
     }
   },
   "trainingPrograms": {
