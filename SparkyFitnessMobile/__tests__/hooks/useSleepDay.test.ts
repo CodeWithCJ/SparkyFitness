@@ -423,4 +423,20 @@ describe('classifySleepDay with one night from two sources (#4126)', () => {
     expect(mainSleep?.id).toBe('watch');
     expect(naps).toEqual([]);
   });
+
+  test('keeps the night first when a later sleep outlasts its shorter record', () => {
+    const later = buildSleepEntry({
+      id: 'later',
+      entry_date: DAY,
+      bedtime: '2026-08-23T14:00:00+00:00',
+      wake_time: '2026-08-23T21:45:00+00:00',
+      duration_in_seconds: 7.75 * 3600,
+      stage_events: [],
+    });
+
+    const { mainSleep, naps } = classifySleepDay([later, watch, phone], DAY);
+
+    expect(mainSleep?.id).toBe('watch');
+    expect(naps.map((n) => n.id)).toEqual(['later']);
+  });
 });

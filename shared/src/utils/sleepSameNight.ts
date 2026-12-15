@@ -44,15 +44,13 @@ function compareDetail(a: SleepDetail, b: SleepDetail): number {
 }
 
 /**
- * The records to count: of each day's records that are one sleep (also
- * through a chain), the most detailed one that covers most of it, ties going
- * to the earlier start and then to the earlier record. Sleeps that only touch
- * stay separate. Records keep their order.
+ * Each day's records grouped into sleeps: records that are one sleep, also
+ * through a chain, share a group. Sleeps that only touch stay separate.
  */
-export function keepMostDetailedSleep<T>(
+function groupSameSleep<T>(
   items: readonly T[],
   place: (item: T) => SleepPlacement
-): T[] {
+) {
   const placed = items.map((item, index) => ({ index, ...place(item) }));
   const byDay = new Map<string, typeof placed>();
   for (const p of placed) {
@@ -61,7 +59,7 @@ export function keepMostDetailedSleep<T>(
     else byDay.set(p.day, [p]);
   }
 
-  const kept = new Set<number>();
+  const groups: (typeof placed)[] = [];
   for (const day of byDay.values()) {
     day.sort((a, b) => a.start - b.start || a.index - b.index);
     let sleep: typeof placed = [];
@@ -78,14 +76,29 @@ export function keepMostDetailedSleep<T>(
         sleep.push(p);
         sleepEnd = Math.max(sleepEnd, p.end);
       } else {
-        if (sleep.length > 0) kept.add(mostDetailed(sleep).index);
+        if (sleep.length > 0) groups.push(sleep);
         sleep = [p];
         sleepStart = p.start;
         sleepEnd = p.end;
       }
     }
-    if (sleep.length > 0) kept.add(mostDetailed(sleep).index);
+    if (sleep.length > 0) groups.push(sleep);
   }
+  return groups;
+}
+
+/**
+ * The records to count: of each day's records that are one sleep, the most
+ * detailed one that covers most of it, ties going to the earlier start and
+ * then to the earlier record. Records keep their order.
+ */
+export function keepMostDetailedSleep<T>(
+  items: readonly T[],
+  place: (item: T) => SleepPlacement
+): T[] {
+  const kept = new Set(
+    groupSameSleep(items, place).map((sleep) => mostDetailed(sleep).index)
+  );
   return items.filter((_, index) => kept.has(index));
 }
 
@@ -181,12 +194,35 @@ export function sleepEntryDetail(entry: SameNightSleepEntry): SleepDetail {
 export function keepMostDetailedSleepEntries<
   A extends readonly SameNightSleepEntry[],
 >(entries: A): A[number][] {
-  return keepMostDetailedSleep(entries, (entry) => ({
+  return keepMostDetailedSleep(entries, placeSleepEntry);
+}
+
+/** Where a stored record sits and what it tells. */
+function placeSleepEntry(entry: SameNightSleepEntry): SleepPlacement {
+  return {
     day: entry.entry_date.slice(0, 10),
     start: new Date(entry.bedtime).getTime(),
     end: new Date(entry.wake_time).getTime(),
     detail: sleepEntryDetail(entry),
-  }));
+  };
+}
+
+/**
+ * One day's sleeps, each counted once, the main sleep first. The main sleep is
+ * the one holding the day's longest record, shown by its most detailed record,
+ * which may be shorter than another sleep of the day. This is the order the
+ * server's `MAIN_SLEEP_ORDER_SQL` picks by.
+ */
+export function rankDaySleepEntries<T extends SameNightSleepEntry>(
+  entries: readonly T[]
+): T[] {
+  return groupSameSleep(entries, placeSleepEntry)
+    .map((sleep) => ({
+      longest: mainSleepEntry(sleep.map((p) => entries[p.index]))!,
+      shown: entries[mostDetailed(sleep).index],
+    }))
+    .sort((a, b) => compareMainSleep(a.longest, b.longest))
+    .map((sleep) => sleep.shown);
 }
 
 /** The fields `mainSleepEntry` ranks a day's sleep records by. */

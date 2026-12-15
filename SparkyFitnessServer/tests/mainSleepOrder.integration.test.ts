@@ -178,6 +178,30 @@ describe.skipIf(!reachable)('main sleep order (PostgreSQL)', () => {
       ...staged,
       hrv: 55,
     });
+    // A query that leaves the night out: a longer partial beats a staged nap.
+    await addSleep('night5', {
+      day: '2026-04-05',
+      source: 'phone',
+      bed: '2026-04-04T22:00:00Z',
+      wake: '2026-04-05T06:00:00Z',
+    });
+    await addSleep('partial5', {
+      day: '2026-04-05',
+      source: 'watch',
+      bed: '2026-04-04T23:00:00Z',
+      wake: '2026-04-05T04:00:00Z',
+      deep: 3600,
+      light: 7200,
+      hrv: 50,
+    });
+    await addSleep('nap5', {
+      day: '2026-04-05',
+      source: 'watch',
+      bed: '2026-04-05T13:00:00Z',
+      wake: '2026-04-05T14:00:00Z',
+      ...{ deep: 600, light: 1800, rem: 600, awake: 60 },
+      hrv: 60,
+    });
   });
 
   afterAll(async () => {
@@ -192,7 +216,19 @@ describe.skipIf(!reachable)('main sleep order (PostgreSQL)', () => {
       '2026-04-02': ids.get('night2'),
       '2026-04-03': ids.get('night3'),
       '2026-04-04': ids.get('watch4'),
+      '2026-04-05': ids.get('night5'),
     });
+  });
+
+  it('falls back to length when a query leaves the night out', async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `SELECT DISTINCT ON (entry_date) id FROM sleep_entries
+        WHERE user_id = $1 AND entry_date = '2026-04-05'
+          AND avg_overnight_hrv IS NOT NULL
+        ORDER BY ${MAIN_SLEEP_ORDER_SQL}`,
+      [userId]
+    );
+    expect(rows[0]?.id).toBe(ids.get('partial5'));
   });
 
   it('orders the same way when the query names the table by an alias', async () => {

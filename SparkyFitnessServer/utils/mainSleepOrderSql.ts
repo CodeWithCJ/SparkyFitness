@@ -44,9 +44,11 @@ export function mainSleepOrderSql(table = 'sleep_entries'): string {
   return [
     `${table}.entry_date`,
     `${sameCompleteSleep} DESC NULLS LAST`,
-    `(${stageKinds}) DESC`,
-    `${measures} DESC`,
-    `${segments} DESC`,
+    // Detail only ranks records of that night: any other record, such as a nap
+    // in a query that left the night out, goes by length.
+    `CASE WHEN ${sameCompleteSleep} THEN ${stageKinds} END DESC NULLS LAST`,
+    `CASE WHEN ${sameCompleteSleep} THEN ${measures} END DESC NULLS LAST`,
+    `CASE WHEN ${sameCompleteSleep} THEN ${segments} END DESC NULLS LAST`,
     `${table}.duration_in_seconds DESC NULLS LAST`,
     `${table}.bedtime ASC`,
     `${table}.id`,
