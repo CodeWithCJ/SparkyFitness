@@ -502,4 +502,7 @@
     <string name="workout_conflict_next_btn">Próximo</string>
     <string name="workout_conflict_close_btn">Fechar</string>
     <string name="workout_conflict_action_failed">Não foi possível salvar. Tente de novo.</string>
+    <string name="workout_saving_finish">Salvando treino…</string>
+    <string name="workout_save_failed_title">Não foi possível salvar o treino</string>
+    <string name="workout_save_failed_msg">Falha ao gravar no armazenamento. Tente salvar de novo ou descarte.</string>
 </resources>

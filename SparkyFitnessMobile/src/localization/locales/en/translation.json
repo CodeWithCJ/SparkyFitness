@@ -2849,7 +2849,11 @@
     "healthActivityTypeCommon": "Common",
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
-    "keepOnPhone": "Keep on this phone"
+    "keepOnPhone": "Keep on this phone",
+    "bodyweightPercentage": {
+      "label": "Bodyweight %",
+      "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
+    }
   },
   "cycleCard": {
     "mode": {
@@ -3136,6 +3140,7 @@
     "fat": "fat",
     "proteinAmount": "protein",
     "carbsAmount": "carbs",
+    "netCarbsAmount": "net carbs",
     "fatAmount": "fat",
     "left": "left",
     "calories": "calories",
@@ -4682,6 +4687,7 @@
     "caloriesLabel": "Calories",
     "proteinLabel": "Protein",
     "carbsLabel": "Carbs",
+    "netCarbsLabel": "Net Carbs",
     "fatLabel": "Fat",
     "nutritionLineWithUnit": "{{calories}} {{unit}} · {{protein}} g P · {{carbs}} g C · {{fat}} g F",
     "dailyNutritionAccessibility": "Daily {{nutrient}} {{value}} {{unit}}",
@@ -4712,6 +4718,7 @@
     }
   },
   "mealDetail": {
+    "netCarbs": "net carbs",
     "sharedPublicly": "Meal shared publicly",
     "madePrivate": "Meal made private",
     "makePublicTitle": "Make public?",
@@ -5274,6 +5281,14 @@
     "allergens": {
       "title": "Allergens",
       "subtitle": "Get warnings on foods and scans that contain allergens you track"
+    },
+    "carbBasis": {
+      "title": "UK/EU Carb Labels (Excl. Fiber)",
+      "description": "Display and enter carbohydrates excluding dietary fiber (UK/EU label style)."
+    },
+    "servingUnit": {
+      "title": "Imperial Food Serving Units (oz)",
+      "description": "Default mass/volume food servings to oz / fl oz instead of g / ml."
     }
   },
   "workoutComplete": {
@@ -7815,6 +7830,7 @@
     "percentValue": "{{percent}}%",
     "stage": {
       "awake": "Awake",
+      "asleep": "Asleep (unspecified)",
       "rem": "REM",
       "light": "Light",
       "deep": "Deep",
@@ -8754,7 +8770,31 @@
     "editSettingsFor": "Edit settings for {{name}}",
     "settingsTitle": "Machine settings",
     "settingsSaveFailed": "Could not save the settings",
-    "settingsHint": "Saved on the machine, so every workout that uses it shows the change."
+    "settingsHint": "Saved on the machine, so every workout that uses it shows the change.",
+    "stack": {
+      "title": "Weight stack",
+      "span": "Stack {{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.",
+      "from": "From",
+      "step": "Step",
+      "to": "To",
+      "rangeFieldLabel": "Range {{number}}: {{field}}",
+      "removeRange": "Remove range {{number}}",
+      "addRange": "+ Add range",
+      "addOns": "Add-on weights",
+      "addOnsHint": "Small weights you can add on top of any position, such as a 2.5 kg plate.",
+      "addOnLabel": "Add-on weight {{number}}",
+      "removeAddOn": "Remove add-on weight {{number}}",
+      "addAddOn": "+ Add add-on weight",
+      "issueIncomplete": "Fill in from, step and to for each range (a single weight needs no step).",
+      "issueRangeOrder": "A range cannot end below where it starts.",
+      "issueRangeEnd": "Range {{number}} does not end on one of its steps. End it at {{below}} or {{above}} {{unit}}. For weights beyond that, add another range.",
+      "issueRangeOverlap": "Ranges {{first}} and {{second}} overlap. Each range has to start above the end of the one below it.",
+      "issueTooMany": "That is more positions than a stack can have. Check the step.",
+      "issueInvalid": "Enter each weight as a number above 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} weight",
+      "preview_other": "{{weights}} {{unit}} · {{count}} weights"
+    }
   },
   "workoutNotes": {
     "title": "Notes",
@@ -8907,6 +8947,10 @@
     "preEndAlert": "Pre-goal warning (minutes)",
     "preEndAlertHint": "How long before your fasting goal to send a reminder. Use 0 to turn it off.",
     "preEndAlertRange": "Enter a whole number from 0 to 180.",
+    "mealDuration": "Meal duration",
+    "mealDurationHint": "How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.",
+    "mealDurationOff": "Off",
+    "mealDurationMinutes": "{{minutes}} min",
     "eatingWindowAlert": "Goal & eating window alerts",
     "eatingWindowAlertHint": "Alert when your fasting goal is reached and when your eating window opens.",
     "save": "Save fasting settings",
@@ -11665,6 +11709,8 @@
     "drink": "Drink",
     "linkedDrink": "Linked to a food entry",
     "noWaterCredit": "No water",
+    "editTime": "Edit time for {{name}}, currently {{time}}",
+    "updateTimeFailed": "Could not update drink time",
     "deleteTitle": "Delete drink",
     "deleteMessage": "Delete this drink?",
     "deleteLinkedMessage": "Delete this drink? Its food diary entry is deleted too.",
@@ -11832,7 +11878,8 @@
     "noDeclaredNutrition": "No declared nutrition",
     "missingNutritionHint": "This recipe has no declared nutrition. Calculate it from matched ingredients.",
     "importAsMeal": "Import ingredients as a meal",
-    "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g"
+    "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g",
+    "searchMacrosNetCarbs": "Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g"
   },
   "measurementTimeline": {
     "glucose": "Blood glucose (CGM)",

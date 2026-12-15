@@ -95,6 +95,7 @@ describe('presetFormReducer', () => {
       exerciseCategory: 'strength',
       exerciseModality: null,
       loadConvention: null,
+      bodyweightPercentage: null,
       exerciseEquipment: [],
       images: ['bench.png'],
       progressionMode: 'rep_goal',

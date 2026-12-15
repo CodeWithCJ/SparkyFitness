@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { toDisplayCarbs } from '@workspace/shared';
 import { useOnChange } from '@/hooks/useOnChange';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -155,7 +156,7 @@ const FoodDatabaseManager = () => {
     mealTypes,
   } = useFoodDatabaseManager();
   // Foods are stored in kcal; the calories column follows the energy unit.
-  const { energyUnit, convertEnergy } = usePreferences();
+  const { energyUnit, convertEnergy, showNetCarbs } = usePreferences();
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
@@ -371,7 +372,11 @@ const FoodDatabaseManager = () => {
           id: nutrient,
           header: () => (
             <div className="flex flex-col text-center">
-              <span>{t(meta.label, meta.defaultLabel)}</span>
+              <span>
+                {nutrient === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel)}
+              </span>
               <span className="text-[10px] font-normal text-muted-foreground">
                 (
                 {nutrient === 'calories'
@@ -385,11 +390,18 @@ const FoodDatabaseManager = () => {
             if (isCustom) {
               return row.default_variant?.custom_nutrients?.[nutrient] || 0;
             }
-            return (
+            const rawVal =
               (row.default_variant?.[
                 nutrient as keyof FoodVariant
-              ] as number) || 0
-            );
+              ] as number) || 0;
+            if (nutrient === 'carbs' && showNetCarbs) {
+              return toDisplayCarbs(
+                rawVal,
+                row.default_variant?.dietary_fiber ?? 0,
+                'excluding_fiber'
+              );
+            }
+            return rawVal;
           },
           cell: (info: CellContext<DataTableFeatures, Food, unknown>) => (
             <div className="text-center">
@@ -537,6 +549,7 @@ const FoodDatabaseManager = () => {
       visibleNutrients,
       energyUnit,
       convertEnergy,
+      showNetCarbs,
       t,
       canEdit,
       handleEdit,

@@ -12,6 +12,7 @@ import {
   entryTypeEnum,
   giIndexEnum,
   paginationSchema,
+  splitIdList,
   withDayNote,
 } from './common.js';
 
@@ -97,25 +98,6 @@ const findDuplicateFoodsSchema = z
       ),
   })
   .strict();
-
-// Models often send a list of ids as one comma-separated string, or a
-// single id where a list is expected.
-export function splitIdList(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const text = value.trim();
-  if (text.startsWith('[')) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Not JSON: split it like any other list below.
-    }
-  }
-  return text
-    .replace(/^\[|\]$/g, '')
-    .split(/[\s,;]+/)
-    .map((id) => id.trim().replace(/^["']|["']$/g, ''))
-    .filter((id) => id.length > 0);
-}
 
 const mergeFoodsSchema = z
   .object({

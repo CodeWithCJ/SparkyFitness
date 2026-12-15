@@ -62,6 +62,7 @@ BEGIN
     'plate_inventories',
     'gym_machines',
     'custom_reports',
+    'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
     'custom_run_programs',
@@ -521,6 +522,32 @@ AS $function$
   ORDER BY f.id;
 $function$;
 
+-- Exercises: which of these exercises, all owned by the current profile, does
+-- another account still use (a family member logged one in their own diary,
+-- or put it in their own workout preset or plan)? merge_exercises refuses to
+-- merge such an exercise. SECURITY DEFINER for the same reason as
+-- foods_used_by_other_accounts; it only answers for the caller's own
+-- exercises and returns ids only.
+CREATE OR REPLACE FUNCTION public.exercises_used_by_other_accounts(p_exercise_ids uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT x.id FROM public.exercises x
+  WHERE x.id = ANY(p_exercise_ids)
+    AND x.user_id = current_user_id()
+    AND (
+      EXISTS (SELECT 1 FROM public.exercise_entries e
+               WHERE e.exercise_id = x.id AND e.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.workout_preset_exercises wpe
+                   JOIN public.workout_presets wp ON wp.id = wpe.workout_preset_id
+                  WHERE wpe.exercise_id = x.id AND wp.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
+                   JOIN public.workout_plan_templates t ON t.id = a.template_id
+                  WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+    )
+  ORDER BY x.id;
+$function$;
+
 -- Step 4: Define generic policy creation functions.
 CREATE OR REPLACE FUNCTION create_owner_policy(table_name text, id_column text DEFAULT 'user_id') RETURNS void
 LANGUAGE plpgsql
@@ -810,6 +837,7 @@ SELECT create_owner_policy('plate_inventories');
 SELECT create_diary_policy('gym_machines');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
+SELECT create_owner_policy('user_webhooks');
 SELECT create_owner_policy('lab_report_scan_jobs');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.

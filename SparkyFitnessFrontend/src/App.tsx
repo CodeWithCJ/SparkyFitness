@@ -58,6 +58,9 @@ const ForgotPassword = lazyWithChunkRecovery(
 const ResetPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ResetPassword')
 );
+const VerifyEmail = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/VerifyEmail')
+);
 const Index = lazyWithChunkRecovery(() => import('@/pages/Index'));
 const Diary = lazyWithChunkRecovery(() => import('@/pages/Diary/Diary'));
 const CheckIn = lazyWithChunkRecovery(() => import('./pages/CheckIn/CheckIn'));
@@ -370,6 +373,11 @@ const router = createBrowserRouter([
       {
         path: '/reset-password',
         Component: ResetPassword,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
+        path: '/verify-email',
+        Component: VerifyEmail,
         ErrorBoundary: RootErrorBoundary,
       },
       {

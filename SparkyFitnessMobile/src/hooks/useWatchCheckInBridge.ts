@@ -132,7 +132,11 @@ import {
 import { presetName } from '../components/recording/IntervalSetup';
 import { programWorkoutLabel } from '../components/recording/RunProgramCard';
 import { getAppLocale } from '../localization';
-import { normalizeEnergyUnit, sleepScoreOf } from '@workspace/shared';
+import {
+  hasMeasuredSleepStages,
+  normalizeEnergyUnit,
+  sleepScoreOf,
+} from '@workspace/shared';
 import { finiteNumberOr, finiteNumberOrNull } from '../utils/watchPayload';
 
 /** Saved workouts the watch may start. Presets with no exercises are omitted:
@@ -1068,6 +1072,14 @@ export function useWatchCheckInBridge(
     const mainAsleepSeconds = mainSleep
       ? Math.max(0, finiteNumberOr(mainSleep.time_asleep_in_seconds, 0))
       : 0;
+    // An unstaged night's 0 deep, REM and light are not sent as measurements.
+    const staged =
+      mainSleep != null &&
+      hasMeasuredSleepStages({
+        deep_sleep_seconds: finiteNumberOrNull(mainSleep.deep_sleep_seconds),
+        light_sleep_seconds: finiteNumberOrNull(mainSleep.light_sleep_seconds),
+        rem_sleep_seconds: finiteNumberOrNull(mainSleep.rem_sleep_seconds),
+      });
     const mainInBedSeconds = mainSleep
       ? Math.max(
           0,
@@ -1093,9 +1105,9 @@ export function useWatchCheckInBridge(
       sleepScore: mainSleep ? roundOrNull(sleepScoreOf(mainSleep)) : null,
       bedtime: bedtime === '—' ? '' : bedtime,
       wakeTime: wakeTime === '—' ? '' : wakeTime,
-      deepSeconds: roundOrNull(mainSleep?.deep_sleep_seconds),
-      remSeconds: roundOrNull(mainSleep?.rem_sleep_seconds),
-      lightSeconds: roundOrNull(mainSleep?.light_sleep_seconds),
+      deepSeconds: staged ? roundOrNull(mainSleep?.deep_sleep_seconds) : null,
+      remSeconds: staged ? roundOrNull(mainSleep?.rem_sleep_seconds) : null,
+      lightSeconds: staged ? roundOrNull(mainSleep?.light_sleep_seconds) : null,
       awakeSeconds: roundOrNull(mainSleep?.awake_sleep_seconds),
       restingHeartRate: roundOrNull(mainSleep?.resting_heart_rate),
       hrvMs: roundOrNull(mainSleep?.avg_overnight_hrv),

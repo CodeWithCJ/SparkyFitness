@@ -416,13 +416,14 @@ async function getCustomMeasurementsData(
       `WITH ranked AS (
            SELECT category_id,
                   TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
-                  entry_hour, value, notes, entry_timestamp,
+                  entry_hour, value, notes, entry_timestamp, source,
                   row_number() OVER (ORDER BY entry_date, entry_timestamp) AS rn,
                   count(*) OVER () AS total
            FROM custom_measurements
            WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4
          )
-         SELECT category_id, entry_date, entry_hour, value, notes, entry_timestamp
+         SELECT category_id, entry_date, entry_hour, value, notes, entry_timestamp,
+                source
          FROM ranked
          WHERE total <= $5 OR (rn - 1) % GREATEST(1, CEIL(total::float / $5)::bigint) = 0
          ORDER BY entry_date, entry_timestamp`,
@@ -637,6 +638,7 @@ async function getExerciseEntries(
          ee.mechanic AS exercise_mechanic,
          ee.modality AS exercise_modality,
          ee.load_convention AS exercise_load_convention,
+         ee.bodyweight_percentage::float8 AS exercise_bodyweight_percentage,
          COALESCE(epe.workout_format, 'standard') AS workout_format,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)

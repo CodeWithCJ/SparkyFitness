@@ -41,11 +41,11 @@ describe('searchWorkoutPresets query builder', () => {
     // Limit should be last
     expect(params[7]).toBe(10);
 
-    expect(sql).toContain('wp.name ILIKE $1');
-    expect(sql).toContain('wp.name ILIKE $2');
-    expect(sql).toContain('wp.name ILIKE $3');
+    expect(sql).toContain('unaccent(wp.name) ILIKE unaccent($1)');
+    expect(sql).toContain('unaccent(wp.name) ILIKE unaccent($2)');
+    expect(sql).toContain('unaccent(wp.name) ILIKE unaccent($3)');
     expect(sql).toContain(
-      'ORDER BY (CASE WHEN LOWER(wp.name) = LOWER($4::text) THEN 0 WHEN wp.name ILIKE $5::text THEN 1 WHEN wp.name ~* $6::text THEN 2 WHEN wp.name ILIKE $7::text THEN 3 ELSE 4 END), wp.name ASC'
+      'ORDER BY (CASE WHEN LOWER(unaccent(wp.name)) = LOWER(unaccent($4::text)) THEN 0 WHEN unaccent(wp.name) ILIKE unaccent($5::text) THEN 1 WHEN unaccent(wp.name) ~* unaccent($6::text) THEN 2 WHEN unaccent(wp.name) ILIKE unaccent($7::text) THEN 3 ELSE 4 END), wp.name ASC'
     );
     expect(sql).toContain('LIMIT $8');
   });

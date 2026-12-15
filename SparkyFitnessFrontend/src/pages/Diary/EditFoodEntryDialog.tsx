@@ -93,6 +93,7 @@ const EditFoodEntryDialog = ({
     convertEnergy,
     nutrientDisplayPreferences,
     timezone,
+    showNetCarbs,
   } = usePreferences();
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
@@ -826,6 +827,7 @@ const EditFoodEntryDialog = ({
                     energyUnit={energyUnit}
                     convertEnergy={convertEnergy}
                     visibleNutrients={visibleNutrients}
+                    showNetCarbs={showNetCarbs}
                   />
                 </div>
               )}

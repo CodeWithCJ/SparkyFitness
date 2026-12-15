@@ -13,7 +13,7 @@ async function createUser(
     await client.query('BEGIN'); // Start transaction for atomicity
     // Insert into "user"
     await client.query(
-      'INSERT INTO "user" (id, email, name, image, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())',
+      'INSERT INTO "user" (id, email, name, image, email_verified, created_at, updated_at) VALUES ($1, $2, $3, $4, true, now(), now())',
       [userId, email, full_name, null]
     );
     // Insert into "account" for email/password.

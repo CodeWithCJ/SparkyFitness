@@ -430,6 +430,8 @@ function getDefaultPreferences() {
     adjust_macros_with_exercise: false,
     auto_update_macros_with_weigh_in: false,
     show_net_carbs: false,
+    carb_display_basis: 'total',
+    default_food_serving_unit: 'metric',
     use_move_ring_active_calories: false,
     timezone: null,
     time_format: 'h:mm A',

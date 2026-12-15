@@ -102,7 +102,7 @@ function applyCustomNutrientMatches(
           target.unit ?? undefined
         );
         const finalValue =
-          converted === null ? value : Math.round(converted * 1e6) / 1e6;
+          converted === null ? value : Number(converted.toPrecision(15));
         variant.custom_nutrients = {
           ...(variant.custom_nutrients || {}),
           [target.name]: finalValue,

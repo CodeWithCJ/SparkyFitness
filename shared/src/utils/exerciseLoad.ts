@@ -20,15 +20,26 @@ import {
  * Every volume/1RM calculation (server SQL included, which mirrors this rule
  * inline) goes through here or copies it exactly.
  */
+export function normalizeBodyweightPercentage(
+  value: number | string | null | undefined
+): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 100;
+  return Math.min(200, Math.round(n * 100) / 100);
+}
+
 export function effectiveLoadKg(
   weightKg: number | null | undefined,
   modality: ExerciseModality,
-  bodyWeightKg: number | null | undefined
+  bodyWeightKg: number | null | undefined,
+  bodyweightPercentage: number | null | undefined = 100
 ): number {
   const weight = Number(weightKg) || 0;
   if (!isBodyweightModality(modality)) return weight;
   const body = Number(bodyWeightKg) || 0;
-  return Math.max(0, body > 0 ? body + weight : weight);
+  const pct = normalizeBodyweightPercentage(bodyweightPercentage);
+  const scaledBody = body > 0 ? body * (pct / 100) : 0;
+  return Math.max(0, body > 0 ? scaledBody + weight : weight);
 }
 
 /**
@@ -76,10 +87,11 @@ export function setVolumeKg(
   },
   modality: ExerciseModality,
   bodyWeightKg: number | null | undefined,
-  convention?: ExerciseLoadConvention | string | null
+  convention?: ExerciseLoadConvention | string | null,
+  bodyweightPercentage: number | null | undefined = 100
 ): number {
   return (
-    effectiveLoadKg(set.weight, modality, bodyWeightKg) *
+    effectiveLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage) *
     (Number(set.reps) || 0) *
     volumeMultiplier(convention, set.side)
   );

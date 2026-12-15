@@ -25,6 +25,9 @@ import type { ResultRow } from './types';
 import type { OwnershipFilter } from '../../utils/shareStatus';
 import { energyUnitLabel, roundedEnergy } from '../../utils/energyUnit';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
+import { usePreferences } from '../../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
+import { toDisplayCarbs } from '@workspace/shared';
 import { formatLocalizedNumber } from '../../localization';
 
 interface OnlineResultRowProps {
@@ -50,6 +53,11 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const useNetCarbs =
+    preferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
   const getImageSource = useFoodImageSourceContext();
   const openLightbox = useOpenLightbox();
   // A provider result shows only the units its search response already
@@ -139,19 +147,41 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
               ) : null
             ) : (
               <Text className="text-text-secondary text-xs">
-                {t('recipeImport.searchMacros', {
-                  defaultValue:
-                    'Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
-                  protein: formatLocalizedNumber(item.protein, {
-                    maximumFractionDigits: 2,
-                  }),
-                  carbs: formatLocalizedNumber(item.carbs, {
-                    maximumFractionDigits: 2,
-                  }),
-                  fat: formatLocalizedNumber(item.fat, {
-                    maximumFractionDigits: 2,
-                  }),
-                })}
+                {useNetCarbs
+                  ? t('recipeImport.searchMacrosNetCarbs', {
+                      defaultValue:
+                        'Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g',
+                      protein: formatLocalizedNumber(item.protein, {
+                        maximumFractionDigits: 2,
+                      }),
+                      carbs: formatLocalizedNumber(
+                        toDisplayCarbs(
+                          item.carbs,
+                          (item as { dietary_fiber?: number | null })
+                            .dietary_fiber ?? 0,
+                          'excluding_fiber'
+                        ),
+                        {
+                          maximumFractionDigits: 2,
+                        }
+                      ),
+                      fat: formatLocalizedNumber(item.fat, {
+                        maximumFractionDigits: 2,
+                      }),
+                    })
+                  : t('recipeImport.searchMacros', {
+                      defaultValue:
+                        'Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
+                      protein: formatLocalizedNumber(item.protein, {
+                        maximumFractionDigits: 2,
+                      }),
+                      carbs: formatLocalizedNumber(item.carbs, {
+                        maximumFractionDigits: 2,
+                      }),
+                      fat: formatLocalizedNumber(item.fat, {
+                        maximumFractionDigits: 2,
+                      }),
+                    })}
               </Text>
             ))}
         </View>

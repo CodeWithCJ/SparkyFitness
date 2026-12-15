@@ -16,6 +16,11 @@ import { downloadImage } from '../utils/imageDownloader.js';
 import calorieCalculationService, {
   type PreparedCalorieEstimator,
 } from './CalorieCalculationService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
@@ -530,6 +535,22 @@ async function createExerciseEntry(
           }
         );
       }
+    }
+    if (isUserInitiatedWebhookSource(newEntry?.source ?? entryData?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'exercise.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryData?.entry_date,
+          exercise_name: newEntry?.exercise_name ?? entryData?.exercise_name,
+          duration_minutes:
+            newEntry?.duration_minutes ?? entryData?.duration_minutes,
+          calories_burned:
+            newEntry?.calories_burned ?? entryData?.calories_burned,
+        },
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
+      );
     }
     return newEntry;
   } catch (error) {

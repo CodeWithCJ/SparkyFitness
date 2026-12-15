@@ -45,6 +45,7 @@ import {
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
+import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
@@ -92,6 +93,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         exerciseToEdit.health_activity_type
       ),
       load_convention: exerciseToEdit.load_convention ?? 'total',
+      bodyweight_percentage: exerciseToEdit.bodyweight_percentage ?? 100,
       calories_per_hour: exerciseToEdit.calories_per_hour || 0,
       description: exerciseToEdit.description || '',
       level: exerciseToEdit.level?.toLowerCase() || '',
@@ -277,6 +279,16 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
             )}
             value={formData.load_convention ?? 'total'}
             onChange={(val) => handleFieldChange('load_convention', val)}
+          />
+          <BodyweightPercentageField
+            id="diary-bodyweight-percentage"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={Number(formData.bodyweight_percentage ?? 100)}
+            onChange={(val) => handleFieldChange('bodyweight_percentage', val)}
+            layout="row"
           />
 
           {/* Calories */}
