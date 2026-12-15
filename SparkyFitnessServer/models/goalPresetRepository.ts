@@ -125,7 +125,7 @@ async function updateGoalPreset(presetId: any, presetData: any) {
         custom_nutrients = $29, custom_meal_percentages = $30,
         caffeine_mg = $31, alcohol_g = $32, target_steps = CASE WHEN $33::boolean THEN $34::integer ELSE target_steps END,
         protein_g_per_kg = $37, carbs_g_per_kg = $38, fat_g_per_kg = $39, macro_reference_weight_kg = $40,
-        added_sugars = $41,
+        added_sugars = CASE WHEN $42::boolean THEN $41 ELSE added_sugars END,
         updated_at = now()
       WHERE id = $35 AND user_id = $36
       RETURNING *`,
@@ -172,6 +172,7 @@ async function updateGoalPreset(presetId: any, presetData: any) {
         presetData.fat_g_per_kg ?? null,
         presetData.macro_reference_weight_kg ?? null,
         presetData.added_sugars ?? null,
+        presetData.added_sugars !== undefined,
       ]
     );
     return result.rows[0];
