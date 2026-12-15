@@ -6,6 +6,8 @@ Nutri-Score is a European label, so the badge is off by default. Turn on **Nutri
 
 A food imported from Open Food Facts shows the grade Open Food Facts publishes, as long as the default serving still has Open Food Facts' calories, fat, saturated fat, sugars, sodium, protein and fiber, the same fruit, vegetable and legume share, and the same Nutri-Score category. Change one of those and SparkyFitness scores the food from its own values instead; other nutrients, such as cholesterol, leave the published grade alone.
 
+SparkyFitness keeps the Open Food Facts grade only after it has checked the product with Open Food Facts when the food is saved. If that check fails (Open Food Facts is down or slow, no longer lists the product, or you have no active Open Food Facts source), the food is saved without the published grade and SparkyFitness scores it from its own values.
+
 A food scored by SparkyFitness gets no grade when:
 
 * it lacks calories, sugars, saturated fat or sodium (or total fat for oils and nuts);
