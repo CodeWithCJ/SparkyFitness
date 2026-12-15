@@ -189,5 +189,13 @@ describe.skipIf(!RUN)('20261128120000_add_food_health_score_fields', () => {
     it('is true when an edit changes and demotes the default serving', async () => {
       expect(await editVariant(defaultId, 90, false)).toBe(true);
     });
+
+    it('is true when another serving becomes the default unchanged', async () => {
+      expect(await editVariant(otherId, 100, true)).toBe(true);
+    });
+
+    it('is false when the default serving is saved as default again', async () => {
+      expect(await editVariant(defaultId, 100, true)).toBe(false);
+    });
   });
 });

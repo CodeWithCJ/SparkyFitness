@@ -112,6 +112,9 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
   // For update operations, we need the user_id of the food owner to ensure RLS is applied correctly.
   const client = await getClient(userId); // User-specific operation
   try {
+    // The nutrient update, the default demotion and the grade clear commit
+    // together, so a failed clear cannot leave a retry with nothing to compare.
+    await client.query('BEGIN');
     const hasAiConfidence = variantData.ai_confidence !== undefined;
     const result = await client.query(
       `UPDATE food_variants SET
@@ -199,11 +202,18 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         [variantData.food_id, id]
       );
     }
-    if (!result.rows[0]) return undefined;
+    if (!result.rows[0]) {
+      await client.query('COMMIT');
+      return undefined;
+    }
     const { graded_nutrients_changed: gradedChanged, ...variant } =
       result.rows[0];
     if (gradedChanged) await clearProviderGrade(client, variant.food_id);
+    await client.query('COMMIT');
     return variant;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

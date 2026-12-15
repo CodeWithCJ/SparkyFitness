@@ -2106,6 +2106,8 @@ async function updateFoodVariantNutrition(
 ) {
   const client = await getClient(userId);
   try {
+    // One transaction with the grade clear, as in updateFoodVariant.
+    await client.query('BEGIN');
     // custom_nutrients is optional and COALESCE-guarded so existing callers
     // (e.g. health-data ingest) that omit it keep the stored value untouched.
     // added_sugars follows the same rule by key presence, so an explicit null
@@ -2175,6 +2177,10 @@ async function updateFoodVariantNutrition(
     if (updated?.graded_nutrients_changed) {
       await clearProviderGrade(client, updated.food_id);
     }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

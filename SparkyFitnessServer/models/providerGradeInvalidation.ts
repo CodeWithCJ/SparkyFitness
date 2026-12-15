@@ -8,12 +8,14 @@ export const gradedBeforeFromSql = (variantIdParam: string): string =>
   `(SELECT is_default AS before_is_default, ${GRADED_VARIANT_COLUMNS.map((column) => `${column} AS before_${column}`).join(', ')}
     FROM food_variants WHERE id = ${variantIdParam}) AS graded_before`;
 
-// The grade is scored from the default serving, so only that serving's edits
-// count; a variant that was default before the statement counts too, so an
-// edit that also demotes it is not missed.
-export const GRADED_NUTRIENTS_CHANGED_SQL = `((food_variants.is_default IS TRUE OR graded_before.before_is_default IS TRUE)
+// The grade is scored from the default serving: it is stale once that serving's
+// nutrients change, or once another serving takes over as the default (the
+// promoted serving's own nutrients may be unchanged). Edits to other servings
+// keep it.
+export const GRADED_NUTRIENTS_CHANGED_SQL = `((food_variants.is_default IS DISTINCT FROM graded_before.before_is_default)
+  OR ((food_variants.is_default IS TRUE OR graded_before.before_is_default IS TRUE)
   AND ROW(${GRADED_VARIANT_COLUMNS.map((column) => `food_variants.${column}`).join(', ')})
-  IS DISTINCT FROM ROW(${GRADED_VARIANT_COLUMNS.map((column) => `graded_before.before_${column}`).join(', ')})) AS graded_nutrients_changed`;
+  IS DISTINCT FROM ROW(${GRADED_VARIANT_COLUMNS.map((column) => `graded_before.before_${column}`).join(', ')}))) AS graded_nutrients_changed`;
 
 // Every input a grade depends on: the food's own scoring fields plus its
 // default serving. Compare two snapshots around a multi-statement rewrite (the

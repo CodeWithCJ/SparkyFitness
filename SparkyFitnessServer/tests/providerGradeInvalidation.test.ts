@@ -21,16 +21,32 @@ describe('provider grade invalidation on serving edits', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let mockClient: any;
 
-  const answerUpdateWith = (gradedChanged: boolean) =>
-    mockClient.query.mockResolvedValueOnce({
-      rows: [
-        {
-          id: VARIANT_ID,
-          food_id: FOOD_ID,
-          graded_nutrients_changed: gradedChanged,
-        },
-      ],
+  const updateCall = () =>
+    mockClient.query.mock.calls.find(([sql]: [string]) =>
+      sql.includes('UPDATE food_variants SET')
+    );
+
+  const answerUpdateWith = (gradedChanged: boolean, clearFails = false) =>
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE food_variants SET')) {
+        return {
+          rows: [
+            {
+              id: VARIANT_ID,
+              food_id: FOOD_ID,
+              graded_nutrients_changed: gradedChanged,
+            },
+          ],
+        };
+      }
+      if (clearFails && sql.includes('provider_nutriscore_grade = NULL')) {
+        throw new Error('clear failed');
+      }
+      return { rows: [] };
     });
+
+  const statements = () =>
+    mockClient.query.mock.calls.map(([sql]: [string]) => sql.trim());
 
   const gradeClears = () =>
     mockClient.query.mock.calls.filter(([sql]: [string]) =>
@@ -100,10 +116,46 @@ describe('provider grade invalidation on serving edits', () => {
 
     await update();
 
-    const [sql] = mockClient.query.mock.calls[0];
+    const [sql] = updateCall();
     expect(sql).toContain('is_default AS before_is_default');
+    expect(sql).toContain(
+      'food_variants.is_default IS DISTINCT FROM graded_before.before_is_default'
+    );
     expect(sql).toContain(
       'food_variants.is_default IS TRUE OR graded_before.before_is_default IS TRUE'
     );
+  });
+
+  it.each([
+    [
+      'updateFoodVariant',
+      () => updateFoodVariant(VARIANT_ID, { calories: 90 }, USER_ID),
+    ],
+    [
+      'updateFoodVariantNutrition',
+      () => updateFoodVariantNutrition(VARIANT_ID, USER_ID, { calories: 90 }),
+    ],
+  ])(
+    '%s rolls the nutrient update back when the grade clear fails',
+    async (_name, update) => {
+      answerUpdateWith(true, true);
+
+      await expect(update()).rejects.toThrow('clear failed');
+
+      expect(statements()[0]).toBe('BEGIN');
+      expect(statements()).toContain('ROLLBACK');
+      expect(statements()).not.toContain('COMMIT');
+    }
+  );
+
+  it('commits the update and the grade clear together', async () => {
+    answerUpdateWith(true);
+
+    await updateFoodVariant(VARIANT_ID, { calories: 90 }, USER_ID);
+
+    const sqls = statements();
+    expect(sqls[0]).toBe('BEGIN');
+    expect(sqls.at(-1)).toBe('COMMIT');
+    expect(gradeClears()).toHaveLength(1);
   });
 });

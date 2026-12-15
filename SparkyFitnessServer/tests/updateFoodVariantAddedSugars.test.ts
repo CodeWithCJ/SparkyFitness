@@ -20,7 +20,9 @@ describe('updateFoodVariant added_sugars', () => {
       { calories: 50, ...variantData },
       'user-1'
     );
-    const [sql, params] = mockClient.query.mock.calls[0];
+    const [sql, params] = mockClient.query.mock.calls.find(([text]: [string]) =>
+      text.includes('UPDATE food_variants SET')
+    );
     return { sql, params };
   };
 
