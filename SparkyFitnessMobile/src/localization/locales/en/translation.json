@@ -11430,6 +11430,8 @@
     "perSideSummary": "{{plates}} · {{weight}} {{unit}} per side",
     "drawingLabel": "Per side: {{plates}} {{unit}}",
     "drawingEmpty": "Per side: no plates, empty bar",
+    "drawingLabelMachine": "Per horn: {{plates}} {{unit}}",
+    "drawingEmptyMachine": "Per horn: no plates, starting weight only",
     "setNumber": "set {{number}}",
     "barsHint": "Bars come from your equipment list.",
     "nearbyWeights": "Nearby weights you can load",

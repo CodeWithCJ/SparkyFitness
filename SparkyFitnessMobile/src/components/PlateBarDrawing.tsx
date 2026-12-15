@@ -109,16 +109,34 @@ export function layoutBar(
   };
 }
 
-/** "Per side: 25, 5, 1.25 kg", the plates read out for a screen reader. */
-export function usePlateDrawingLabel(load: PlateLoad, unit: PlateUnit): string {
+/**
+ * "Per side: 25, 5, 1.25 kg" (or "Per horn: ..." on a plate-loaded machine),
+ * the plates read out for a screen reader.
+ */
+export function usePlateDrawingLabel(
+  load: PlateLoad,
+  unit: PlateUnit,
+  machine = false
+): string {
   const { t } = useTranslation();
   const plates = load.plates.flatMap((plate) =>
     Array.from({ length: plate.count }, () => formatPlateWeight(plate.weight))
   );
   const unitLabel = plateUnitLabel(t, unit);
-  return plates.length === 0
-    ? t('plates.drawingEmpty', {
-        defaultValue: 'Per side: no plates, empty bar',
+  if (plates.length === 0) {
+    return machine
+      ? t('plates.drawingEmptyMachine', {
+          defaultValue: 'Per horn: no plates, starting weight only',
+        })
+      : t('plates.drawingEmpty', {
+          defaultValue: 'Per side: no plates, empty bar',
+        });
+  }
+  return machine
+    ? t('plates.drawingLabelMachine', {
+        defaultValue: 'Per horn: {{plates}} {{unit}}',
+        plates: plates.join(', '),
+        unit: unitLabel,
       })
     : t('plates.drawingLabel', {
         defaultValue: 'Per side: {{plates}} {{unit}}',
@@ -133,6 +151,8 @@ interface Props {
   variant?: PlateBarVariant;
   /** Multiplies the drawn size (the focus strip draws it small); 1 by default. */
   scale?: number;
+  /** The load is on a plate-loaded machine's horn, not a bar's side. */
+  machine?: boolean;
   testID?: string;
 }
 
@@ -158,9 +178,10 @@ function PlateBarDrawing({
   unit,
   variant = 'large',
   scale = 1,
+  machine = false,
   testID,
 }: Props) {
-  const label = usePlateDrawingLabel(load, unit);
+  const label = usePlateDrawingLabel(load, unit, machine);
   const [red, blue, yellow, green, white, grey, steel, sleeve, labelInk] =
     useCSSVariable([...COLOR_TOKENS]) as string[];
   const fills: Record<PlateColorKey, string> = {

@@ -234,6 +234,7 @@ export default function PlateCalculatorSheet({
             testID="plate-calculator-drawing"
             load={shown}
             unit={unit}
+            machine={machine != null}
           />
           {perSide != null && result?.status === 'exact' && result.load && (
             <Text className="mt-1 text-center text-[17px] font-bold text-text-primary">

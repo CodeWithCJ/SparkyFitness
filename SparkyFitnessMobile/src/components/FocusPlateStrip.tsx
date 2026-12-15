@@ -64,6 +64,7 @@ function FocusPlateStrip({
           unit={plateUnit}
           variant="compact"
           scale={PLATE_SCALE}
+          machine={isMachine}
           testID="focus-plate-drawing"
         />
         <Text
@@ -93,6 +94,7 @@ function FocusPlateStrip({
           unit={plateUnit}
           variant="compact"
           scale={PLATE_SCALE}
+          machine={isMachine}
           testID="focus-plate-drawing"
         />
         <Text

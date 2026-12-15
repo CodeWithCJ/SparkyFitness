@@ -68,7 +68,7 @@ An exercise that names one of your bars gets the plate calculator even without a
 
 ### Renaming a bar
 
-When you rename a bar and save, every one of **your own** exercises that listed the old name is updated to the new one, and the app tells you how many changed. Past workouts keep the equipment they were logged with. A workout already in progress keeps the old name until you start the next one.
+When you rename a bar and save, every one of **your own** exercises that listed the old name is updated to the new one, and the app tells you how many changed. A built-in name such as Barbell is a general tag, not your bar's, so renaming a standard bar that still had one leaves those tags as they are. Past workouts keep the equipment they were logged with. A workout already in progress keeps the old name until you start the next one.
 
 ## Sharing
 
