@@ -273,6 +273,29 @@ describe('restoreProviderGrade', () => {
     expect(gradeWrites(client)).toHaveLength(1);
   });
 
+  it('locks the servings before reading the snapshot', async () => {
+    const client = clientAnswering(SNAPSHOT_BEFORE);
+    // @ts-expect-error mocked in test
+    getClient.mockResolvedValue(client);
+
+    await restoreProviderGrade(
+      FOOD_ID,
+      USER_ID,
+      GRADE,
+      JSON.stringify(SNAPSHOT_BEFORE)
+    );
+
+    const sql = client.query.mock.calls.map(([statement]) => String(statement));
+    const servingLock = sql.findIndex((s) =>
+      /FROM food_variants WHERE food_id = \$1 FOR UPDATE/.test(s)
+    );
+    const snapshotRead = sql.findIndex((s) =>
+      s.includes('LEFT JOIN food_variants')
+    );
+    expect(servingLock).toBeGreaterThan(-1);
+    expect(servingLock).toBeLessThan(snapshotRead);
+  });
+
   it('skips the grade when an edit changed the scoring inputs meanwhile', async () => {
     const client = clientAnswering(SNAPSHOT_AFTER_EDIT);
     // @ts-expect-error mocked in test

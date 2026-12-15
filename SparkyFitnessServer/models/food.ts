@@ -2279,6 +2279,13 @@ async function restoreProviderGrade(
       'SELECT provider_nutriscore_grade FROM foods WHERE id = $1 FOR UPDATE',
       [foodId]
     );
+    // Serving edits lock their variant row, not the food: hold the servings
+    // too, so an edit either lands before the snapshot below or waits and
+    // then clears the grade written here.
+    await client.query(
+      'SELECT id FROM food_variants WHERE food_id = $1 FOR UPDATE',
+      [foodId]
+    );
     const unchanged =
       locked.rows[0] &&
       locked.rows[0].provider_nutriscore_grade === null &&
