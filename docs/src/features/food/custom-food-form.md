@@ -24,9 +24,7 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | **Share this food publicly** | Lets everyone search it. It starts from your default for new foods |
 | **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
 | **Notes** | Markdown notes you see each time you log the food |
-| **Added sugars (g)** | Per serving, beside sugars. Empty means unknown, not 0 |
-| **Nutri-Score category** | The table the grade is scored with: General, Beverage, Fat, oil & nut, Cheese or Red meat |
-| **Fruit, vegetables & legumes (%)** | Share of the food made of them; feeds the grade |
+| **Added sugars**, **Nutri-Score category**, **Fruit, vegetables & legumes (%)** | Inputs for the grade and warnings; see [Health Score](/features/food/health-score) |
 
 **Calculate from macros** appears once a macro has a value. It changes nothing until you press it, so a label's own calorie figure stays as printed.
 
@@ -47,10 +45,6 @@ A note can hold up to 4,000 characters. The editor has **Write** and **Preview**
 The note shows while you edit the food, and read-only while you log it. People you share your library with can read it, and only you can change it.
 
 A diary entry has its own note. It is never copied from the food's note, and a note follows its entry when you copy the entry to another day.
-
-## Health score
-
-The Nutri-Score grade, the fields behind it and the front-of-pack warnings are explained on [Health Score](/features/food/health-score).
 
 ## Try it first
 
