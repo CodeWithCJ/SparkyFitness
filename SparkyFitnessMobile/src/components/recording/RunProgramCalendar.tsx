@@ -15,6 +15,7 @@ import {
   useGarminLinked,
   useSendRunWeekToGarmin,
 } from '../../hooks/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '../../hooks/useGarminProgramSent';
 
 /** Runs listed before "Show all". */
 const PREVIEW_RUNS = 4;
@@ -45,6 +46,7 @@ const RunProgramCalendar: React.FC<{
   const [showAll, setShowAll] = useState(false);
   const garminLinked = useGarminLinked();
   const sendProgram = useSendRunWeekToGarmin('program');
+  const sentThrough = useGarminProgramSentThrough();
   if (status.finished) return null;
 
   const base = {
@@ -179,6 +181,18 @@ const RunProgramCalendar: React.FC<{
           </Text>
           {garminLinked && schedule.days.length > 0 ? (
             <View className="mt-3">
+              {sentThrough ? (
+                <Text
+                  className="text-text-muted text-xs mb-2"
+                  testID="run-program-sent-through"
+                >
+                  {t('garminPush.sentThrough', {
+                    date: dayText(sentThrough, 'short'),
+                    defaultValue:
+                      'Sent to Garmin through {{date}}. Sending again replaces them.',
+                  })}
+                </Text>
+              ) : null}
               <Button
                 variant="outline"
                 onPress={() => sendProgram.mutate(false)}

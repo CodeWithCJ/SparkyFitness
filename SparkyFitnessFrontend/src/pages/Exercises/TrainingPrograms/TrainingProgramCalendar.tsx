@@ -23,6 +23,7 @@ import {
   useGarminLinked,
   usePushRunWeekToGarminMutation,
 } from '@/hooks/Integrations/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '@/hooks/Integrations/useGarminProgramSent';
 import {
   formatDayLabel,
   weekdayLabel,
@@ -68,6 +69,7 @@ const TrainingProgramCalendar = ({
   const [showAll, setShowAll] = useState(false);
   const garminLinked = useGarminLinked(true);
   const sendProgram = usePushRunWeekToGarminMutation('program');
+  const sentThrough = useGarminProgramSentThrough();
 
   const schedule = useMemo(
     () => ({
@@ -296,9 +298,21 @@ const TrainingProgramCalendar = ({
             </p>
             {garminLinked ? (
               <div
-                className="flex flex-wrap gap-2 pt-1"
+                className="flex flex-wrap items-center gap-2 pt-1"
                 data-testid="training-program-send-garmin"
               >
+                {sentThrough ? (
+                  <p
+                    className="w-full text-xs text-muted-foreground"
+                    data-testid="training-program-sent-through"
+                  >
+                    {t(
+                      'trainingPrograms.calendar.sentThrough',
+                      'Sent to Garmin through {{date}}. Sending again replaces them.',
+                      { date: dayText(sentThrough, 'short') }
+                    )}
+                  </p>
+                ) : null}
                 <Button
                   variant="outline"
                   size="sm"

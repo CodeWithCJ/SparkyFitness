@@ -11,6 +11,7 @@ import {
   usePushRunWeekToGarminMutation,
   usePushRunWorkoutToGarminMutation,
 } from '@/hooks/Integrations/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '@/hooks/Integrations/useGarminProgramSent';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useCompleteRunProgramWorkoutMutation,
@@ -44,6 +45,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
   const garminLinked = useGarminLinked(!isActingOnBehalf);
   const pushToGarmin = usePushRunWorkoutToGarminMutation();
   const pushWeekToGarmin = usePushRunWeekToGarminMutation();
+  const sentThrough = useGarminProgramSentThrough();
   const today = todayInZone(timezone);
 
   if (isActingOnBehalf || !program || !status || !enabled) return null;
@@ -64,6 +66,11 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
   if (!run || !workout) return null;
 
   const isToday = date === today;
+  // The whole program was already sent, so it is on Garmin's calendar.
+  const alreadySent = sentThrough !== null && today <= sentThrough;
+  // The server sends the program's next workout, so only offer it for that one.
+  const offerSend =
+    isToday && garminLinked && !alreadySent && run.index === status.done;
   const minutes = planMinutes(workout.plan);
   const title = status.program.custom
     ? customWorkoutTitle(t, workout)
@@ -110,8 +117,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        {/* The server sends the program's next workout, so only offer it for that one. */}
-        {isToday && garminLinked && run.index === status.done ? (
+        {offerSend ? (
           <Button
             size="sm"
             variant="outline"
@@ -122,7 +128,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
             {t('trainingPrograms.banner.sendToGarmin', 'Send to Garmin')}
           </Button>
         ) : null}
-        {isToday && garminLinked && run.index === status.done ? (
+        {offerSend ? (
           <Button
             size="sm"
             variant="outline"
@@ -139,7 +145,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
             )}
           </Button>
         ) : null}
-        {isToday && garminLinked && run.index === status.done ? (
+        {offerSend ? (
           <Button
             size="sm"
             variant="outline"
@@ -152,6 +158,17 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
           >
             {t('trainingPrograms.banner.sendWeek', 'Send week to Garmin')}
           </Button>
+        ) : null}
+        {isToday && garminLinked && alreadySent ? (
+          <p
+            className="self-center text-xs text-muted-foreground"
+            data-testid="run-program-already-sent"
+          >
+            {t(
+              'trainingPrograms.banner.alreadySent',
+              'This program is already on your Garmin calendar.'
+            )}
+          </p>
         ) : null}
         {isToday ? (
           <Button

@@ -9,6 +9,7 @@ import {
 } from '@/api/Integrations/integrations';
 import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
 import { useToast } from '@/hooks/use-toast';
+import { rememberProgramSentToGarmin } from './useGarminProgramSent';
 
 /** Whether a Garmin Connect account is linked (shares the status query's cache). */
 export const useGarminLinked = (enabled: boolean): boolean => {
@@ -70,6 +71,12 @@ export const usePushRunWeekToGarminMutation = (
   return useMutation({
     mutationFn: (indoor: boolean) => pushRunWeekToGarmin(indoor, scope),
     onSuccess: (result) => {
+      if (scope === 'program' && result.status === 'pushed') {
+        const lastDay = result.workouts
+          .map((w) => w.date)
+          .reduce((a, b) => (a > b ? a : b), '');
+        if (lastDay) rememberProgramSentToGarmin(lastDay);
+      }
       if (result.status === 'pushed') {
         toast({
           title: t(

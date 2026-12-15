@@ -10,8 +10,14 @@ jest.mock('../../src/hooks/useGarminWorkoutPush', () => ({
   useSendRunWeekToGarmin: () => ({ mutate: mockSendProgram, isPending: false }),
 }));
 
+let mockSentThrough: string | null = null;
+jest.mock('../../src/hooks/useGarminProgramSent', () => ({
+  useGarminProgramSentThrough: () => mockSentThrough,
+}));
+
 beforeEach(() => {
   mockGarminLinked.mockReturnValue(false);
+  mockSentThrough = null;
   mockSendProgram.mockClear();
 });
 
@@ -116,4 +122,19 @@ test('hides the send buttons when Garmin is not linked', () => {
     />
   );
   expect(screen.queryByTestId('run-program-send-all-to-garmin')).toBeNull();
+});
+
+test('says when the program was already sent to Garmin', () => {
+  mockGarminLinked.mockReturnValue(true);
+  mockSentThrough = '2026-11-20';
+  render(
+    <RunProgramCalendar
+      status={status}
+      schedule={days}
+      doneDay={null}
+      today={today}
+    />
+  );
+  expect(screen.getByTestId('run-program-sent-through')).toBeTruthy();
+  expect(screen.getByTestId('run-program-send-all-to-garmin')).toBeTruthy();
 });

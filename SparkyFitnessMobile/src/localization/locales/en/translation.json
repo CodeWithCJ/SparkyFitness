@@ -12844,6 +12844,8 @@
     }
   },
   "garminPush": {
+    "alreadySent": "This program is already on your Garmin calendar.",
+    "sentThrough": "Sent to Garmin through {{date}}. Sending again replaces them.",
     "error": "Could not send the workout to Garmin Connect",
     "nothing": "No workout to send",
     "planSentHint": "{{days}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.",
