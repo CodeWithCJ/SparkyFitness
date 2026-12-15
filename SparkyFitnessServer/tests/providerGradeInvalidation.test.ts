@@ -1,6 +1,9 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { updateFoodVariant } from '../models/foodVariant.js';
-import { updateFood, updateFoodVariantNutrition } from '../models/food.js';
+import foodDb, {
+  updateFood,
+  updateFoodVariantNutrition,
+} from '../models/food.js';
 import { getClient } from '../db/poolManager.js';
 
 vi.mock('../db/poolManager', () => ({
@@ -8,6 +11,7 @@ vi.mock('../db/poolManager', () => ({
   getSystemClient: vi.fn(),
 }));
 
+const { restoreProviderGrade } = foodDb;
 const FOOD_ID = 'food-1';
 const OTHER_FOOD_ID = 'food-2';
 const VARIANT_ID = 'variant-1';
@@ -220,5 +224,68 @@ describe('provider grade invalidation on food edits', () => {
     );
     // $15 fvl present, $17 grade present, $19 category present
     expect([params[14], params[16], params[18]]).toEqual([false, false, true]);
+  });
+});
+
+/**
+ * A grade put back after an OFF check describes the food as it was before the
+ * check; an edit that landed meanwhile must keep it cleared.
+ */
+describe('restoreProviderGrade', () => {
+  const SNAPSHOT_BEFORE = [
+    { calories: '200', nutri_score_category: 'beverage' },
+  ];
+  const SNAPSHOT_AFTER_EDIT = [
+    { calories: '200', nutri_score_category: 'general' },
+  ];
+  const GRADE = 'c';
+
+  const clientAnswering = (snapshotRows: object[]) => ({
+    query: vi.fn(async (sql: string) => {
+      if (sql.includes('FOR UPDATE')) {
+        return { rows: [{ provider_nutriscore_grade: null }] };
+      }
+      if (sql.includes('LEFT JOIN food_variants'))
+        return { rows: snapshotRows };
+      return { rows: [] };
+    }),
+    release: vi.fn(),
+  });
+
+  const gradeWrites = (client: ReturnType<typeof clientAnswering>) =>
+    client.query.mock.calls.filter(([sql]) =>
+      String(sql).startsWith('UPDATE foods SET provider_nutriscore_grade = $2')
+    );
+
+  it('stores the grade when nothing changed during the check', async () => {
+    const client = clientAnswering(SNAPSHOT_BEFORE);
+    // @ts-expect-error mocked in test
+    getClient.mockResolvedValue(client);
+
+    const stored = await restoreProviderGrade(
+      FOOD_ID,
+      USER_ID,
+      GRADE,
+      JSON.stringify(SNAPSHOT_BEFORE)
+    );
+
+    expect(stored).toBe(true);
+    expect(gradeWrites(client)).toHaveLength(1);
+  });
+
+  it('skips the grade when an edit changed the scoring inputs meanwhile', async () => {
+    const client = clientAnswering(SNAPSHOT_AFTER_EDIT);
+    // @ts-expect-error mocked in test
+    getClient.mockResolvedValue(client);
+
+    const stored = await restoreProviderGrade(
+      FOOD_ID,
+      USER_ID,
+      GRADE,
+      JSON.stringify(SNAPSHOT_BEFORE)
+    );
+
+    expect(stored).toBe(false);
+    expect(gradeWrites(client)).toHaveLength(0);
   });
 });

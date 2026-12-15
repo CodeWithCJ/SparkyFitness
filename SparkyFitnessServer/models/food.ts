@@ -2250,6 +2250,55 @@ async function backfillMissingComposition(
   return changed;
 }
 
+async function getGradedInputs(
+  foodId: string,
+  userId: string
+): Promise<string> {
+  const client = await getClient(userId);
+  try {
+    return await gradedInputsSnapshot(client, foodId);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Stores a provider grade checked against `expectedInputs`, unless an edit
+ * landed while the provider was being asked. Returns whether it was stored.
+ */
+async function restoreProviderGrade(
+  foodId: string,
+  userId: string,
+  grade: string,
+  expectedInputs: string
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query(
+      'SELECT provider_nutriscore_grade FROM foods WHERE id = $1 FOR UPDATE',
+      [foodId]
+    );
+    const unchanged =
+      locked.rows[0] &&
+      locked.rows[0].provider_nutriscore_grade === null &&
+      (await gradedInputsSnapshot(client, foodId)) === expectedInputs;
+    if (unchanged) {
+      await client.query(
+        'UPDATE foods SET provider_nutriscore_grade = $2, updated_at = now() WHERE id = $1',
+        [foodId, grade]
+      );
+    }
+    await client.query('COMMIT');
+    return Boolean(unchanged);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export { backfillMissingComposition };
 export { sanitizeGlycemicIndex };
 export { sanitizeNumeric };
@@ -2291,6 +2340,8 @@ export default {
   findFoodByProviderExternalId,
   updateFoodVariantNutrition,
   backfillMissingComposition,
+  getGradedInputs,
+  restoreProviderGrade,
   getFoodById,
   findFoodByClientId,
   getFoodOwnerId,

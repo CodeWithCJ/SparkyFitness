@@ -1099,6 +1099,7 @@ describe('foodCoreService provenance trust boundary', () => {
 });
 
 describe('updateFoodVariant after a refresh from Open Food Facts', () => {
+  const GRADED_INPUTS = '[{"calories":"200"}]';
   const offFood = (calories: number) => ({
     id: 'food-1',
     provider_type: 'openfoodfacts',
@@ -1122,6 +1123,9 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
       is_default: true,
     } as never);
     vi.mocked(fetchProviderFoodDetails).mockResolvedValue(OFF_RESPONSE);
+    vi.mocked(foodRepository.getGradedInputs).mockResolvedValue(
+      GRADED_INPUTS as never
+    );
   });
 
   it("puts Open Food Facts' grade back once the default serving matches it again", async () => {
@@ -1133,11 +1137,25 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
       calories: OFF_RESPONSE.default_variant.calories,
     } as never);
 
-    expect(foodRepository.updateFood).toHaveBeenCalledWith(
+    expect(foodRepository.restoreProviderGrade).toHaveBeenCalledWith(
       'food-1',
       TEST_USER_ID,
-      { provider_nutriscore_grade: 'c' }
+      'c',
+      GRADED_INPUTS
     );
+  });
+
+  it('leaves the grade cleared when the stored category differs from Open Food Facts', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+      ...offFood(OFF_RESPONSE.default_variant.calories),
+      nutri_score_category: 'general',
+    } as never);
+
+    await foodCoreService.updateFoodVariant(TEST_USER_ID, 'variant-1', {
+      calories: OFF_RESPONSE.default_variant.calories,
+    } as never);
+
+    expect(foodRepository.restoreProviderGrade).not.toHaveBeenCalled();
   });
 
   it('leaves the grade cleared when the edited serving differs from Open Food Facts', async () => {
@@ -1149,7 +1167,7 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
       calories: 350,
     } as never);
 
-    expect(foodRepository.updateFood).not.toHaveBeenCalled();
+    expect(foodRepository.restoreProviderGrade).not.toHaveBeenCalled();
   });
 
   it('still answers with the saved serving when putting the grade back fails', async () => {

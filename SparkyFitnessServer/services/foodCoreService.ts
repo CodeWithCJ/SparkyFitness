@@ -887,6 +887,7 @@ async function restoreVerifiedOffGrade(userId: string, foodId: string) {
 }
 
 async function putBackVerifiedOffGrade(userId: string, foodId: string) {
+  const inputsBefore = await foodRepository.getGradedInputs(foodId, userId);
   const food = await foodRepository.getFoodById(foodId, userId);
   if (
     food?.provider_type !== 'openfoodfacts' ||
@@ -899,10 +900,19 @@ async function putBackVerifiedOffGrade(userId: string, foodId: string) {
     { credentialUserId: signedInUserIdOr(userId), dataUserId: userId },
     { ...food, ...food.default_variant } as FoodInput
   );
-  if (checked.provider_nutriscore_grade) {
-    await foodRepository.updateFood(foodId, userId, {
-      provider_nutriscore_grade: checked.provider_nutriscore_grade,
-    });
+  // withTrustedProvenance swaps a 'general' category for OFF's; a stored food
+  // keeps its own, so the grade only fits when the two already agree.
+  const sameStoredCategory =
+    (checked.nutri_score_category ?? 'general') ===
+    (food.nutri_score_category ?? 'general');
+  if (checked.provider_nutriscore_grade && sameStoredCategory) {
+    // Skipped when an edit landed while OFF was being asked.
+    await foodRepository.restoreProviderGrade(
+      foodId,
+      userId,
+      checked.provider_nutriscore_grade,
+      inputsBefore
+    );
   }
 }
 
