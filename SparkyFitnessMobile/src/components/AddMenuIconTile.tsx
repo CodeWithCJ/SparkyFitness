@@ -36,8 +36,14 @@ export const AddMenuStatusBadge: React.FC<{
   /** The outer size: a 14 pt disc inside a 2 pt ring. */
   size?: number;
 }> = ({ status, ringColor, size = 18 }) => {
-  const { green, amber } = useAddMenuTintColors();
-  const color = status === 'ok' ? green : amber;
+  const { green } = useAddMenuTintColors();
+  const [bgWarning, textWarning, textInverse] = useCSSVariable([
+    '--color-bg-warning',
+    '--color-text-warning',
+    '--color-text-inverse',
+  ]) as string[];
+  const backgroundColor = status === 'ok' ? green : bgWarning;
+  const glyphColor = status === 'ok' ? textInverse : textWarning;
   return (
     <View
       testID={`add-menu-status-${status}`}
@@ -45,7 +51,7 @@ export const AddMenuStatusBadge: React.FC<{
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: color,
+        backgroundColor,
         borderWidth: 2,
         borderColor: ringColor,
         alignItems: 'center',
@@ -55,7 +61,7 @@ export const AddMenuStatusBadge: React.FC<{
       <Icon
         name={status === 'ok' ? 'checkmark' : 'warning'}
         size={size - 8}
-        color="#ffffff"
+        color={glyphColor}
       />
     </View>
   );
@@ -72,6 +78,7 @@ const AddMenuIconTile: React.FC<{
 }> = ({ icon, color, size, status, ringColor }) => {
   const box = size === 'card' ? 52 : 40;
   const iconSize = size === 'card' ? 26 : 20;
+  const [surfaceBg] = useCSSVariable(['--color-surface']) as string[];
   return (
     <View style={{ width: box, height: box }}>
       <View
@@ -108,7 +115,10 @@ const AddMenuIconTile: React.FC<{
       </View>
       {status && status !== 'running' ? (
         <View style={{ position: 'absolute', right: -4, bottom: -4 }}>
-          <AddMenuStatusBadge status={status} ringColor={ringColor ?? '#fff'} />
+          <AddMenuStatusBadge
+            status={status}
+            ringColor={ringColor ?? surfaceBg}
+          />
         </View>
       ) : null}
     </View>

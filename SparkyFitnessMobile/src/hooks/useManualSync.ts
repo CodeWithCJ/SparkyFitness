@@ -15,7 +15,10 @@ import {
   manualSyncErrorOf,
   postManualSync,
 } from '../services/api/manualSyncApi';
-import { getActiveServerConfigId } from '../services/storage';
+import {
+  getActiveServerConfig,
+  getActiveServerConfigId,
+} from '../services/storage';
 import {
   useManualSyncStatusStore,
   type ManualSyncStatus,
@@ -45,12 +48,20 @@ function phaseName(phase: string, t: TranslateFn): string {
   }
 }
 
-/** How a type's results (one row each) read as one item status; null when busy. */
+/** How a type's results (one row each) read as one item status; null when busy or timed out. */
 function statusOfType(
   results: readonly ManualSyncResult[]
 ): ManualSyncStatus | null {
-  const outcomes = results.map((r) => r.outcome.status);
-  if (outcomes.length === 0 || outcomes.every((o) => o === 'busy')) return null;
+  const active = results.filter(
+    (r) =>
+      r.outcome.status !== 'busy' &&
+      !(
+        r.outcome.status === 'failed' &&
+        r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
+      )
+  );
+  if (active.length === 0) return null;
+  const outcomes = active.map((r) => r.outcome.status);
   if (outcomes.includes('failed')) return 'failed';
   if (outcomes.includes('partial')) return 'partial';
   return 'ok';
@@ -179,7 +190,8 @@ export function useManualSync() {
         });
         return;
       }
-      const serverId = await getActiveServerConfigId();
+      const serverConfig = await getActiveServerConfig();
+      const serverId = serverConfig?.id ?? (await getActiveServerConfigId());
       if (!serverId) return;
       const store = useManualSyncStatusStore.getState();
       const records = store.byServer[serverId] ?? {};
@@ -199,19 +211,40 @@ export function useManualSync() {
         ...typesRunning,
         ...(target === SYNC_ALL_KEY ? [SYNC_ALL_KEY] : []),
       ]);
+      const settledAt = new Map<string, number>();
+      let accountChanged = false;
       const results = await runManualSync(
         rowsToSync,
-        postManualSync,
+        async (request, item) => {
+          if (
+            accountChanged ||
+            (await getActiveServerConfigId()) !== serverId
+          ) {
+            accountChanged = true;
+            throw new Error('SERVER_CHANGED');
+          }
+          try {
+            return await postManualSync(
+              request,
+              item,
+              serverConfig ?? undefined
+            );
+          } finally {
+            settledAt.set(item.provider_type, Date.now());
+          }
+        },
         manualSyncErrorOf
       );
-      const at = Date.now();
+      const batchFinishedAt = Date.now();
       const finish = useManualSyncStatusStore.getState().finish;
       for (const type of typesRunning) {
         finish(
           serverId,
           type,
-          statusOfType(results.filter((r) => r.type === type)),
-          at
+          accountChanged
+            ? null
+            : statusOfType(results.filter((r) => r.type === type)),
+          settledAt.get(type) ?? batchFinishedAt
         );
       }
       if (target === SYNC_ALL_KEY) {
@@ -221,16 +254,17 @@ export function useManualSync() {
         finish(
           serverId,
           SYNC_ALL_KEY,
-          statuses.every((s) => s == null)
+          accountChanged || statuses.every((s) => s == null)
             ? null
             : statuses.includes('failed')
               ? 'failed'
               : statuses.includes('partial')
                 ? 'partial'
                 : 'ok',
-          at
+          batchFinishedAt
         );
       }
+      if (accountChanged) return;
 
       showSummaryToast(results, t);
       // What a sync can change: health data, workouts, drinks, bikes and the

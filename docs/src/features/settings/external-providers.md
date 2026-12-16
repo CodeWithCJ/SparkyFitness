@@ -56,10 +56,10 @@ A service you connected on the website can be synced from the app's **+** menu, 
 | Warning badge | The sync finished with a problem, such as a Garmin phase that failed, or it did not run. A message says which |
 | **Syncing needs a connection to your server** | You are offline. Nothing is queued; try again when you are back |
 | **already syncing** | The service is already syncing, from the website or on a schedule. Wait for it to finish |
-| **Still syncing on the server** | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It carries on; check back in a minute |
+| **Still syncing on the server** | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views |
 | **This API key can only read** | An API key set to read-only cannot start a sync |
 
-When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
+When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
 
 ## Recipe ingredient meals {#mealie-ingredient-meals}
 

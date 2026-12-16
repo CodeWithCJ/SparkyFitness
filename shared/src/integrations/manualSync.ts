@@ -138,7 +138,7 @@ const IGNORES_MOCK: readonly ManualSyncProviderType[] = [
 /** The request that syncs one provider row of `type`. */
 export function manualSyncRequest(
   type: ManualSyncProviderType,
-  providerId: string,
+  providerId?: string,
   options: ManualSyncOptions = {}
 ): ManualSyncRequest {
   const base =
@@ -151,7 +151,9 @@ export function manualSyncRequest(
     path: fullSync ? `${base}?fullSync=true` : base,
     method: 'POST',
     body: {
-      ...(BODY_HAS_PROVIDER_ID.includes(type) ? { providerId } : {}),
+      ...(BODY_HAS_PROVIDER_ID.includes(type) && providerId !== undefined
+        ? { providerId }
+        : {}),
       startDate: options.startDate,
       endDate: options.endDate,
       ...(IGNORES_MOCK.includes(type) ? {} : options.mock),

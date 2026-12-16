@@ -7,6 +7,7 @@ import {
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
 import { TimeoutError } from '../../utils/concurrency';
+import type { ServerConfig } from '../storage';
 
 const SERVICE = 'Manual Sync API';
 
@@ -28,11 +29,17 @@ export const MANUAL_SYNC_READ_ONLY_CODE = 'READ_ONLY_API_KEY';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function lastSyncAt(path: string): Promise<string | null> {
+async function lastSyncAt(
+  path: string,
+  serverConfig?: ServerConfig,
+  signal?: AbortSignal
+): Promise<string | null> {
   const status = await apiFetch<{ lastSyncAt?: string | null }>({
     endpoint: `/api${path}`,
     serviceName: SERVICE,
     operation: 'read sync status',
+    ...(serverConfig ? { serverConfig } : {}),
+    ...(signal ? { signal } : {}),
   });
   return status.lastSyncAt ?? null;
 }
@@ -44,38 +51,64 @@ async function lastSyncAt(path: string): Promise<string | null> {
  */
 export async function postManualSync(
   request: ManualSyncRequest,
-  target: ManualSyncProviderRow & { provider_type: ManualSyncProviderType }
+  target: ManualSyncProviderRow & { provider_type: ManualSyncProviderType },
+  serverConfig?: ServerConfig
 ): Promise<unknown> {
   const statusPath = manualSyncStatusPath(target.provider_type);
-  const before = statusPath ? await lastSyncAt(statusPath) : null;
-  const answer = await apiFetch<unknown>({
-    endpoint: `/api${request.path}`,
-    method: request.method,
-    body: request.body,
-    serviceName: SERVICE,
-    operation: `sync ${target.provider_type}`,
-    timeoutMs: MANUAL_SYNC_TIMEOUT_MS,
-    // The body can quote what was synced.
-    logResponseBody: false,
-  });
-  if (!statusPath) return answer;
-  const deadline = Date.now() + MANUAL_SYNC_POLL_LIMIT_MS;
-  while (Date.now() < deadline) {
-    await wait(MANUAL_SYNC_POLL_MS);
-    try {
-      if ((await lastSyncAt(statusPath)) !== before) return answer;
-    } catch (error) {
-      // A lost session will not come back by waiting; anything else may be a
-      // blip while the server-side sync carries on.
-      if (
-        error instanceof ApiError &&
-        (error.statusCode === 401 || error.statusCode === 403)
-      ) {
-        throw error;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    MANUAL_SYNC_TIMEOUT_MS
+  );
+  try {
+    const before = statusPath
+      ? await lastSyncAt(statusPath, serverConfig, controller.signal)
+      : null;
+    const answer = await apiFetch<unknown>({
+      endpoint: `/api${request.path}`,
+      method: request.method,
+      body: request.body,
+      serviceName: SERVICE,
+      operation: `sync ${target.provider_type}`,
+      timeoutMs: MANUAL_SYNC_TIMEOUT_MS,
+      signal: controller.signal,
+      ...(serverConfig ? { serverConfig } : {}),
+      // The body can quote what was synced.
+      logResponseBody: false,
+    });
+    if (!statusPath) return answer;
+    const deadline = Date.now() + MANUAL_SYNC_POLL_LIMIT_MS;
+    while (Date.now() < deadline && !controller.signal.aborted) {
+      await wait(MANUAL_SYNC_POLL_MS);
+      if (controller.signal.aborted) break;
+      try {
+        if (
+          (await lastSyncAt(statusPath, serverConfig, controller.signal)) !==
+          before
+        ) {
+          return answer;
+        }
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        // A lost session will not come back by waiting; anything else may be a
+        // blip while the server-side sync carries on.
+        if (
+          error instanceof ApiError &&
+          (error.statusCode === 401 || error.statusCode === 403)
+        ) {
+          throw error;
+        }
       }
     }
+    throw new TimeoutError('Sync', MANUAL_SYNC_POLL_LIMIT_MS);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new TimeoutError('Sync', MANUAL_SYNC_TIMEOUT_MS);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  throw new TimeoutError('Sync', MANUAL_SYNC_POLL_LIMIT_MS);
 }
 
 /** Reads what `runManualSync` needs out of a thrown request error. */

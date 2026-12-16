@@ -88,13 +88,14 @@ async function getExternalDataProviders(
   targetUserId: string,
   authenticatedUserId?: string
 ) {
+  const actorUserId = authenticatedUserId ?? targetUserId;
   const client = await getClient(targetUserId, authenticatedUserId ?? null);
   try {
     const result = await client.query(
       `SELECT edp.id, edp.user_id, edp.provider_name, edp.provider_type, edp.is_active, edp.base_url, 
               edp.is_public,
               edp.encrypted_access_token, edp.sync_frequency, edp.sort_order,
-              CASE WHEN edp.user_id = $1 THEN edp.last_sync_at END AS last_sync_at,
+              CASE WHEN edp.user_id = $3 THEN edp.last_sync_at END AS last_sync_at,
               edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
               edp.encrypted_app_key, edp.app_key_iv, edp.app_key_tag,
               ept.is_strictly_private, ept.categories, ept.required_fields, ept.field_labels, ept.supports_barcode
@@ -107,7 +108,7 @@ async function getExternalDataProviders(
        )
        AND edp.provider_type <> $2
        ORDER BY edp.sort_order ASC NULLS LAST, edp.created_at DESC`,
-      [targetUserId, MCP_SERVER_PROVIDER_TYPE]
+      [targetUserId, MCP_SERVER_PROVIDER_TYPE, actorUserId]
     );
     // log('debug', `getExternalDataProviders: Raw query results for user ${userId}:`, result.rows);
     const providers = await Promise.all(

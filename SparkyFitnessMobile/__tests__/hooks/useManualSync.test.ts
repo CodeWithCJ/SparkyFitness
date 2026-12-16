@@ -43,6 +43,7 @@ jest.mock('../../src/hooks/useManualSyncProviders', () => ({
 }));
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfigId: jest.fn(async () => 'server-1'),
+  getActiveServerConfig: jest.fn(async () => ({ id: 'server-1' })),
 }));
 jest.mock('../../src/services/api/manualSyncApi', () => ({
   ...jest.requireActual('../../src/services/api/manualSyncApi'),
@@ -190,7 +191,8 @@ describe('useManualSync', () => {
         text2: 'Still syncing on the server. Check back in a minute.',
       })
     );
-    expect(record('hevy')).toMatchObject({ lastStatus: 'failed' });
+    expect(record('hevy')?.running).not.toBe(true);
+    expect(record('hevy')?.lastStatus).toBeUndefined();
   });
 
   it('says a read-only key can not sync', async () => {

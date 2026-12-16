@@ -14,7 +14,7 @@ export const postManualSync = <T = unknown>(
   providerId: string | undefined,
   options?: ManualSyncOptions
 ): Promise<T> => {
-  const request = manualSyncRequest(type, providerId ?? '', options);
+  const request = manualSyncRequest(type, providerId, options);
   return apiCall<T>(request.path, {
     method: request.method,
     body: JSON.stringify(request.body),

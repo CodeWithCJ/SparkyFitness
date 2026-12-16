@@ -19,6 +19,7 @@ export function useManualSyncProviders(): {
   rows: ExternalProvider[];
   types: ManualSyncProviderType[];
   isLoading: boolean;
+  refetch: () => Promise<unknown>;
 } {
   const query = useQuery({
     queryKey: externalProvidersQueryKey,
@@ -27,5 +28,10 @@ export function useManualSyncProviders(): {
   });
   const rows = query.data ?? NO_PROVIDERS;
   const types = useMemo(() => connectedManualSyncTypes(rows), [rows]);
-  return { rows, types, isLoading: query.isLoading };
+  return {
+    rows,
+    types,
+    isLoading: query.isLoading,
+    refetch: query.refetch,
+  };
 }

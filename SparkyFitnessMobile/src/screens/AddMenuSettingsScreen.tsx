@@ -457,7 +457,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
                   defaultValue: 'Changes where this row sits in Quick Actions',
                 })}
               />
-            ) : (
+            ) : connectedSyncTypes.length === 0 ? (
               <Text
                 testID="add-menu-sync-empty"
                 className="text-text-muted text-sm"
@@ -467,7 +467,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
                     'Connect Garmin, Strava or another service on the website to sync it from here.',
                 })}
               </Text>
-            )}
+            ) : null}
           </View>
         )}
         {someFeaturesOff && (

@@ -167,9 +167,10 @@ export const formatRelativeTime = (
 export const formatCompactRelativeTime = (
   timestamp: Date,
   translate: RelativeTimeTranslator,
-  locale: string
+  locale: string,
+  nowMs: number = Date.now()
 ): string => {
-  const diffSeconds = Math.floor((Date.now() - timestamp.getTime()) / 1000);
+  const diffSeconds = Math.floor((nowMs - timestamp.getTime()) / 1000);
   const diffMinutes = Math.floor(diffSeconds / 60);
   const diffHours = Math.floor(diffMinutes / 60);
   const diffDays = Math.floor(diffHours / 24);

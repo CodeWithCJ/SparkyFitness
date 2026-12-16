@@ -16,6 +16,8 @@ import {
 } from '../useInvalidateKeys';
 import { externalProviderKeys } from '@/api/keys/settings';
 import { garminSyncWarning } from '@/hooks/Integrations/garminSyncWarning';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { error as logError } from '@/utils/logging';
 
 /** Providers whose own row (a saved note or counter) moves when a sync runs. */
 const REFRESHES_PROVIDER_LIST = new Set([
@@ -27,6 +29,7 @@ const REFRESHES_PROVIDER_LIST = new Set([
 export const useSyncAllMutation = () => {
   const { toast } = useToast();
   const { t } = useTranslation();
+  const { loggingLevel } = usePreferences();
   const invalidateSyncData = useDiaryInvalidation();
   const invalidateGarminStatus = useGarminStatusInvalidation();
   const queryClient = useQueryClient();
@@ -52,14 +55,19 @@ export const useSyncAllMutation = () => {
             : apiCall(request.path, {
                 method: request.method,
                 body: JSON.stringify(request.body),
+                suppressErrorToast: true,
               }),
         (error) =>
           error instanceof HttpApiError
             ? { status: error.status, code: error.code }
-            : {}
+            : error instanceof Error && /still be running/i.test(error.message)
+              ? { status: 408 }
+              : {}
       );
       for (const result of results) {
-        if (result.outcome.status === 'failed') console.error(result);
+        if (result.outcome.status === 'failed') {
+          logError(loggingLevel, 'Manual sync failed:', result);
+        }
       }
 
       // The Garmin status may have moved on success, partial failure or error.
@@ -94,10 +102,19 @@ export const useSyncAllMutation = () => {
       const zeppFailures = summary.partial.filter(
         (r) => r.outcome.status === 'partial' && r.outcome.kind === 'zeppbridge'
       ).length;
+      const slow = summary.failed.filter(
+        (r) => r.outcome.status === 'failed' && r.outcome.httpStatus === 408
+      );
+      const hardFailedCount = summary.failed.length - slow.length;
 
       return {
         successCount: summary.ok,
-        failCount: summary.failed.length + zeppFailures,
+        failCount: hardFailedCount + zeppFailures,
+        slow: slow.map(
+          (result) =>
+            providers.find((p) => p.id === result.providerId)?.provider_name ??
+            result.type
+        ),
         garminWarning,
         zeppBridgeIncomplete,
         busy: summary.busy.map(
@@ -144,6 +161,17 @@ export const useSyncAllMutation = () => {
             provider: [...new Set(data.busy)].join(', '),
             defaultValue: '{{provider}} is already syncing.',
           }),
+        });
+      }
+
+      if (data.slow.length > 0) {
+        toast({
+          title: t('common.info', 'Info'),
+          description: t(
+            'sync.stillRunning',
+            '{{provider}} may still be running on the server. Check back in a few minutes.',
+            { provider: [...new Set(data.slow)].join(', ') }
+          ),
         });
       }
 

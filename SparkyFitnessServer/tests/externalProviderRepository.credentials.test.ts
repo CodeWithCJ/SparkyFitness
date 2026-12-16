@@ -47,12 +47,14 @@ describe('external provider credential storage responses', () => {
   it('reads last_sync_at only for the owner own providers', async () => {
     mockClient.query.mockResolvedValue({ rows: [] });
 
-    await getExternalDataProviders('owner-1');
+    await getExternalDataProviders('owner-1', 'delegate-1');
 
     const sql = mockClient.query.mock.calls[0][0] as string;
+    const params = mockClient.query.mock.calls[0][1] as unknown[];
     expect(sql).toContain(
-      'CASE WHEN edp.user_id = $1 THEN edp.last_sync_at END'
+      'CASE WHEN edp.user_id = $3 THEN edp.last_sync_at END'
     );
+    expect(params[2]).toBe('delegate-1');
   });
 
   it('sets separate target and authenticated actor identities for explicit target reads', async () => {

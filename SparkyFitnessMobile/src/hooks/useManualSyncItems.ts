@@ -16,7 +16,7 @@ import { useServerConfigs } from './useServerConfigs';
 export function useManualSyncItems() {
   const { activeConfig } = useServerConfigs();
   const serverId = activeConfig?.id;
-  const { rows } = useManualSyncProviders();
+  const { rows, refetch } = useManualSyncProviders();
   const records = useManualSyncStatusStore((s) =>
     serverId ? s.byServer[serverId] : undefined
   );
@@ -42,5 +42,9 @@ export function useManualSyncItems() {
     [sync]
   );
 
-  return { stateOf, syncItem };
+  const refreshProviders = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { stateOf, syncItem, refreshProviders };
 }

@@ -155,19 +155,21 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const shownOptInAddMenuItems = useAppPreferencesStore(
       (st) => st.shownOptInAddMenuItems
     );
-    const { stateOf, syncItem } = useManualSyncItems();
+    const { stateOf, syncItem, refreshProviders } = useManualSyncItems();
     const dateLocale = useAppLocale();
     // "Synced 2m ago" ages while the sheet is open, so it re-reads every 30 s.
-    const [, setNowTick] = useState(0);
+    const [nowMs, setNowMs] = useState(() => Date.now());
     // Mirrors the modal's open state for the Android hardware-back listener.
     // Cleared in onDismiss (the terminal signal), not at dismissal start, so a
     // Back press during the close animation is still swallowed by the sheet.
     const [isOpen, setIsOpen] = useState(false);
     useEffect(() => {
       if (!isOpen) return;
-      const timer = setInterval(() => setNowTick((tick) => tick + 1), 30000);
+      setNowMs(Date.now());
+      refreshProviders?.();
+      const timer = setInterval(() => setNowMs(Date.now()), 30000);
       return () => clearInterval(timer);
-    }, [isOpen]);
+    }, [isOpen, refreshProviders]);
 
     const [
       surfaceBg,
@@ -677,10 +679,13 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The sync items: one per connected service and Sync all. Their hint is
     // when they last synced (the phone's own syncs and the server's, so the
     // web and background ones show too); a tap syncs and keeps the sheet open.
-    const syncedAgo = (at: number) =>
-      formatCompactRelativeTime(new Date(at), t, dateLocale).toLocaleLowerCase(
-        dateLocale
-      );
+    const syncedAgo = (at: number, now: number) =>
+      formatCompactRelativeTime(
+        new Date(at),
+        t,
+        dateLocale,
+        now
+      ).toLocaleLowerCase(dateLocale);
     for (const key of ADD_MENU_ITEM_KEYS) {
       if (!isAddMenuSyncKey(key)) continue;
       const { status, syncedAt } = stateOf(key);
@@ -699,11 +704,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
                 ? status === 'partial'
                   ? t('addSheet.syncedPartlyAgo', {
                       defaultValue: 'Partly synced {{time}}',
-                      time: syncedAgo(syncedAt),
+                      time: syncedAgo(syncedAt, nowMs),
                     })
                   : t('addSheet.syncedAgo', {
                       defaultValue: 'Synced {{time}}',
-                      time: syncedAgo(syncedAt),
+                      time: syncedAgo(syncedAt, nowMs),
                     })
                 : t('addSheet.syncNever', { defaultValue: 'Not synced yet' }),
         icon: ADD_MENU_ITEM_ICONS[key],
