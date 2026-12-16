@@ -212,6 +212,14 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(blank.params.at(-1)).toBeNull();
   });
 
+  it('rejects added sugars that overflow to Infinity', async () => {
+    await expect(
+      runCreateImport([
+        { serving_size: 100, serving_unit: 'g', added_sugars: '1e999' },
+      ])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
   it('never writes a provider grade from an import row', async () => {
     const insert = foodInsert(
       await runCreateImport([

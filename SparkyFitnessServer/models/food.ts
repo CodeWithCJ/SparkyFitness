@@ -164,6 +164,10 @@ function sanitizeAddedSugars(value: NutrientValue) {
   if (grams !== null && grams < 0) {
     throw new ValidationError('added_sugars cannot be negative.');
   }
+  // parseFloat('1e999') is Infinity, which would flow into every diary that logs the food.
+  if (grams !== null && !Number.isFinite(grams)) {
+    throw new ValidationError('added_sugars must be a finite number.');
+  }
   return grams;
 }
 const HEALTH_SCORE_INPUT_KEYS = [
