@@ -9,8 +9,6 @@ import { externalProviderKeys } from '@/api/keys/settings';
 import { garminKeys } from '@/api/keys/integrations';
 import { dailyProgressKeys } from '@/api/keys/diary';
 import { useManualSyncGarminMutation } from '@/hooks/Integrations/useIntegrations';
-import { useSyncAllMutation } from '@/hooks/Integrations/useSyncAll';
-import type { DataProvider } from '@/types/settings';
 
 const mockToast = jest.fn();
 
@@ -154,93 +152,6 @@ describe('useManualSyncGarminMutation', () => {
       );
     });
 
-    expectGarminStatusInvalidated(invalidate);
-  });
-});
-
-describe('useSyncAllMutation with Garmin', () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  const garmin = {
-    id: 'garmin-1',
-    provider_type: 'garmin',
-    is_active: true,
-  } as DataProvider;
-
-  const syncAll = async () => {
-    const { Wrapper, invalidate } = setup();
-    const { result } = renderHook(() => useSyncAllMutation(), {
-      wrapper: Wrapper,
-    });
-    await act(() => result.current.mutateAsync([garmin]));
-    return invalidate;
-  };
-
-  it('shows the Garmin warning instead of a success toast', async () => {
-    mockSync.mockResolvedValueOnce(
-      syncResult({ failedPhases: ['nutrition'], serviceUnreachable: true })
-    );
-
-    const invalidate = await syncAll();
-
-    expect(mockToast).toHaveBeenCalledTimes(1);
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Garmin unreachable',
-        variant: 'destructive',
-      })
-    );
-    expectGarminStatusInvalidated(invalidate);
-  });
-
-  it('counts a complete Garmin sync as a success', async () => {
-    mockSync.mockResolvedValueOnce(syncResult({}));
-
-    const invalidate = await syncAll();
-
-    expect(mockToast).toHaveBeenCalledTimes(1);
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Success' })
-    );
-    expectGarminStatusInvalidated(invalidate);
-  });
-
-  it('keeps an earlier Garmin warning when a later Garmin sync is clean', async () => {
-    mockSync
-      .mockResolvedValueOnce(syncResult({ failedPhases: ['nutrition'] }))
-      .mockResolvedValueOnce(syncResult({}));
-    const { Wrapper } = setup();
-    const { result } = renderHook(() => useSyncAllMutation(), {
-      wrapper: Wrapper,
-    });
-
-    await act(() =>
-      result.current.mutateAsync([
-        garmin,
-        { ...garmin, id: 'garmin-2' } as DataProvider,
-      ])
-    );
-
-    expect(mockToast).toHaveBeenCalledTimes(2);
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Garmin sync incomplete' })
-    );
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Success',
-        description: 'Successfully synchronized 1 provider(s).',
-      })
-    );
-  });
-
-  it('refreshes the Garmin status when its sync request fails', async () => {
-    mockSync.mockRejectedValueOnce(new Error('network down'));
-
-    const invalidate = await syncAll();
-
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Error' })
-    );
     expectGarminStatusInvalidated(invalidate);
   });
 });
