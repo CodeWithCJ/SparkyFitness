@@ -47,6 +47,24 @@ beforeEach(() => {
 });
 
 describe('PlateCalculatorSheet', () => {
+  it('loads a switched lb exercise from the standard lb plates when the saved plates are kg (#4049)', () => {
+    mockInventory(presetInventory('kg'));
+    renderSheet({
+      targetWeight: 135,
+      weightUnit: 'lbs',
+      preferredWeightUnit: 'kg',
+    });
+    // 135 lb on the standard 45 lb bar is one 45 lb plate a side.
+    expect(screen.getByText('45 · 45 lb per side')).toBeTruthy();
+  });
+
+  it('keeps converting the saved plates when the exercise is not switched', () => {
+    mockInventory(presetInventory('kg'));
+    renderSheet({ targetWeight: 135, weightUnit: 'lbs' });
+    // 135 lb is 61.2 kg, which the kg plates can not make exactly.
+    expect(screen.queryByText('45 · 45 lb per side')).toBeNull();
+  });
+
   it('asks for a weight when the set has none', () => {
     renderSheet({ targetWeight: null });
     expect(screen.getByText('Enter a weight for the set first.')).toBeTruthy();

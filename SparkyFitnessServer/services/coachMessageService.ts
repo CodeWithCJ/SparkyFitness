@@ -1,10 +1,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type {
-  CoachBecause,
-  CoachQuestion,
-  CoachSignalSnapshot,
+import {
+  coachTemplateKey,
+  type CoachBecause,
+  type CoachQuestion,
+  type CoachSignalSnapshot,
 } from '@workspace/shared';
 import {
   dispatchAiRequest,
@@ -73,7 +74,9 @@ function factsOf(
 }
 
 /** The fixed text used with no AI provider, or when the AI fails. English
- * here; the web translates `templateKey` with `templateParams`. */
+ * here; the apps translate `templateKey` with `templateParams`. A text that
+ * quotes a number the message lacks (a weekly review with no calorie target)
+ * is swapped for its sibling by the shared `coachTemplateKey`. */
 export function templateMessage(
   coachKey: string | null,
   ruleId: string,
@@ -84,7 +87,10 @@ export function templateMessage(
 ): { text: string; key: string; params: Record<string, number | string> } {
   const params: Record<string, number | string> = { ...extra };
   for (const item of because) params[item.signal] = item.value;
-  const key = `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`;
+  const key = coachTemplateKey(
+    `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`,
+    params
+  );
   const facts = Object.entries(params)
     .map(([name, value]) => `${name} ${value}`)
     .join(', ');

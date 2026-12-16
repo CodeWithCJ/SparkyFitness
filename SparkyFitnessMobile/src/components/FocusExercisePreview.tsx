@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLiveExerciseUnits } from '../hooks/useExerciseDisplayUnit';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -30,6 +31,7 @@ interface Props {
   completedSetIds: CompletedSetMap;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
+  /** The account's unit; the exercise's own switch wins over it (#4049). */
   weightUnit: 'kg' | 'lbs';
   getImageSource: GetImageSource;
   onAddSet: (entryId: string) => void;
@@ -52,7 +54,7 @@ function FocusExercisePreview({
   completedSetIds,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferredWeightUnit,
   getImageSource,
   onAddSet,
   onDoNow,
@@ -61,6 +63,11 @@ function FocusExercisePreview({
   onPressOverflow,
 }: Props) {
   const { t } = useTranslation();
+  // This exercise's own unit when the lifter switched it (#4049).
+  const { weightUnit } = useLiveExerciseUnits(
+    String(exercise.id),
+    preferredWeightUnit
+  );
   const [textPrimary, accent, textSecondary] = useCSSVariable([
     '--color-text-primary',
     '--color-accent-primary',
@@ -195,7 +202,7 @@ function FocusExercisePreview({
             <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
               {weightUnit === 'kg'
                 ? t('workout.kg', { defaultValue: 'kg' })
-                : t('workout.lbs', { defaultValue: 'lbs' })}
+                : t('workout.lbs', { defaultValue: 'lb' })}
             </Text>
           )}
           <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">

@@ -5,6 +5,7 @@ import type {
   ExerciseSessionResponse,
   CalorieBalance,
   CalorieGoalAdjustmentMode,
+  LactationEnergy,
 } from '@workspace/shared';
 import {
   CALORIE_CALCULATION_CONSTANTS,
@@ -104,6 +105,42 @@ export interface CalorieBalanceInputs {
    * See `resolveDayFraction` -- pass 1 for a completed day.
    */
   dayFraction: number;
+  /**
+   * Energy the device total cannot include, such as breast milk (#1929). Added
+   * to the Device Projection target; other modes already have it in the goal.
+   */
+  extraGoalKcal?: number;
+}
+
+const PROJECTION_EXTRA_KCAL = Symbol('projectionExtraKcal');
+
+/**
+ * Attach `extraGoalKcal` on a goals object without exposing owner-only
+ * metadata (such as breastfeeding breakdown) in serialized responses.
+ */
+export function attachProjectionExtraKcal(
+  goals: object,
+  extraKcal: number
+): void {
+  if (extraKcal > 0) {
+    (goals as Record<symbol, number>)[PROJECTION_EXTRA_KCAL] = extraKcal;
+  }
+}
+
+/** The `extraGoalKcal` of a day, read from that day's adjusted goals. */
+export function projectionExtraKcal(goals: unknown): number {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      PROJECTION_EXTRA_KCAL
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
+  return (
+    (goals as { breastfeeding?: LactationEnergy } | null | undefined)
+      ?.breastfeeding?.calculatedKcal ?? 0
+  );
 }
 
 export interface BmrInputs {
@@ -289,6 +326,7 @@ export function computeCalorieBalance({
   deviceTotalCalories,
   deviceTotalDayFraction,
   dayFraction,
+  extraGoalKcal = 0,
 }: CalorieBalanceInputs): CalorieBalance {
   // 1. BMR
   let bmr = 0;
@@ -408,6 +446,7 @@ export function computeCalorieBalance({
         projectedTarget = Math.max(projectedTarget, Math.round(safetyFloor));
       }
     }
+    projectedTarget += extraGoalKcal;
     const projectedTargetAdjustment = projectedTarget - adjustedGoalCalories;
 
     // A valid cumulative total is the direct TDEE baseline selected by Device

@@ -264,6 +264,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseCalories,
@@ -1306,6 +1307,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               onDeactivateSet={deactivateSet}
               onRegisterAccessoryHandle={onRegisterAccessoryHandle}
               updateSetField={updateSetField}
+              switchExerciseUnit={switchExerciseUnit}
               updateSetMeta={updateSetMeta}
               removeSet={removeSet}
               onAddSet={handleAddSet}

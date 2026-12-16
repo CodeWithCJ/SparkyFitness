@@ -3400,6 +3400,7 @@ CREATE TABLE public.food_entries (
     alcohol_g numeric,
     cooked_quantity numeric,
     client_id uuid,
+    added_sugars numeric,
     CONSTRAINT chk_food_or_meal_id CHECK (((food_id IS NULL) OR (meal_id IS NULL))),
     CONSTRAINT food_entries_cooked_quantity_positive CHECK (((cooked_quantity IS NULL) OR (cooked_quantity > (0)::numeric))),
     CONSTRAINT food_entries_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text)),
@@ -3468,6 +3469,13 @@ COMMENT ON COLUMN public.food_entries.cooked_quantity IS 'Cooked weight eaten, i
 --
 
 COMMENT ON COLUMN public.food_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN food_entries.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.food_entries.added_sugars IS 'Log-time snapshot of the variant''s added_sugars. NULL on rows predating this column or when the variant did not know it.';
 
 
 --
@@ -3601,7 +3609,9 @@ CREATE TABLE public.food_variants (
     water_ml numeric DEFAULT 0,
     alcohol_g numeric DEFAULT 0,
     abv_percent numeric,
+    added_sugars numeric,
     CONSTRAINT food_variants_abv_percent_range CHECK (((abv_percent IS NULL) OR ((abv_percent >= (0)::numeric) AND (abv_percent <= (100)::numeric)))),
+    CONSTRAINT food_variants_added_sugars_nonnegative CHECK (((added_sugars IS NULL) OR (added_sugars >= (0)::numeric))),
     CONSTRAINT food_variants_ai_confidence_check CHECK (((ai_confidence = ANY (ARRAY['high'::text, 'medium'::text, 'low'::text])) OR (ai_confidence IS NULL))),
     CONSTRAINT food_variants_glycemic_index_check CHECK ((glycemic_index = ANY (ARRAY['None'::text, 'Very Low'::text, 'Low'::text, 'Medium'::text, 'High'::text, 'Very High'::text]))),
     CONSTRAINT food_variants_serving_size_positive CHECK ((serving_size > (0)::numeric)),
@@ -3638,6 +3648,13 @@ COMMENT ON COLUMN public.food_variants.abv_percent IS 'Alcohol by volume, 0-100.
 
 
 --
+-- Name: COLUMN food_variants.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.food_variants.added_sugars IS 'Grams of added sugars per serving_size, like sugars. NULL = unknown, which is not the same as 0: an unknown value must not pass the added-sugar warnings.';
+
+
+--
 -- Name: foods; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3658,7 +3675,13 @@ CREATE TABLE public.foods (
     images jsonb DEFAULT '[]'::jsonb NOT NULL,
     notes text,
     client_id uuid,
-    CONSTRAINT foods_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text))
+    fruit_veg_legume_percent numeric,
+    provider_nutriscore_grade text,
+    nutri_score_category text,
+    CONSTRAINT foods_fruit_veg_legume_percent_check CHECK (((fruit_veg_legume_percent IS NULL) OR ((fruit_veg_legume_percent >= (0)::numeric) AND (fruit_veg_legume_percent <= (100)::numeric)))),
+    CONSTRAINT foods_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text)),
+    CONSTRAINT foods_nutri_score_category_check CHECK (((nutri_score_category IS NULL) OR (nutri_score_category = ANY (ARRAY['general'::text, 'beverage'::text, 'fat_oil_nut'::text, 'cheese'::text, 'red_meat'::text])))),
+    CONSTRAINT foods_provider_nutriscore_grade_check CHECK (((provider_nutriscore_grade IS NULL) OR (provider_nutriscore_grade = ANY (ARRAY['a'::text, 'b'::text, 'c'::text, 'd'::text, 'e'::text]))))
 );
 
 
@@ -3674,6 +3697,27 @@ COMMENT ON COLUMN public.foods.notes IS 'Owner-authored markdown reference note 
 --
 
 COMMENT ON COLUMN public.foods.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for foods not created through a replayable client.';
+
+
+--
+-- Name: COLUMN foods.fruit_veg_legume_percent; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.fruit_veg_legume_percent IS 'Share of fruit, vegetables and legumes (0-100) for the Nutri-Score positive component. NULL = unknown, scored as 0.';
+
+
+--
+-- Name: COLUMN foods.provider_nutriscore_grade; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.provider_nutriscore_grade IS 'Nutri-Score grade as published by Open Food Facts. Set only by the server''s import path, never from a client payload. Preferred over the computed grade when present.';
+
+
+--
+-- Name: COLUMN foods.nutri_score_category; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algorithm applies: general, beverage, fat_oil_nut, cheese or red_meat. NULL = general. A volume serving unit never implies a beverage (soup and nut butters are measured by volume too).';
 
 
 --
@@ -3753,11 +3797,19 @@ CREATE TABLE public.goal_presets (
     caffeine_mg numeric,
     alcohol_g numeric,
     target_steps integer,
+    added_sugars numeric,
     protein_g_per_kg numeric(6,3),
     carbs_g_per_kg numeric(6,3),
     fat_g_per_kg numeric(6,3),
     macro_reference_weight_kg numeric(6,3)
 );
+
+
+--
+-- Name: COLUMN goal_presets.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.goal_presets.added_sugars IS 'Daily added-sugars ceiling in grams. NULL means no limit set.';
 
 
 --
@@ -4103,6 +4155,7 @@ CREATE TABLE public.meal_foods (
     caffeine_mg numeric,
     water_ml numeric,
     alcohol_g numeric,
+    added_sugars numeric,
     CONSTRAINT chk_meal_foods_item_type CHECK (((((item_type)::text = 'food'::text) AND (food_id IS NOT NULL) AND (child_meal_id IS NULL)) OR (((item_type)::text = 'meal'::text) AND (food_id IS NULL))))
 );
 
@@ -4126,6 +4179,13 @@ COMMENT ON COLUMN public.meal_foods.water_ml IS 'Log-time snapshot of the varian
 --
 
 COMMENT ON COLUMN public.meal_foods.alcohol_g IS 'Log-time snapshot of the variant''s alcohol_g. NULL on rows predating this column.';
+
+
+--
+-- Name: COLUMN meal_foods.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.meal_foods.added_sugars IS 'Log-time snapshot of the variant''s added_sugars. NULL on rows predating this column.';
 
 
 --
@@ -5850,6 +5910,7 @@ CREATE TABLE public.user_goals (
     caffeine_mg numeric,
     alcohol_g numeric,
     target_steps integer,
+    added_sugars numeric,
     protein_g_per_kg numeric(6,3),
     carbs_g_per_kg numeric(6,3),
     fat_g_per_kg numeric(6,3),
@@ -5869,6 +5930,13 @@ COMMENT ON COLUMN public.user_goals.caffeine_mg IS 'Daily caffeine ceiling in mg
 --
 
 COMMENT ON COLUMN public.user_goals.alcohol_g IS 'Daily ethanol ceiling in grams. NULL means "use the default" (28 g = 2 US standard drinks, the higher of the two sex-specific US Dietary Guidelines figures -- a default that scolds is worse than one the user raises). Displayed as standard drinks via user_preferences.standard_drink_grams.';
+
+
+--
+-- Name: COLUMN user_goals.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_goals.added_sugars IS 'Daily added-sugars ceiling in grams. NULL means no limit set.';
 
 
 --
@@ -6104,6 +6172,7 @@ CREATE TABLE public.user_preferences (
     bac_display_unit text DEFAULT 'permille'::text NOT NULL,
     chat_mcp_server_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     feature_choices jsonb DEFAULT '{}'::jsonb NOT NULL,
+    front_of_pack_region text DEFAULT 'none'::text NOT NULL,
     weight_trend_smoothing text DEFAULT 'sma'::text NOT NULL,
     weight_trend_ema_alpha double precision DEFAULT 0.25 NOT NULL,
     auto_update_macros_with_weigh_in boolean DEFAULT false NOT NULL,
@@ -6134,6 +6203,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
     CONSTRAINT user_preferences_feature_choices_no_cycle CHECK (((NOT (COALESCE((feature_choices -> 'web'::text), '{}'::jsonb) ? 'cycle'::text)) AND (NOT (COALESCE((feature_choices -> 'mobile'::text), '{}'::jsonb) ? 'cycle'::text)))),
     CONSTRAINT user_preferences_feature_choices_platforms CHECK (((jsonb_typeof(feature_choices) = 'object'::text) AND (((feature_choices - 'web'::text) - 'mobile'::text) = '{}'::jsonb) AND (jsonb_typeof(COALESCE((feature_choices -> 'web'::text), '{}'::jsonb)) = 'object'::text) AND (jsonb_typeof(COALESCE((feature_choices -> 'mobile'::text), '{}'::jsonb)) = 'object'::text))),
+    CONSTRAINT user_preferences_front_of_pack_region_check CHECK ((front_of_pack_region = ANY (ARRAY['none'::text, 'brazil'::text, 'chile'::text, 'mexico'::text]))),
     CONSTRAINT user_preferences_hr_zone_custom_floors_check CHECK (((hr_zone_custom_floors IS NULL) OR (array_length(hr_zone_custom_floors, 1) = 5))),
     CONSTRAINT user_preferences_hr_zone_display_count_check CHECK ((hr_zone_display_count = ANY (ARRAY[4, 5]))),
     CONSTRAINT user_preferences_hr_zone_method_check CHECK ((hr_zone_method = ANY (ARRAY['percent_max'::text, 'heart_rate_reserve'::text, 'custom'::text]))),

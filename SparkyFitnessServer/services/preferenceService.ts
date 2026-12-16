@@ -12,6 +12,7 @@ import {
   MAX_CALORIE_SAFETY_FLOOR,
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   CHART_SCALE_MODES,
+  FRONT_OF_PACK_REGIONS,
   TEMPERATURE_UNITS,
   WEIGHT_PREFERENCE_UNITS,
   workoutWeightUnit,
@@ -34,7 +35,12 @@ import {
   type FeatureChoicesPatch,
   type UserPreferencesMutator,
   userPreferencesMutatorSchema,
+  addMonths,
+  compareDays,
+  todayInZone,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
 } from '@workspace/shared';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 /** The subset of preference fields `validateGoalMode` inspects. */
 type GoalModePreferenceInput = Partial<
@@ -52,8 +58,8 @@ type CalorieSafetyFloorPreferenceInput = Partial<
     'calorie_safety_floor_mode' | 'calorie_safety_floor_value'
   >
 >;
-type ChartScaleModePreferenceInput = Partial<
-  Pick<UserPreferencesMutator, 'chart_scale_mode'>
+type EnumPreferenceInput = Partial<
+  Pick<UserPreferencesMutator, 'chart_scale_mode' | 'front_of_pack_region'>
 >;
 
 function validateActivityPreferences(
@@ -126,6 +132,90 @@ function validateCalorieCycling(
     );
   }
 }
+/** Exercise calorie split (#1955): a known mode and 3 percentages adding to 100. */
+function validateExerciseMacroSplit(
+  preferences: Pick<
+    UserPreferencesMutator,
+    'exercise_macro_split_mode' | 'exercise_macro_split'
+  >
+): void {
+  const { shape } = userPreferencesMutatorSchema;
+  if (
+    preferences.exercise_macro_split_mode !== undefined &&
+    !shape.exercise_macro_split_mode.safeParse(
+      preferences.exercise_macro_split_mode
+    ).success
+  ) {
+    throw Object.assign(
+      new Error(
+        `Invalid exercise_macro_split_mode: '${String(preferences.exercise_macro_split_mode)}'`
+      ),
+      { status: 400 }
+    );
+  }
+  if (
+    preferences.exercise_macro_split !== undefined &&
+    !shape.exercise_macro_split.safeParse(preferences.exercise_macro_split)
+      .success
+  ) {
+    throw Object.assign(
+      new Error(
+        'exercise_macro_split must be 3 whole percentages (protein, carbs, fat) that add up to 100.'
+      ),
+      { status: 400 }
+    );
+  }
+}
+
+/**
+ * Breastfeeding (#1929): a known feeding type, a birth date that is a real day,
+ * not in the future and at most 3 years back, and an own number within range.
+ * Messages never repeat the date.
+ */
+async function validateBreastfeeding(
+  userId: string,
+  preferences: Pick<
+    UserPreferencesMutator,
+    | 'breastfeeding_mode'
+    | 'breastfeeding_baby_birth_date'
+    | 'breastfeeding_kcal_override'
+    | 'timezone'
+  >
+): Promise<void> {
+  const { shape } = userPreferencesMutatorSchema;
+  const fail = (message: string): never => {
+    throw Object.assign(new Error(message), { status: 400 });
+  };
+  if (
+    preferences.breastfeeding_mode !== undefined &&
+    !shape.breastfeeding_mode.safeParse(preferences.breastfeeding_mode).success
+  ) {
+    fail("breastfeeding_mode must be 'off', 'exclusive' or 'partial'.");
+  }
+  if (
+    preferences.breastfeeding_kcal_override !== undefined &&
+    !shape.breastfeeding_kcal_override.safeParse(
+      preferences.breastfeeding_kcal_override
+    ).success
+  ) {
+    fail('breastfeeding_kcal_override must be a whole number from 0 to 1500.');
+  }
+  const birthDate = preferences.breastfeeding_baby_birth_date;
+  if (birthDate === undefined || birthDate === null) return;
+  if (!shape.breastfeeding_baby_birth_date.safeParse(birthDate).success) {
+    fail('breastfeeding_baby_birth_date must be a date (YYYY-MM-DD).');
+  }
+  const today = todayInZone(
+    preferences.timezone || (await loadUserTimezone(userId))
+  );
+  if (compareDays(birthDate, today) > 0) {
+    fail('breastfeeding_baby_birth_date cannot be in the future.');
+  }
+  if (compareDays(birthDate, addMonths(today, -36)) < 0) {
+    fail('breastfeeding_baby_birth_date cannot be more than 3 years ago.');
+  }
+}
+
 /** Estimated blood alcohol settings: a known formula and unit, and a rate within range. */
 function validateBloodAlcoholPreferences(
   preferences: Pick<
@@ -350,21 +440,21 @@ async function validateCalorieSafetyFloor(
     }
   }
 }
-async function validateChartScaleMode(
-  preferenceData: ChartScaleModePreferenceInput
-) {
-  if (
-    preferenceData.chart_scale_mode !== undefined &&
-    !(CHART_SCALE_MODES as readonly string[]).includes(
-      preferenceData.chart_scale_mode
-    )
-  ) {
-    throw Object.assign(
-      new Error(
-        `Invalid chart_scale_mode: '${preferenceData.chart_scale_mode}'. Must be one of: ${CHART_SCALE_MODES.join(', ')}.`
-      ),
-      { status: 400 }
-    );
+const ENUM_PREFERENCES: Record<keyof EnumPreferenceInput, readonly string[]> = {
+  chart_scale_mode: CHART_SCALE_MODES,
+  front_of_pack_region: FRONT_OF_PACK_REGIONS,
+};
+async function validateEnumPreferences(preferenceData: EnumPreferenceInput) {
+  for (const [field, allowed] of Object.entries(ENUM_PREFERENCES)) {
+    const value = preferenceData[field as keyof EnumPreferenceInput];
+    if (value !== undefined && !allowed.includes(value)) {
+      throw Object.assign(
+        new Error(
+          `Invalid ${field}: ${typeof value === 'string' ? `'${value}'` : typeof value}. Must be one of: ${allowed.join(', ')}.`
+        ),
+        { status: 400 }
+      );
+    }
   }
 }
 function assertValidTemperatureUnit(
@@ -438,11 +528,17 @@ function getDefaultPreferences() {
     calorie_safety_floor_mode: 'standard',
     calorie_safety_floor_value: DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
     chart_scale_mode: DEFAULT_CHART_SCALE_MODE,
+    front_of_pack_region: 'none',
     default_temperature_unit: DEFAULT_TEMPERATURE_UNIT,
     default_glucose_unit: DEFAULT_GLUCOSE_UNIT,
     goal_mode_weekly_change_kg: 0,
     calorie_cycling_mode: 'off',
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
+    exercise_macro_split_mode: 'goal',
+    exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
+    breastfeeding_mode: 'off',
+    breastfeeding_baby_birth_date: null,
+    breastfeeding_kcal_override: null,
     weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
     weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
     default_food_quantity_mode: DEFAULT_FOOD_QUANTITY_MODE,
@@ -475,10 +571,12 @@ async function updateUserPreferences(
     await validateGoalMode(preferenceData);
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
+    validateExerciseMacroSplit(preferenceData);
+    await validateBreastfeeding(targetUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
     validateFoodLoggingPreferences(preferenceData);
-    await validateChartScaleMode(preferenceData);
+    await validateEnumPreferences(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
@@ -530,6 +628,10 @@ const OWNER_ONLY_PREFERENCE_FIELDS = [
   'hr_zone_method',
   'hr_zone_custom_floors',
   'hr_zone_display_count',
+  // The baby's birth date and the rest of the breastfeeding setting (#1929).
+  'breastfeeding_mode',
+  'breastfeeding_baby_birth_date',
+  'breastfeeding_kcal_override',
 ] as const;
 async function getUserPreferences(
   authenticatedUserId: string | undefined,
@@ -545,8 +647,8 @@ async function getUserPreferences(
       ...preferences,
       time_format: preferences.time_format ?? 'h:mm A',
     });
-    // Heart rate zone settings are owner-only: a switched delegate reads the
-    // rest of the preferences but never these.
+    // Heart rate zone and breastfeeding settings are owner-only: a switched
+    // delegate reads the rest of the preferences but never these.
     if (authenticatedUserId && authenticatedUserId !== targetUserId) {
       for (const field of OWNER_ONLY_PREFERENCE_FIELDS) {
         delete result[field];
@@ -603,10 +705,12 @@ async function upsertUserPreferences(
     await validateGoalMode(preferenceData);
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
+    validateExerciseMacroSplit(preferenceData);
+    await validateBreastfeeding(authenticatedUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
     validateFoodLoggingPreferences(preferenceData);
-    await validateChartScaleMode(preferenceData);
+    await validateEnumPreferences(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);

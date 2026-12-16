@@ -265,6 +265,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.coachingSignals === prev.coachingSignals &&
         state.declinedAdaptive === prev.declinedAdaptive &&
         state.weightUnit === prev.weightUnit &&
+        state.exerciseUnits === prev.exerciseUnits &&
         state.workoutFormat === prev.workoutFormat
       ) {
         return;

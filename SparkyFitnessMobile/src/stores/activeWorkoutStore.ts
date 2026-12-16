@@ -59,6 +59,11 @@ import type {
   PrBaselineEntry,
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
+import {
+  toggleWorkoutUnits,
+  type ExerciseUnitKind,
+  type ExerciseUnits,
+} from '../utils/exerciseUnits';
 import { buildExerciseReorderItems } from '../utils/workoutSupersets';
 import {
   addNotificationResponseListener,
@@ -738,6 +743,15 @@ export interface ActiveWorkoutState {
    */
   weightUnit: 'kg' | 'lbs';
   /**
+   * Workout-wide unit switch (#4049) under `WORKOUT_UNITS_KEY`, applied to
+   * every exercise, including ones added later. An entry keyed by a session
+   * exercise id is a per-exercise override kept only from older persisted
+   * workouts. A key exists only while the unit differs from the preference
+   * (`weightUnit` here, the distance preference at the call site). Lasts until
+   * the workout ends; never written to the preference.
+   */
+  exerciseUnits: ExerciseUnits;
+  /**
    * Preset this live workout was started from, plus the server config it
    * lives on — preset ids are numeric and collide across configured servers,
    * and switching the active server doesn't clear this store. Both feed the
@@ -833,6 +847,16 @@ export interface ActiveWorkoutState {
   setAdaptiveDeclined: (entryId: string, declined: boolean) => void;
   /** Keep ramp rounding in step with a mid-workout unit preference change. */
   setWeightUnit: (unit: 'kg' | 'lbs') => void;
+  /**
+   * Switch the whole workout to the other unit of this exercise: kg/lb
+   * (`weight`) or km/mi (`distance`). A carry flips both together. `preferredDistance` is the account preference; the
+   * store only holds the weight preference.
+   */
+  switchExerciseUnit: (
+    entryId: string,
+    kind: ExerciseUnitKind,
+    preferredDistance: 'km' | 'miles'
+  ) => void;
   /**
    * Ends the live workout. `discarded` marks it as thrown away rather than
    * finished, which the watch bridge reads (`consumeWorkoutDiscarded`) so the
@@ -1161,6 +1185,7 @@ const initialData: Pick<
   | 'coachingSignals'
   | 'declinedAdaptive'
   | 'weightUnit'
+  | 'exerciseUnits'
   | 'sourcePresetId'
   | 'sourceServerConfigId'
   | 'workoutFormat'
@@ -1216,6 +1241,7 @@ const initialData: Pick<
   coachingSignals: {},
   declinedAdaptive: {},
   weightUnit: 'kg',
+  exerciseUnits: {},
   sourcePresetId: null,
   sourceServerConfigId: null,
   workoutFormat: 'standard',
@@ -1535,6 +1561,7 @@ function adoptAssumedSetValues(
     | 'coachingSignals'
     | 'declinedAdaptive'
     | 'weightUnit'
+    | 'exerciseUnits'
     | 'workoutFormat'
   >,
   setId: string
@@ -2188,6 +2215,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           previousSessionSets: {},
           earlierSessionSets: {},
           exerciseConfigs,
+          exerciseUnits: {},
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
           declinedAdaptive: {},
@@ -2277,6 +2305,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           earlierSessionSets: {},
           // Nor its preset progression/ramp settings — same as the plan.
           exerciseConfigs: {},
+          exerciseUnits: {},
           coachingSignals: {},
           declinedAdaptive: {},
           // Nor was it started from a preset this session — no update-preset
@@ -2533,6 +2562,27 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
       setWeightUnit: (unit) => {
         if (get().weightUnit !== unit) set({ weightUnit: unit });
+      },
+
+      switchExerciseUnit: (entryId, kind, preferredDistance) => {
+        const state = get();
+        const entry = state.session?.exercises.find((e) => e.id === entryId);
+        if (!entry) return;
+        // A carry marks weight and distance as one pair: kg + m or lb + yd.
+        const kinds: ExerciseUnitKind[] = isWeightDistanceModality(
+          resolveSnapshotModality(entry.exercise_snapshot)
+        )
+          ? ['weight', 'distance']
+          : [kind];
+        set({
+          exerciseUnits: toggleWorkoutUnits(
+            state.exerciseUnits,
+            entryId,
+            kinds,
+            state.weightUnit,
+            preferredDistance
+          ),
+        });
       },
 
       clearWorkout: (options) => {
@@ -3559,7 +3609,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...session,
           exercises: session.exercises.filter((e) => e.id !== entryId),
         };
-        set(buildSessionEditState(state, next));
+        const { [entryId]: _removedUnits, ...exerciseUnits } =
+          state.exerciseUnits;
+        set({ ...buildSessionEditState(state, next), exerciseUnits });
       },
 
       replaceExercise: (entryId, exercise) => {
@@ -4435,6 +4487,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         coachingSignals: state.coachingSignals,
         declinedAdaptive: state.declinedAdaptive,
         weightUnit: state.weightUnit,
+        exerciseUnits: state.exerciseUnits,
         // The preset link feeds the finish prompt; survives a cold start.
         sourcePresetId: state.sourcePresetId,
         sourceServerConfigId: state.sourceServerConfigId,

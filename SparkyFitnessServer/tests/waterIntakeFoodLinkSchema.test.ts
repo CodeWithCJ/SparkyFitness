@@ -31,6 +31,7 @@ const baseWaterIntakeEntry = {
   created_by_user_id: null,
   logged_at: new Date(),
   hydration_factor: null,
+  food_entry_meal_id: null,
 };
 
 describe('waterIntakeEntriesSchema — food_entry_id', () => {
@@ -139,6 +140,7 @@ describe('water_ml round-trips through all three schema variants of each table',
       iron: 0,
       caffeine_mg: 0,
       alcohol_g: null,
+      added_sugars: null,
       glycemic_index: null,
       updated_by_user_id: null,
       meal_id: null,

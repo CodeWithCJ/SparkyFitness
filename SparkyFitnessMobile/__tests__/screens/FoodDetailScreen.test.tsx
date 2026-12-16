@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   pressAction,
@@ -8,12 +8,20 @@ import {
   findHeaderItemByAccessibilityLabel,
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { FoodHealthScore } from '@workspace/shared';
 import FoodDetailScreen from '../../src/screens/FoodDetailScreen';
+import { fetchFoodHealthScore } from '../../src/services/api/foodsApi';
+import {
+  scoreFoodForServing,
+  type FoodInfoItem,
+} from '../../src/types/foodInfo';
+import type { FoodVariantDetail } from '../../src/types/foods';
 import {
   useDeleteFood,
   useDeleteFoodVariant,
   useFavorites,
   useFoodVariants,
+  usePreferences,
   useProfile,
   useServerConnection,
   useSetDefaultFoodVariant,
@@ -61,6 +69,12 @@ jest.mock('../../src/hooks', () => ({
   })),
 }));
 
+let mockNutriScoreOn = false;
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreOn,
+  }),
+}));
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -82,6 +96,7 @@ jest.mock('uniwind', () => ({
 
 jest.mock('../../src/services/api/foodsApi', () => ({
   updateFood: jest.fn(),
+  fetchFoodHealthScore: jest.fn(),
   getFoodDeletionImpact: jest.fn().mockResolvedValue({
     foodEntriesCount: 0,
     mealFoodsCount: 0,
@@ -549,6 +564,62 @@ describe('FoodDetailScreen', () => {
     });
   });
 
+  describe('Nutri-Score and front-of-pack warnings', () => {
+    const healthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: {
+        brazil: ['added_sugars', 'sodium'],
+        chile: ['calories'],
+        mexico: [],
+      },
+    };
+    const withPreferences = (preferences: Record<string, unknown>) =>
+      (usePreferences as jest.Mock).mockReturnValue({
+        preferences,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+
+    afterEach(() => {
+      mockNutriScoreOn = false;
+    });
+
+    it('hides the badge and the warnings while Nutri-Score and the region are off', () => {
+      withPreferences({});
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('nutri-score-badge')).toBeNull();
+      expect(screen.queryByTestId('front-of-pack-warnings-brazil')).toBeNull();
+    });
+
+    it('shows the badge once the Nutri-Score feature is on', () => {
+      mockNutriScoreOn = true;
+      withPreferences({});
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.getByTestId('nutri-score-badge')).toBeTruthy();
+      expect(screen.queryByTestId('front-of-pack-warnings-brazil')).toBeNull();
+    });
+
+    it('shows the warnings of the chosen region only', () => {
+      withPreferences({ front_of_pack_region: 'brazil' });
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('nutri-score-badge')).toBeNull();
+      expect(screen.getByText('High in added sugar')).toBeTruthy();
+      expect(screen.getByText('High in sodium')).toBeTruthy();
+      expect(screen.queryByText('High in calories')).toBeNull();
+    });
+
+    it('renders nothing for a region with no warnings', () => {
+      withPreferences({ front_of_pack_region: 'mexico' });
+      const screen = renderScreen({ healthScore });
+
+      expect(screen.queryByTestId('front-of-pack-warnings-mexico')).toBeNull();
+    });
+  });
+
   it('sets a non-default serving as default and deletes a non-default serving', async () => {
     const setDefaultVariant = jest.fn().mockResolvedValue({});
     const deleteVariant = jest.fn().mockResolvedValue({ message: 'deleted' });
@@ -633,6 +704,240 @@ describe('FoodDetailScreen', () => {
     });
 
     alertSpy.mockRestore();
+  });
+
+  describe('health score after a default-serving change', () => {
+    const computedGrade: FoodHealthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+    const newDefault: FoodVariantDetail = {
+      id: 'variant-2',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 60,
+      protein: 10,
+      carbs: 4,
+      fat: 0,
+      saturated_fat: 0,
+      sugars: 4,
+      sodium: 40,
+      is_default: false,
+    };
+    const mockFetchFoodHealthScore =
+      fetchFoodHealthScore as jest.MockedFunction<typeof fetchFoodHealthScore>;
+
+    const providerGrade: FoodHealthScore = {
+      nutri_score: { grade: 'a', score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+
+    const pressSetDefault = async (
+      shownScore = computedGrade,
+      setDefaultVariant = jest.fn().mockResolvedValue({})
+    ) => {
+      mockNutriScoreOn = true;
+      mockUseSetDefaultFoodVariant.mockReturnValue({
+        setDefaultVariant,
+        isPending: false,
+      });
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 1,
+            serving_unit: 'cup',
+            calories: 100,
+            protein: 15,
+            carbs: 6,
+            fat: 0,
+            is_default: true,
+          },
+          newDefault,
+        ],
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const screen = renderScreen({ healthScore: shownScore });
+      fireEvent.press(screen.getByText('100 g (60 cal)'));
+      fireEvent.press(await screen.findByText('Set as default'));
+      return screen;
+    };
+
+    const setNewDefault = async (
+      shownScore = computedGrade,
+      setDefaultVariant = jest.fn().mockResolvedValue({})
+    ) => {
+      const screen = await pressSetDefault(shownScore, setDefaultVariant);
+      await waitFor(() =>
+        expect(mockFetchFoodHealthScore).toHaveBeenCalledWith('food-1')
+      );
+      return screen;
+    };
+
+    const showSavedEdit = (
+      screen: Awaited<ReturnType<typeof pressSetDefault>>,
+      healthScore: FoodHealthScore
+    ) =>
+      screen.rerender(
+        <QueryClientProvider client={queryClient}>
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodDetailScreen
+              navigation={navigation}
+              route={
+                buildRouteWithParams({
+                  updatedItem: { ...baseItem, healthScore },
+                }) as any
+              }
+            />
+          </SafeAreaProvider>
+        </QueryClientProvider>
+      );
+
+    afterEach(() => {
+      mockNutriScoreOn = false;
+    });
+
+    it('shows the score the server holds after the save', async () => {
+      mockFetchFoodHealthScore.mockResolvedValue(providerGrade);
+
+      const screen = await setNewDefault();
+
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
+
+    it('estimates the score on the phone when the server score cannot be read', async () => {
+      mockFetchFoodHealthScore.mockResolvedValue(undefined);
+      const estimate = scoreFoodForServing(
+        { ...baseItem, healthScore: computedGrade } as FoodInfoItem,
+        newDefault
+      ).nutri_score;
+
+      const screen = await setNewDefault();
+
+      expect(estimate?.grade).not.toBe(computedGrade.nutri_score?.grade);
+      expect(
+        await screen.findByLabelText(
+          `Nutri-Score ${estimate?.grade.toUpperCase()} (calculated from nutrients)`
+        )
+      ).toBeTruthy();
+    });
+
+    it('does not carry the provider grade into the estimate for a new default', async () => {
+      mockFetchFoodHealthScore.mockResolvedValue(undefined);
+
+      const screen = await setNewDefault(providerGrade);
+
+      expect(
+        await screen.findByLabelText(/calculated from nutrients/)
+      ).toBeTruthy();
+      expect(
+        screen.queryByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeNull();
+    });
+
+    it('ignores the score of a default change a later one superseded', async () => {
+      let answerFirst: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            answerFirst = resolve;
+          })
+        )
+        .mockResolvedValueOnce(providerGrade);
+
+      const screen = await setNewDefault();
+      fireEvent.press(await screen.findByText('Set as default'));
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        answerFirst(computedGrade);
+      });
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      expect(screen.queryByLabelText(/Nutri-Score D/)).toBeNull();
+    });
+
+    it('keeps the score of a default change when a later attempt fails', async () => {
+      let answerFirst: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        })
+      );
+      const setDefaultVariant = jest
+        .fn()
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error('offline'));
+
+      const screen = await setNewDefault(computedGrade, setDefaultVariant);
+      fireEvent.press(await screen.findByText('Set as default'));
+      await waitFor(() => expect(setDefaultVariant).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        answerFirst(providerGrade);
+      });
+
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
+
+    it('keeps the score a saved edit returned over an older default change read', async () => {
+      let answerDefaultChange: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerDefaultChange = resolve;
+        })
+      );
+
+      const screen = await setNewDefault(computedGrade);
+      showSavedEdit(screen, providerGrade);
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        answerDefaultChange(computedGrade);
+      });
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
+
+    it('keeps the score of an edit saved while the default change was pending', async () => {
+      let finishDefaultChange: () => void = () => {};
+      const setDefaultVariant = jest.fn().mockReturnValueOnce(
+        new Promise<object>((resolve) => {
+          finishDefaultChange = () => resolve({});
+        })
+      );
+      mockFetchFoodHealthScore.mockResolvedValue(undefined);
+
+      const screen = await pressSetDefault(computedGrade, setDefaultVariant);
+      await waitFor(() => expect(setDefaultVariant).toHaveBeenCalled());
+      showSavedEdit(screen, providerGrade);
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        finishDefaultChange();
+      });
+      await waitFor(() =>
+        expect(mockFetchFoodHealthScore).toHaveBeenCalledWith('food-1')
+      );
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
   });
 
   it('hides serving management actions when user does not own the food', () => {

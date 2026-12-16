@@ -4,6 +4,8 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { UnitCombobox } from '@/components/UnitCombobox';
+import { FoodUnitAmountDialog } from './FoodUnitAmountDialog';
 import {
   Select,
   SelectContent,
@@ -21,6 +23,7 @@ import {
   OVERALL_CONFIDENCE_LABELS,
   shouldOfferAiConversion,
   type AiConfidence,
+  type FoodPortionDefinition,
   type ConfidenceTone,
 } from '@workspace/shared';
 import { UNIT_GROUPS } from '@/constants/foodForm';
@@ -126,6 +129,14 @@ interface VariantCardProps {
   ) => void;
   onDuplicate: (index: number) => void;
   onRemove: (index: number) => void;
+  /** Lets a name typed in the unit list become a unit; omit to hide it. */
+  typedUnit?: {
+    existingUnits: readonly string[];
+    /** Unit a portion's size is entered in; null without a g or ml serving. */
+    portionUnit: 'g' | 'ml' | null;
+    onAddPortion: (definition: FoodPortionDefinition) => boolean;
+    onUseUnit: (index: number, name: string) => void;
+  };
 }
 
 export function VariantCard({
@@ -149,6 +160,7 @@ export function VariantCard({
   onUpdate,
   onDuplicate,
   onRemove,
+  typedUnit,
 }: VariantCardProps) {
   const { t } = useTranslation();
   const equivalents = useMemo(
@@ -156,6 +168,13 @@ export function VariantCard({
     [variant.equivalents]
   );
   const [allergenInput, setAllergenInput] = useState('');
+  const [newUnitName, setNewUnitName] = useState<string | null>(null);
+
+  // Without a g or ml serving there is nothing to measure the unit against.
+  const createUnit = (name: string) => {
+    if (typedUnit?.portionUnit) setNewUnitName(name);
+    else typedUnit?.onUseUnit(index, name);
+  };
 
   const customUnitsForDropdown = useMemo(() => {
     const standardUnits = new Set(UNIT_GROUPS.flatMap((group) => group.units));
@@ -187,6 +206,44 @@ export function VariantCard({
     if (!trimmed || currentAllergens.includes(trimmed)) return;
     onUpdate(index, 'allergens', [...currentAllergens, trimmed]);
     setAllergenInput('');
+  };
+
+  const unitItem = (unit: string) => {
+    const matchedAi = savedAiUnits?.find((entry) => entry.unit === unit);
+    const showCompatibilityCheck =
+      showCompatibleUnitIndicators &&
+      compatibleUnits.includes(unit) &&
+      !matchedAi;
+    return {
+      value: unit,
+      label: unit,
+      content: (
+        <>
+          {unit}
+          {showCompatibilityCheck && (
+            <Check
+              data-testid={`compatible-unit-option-${index}-${unit}`}
+              className="h-3 w-3 text-green-500"
+            />
+          )}
+          {matchedAi && (
+            <Sparkles
+              data-testid={`ai-unit-option-indicator-${index}-${unit}`}
+              className={`h-3 w-3 ${AI_SPARKLE_TONE_CLASSES[CONFIDENCE_TONES[matchedAi.confidence]]}`}
+              aria-label={t(
+                'foodSearch.variantCard.aiEstimateConfidence',
+                'AI estimate ({{confidence}} confidence)',
+                {
+                  confidence: OVERALL_CONFIDENCE_LABELS[matchedAi.confidence],
+                }
+              )}
+              fill="currentColor"
+              strokeWidth={0.75}
+            />
+          )}
+        </>
+      ),
+    };
   };
 
   const removeAllergen = (name: string) => {
@@ -278,113 +335,53 @@ export function VariantCard({
               <Label htmlFor={`serving-unit-${index}`}>
                 {t('foodSearch.variantCard.unitType', 'Unit Type')}
               </Label>
-              <Select
+              <UnitCombobox
+                id={`serving-unit-${index}`}
+                className="w-32"
                 value={variant.serving_unit}
-                onValueChange={(value) =>
-                  onUpdate(index, 'serving_unit', value)
-                }
-              >
-                <SelectTrigger id={`serving-unit-${index}`} className="w-32">
-                  {/* Render only the unit text in the trigger — never the
-                      AI indicator. AI provenance lives in the dropdown items
-                      and the "Nutrition per X Y" header badge. */}
-                  <SelectValue>{variant.serving_unit}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {UNIT_GROUPS.map((group) => (
-                    <SelectGroup key={group.label}>
-                      <SelectLabel>{group.label}</SelectLabel>
-                      {group.units.map((unit) => {
-                        const compatible =
-                          showCompatibleUnitIndicators &&
-                          compatibleUnits.includes(unit);
-                        const matchedAi = savedAiUnits?.find(
-                          (entry) => entry.unit === unit
-                        );
-                        const showCompatibilityCheck = compatible && !matchedAi;
-                        return (
-                          <SelectItem key={unit} value={unit}>
-                            <span className="flex items-center gap-1.5">
-                              {unit}
-                              {showCompatibilityCheck && (
-                                <Check
-                                  data-testid={`compatible-unit-option-${index}-${unit}`}
-                                  className="h-3 w-3 text-green-500"
-                                />
-                              )}
-                              {matchedAi && (
-                                <Sparkles
-                                  data-testid={`ai-unit-option-indicator-${index}-${unit}`}
-                                  className={`h-3 w-3 ${AI_SPARKLE_TONE_CLASSES[CONFIDENCE_TONES[matchedAi.confidence]]}`}
-                                  aria-label={t(
-                                    'foodSearch.variantCard.aiEstimateConfidence',
-                                    'AI estimate ({{confidence}} confidence)',
-                                    {
-                                      confidence:
-                                        OVERALL_CONFIDENCE_LABELS[
-                                          matchedAi.confidence
-                                        ],
-                                    }
-                                  )}
-                                  fill="currentColor"
-                                  strokeWidth={0.75}
-                                />
-                              )}
-                            </span>
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectGroup>
-                  ))}
-                  {customUnitsForDropdown.length > 0 && (
-                    <SelectGroup key="custom-units">
-                      <SelectLabel>
-                        {t('foodSearch.variantCard.custom', 'Custom')}
-                      </SelectLabel>
-                      {customUnitsForDropdown.map((unit) => {
-                        const compatible =
-                          showCompatibleUnitIndicators &&
-                          compatibleUnits.includes(unit);
-                        const matchedAi = savedAiUnits?.find(
-                          (entry) => entry.unit === unit
-                        );
-                        const showCompatibilityCheck = compatible && !matchedAi;
-                        return (
-                          <SelectItem key={unit} value={unit}>
-                            <span className="flex items-center gap-1.5">
-                              {unit}
-                              {showCompatibilityCheck && (
-                                <Check
-                                  data-testid={`compatible-unit-option-${index}-${unit}`}
-                                  className="h-3 w-3 text-green-500"
-                                />
-                              )}
-                              {matchedAi && (
-                                <Sparkles
-                                  data-testid={`ai-unit-option-indicator-${index}-${unit}`}
-                                  className={`h-3 w-3 ${AI_SPARKLE_TONE_CLASSES[CONFIDENCE_TONES[matchedAi.confidence]]}`}
-                                  aria-label={t(
-                                    'foodSearch.variantCard.aiEstimateConfidence',
-                                    'AI estimate ({{confidence}} confidence)',
-                                    {
-                                      confidence:
-                                        OVERALL_CONFIDENCE_LABELS[
-                                          matchedAi.confidence
-                                        ],
-                                    }
-                                  )}
-                                  fill="currentColor"
-                                  strokeWidth={0.75}
-                                />
-                              )}
-                            </span>
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectGroup>
-                  )}
-                </SelectContent>
-              </Select>
+                // Only the unit text closed: AI provenance lives in the list
+                // and the "Nutrition per X Y" header badge.
+                triggerContent={variant.serving_unit}
+                groups={[
+                  ...UNIT_GROUPS.map((group) => ({
+                    label: group.label,
+                    items: group.units.map(unitItem),
+                  })),
+                  ...(customUnitsForDropdown.length > 0
+                    ? [
+                        {
+                          label: t('foodSearch.variantCard.custom', 'Custom'),
+                          items: customUnitsForDropdown.map(unitItem),
+                        },
+                      ]
+                    : []),
+                ]}
+                onSelect={(value) => onUpdate(index, 'serving_unit', value)}
+                onCreate={typedUnit ? createUnit : undefined}
+                existingUnits={typedUnit?.existingUnits}
+              />
+              {typedUnit?.portionUnit && (
+                <FoodUnitAmountDialog
+                  name={newUnitName}
+                  unit={typedUnit.portionUnit}
+                  allowSkip
+                  onSave={(amount) => {
+                    if (!newUnitName || !typedUnit.portionUnit) return;
+                    const added = typedUnit.onAddPortion({
+                      name: newUnitName,
+                      amount,
+                      unit: typedUnit.portionUnit,
+                    });
+                    if (!added) throw new Error('The portion was not added');
+                    setNewUnitName(null);
+                  }}
+                  onSkip={() => {
+                    if (newUnitName) typedUnit.onUseUnit(index, newUnitName);
+                    setNewUnitName(null);
+                  }}
+                  onClose={() => setNewUnitName(null)}
+                />
+              )}
             </div>
           </div>
 

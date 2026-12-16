@@ -342,4 +342,24 @@ describe('USDA mapping & Vitamin A verification (#2936)', () => {
     expect(v100?.carbs).toBe(5.9);
     expect(v100?.sodium).toBe(340);
   });
+
+  it('keeps a nutrient row without an amount unknown instead of 0', () => {
+    const usdaFood: UsdaFood = {
+      fdcId: 1,
+      description: 'Juice',
+      foodNutrients: [
+        { nutrientId: 1008, value: 45 },
+        { nutrientId: 1235 },
+        { nutrientId: 2000 },
+        { nutrientId: 1093 },
+      ],
+    };
+
+    const v100 = mapUsdaBarcodeProduct(usdaFood).variants.find(
+      (v) => v.serving_size === 100
+    );
+    expect(v100?.added_sugars).toBeNull();
+    expect(v100?.sugars).toBeNull();
+    expect(v100?.sodium).toBeNull();
+  });
 });

@@ -5,6 +5,7 @@ import React, {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { exerciseWeightUnit } from '../utils/exerciseUnits';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { View, Text, Pressable, Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -436,6 +437,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   const earlierSessionSets = useActiveWorkoutStore((s) => s.earlierSessionSets);
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
+  const exerciseUnits = useActiveWorkoutStore((s) => s.exerciseUnits);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   const {
     state: restState,
@@ -632,6 +634,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
       plannedSetValues,
       exerciseConfigs,
       weightUnit,
+      exerciseUnits,
       workoutFormat,
     }
   );
@@ -647,7 +650,16 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
             number: activeSetDescription.setNumber,
             count: activeSetDescription.setCount,
           }),
-          loadText: formatSetLoad(activeSetDescription, weightUnit, t) ?? '',
+          loadText:
+            formatSetLoad(
+              activeSetDescription,
+              exerciseWeightUnit(
+                exerciseUnits,
+                activeSetDescription.entryId,
+                weightUnit
+              ),
+              t
+            ) ?? '',
         };
 
   useEffect(() => {

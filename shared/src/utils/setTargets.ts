@@ -18,6 +18,7 @@ import {
   decideAdaptiveAdjustment,
   type AdaptiveAdjustment,
 } from './adaptiveCoaching.ts';
+import { exerciseWeightUnit, type ExerciseUnits } from './exerciseUnits.ts';
 import { isWarmupOrDropSetType, isWarmupSetType } from './dropSetCalculator.ts';
 import {
   keptWeightOnMachineStackKg,
@@ -623,6 +624,8 @@ export interface LiveAssumeSources {
   plannedSetValues: Record<string, PlannedSetValues>;
   exerciseConfigs?: Record<string, LiveExerciseConfig>;
   weightUnit?: 'kg' | 'lbs';
+  /** Per-exercise unit switches (#4049); an exercise's own unit wins. */
+  exerciseUnits?: ExerciseUnits;
   workoutFormat?: WorkoutFormat;
   /** Adaptive signals per library `exercise_id` (issue #1560). */
   coachingSignals?: Record<string, ExerciseCoachingSignal | null>;
@@ -675,7 +678,11 @@ export function resolveLiveAssumedSetValues(
     exercise.exercise_id
   ) ?? []
 ): AssumedSetValues[] {
-  const weightUnit = sources.weightUnit ?? 'kg';
+  const weightUnit = exerciseWeightUnit(
+    sources.exerciseUnits,
+    String(exercise.id),
+    sources.weightUnit ?? 'kg'
+  );
   const config = sources.exerciseConfigs?.[String(exercise.id)];
   const progression =
     config == null
