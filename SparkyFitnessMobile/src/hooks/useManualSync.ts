@@ -195,6 +195,8 @@ export function useManualSync() {
       if (!serverId) return;
       const store = useManualSyncStatusStore.getState();
       const startEpoch = store.epoch;
+      const startServerEpoch = store.serverEpoch[serverId] ?? 0;
+      const runId = `${Date.now()}-${Math.random()}`;
       const records = store.byServer[serverId] ?? {};
       const isRunning = (key: string) => records[key]?.running === true;
       if (isRunning(target)) return;
@@ -208,20 +210,25 @@ export function useManualSync() {
       if (rowsToSync.length === 0) return;
 
       const typesRunning = [...new Set(rowsToSync.map((r) => r.provider_type))];
-      store.begin(serverId, [
-        ...typesRunning,
-        ...(target === SYNC_ALL_KEY ? [SYNC_ALL_KEY] : []),
-      ]);
+      store.begin(
+        serverId,
+        [...typesRunning, ...(target === SYNC_ALL_KEY ? [SYNC_ALL_KEY] : [])],
+        runId
+      );
       const settledAt = new Map<string, number>();
       let accountChanged = false;
+      const hasContextChanged = async () => {
+        const current = useManualSyncStatusStore.getState();
+        return (
+          current.epoch !== startEpoch ||
+          (current.serverEpoch[serverId] ?? 0) !== startServerEpoch ||
+          (await getActiveServerConfigId()) !== serverId
+        );
+      };
       const results = await runManualSync(
         rowsToSync,
         async (request, item) => {
-          if (
-            accountChanged ||
-            useManualSyncStatusStore.getState().epoch !== startEpoch ||
-            (await getActiveServerConfigId()) !== serverId
-          ) {
+          if (accountChanged || (await hasContextChanged())) {
             accountChanged = true;
             throw new Error('SERVER_CHANGED');
           }
@@ -238,10 +245,7 @@ export function useManualSync() {
         manualSyncErrorOf
       );
       const batchFinishedAt = Date.now();
-      const identityChanged =
-        accountChanged ||
-        useManualSyncStatusStore.getState().epoch !== startEpoch ||
-        (await getActiveServerConfigId()) !== serverId;
+      const identityChanged = accountChanged || (await hasContextChanged());
       const finish = useManualSyncStatusStore.getState().finish;
       for (const type of typesRunning) {
         finish(
@@ -250,7 +254,8 @@ export function useManualSync() {
           identityChanged
             ? null
             : statusOfType(results.filter((r) => r.type === type)),
-          settledAt.get(type) ?? batchFinishedAt
+          settledAt.get(type) ?? batchFinishedAt,
+          runId
         );
       }
       if (target === SYNC_ALL_KEY) {
@@ -272,7 +277,8 @@ export function useManualSync() {
               : statuses.includes('partial')
                 ? 'partial'
                 : 'ok',
-          batchFinishedAt
+          batchFinishedAt,
+          runId
         );
       }
       if (identityChanged) return;
