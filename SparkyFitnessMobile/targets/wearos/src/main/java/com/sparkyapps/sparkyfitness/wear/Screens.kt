@@ -304,6 +304,7 @@ fun Modifier.wearRotaryScroll(
 ): Modifier {
   val focusRequester = remember { FocusRequester() }
   val topEdge = remember { RotaryTopEdge() }
+  val behavior = RotaryScrollableDefaults.behavior(listState)
 
   LaunchedEffect(isCurrentPage) {
     if (isCurrentPage) {
@@ -326,10 +327,9 @@ fun Modifier.wearRotaryScroll(
         Modifier
       }
     )
-    .rotaryScrollable(
-      behavior = RotaryScrollableDefaults.behavior(listState),
-      focusRequester = focusRequester
-    )
+    // rotaryScrollable takes every turn before the list's children see it, so an inactive list
+    // must let go (the summary's effort rating is a child of its list).
+    .then(if (isCurrentPage) Modifier.rotaryScrollable(behavior, focusRequester) else Modifier)
 }
 
 /**
@@ -1827,7 +1827,8 @@ fun WatchNumberSheet(
   } else {
     NumberWheel(
       title = title,
-      initialValue = initialValue,
+      // Back from the keypad, the wheel reopens where it was turned (an untouched wheel's exact value).
+      initialValue = typedStart,
       range = range,
       format = format,
       onType = { shown ->

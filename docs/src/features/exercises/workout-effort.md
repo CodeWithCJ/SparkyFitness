@@ -11,7 +11,7 @@ Workout effort is how hard a workout felt, from 1 (easy) to 10 (maximal). It is 
 | The **SparkyFitness Watch app**, on the summary screen after a strength workout or a walk or run recorded on the watch | Saved to the workout in the diary and, on watchOS 11 or later, to Apple Health as the workout's effort score |
 | **Apple Health**, for a workout recorded by another app or by the Apple Workout app (rated on the watch or in the Fitness app) | Read in on the next health sync and shown on the matching diary entry |
 
-The Watch app asks "How hard was that?" on the summary screen.
+The Watch app asks "How hard was that?" on the summary screen. On Wear OS it asks only after a strength workout in the new workout view.
 
 1. Tap the number card to select it. The number starts at 5.
 2. Turn the Digital Crown (on Wear OS, the bezel or crown) to change it.
@@ -38,7 +38,7 @@ When a run recorded on the watch completes a training-program workout, its ratin
 - Ratings from the Watch app need the watch and phone to reach each other. If the phone is out of range the rating is delivered when it is back, and filed once the workout is in the diary. If the phone app is not running when the rating arrives for a program run, the diary still asks for it as before.
 - Reading ratings from Apple Health needs permission for them. After updating, SparkyFitness asks for Apple Health access once more on the next launch; only the new rating item is new, so allow it there. If you decline, everything else syncs as before and workouts show no effort.
 - Phone-only cardio, such as a GPS recording without a watch, has no Apple Health workout to attach a rating to, so it keeps its existing "How hard was that?" row on the run summary for program workouts and shows no effort otherwise.
-- Android and Health Connect are not covered: the rating comes from Apple's workout effort score.
+- Health Connect is not covered: a rating is read only from Apple's workout effort score.
 
 ## If it does not work
 

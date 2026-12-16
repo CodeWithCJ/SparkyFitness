@@ -676,6 +676,8 @@ private fun ActiveWorkoutView(
 
   var showOptionsSheet by remember { mutableStateOf(false) }
   var showKeypadFor by remember { mutableStateOf<String?>(null) }
+  // Above the early returns, so the value picked on the wheel stays selected after it closes.
+  var adjustMode by remember { mutableStateOf("reps") }
 
   val usesNewWorkout = watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)
   val isModalPhase = localFinishStatus != WorkoutSessionStore.LocalFinishStatus.NONE ||
@@ -759,6 +761,8 @@ private fun ActiveWorkoutView(
       range = setValueWheel(mode, workoutStore.weightUnit == WeightUnit.LBS, bodyweight),
       format = setValueFormat(mode, bodyweight),
       allowDecimal = mode == "weight",
+      allowNegative = mode == "weight" && bodyweight,
+      allowZero = mode == "weight" && bodyweight,
       startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
         if (mode == "reps") workoutStore.setDraftReps(v.roundToInt())
@@ -836,7 +840,6 @@ private fun ActiveWorkoutView(
 
   val step = steps.getOrNull(stepIndex) ?: return
   val unitLabel = workoutStore.weightUnit.suffix
-  var adjustMode by remember { mutableStateOf("reps") }
   val configuration = LocalConfiguration.current
   val layoutDirection = LocalLayoutDirection.current
   val columnHorizontalPad = 10.dp
