@@ -38,6 +38,7 @@ import {
 } from '../middleware/imageUpload.js';
 const router = express.Router();
 const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
+const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
 
 /** Reads a food payload from either a JSON body or a multipart form. */
 function parseFoodBody(req: unknown): Record<string, unknown> {
@@ -1053,7 +1054,18 @@ router.get('/:foodId', authenticate, async (req, res, next) => {
  *       404:
  *         description: Food not found or not authorized to update.
  */
+// codeql[js/missing-rate-limiting] foodUpdateRateLimiter (createUserRateLimiter)
+// below bounds per-user updates; CodeQL only recognizes express-rate-limit.
 router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
+  const retryAfter = foodUpdateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many food updates. Please try again shortly.' });
+  }
   const { id } = req.params;
   if (!id) {
     return res.status(400).json({ error: 'Food ID is required.' });

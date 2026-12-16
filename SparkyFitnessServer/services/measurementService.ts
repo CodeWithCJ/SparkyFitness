@@ -839,6 +839,11 @@ async function upsertWaterIntake(
               'warn',
               `Linked meal of container ${containerRow.id} is not available to user ${authenticatedUserId}. Logging water only.`
             );
+          } else if (changeDrinks > 1) {
+            throw Object.assign(
+              new Error('Meal-linked drinks can only be logged one at a time.'),
+              { status: 400 }
+            );
           }
         }
         const verifiedMealType = containerRow.linked_meal_type_id
