@@ -4,6 +4,7 @@ import hevyService from '../integrations/hevy/hevyService.js';
 import { log } from '../config/logging.js';
 import authMiddleware from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   syncClaimTarget,
@@ -11,6 +12,7 @@ import {
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
+const hevySyncRateLimiter = createUserRateLimiter(60, 60_000);
 /**
  * @swagger
  * /integrations/hevy/sync:
@@ -18,11 +20,22 @@ const router = express.Router();
  *     summary: Manually trigger a Hevy data sync
  *     tags: [External Integrations]
  */
+// codeql[js/missing-rate-limiting] hevySyncRateLimiter (createUserRateLimiter)
+// below bounds per-user syncs; CodeQL only recognizes express-rate-limit.
 router.post(
   '/sync',
   authMiddleware.authenticate,
   checkPermissionMiddleware('diary'),
   async (req, res) => {
+    const retryAfter = hevySyncRateLimiter.hit(
+      req.authenticatedUserId ?? req.userId
+    );
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'Too many Hevy sync requests. Please try again shortly.',
+      });
+    }
     try {
       const userId = req.userId;
 

@@ -194,6 +194,7 @@ export function useManualSync() {
       const serverId = serverConfig?.id ?? (await getActiveServerConfigId());
       if (!serverId) return;
       const store = useManualSyncStatusStore.getState();
+      const startEpoch = store.epoch;
       const records = store.byServer[serverId] ?? {};
       const isRunning = (key: string) => records[key]?.running === true;
       if (isRunning(target)) return;
@@ -218,6 +219,7 @@ export function useManualSync() {
         async (request, item) => {
           if (
             accountChanged ||
+            useManualSyncStatusStore.getState().epoch !== startEpoch ||
             (await getActiveServerConfigId()) !== serverId
           ) {
             accountChanged = true;

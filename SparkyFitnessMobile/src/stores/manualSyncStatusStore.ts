@@ -21,6 +21,8 @@ type ServerRecords = Record<string, ManualSyncItemRecord>;
 interface ManualSyncStatusState {
   /** Keyed by server config id: another server's records are never shown. */
   byServer: Record<string, ServerRecords>;
+  /** Incremented whenever records are cleared (e.g. account switch) to fence in-flight runs. */
+  epoch: number;
   begin: (serverConfigId: string, itemKeys: readonly string[]) => void;
   /** Ends a run. A null status (the sync was busy) records nothing new. */
   finish: (
@@ -29,6 +31,8 @@ interface ManualSyncStatusState {
     status: ManualSyncStatus | null,
     at: number
   ) => void;
+  clearServer: (serverConfigId: string) => void;
+  clearAll: () => void;
 }
 
 const STORE_KEY = '@SparkyFitness/manual-sync-status';
@@ -37,6 +41,7 @@ export const useManualSyncStatusStore = create<ManualSyncStatusState>()(
   persist(
     (set) => ({
       byServer: {},
+      epoch: 0,
       begin: (serverConfigId, itemKeys) =>
         set((state) => {
           const records = { ...(state.byServer[serverConfigId] ?? {}) };
@@ -60,6 +65,13 @@ export const useManualSyncStatusStore = create<ManualSyncStatusState>()(
                 };
           return { byServer: { ...state.byServer, [serverConfigId]: records } };
         }),
+      clearServer: (serverConfigId) =>
+        set((state) => {
+          const { [serverConfigId]: _removed, ...rest } = state.byServer;
+          return { byServer: rest, epoch: state.epoch + 1 };
+        }),
+      clearAll: () =>
+        set((state) => ({ byServer: {}, epoch: state.epoch + 1 })),
     }),
     {
       name: STORE_KEY,
@@ -84,5 +96,5 @@ export const useManualSyncStatusStore = create<ManualSyncStatusState>()(
 );
 
 export function __resetManualSyncStatusStoreForTests(): void {
-  useManualSyncStatusStore.setState({ byServer: {} });
+  useManualSyncStatusStore.setState({ byServer: {}, epoch: 0 });
 }
