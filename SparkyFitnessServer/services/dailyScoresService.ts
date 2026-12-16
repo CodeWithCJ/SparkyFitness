@@ -148,7 +148,10 @@ async function getAllDayStepsByDay(
       if (!('steps' in sample) || typeof sample.steps !== 'number') continue;
       if (!('seconds' in sample) || typeof sample.seconds !== 'number')
         continue;
-      if (sample.ex || sample.seconds > MAX_STEP_SAMPLE_SECONDS) continue;
+      // The `ex` tag is not read: it was set when the sample was stored, and a
+      // workout moved since then would keep (or lose) the wrong steps. The
+      // current workout windows decide, in `allDayActivityLoad`.
+      if (sample.seconds > MAX_STEP_SAMPLE_SECONDS) continue;
       const seenKey = `${sample.t}|${sample.seconds}`;
       const providerSeen =
         seen.get(bucket.source_provider) ?? new Set<string>();
