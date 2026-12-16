@@ -34,6 +34,7 @@ import { createSerialQueue } from '../../utils/serialQueue';
 import {
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
+  dailyScoresRootQueryKey,
 } from '../../hooks/queryKeys';
 import {
   syncAllDayHeartRate,
@@ -798,6 +799,10 @@ export const runForegroundSync = async (
                 `${opts.logTag} Uploaded ${steps.samplesUploaded} minutes of steps`,
                 'INFO'
               );
+              // Strain counts these steps, so an open Daily Scores card is stale.
+              void queryClient.invalidateQueries({
+                queryKey: dailyScoresRootQueryKey,
+              });
             }
           }
         } catch (error) {
