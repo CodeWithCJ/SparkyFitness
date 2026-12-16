@@ -21,6 +21,7 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 
 import measurementRepository from '../models/measurementRepository.js';
 import measurementService from '../services/measurementService.js';
+import { createCategoryResolver } from '../services/healthDataHandlers.js';
 
 const OWNER_ID = 'owner-111';
 const DELEGATE_ID = 'delegate-222';
@@ -185,5 +186,19 @@ describe('measurementService custom category isolation for delegates', () => {
         '2026-12-01'
       );
     expect(latestRes.map((e: { id: string }) => e.id)).toEqual(['e1']);
+  });
+
+  it('blocks delegates from resolving reproductive categories in health-data ingestion', async () => {
+    const resolveCategory = createCategoryResolver();
+    await expect(
+      resolveCategory(OWNER_ID, DELEGATE_ID, 'menstruation_flow')
+    ).rejects.toThrow(/Forbidden/);
+
+    const ownerCat = await resolveCategory(
+      OWNER_ID,
+      OWNER_ID,
+      'menstruation_flow'
+    );
+    expect(ownerCat).toEqual(CATEGORIES[1]);
   });
 });

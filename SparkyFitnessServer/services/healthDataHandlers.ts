@@ -30,9 +30,14 @@ import {
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
   observedMaxBpm,
+  FEATURE_CUSTOM_CATEGORIES,
   type HrSample,
   type HrZoneBucket,
 } from '@workspace/shared';
+
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
 import heartRateZoneService from './heartRateZoneService.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
@@ -568,6 +573,16 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
     dataType = 'numeric',
     measurementType = 'N/A'
   ) => {
+    if (
+      actingUserId &&
+      userId &&
+      actingUserId !== userId &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to access this custom category.'
+      );
+    }
     const byName = await loadCategories(userId);
     const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName as string];
     const category = byName.get(categoryName);
