@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -182,6 +188,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   // total_servings = totalAmount / servingSize on save.
   const [totalAmountText, setTotalAmountText] = useState('1');
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
+  const ingredientsRevisionRef = useRef(0);
   const [pickerImages, setPickerImages] = useState<PickerImage[]>([]);
   const [initializedMealId, setInitializedMealId] = useState<string | null>(
     null
@@ -228,6 +235,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
       const selection = consumePendingMealIngredientSelection();
       if (!selection) return;
 
+      ingredientsRevisionRef.current += 1;
       setIngredients((currentIngredients) => {
         const nextIngredients = [...currentIngredients];
         if (
@@ -296,6 +304,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   };
 
   const removeIngredient = (index: number) => {
+    ingredientsRevisionRef.current += 1;
     setIngredients((currentIngredients) =>
       currentIngredients.filter(
         (_, ingredientIndex) => ingredientIndex !== index
@@ -321,12 +330,16 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         showIngredientMenu(ingredient, ingredientIndex);
         return;
       }
+      const startRevision = ingredientsRevisionRef.current;
       void (async () => {
         try {
           const child = await queryClient.fetchQuery({
             queryKey: mealDetailQueryKey(childMealId),
             queryFn: () => fetchMeal(childMealId),
           });
+          if (ingredientsRevisionRef.current !== startRevision) {
+            return;
+          }
           navigation.navigate('FoodEntryAdd', {
             item: mealToFoodInfo(child),
             pickerMode: 'meal-builder',

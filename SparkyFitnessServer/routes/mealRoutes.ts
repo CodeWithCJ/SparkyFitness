@@ -661,6 +661,7 @@ router.put(
       ? req.params.id[0]
       : req.params.id;
     let uploadedPaths: string[] = [];
+    let mealCommitted = false;
     try {
       const mealData = parseMealBody(req);
 
@@ -683,6 +684,7 @@ router.put(
 
       const { confirmationMessage, ...updatedMeal } =
         await mealService.updateMeal(req.userId, mealId, mealData);
+      mealCommitted = true;
 
       // Drop upload files the user removed. Best-effort: the database already
       // reflects the new list, so a failed unlink must not fail the update.
@@ -697,10 +699,12 @@ router.put(
 
       res.status(200).json({ ...updatedMeal, confirmationMessage });
     } catch (error) {
-      for (const webPath of uploadedPaths) {
-        const resolved = resolveUploadPathWithinRoot(webPath);
-        if (resolved) {
-          await fsp.unlink(resolved).catch(() => {});
+      if (!mealCommitted) {
+        for (const webPath of uploadedPaths) {
+          const resolved = resolveUploadPathWithinRoot(webPath);
+          if (resolved) {
+            await fsp.unlink(resolved).catch(() => {});
+          }
         }
       }
       log('error', `Error updating meal ${req.params.id}:`, error);

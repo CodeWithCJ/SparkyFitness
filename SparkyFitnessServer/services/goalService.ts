@@ -49,6 +49,7 @@ import { Goals } from '../types/goals.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
+  attachProjectionExtraKcal,
   computeExerciseMacroCredit,
   projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
@@ -513,6 +514,7 @@ async function getUserGoalsForRange(
           }),
       });
       goalCalories += lactation.addedKcal;
+      attachProjectionExtraKcal(processedGoals, lactation.calculatedKcal);
       if (lactation.status !== 'off' && actorUserId === userId) {
         // The amounts encode the mode, the age band and any override, so only
         // the owner receives the breastfeeding breakdown.

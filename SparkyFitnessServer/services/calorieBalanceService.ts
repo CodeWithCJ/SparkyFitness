@@ -112,8 +112,31 @@ export interface CalorieBalanceInputs {
   extraGoalKcal?: number;
 }
 
+const PROJECTION_EXTRA_KCAL = Symbol('projectionExtraKcal');
+
+/**
+ * Attach `extraGoalKcal` on a goals object without exposing owner-only
+ * metadata (such as breastfeeding breakdown) in serialized responses.
+ */
+export function attachProjectionExtraKcal(
+  goals: object,
+  extraKcal: number
+): void {
+  if (extraKcal > 0) {
+    (goals as Record<symbol, number>)[PROJECTION_EXTRA_KCAL] = extraKcal;
+  }
+}
+
 /** The `extraGoalKcal` of a day, read from that day's adjusted goals. */
 export function projectionExtraKcal(goals: unknown): number {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      PROJECTION_EXTRA_KCAL
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
   return (
     (goals as { breastfeeding?: LactationEnergy } | null | undefined)
       ?.breastfeeding?.calculatedKcal ?? 0

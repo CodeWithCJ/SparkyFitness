@@ -1005,6 +1005,13 @@ async function upsertWaterIntake(
           ) {
             break;
           }
+          if (createdFoodEntryMealId) {
+            await deleteLoggedDrinkMeal(
+              authenticatedUserId,
+              actingUserId,
+              createdFoodEntryMealId
+            ).catch(() => {});
+          }
           throw insertError;
         }
       }

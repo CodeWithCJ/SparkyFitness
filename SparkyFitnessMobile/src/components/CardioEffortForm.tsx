@@ -152,11 +152,16 @@ export default function CardioEffortForm({
   // in-progress text is the source of truth.
   const signature = `${set?.duration}|${set?.distance}|${distanceUnit}`;
   const [prevSignature, setPrevSignature] = useState(signature);
+  const [prevDistanceUnit, setPrevDistanceUnit] = useState(distanceUnit);
+  const unitChanged = distanceUnit !== prevDistanceUnit;
+  if (unitChanged) {
+    setPrevDistanceUnit(distanceUnit);
+  }
   if (signature !== prevSignature) {
     setPrevSignature(signature);
     if (focusedField !== 'duration')
       setMinutesDraft(minutesDisplayText(set?.duration));
-    if (focusedField !== 'distance') {
+    if (focusedField !== 'distance' || unitChanged) {
       setDistanceDraft(distanceDisplayText(set?.distance, distanceUnit));
     }
   }
@@ -359,7 +364,10 @@ export default function CardioEffortForm({
               weightUnit="kg"
               distanceUnit={distanceUnit}
               switched={unitSwitched}
-              onPress={() => onSwitchUnit('distance')}
+              onPress={() => {
+                commitDistance(distanceDraft);
+                onSwitchUnit('distance');
+              }}
             />
           </View>
         ) : (
