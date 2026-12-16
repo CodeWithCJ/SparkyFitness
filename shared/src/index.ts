@@ -345,6 +345,7 @@ export * from './utils/cardioSession.ts';
 export * from './utils/exerciseLoad.ts';
 export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
+export * from './utils/setTargets.ts';
 export * from './utils/intervalEngine.ts';
 export * from './utils/guidedWorkoutCues.ts';
 export * from './utils/dropSetCalculator.ts';
