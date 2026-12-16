@@ -50,6 +50,7 @@ import type {
 } from '../utils/foodEntrySnapshot.js';
 import type { WaterContainerResponse } from '@workspace/shared';
 import hydrationTotalsService from './hydrationTotalsService.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 /**
  * The parts of a linked container's food and variant this path actually reads.
@@ -689,7 +690,21 @@ async function getWaterIntakeByDateRange(
   }
 }
 /** Removes the meal a meal-linked drink logged (#2898); never fails the "-". */
-async function deleteLoggedDrinkMeal(userId: string, foodEntryMealId: string) {
+async function deleteLoggedDrinkMeal(
+  userId: string,
+  actingUserId: string,
+  foodEntryMealId: string
+) {
+  if (
+    actingUserId !== userId &&
+    !(await canAccessUserData(userId, 'diary', actingUserId))
+  ) {
+    log(
+      'warn',
+      `Delegate ${actingUserId} lacks diary write permission to delete linked drink meal ${foodEntryMealId} for ${userId}.`
+    );
+    return;
+  }
   await foodEntryService
     .deleteFoodEntryMeal(userId, foodEntryMealId)
     .catch((error: unknown) => {
@@ -1020,6 +1035,7 @@ async function upsertWaterIntake(
             removedFoodEntryMealIds.push(deleted.food_entry_meal_id);
             await deleteLoggedDrinkMeal(
               authenticatedUserId,
+              actingUserId,
               deleted.food_entry_meal_id
             );
           }
@@ -2251,6 +2267,7 @@ async function deleteWaterIntakeLogEntry(
     if (deleted.food_entry_meal_id) {
       await deleteLoggedDrinkMeal(
         authenticatedUserId,
+        actingUserId,
         deleted.food_entry_meal_id
       );
     }

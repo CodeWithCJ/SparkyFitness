@@ -2391,6 +2391,14 @@ async function getDailyNutritionSummary(userId: string, date: string) {
 // nesting at <= MAX_MEAL_NESTING_DEPTH (5) at write time; this slightly higher
 // cap protects the diary expansion against unexpectedly deep/legacy structures.
 const MAX_MEAL_FLATTEN_DEPTH = 6;
+const MAX_MEAL_LEAF_ENTRIES = 500;
+
+type FlattenMealRecord = {
+  foods?: MealFoodInput[];
+  serving_size?: number | null;
+  serving_unit?: string | null;
+  total_servings?: number | null;
+} | null;
 
 interface FlattenContext {
   authenticatedUserId: string;
@@ -2400,6 +2408,8 @@ interface FlattenContext {
   entryDate: string;
   entryTime?: string | null;
   foodEntryMealId: string;
+  mealCache?: Map<string, FlattenMealRecord>;
+  leafCount?: { count: number };
 }
 
 // Recursively flattens a meal's ingredient list (foods and linked sub-meals)
@@ -2412,6 +2422,19 @@ async function buildLeafFoodEntries(
   ctx: FlattenContext,
   depth = 0
 ) {
+  const mealCache = (ctx.mealCache ??= new Map<string, FlattenMealRecord>());
+  const leafCount = (ctx.leafCount ??= { count: 0 });
+  const countLeaf = () => {
+    leafCount.count += 1;
+    if (leafCount.count > MAX_MEAL_LEAF_ENTRIES) {
+      throw Object.assign(
+        new Error(
+          `Expanded meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
+  };
   const entries: FoodEntryInput[] = [];
   if (depth > MAX_MEAL_FLATTEN_DEPTH) {
     log(
@@ -2425,24 +2448,22 @@ async function buildLeafFoodEntries(
     if (isMeal) {
       const childMealId = component.child_meal_id;
       if (childMealId) {
-        let child:
-          | {
-              foods?: MealFoodInput[];
-              serving_size?: number | null;
-              serving_unit?: string | null;
-              total_servings?: number | null;
-            }
-          | undefined;
-        try {
-          child = await mealRepository.getMealById(
-            childMealId,
-            ctx.authenticatedUserId
-          );
-        } catch {
-          log(
-            'warn',
-            `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
-          );
+        let child: FlattenMealRecord | undefined = mealCache.get(childMealId);
+        if (child === undefined && !mealCache.has(childMealId)) {
+          try {
+            child =
+              (await mealRepository.getMealById(
+                childMealId,
+                ctx.authenticatedUserId
+              )) ?? null;
+          } catch {
+            child = null;
+            log(
+              'warn',
+              `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
+            );
+          }
+          mealCache.set(childMealId, child ?? null);
         }
         if (child) {
           const servingSize = Number(child.serving_size) || 1.0;
@@ -2469,6 +2490,7 @@ async function buildLeafFoodEntries(
 
       // Fallback for deleted sub-meals (where child_meal_id is null or not found):
       // Treat as a static custom food entry using its snapshot nutrients
+      countLeaf();
       entries.push({
         food_name: component.food_name || 'Deleted Sub-Meal',
         quantity: (Number(component.quantity) || 0) * multiplier,
@@ -2500,6 +2522,7 @@ async function buildLeafFoodEntries(
       });
       continue;
     }
+    countLeaf();
     const food = await foodRepository.getFoodById(
       String(component.food_id),
       ctx.authenticatedUserId

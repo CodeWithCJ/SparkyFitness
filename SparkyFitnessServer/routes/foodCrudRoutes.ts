@@ -1,5 +1,7 @@
 import express from 'express';
+import { promises as fsp } from 'fs';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import { log } from '../config/logging.js';
 import { clientRequestIdSchema } from '@workspace/shared';
@@ -1056,13 +1058,14 @@ router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
   if (!id) {
     return res.status(400).json({ error: 'Food ID is required.' });
   }
+  let uploadedPaths: string[] = [];
   try {
     const foodData = parseFoodBody(req);
 
     // `images` is the client's desired order, with __new__<n> placeholders
     // marking where each uploaded file belongs. A client that sends `images`
     // without any files is performing a removal and/or a reorder.
-    const uploadedPaths = await finalizeUploadedImages(
+    uploadedPaths = await finalizeUploadedImages(
       stagedFilesFrom(req),
       'foods',
       id
@@ -1074,6 +1077,12 @@ router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
     const updatedFood = await foodService.updateFood(req.userId, id, foodData);
     res.status(200).json(updatedFood);
   } catch (error) {
+    for (const webPath of uploadedPaths) {
+      const resolved = resolveUploadPathWithinRoot(webPath);
+      if (resolved) {
+        await fsp.unlink(resolved).catch(() => {});
+      }
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.message.startsWith('Forbidden')) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
