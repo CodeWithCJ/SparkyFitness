@@ -131,6 +131,7 @@ const Diary = () => {
 
   const currentUserId = activeUserId;
   const copyTimeChoice = useCopyTime(activeUserId);
+  const dateCopyChoice = useCopyTime(activeUserId, 'date');
   const { data: customNutrients, isLoading: customNutrientsLoading } =
     useCustomNutrients();
   const { data: availableMealTypes, isLoading: mealTypesLoading } =
@@ -271,8 +272,7 @@ const Diary = () => {
       await copyFoodEntries({
         sourceDate: selectedDate,
         sourceMealType: copySourceMealType,
-        ...(copyTimeChoice.enabled &&
-          targetDate === todayInZone(timezone) && { useCurrentTime: true }),
+        ...(dateCopyChoice.enabled && { useCurrentTime: true }),
         targetDate,
         targetMealType,
       });
@@ -714,7 +714,8 @@ const Diary = () => {
           isOpen={isCopyDialogOpen}
           onClose={() => setIsCopyDialogOpen(false)}
           onCopy={handleCopyFoodEntries}
-          copyTimeChoice={copyTimeChoice}
+          copyTimeChoice={dateCopyChoice}
+          shortcut={copyTimeChoice}
           sourceMealType={copySourceMealType}
         />
       )}

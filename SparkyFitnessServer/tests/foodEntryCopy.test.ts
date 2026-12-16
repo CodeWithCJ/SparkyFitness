@@ -370,10 +370,10 @@ describe('copy flows resolve custom meal types by name (shared service contract)
   it.each([
     ['2026-06-09', true, '20:45:00', undefined],
     ['2026-06-09', false, '07:30:00', undefined],
-    ['2026-06-10', true, '07:30:00', undefined],
-    ['2026-06-08', true, '07:30:00', undefined],
+    ['2026-06-10', true, '20:45:00', undefined],
+    ['2026-06-08', true, '20:45:00', undefined],
     ['2026-06-10', true, '12:45:00', 'Asia/Tokyo'],
-    ['2026-06-09', true, '07:30:00', 'Asia/Tokyo'],
+    ['2026-06-09', true, '12:45:00', 'Asia/Tokyo'],
     ['2026-06-09', true, '20:45:00', 'invalid'],
   ] as const)(
     'copies to %s with useCurrentTime=%s and expected time %s in %s',
@@ -405,8 +405,8 @@ describe('copy flows resolve custom meal types by name (shared service contract)
         expect(
           vi.mocked(foodRepository.bulkCreateFoodEntries).mock.calls[0]?.[0]
         ).toEqual([
-          expect.objectContaining({ entry_time: expected }),
-          expect.objectContaining({ entry_time: expected }),
+          expect.objectContaining({ entry_date: day, entry_time: expected }),
+          expect.objectContaining({ entry_date: day, entry_time: expected }),
         ]);
       } finally {
         vi.useRealTimers();

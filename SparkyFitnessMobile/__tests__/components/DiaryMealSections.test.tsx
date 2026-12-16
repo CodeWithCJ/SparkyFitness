@@ -7,9 +7,9 @@ import { useFoodEntriesRange } from '../../src/hooks/useFoodEntriesRange';
 
 const mockCopy = jest.fn();
 const mockChoice = {
-  visible: false,
+  visible: true,
   enabled: false,
-  skipPrompt: false,
+  skipPrompt: true,
   change: jest.fn(),
 };
 jest.mock('../../src/hooks/useCopyTime', () => ({
@@ -113,7 +113,7 @@ it('opens food search in an empty meal and offers only the matching previous mea
 
 it('confirms the inline shortcut before saving the local preference', () => {
   mockCopy.mockClear();
-  mockChoice.visible = true;
+  mockChoice.skipPrompt = false;
   jest.mocked(useFoodEntriesRange).mockReturnValue({
     data: [oats],
     isLoading: false,
@@ -130,10 +130,16 @@ it('confirms the inline shortcut before saving the local preference', () => {
       />
     </QueryClientProvider>
   );
-  expect(view.queryByText('Set eaten time to now')).toBeNull();
+  expect(
+    view.queryByText('Set eaten time to the current time of day')
+  ).toBeNull();
   fireEvent.press(view.getByText('Copy from yesterday'));
   expect(mockCopy).not.toHaveBeenCalled();
-  fireEvent(view.getByLabelText('Set eaten time to now'), 'valueChange', true);
+  fireEvent(
+    view.getByLabelText('Set eaten time to the current time of day'),
+    'valueChange',
+    true
+  );
   fireEvent.press(view.getByText('Remember my choice and don’t ask again'));
   fireEvent.press(view.getByText('Copy'));
   expect(mockChoice.change).toHaveBeenCalledWith(true, true);

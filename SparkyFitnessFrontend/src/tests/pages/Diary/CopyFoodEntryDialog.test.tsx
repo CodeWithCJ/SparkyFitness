@@ -40,8 +40,9 @@ const renderDialog = (foodName?: string) => {
 };
 
 describe('CopyFoodEntryDialog', () => {
-  it('offers the remembered meal time switch only for today', () => {
+  it('keeps the switch available across dates and resets the shortcut separately', () => {
     const change = jest.fn();
+    const reset = jest.fn();
     render(
       <CopyFoodEntryDialog
         isOpen
@@ -49,15 +50,22 @@ describe('CopyFoodEntryDialog', () => {
         onCopy={jest.fn()}
         sourceMealType="lunch"
         copyTimeChoice={{ enabled: false, change }}
+        shortcut={{ enabled: true, skipPrompt: true, change: reset }}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     fireEvent.click(
-      screen.getByRole('switch', { name: 'Set eaten time to now' })
+      screen.getByRole('switch', {
+        name: 'Set eaten time to the current time of day',
+      })
     );
     expect(change).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByRole('switch')).toBeEnabled();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByText('Ask again when copying from yesterday'));
+    expect(reset).toHaveBeenCalledWith(true, false);
+    expect(change).toHaveBeenCalledTimes(1);
   });
 
   it('offers Now only when copying a single food', () => {

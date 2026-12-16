@@ -7,11 +7,15 @@ export default function CopyTimeToggle({
   enabled,
   change,
   skipPrompt,
-}: ReturnType<typeof useCopyTime>) {
+  shortcut,
+}: ReturnType<typeof useCopyTime> & {
+  shortcut?: ReturnType<typeof useCopyTime>;
+}) {
   const { t } = useTranslation();
+  const reset = shortcut ?? { enabled, skipPrompt, change };
   if (!visible) return null;
   const label = t('copyFromYesterday.useCurrentTime', {
-    defaultValue: 'Set eaten time to now',
+    defaultValue: 'Set eaten time to the current time of day',
   });
   return (
     <>
@@ -23,10 +27,10 @@ export default function CopyTimeToggle({
           onValueChange={change}
         />
       </View>
-      {skipPrompt && (
+      {reset.skipPrompt && (
         <Pressable
           accessibilityRole="button"
-          onPress={() => change(enabled, false)}
+          onPress={() => reset.change(reset.enabled, false)}
           className="py-2"
         >
           <Text className="text-accent-primary">

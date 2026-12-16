@@ -8,8 +8,16 @@ import { getTodayDate, addDays } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 
+const mockDateChoice = { visible: true, enabled: false, change: jest.fn() };
+const mockShortcut = {
+  visible: true,
+  enabled: false,
+  skipPrompt: true,
+  change: jest.fn(),
+};
 jest.mock('../../src/hooks/useCopyTime', () => ({
-  useCopyTime: () => ({ visible: false, enabled: false, change: jest.fn() }),
+  useCopyTime: (tool: string) =>
+    tool === 'date' ? mockDateChoice : mockShortcut,
 }));
 
 jest.mock('../../src/hooks/useMealTypes', () => ({
@@ -45,6 +53,7 @@ describe('CopyMealSheet', () => {
     await initializeI18n('en');
     await i18n.changeLanguage('en');
     jest.clearAllMocks();
+    mockDateChoice.enabled = false;
     useMealTypesMock.mockReturnValue({ mealTypes: defaultMealTypes });
   });
 
@@ -202,6 +211,7 @@ describe('CopyMealSheet', () => {
   });
 
   it('copies to tomorrow, keeping the chosen meal, from the quick targets', () => {
+    mockDateChoice.enabled = true;
     const onCopy = jest.fn();
     const ref = createRef<CopyMealSheetRef>();
     const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
@@ -209,7 +219,14 @@ describe('CopyMealSheet', () => {
     act(() => ref.current?.present(sourceDate, 'brunch-id', 'Brunch'));
 
     expect(view.getByText('Copy to')).toBeTruthy();
+    fireEvent.press(view.getByText('Ask again when copying from yesterday'));
+    expect(mockShortcut.change).toHaveBeenCalledWith(false, false);
+    expect(mockDateChoice.change).not.toHaveBeenCalled();
     fireEvent.press(view.getByTestId('copy-meal-quick-tomorrow'));
+    expect(
+      view.getByLabelText('Set eaten time to the current time of day').props
+        .value
+    ).toBe(true);
     expect(
       view.getByTestId('copy-meal-quick-tomorrow').props.accessibilityState
     ).toEqual({ selected: true });
@@ -220,6 +237,7 @@ describe('CopyMealSheet', () => {
         sourceDate,
         sourceMealType: 'Brunch',
         targetDate: addDays(getTodayDate(), 1),
+        useCurrentTime: true,
         targetMealType: 'Brunch',
       },
       expect.objectContaining({ targetMealTypeId: expect.any(String) })

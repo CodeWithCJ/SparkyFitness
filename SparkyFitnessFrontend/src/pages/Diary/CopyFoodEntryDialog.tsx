@@ -42,6 +42,7 @@ export type CopyQuickTarget = 'now' | 'today' | 'tomorrow';
 
 interface CopyFoodEntryDialogProps {
   copyTimeChoice?: CopyTimeChoice;
+  shortcut?: CopyTimeChoice;
   isOpen: boolean;
   onClose: () => void;
   /** `quickTarget` is the quick choice behind the date, if one was used. */
@@ -57,6 +58,7 @@ interface CopyFoodEntryDialogProps {
 
 const CopyFoodEntryDialog = ({
   copyTimeChoice,
+  shortcut,
   isOpen,
   onClose,
   onCopy,
@@ -270,13 +272,9 @@ const CopyFoodEntryDialog = ({
             </div>
           )}
         </div>
-        {copyTimeChoice &&
-          !isSingleFood &&
-          !isAllDayCopy &&
-          selectedDate &&
-          targetDay(selectedDate) === todayInZone(timezone) && (
-            <CopyTimeToggle {...copyTimeChoice} />
-          )}
+        {copyTimeChoice && !isSingleFood && !isAllDayCopy && (
+          <CopyTimeToggle {...copyTimeChoice} shortcut={shortcut} />
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel', 'Cancel')}

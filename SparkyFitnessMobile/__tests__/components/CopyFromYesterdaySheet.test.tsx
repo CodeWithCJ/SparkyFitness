@@ -74,7 +74,9 @@ describe('CopyFromYesterdaySheet', () => {
     const ref = createRef<CopyFromYesterdaySheetRef>();
     const view = render(<CopyFromYesterdaySheet ref={ref} onCopy={onCopy} />);
     act(() => ref.current?.present('2026-11-20'));
-    expect(view.getByText('Set eaten time to now')).toBeTruthy();
+    expect(
+      view.getByText('Set eaten time to the current time of day')
+    ).toBeTruthy();
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy).toHaveBeenCalledWith({
       kind: 'selected',

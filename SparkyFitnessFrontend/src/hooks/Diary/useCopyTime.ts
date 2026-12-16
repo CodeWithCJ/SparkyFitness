@@ -1,4 +1,9 @@
-import { readCopyTimeChoice, storeCopyTimeChoice } from '@workspace/shared';
+import {
+  type CopyTimeTool,
+  copyTimeStorageKey,
+  readCopyTimeChoice,
+  storeCopyTimeChoice,
+} from '@workspace/shared';
 import { useMemo, useState } from 'react';
 
 function readChoice(key: string) {
@@ -9,8 +14,11 @@ function readChoice(key: string) {
   }
 }
 
-export function useCopyTime(userId: string | null) {
-  const key = 'diary.copyAtCurrentTime.' + userId;
+export function useCopyTime(
+  userId: string | null,
+  tool: CopyTimeTool = 'yesterday'
+) {
+  const key = copyTimeStorageKey(tool, userId);
   const [choice, setChoice] = useState(() => ({
     key,
     ...readChoice(key),
