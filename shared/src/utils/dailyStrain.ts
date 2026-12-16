@@ -210,6 +210,8 @@ function outsideWindows(
 ): Array<[number, number]> {
   let parts: Array<[number, number]> = [[startMs, endMs]];
   for (const w of windows) {
+    // A window that does not run forward (a bad duration) takes nothing out.
+    if (!(w.endMs > w.startMs)) continue;
     const next: Array<[number, number]> = [];
     for (const [a, b] of parts) {
       if (w.endMs <= a || w.startMs >= b) {

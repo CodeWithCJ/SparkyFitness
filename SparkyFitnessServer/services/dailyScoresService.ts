@@ -115,6 +115,13 @@ async function getAllDayStepsByDay(
     // A row stored under another timezone's day can hold local-day samples.
     addDays(endDay, 1)
   );
+  // Samples outside the days read cannot belong to them; skip them cheaply.
+  const lowerMs = dayToUtcRange(
+    addDays(startDay, -2),
+    timezone
+  ).start.getTime();
+  const upperMs = dayToUtcRange(addDays(endDay, 3), timezone).start.getTime();
+  const dayRanges: LocalDayRange[] = [];
   // A sample resent under another stored day exists twice; count it once.
   const seen = new Map<string, Set<string>>();
   // provider -> local day -> samples
@@ -148,9 +155,12 @@ async function getAllDayStepsByDay(
       seen.set(bucket.source_provider, providerSeen);
       if (providerSeen.has(seenKey)) continue;
       providerSeen.add(seenKey);
+      const sampleMs = Date.parse(sample.t);
+      if (!(sampleMs >= lowerMs && sampleMs < upperMs)) continue;
       for (const part of splitAtLocalMidnight(
         { t: sample.t, steps: sample.steps, seconds: sample.seconds },
-        timezone
+        timezone,
+        dayRanges
       )) {
         const entry = days.get(part.day) ?? { samples: [], total: 0 };
         entry.samples.push(part.sample);
@@ -171,21 +181,18 @@ async function getAllDayStepsByDay(
   return candidates;
 }
 
-const dayRangeCache = new Map<
-  string,
-  Array<{ day: string; startMs: number; endMs: number }>
->();
+interface LocalDayRange {
+  day: string;
+  startMs: number;
+  endMs: number;
+}
 
-/** The local day holding `ms` and when it ends; day boundaries are cached per timezone. */
+/** The local day holding `ms` and when it ends; `ranges` is one read's own cache. */
 function localDayOf(
   ms: number,
-  timezone: string
-): { day: string; startMs: number; endMs: number } {
-  let ranges = dayRangeCache.get(timezone);
-  if (!ranges) {
-    ranges = [];
-    dayRangeCache.set(timezone, ranges);
-  }
+  timezone: string,
+  ranges: LocalDayRange[]
+): LocalDayRange {
   const hit = ranges.find((r) => ms >= r.startMs && ms < r.endMs);
   if (hit) return hit;
   const day = instantToDay(ms, timezone);
@@ -195,7 +202,7 @@ function localDayOf(
     startMs: range.start.getTime(),
     endMs: range.end.getTime(),
   };
-  // Bounded: a request spans about 95 days.
+  // Bounded: a read spans about 95 days.
   if (ranges.length >= 400) ranges.shift();
   ranges.push(entry);
   return entry;
@@ -204,7 +211,8 @@ function localDayOf(
 /** Splits an interval at each local midnight, sharing its steps by time. */
 function splitAtLocalMidnight(
   sample: StepsIntervalSample,
-  timezone: string
+  timezone: string,
+  ranges: LocalDayRange[]
 ): Array<{ day: string; sample: StepsIntervalSample }> {
   const startMs = Date.parse(sample.t);
   if (!Number.isFinite(startMs) || !(sample.seconds > 0)) return [];
@@ -212,7 +220,7 @@ function splitAtLocalMidnight(
   const parts: Array<{ day: string; sample: StepsIntervalSample }> = [];
   let cursor = startMs;
   while (cursor < endMs) {
-    const { day, endMs: dayEnd } = localDayOf(cursor, timezone);
+    const { day, endMs: dayEnd } = localDayOf(cursor, timezone, ranges);
     const to = dayEnd > cursor ? Math.min(endMs, dayEnd) : endMs;
     const share = (to - cursor) / (endMs - startMs);
     parts.push({
