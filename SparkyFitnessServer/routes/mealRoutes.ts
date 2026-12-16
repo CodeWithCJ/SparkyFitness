@@ -1,5 +1,7 @@
 import express from 'express';
+import { promises as fsp } from 'fs';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import mealService from '../services/mealService.js';
 import { log } from '../config/logging.js';
 import {
@@ -631,13 +633,14 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *         description: Meal not found.
  */
 router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
+  let uploadedPaths: string[] = [];
   try {
     const mealData = parseMealBody(req);
 
     // `images` is the client's desired order, with __new__<n> placeholders
     // marking where each uploaded file belongs. A client that sends `images`
     // without any files is performing a removal and/or a reorder.
-    const uploadedPaths = await finalizeUploadedImages(
+    uploadedPaths = await finalizeUploadedImages(
       stagedFilesFrom(req),
       'meals',
       req.params.id
@@ -668,6 +671,12 @@ router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
 
     res.status(200).json({ ...updatedMeal, confirmationMessage });
   } catch (error) {
+    for (const webPath of uploadedPaths) {
+      const resolved = resolveUploadPathWithinRoot(webPath);
+      if (resolved) {
+        await fsp.unlink(resolved).catch(() => {});
+      }
+    }
     log('error', `Error updating meal ${req.params.id}:`, error);
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.message === 'Meal not found.') {

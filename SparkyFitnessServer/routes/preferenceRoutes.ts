@@ -300,7 +300,7 @@ router.put(
         preferenceData
       );
       clearUserTdeeCache(req.userId);
-      res.status(200).json(updatedPreferences);
+      res.status(200).json(withoutOwnerOnlyWrites(req, updatedPreferences));
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.status === 400) {
@@ -431,7 +431,7 @@ router.post(
         preferenceData
       );
       clearUserTdeeCache(req.userId);
-      res.status(200).json(newPreferences);
+      res.status(200).json(withoutOwnerOnlyWrites(req, newPreferences));
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.status === 400) {
