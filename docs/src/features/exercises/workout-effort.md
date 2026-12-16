@@ -14,8 +14,8 @@ Workout effort is how hard a workout felt, from 1 (easy) to 10 (maximal). It is 
 The Watch app asks "How hard was that?" on the summary screen.
 
 1. Tap the number card to select it. The number starts at 5.
-2. Turn the Digital Crown to change it.
-3. Tap the card again to hand the crown back to scrolling.
+2. Turn the Digital Crown (on Wear OS, the bezel or crown) to change it.
+3. Tap the card again to hand it back to scrolling.
 4. Tap **Save** to keep the rating, or **Done** to skip it.
 
 Until you tap the card the crown scrolls the page, so reading down the summary never changes the rating. Under the number is Apple Health's word for it: Easy (1 to 3), Moderate (4 to 6), Hard (7 to 8) or All Out (9 to 10). You see that number on the workout in the Diary.
