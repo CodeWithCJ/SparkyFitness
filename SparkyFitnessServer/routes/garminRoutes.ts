@@ -498,6 +498,8 @@ router.post(
   '/sync',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // The full sync also replaces the account's stored intraday steps.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
