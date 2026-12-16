@@ -442,6 +442,10 @@ data class WatchContext(
   val effectiveExerciseDoNow: Boolean
     get() = exerciseDoNow == true
 
+  /** The phone's Set input choice: `keypad` opens a tapped set value on the keypad, else on the wheel. */
+  val effectiveSetInputIsKeypad: Boolean
+    get() = setInputStyle == "keypad"
+
   val hasSeed: Boolean
     get() = todayWeightKg != null || lastWeightKg != null
 

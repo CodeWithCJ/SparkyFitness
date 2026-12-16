@@ -748,14 +748,18 @@ private fun ActiveWorkoutView(
 
   if (showKeypadFor != null) {
     val mode = showKeypadFor!!
-    WatchKeypadSheet(
+    val bodyweight = steps.getOrNull(stepIndex)?.bodyweight == true
+    WatchNumberSheet(
       title = if (mode == "reps") {
         stringResource(R.string.workout_keypad_reps)
       } else {
         stringResource(R.string.weight_keypad_title, workoutStore.weightUnit.suffix)
       },
       initialValue = if (mode == "reps") draftReps.toDouble() else draftWeight,
+      range = setValueWheel(mode, workoutStore.weightUnit == WeightUnit.LBS, bodyweight),
+      format = setValueFormat(mode, bodyweight),
       allowDecimal = mode == "weight",
+      startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
         if (mode == "reps") workoutStore.setDraftReps(v.roundToInt())
         else workoutStore.setDraftWeight(v)
@@ -949,7 +953,8 @@ private fun ActiveWorkoutView(
               .clip(RoundedCornerShape(10.dp))
               .background(if (adjustMode == "reps") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
               .clickable {
-                if (adjustMode == "reps") showKeypadFor = "reps" else adjustMode = "reps"
+                adjustMode = "reps"
+                showKeypadFor = "reps"
               }
               .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -964,7 +969,8 @@ private fun ActiveWorkoutView(
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "weight") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
                 .clickable {
-                  if (adjustMode == "weight") showKeypadFor = "weight" else adjustMode = "weight"
+                  adjustMode = "weight"
+                  showKeypadFor = "weight"
                 }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
@@ -3076,9 +3082,12 @@ private fun TreadmillDistanceView(
   var showKeypad by remember { mutableStateOf(false) }
 
   if (showKeypad) {
-    WatchKeypadSheet(
+    WatchNumberSheet(
       title = stringResource(R.string.run_keypad_distance, unitLabel),
       initialValue = displayVal,
+      // The bezel's 0.05 steps.
+      range = WheelRange(0.05, 100.0, 0.05),
+      format = { String.format(Locale.getDefault(), "%.2f", it) },
       allowDecimal = true,
       onConfirm = { v ->
         displayVal = max(0.01, v)

@@ -383,6 +383,7 @@ fun NewActiveWorkoutView(
     if (editingPrevious) {
       EditPreviousSetOverlay(
         workoutStore = workoutStore,
+        keypadFirst = watchCtx.effectiveSetInputIsKeypad,
         onClose = { editingPrevious = false }
       )
     }
@@ -476,12 +477,15 @@ fun NewActiveWorkoutView(
         "distance" -> stringResource(R.string.run_keypad_distance, carrySuffix)
         else -> stringResource(R.string.workout_keypad_reps)
       }
-      WatchKeypadSheet(
+      WatchNumberSheet(
         title = titleStr,
         initialValue = initialVal,
+        range = setValueWheel(field, unit == WeightUnit.LBS, currentStep.bodyweight),
+        format = setValueFormat(field, currentStep.bodyweight),
         allowDecimal = field != "reps",
         allowNegative = field == "weight" && currentStep.bodyweight,
         allowZero = field == "weight" && currentStep.bodyweight,
+        startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
           when (field) {
             "weight" -> workoutStore.setValue(currentStep.setId, weightKg = unit.toKg(entered), notifyPhone = true)
@@ -2488,6 +2492,7 @@ private fun competitionPlateColor(kg: Double): Color = when {
 @Composable
 private fun EditPreviousSetOverlay(
   workoutStore: WorkoutSessionStore,
+  keypadFirst: Boolean,
   onClose: () -> Unit
 ) {
   val steps by workoutStore.steps.collectAsState()
@@ -2559,16 +2564,19 @@ private fun EditPreviousSetOverlay(
       "distance" -> ((curDistKm ?: 0.05) * carryFactor * 10.0).roundToInt() / 10.0
       else -> curReps ?: 10.0
     }
-    WatchKeypadSheet(
+    WatchNumberSheet(
       title = when (field) {
         "weight" -> stringResource(R.string.weight_keypad_title, unit.suffix)
         "distance" -> stringResource(R.string.run_keypad_distance, carrySuffix)
         else -> stringResource(R.string.workout_keypad_reps)
       },
       initialValue = initialVal,
+      range = setValueWheel(field, unit == WeightUnit.LBS, step.bodyweight),
+      format = setValueFormat(field, step.bodyweight),
       allowDecimal = field != "reps",
       allowNegative = field == "weight" && step.bodyweight,
       allowZero = field == "weight" && step.bodyweight,
+      startWithKeypad = keypadFirst,
       onConfirm = { entered ->
         if (draftSetId != step.setId) {
           draftWeightKg = null
@@ -3742,6 +3750,20 @@ internal fun formatNumberClean(value: Double?, locale: Locale = Locale.getDefaul
     nf.format(rounded.toInt())
   } else {
     nf.format(value)
+  }
+}
+
+/** How a set value reads on the number wheel: a bodyweight set's weight as "+10", "−20" or BW. */
+@Composable
+internal fun setValueFormat(field: String, bodyweight: Boolean): (Double) -> String {
+  val bwLabel = stringResource(R.string.workout_new_bw_label)
+  return { value ->
+    when {
+      field != "weight" || !bodyweight -> formatNumberClean(value)
+      abs(value) < 1e-6 -> bwLabel
+      value > 0.0 -> "+${formatNumberClean(value)}"
+      else -> "−${formatNumberClean(abs(value))}"
+    }
   }
 }
 

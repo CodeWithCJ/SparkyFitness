@@ -747,6 +747,59 @@ class WorkoutDomainTest {
     // ---- Bezel and crown input ----
 
     @Test
+    fun `set value wheels keep the Apple Watch crown's steps and limits`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        assertEquals(WheelRange(0.0, 700.0, 0.5), kg)
+        assertEquals(1401, kg.count)
+        assertEquals(3001, setValueWheel("weight", lbs = true, bodyweight = false).count)
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-700.0, assisted.valueAt(0), 1e-9)
+        assertEquals(2801, assisted.count)
+        assertEquals(WheelRange(0.0, 200.0, 1.0), setValueWheel("reps", lbs = true, bodyweight = true))
+        assertEquals(1001, setValueWheel("distance", lbs = false, bodyweight = false).count)
+    }
+
+    @Test
+    fun `wheel options land on whole steps without float dust`() {
+        val treadmill = WheelRange(0.05, 100.0, 0.05)
+        assertEquals(2000, treadmill.count)
+        assertEquals(0.15, treadmill.valueAt(2), 0.0)
+        assertEquals(100.0, treadmill.valueAt(treadmill.count - 1), 0.0)
+        val bodyFat = WheelRange(2.0, 65.0, 0.1)
+        assertEquals(631, bodyFat.count)
+        assertEquals(20.7, bodyFat.valueAt(187), 0.0)
+    }
+
+    @Test
+    fun `a value opens on its nearest option, clamped into the range`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        // 47.63 kg (105 lb typed on the phone) opens on 47.5.
+        assertEquals(47.5, kg.valueAt(kg.indexOf(47.63)), 1e-9)
+        assertEquals(0, kg.indexOf(-3.0))
+        assertEquals(kg.count - 1, kg.indexOf(750.0))
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-1.0, assisted.valueAt(assisted.indexOf(-1.0)), 1e-9)
+        val reps = setValueWheel("reps", lbs = false, bodyweight = false)
+        assertEquals(8.0, reps.valueAt(reps.indexOf(8.0)), 0.0)
+    }
+
+    @Test
+    fun `a wheel never turned keeps a value between steps`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex)
+        assertEquals(47.63, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
+    fun `a wheel turned away and back gives the option shown`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex + 1) // 48.0
+        assertEquals(48.0, pick.value(pick.initialIndex + 1), 0.0)
+        pick.onSelected(pick.initialIndex) // back to 47.5
+        assertEquals(47.5, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
     fun `a bezel click is one step whatever its size`() {
         val bezel = RotaryStepAccumulator(lowRes = true)
         assertEquals(1, bezel.steps(96f, 24f))

@@ -46,6 +46,45 @@ object WeightRounding {
   }
 }
 
+/** The numbers a wheel offers: [min] to [max] in steps of [step]. */
+data class WheelRange(val min: Double, val max: Double, val step: Double) {
+  val count: Int = Math.round((max - min) / step).toInt() + 1
+
+  fun valueAt(index: Int): Double = round((min + index * step) * 1_000_000.0) / 1_000_000.0
+
+  /** The option nearest [value], clamped into the range. */
+  fun indexOf(value: Double): Int = Math.round((value - min) / step).toInt().coerceIn(0, count - 1)
+}
+
+/**
+ * A wheel's result: [initialValue] itself until the wheel is turned, even between steps (47.63
+ * opens on 47.5), then the option shown.
+ */
+class WheelPick(private val range: WheelRange, private val initialValue: Double) {
+  val initialIndex: Int = range.indexOf(initialValue)
+  private var turned = false
+
+  fun onSelected(index: Int) {
+    if (index != initialIndex) turned = true
+  }
+
+  fun value(selectedIndex: Int): Double =
+    if (turned || selectedIndex != initialIndex) range.valueAt(selectedIndex) else initialValue
+}
+
+/**
+ * The wheel for a set's `weight`, `reps` or `distance` in the display unit, with the Apple Watch
+ * crown's steps and limits (`WorkoutView.swift`). Assisted bodyweight goes below zero.
+ */
+fun setValueWheel(field: String, lbs: Boolean, bodyweight: Boolean): WheelRange = when (field) {
+  "weight" -> {
+    val cap = if (lbs) 1500.0 else 700.0
+    WheelRange(if (bodyweight) -cap else 0.0, cap, 0.5)
+  }
+  "distance" -> WheelRange(0.0, 5000.0, 5.0)
+  else -> WheelRange(0.0, 200.0, 1.0)
+}
+
 /**
  * Bounded-knapsack plate calculator matching `WatchPlates.swift` and
  * `shared/src/utils/plateCalculator.ts`: finds the fewest plates per side
