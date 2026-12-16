@@ -1,5 +1,6 @@
 import express from 'express';
 import { promises as fsp } from 'fs';
+import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
@@ -665,6 +666,16 @@ router.put(
     try {
       const mealData = parseMealBody(req);
 
+      const existingMeal = await mealService.getMealById(req.userId, mealId);
+      if (
+        existingMeal.user_id !== undefined &&
+        existingMeal.user_id !== req.userId
+      ) {
+        return res.status(403).json({
+          error: 'Forbidden: You do not own this meal.',
+        });
+      }
+
       // `images` is the client's desired order, with __new__<n> placeholders
       // marking where each uploaded file belongs. A client that sends `images`
       // without any files is performing a removal and/or a reorder.
@@ -678,9 +689,7 @@ router.put(
       }
 
       const previousImages =
-        mealData.images === undefined
-          ? null
-          : ((await mealService.getMealById(req.userId, mealId))?.images ?? []);
+        mealData.images === undefined ? null : (existingMeal.images ?? []);
 
       const { confirmationMessage, ...updatedMeal } =
         await mealService.updateMeal(req.userId, mealId, mealData);
@@ -704,6 +713,7 @@ router.put(
           const resolved = resolveUploadPathWithinRoot(webPath);
           if (resolved) {
             await fsp.unlink(resolved).catch(() => {});
+            await fsp.rmdir(path.dirname(resolved)).catch(() => {});
           }
         }
       }

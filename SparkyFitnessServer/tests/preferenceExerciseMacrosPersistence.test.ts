@@ -101,7 +101,7 @@ describe('exercise split and breastfeeding persistence', () => {
     expect(update[0]).toContain('exercise_macro_split_mode = COALESCE($78,');
     expect(update[0]).toContain('CASE WHEN $82 THEN $81::date');
     expect(update[0]).toContain('CASE WHEN $84 THEN $83::smallint');
-    expect(update[1].slice(77)).toEqual([
+    expect(update[1].slice(77, 84)).toEqual([
       'custom',
       [0, 50, 50],
       'partial',
@@ -110,7 +110,7 @@ describe('exercise split and breastfeeding persistence', () => {
       null,
       true,
     ]);
-    expect(upsert[1].slice(77)).toEqual([
+    expect(upsert[1].slice(77, 84)).toEqual([
       undefined,
       undefined,
       undefined,

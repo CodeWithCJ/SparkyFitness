@@ -1,11 +1,13 @@
 import express from 'express';
 import { promises as fsp } from 'fs';
+import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import { log } from '../config/logging.js';
 import { clientRequestIdSchema } from '@workspace/shared';
 import foodService from '../services/foodService.js';
+import foodRepository from '../models/foodRepository.js';
 import preferenceService from '../services/preferenceService.js';
 import externalProviderService from '../services/externalProviderService.js';
 import {
@@ -1082,8 +1084,21 @@ router.put(
       return res.status(400).json({ error: 'Food ID is required.' });
     }
     let uploadedPaths: string[] = [];
+    let foodCommitted = false;
     try {
       const foodData = parseFoodBody(req);
+
+      const foodOwnerId = await foodRepository.getFoodOwnerId(id, req.userId);
+      if (!foodOwnerId) {
+        return res
+          .status(404)
+          .json({ error: 'Food not found or not authorized to update.' });
+      }
+      if (foodOwnerId !== req.userId) {
+        return res.status(403).json({
+          error: 'Forbidden: You do not have permission to update this food.',
+        });
+      }
 
       // `images` is the client's desired order, with __new__<n> placeholders
       // marking where each uploaded file belongs. A client that sends `images`
@@ -1102,12 +1117,16 @@ router.put(
         id,
         foodData
       );
+      foodCommitted = true;
       res.status(200).json(updatedFood);
     } catch (error) {
-      for (const webPath of uploadedPaths) {
-        const resolved = resolveUploadPathWithinRoot(webPath);
-        if (resolved) {
-          await fsp.unlink(resolved).catch(() => {});
+      if (!foodCommitted) {
+        for (const webPath of uploadedPaths) {
+          const resolved = resolveUploadPathWithinRoot(webPath);
+          if (resolved) {
+            await fsp.unlink(resolved).catch(() => {});
+            await fsp.rmdir(path.dirname(resolved)).catch(() => {});
+          }
         }
       }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
