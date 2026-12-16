@@ -66,15 +66,26 @@ const MEAL_SNAPSHOT_COLUMNS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
   'glycemic_index',
   'custom_nutrients',
 ] as const;
 // Nutrition sync must retain unknown saved values instead of borrowing later
 // library corrections. Ordinary meal views keep their existing fallback.
+// Unknown added sugars are common, so their live fallback is taken only when
+// the variant still has the snapshot's serving; otherwise the pair would mix bases.
+const SAME_SERVING_FALLBACK_COLUMNS: ReadonlySet<string> = new Set([
+  'added_sugars',
+]);
+function liveFallback(column: string): string {
+  if (!SAME_SERVING_FALLBACK_COLUMNS.has(column)) return `fv.${column}`;
+  // Compare the serving the row reports (snapshot, else live) with the variant's.
+  return `CASE WHEN COALESCE(mf.serving_size, fv.serving_size) = fv.serving_size AND COALESCE(mf.serving_unit, fv.serving_unit) IS NOT DISTINCT FROM fv.serving_unit THEN fv.${column} END`;
+}
 function mealFoodsSelect(snapshotOnly: boolean): string {
   const nutrition = MEAL_SNAPSHOT_COLUMNS.map(
     (column) =>
-      `${snapshotOnly ? `mf.${column}` : `COALESCE(mf.${column}, fv.${column})`} AS ${column}`
+      `${snapshotOnly ? `mf.${column}` : `COALESCE(mf.${column}, ${liveFallback(column)})`} AS ${column}`
   ).join(',\n         ');
   return `
   SELECT mf.id, mf.meal_id, mf.food_id, mf.child_meal_id, mf.item_type,
@@ -157,6 +168,7 @@ function buildMealFoodValues(mealId: string) {
       item.caffeine_mg ?? null,
       item.water_ml ?? null,
       item.alcohol_g ?? null,
+      item.added_sugars ?? null,
     ];
   };
 }
@@ -192,7 +204,7 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
            saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
            cholesterol, sodium, potassium, dietary_fiber, sugars,
            vitamin_a, vitamin_c, calcium, iron, glycemic_index,
-           custom_nutrients, caffeine_mg, water_ml, alcohol_g
+           custom_nutrients, caffeine_mg, water_ml, alcohol_g, added_sugars
          ) VALUES %L RETURNING id`,
         mealFoodsValues
       );
@@ -386,7 +398,7 @@ async function updateMeal(
              saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
              cholesterol, sodium, potassium, dietary_fiber, sugars,
              vitamin_a, vitamin_c, calcium, iron, glycemic_index,
-             custom_nutrients, caffeine_mg, water_ml, alcohol_g
+             custom_nutrients, caffeine_mg, water_ml, alcohol_g, added_sugars
            ) VALUES %L RETURNING id`,
           mealFoodsValues
         );

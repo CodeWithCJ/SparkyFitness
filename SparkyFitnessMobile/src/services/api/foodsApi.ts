@@ -1,6 +1,7 @@
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
+import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
 import { putCacheRows } from '../../offline/cacheStore';
 import {
@@ -23,21 +24,50 @@ import {
   PaginatedFoodsResponse,
 } from '../../types/foods';
 
+const requestFood = (foodId: string, signal?: AbortSignal): Promise<FoodItem> =>
+  apiFetch<FoodItem>({
+    endpoint: `/api/foods/${encodeURIComponent(foodId)}`,
+    serviceName: 'Foods API',
+    operation: 'fetch food',
+    ...(signal ? { signal } : {}),
+  });
+
+// Covers the body read too, so a stalled answer cannot hold a saved form open.
+const HEALTH_SCORE_READ_TIMEOUT_MS = 10_000;
+
 /** Fetches one saved food by id. */
 export const fetchFood = async (foodId: string): Promise<FoodItem> =>
   withOfflineFallback<FoodItem>({
-    fetch: () =>
-      apiFetch<FoodItem>({
-        endpoint: `/api/foods/${encodeURIComponent(foodId)}`,
-        serviceName: 'Foods API',
-        operation: 'fetch food',
-      }),
+    fetch: () => requestFood(foodId),
     store: (db, serverConfigId, food) =>
       putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.food, [
         { key: food.id, name: foodSearchName(food), payload: food },
       ]),
     read: (db, serverConfigId) => readSavedFood(db, serverConfigId, foodId),
   });
+
+/**
+ * The food's health score as the server now holds it. Only the server knows
+ * whether a save kept, dropped or restored the Open Food Facts grade.
+ * Undefined when the food cannot be read or an older server sends no score.
+ * Never the phone's saved copy: that is the food from before the save.
+ */
+export const fetchFoodHealthScore = async (
+  foodId: string
+): Promise<FoodHealthScore | undefined> => {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    HEALTH_SCORE_READ_TIMEOUT_MS
+  );
+  try {
+    return (await requestFood(foodId, controller.signal)).health_score;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /**
  * Fetches the list of recent and top foods.
@@ -167,6 +197,7 @@ export interface CreateFoodVariantPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   abv_percent?: number;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
@@ -215,6 +246,7 @@ export interface SaveFoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   is_custom?: boolean;
   is_quick_food?: boolean;
   /** Shared with everyone (#2435). Omitted, the server keeps the food private. */
@@ -224,6 +256,7 @@ export interface SaveFoodPayload {
   provider_type?: string | null;
   provider_external_id?: string | null;
   provider_verified?: boolean;
+  nutri_score_category?: NutriScoreCategory | null;
   custom_nutrients?: Record<string, string | number>;
   // Provider photo carried through import. The server's resolveImageInput
   // prefers `images`, then `image_source_url`, then `image_url`, and localizes
@@ -300,6 +333,7 @@ export interface UpdateFoodVariantPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   abv_percent?: number;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
@@ -377,6 +411,8 @@ export interface UpdateFoodPayload {
    * the stored note alone, send null to clear it.
    */
   notes?: string | null;
+  /** Same key-presence signal: omit to keep it, null to score as general. */
+  nutri_score_category?: NutriScoreCategory | null;
 }
 
 /**

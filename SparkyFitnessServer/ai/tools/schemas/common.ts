@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { VALID_PROVIDER_TYPES } from '../../../constants/foodProviders.js';
 
+// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
+// those into 0, which stores a 0 goal or a known 0 g nutrient, so they mean
+// "not given". An explicit 0 is still a 0; booleans and arrays are refused.
+export const blankAsUndefined = (v: unknown) =>
+  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
+export const goalNumber = () =>
+  z.preprocess((v) => {
+    const value = blankAsUndefined(v);
+    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
+  }, z.coerce.number().min(0).optional());
+
 // Models send flags as strings, and z.coerce.boolean() reads "false" as
 // true. Accepted: booleans, the numbers 1/0, and the strings true/false/1/0
 // (trimmed, any case). null and blank strings mean not set. Anything else is

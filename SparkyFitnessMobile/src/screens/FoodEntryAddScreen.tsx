@@ -449,6 +449,7 @@ function mergeVariantDisplayValues(
       fallback[field]
     );
   }
+  mergedValues.addedSugars = variant?.added_sugars ?? fallback.addedSugars;
 
   return mergedValues;
 }
@@ -1062,6 +1063,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       caffeineMg: parseOptional(adjustedValues.caffeineMg),
       waterMl: parseOptional(adjustedValues.waterMl),
       alcoholG: parseOptional(adjustedValues.alcoholG),
+      addedSugars: parseOptional(adjustedValues.addedSugars),
       cholesterol: parseOptional(adjustedValues.cholesterol),
       vitaminA: parseOptional(adjustedValues.vitaminA),
       vitaminC: parseOptional(adjustedValues.vitaminC),
@@ -1112,6 +1114,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       caffeine_mg: displayValues.caffeineMg,
       water_ml: displayValues.waterMl,
       alcohol_g: displayValues.alcoholG,
+      added_sugars: displayValues.addedSugars,
       custom_nutrients: selectedCustomNutrients,
     }),
     [displayValues, selectedCustomNutrients]
@@ -1548,6 +1551,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           caffeine_mg: activeVariant.caffeineMg,
           water_ml: activeVariant.waterMl,
           alcohol_g: activeVariant.alcoholG,
+          added_sugars: activeVariant.addedSugars,
           custom_nutrients:
             selectedExternalVariant?.custom_nutrients ??
             activeItem.customNutrients,
@@ -1618,6 +1622,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               caffeine_mg: scaleOpt(imperialSourceVariant.caffeine_mg),
               water_ml: scaleOpt(imperialSourceVariant.water_ml),
               alcohol_g: scaleOpt(imperialSourceVariant.alcohol_g),
+              added_sugars: scaleOpt(
+                imperialSourceVariant.added_sugars ?? undefined
+              ),
               ...(scaledCustomNutrients
                 ? { custom_nutrients: scaledCustomNutrients }
                 : {}),
@@ -1799,6 +1806,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       caffeine_mg: saveFoodSourceValues.caffeineMg,
       water_ml: saveFoodSourceValues.waterMl,
       alcohol_g: saveFoodSourceValues.alcoholG,
+      added_sugars: saveFoodSourceValues.addedSugars,
       cholesterol: saveFoodSourceValues.cholesterol,
       vitamin_a: saveFoodSourceValues.vitaminA,
       vitamin_c: saveFoodSourceValues.vitaminC,
@@ -1877,6 +1885,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             caffeine_mg: displayValues.caffeineMg,
             water_ml: displayValues.waterMl,
             alcohol_g: displayValues.alcoholG,
+            added_sugars: displayValues.addedSugars ?? null,
             cholesterol: displayValues.cholesterol,
             vitamin_a: displayValues.vitaminA,
             vitamin_c: displayValues.vitaminC,
@@ -2513,6 +2522,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         caffeineMg: toFormString(displayValues.caffeineMg),
         waterMl: toFormString(displayValues.waterMl),
         alcoholG: toFormString(displayValues.alcoholG),
+        addedSugars: toFormString(displayValues.addedSugars),
         cholesterol: toFormString(displayValues.cholesterol),
         vitaminA: toFormString(displayValues.vitaminA),
         vitaminC: toFormString(displayValues.vitaminC),

@@ -1,4 +1,9 @@
-import type { FeatureKey } from '@workspace/shared';
+import {
+  MANUAL_SYNC_PROVIDER_TYPES,
+  sourceDisplayName,
+  type FeatureKey,
+  type ManualSyncProviderType,
+} from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 
 /**
@@ -9,6 +14,14 @@ import type { IconName } from '../components/Icon';
  * the end, for users who already arranged theirs. Exercise opens its own
  * sub-menu wherever it sits.
  */
+/** The sync items (#3621): Sync all, then one per syncable provider type. */
+export type AddMenuSyncKey = 'syncAll' | `sync:${ManualSyncProviderType}`;
+
+const SYNC_ITEM_KEYS: readonly AddMenuSyncKey[] = [
+  'syncAll',
+  ...MANUAL_SYNC_PROVIDER_TYPES.map((type): AddMenuSyncKey => `sync:${type}`),
+];
+
 export const ADD_MENU_ITEM_KEYS = [
   'food',
   'exercise',
@@ -24,9 +37,33 @@ export const ADD_MENU_ITEM_KEYS = [
   'copyFromYesterday',
   'askSparky',
   'syncHealth',
+  ...SYNC_ITEM_KEYS,
 ] as const;
 
 export type AddMenuItemKey = (typeof ADD_MENU_ITEM_KEYS)[number];
+
+/**
+ * Items that start off: they show only after the person turns them on in
+ * Quick Actions settings (a provider connected later starts off too).
+ */
+export const ADD_MENU_OPT_IN_ITEMS: readonly AddMenuItemKey[] = SYNC_ITEM_KEYS;
+
+export function isAddMenuOptInItem(key: AddMenuItemKey): boolean {
+  return ADD_MENU_OPT_IN_ITEMS.includes(key);
+}
+
+export function isAddMenuSyncKey(key: string): key is AddMenuSyncKey {
+  return (SYNC_ITEM_KEYS as readonly string[]).includes(key);
+}
+
+/** The provider type a `sync:<type>` item syncs; null for Sync all. */
+export function syncTypeOfKey(
+  key: AddMenuItemKey
+): ManualSyncProviderType | null {
+  return key.startsWith('sync:')
+    ? (key.slice('sync:'.length) as ManualSyncProviderType)
+    : null;
+}
 
 /**
  * Items that belong to an optional feature (Settings → Features): the sheet
@@ -52,17 +89,45 @@ export const DEFAULT_ADD_MENU_CARDS: AddMenuItemKey[] = [
   'scanFood',
 ];
 
-type Translator = (key: string, options: { defaultValue: string }) => string;
+type Translator = (
+  key: string,
+  options: { defaultValue: string; provider?: string }
+) => string;
 
 /**
  * A row's name as the sheet and its settings screen show it. Resolvers rather
  * than key strings because the i18n audit needs the literal key at the call
  * site; a total record so a row added without a name is a compile error.
  */
+const syncLabel =
+  (type: ManualSyncProviderType) =>
+  (t: Translator): string =>
+    t('addSheet.syncProvider', {
+      defaultValue: 'Sync {{provider}}',
+      provider: sourceDisplayName(type),
+    });
+
+/** Every sync item keyed as the menu keys it. */
+function syncRecord<V>(
+  all: V,
+  perType: (type: ManualSyncProviderType) => V
+): Record<AddMenuSyncKey, V> {
+  return {
+    syncAll: all,
+    ...Object.fromEntries(
+      MANUAL_SYNC_PROVIDER_TYPES.map((type) => [`sync:${type}`, perType(type)])
+    ),
+  } as Record<AddMenuSyncKey, V>;
+}
+
 export const ADD_MENU_ITEM_LABELS: Record<
   AddMenuItemKey,
   (t: Translator) => string
 > = {
+  ...syncRecord<(t: Translator) => string>(
+    (t) => t('addSheet.syncAll', { defaultValue: 'Sync all' }),
+    syncLabel
+  ),
   food: (t) => t('addSheet.food', { defaultValue: 'Food' }),
   exercise: (t) => t('addSheet.exercise', { defaultValue: 'Exercise' }),
   measurements: (t) =>
@@ -89,12 +154,19 @@ export const ADD_MENU_ITEM_LABELS: Record<
 export const ADD_MENU_CARD_LABELS: Partial<
   Record<AddMenuItemKey, (t: Translator) => string>
 > = {
+  ...Object.fromEntries(
+    MANUAL_SYNC_PROVIDER_TYPES.map((type) => [
+      `sync:${type}`,
+      () => sourceDisplayName(type),
+    ])
+  ),
   measurements: (t) => t('addSheet.measureShort', { defaultValue: 'Measure' }),
   scanFood: (t) => t('addSheet.scanShort', { defaultValue: 'Scan' }),
 };
 
 /** Each item's icon, on a card and in a row. */
 export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
+  ...syncRecord<IconName>('sync', () => 'sync'),
   food: 'food',
   exercise: 'exercise-weights',
   measurements: 'measurements',
@@ -116,6 +188,7 @@ type AddMenuItemTint =
 
 /** The colour of the tile behind each item's icon. */
 export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
+  ...syncRecord<AddMenuItemTint>('accent', () => 'accent'),
   food: 'accent',
   exercise: 'accent',
   measurements: 'accent',
@@ -151,6 +224,7 @@ export const ADD_MENU_ROW_STYLES: readonly AddMenuRowStyle[] = [
  */
 export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
   {
+    ...syncRecord<AddMenuRowStyle>('action', () => 'action'),
     food: 'list',
     exercise: 'list',
     measurements: 'list',

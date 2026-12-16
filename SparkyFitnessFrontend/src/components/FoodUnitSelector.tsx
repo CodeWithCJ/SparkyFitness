@@ -382,7 +382,7 @@ const FoodUnitSelector = ({
   );
 
   const optionalNutrient = useCallback(
-    (value: number | undefined) =>
+    (value: number | null | undefined) =>
       preserveInitialAmountUnit ? (value ?? undefined) : value || 0,
     [preserveInitialAmountUnit]
   );
@@ -428,7 +428,7 @@ const FoodUnitSelector = ({
           fat: preserveInitialAmountUnit
             ? (food.default_variant?.fat ?? Number.NaN)
             : food.default_variant?.fat || 0,
-          saturated_fat: optionalNutrient(food.default_variant?.saturated_fat),
+          saturated_fat: food.default_variant?.saturated_fat ?? null,
           polyunsaturated_fat: optionalNutrient(
             food.default_variant?.polyunsaturated_fat
           ),
@@ -437,10 +437,10 @@ const FoodUnitSelector = ({
           ),
           trans_fat: optionalNutrient(food.default_variant?.trans_fat),
           cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-          sodium: optionalNutrient(food.default_variant?.sodium),
+          sodium: food.default_variant?.sodium ?? null,
           potassium: optionalNutrient(food.default_variant?.potassium),
           dietary_fiber: optionalNutrient(food.default_variant?.dietary_fiber),
-          sugars: optionalNutrient(food.default_variant?.sugars),
+          sugars: food.default_variant?.sugars ?? null,
           vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
           vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
           calcium: optionalNutrient(food.default_variant?.calcium),
@@ -448,6 +448,7 @@ const FoodUnitSelector = ({
           caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
           water_ml: optionalNutrient(food.default_variant?.water_ml),
           alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+          added_sugars: food.default_variant?.added_sugars ?? null,
           abv_percent: food.default_variant?.abv_percent,
           custom_nutrients: food.default_variant?.custom_nutrients,
           source: food.default_variant?.source,
@@ -473,15 +474,15 @@ const FoodUnitSelector = ({
               ? variant.carbs
               : variant.carbs || 0,
             fat: preserveInitialAmountUnit ? variant.fat : variant.fat || 0,
-            saturated_fat: optionalNutrient(variant.saturated_fat),
+            saturated_fat: variant.saturated_fat ?? null,
             polyunsaturated_fat: optionalNutrient(variant.polyunsaturated_fat),
             monounsaturated_fat: optionalNutrient(variant.monounsaturated_fat),
             trans_fat: optionalNutrient(variant.trans_fat),
             cholesterol: optionalNutrient(variant.cholesterol),
-            sodium: optionalNutrient(variant.sodium),
+            sodium: variant.sodium ?? null,
             potassium: optionalNutrient(variant.potassium),
             dietary_fiber: optionalNutrient(variant.dietary_fiber),
-            sugars: optionalNutrient(variant.sugars),
+            sugars: variant.sugars ?? null,
             vitamin_a: optionalNutrient(variant.vitamin_a),
             vitamin_c: optionalNutrient(variant.vitamin_c),
             calcium: optionalNutrient(variant.calcium),
@@ -489,6 +490,7 @@ const FoodUnitSelector = ({
             caffeine_mg: optionalNutrient(variant.caffeine_mg),
             water_ml: optionalNutrient(variant.water_ml),
             alcohol_g: optionalNutrient(variant.alcohol_g),
+            added_sugars: variant.added_sugars ?? null,
             abv_percent: variant.abv_percent,
             custom_nutrients: variant.custom_nutrients,
             // Preserve AI provenance so the dropdown can badge AI-source variants.
@@ -551,7 +553,7 @@ const FoodUnitSelector = ({
           fat: preserveInitialAmountUnit
             ? (food.default_variant?.fat ?? Number.NaN)
             : food.default_variant?.fat || 0,
-          saturated_fat: optionalNutrient(food.default_variant?.saturated_fat),
+          saturated_fat: food.default_variant?.saturated_fat ?? null,
           polyunsaturated_fat: optionalNutrient(
             food.default_variant?.polyunsaturated_fat
           ),
@@ -560,10 +562,10 @@ const FoodUnitSelector = ({
           ),
           trans_fat: optionalNutrient(food.default_variant?.trans_fat),
           cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-          sodium: optionalNutrient(food.default_variant?.sodium),
+          sodium: food.default_variant?.sodium ?? null,
           potassium: optionalNutrient(food.default_variant?.potassium),
           dietary_fiber: optionalNutrient(food.default_variant?.dietary_fiber),
-          sugars: optionalNutrient(food.default_variant?.sugars),
+          sugars: food.default_variant?.sugars ?? null,
           vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
           vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
           calcium: optionalNutrient(food.default_variant?.calcium),
@@ -571,6 +573,7 @@ const FoodUnitSelector = ({
           caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
           water_ml: optionalNutrient(food.default_variant?.water_ml),
           alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+          added_sugars: food.default_variant?.added_sugars ?? null,
           abv_percent: food.default_variant?.abv_percent,
           custom_nutrients: food.default_variant?.custom_nutrients,
           source: food.default_variant?.source,
@@ -630,9 +633,7 @@ const FoodUnitSelector = ({
             fat: preserveInitialAmountUnit
               ? (food.default_variant?.fat ?? Number.NaN)
               : food.default_variant?.fat || 0,
-            saturated_fat: optionalNutrient(
-              food.default_variant?.saturated_fat
-            ),
+            saturated_fat: food.default_variant?.saturated_fat ?? null,
             polyunsaturated_fat: optionalNutrient(
               food.default_variant?.polyunsaturated_fat
             ),
@@ -641,12 +642,12 @@ const FoodUnitSelector = ({
             ),
             trans_fat: optionalNutrient(food.default_variant?.trans_fat),
             cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-            sodium: optionalNutrient(food.default_variant?.sodium),
+            sodium: food.default_variant?.sodium ?? null,
             potassium: optionalNutrient(food.default_variant?.potassium),
             dietary_fiber: optionalNutrient(
               food.default_variant?.dietary_fiber
             ),
-            sugars: optionalNutrient(food.default_variant?.sugars),
+            sugars: food.default_variant?.sugars ?? null,
             vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
             vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
             calcium: optionalNutrient(food.default_variant?.calcium),
@@ -654,6 +655,7 @@ const FoodUnitSelector = ({
             caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
             water_ml: optionalNutrient(food.default_variant?.water_ml),
             alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+            added_sugars: food.default_variant?.added_sugars ?? null,
             abv_percent: food.default_variant?.abv_percent,
             custom_nutrients: food.default_variant?.custom_nutrients,
             source: food.default_variant?.source,
