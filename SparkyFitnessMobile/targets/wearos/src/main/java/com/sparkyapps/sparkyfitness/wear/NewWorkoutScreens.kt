@@ -469,7 +469,7 @@ fun NewActiveWorkoutView(
       )
       val initialVal = when (field) {
         "weight" -> (vals.weightKg ?: 0.0).let { unit.displayedFromKg(it) }
-        "distance" -> ((vals.distanceKm ?: 0.05) * carryFactor * 10.0).roundToInt() / 10.0
+        "distance" -> (vals.distanceKm ?: 0.05) * carryFactor
         else -> vals.reps ?: 10.0
       }
       val titleStr = when (field) {
@@ -2561,7 +2561,7 @@ private fun EditPreviousSetOverlay(
     val field = editingField!!
     val initialVal = when (field) {
       "weight" -> (curWeightKg ?: 0.0).let { unit.displayedFromKg(it) }
-      "distance" -> ((curDistKm ?: 0.05) * carryFactor * 10.0).roundToInt() / 10.0
+      "distance" -> (curDistKm ?: 0.05) * carryFactor
       else -> curReps ?: 10.0
     }
     WatchNumberSheet(
