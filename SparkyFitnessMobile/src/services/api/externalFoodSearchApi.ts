@@ -73,7 +73,7 @@ export async function _lookupBarcode(
   barcode: string
 ): Promise<BarcodeLookupResult> {
   return apiFetch<BarcodeLookupResult>({
-    endpoint: `/api/foods/barcode/${barcode}`,
+    endpoint: `/api/foods/barcode/${encodeURIComponent(barcode)}`,
     serviceName: 'External Food Search',
     operation: 'barcode lookup',
   });
@@ -689,7 +689,7 @@ async function lookupBarcodeOnServer(
   const response = await apiFetch<
     V2BarcodeResponse & Omit<BarcodeLookupResponse, 'food' | 'source'>
   >({
-    endpoint: `/api/v2/foods/barcode/${barcode}${qs ? `?${qs}` : ''}`,
+    endpoint: `/api/v2/foods/barcode/${encodeURIComponent(barcode)}${qs ? `?${qs}` : ''}`,
     serviceName: 'External Food Search',
     operation: 'barcode lookup (v2)',
     signal,

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 

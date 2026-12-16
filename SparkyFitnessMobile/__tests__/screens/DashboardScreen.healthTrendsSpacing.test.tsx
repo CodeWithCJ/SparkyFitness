@@ -23,6 +23,7 @@ import {
   pregnancyOverviewQueryKey,
   serverConnectionQueryKey,
   waterContainersQueryKey,
+  externalProvidersQueryKey,
 } from '../../src/hooks/queryKeys';
 import {
   useAppPreferencesStore,
@@ -561,6 +562,7 @@ describe('DashboardScreen pull to refresh', () => {
       pregnancyCurrentQueryKey,
       pregnancyOverviewQueryKey,
       waterContainersQueryKey,
+      externalProvidersQueryKey,
     ]) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey });
     }

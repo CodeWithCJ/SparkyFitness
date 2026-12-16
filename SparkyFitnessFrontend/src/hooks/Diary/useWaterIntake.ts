@@ -159,6 +159,24 @@ export const useUpdateWaterIntakeMutation = () => {
           ),
         });
       }
+      if (
+        data &&
+        !Array.isArray(data) &&
+        'removedFoodEntryMealIds' in data &&
+        Array.isArray(data.removedFoodEntryMealIds) &&
+        data.removedFoodEntryMealIds.length > 0
+      ) {
+        toast({
+          title: t(
+            'foodDiary.waterIntake.linkedMealRemovedTitle',
+            'Meal Removed'
+          ),
+          description: t(
+            'foodDiary.waterIntake.linkedMealRemoved',
+            'The linked meal was also removed from your food diary.'
+          ),
+        });
+      }
     },
     meta: {
       successMessage: t(

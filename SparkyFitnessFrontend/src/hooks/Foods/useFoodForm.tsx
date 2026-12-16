@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { toDisplayCarbs, toStoredTotalCarbs } from '@workspace/shared';
+import {
+  parseBarcode,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
+} from '@workspace/shared';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
@@ -43,6 +47,7 @@ import {
   shouldOfferAiConversion,
   convertNutrientAmount,
   buildNamedFoodPortion,
+  checkFoodUnitName,
   getFoodPortionUnit,
   isCalculatedFoodPortion,
   parseNamedFoodPortion,
@@ -973,8 +978,16 @@ export function useCustomFoodForm({
     setVariantMeta((prev) => [...prev, { ...DEFAULT_VARIANT_META }]);
   };
 
+  // Every unit the food has, saved or not; a new name cannot repeat one.
+  const foodUnits = variants.flatMap((variant) => [
+    variant.serving_unit,
+    ...(variant.equivalents?.map((equivalent) => equivalent.serving_unit) ??
+      []),
+  ]);
+
   const addNamedPortion = (definition: FoodPortionDefinition): boolean => {
     if (!portionReference) return false;
+    if (!checkFoodUnitName(definition.name, foodUnits).ok) return false;
     const portion = buildNamedFoodPortion(
       {
         ...formVariantToFoodVariant(portionReference),
@@ -983,19 +996,6 @@ export function useCustomFoodForm({
       definition
     );
     if (!portion) return false;
-    const normalizeUnit = (unit: string) =>
-      unit.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-    const key = normalizeUnit(portion.serving_unit);
-    if (
-      variants.some(
-        (variant) =>
-          normalizeUnit(variant.serving_unit) === key ||
-          variant.equivalents?.some(
-            (equivalent) => normalizeUnit(equivalent.serving_unit) === key
-          )
-      )
-    )
-      return false;
     const next: GroupedFormFoodVariant = {
       ...portion,
       glycemic_index: portionReference.glycemic_index,
@@ -1017,6 +1017,45 @@ export function useCustomFoodForm({
       { ...DEFAULT_VARIANT_META, managedPortion: true },
     ]);
     return true;
+  };
+
+  /**
+   * A typed unit with no known size: it is added as a new row of its own
+   * (like mobile) with its nutrients left empty to type in, and the row the
+   * name was typed into keeps its unit and nutrients.
+   */
+  const applyTypedUnit = (index: number, name: string) => {
+    const current = resolvedVariants[index];
+    if (!current) return;
+    if (!checkFoodUnitName(name, foodUnits).ok) return;
+    const blank: GroupedFormFoodVariant = {
+      ...createDefaultFormVariant(customNutrients, {
+        serving_size: 1,
+        serving_unit: name,
+        is_default: false,
+      }),
+      id: undefined,
+      allergens: current.allergens,
+      traces: current.traces,
+      equivalents: [],
+    };
+    setVariants((previous) => [...previous, blank]);
+    setOriginalVariants((previous) => [...previous, deepClone(blank)]);
+    setServingSizeScalingBaseVariants((previous) => [
+      ...previous,
+      deepClone(blank),
+    ]);
+    setLoadedVariants((previous) => [...previous, null]);
+    setVariantMeta((previous) => [...previous, { ...DEFAULT_VARIANT_META }]);
+    toast({
+      title: t('customFoodForm.unitAdded', 'Added "{{name}}" as a new unit', {
+        name,
+      }),
+      description: t(
+        'customFoodForm.unitAddedHint',
+        'It is a new row below. Type its nutrients for 1 of it, then save the food to keep it.'
+      ),
+    });
   };
 
   const duplicateVariant = (index: number) => {
@@ -1682,13 +1721,12 @@ export function useCustomFoodForm({
     }
 
     const barcode = formData.barcode ? formData.barcode.trim() : '';
-    const BARCODE_REGEX = /^\d{8,14}$/;
-    if (barcode && !BARCODE_REGEX.test(barcode)) {
+    if (barcode && !parseBarcode(barcode)) {
       toast({
         title: t('hooks.useFoodForm.validationError', 'Validation Error'),
         description: t(
-          'hooks.useFoodForm.barcodeMustBe814',
-          'Barcode must be 8-14 digits.'
+          'hooks.useFoodForm.barcodeFormat',
+          'Use 8 to 14 digits, or 4 to 48 letters and digits.'
         ),
         variant: 'destructive',
       });
@@ -1938,6 +1976,8 @@ export function useCustomFoodForm({
     applyProviderRefresh,
     addVariant,
     addNamedPortion,
+    applyTypedUnit,
+    foodUnits,
     portionUnit: portionReference
       ? getFoodPortionUnit(portionReference.serving_unit)
       : null,

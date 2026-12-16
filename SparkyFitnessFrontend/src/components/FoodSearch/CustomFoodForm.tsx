@@ -28,10 +28,14 @@ import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import { UNIT_GROUPS } from '@/constants/foodForm';
 import { deriveSavedAiUnits } from '@/utils/foodAiUnits';
 import {
+  canAddFoodUnit,
   getConversionFactor,
   NUTRI_SCORE_CATEGORIES,
   parseNamedFoodPortion,
+  type FoodPortionDefinition,
 } from '@workspace/shared';
+import { useAuth } from '@/hooks/useAuth';
+import { toast } from '@/hooks/use-toast';
 import {
   Select,
   SelectContent,
@@ -42,7 +46,10 @@ import {
 import { FoodImagePicker } from './FoodImagePicker';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenFoodFactsContribution';
-import { isOpenFoodFactsContributionCandidate } from '@/utils/openFoodFactsContribution';
+import {
+  hasContributableBarcode,
+  isOpenFoodFactsContributionCandidate,
+} from '@/utils/openFoodFactsContribution';
 import OpenFoodFactsContributionDialog from '@/pages/Foods/OpenFoodFactsContributionDialog';
 import { useNutriScoreCategoryLabels } from '@/hooks/Foods/useNutriScoreCategoryLabels';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
@@ -63,6 +70,32 @@ const CustomFoodForm = ({
   const { t } = useTranslation();
   const nutriScoreCategoryLabels = useNutriScoreCategoryLabels();
   const { isShown: isFeatureShown } = useWebFeatures();
+
+  // A portion typed into a unit picker is added to the Named portions card,
+  // not to the row being edited, so say where it went and bring it into view.
+  const addPortionAndShow = (definition: FoodPortionDefinition): boolean => {
+    const added = addNamedPortion(definition);
+    if (!added) return false;
+    const label = `${definition.name} (${definition.amount} ${definition.unit})`;
+    toast({
+      title: t('customFoodForm.portionAdded', 'Added "{{label}}"', { label }),
+      description: t(
+        'customFoodForm.portionAddedHint',
+        'It is in the Named portions section. Save the food to keep it.'
+      ),
+    });
+    window.setTimeout(() => {
+      const card = document.getElementById('named-portions-card');
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('ring-2', 'ring-primary');
+      window.setTimeout(
+        () => card.classList.remove('ring-2', 'ring-primary'),
+        2000
+      );
+    }, 200);
+    return true;
+  };
   const {
     nutrientDisplayPreferences,
     energyUnit,
@@ -76,9 +109,6 @@ const CustomFoodForm = ({
     useOpenFoodFactsContributionAvailability();
   const [contributionFood, setContributionFood] = useState<Food | null>(null);
   const previewAfterSave = useRef(false);
-  const canOfferContribution =
-    contributionsAvailable &&
-    (!food || isOpenFoodFactsContributionCandidate(food, contributionUserId));
 
   // AI gate for the per-row Convert-with-AI button: admin allows user AI
   // config + active AI service exists + per-user preference is on. Re-checked
@@ -108,6 +138,8 @@ const CustomFoodForm = ({
     applyProviderRefresh,
     addVariant,
     addNamedPortion,
+    applyTypedUnit,
+    foodUnits,
     portionUnit,
     duplicateVariant,
     removeVariant,
@@ -139,6 +171,15 @@ const CustomFoodForm = ({
     },
     aiEstimatesAvailable,
   });
+  // A store label code is never contributed: Open Food Facts takes GTINs only.
+  const canOfferContribution =
+    contributionsAvailable &&
+    (!food ||
+      isOpenFoodFactsContributionCandidate(
+        { ...food, barcode: formData.barcode },
+        contributionUserId
+      )) &&
+    hasContributableBarcode(formData.barcode);
 
   const {
     mutateAsync: refreshFoodFromSource,
@@ -172,6 +213,15 @@ const CustomFoodForm = ({
   );
 
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+
+  // Typed units go on your own food, or a new one (#4161, #1940).
+  const { user } = useAuth();
+  const canAddUnit = canAddFoodUnit({
+    saved: !!food?.id,
+    ownerId: food?.user_id,
+    viewerId: user?.id,
+    actingOnBehalf: !!user?.activeUserId && user.activeUserId !== user.id,
+  });
 
   // The food's default variant is the AI estimation source. Lookup by flag
   // rather than by position — submit-time validation guarantees exactly one.
@@ -312,6 +362,16 @@ const CustomFoodForm = ({
         compatibleUnits={compatibleUnitsByIndex[index] ?? []}
         onApplyAiEstimate={applyAiEstimate}
         onUpdate={updateVariant}
+        typedUnit={
+          canAddUnit
+            ? {
+                existingUnits: foodUnits,
+                portionUnit,
+                onAddPortion: addPortionAndShow,
+                onUseUnit: applyTypedUnit,
+              }
+            : undefined
+        }
         onDuplicate={duplicateVariant}
         onRemove={removeVariant}
       />
@@ -383,7 +443,7 @@ const CustomFoodForm = ({
                     )}
                     value={formData.barcode}
                     onChange={(e) => updateField('barcode', e.target.value)}
-                    maxLength={14}
+                    maxLength={48}
                   />
                   <Button
                     type="button"
@@ -397,8 +457,8 @@ const CustomFoodForm = ({
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {t(
-                    'customFoodForm.barcodeHelp',
-                    'Standard barcodes are 8 to 14 digits.'
+                    'customFoodForm.barcodeHelpLabels',
+                    'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.'
                   )}
                 </p>
               </div>
@@ -488,7 +548,12 @@ const CustomFoodForm = ({
               onApplyMatch={applyProviderNutrientMatch}
             />
 
-            <NamedPortionEditor unit={portionUnit} onAdd={addNamedPortion}>
+            <NamedPortionEditor
+              id="named-portions-card"
+              unit={portionUnit}
+              onAdd={addNamedPortion}
+              existingUnits={foodUnits}
+            >
               {variants.map((variant, index) =>
                 parseNamedFoodPortion(variant.serving_unit) ? (
                   <NamedPortionSummary

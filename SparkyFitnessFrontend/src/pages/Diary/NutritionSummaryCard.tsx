@@ -69,6 +69,8 @@ interface NutritionSummaryCardProps {
   ) => number;
   customNutrients?: UserCustomNutrient[];
   foodEntries?: FoodEntry[];
+  /** Grams of each macro goal that came from exercise (#1955). */
+  exerciseMacroAdded?: { protein: number; carbs: number; fat: number };
 }
 
 const BREAKDOWN_NUTRIENTS = [
@@ -103,6 +105,7 @@ const NutritionSummaryCard = ({
   convertEnergy,
   customNutrients = [],
   foodEntries = [],
+  exerciseMacroAdded,
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
   const { nutrientDisplayMode, setNutrientDisplayMode, carbDisplayBasis } =
@@ -349,6 +352,13 @@ const NutritionSummaryCard = ({
                     : `${formatAmount(-remaining)}${unit} ${t('diary.over', 'over')}`
                   : subLine;
 
+            const fromExercise =
+              nutrient === 'protein' ||
+              nutrient === 'carbs' ||
+              nutrient === 'fat'
+                ? Math.round(exerciseMacroAdded?.[nutrient] ?? 0)
+                : 0;
+
             return (
               <div
                 key={nutrient}
@@ -387,6 +397,13 @@ const NutritionSummaryCard = ({
                 <div className="text-xs text-gray-500 leading-tight">
                   {tileSubLine}
                 </div>
+                {fromExercise > 0 && (
+                  <div className="text-[10px] text-gray-400 leading-tight">
+                    {t('diary.fromExercise', '+{{grams}} g from exercise', {
+                      grams: fromExercise,
+                    })}
+                  </div>
+                )}
                 <div
                   className="text-xs text-gray-500 truncate w-full"
                   title={label}

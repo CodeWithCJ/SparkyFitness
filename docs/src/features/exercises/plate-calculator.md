@@ -27,6 +27,8 @@ If it does not work, the suggestion is short. Then check **Pairs**: the calculat
 
 The standard kg set is 25, 20, 15, 10, 5, 2.5, 1.25 and 0.5 kg with a 20 kg bar. The lb set is 45, 35, 25, 10, 5, 2.5 and 1.25 lb with a 45 lb bar.
 
+On an exercise you [switched to the other unit](/features/exercises/switching-units-in-a-workout) while logging, plates saved in a different unit are not converted: the calculator uses the standard plate set of that unit.
+
 Plates are measured in the unit you pick for the inventory. If the app uses another unit, the calculator converts the target exactly and shows the result in the inventory's unit.
 
 ## Use it on a set

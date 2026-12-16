@@ -397,7 +397,7 @@ async function getDailyNutritionSummariesByDates(
 
 // The double-counting rule (#1557/#2115): a food_entries row contributes
 // food-derived water iff no water_intake_entries row references it via
-// food_entry_id -- that link means the drink was already logged (and
+// food_entry_id (or its meal via food_entry_meal_id, #2898) -- that link means the drink was already logged (and
 // counted) as a ledger row by the container->food feature. water_ml on the
 // entry wins over the volume fallback; sf_volume_unit_to_ml returns NULL for
 // non-volume units (and for the food vocabulary's weight 'oz'), which
@@ -424,7 +424,9 @@ async function getFoodDerivedWaterMlForDate(userId: string, date: string) {
        FROM food_entries fe
        WHERE fe.user_id = $1 AND fe.entry_date = $2
          AND NOT EXISTS (
-           SELECT 1 FROM water_intake_entries wie WHERE wie.food_entry_id = fe.id
+           SELECT 1 FROM water_intake_entries wie
+           WHERE wie.food_entry_id = fe.id
+              OR wie.food_entry_meal_id = fe.food_entry_meal_id
          )`,
       [userId, date]
     );
@@ -446,7 +448,9 @@ async function getFoodDerivedWaterMlByDateRange(
        FROM food_entries fe
        WHERE fe.user_id = $1 AND fe.entry_date BETWEEN $2 AND $3
          AND NOT EXISTS (
-           SELECT 1 FROM water_intake_entries wie WHERE wie.food_entry_id = fe.id
+           SELECT 1 FROM water_intake_entries wie
+           WHERE wie.food_entry_id = fe.id
+              OR wie.food_entry_meal_id = fe.food_entry_meal_id
          )
        GROUP BY fe.entry_date`,
       [userId, startDate, endDate]

@@ -15,6 +15,8 @@ interface Props {
   /** The set's weight in the person's weight unit, as shown. */
   targetWeight: number | null;
   weightUnit: PlateUnit;
+  /** The account's unit, when this exercise was switched to another. */
+  preferredWeightUnit?: PlateUnit;
   equipment?: readonly string[] | null;
   /** Opens the plate calculator sheet for the set. */
   onOpenCalculator: () => void;
@@ -28,11 +30,17 @@ interface Props {
 function FocusPlateStrip({
   targetWeight,
   weightUnit,
+  preferredWeightUnit,
   equipment,
   onOpenCalculator,
 }: Props) {
   const { t } = useTranslation();
-  const load = usePlateLoad(targetWeight, weightUnit, equipment);
+  const load = usePlateLoad(
+    targetWeight,
+    weightUnit,
+    equipment,
+    preferredWeightUnit
+  );
   if (!load) return null;
   const { result, unit: plateUnit } = load;
   const unit = plateUnitLabel(t, plateUnit);
@@ -66,8 +74,9 @@ function FocusPlateStrip({
           <Text className="font-bold text-text-primary">
             {platesText(result.load)}
           </Text>{' '}
-          {t('activeWorkout.focus.plates.perSideLower', {
-            defaultValue: 'per side',
+          {t('activeWorkout.focus.plates.perSideUnitLower', {
+            defaultValue: '{{unit}} per side',
+            unit,
           })}
         </Text>
       </>

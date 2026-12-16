@@ -35,6 +35,14 @@ describe('findFoodByBarcode', () => {
     expect(queryStr).toContain('f.is_quick_food = FALSE');
   });
 
+  it('looks a store label up uppercased and never pads a 12-character one', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+
+    await findFoodByBarcode('abcdef123456', userId);
+
+    expect(mockClient.query.mock.calls[0][1][0]).toBe('ABCDEF123456');
+  });
+
   it('includes family-shared foods where userId is family_user_id with food library access', async () => {
     mockClient.query.mockResolvedValue({ rows: [] });
 
