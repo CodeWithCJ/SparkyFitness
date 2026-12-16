@@ -1,5 +1,6 @@
 import reportRepository from '../models/reportRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import goalService from './goalService.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -207,7 +208,7 @@ async function getReportsData(
       ),
       reportRepository.getExerciseEntries(targetUserId, startDate, endDate),
       reportRepository.getMeasurementData(targetUserId, startDate, endDate),
-      measurementRepository.getCustomCategories(targetUserId),
+      measurementService.getCustomCategories(authenticatedUserId, targetUserId),
       userRepository.getUserProfile(targetUserId),
       preferenceRepository.getUserPreferences(targetUserId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(

@@ -831,16 +831,21 @@ CREATE OR REPLACE FUNCTION is_owner_only_custom_category(category_uuid uuid) RET
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public
 AS $function$
-  SELECT EXISTS (
-    SELECT 1 FROM public.custom_categories c
-    WHERE c.id = category_uuid
-      AND c.name IN (
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
         'menstruation_flow',
         'menstruation_period',
         'ovulation_test',
         'cervical_mucus',
         'intermenstrual_bleeding'
       )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
   );
 $function$;
 

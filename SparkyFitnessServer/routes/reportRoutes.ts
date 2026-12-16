@@ -73,7 +73,7 @@ router.get('/', authenticate, async (req, res, next) => {
   }
   try {
     const reportData = await reportService.getReportsData(
-      req.userId,
+      req.authenticatedUserId || req.userId,
       targetUserId,
       startDate,
       endDate

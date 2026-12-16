@@ -9,6 +9,8 @@ vi.mock('../models/measurementRepository.js', () => ({
     getCustomMeasurementsByDateRange: vi.fn(),
     upsertCustomMeasurement: vi.fn(),
     createCustomCategory: vi.fn(),
+    getCustomCategoryOwnerId: vi.fn(),
+    updateCustomCategory: vi.fn(),
   },
   WATER_ENTRY_CLIENT_ID_INDEX: 'idx_water_intake_entries_client_id',
 }));
@@ -137,5 +139,51 @@ describe('measurementService custom category isolation for delegates', () => {
         entry_date: '2026-12-01',
       } as never)
     ).rejects.toThrow(/Forbidden/);
+  });
+
+  it('prevents renaming built-in reproductive categories while allowing display_name updates', async () => {
+    vi.mocked(measurementRepository.getCustomCategoryOwnerId).mockResolvedValue(
+      OWNER_ID as never
+    );
+    vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue({
+      id: 'cat-flow',
+      name: 'menstruation_flow',
+      display_name: 'Cycle Flow',
+    } as never);
+
+    await expect(
+      measurementService.updateCustomCategory(OWNER_ID, 'cat-flow', {
+        name: 'Flow',
+      })
+    ).rejects.toThrow(/Forbidden/);
+    expect(measurementRepository.updateCustomCategory).not.toHaveBeenCalled();
+
+    const updated = await measurementService.updateCustomCategory(
+      OWNER_ID,
+      'cat-flow',
+      { display_name: 'Cycle Flow' }
+    );
+    expect(updated).toEqual({
+      id: 'cat-flow',
+      name: 'menstruation_flow',
+      display_name: 'Cycle Flow',
+    });
+  });
+
+  it('fails closed for unresolved category IDs when a delegate reads latest manual entries', async () => {
+    vi.mocked(
+      measurementRepository.getLatestManualCustomEntriesOnOrBeforeDate
+    ).mockResolvedValue([
+      { id: 'e1', category_id: 'cat-glp1', value: '2.5' },
+      { id: 'e-orphan', category_id: 'cat-deleted', value: 'heavy' },
+    ] as never);
+
+    const latestRes =
+      await measurementService.getLatestManualCustomEntriesOnOrBeforeDate(
+        DELEGATE_ID,
+        OWNER_ID,
+        '2026-12-01'
+      );
+    expect(latestRes.map((e: { id: string }) => e.id)).toEqual(['e1']);
   });
 });

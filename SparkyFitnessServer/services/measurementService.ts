@@ -1497,15 +1497,20 @@ function isDelegatedActor(
   return Boolean(actorUserId && targetUserId && actorUserId !== targetUserId);
 }
 
-async function getOwnerOnlyCategoryIds(userId: string): Promise<Set<string>> {
+async function getCategoryClassificationSets(userId: string): Promise<{
+  knownIds: Set<string>;
+  ownerOnlyIds: Set<string>;
+}> {
   const categories = await measurementRepository.getCustomCategories(userId);
-  return new Set(
-    categories
-      .filter((cat: { name?: string }) =>
-        Boolean(cat.name && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name))
-      )
-      .map((cat: { id: string }) => cat.id)
-  );
+  const knownIds = new Set<string>();
+  const ownerOnlyIds = new Set<string>();
+  for (const cat of categories as Array<{ id: string; name?: string }>) {
+    knownIds.add(cat.id);
+    if (cat.name && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)) {
+      ownerOnlyIds.add(cat.id);
+    }
+  }
+  return { knownIds, ownerOnlyIds };
 }
 
 async function filterEntriesForActor(
@@ -1521,16 +1526,20 @@ async function filterEntriesForActor(
   const needsCategoryLookup = entries.some(
     (entry) => !entry.custom_categories?.name && entry.category_id
   );
-  const ownerOnlyIds = needsCategoryLookup
-    ? await getOwnerOnlyCategoryIds(targetUserId)
+  const classification = needsCategoryLookup
+    ? await getCategoryClassificationSets(targetUserId)
     : null;
   return entries.filter((entry) => {
     const categoryName = entry.custom_categories?.name;
     if (categoryName) {
       return !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName);
     }
-    if (entry.category_id && ownerOnlyIds) {
-      return !ownerOnlyIds.has(entry.category_id);
+    if (entry.category_id && classification) {
+      // Fail closed if category_id cannot be resolved to a non-reproductive category.
+      return (
+        classification.knownIds.has(entry.category_id) &&
+        !classification.ownerOnlyIds.has(entry.category_id)
+      );
     }
     return true;
   });
@@ -1621,6 +1630,22 @@ async function updateCustomCategory(
       throw new Error(
         'Forbidden: You do not have permission to update this custom category.'
       );
+    }
+    if (updateData?.name !== undefined && typeof updateData.name === 'string') {
+      const categories =
+        await measurementRepository.getCustomCategories(authenticatedUserId);
+      const existing = categories.find(
+        (cat: { id: string; name?: string }) => cat.id === id
+      );
+      if (
+        existing?.name &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name) &&
+        updateData.name !== existing.name
+      ) {
+        throw new Error(
+          'Forbidden: Built-in reproductive custom categories cannot be renamed; update display_name instead.'
+        );
+      }
     }
     // Ensure `authenticatedUserId` is passed as `updatedByUserId` to the repository
     const updatedCategory = await measurementRepository.updateCustomCategory(
@@ -1855,8 +1880,9 @@ async function getCustomMeasurementsByDateRange(
 ) {
   try {
     if (isDelegatedActor(authenticatedUserId, userId)) {
-      const ownerOnlyIds = await getOwnerOnlyCategoryIds(userId);
-      if (ownerOnlyIds.has(categoryId)) {
+      const { knownIds, ownerOnlyIds } =
+        await getCategoryClassificationSets(userId);
+      if (!knownIds.has(categoryId) || ownerOnlyIds.has(categoryId)) {
         return [];
       }
     }
