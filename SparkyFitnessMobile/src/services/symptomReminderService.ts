@@ -277,8 +277,11 @@ function stoppedNudgeFrom(
   };
 }
 
-/** Clears a server's nudges already shown in the notification tray. */
-async function dismissShownNudges(serverId: string): Promise<void> {
+/**
+ * Clears the nudges already shown in the notification tray: a server's, or
+ * every server's when `serverId` is null.
+ */
+async function dismissShownNudges(serverId: string | null): Promise<void> {
   if (
     typeof Notifications.getPresentedNotificationsAsync !== 'function' ||
     typeof Notifications.dismissNotificationAsync !== 'function'
@@ -295,7 +298,7 @@ async function dismissShownNudges(serverId: string): Promise<void> {
           (n.request.content.categoryIdentifier ===
             SYMPTOM_EPISODE_NUDGE_CATEGORY ||
             n.request.identifier.startsWith(ONGOING_NUDGE_PREFIX)) &&
-          isNudgeOfServer(n.request.content, serverId)
+          (serverId === null || isNudgeOfServer(n.request.content, serverId))
       )
       .map(async (n) => {
         try {
@@ -305,6 +308,34 @@ async function dismissShownNudges(serverId: string): Promise<void> {
         }
       })
   );
+}
+
+/**
+ * Another account signed in, or the same one again. A nudge names a symptom
+ * of the account that logged it and carries only the server, so every one is
+ * cancelled, those shown are cleared and the lists the Symptoms switch held
+ * back are dropped, for every server, as the medication and vaccine reminders
+ * are. Queued with the other changes, so one already under way for the
+ * previous account cannot schedule a nudge after it.
+ */
+export function cancelSymptomNudgesForAccountChange(): Promise<void> {
+  return enqueue('cancelSymptomNudgesForAccountChange', async () => {
+    const nudges = await scheduledNudges();
+    await Promise.all(
+      nudges.map(async (n) => {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(n.identifier);
+        } catch {
+          // already gone
+        }
+      })
+    );
+    await dismissShownNudges(null);
+    const heldBack = (await AsyncStorage.getAllKeys()).filter((key) =>
+      key.startsWith(STOPPED_NUDGES_KEY_PREFIX)
+    );
+    if (heldBack.length > 0) await AsyncStorage.multiRemove(heldBack);
+  });
 }
 
 /**

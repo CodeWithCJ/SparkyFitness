@@ -11,6 +11,7 @@ import type { ServerConfig } from '../../src/services/storage';
 import {
   scheduleOngoingEpisodeNudge,
   cancelOngoingEpisodeNudge,
+  cancelSymptomNudgesForAccountChange,
   hasScheduledSymptomNudges,
   resumeSymptomNudges,
   stopSymptomNudges,
@@ -777,6 +778,67 @@ describe('symptomReminderService', () => {
       mockGetAllScheduled.mockRejectedValue(new Error('unavailable'));
 
       expect(await hasScheduledSymptomNudges()).toBe(false);
+    });
+  });
+
+  describe('an account change', () => {
+    it("cancels every server's nudges, clears those shown and drops the held-back lists, leaving other notifications alone", async () => {
+      mockGetAllScheduled.mockResolvedValue([
+        scheduled('symptom_nudge_ep-a', {
+          episodeId: 'ep-a',
+          symptomName: 'Migraine',
+          serverId: 'server-a',
+          at: Date.now() + 5 * HOUR,
+        }),
+        scheduled('symptom_nudge_ep-b', {
+          episodeId: 'ep-b',
+          symptomName: 'Back pain',
+          serverId: 'server-b',
+          at: Date.now() + 7 * HOUR,
+        }),
+        otherScheduled('med_reminder_1'),
+      ]);
+      mockGetPresented.mockResolvedValue([
+        presented('shown-a', 'symptom-episode-nudge', { serverId: 'server-a' }),
+        presented('shown-b', 'symptom-episode-nudge', { serverId: 'server-b' }),
+        presented('shown-med', 'medication-reminder'),
+      ]);
+      await keepNudges(
+        [{ episodeId: 'ep-c', symptomName: 'Nausea', at: null }],
+        'server-a'
+      );
+      await keepNudges(
+        [{ episodeId: 'ep-d', symptomName: 'Cough', at: null }],
+        'server-b'
+      );
+      await AsyncStorage.setItem('unrelated', 'kept');
+
+      await cancelSymptomNudgesForAccountChange();
+
+      expect(mockCancel).toHaveBeenCalledTimes(2);
+      expect(mockCancel).toHaveBeenCalledWith('symptom_nudge_ep-a');
+      expect(mockCancel).toHaveBeenCalledWith('symptom_nudge_ep-b');
+      expect(mockDismiss).toHaveBeenCalledTimes(2);
+      expect(mockDismiss).toHaveBeenCalledWith('shown-a');
+      expect(mockDismiss).toHaveBeenCalledWith('shown-b');
+      expect(await keptNudges('server-a')).toBeNull();
+      expect(await keptNudges('server-b')).toBeNull();
+      expect(await AsyncStorage.getItem('unrelated')).toBe('kept');
+    });
+
+    it("never brings back the previous account's held-back nudges for the next one", async () => {
+      await keepNudges([
+        { episodeId: 'ep-a', symptomName: 'Migraine', at: Date.now() + HOUR },
+      ]);
+      const readOngoing = jest.fn(async () => [
+        episode('ep-a', new Date(Date.now() - HOUR).toISOString()),
+      ]);
+
+      await cancelSymptomNudgesForAccountChange();
+      await resumeSymptomNudges(readOngoing);
+
+      expect(readOngoing).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
     });
   });
 
