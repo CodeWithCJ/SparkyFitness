@@ -111,7 +111,9 @@
       "healthActivityTypeCommon": "Częste",
       "healthActivityTypeAll": "Wszystkie aktywności",
       "healthActivityTypeSearch": "Szukaj aktywności",
-      "healthActivityTypeNoMatches": "Brak wyników"
+      "healthActivityTypeNoMatches": "Brak wyników",
+      "loadConventionLabel": "Sposób liczenia objętości",
+      "importTooManyImagesDescription": "{{name}} zawiera {{count}} obrazów. Ćwiczenie może mieć najwyżej {{max}}. Niczego nie zaimportowano."
     },
     "addWorkoutPresetDialog": {
       "searchResultsTitle": "Wyniki wyszukiwania",
@@ -187,7 +189,8 @@
       "days2": "{{daysOfData}} dni",
       "remaining2": "pozostało {{energyUnitString}}",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (pomiar)",
-      "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (algorytm)"
+      "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (algorytm)",
+      "goalWithBurned": "{{base}} + {{burned}} spalone"
     },
     "editExerciseEntryDialog": {
       "repsLabel": "Powtórzenia",
@@ -576,6 +579,14 @@
       "include": "Uwzględnij w szacowaniu VO₂ max",
       "hint": "Wyłącz dla zawodów, biegu terenowego lub biegu z błędnym odczytem tętna. Nadal będzie liczony jako bieg wszędzie indziej.",
       "saveError": "Nie udało się zaktualizować szacowania VO2 max."
+    },
+    "loadConvention": {
+      "total": "Obciążenie całkowite",
+      "perHand": "Ciężar na rękę",
+      "perSide": "Powtórzenia na stronę",
+      "totalHint": "Wprowadzany ciężar to całe obciążenie.",
+      "perHandHint": "Wprowadzany ciężar to jeden hantel, więc objętość liczy go podwójnie.",
+      "perSideHint": "Powtórzenia dotyczą każdej strony. Seria bez oznaczonej strony liczy obie strony."
     }
   },
   "documentationViewer": {
@@ -751,7 +762,18 @@
     "resumeWorkoutButton": "Wznów trening",
     "resumeWorkoutFailed": "Nie udało się wznowić tego treningu. Spróbuj ponownie.",
     "resumeEmptySession": "Nic do wznowienia w tej sesji.",
-    "sessionUpdatedElsewhere": "Ten trening został zaktualizowany na innym urządzeniu lub karcie. Odśwież Dziennik i spróbuj ponownie."
+    "sessionUpdatedElsewhere": "Ten trening został zaktualizowany na innym urządzeniu lub karcie. Odśwież Dziennik i spróbuj ponownie.",
+    "copyWorkoutAsText": "Kopiuj trening jako tekst",
+    "workoutTextCopied": "Trening skopiowany jako tekst",
+    "workoutTextCopyFailed": "Nie udało się skopiować",
+    "workoutText": {
+      "set": "Seria {{number}}",
+      "warmup": "Rozgrzewka",
+      "reps_one": "{{count}} powtórzenie",
+      "reps_other": "{{count}} reps",
+      "reps_few": "{{count}} powtórzenia",
+      "reps_many": "{{count}} powtórzeń"
+    }
   },
   "reports": {
     "activityReport": {
@@ -8001,7 +8023,13 @@
     "rir": "RIR",
     "startTimer": "Rozpocznij minutnik",
     "stopTimer": "Zatrzymaj minutnik",
-    "distance2": "Dystans ({{distanceUnit}})"
+    "distance2": "Dystans ({{distanceUnit}})",
+    "side": {
+      "label": "Strona (lewa / prawa / obie)",
+      "leftShort": "L",
+      "rightShort": "P",
+      "bothShort": "LP"
+    }
   },
   "success": "Sukces",
   "mood": {
@@ -8567,7 +8595,7 @@
     "e-z curl bar": "Gryf łamany E-Z",
     "other": "Inne",
     "title": "Sprzęt",
-    "subtitle": "Twoje buty do biegania, talerze i sztangi oraz maszyny siłowe."
+    "subtitle": "Twoje buty do biegania, rowery, talerze i sztangi oraz maszyny siłowe."
   },
   "foodPhoto": {
     "title": "Szacuj ze zdjęcia",
@@ -9011,6 +9039,26 @@
         "treadmill": "Bieżnia",
         "treadmillIncline": "Bieżnia, nachylenie {{incline}}%",
         "treadmillInclineAdjusted": "Bieżnia, nachylenie {{incline}}%, skorygowane"
+      },
+      "bestEfforts": {
+        "title": "Najlepsze wyniki",
+        "subtitle": "Twoje najszybsze odcinki na każdym dystansie, znalezione w dowolnym biegu.",
+        "empty": "Zarejestruj lub zsynchronizuj bieg z trasą GPS o długości co najmniej 1 km, aby zobaczyć swoje najlepsze wyniki.",
+        "hint_one": "Przeszukano {{count}} bieg z trasą. Odcinek nigdy nie obejmuje przerwy ani luki w zapisie dłuższej niż 30 sekund.",
+        "hint_other": "Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.",
+        "hint_few": "Przeszukano {{count}} biegi z trasą. Odcinek nigdy nie obejmuje przerwy ani luki w zapisie dłuższej niż 30 sekund.",
+        "hint_many": "Przeszukano {{count}} biegów z trasą. Odcinek nigdy nie obejmuje przerwy ani luki w zapisie dłuższej niż 30 sekund.",
+        "truncated_one": "Przeszukano Twój {{count}} najnowszy bieg z trasą.",
+        "truncated_other": "Searched your {{count}} most recent runs with a route.",
+        "truncated_few": "Przeszukano Twoje {{count}} najnowsze biegi z trasą.",
+        "truncated_many": "Przeszukano Twoich {{count}} najnowszych biegów z trasą.",
+        "d1k": "1 km",
+        "d1mi": "1 mila",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Półmaraton",
+        "perKm": "/km",
+        "perMile": "/mi"
       }
     },
     "matchedCourses": {
@@ -12889,5 +12937,47 @@
     "photoOf": "Zdjęcie: {{name}}",
     "photoHint": "Jedno zdjęcie na maszynę. Usuń je, aby wybrać inne.",
     "failedToSavePhoto": "Nie udało się zapisać zdjęcia."
+  },
+  "bikes": {
+    "title": "Rowery",
+    "movingTime": "{{hours}} godz. {{minutes}} min",
+    "bike": "Rower",
+    "noBike": "Brak roweru",
+    "addBike": "Dodaj rower",
+    "editBike": "Edytuj rower",
+    "formDescription": "Śledź dystans na rowerze. Komponenty i ich zużycie są zarządzane w aplikacji mobilnej.",
+    "name": "Nazwa",
+    "brand": "Marka",
+    "model": "Model",
+    "startingDistance": "Dystans początkowy ({{unit}})",
+    "useAsDefault": "Używaj jako mój domyślny rower",
+    "default": "Domyślny rower",
+    "retire": "Wycofaj",
+    "reactivate": "Przywróć",
+    "retired": "Wycofany",
+    "retiredSection": "Wycofane",
+    "rideCount_one": "{{count}} przejazd",
+    "rideCount_other": "{{count}} rides",
+    "rideCount_few": "{{count}} przejazdy",
+    "rideCount_many": "{{count}} przejazdów",
+    "lastUsed": "ostatnio użyty {{date}}",
+    "componentsDueNow_one": "{{count}} część do wymiany",
+    "componentsDueNow_other": "{{count}} parts due now",
+    "componentsDueNow_few": "{{count}} części do wymiany",
+    "componentsDueNow_many": "{{count}} części do wymiany",
+    "componentsDueSoon_one": "{{count}} część wkrótce do wymiany",
+    "componentsDueSoon_other": "{{count}} parts due soon",
+    "componentsDueSoon_few": "{{count}} części wkrótce do wymiany",
+    "componentsDueSoon_many": "{{count}} części wkrótce do wymiany",
+    "empty": "Nie masz jeszcze rowerów. Dodaj rower, a następnie wybierz go podczas przejazdu, aby liczyć dystans.",
+    "deleteTitle": "Usunąć ten rower?",
+    "deleteDescription": "Jego komponenty zostaną usunięte. Przejazdy zapisane z tym rowerem pozostaną w dzienniku, ale nie będą już powiązane z rowerem.",
+    "added": "Rower dodany.",
+    "updated": "Rower zaktualizowany.",
+    "deleted": "Rower usunięty.",
+    "failedToLoad": "Nie udało się wczytać rowerów.",
+    "failedToSave": "Nie udało się zapisać roweru.",
+    "failedToDelete": "Nie udało się usunąć roweru.",
+    "failedToAssign": "Nie udało się zaktualizować roweru dla tego przejazdu."
   }
 }

@@ -16,6 +16,12 @@ import {
 } from '@kingstinct/react-native-healthkit';
 import { Platform, Alert } from 'react-native';
 import { addLog } from '../LogService';
+import {
+  MEDICATION_SYNC_RECORD_TYPE,
+  probeEarliestMedicationDose,
+  readMedicationSyncRecords,
+  requestMedicationReadAuthorization,
+} from './medications';
 import i18n from '../../localization/i18n';
 import { loadHealthWaterSyncToken, saveHealthWaterSyncToken } from '../storage';
 import { isAuthorizationNotDeterminedError } from '../../utils/healthErrors';
@@ -342,6 +348,10 @@ export const HEALTHKIT_TYPE_MAP: Record<string, string> = {
   AppleMoveTime: 'HKQuantityTypeIdentifierAppleMoveTime',
   AppleExerciseTime: 'HKQuantityTypeIdentifierAppleExerciseTime',
   AppleStandTime: 'HKQuantityTypeIdentifierAppleStandTime',
+  // Not a HKObjectType and never passed to requestAuthorization: the special
+  // identifier only routes the read to the medication handler below. The
+  // per-object grant covers both the list and the dose events.
+  MedicationSync: 'HKUserAnnotatedMedicationTypeIdentifier',
 };
 
 // Alias for cross-platform compatibility - Android uses initHealthConnect
@@ -513,7 +523,8 @@ export const hasUnrequestedHealthPermissions = async (
 };
 
 export const requestHealthPermissions = async (
-  permissionsToRequest: PermissionRequest[]
+  permissionsToRequest: PermissionRequest[],
+  options?: { requireMedicationGrant?: boolean }
 ): Promise<boolean> => {
   if (!isHealthKitAvailable) {
     Alert.alert(
@@ -547,6 +558,40 @@ export const requestHealthPermissions = async (
 
   if (!permissionsToRequest || permissionsToRequest.length === 0) {
     return true;
+  }
+
+  // Apple's medication type must be asked for on its own: in the normal
+  // requestAuthorization call it raises an Objective-C exception that JavaScript
+  // cannot catch and the app would crash. Asking here also covers a metric whose
+  // ordinary HealthKit type list is empty (MedicationSync alone).
+  if (
+    permissionsToRequest.some(
+      (permission) => permission.recordType === MEDICATION_SYNC_RECORD_TYPE
+    )
+  ) {
+    const medicationGranted = await requestMedicationReadAuthorization();
+    const onlyMedication = permissionsToRequest.every(
+      (permission) => permission.recordType === MEDICATION_SYNC_RECORD_TYPE
+    );
+    if (!medicationGranted) {
+      addLog(
+        '[HealthKitService] Medication read authorization was not granted.',
+        'WARNING'
+      );
+      // Only a request for medications alone fails. A mixed request (Enable
+      // All, or another toggle while medications are on) must not switch every
+      // other metric off because this optional grant failed. The caller can
+      // mark the medication toggle itself as required, so its failure reverts
+      // that toggle instead of being hidden.
+      if (onlyMedication || options?.requireMedicationGrant) {
+        return false;
+      }
+    } else if (onlyMedication) {
+      // The per-object grant is the whole request. There is no ordinary
+      // HealthKit type to pass to requestAuthorization, so stop here instead
+      // of logging the empty-type warning below.
+      return true;
+    }
   }
 
   const { toRead, toShare } = healthKitAuthorizationTypes(permissionsToRequest);
@@ -2443,8 +2488,18 @@ const handleHydration: RecordHandler = async (
   }
 };
 
+// Apple Health medications (#2564): one read returns the concept list, and the
+// same window's dose events. The identifier is a routing placeholder — the
+// reader queries the medication types directly.
+const handleMedicationSync: RecordHandler = async (
+  _identifier,
+  startDate,
+  endDate
+) => readMedicationSyncRecords(startDate, endDate);
+
 // Registry mapping record types to their handlers
 const RECORD_HANDLERS: Record<string, RecordHandler> = {
+  MedicationSync: handleMedicationSync,
   SleepSession: handleSleepSession,
   OvernightBodyTemperature: handleOvernightBodyTemperature,
   Stress: handleStress,
@@ -2588,6 +2643,9 @@ const probeEarliestSample = async (
   recordType: string,
   now: Date
 ): Promise<Date | null> => {
+  if (recordType === MEDICATION_SYNC_RECORD_TYPE) {
+    return probeEarliestMedicationDose(now);
+  }
   if (WORKOUT_PROBE_TYPES.has(recordType)) {
     return probeWorkoutEarliest(now);
   }

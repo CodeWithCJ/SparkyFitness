@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import exerciseDb from './exercise.js';
 import exerciseEntryDb from './exerciseEntry.js';
 const templateDbPath = './exerciseTemplate.js';
@@ -58,7 +59,7 @@ async function updateExerciseEntriesSnapshot(
     if (loadConvention !== null) {
       await client.query(
         'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${exerciseId}`]
+        [exerciseLockKey(exerciseId)]
       );
       const current = await client.query(
         'SELECT load_convention FROM exercises WHERE id = $1',

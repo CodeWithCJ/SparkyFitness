@@ -11,6 +11,8 @@ import { CHART_SCALE_MODES } from '../../constants/chartConstants.ts';
 import { MAX_GOAL_MODE_WEEKLY_CHANGE_KG } from '../../utils/calorieCalculations.ts';
 import { HR_ZONE_METHODS } from '../../utils/heartRateZones.ts';
 import { GLUCOSE_UNITS } from '../../constants/bloodGlucose.ts';
+import { CARB_DISPLAY_BASES } from '../../utils/carbBasis.ts';
+import { FOOD_SERVING_UNITS } from '../../utils/foodServingUnit.ts';
 import { TEMPERATURE_UNITS } from '../../utils/temperatureUnit.ts';
 import {
   BAC_DISPLAY_UNITS,
@@ -83,6 +85,8 @@ export const userPreferencesSchema = z.object({
   body_fat_algorithm: z.string(),
   include_bmr_in_net_calories: z.boolean(),
   show_net_carbs: z.boolean(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean(),
   default_distance_unit: z.string(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -206,6 +210,8 @@ export const userPreferencesInitializerSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -329,6 +335,8 @@ export const userPreferencesMutatorSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),

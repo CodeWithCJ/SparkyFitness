@@ -101,6 +101,7 @@ const queuedHeartRateBatches: {
 jest.mock('../../modules/watch-connectivity', () => {
   const mockModule = {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     stopWorkout: jest.fn(),
     pendingHeartRateBatches: jest.fn(async () => [...queuedHeartRateBatches]),
     setTelemetryOwner: jest.fn(async () => undefined),
@@ -1161,6 +1162,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1169,6 +1171,141 @@ describe('useWatchWorkoutBridge', () => {
       expect.objectContaining({ id: OWNER })
     );
     expect(getStore().sessionId).toBeNull();
+  });
+
+  it("buffers the phone's own heart-rate readings and attaches them when the workout ends", async () => {
+    const { result } = renderHook(() => useWatchWorkoutBridge(true));
+    act(() => {
+      getStore().startWorkout(makeSession());
+    });
+    // Let the saved buffer restore: readings are only kept once it has.
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    act(() => {
+      result.current.ingestPhoneHeartRate('session-1', {
+        t: '2026-09-17T10:00:00.000Z',
+        bpm: 120,
+      });
+      result.current.ingestPhoneHeartRate('session-1', {
+        t: '2026-09-17T10:00:05.000Z',
+        bpm: 124,
+      });
+      // The same reading twice, and one for another session, are not kept.
+      result.current.ingestPhoneHeartRate('session-1', {
+        t: '2026-09-17T10:00:05.000Z',
+        bpm: 124,
+      });
+      result.current.ingestPhoneHeartRate('other-session', {
+        t: '2026-09-17T10:00:10.000Z',
+        bpm: 200,
+      });
+    });
+
+    await act(async () => {
+      fire('onWorkoutStop', { sessionId: 'session-1' });
+      await Promise.resolve();
+    });
+
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      {
+        hrSource: 'headphones',
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:05.000Z', bpm: 124 },
+        ],
+      },
+      expect.objectContaining({ id: OWNER })
+    );
+  });
+
+  it("files the phone's readings under the exercise they were taken in, and each exercise keeps its own source", async () => {
+    const { result } = renderHook(() => useWatchWorkoutBridge(true));
+    const baseExercise = makeSession().exercises[0];
+    const baseSet = baseExercise.sets[0];
+    act(() => {
+      getStore().startWorkout(
+        makeSession({
+          exercises: [
+            {
+              ...baseExercise,
+              id: 'ex-uuid-1',
+              sets: [{ ...baseSet, id: 101, reps: 10, weight: 60 }],
+            },
+            {
+              ...baseExercise,
+              id: 'ex-uuid-2',
+              exercise_id: 'ex-2',
+              sets: [{ ...baseSet, id: 201, reps: 8, weight: 40 }],
+            },
+          ],
+        })
+      );
+      useActiveWorkoutStore.setState({
+        startedAt: Date.parse('2026-09-17T10:00:00.000Z'),
+      });
+      getStore().completeSet('101', Date.parse('2026-09-17T10:03:00.000Z'));
+    });
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    // The second exercise is the active one now, but these two readings were
+    // taken during the first (a phone that was locked caught up late).
+    act(() => {
+      result.current.ingestPhoneHeartRate('session-1', {
+        t: '2026-09-17T10:01:00.000Z',
+        bpm: 120,
+      });
+      result.current.ingestPhoneHeartRate('session-1', {
+        t: '2026-09-17T10:01:10.000Z',
+        bpm: 122,
+      });
+      // The watch measured the second exercise.
+      fire('onHeartRateBatch', {
+        clientId: 'wrist-1',
+        sessionId: 'session-1',
+        exerciseEntryId: 'ex-uuid-2',
+        samples: [
+          { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
+          { t: '2026-09-17T10:04:10.000Z', bpm: 142 },
+        ],
+      });
+    });
+
+    await act(async () => {
+      fire('onWorkoutStop', { sessionId: 'session-1' });
+      await Promise.resolve();
+    });
+
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-1',
+      expect.objectContaining({
+        hrSource: 'headphones',
+        hrSamples: [
+          { t: '2026-09-17T10:01:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:01:10.000Z', bpm: 122 },
+        ],
+      }),
+      expect.objectContaining({ id: OWNER })
+    );
+    expect(mockAttachTelemetry).toHaveBeenCalledWith(
+      'ex-uuid-2',
+      expect.objectContaining({
+        hrSource: 'watch',
+        hrSamples: [
+          { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
+          { t: '2026-09-17T10:04:10.000Z', bpm: 142 },
+        ],
+      }),
+      expect.objectContaining({ id: OWNER })
+    );
   });
 
   it("puts the newest sample of a live batch on screen, not an ended workout's", async () => {
@@ -1326,6 +1463,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1431,6 +1569,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-2',
       expect.objectContaining({
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:04:00.000Z', bpm: 140 },
           { t: '2026-09-17T10:05:00.000Z', bpm: 144 },
@@ -1570,6 +1709,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1730,6 +1870,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenLastCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1773,6 +1914,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 118 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 124 },
@@ -1833,6 +1975,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1880,6 +2023,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -1929,6 +2073,7 @@ describe('useWatchWorkoutBridge', () => {
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: [
           { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
           { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -2029,6 +2174,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
     expect(mockAttachTelemetry).toHaveBeenCalledWith(
       'ex-uuid-1',
       {
+        hrSource: 'watch',
         hrSamples: twoSamples,
         activeEnergyKcal: 12,
       },
@@ -2294,6 +2440,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
           durations: new Map(),
           durationFromTimeline: false,
           handledBatchClientIds: new Set(),
+          hrSources: new Map(),
           entryDate: null,
           unposted: false,
           endedAt: null,
@@ -2310,6 +2457,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       expect(mockAttachTelemetry).toHaveBeenCalledWith(
         'ex-uuid-1',
         {
+          hrSource: 'watch',
           hrSamples: [
             { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
             { t: '2026-09-17T10:00:10.000Z', bpm: 128 },
@@ -2383,6 +2531,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: 1_000,
@@ -2479,6 +2628,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
         durations: new Map(),
         durationFromTimeline: false,
         handledBatchClientIds: new Set(),
+        hrSources: new Map(),
         entryDate: null,
         unposted: false,
         endedAt: null,
@@ -2586,6 +2736,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-earlier']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: null,
@@ -2758,6 +2909,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-old']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: Date.now(),
@@ -2822,6 +2974,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-old']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: Date.now(),
@@ -2888,6 +3041,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-old']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: Date.now(),
@@ -2925,6 +3079,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-old']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: Date.now(),
@@ -2979,6 +3134,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
       durations: new Map(),
       durationFromTimeline: false,
       handledBatchClientIds: new Set(['hr-old']),
+      hrSources: new Map(),
       entryDate: '2026-09-17',
       unposted: true,
       endedAt: Date.now(),
@@ -3068,6 +3224,7 @@ describe('useWatchWorkoutBridge across sessions, failures and watch finishes', (
         durations: new Map(),
         durationFromTimeline: false,
         handledBatchClientIds: new Set<string>(),
+        hrSources: new Map(),
         entryDate: null,
         unposted: false,
         endedAt: null,
@@ -21150,6 +21307,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 24.5,
           durationMinutes: 6.25,
         },
@@ -21215,6 +21373,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 12,
           durationMinutes: 5,
         },
@@ -21297,6 +21456,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 18,
           durationMinutes: 4.5,
         },
@@ -21403,11 +21563,18 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       ownedEntry1,
       {
         hrSamples: [...detachedSamples, ...tailSamples],
+        hrSource: 'watch',
         activeEnergyKcal: 42,
         durationMinutes: 12.5,
       },
       DETACHED_OWNER_CONFIG
     );
+    // Let the head chunk's ack land here, not inside the next test.
+    await waitFor(() => {
+      expect(mockAckHeartRateBatches).toHaveBeenCalledWith([
+        'chunked-op_chunk_0',
+      ]);
+    });
   });
 
   it('awaits persisting the dirty replay snapshot before starting ack or attachment', async () => {
@@ -21554,6 +21721,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 16,
           durationMinutes: 4,
         },
@@ -21640,6 +21808,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 25,
           durationMinutes: 6,
         },
@@ -21727,6 +21896,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         entries[i],
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 10 + i,
         },
         DETACHED_OWNER_CONFIG
@@ -21779,6 +21949,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry1,
           {
             hrSamples: detachedSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 21,
             durationMinutes: 7,
           },
@@ -22017,6 +22188,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         entries[3],
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 13,
         },
         DETACHED_OWNER_CONFIG
@@ -22087,6 +22259,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
       'ex-uuid-1',
       expect.objectContaining({
         hrSamples: detachedSamples,
+        hrSource: 'watch',
         activeEnergyKcal: 19,
       }),
       DETACHED_OWNER_CONFIG
@@ -22170,6 +22343,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         entries[3],
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 13,
         },
         DETACHED_OWNER_CONFIG
@@ -22230,6 +22404,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry1,
           {
             hrSamples: detachedSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 17,
             durationMinutes: 5,
           },
@@ -22250,6 +22425,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           energy: new Map([[ownedEntry1, 15]]),
           durations: new Map(),
           durationFromTimeline: false,
+          hrSources: new Map(),
           handledBatchClientIds: new Set(['pre-restore-1']),
           entryDate: '2026-12-10',
           unposted: true,
@@ -22265,6 +22441,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           energy: new Map([[ownedEntry2, 22]]),
           durations: new Map(),
           durationFromTimeline: false,
+          hrSources: new Map([[ownedEntry2, 'watch']]),
           handledBatchClientIds: new Set(['pre-restore-2']),
           entryDate: '2026-12-10',
           unposted: true,
@@ -22325,6 +22502,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry2,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 22,
         },
         DETACHED_OWNER_CONFIG
@@ -22458,6 +22636,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         entries[3],
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 23,
         },
         DETACHED_OWNER_CONFIG
@@ -22571,6 +22750,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 16,
           durationMinutes: 3.5,
         },
@@ -22606,6 +22786,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 15,
         },
         DETACHED_OWNER_CONFIG
@@ -22778,6 +22959,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry1,
           {
             hrSamples: partialSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 18,
           },
           DETACHED_OWNER_CONFIG
@@ -22826,6 +23008,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 14,
           durationMinutes: 4,
         },
@@ -22995,6 +23178,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry2,
           {
             hrSamples: partialSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 11,
           },
           DETACHED_OWNER_CONFIG
@@ -23066,6 +23250,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry2,
           {
             hrSamples: partialSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 13,
           },
           DETACHED_OWNER_CONFIG
@@ -23145,6 +23330,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry2,
           {
             hrSamples: partialSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 14,
           },
           DETACHED_OWNER_CONFIG
@@ -23214,6 +23400,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           { t: '2026-12-10T14:30:00.000Z', bpm: 122 },
           { t: '2026-12-10T14:30:30.000Z', bpm: 128 },
         ],
+        hrSource: 'watch',
         activeEnergyKcal: 12,
         allowDetachedSync: true,
         chunkGroupId: 'overflow-group',
@@ -23283,6 +23470,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           overflowEntryId,
           {
             hrSamples: overflowChunk.samples,
+            hrSource: 'watch',
             activeEnergyKcal: 12,
           },
           DETACHED_OWNER_CONFIG
@@ -23343,6 +23531,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           'ex-uuid-1',
           {
             hrSamples: detachedSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 18,
           },
           DETACHED_OWNER_CONFIG
@@ -23373,6 +23562,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
             { t: '2026-12-10T16:00:00.000Z', bpm: 118 },
             { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
           ],
+          hrSource: 'watch',
           activeEnergyKcal: 10,
           allowDetachedSync: true,
           chunkGroupId: 'grp-stagger-a',
@@ -23429,6 +23619,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
               { t: '2026-12-10T16:00:10.000Z', bpm: 122 },
               { t: '2026-12-10T16:02:00.000Z', bpm: 130 },
             ],
+            hrSource: 'watch',
             activeEnergyKcal: 17,
           },
           DETACHED_OWNER_CONFIG
@@ -23477,6 +23668,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           ownedEntry1,
           {
             hrSamples: detachedSamples,
+            hrSource: 'watch',
             activeEnergyKcal: 14,
           },
           DETACHED_OWNER_CONFIG
@@ -23622,6 +23814,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
               { t: '2026-12-10T16:59:00.000Z', bpm: 126 },
               { t: '2026-12-10T16:59:10.000Z', bpm: 132 },
             ],
+            hrSource: 'watch',
             activeEnergyKcal: 10,
           },
           DETACHED_OWNER_CONFIG
@@ -23640,6 +23833,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 11,
         },
         DETACHED_OWNER_CONFIG
@@ -23685,6 +23879,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
             { t: '2026-12-10T17:12:00.000Z', bpm: 124 },
             { t: '2026-12-10T17:12:10.000Z', bpm: 129 },
           ],
+          hrSource: 'watch',
           activeEnergyKcal: 9,
           allowDetachedSync: true,
           chunkGroupId: 'grp-while-inflight',
@@ -23773,6 +23968,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
           { t: '2026-12-10T17:10:00.000Z', bpm: 120 },
           { t: '2026-12-10T17:10:10.000Z', bpm: 125 },
         ],
+        hrSource: 'watch',
         activeEnergyKcal: 6,
         allowDetachedSync: true,
       });
@@ -23797,6 +23993,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     });
     expect(postedPayloads[0]).toEqual({
       hrSamples: detachedSamples,
+      hrSource: 'watch',
       activeEnergyKcal: 10,
     });
     expect(entry2PostCount).toBe(1);
@@ -23829,6 +24026,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
     });
     expect(postedPayloads[1]).toEqual({
       hrSamples: [...detachedSamples, extraSample],
+      hrSource: 'watch',
       activeEnergyKcal: 17,
     });
     await act(async () => {
@@ -23901,6 +24099,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: [...chunk0Samples, chunk1Sample],
+          hrSource: 'watch',
           activeEnergyKcal: 15,
         },
         DETACHED_OWNER_CONFIG
@@ -24141,6 +24340,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 7.5,
         },
         DETACHED_OWNER_CONFIG
@@ -24162,6 +24362,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         ownedEntry1,
         {
           hrSamples: detachedSamples,
+          hrSource: 'watch',
           activeEnergyKcal: 0,
         },
         DETACHED_OWNER_CONFIG
@@ -24563,6 +24764,7 @@ describe('useWatchWorkoutBridge detached direct-watch telemetry fallback', () =>
         energy: new Map(),
         durations: new Map(),
         durationFromTimeline: false,
+        hrSources: new Map(),
         handledBatchClientIds: new Set(['restore-race-1', 'restore-race-2']),
         entryDate: '2026-04-20',
         unposted: true,

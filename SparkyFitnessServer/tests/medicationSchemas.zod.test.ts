@@ -42,6 +42,7 @@ describe('medication database schemas parse real rows', () => {
       nutrients: { custom_nutrients: { 'Vitamin D': 25 } },
       notes: null,
       source: 'manual',
+      source_id: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);
@@ -63,6 +64,7 @@ describe('medication database schemas parse real rows', () => {
       nutrients_snapshot: { custom_nutrients: { 'Vitamin D': 25 } },
       notes: null,
       source: 'manual',
+      source_id: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);

@@ -14,6 +14,7 @@ import {
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
   dailyScoresRootQueryKey,
+  mobilitySessionsRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -59,6 +60,9 @@ export function invalidateExerciseCache(
   // effort, pace series) and the trends built from the same entries.
   void queryClient.invalidateQueries({ queryKey: ['cardioSessionDetail'] });
   void queryClient.invalidateQueries({ queryKey: ['cardioSessions'] });
+  void queryClient.invalidateQueries({
+    queryKey: mobilitySessionsRootQueryKey,
+  });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],
   });

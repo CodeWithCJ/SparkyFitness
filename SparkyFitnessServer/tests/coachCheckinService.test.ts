@@ -519,6 +519,41 @@ describe('runCoachCheckins', () => {
       expect(chat.metadata.custom.coach.name).toBe('Race prep');
     });
 
+    it('requests goal streak signals for custom rules that reference them', async () => {
+      mocks.repo.listCoaches.mockResolvedValue([
+        custom({
+          rules: {
+            version: 1,
+            rules: [
+              {
+                id: 'protein_run',
+                enabled: true,
+                when: 'any',
+                conditions: [
+                  {
+                    signal: 'protein_goal_hit_streak_days',
+                    op: 'gte',
+                    value: 10,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      ]);
+      mocks.getCoachSignals.mockResolvedValue({
+        protein_goal_hit_streak_days: 15,
+      });
+      await runCoachCheckins(NOW);
+      expect(mocks.getCoachSignals).toHaveBeenCalledWith(
+        'u1',
+        'Europe/Berlin',
+        NOW,
+        expect.objectContaining({ includeGoalStreaks: true })
+      );
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+    });
+
     it('lets the AI decide, once a day, and stays quiet when it says no', async () => {
       mocks.repo.listCoaches.mockResolvedValue([
         custom({ mode: 'ai_judge', ai_rule: 'tell me if off track' }),

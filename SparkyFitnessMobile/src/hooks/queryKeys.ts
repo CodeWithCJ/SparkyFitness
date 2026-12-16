@@ -472,6 +472,10 @@ export const cardioSessionsQueryKey = (
   unitSystem: 'metric' | 'imperial'
 ) => ['cardioSessions', startDate, endDate, unitSystem] as const;
 
+export const mobilitySessionsRootQueryKey = ['mobilitySessions'] as const;
+export const mobilitySessionsQueryKey = (startDate: string, endDate: string) =>
+  [...mobilitySessionsRootQueryKey, startDate, endDate] as const;
+
 export const personalRecordsQueryKey = (unitSystem: 'metric' | 'imperial') =>
   ['personalRecords', unitSystem] as const;
 

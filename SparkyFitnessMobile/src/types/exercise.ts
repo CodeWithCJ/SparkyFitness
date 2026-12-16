@@ -13,6 +13,7 @@ export interface Exercise {
   health_activity_type?: string | null;
   /** How logged weight and reps count toward volume; absent on older servers, which means `total`. */
   load_convention?: ExerciseLoadConvention;
+  bodyweight_percentage?: number | null;
   equipment: string[];
   primary_muscles: string[];
   secondary_muscles: string[];

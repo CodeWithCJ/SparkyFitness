@@ -115,6 +115,40 @@ describe('mapDsldLabel', () => {
     expect(product.fixed).toEqual([{ key: 'vitamin_a', amount: 375 }]);
   });
 
+  it.each(['ug', 'μg', 'µg', 'mcg', ' UG ', 'Microgram(s)'])(
+    'matches vitamin B12 in %s from database and scanned labels',
+    (unit) => {
+      const databaseProduct = mapDsldLabel(
+        label({ ingredientRows: [row('Vitamin B12', 500, unit)] })
+      );
+      const scannedProduct = mapScannedLabel({
+        name: 'Vitamin B12',
+        brand: null,
+        form: 'tablet',
+        serving: '1 Tablet',
+        ingredients: [{ name: 'Vitamin B12', amount: 500, unit }],
+      });
+
+      for (const product of [databaseProduct, scannedProduct]) {
+        expect(product.catalog).toEqual([
+          { catalogId: 'vitamin_b12', amount: 500 },
+        ]);
+        expect(product.unmatched).toEqual([]);
+      }
+    }
+  );
+
+  it.each(['ug DFE', 'μg DFE', 'µg DFE', 'mcg DFE'])(
+    'matches folate with the qualified unit %s',
+    (unit) => {
+      const product = mapDsldLabel(
+        label({ ingredientRows: [row('Folate', 400, unit)] })
+      );
+      expect(product.catalog).toEqual([{ catalogId: 'folate', amount: 400 }]);
+      expect(product.unmatched).toEqual([]);
+    }
+  );
+
   it('uses the retinol factor when the form is not beta-carotene', () => {
     const product = mapDsldLabel(
       label({ ingredientRows: [row('Vitamin A', 1000, 'IU')] })

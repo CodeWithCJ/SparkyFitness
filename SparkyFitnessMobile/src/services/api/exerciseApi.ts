@@ -46,6 +46,7 @@ import type {
   SetCalorieLinkRequest,
   SetCalorieLinkResponse,
   Pagination,
+  HeartRateSource,
 } from '@workspace/shared';
 
 /** The user's own previously logged workout locations, most recent first. */
@@ -341,6 +342,8 @@ export interface CreateExercisePayload {
   health_activity_type?: string;
   /** Silently dropped by servers from before volume counting. */
   load_convention?: ExerciseLoadConvention;
+  /** Percentage of body weight moved for bodyweight_reps (#2929). */
+  bodyweight_percentage?: number;
   /** Omit when blank — server defaults missing/falsy values to 0. */
   calories_per_hour?: number;
   description: string | null;
@@ -362,6 +365,8 @@ export interface UpdateExercisePayload {
   category?: string;
   /** Sent only when the user changes it; omitted preserves (server COALESCEs). */
   modality?: ExerciseModality;
+  /** Percentage of body weight moved for bodyweight_reps (#2929). */
+  bodyweight_percentage?: number;
   /** A key sets the override, 'automatic' clears it, omitted preserves it. */
   health_activity_type?: string;
   /** Sent only when the user changes it; changing it also updates the exercise's logged entries. */
@@ -835,6 +840,8 @@ export const attachExerciseEntryWatchTelemetry = async (
   exerciseEntryId: string,
   telemetry: {
     hrSamples?: HeartRateSamplePayload[];
+    /** What measured `hrSamples`: the watch, or headphones read by the phone. */
+    hrSource?: HeartRateSource;
     activeEnergyKcal?: number;
     /** Minutes the watch spent on this exercise. Replaces a zero duration. */
     durationMinutes?: number;

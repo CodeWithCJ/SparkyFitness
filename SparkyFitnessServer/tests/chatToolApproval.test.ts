@@ -262,6 +262,18 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
+it('cards merge_exercises but not update_exercise', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'merge_exercises',
+    })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'update_exercise',
+    })
+  ).toBe(false);
+});
 it('cards merge_foods but not the read-only duplicate and frequency lists', () => {
   expect(
     isDestructiveToolCall('sparky_manage_food', { action: 'merge_foods' })

@@ -28,6 +28,7 @@ import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect'
 import { healthActivityTypeSelectValue } from '@/utils/healthActivityType';
 import {
   EXERCISE_CATEGORIES,
+  exerciseCategorySelectValue,
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
@@ -44,6 +45,7 @@ import {
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
+import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
@@ -91,6 +93,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         exerciseToEdit.health_activity_type
       ),
       load_convention: exerciseToEdit.load_convention ?? 'total',
+      bodyweight_percentage: exerciseToEdit.bodyweight_percentage ?? 100,
       calories_per_hour: exerciseToEdit.calories_per_hour || 0,
       description: exerciseToEdit.description || '',
       level: exerciseToEdit.level?.toLowerCase() || '',
@@ -131,7 +134,11 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         : formData.load_convention;
       data.append(
         'exerciseData',
-        JSON.stringify({ ...formData, load_convention: savedConvention })
+        JSON.stringify({
+          ...formData,
+          category: exerciseCategorySelectValue(formData.category),
+          load_convention: savedConvention,
+        })
       );
       imageFiles.forEach((file) => data.append('images', file));
 
@@ -178,7 +185,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               {t('exerciseCard.category', 'Category')}
             </Label>
             <Select
-              value={formData.category || undefined}
+              value={exerciseCategorySelectValue(formData.category)}
               onValueChange={(val) => handleFieldChange('category', val)}
             >
               <SelectTrigger className="col-span-3">
@@ -272,6 +279,16 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
             )}
             value={formData.load_convention ?? 'total'}
             onChange={(val) => handleFieldChange('load_convention', val)}
+          />
+          <BodyweightPercentageField
+            id="diary-bodyweight-percentage"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={Number(formData.bodyweight_percentage ?? 100)}
+            onChange={(val) => handleFieldChange('bodyweight_percentage', val)}
+            layout="row"
           />
 
           {/* Calories */}

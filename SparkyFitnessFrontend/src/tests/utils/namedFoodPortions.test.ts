@@ -161,5 +161,30 @@ describe('named food portions', () => {
         shared.labelledServingOf([{ serving_size: 30, serving_unit: 'g' }])
       ).toBeUndefined();
     });
+
+    it('reads a provider portion named in words, such as "1 cup, cooked"', () => {
+      const cookedCup = {
+        id: 'cooked-cup',
+        serving_size: 1,
+        serving_unit: 'cup, cooked',
+      };
+      const dryOunce = {
+        id: 'dry-oz',
+        serving_size: 1,
+        serving_unit: 'oz, dry, yields',
+      };
+      expect(shared.labelledServingOf([reference, cookedCup, dryOunce])).toBe(
+        cookedCup
+      );
+    });
+
+    it('skips a portion with no name, such as "quantity not specified"', () => {
+      const unnamed = {
+        id: 'unnamed',
+        serving_size: 1,
+        serving_unit: 'quantity not specified',
+      };
+      expect(shared.labelledServingOf([reference, unnamed])).toBeUndefined();
+    });
   });
 });

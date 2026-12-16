@@ -1,39 +1,57 @@
 # Period & Cycle Hub
 
-The Cycle Hub is a self-hosted, privacy-first suite designed to track, calculate, and analyze menstrual health, fertility, and pregnancy. This document outlines how to utilize the period and cycle features.
+Track a menstrual cycle, fertility, or a pregnancy. The Cycle Hub is off until you turn it on.
 
-## 1. Onboarding & Settings
-Cycle tracking is off until you turn it on in **Settings -> Features**, on the website or in the mobile app. It is one switch for both. Finishing the website's onboarding with **Female** as your sex also turns it on, unless you had already turned it on or off; changing your gender later in your profile does not change it. The first time, it asks a few questions to set it up; turning it off later only hides it, and turning it back on brings your history back. If you open the Cycle tab's address, or the app's Cycle Hub, while it is off, you get the setup the first time, and after that a short notice with **Turn on**, so you never have to answer the setup again. While it is off, the website and the app also leave cycle out of other places: the reproductive data Apple Health and Health Connect sync (in the check-in, measurement entry, Reports and the app's Diary), the symptoms you logged in the Cycle tab or Cycle Hub (in the symptom history, calendars and the app's Symptoms card), the app's Dashboard card and + menu row, and the cycle column of the website's symptoms CSV.
+![Today's log on the Cycle Hub](/screenshots/cycle/today-log.png)
 
-To configure your cycle preferences, navigate to **Settings -> Cycle & Pregnancy**. Here you can set:
-* **Current Mode**: Select between *Standard* (Period Tracking), *TTC* (Trying to Conceive), *Pregnancy*, *Postpartum*, or *Menopause*.
-* **Cycle & Period Length**: Input your average cycle length (e.g. 28 days) and average period duration (e.g. 5 days) as fallbacks.
-* **Birth Control Method**: Select your contraceptive method (e.g. pill, IUD, none) to calibrate the prediction engine.
-* **Discreet Mode**: Toggle this option to replace all cycle hub headers, sidebar navigation labels, and icons with a neutral **"Wellness"** label and generic wellness icon.
+## Turn it on
 
----
+**Settings → Profile & Account → Features → Cycle tracking** is one switch for the website and the app. Finishing onboarding with **Female** as your sex also turns it on, unless you had already set it. Changing your sex later does not change it.
 
-## 2. Daily Log & Cycle Features
-Click **"Today's Log"** on the dashboard to record daily metrics:
-* **Flow Tracking (4 Levels)**: Log flow intensity across four levels (Spotting, Light, Medium, Heavy) to record period start/end dates.
-* **BBT Logging & Biphasic Detection**: Record your waking temperature to the hundredths decimal place (e.g. 36.55 °C) to assist ovulation detection.
-* **Ovulation & Fertile Window**: View estimated fertile days and ovulation timing calculated from logs and historical statistics.
-* **40+ Symptoms, Moods, Meds, Sex Log**: 
-  * *Symptoms*: Log from 43 physical and emotional symptoms (Cramps, Headache, Fatigue, Insomnia, Acne, etc.).
-  * *Moods*: Log emotional states (Happy, Calm, Sensitive, Irritable, Anxious, Sad).
-  * *Meds*: Track daily pills or custom medications with check-in compliance logs.
-  * *Sex Log*: Record intercourse sessions, with toggles for protected or unprotected status.
-* **Sleep, Water, Weight, Energy**: Track hydration, nightly sleep duration, body weight, and daily energy levels. The Daily Log panel displays a read-only glance header showing today's totals for Water (ml), Sleep (hrs), and Weight (kg).
+The first time, it asks a few questions to set it up. Turning it off later only hides it, and your history comes back when you turn it on again. If you open the Cycle tab while it is off, a short notice offers **Turn on**.
 
----
+While it is off, cycle data also leaves the other places it showed: the reproductive data synced from Apple Health and Health Connect, the cycle symptoms in the symptom history and calendars, and the cycle column of the symptoms CSV.
 
-## 3. Calendar & Projections
-Navigate to the **Calendar** tab to view your history and projections:
-* **Cycle Calendar & Predictions**: Month-grid calendar displaying period history, predicted period dates, and fertile window/ovulation days.
-* **Paint Period Timelines**: Click the **Edit Periods** (pencil icon) to tap calendar blocks and instantly log or erase period intervals in bulk.
-* **Cycle History & Regularity**: View historical cycles with horizontal track timelines, manage excluded outliers, or manually add older cycle logs.
+## Set it up and log a day
 
----
+1. Open **Settings → Wellness → Cycle & Pregnancy**.
+2. Choose a **Tracker Mode**.
+3. Press **Save Preferences**. The pick is a draft until you save it.
+4. Open **Cycle** in the top bar. The page opens on the **Log** tab.
+5. Pick today's date with the arrows, then choose **Flow**.
 
-## 4. Notifications & Reminders
-* **Period & Ovulation Reminders**: *Planned Roadmap* (This feature is currently deferred to the active backlog as it requires app-wide background worker and notification dispatching infrastructure).
+The tiles above the log fill in: **Next period**, **Ovulation**, **Cycle length**, **Cycle avg**, **Period avg** and **Prediction**. A prediction shows **low** until enough cycles are logged, so the first weeks look empty by design.
+
+If it does not work, the **Cycle** tab is missing. Then check the switch in **Settings → Profile & Account → Features**. If the tiles stay empty, log at least one period start and end date with **Flow** or **Edit Periods**.
+
+## Settings
+
+**Settings → Wellness → Cycle & Pregnancy** holds:
+
+| Setting | What it does |
+| --- | --- |
+| **Tracker Mode** | **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware** |
+| **Average Cycle Length (days)** and **Average Period Length (days)** | Used when your history is thin |
+| **Birth Control** | Calibrates the predictions |
+| **Terminology** | The words the hub uses for a period and a cycle |
+| **Discreet mode** | Renames the hub **Wellness** and uses a neutral icon |
+
+See [Tracking modes](/features/cycle-hub/modes-comparison) for what each mode adds.
+
+## Today's log
+
+**Today's log** records the day:
+
+- **Flow**, in four levels: spotting, light, medium, heavy. It sets the period start and end dates.
+- **Basal body temperature**, to two decimals, for ovulation detection.
+- **Ovulation and fertile window**, estimated from your logs and your history.
+- **Symptoms** from the 80 built-in ones, **moods**, **medications** and **sex**, with a protected or unprotected tag.
+- **Sleep, water, weight and energy**. A header shows today's water, sleep and weight.
+
+## Calendar
+
+The **Calendar** tab shows period history, predicted periods and the fertile window on a month grid. The pencil button (**Edit periods**) paint-logs or erases period days in bulk. **Cycle history** lists your past cycles on a track, and lets you exclude an outlier or add an older cycle by hand.
+
+Period and ovulation reminders are not built yet. They need a background notification service.
+
+Next step: [Cycle Insights](/features/cycle-hub/insights) to carry on from here.

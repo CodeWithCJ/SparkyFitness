@@ -83,8 +83,13 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
   const autoScale = preferences?.auto_scale_open_food_facts_imports ?? true;
   const barcodeFallback = preferences?.barcode_fallback_open_food_facts ?? true;
   const showNetCarbs = preferences?.show_net_carbs ?? false;
-  const { quantityMode, shareFoodsPublic, shareExercisesPublic } =
-    useFoodLoggingPreferences();
+  const {
+    quantityMode,
+    carbDisplayBasis,
+    foodServingUnit,
+    shareFoodsPublic,
+    shareExercisesPublic,
+  } = useFoodLoggingPreferences();
 
   const quantityModeOptions = useMemo(
     () => [
@@ -203,6 +208,22 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
 
   const handleShowNetCarbsToggle = useCallback(
     (value: boolean) => mutation.mutate({ show_net_carbs: value }),
+    [mutation]
+  );
+
+  const handleCarbBasisToggle = useCallback(
+    (isUkEu: boolean) =>
+      mutation.mutate({
+        carb_display_basis: isUkEu ? 'excluding_fiber' : 'total',
+      }),
+    [mutation]
+  );
+
+  const handleImperialServingUnitToggle = useCallback(
+    (isImperial: boolean) =>
+      mutation.mutate({
+        default_food_serving_unit: isImperial ? 'imperial' : 'metric',
+      }),
     [mutation]
   );
 
@@ -362,6 +383,46 @@ const FoodSettingsScreen: React.FC<FoodSettingsScreenProps> = ({
             {t('foodSettings.shareExercises.description', {
               defaultValue:
                 'When on, the share switch on a new exercise starts on. You can still change it for each exercise.',
+            })}
+          </Text>
+          <View className="flex-row justify-between items-center mt-4">
+            <Text className="text-base font-semibold text-text-primary flex-shrink">
+              {t('foodSettings.carbBasis.title', {
+                defaultValue: 'UK/EU Carb Labels (Excl. Fiber)',
+              })}
+            </Text>
+            <Switch
+              accessibilityLabel={t('foodSettings.carbBasis.title', {
+                defaultValue: 'UK/EU Carb Labels (Excl. Fiber)',
+              })}
+              onValueChange={handleCarbBasisToggle}
+              value={carbDisplayBasis === 'excluding_fiber'}
+            />
+          </View>
+          <Text className="text-text-secondary text-sm mt-2">
+            {t('foodSettings.carbBasis.description', {
+              defaultValue:
+                'Display and enter carbohydrates excluding dietary fiber (UK/EU label style).',
+            })}
+          </Text>
+          <View className="flex-row justify-between items-center mt-4">
+            <Text className="text-base font-semibold text-text-primary flex-shrink">
+              {t('foodSettings.servingUnit.title', {
+                defaultValue: 'Imperial Food Serving Units (oz)',
+              })}
+            </Text>
+            <Switch
+              accessibilityLabel={t('foodSettings.servingUnit.title', {
+                defaultValue: 'Imperial Food Serving Units (oz)',
+              })}
+              onValueChange={handleImperialServingUnitToggle}
+              value={foodServingUnit === 'imperial'}
+            />
+          </View>
+          <Text className="text-text-secondary text-sm mt-2">
+            {t('foodSettings.servingUnit.description', {
+              defaultValue:
+                'Default mass/volume food servings to oz / fl oz instead of g / ml.',
             })}
           </Text>
         </View>

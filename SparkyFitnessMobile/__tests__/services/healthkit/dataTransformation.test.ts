@@ -20,6 +20,87 @@ jest.mock('../../../src/services/LogService', () => ({
 }));
 
 describe('transformHealthRecords', () => {
+  describe('Apple Health medications', () => {
+    const config = {
+      recordType: 'MedicationSync',
+      unit: 'dose',
+      type: 'medication',
+    };
+
+    test('maps a medication and a dose into two payloads', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            kind: 'medication',
+            source_id: 'concept-1',
+            name: 'Metformin 500 MG Oral Tablet',
+            nickname: 'Metformin',
+            general_form: 'tablet',
+            rxnorm_rxcui: '861007',
+            has_schedule: true,
+            is_archived: false,
+          },
+          {
+            kind: 'dose',
+            source_id: 'dose-1',
+            medication_source_id: 'concept-1',
+            medication_name: 'Metformin',
+            log_status: 'taken',
+            schedule_type: 'scheduled',
+            scheduled_for: '2026-12-13T08:00:00.000Z',
+            taken_at: '2026-12-13T08:03:00.000Z',
+            dose_quantity: 1,
+            dose_unit: 'tablet',
+            timestamp: '2026-12-13T08:00:00.000Z',
+            record_timezone: 'Europe/Berlin',
+          },
+        ],
+        config
+      );
+
+      expect(result).toHaveLength(2);
+      expect(result[0]).toMatchObject({
+        type: 'Medication',
+        source: 'apple_health',
+        source_id: 'concept-1',
+        name: 'Metformin 500 MG Oral Tablet',
+        nickname: 'Metformin',
+        general_form: 'tablet',
+        rxnorm_rxcui: '861007',
+        has_schedule: true,
+        is_archived: false,
+      });
+      expect(result[1]).toEqual({
+        type: 'MedicationDose',
+        source: 'apple_health',
+        source_id: 'dose-1',
+        medication_source_id: 'concept-1',
+        medication_name: 'Metformin',
+        log_status: 'taken',
+        schedule_type: 'scheduled',
+        scheduled_for: '2026-12-13T08:00:00.000Z',
+        taken_at: '2026-12-13T08:03:00.000Z',
+        dose_quantity: 1,
+        dose_unit: 'tablet',
+        timestamp: '2026-12-13T08:00:00.000Z',
+        record_timezone: 'Europe/Berlin',
+      });
+    });
+
+    test('drops a dose without a taken time', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            kind: 'dose',
+            source_id: 'dose-1',
+            medication_source_id: 'concept-1',
+          },
+        ],
+        config
+      );
+      expect(result).toEqual([]);
+    });
+  });
   describe('basic validation', () => {
     test('returns empty array for empty array input', () => {
       expect(

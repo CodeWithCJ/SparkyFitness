@@ -6,6 +6,42 @@ import { instantToDay } from '@workspace/shared';
 import sleepRepository from '../../models/sleepRepository.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 const router = express.Router();
+
+/**
+ * Record types this server can store from a health-data upload.
+ *
+ * The app asks once before it sends anything it cannot safely send to an older
+ * server: an unknown `type` is stored as a custom measurement, so a medication
+ * upload against a server without the new handlers would quietly create
+ * measurement categories instead of medications. Add a type here in the same
+ * change that adds its handler.
+ */
+const SUPPORTED_HEALTH_DATA_RECORD_TYPES = ['Medication', 'MedicationDose'];
+
+/**
+ * @swagger
+ * /health-data/capabilities:
+ *   get:
+ *     summary: Health-data record types this server stores
+ *     description: Used by the mobile app before it sends an imported health data type that an older server would store as a custom measurement.
+ *     tags: [Health Data]
+ *     responses:
+ *       200:
+ *         description: The extra record types accepted beyond the measurement types every server has.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 recordTypes:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ */
+router.get('/capabilities', checkPermissionMiddleware('diary'), (_req, res) => {
+  res.json({ recordTypes: SUPPORTED_HEALTH_DATA_RECORD_TYPES });
+});
+
 // Endpoint for receiving health data
 router.post('/', checkPermissionMiddleware('diary'), async (req, res, next) => {
   let healthDataArray = [];

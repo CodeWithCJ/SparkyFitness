@@ -1,10 +1,15 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { todayInZone } from '@workspace/shared';
+import {
+  toDisplayCarbs,
+  todayInZone,
+  type CarbDisplayBasis,
+} from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import dashboardService from '../../services/DashboardService.js';
 import goalService from '../../services/goalService.js';
 import nutrientGoalPreferenceService from '../../services/nutrientGoalPreferenceService.js';
+import preferenceService from '../../services/preferenceService.js';
 import reportRepository from '../../models/reportRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { formatJsonResult } from './formatting.js';
@@ -66,14 +71,15 @@ const goalOrNull = (value: unknown) => {
 function mealRow(
   meal_type: string,
   entries: number,
-  values: Record<string, number>
+  values: Record<string, number>,
+  carbBasis: CarbDisplayBasis = 'total'
 ) {
   return {
     meal_type,
     entries,
     calories: Math.round(values.calories),
     protein: round1(values.protein),
-    carbs: round1(values.carbs),
+    carbs: round1(toDisplayCarbs(values.carbs, values.fiber, carbBasis)),
     fat: round1(values.fat),
     fiber: round1(values.fiber),
   };
@@ -106,7 +112,7 @@ export function buildDayStatusTools(userId: string, tz: string) {
         if (!parsed.success) return formatZodError(parsed.error);
         const date = parsed.data.date ?? todayInZone(tz);
         try {
-          const [stats, totalsRows, goals, goalTypes, meals] =
+          const [stats, totalsRows, goals, goalTypes, meals, prefs] =
             await Promise.all([
               dashboardService.getDashboardStats(
                 userId,
@@ -123,7 +129,15 @@ export function buildDayStatusTools(userId: string, tz: string) {
                 markDefaults: true,
               }) as Promise<Record<string, GoalTypeView>>,
               reportRepository.getMealNutritionTotals(userId, date),
+              preferenceService
+                .getUserPreferences(userId, userId)
+                .catch(() => null),
             ]);
+          const carbBasis: CarbDisplayBasis =
+            prefs?.carb_display_basis === 'excluding_fiber' ||
+            prefs?.show_net_carbs === true
+              ? 'excluding_fiber'
+              : 'total';
           const totals = (totalsRows[0] ?? {}) as Record<string, unknown>;
 
           const calories: Record<string, unknown> = {
@@ -136,8 +150,21 @@ export function buildDayStatusTools(userId: string, tz: string) {
 
           const nutrition: Record<string, unknown> = { calories };
           for (const [key, [totalsCol, goalCol]] of Object.entries(MACROS)) {
-            const consumed = round1(num(totals[totalsCol]) ?? 0);
-            const goal = goalOrNull(goals?.[goalCol]);
+            const rawConsumed = num(totals[totalsCol]) ?? 0;
+            const consumed = round1(
+              key === 'carbs'
+                ? toDisplayCarbs(rawConsumed, num(totals.fiber) ?? 0, carbBasis)
+                : rawConsumed
+            );
+            const rawGoal = goalOrNull(goals?.[goalCol]);
+            const goal =
+              rawGoal !== null && key === 'carbs'
+                ? toDisplayCarbs(
+                    rawGoal,
+                    num(goals?.dietary_fiber) ?? 0,
+                    carbBasis
+                  )
+                : rawGoal;
             nutrition[key] = {
               consumed,
               goal: goal === null ? null : round1(goal),
@@ -152,7 +179,8 @@ export function buildDayStatusTools(userId: string, tz: string) {
               Number(row.entries) || 0,
               Object.fromEntries(
                 MEAL_FIELDS.map((field) => [field, num(row[field]) ?? 0])
-              )
+              ),
+              carbBasis
             )
           );
           // The day totals add taken supplements; the meals do not. Show the
@@ -176,7 +204,8 @@ export function buildDayStatusTools(userId: string, tz: string) {
                 field,
                 Math.max(0, supplements[field]),
               ])
-            )
+            ),
+            carbBasis
           );
           // Judged after rounding, so 0.4 g of fiber still shows.
           if (MEAL_FIELDS.some((field) => supplementRow[field] > 0)) {
@@ -186,6 +215,7 @@ export function buildDayStatusTools(userId: string, tz: string) {
           return formatJsonResult({
             date,
             timezone: tz,
+            carb_display_basis: carbBasis,
             nutrition,
             by_meal: byMeal,
           });

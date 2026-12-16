@@ -601,7 +601,11 @@
       "addSetLabel": "Add set",
       "heartRateFor": "Average heart rate for {{name}}",
       "liveHeartRateFor": "Current heart rate for {{name}}",
-      "heartRateUnit": "bpm"
+      "heartRateUnit": "bpm",
+      "heartRateSource": {
+        "watch": "Watch",
+        "headphones": "Headphones"
+      }
     },
     "nextSet": "Next Set",
     "now": {
@@ -981,7 +985,9 @@
       "bloodPressure": "Blood pressure",
       "bloodPressureSubtitle": "Readings, averages and trend",
       "immunizations": "Immunizations",
-      "immunizationsSubtitle": "Vaccines you have had and when the next is due"
+      "immunizationsSubtitle": "Vaccines you have had and when the next is due",
+      "workoutSplits": "Workout programs",
+      "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1042,7 +1048,8 @@
     "immunizations": "Immunizations",
     "immunizationAdd": "Add immunization",
     "immunizationEdit": "Edit immunization",
-    "immunizationImport": "Import record"
+    "immunizationImport": "Import record",
+    "workoutSplits": "Workout programs"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -1131,7 +1138,8 @@
     "appleStandTime": "Apple Stand Time",
     "unknown": "Health metric",
     "toothbrushing": "Toothbrushing",
-    "exercise": "Exercise"
+    "exercise": "Exercise",
+    "medications": "Medications"
   },
   "healthCategories": {
     "Common": "Common",
@@ -1147,7 +1155,8 @@
     "Apple": "Apple",
     "unknown": "Other",
     "Hygiene": "Hygiene",
-    "Exercise": "Exercise"
+    "Exercise": "Exercise",
+    "Medications": "Medications"
   },
   "healthSync": {
     "appleHealth": "Apple Health",
@@ -1161,6 +1170,7 @@
     "consultProfessional": "Consult a healthcare professional for medical advice, diagnosis, or treatment.",
     "enableAll": "Enable All Health Metrics",
     "batteryNote": "Enabling many health metrics may increase battery usage. Each enabled metric allows the app to wake in the background when new data is available.",
+    "serverUpdateRequired": "Update your server",
     "writeTitle": "Write to {{store}}",
     "writeSummary": "Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.",
     "removeFrom": "Remove from {{store}}",
@@ -1279,7 +1289,17 @@
     "removeHeader": "Remove header {{number}}",
     "hideHeaderValue": "Hide header value",
     "showHeaderValue": "Show header value",
-    "noStandardMethods": "No standard sign-in methods are currently enabled on this server. Please use an API Key or contact an administrator."
+    "noStandardMethods": "No standard sign-in methods are currently enabled on this server. Please use an API Key or contact an administrator.",
+    "forgotPassword": "Forgot password?",
+    "forgotPasswordScreen": {
+      "title": "Reset password",
+      "intro": "Enter the email address of your account. We'll send you a link to set a new password.",
+      "send": "Send reset link",
+      "emailRequired": "Please enter your email address.",
+      "sendFailed": "The reset link could not be sent. Check the server address and try again.",
+      "sent": "If an account exists for {{email}}, we sent a link to reset the password. Open it, set a new password, then sign in here with it.",
+      "backToSignIn": "Back to sign in"
+    }
   },
   "onboarding": {
     "subtitle": "Your self-hosted fitness tracker",
@@ -1786,6 +1806,9 @@
     "duckMusic": "Lower music during cues",
     "duckMusicSubtitle": "Briefly turn down music from other apps while a workout beep or spoken cue plays.",
     "duckMusicAccessibility": "Lower music during cues",
+    "headphoneHeartRate": "Headphone heart rate",
+    "headphoneHeartRateSubtitle": "Show heart rate from AirPods Pro 3 during a strength workout. Opens a workout session on your iPhone; with an Apple Watch paired it only starts if the watch sends nothing.",
+    "headphoneHeartRateAccessibility": "Headphone heart rate",
     "warmupCalculator": "Warm-up calculator",
     "warmupCalculatorSubtitle": "The ramp, and the weights it rounds to, for warm-up sets you add to an exercise.",
     "treadmillStride": "Treadmill & stride",
@@ -1879,6 +1902,7 @@
       "edit": "Edit",
       "loading": "Loading...",
       "inactive": "Inactive",
+      "importedFromAppleHealth": "Imported from Apple Health. Sync is one-way: changes here do not update Apple Health.",
       "noDoses": "No doses scheduled for this day.",
       "asNeeded": "As needed",
       "removeDose": "Remove dose",
@@ -1982,7 +2006,8 @@
       "title": "Medications",
       "viewAll": "View all",
       "viewAllA11y": "View all medications",
-      "medicationA11y": "{{name}}{{summary}}"
+      "medicationA11y": "{{name}}{{summary}}",
+      "fromAppleHealth": "Apple Health"
     },
     "types": {
       "daily": "Daily",
@@ -2698,6 +2723,7 @@
     "categoryGeneral": "General",
     "categoryStrength": "Strength",
     "categoryCardio": "Cardio",
+    "categoryMobility": "Mobility",
     "categoryYoga": "Yoga",
     "categoryPowerlifting": "Powerlifting",
     "categoryOlympicWeightlifting": "Olympic Weightlifting",
@@ -2840,7 +2866,11 @@
     "healthActivityTypeCommon": "Common",
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
-    "keepOnPhone": "Keep on this phone"
+    "keepOnPhone": "Keep on this phone",
+    "bodyweightPercentage": {
+      "label": "Bodyweight %",
+      "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
+    }
   },
   "cycleCard": {
     "mode": {
@@ -3127,6 +3157,7 @@
     "fat": "fat",
     "proteinAmount": "protein",
     "carbsAmount": "carbs",
+    "netCarbsAmount": "net carbs",
     "fatAmount": "fat",
     "left": "left",
     "calories": "calories",
@@ -4677,6 +4708,7 @@
     "caloriesLabel": "Calories",
     "proteinLabel": "Protein",
     "carbsLabel": "Carbs",
+    "netCarbsLabel": "Net Carbs",
     "fatLabel": "Fat",
     "nutritionLineWithUnit": "{{calories}} {{unit}} · {{protein}} g P · {{carbs}} g C · {{fat}} g F",
     "dailyNutritionAccessibility": "Daily {{nutrient}} {{value}} {{unit}}",
@@ -4707,6 +4739,7 @@
     }
   },
   "mealDetail": {
+    "netCarbs": "net carbs",
     "sharedPublicly": "Meal shared publicly",
     "madePrivate": "Meal made private",
     "makePublicTitle": "Make public?",
@@ -4972,7 +5005,8 @@
   "foodSearch": {
     "foodResultCard": {
       "tapForFullNutrition": "Tap for full nutrition",
-      "tapForNutrition": "Tap for nutrition"
+      "tapForNutrition": "Tap for nutrition",
+      "otherUnits": "Other units: {{units}}"
     },
     "menu": {
       "newFood": "New Food",
@@ -5108,6 +5142,7 @@
       "calories": "Calories",
       "energy": "Energy",
       "avgHeartRate": "Avg HR",
+      "avgHeartRateFrom": "Avg HR · {{source}}",
       "maxHeartRate": "Max HR",
       "effort": "Effort"
     },
@@ -5187,6 +5222,7 @@
       "calories": "Calories",
       "distance": "Distance",
       "avgHeartRate": "Avg Heart Rate",
+      "avgHeartRateFrom": "Avg Heart Rate · {{source}}",
       "caloriesCounted": "Counted in daily total",
       "steps": "Steps",
       "pace": "Pace",
@@ -5268,6 +5304,14 @@
     "allergens": {
       "title": "Allergens",
       "subtitle": "Get warnings on foods and scans that contain allergens you track"
+    },
+    "carbBasis": {
+      "title": "UK/EU Carb Labels (Excl. Fiber)",
+      "description": "Display and enter carbohydrates excluding dietary fiber (UK/EU label style)."
+    },
+    "servingUnit": {
+      "title": "Imperial Food Serving Units (oz)",
+      "description": "Default mass/volume food servings to oz / fl oz instead of g / ml."
     }
   },
   "workoutComplete": {
@@ -5278,6 +5322,7 @@
       "sets": "Sets",
       "calories": "Calories",
       "avgHeartRate": "Avg HR",
+      "avgHeartRateFrom": "Avg HR · {{source}}",
       "maxHeartRate": "Max HR",
       "distance": "Distance",
       "averageRpe": "Average RPE"
@@ -7778,7 +7823,9 @@
     "records_one": "{{count}} record",
     "records_other": "{{count}} records",
     "brushes_one": "{{count}} brush",
-    "brushes_other": "{{count}} brushes"
+    "brushes_other": "{{count}} brushes",
+    "doses_one": "{{count}} dose",
+    "doses_other": "{{count}} doses"
   },
   "sleep": {
     "wakeUp": "Wake Up",
@@ -7807,6 +7854,7 @@
     "percentValue": "{{percent}}%",
     "stage": {
       "awake": "Awake",
+      "asleep": "Asleep (unspecified)",
       "rem": "REM",
       "light": "Light",
       "deep": "Deep",
@@ -8323,7 +8371,13 @@
     },
     "views": {
       "strength": "Strength",
-      "cardio": "Cardio"
+      "cardio": "Cardio",
+      "mobility": "Mobility"
+    },
+    "mobility": {
+      "duration": "{{value}} min",
+      "empty": "No mobility sessions in this range",
+      "loadFailed": "Failed to load mobility sessions"
     },
     "runningForm": {
       "title": "Running form",
@@ -8360,10 +8414,11 @@
       "duration": "Duration",
       "pace": "Pace",
       "avgHeartRate": "Avg heart rate",
+      "avgHeartRateFrom": "Avg heart rate · {{source}}",
       "caloriesLabel": "Calories",
       "route": "Route",
       "routeA11y": "Route of this workout, from the green dot to the red ring",
-      "noRoute": "No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.",
+      "noRouteStored": "No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.",
       "heartRate": "Heart Rate",
       "average": "Avg {{value}}",
       "peak": "Max {{value}}",
@@ -8740,7 +8795,31 @@
     "editSettingsFor": "Edit settings for {{name}}",
     "settingsTitle": "Machine settings",
     "settingsSaveFailed": "Could not save the settings",
-    "settingsHint": "Saved on the machine, so every workout that uses it shows the change."
+    "settingsHint": "Saved on the machine, so every workout that uses it shows the change.",
+    "stack": {
+      "title": "Weight stack",
+      "span": "Stack {{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.",
+      "from": "From",
+      "step": "Step",
+      "to": "To",
+      "rangeFieldLabel": "Range {{number}}: {{field}}",
+      "removeRange": "Remove range {{number}}",
+      "addRange": "+ Add range",
+      "addOns": "Add-on weights",
+      "addOnsHint": "Small weights you can add on top of any position, such as a 2.5 kg plate.",
+      "addOnLabel": "Add-on weight {{number}}",
+      "removeAddOn": "Remove add-on weight {{number}}",
+      "addAddOn": "+ Add add-on weight",
+      "issueIncomplete": "Fill in from, step and to for each range (a single weight needs no step).",
+      "issueRangeOrder": "A range cannot end below where it starts.",
+      "issueRangeEnd": "Range {{number}} does not end on one of its steps. End it at {{below}} or {{above}} {{unit}}. For weights beyond that, add another range.",
+      "issueRangeOverlap": "Ranges {{first}} and {{second}} overlap. Each range has to start above the end of the one below it.",
+      "issueTooMany": "That is more positions than a stack can have. Check the step.",
+      "issueInvalid": "Enter each weight as a number above 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} weight",
+      "preview_other": "{{weights}} {{unit}} · {{count}} weights"
+    }
   },
   "workoutNotes": {
     "title": "Notes",
@@ -8893,6 +8972,10 @@
     "preEndAlert": "Pre-goal warning (minutes)",
     "preEndAlertHint": "How long before your fasting goal to send a reminder. Use 0 to turn it off.",
     "preEndAlertRange": "Enter a whole number from 0 to 180.",
+    "mealDuration": "Meal duration",
+    "mealDurationHint": "How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.",
+    "mealDurationOff": "Off",
+    "mealDurationMinutes": "{{minutes}} min",
     "eatingWindowAlert": "Goal & eating window alerts",
     "eatingWindowAlertHint": "Alert when your fasting goal is reached and when your eating window opens.",
     "save": "Save fasting settings",
@@ -11651,6 +11734,8 @@
     "drink": "Drink",
     "linkedDrink": "Linked to a food entry",
     "noWaterCredit": "No water",
+    "editTime": "Edit time for {{name}}, currently {{time}}",
+    "updateTimeFailed": "Could not update drink time",
     "deleteTitle": "Delete drink",
     "deleteMessage": "Delete this drink?",
     "deleteLinkedMessage": "Delete this drink? Its food diary entry is deleted too.",
@@ -11818,7 +11903,8 @@
     "noDeclaredNutrition": "No declared nutrition",
     "missingNutritionHint": "This recipe has no declared nutrition. Calculate it from matched ingredients.",
     "importAsMeal": "Import ingredients as a meal",
-    "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g"
+    "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g",
+    "searchMacrosNetCarbs": "Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g"
   },
   "measurementTimeline": {
     "glucose": "Blood glucose (CGM)",
@@ -12797,5 +12883,161 @@
       "takePhoto": "Take a photo",
       "tooLarge": "That PDF is too large to read (limit 14 MB)."
     }
+  },
+  "workoutSplits": {
+    "card": {
+      "summary": "{{days}} days a week, {{sessions}} sessions in rotation",
+      "showSessions": "Show sessions",
+      "hideSessions": "Hide sessions",
+      "add": "Add to my workouts"
+    },
+    "filters": {
+      "venue": "Where I train",
+      "level": "Level",
+      "goal": "Goal",
+      "days": "Days a week",
+      "any": "Any"
+    },
+    "level": {
+      "beginner": "Beginner",
+      "intermediate": "Intermediate"
+    },
+    "goal": {
+      "muscle": "Build muscle",
+      "strength": "Gain strength"
+    },
+    "venue": {
+      "home": "At home",
+      "garage": "Garage gym",
+      "gym": "Gym"
+    },
+    "target": {
+      "reps": "{{sets}} x {{reps}}",
+      "hold": "{{sets}} x {{seconds}} s"
+    },
+    "page": {
+      "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
+      "none": "No program matches those filters. Try a different one."
+    },
+    "import": {
+      "screenTitle": "Add program",
+      "message": "This adds its exercises to your library, a preset for each session and a plan that runs them in order. You set your starting weights as you log your first workout.",
+      "planName": "Plan name",
+      "activate": "Make it my active plan",
+      "disclaimer": "I understand that I should check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury. A program does not replace medical advice, and I am responsible for my own health.",
+      "disclaimerAccept": "Accept the medical disclaimer",
+      "add": "Add program",
+      "success": "Program added. Find its workouts under your presets and plans.",
+      "error": "Could not add the program",
+      "errorHint": "The exercise database may not be reachable. Please try again.",
+      "unknown": "This program is not available.",
+      "goBack": "Go back"
+    },
+    "splits": {
+      "full_body_3": {
+        "name": "Full body, 3 days",
+        "description": "Three full-body days a week, alternating two sessions. Gentle volume with dumbbells, cables and a few barbell lifts, a good way to learn the movements."
+      },
+      "linear_5x5": {
+        "name": "Linear 5x5",
+        "description": "Two sessions that alternate across three days a week: squat, bench or overhead press, and row or deadlift for five sets of five, adding weight every session. Needs a barbell, rack and bench."
+      },
+      "upper_lower_4": {
+        "name": "Upper / lower, 4 days",
+        "description": "Upper body, lower body, then both again with different lifts, four days a week. Uses barbells, dumbbells, machines and cables."
+      },
+      "push_pull_legs_3": {
+        "name": "Push / pull / legs, 3 days",
+        "description": "Push, pull and legs once each, three days a week. Uses barbells, dumbbells, machines and cables."
+      },
+      "push_pull_legs_6": {
+        "name": "Push / pull / legs, 6 days",
+        "description": "Push, pull and legs twice a week with a different variation each time, six days a week. For lifters with some training behind them."
+      },
+      "body_part_5": {
+        "name": "Body part split, 5 days",
+        "description": "One day each for chest, back, shoulders, arms and legs, five days a week, with more sets for each muscle in its day."
+      },
+      "full_body_3_garage": {
+        "name": "Full body, 3 days",
+        "description": "Three full-body days a week, alternating two barbell sessions. Needs a barbell, squat rack, bench, dumbbells and a pull-up bar."
+      },
+      "upper_lower_4_garage": {
+        "name": "Upper / lower, 4 days",
+        "description": "Upper body and lower body, four days a week, built on the barbell lifts. Needs a barbell, squat rack, bench, dumbbells and a pull-up bar."
+      },
+      "push_pull_legs_3_garage": {
+        "name": "Push / pull / legs, 3 days",
+        "description": "Push, pull and legs once each, three days a week. Needs a barbell, squat rack, bench, dumbbells and a pull-up bar."
+      },
+      "full_body_3_home": {
+        "name": "Full body, 3 days",
+        "description": "Three full-body days a week, alternating two sessions. Needs dumbbells, a bench and a pull-up bar."
+      },
+      "upper_lower_4_home": {
+        "name": "Upper / lower, 4 days",
+        "description": "Upper body and lower body, four days a week. Needs dumbbells, a bench and a pull-up bar."
+      },
+      "push_pull_legs_3_home": {
+        "name": "Push / pull / legs, 3 days",
+        "description": "Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar."
+      }
+    },
+    "sessions": {
+      "full_body_a": "Full body A",
+      "full_body_b": "Full body B",
+      "workout_a": "Workout A",
+      "workout_b": "Workout B",
+      "upper_a": "Upper A",
+      "upper_b": "Upper B",
+      "lower_a": "Lower A",
+      "lower_b": "Lower B",
+      "push_a": "Push A",
+      "push_b": "Push B",
+      "pull_a": "Pull A",
+      "pull_b": "Pull B",
+      "legs_a": "Legs A",
+      "legs_b": "Legs B",
+      "chest": "Chest",
+      "back": "Back",
+      "shoulders": "Shoulders",
+      "arms": "Arms",
+      "legs": "Legs"
+    }
+  },
+  "workoutPrograms": {
+    "share": {
+      "action": "Share as file",
+      "named": "Share {{name}} as a file",
+      "error": "Could not share the workout"
+    },
+    "import": {
+      "open": "Add from a file",
+      "screenTitle": "Add workouts",
+      "message": "Its exercises are added to your library and its workouts become your own presets and plan, which you can change afterwards.",
+      "presetLine_one": "{{name}} ({{count}} exercise)",
+      "presetLine_other": "{{name}} ({{count}} exercises)",
+      "add": "Add workouts",
+      "success": "Workouts added. Find them under your presets and plans.",
+      "error": "Could not add the workouts",
+      "invalid": "This is not a SparkyFitness workout file.",
+      "readFailed": "Could not open the file",
+      "fromFile": "Import from file"
+    }
+  },
+  "changePassword": {
+    "title": "Change password",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "save": "Change password",
+    "success": "Password changed",
+    "currentRequired": "Please enter your current password.",
+    "tooShort": "The new password must be at least {{min}} characters.",
+    "mismatch": "The new passwords do not match.",
+    "wrongCurrent": "The current password is not correct.",
+    "noPassword": "This account has no password yet. It signs in another way, for example with SSO or a passkey.",
+    "failed": "The password could not be changed. Please try again.",
+    "signInAgain": "Please sign in again with the new password."
   }
 }

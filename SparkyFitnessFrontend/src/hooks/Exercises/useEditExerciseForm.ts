@@ -4,6 +4,7 @@ import {
   healthActivityTypeSelectValue,
 } from '@/utils/healthActivityType';
 import { useState } from 'react';
+import { exerciseCategorySelectValue } from '@/constants/exercises';
 import { error } from '@/utils/logging';
 import type { Exercise as ExerciseInterface } from '@/types/exercises';
 import {
@@ -51,6 +52,10 @@ export function useEditExerciseForm() {
     useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
   const [editExerciseLoadConvention, setEditExerciseLoadConvention] =
     useState<ExerciseLoadConvention>('total');
+  const [
+    editExerciseBodyweightPercentage,
+    setEditExerciseBodyweightPercentage,
+  ] = useState<number>(100);
   const [editExerciseCalories, setEditExerciseCalories] = useState(300);
   const [editExerciseDescription, setEditExerciseDescription] = useState('');
   const [editExerciseLevel, setEditExerciseLevel] = useState('');
@@ -95,6 +100,12 @@ export function useEditExerciseForm() {
       isExerciseLoadConvention(exercise.load_convention)
         ? exercise.load_convention
         : 'total'
+    );
+    setEditExerciseBodyweightPercentage(
+      typeof exercise.bodyweight_percentage === 'number' &&
+        exercise.bodyweight_percentage > 0
+        ? exercise.bodyweight_percentage
+        : 100
     );
     setEditExerciseCalories(
       Math.round(
@@ -146,7 +157,7 @@ export function useEditExerciseForm() {
       const formData = new FormData();
       const updatedExerciseData: Partial<ExerciseInterface> = {
         name: editExerciseName,
-        category: editExerciseCategory,
+        category: exerciseCategorySelectValue(editExerciseCategory),
         modality: editExerciseModality,
         // 'automatic' clears the override server-side.
         health_activity_type: editExerciseHealthActivityType,
@@ -154,6 +165,7 @@ export function useEditExerciseForm() {
           editExerciseLoadConvention,
           editExerciseModality
         ),
+        bodyweight_percentage: editExerciseBodyweightPercentage,
         calories_per_hour: convertEnergy(
           editExerciseCalories,
           energyUnit,
@@ -291,6 +303,8 @@ export function useEditExerciseForm() {
     setEditExerciseHealthActivityType,
     editExerciseLoadConvention,
     setEditExerciseLoadConvention,
+    editExerciseBodyweightPercentage,
+    setEditExerciseBodyweightPercentage,
     editExerciseCalories,
     setEditExerciseCalories,
     editExerciseDescription,

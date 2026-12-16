@@ -11,9 +11,11 @@ import {
   Expand,
   Pause,
 } from 'lucide-react';
-import type {
-  ExerciseLoadConvention,
-  ExerciseModality,
+import {
+  setTypeKind,
+  type ExerciseLoadConvention,
+  type ExerciseModality,
+  type SetTypeKind,
 } from '@workspace/shared';
 import type { WorkoutPresetSet } from '@/types/workout';
 import i18n from 'i18next';
@@ -32,6 +34,11 @@ export const EXERCISE_CATEGORIES = [
     value: 'cardio',
     labelKey: 'exercise.addExerciseDialog.categoryCardio',
     defaultLabel: 'Cardio',
+  },
+  {
+    value: 'mobility',
+    labelKey: 'exercise.addExerciseDialog.categoryMobility',
+    defaultLabel: 'Mobility',
   },
   {
     value: 'yoga',
@@ -70,6 +77,15 @@ export const EXERCISE_CATEGORIES = [
   },
 ] as const;
 
+export function exerciseCategorySelectValue(
+  category: string | null | undefined
+) {
+  const match = EXERCISE_CATEGORIES.find(
+    ({ value }) => value === category?.trim().toLowerCase()
+  );
+  return match?.value ?? category ?? undefined;
+}
+
 export type ExerciseCategory = (typeof EXERCISE_CATEGORIES)[number]['value'];
 
 export const EXERCISE_CATEGORY_META: Record<
@@ -90,6 +106,11 @@ export const EXERCISE_CATEGORY_META: Record<
     icon: HeartPulse,
     color: 'text-rose-500',
     bg: 'bg-rose-100 dark:bg-rose-900/40',
+  },
+  mobility: {
+    icon: Expand,
+    color: 'text-teal-500',
+    bg: 'bg-teal-100 dark:bg-teal-900/40',
   },
   yoga: {
     icon: Flower2,
@@ -492,3 +513,18 @@ export const SET_TYPE_STYLES: Record<string, string> = {
   Isometric:
     'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
 };
+
+const SET_TYPE_KIND_LABELS: Record<SetTypeKind, string> = {
+  warmup: 'Warm-up',
+  drop: 'Drop Set',
+  failure: 'Failure',
+};
+
+/** Badge style for a stored set_type; mobile ('warmup') and MCP ('Warmup') spellings get their web label's style. */
+export function setTypeStyle(setType: string | null | undefined): string {
+  const kind = setTypeKind(setType);
+  return (
+    SET_TYPE_STYLES[kind ? SET_TYPE_KIND_LABELS[kind] : (setType ?? '')] ??
+    'bg-muted text-muted-foreground'
+  );
+}

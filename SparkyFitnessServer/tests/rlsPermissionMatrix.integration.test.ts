@@ -222,6 +222,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     coach_nudges: 'owner',
     plate_inventories: 'owner',
     custom_reports: 'owner',
+    user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
     action_tags: 'owner',
     // diary
@@ -1586,7 +1587,7 @@ describe.runIf(RUN)('Active calorie imports with shared exercises', () => {
       'utf8'
     ).replace(
       "'updated_at', 'sort_order'",
-      "'updated_at', 'sort_order', 'load_convention'"
+      "'updated_at', 'sort_order', 'load_convention', 'bodyweight_percentage'"
     );
     let legacyId: string;
     let ownedId: string;

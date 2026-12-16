@@ -73,12 +73,23 @@ function trendValueKg(
     return sets.reduce(
       (sum, set) =>
         sum +
-        setVolumeKg(set, modality, entry.body_weight_kg, entry.load_convention),
+        setVolumeKg(
+          set,
+          modality,
+          entry.body_weight_kg,
+          entry.load_convention,
+          entry.bodyweight_percentage
+        ),
       0
     );
   }
   return sets.reduce((best, set) => {
-    const load = effectiveLoadKg(set.weight, modality, entry.body_weight_kg);
+    const load = effectiveLoadKg(
+      set.weight,
+      modality,
+      entry.body_weight_kg,
+      entry.bodyweight_percentage
+    );
     const value =
       metric === 'maxLoad' ? load : epleyOneRepMaxKg(load, set.reps);
     return Math.max(best, value);

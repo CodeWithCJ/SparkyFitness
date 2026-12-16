@@ -17,6 +17,7 @@ import Icon from './Icon';
 import NutrientPill from './NutrientPill';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { toDisplayCarbs } from '@workspace/shared';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import type { DailySummary } from '../types/dailySummary';
 import type { UserCustomNutrient } from '../hooks/useCustomNutrients';
@@ -293,7 +294,16 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
           : t('nutrients.carbs', { defaultValue: 'Carbs' }),
         consumed,
-        goal: summary.carbs.goal || undefined,
+        goal:
+          summary.carbs.goal > 0
+            ? showNetCarbs
+              ? toDisplayCarbs(
+                  summary.carbs.goal,
+                  summary.fiber.goal ?? 0,
+                  'excluding_fiber'
+                )
+              : summary.carbs.goal
+            : undefined,
       };
     }
     if (key === 'fat') {

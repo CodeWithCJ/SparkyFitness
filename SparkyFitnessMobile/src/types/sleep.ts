@@ -10,6 +10,9 @@ import type { RecordZone } from '@workspace/shared';
  */
 export const SLEEP_STAGE_LANES = [
   'awake',
+  // Asleep, stage unspecified (#4126): a source said the person slept but not
+  // which stage. Charts show its lane only on nights that have it.
+  'asleep',
   'rem',
   'light',
   'deep',

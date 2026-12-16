@@ -219,6 +219,10 @@ function _buildExerciseEntryWithSnapshot(
     notes: (entryData.notes as string) ?? null,
     distance: (entryData.distance as number) ?? null,
     avg_heart_rate: (entryData.avg_heart_rate as number) ?? null,
+    hr_source:
+      entryData.hr_source === 'watch' || entryData.hr_source === 'headphones'
+        ? entryData.hr_source
+        : null,
     steps: (entryData.steps as number) ?? null,
     superset_group: (entryData.superset_group as number) ?? null,
     workout_plan_assignment_id:
@@ -262,7 +266,9 @@ function _buildExerciseEntryWithSnapshot(
  * filter, columns and unmasked provider detail row as
  * `reportRepository.getRunCandidates`, so a client shows the VO2 switch for
  * exactly the runs the report counts. Entries the report would never consider
- * (no distance or duration, Active Calories) are left out of the map.
+ * (no distance or duration, Active Calories) are left out of the map. A run
+ * logged by hand and linked to the synced run keeps its switch although the
+ * report counts only the synced run: that run takes its exclusion.
  */
 export async function getActivitySportsByEntryId(
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type

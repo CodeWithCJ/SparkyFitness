@@ -6,6 +6,7 @@ import {
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { mainSleepOrderSql } from '../utils/mainSleepOrderSql.js';
 
 /**
  * Sparky's own sleep score (`sleep_entries.sparky_sleep_score`, #3776). A
@@ -114,7 +115,7 @@ async function computeEntryScore(
          AND se.entry_date < $2::date
          AND se.entry_date >= $2::date - $3::int
          AND se.duration_in_seconds >= $4
-       ORDER BY se.entry_date, se.duration_in_seconds DESC, se.bedtime ASC, se.id`,
+       ORDER BY ${mainSleepOrderSql('se')}`,
       [userId, row.entry_date, REGULARITY_LOOKBACK_DAYS, MIN_MAIN_SLEEP_SECONDS]
     ),
   ]);

@@ -4,7 +4,12 @@ import { View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { getFoodPortionUnit, parseNamedFoodPortion } from '@workspace/shared';
+import {
+  getFoodPortionUnit,
+  parseNamedFoodPortion,
+  toStoredTotalCarbs,
+} from '@workspace/shared';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import {
   saveNamedFoodPortions,
   isCalculatedFoodPortion,
@@ -132,6 +137,7 @@ export function EditFoodMode({
   const { item, initialValues, returnKey, foodId, variantId, customNutrients } =
     params;
   const { t } = useTranslation();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -262,7 +268,7 @@ export function EditFoodMode({
     Partial<FoodFormData>
   >(() => {
     if (fallbackVariant) {
-      return buildFormValuesFromVariant(fallbackVariant);
+      return buildFormValuesFromVariant(fallbackVariant, carbDisplayBasis);
     }
 
     return initialValues;
@@ -408,7 +414,9 @@ export function EditFoodMode({
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         setCurrentVariantId(selection.variant.id ?? variantId);
-        setVariantBaselineValues(buildFormValuesFromVariant(selection.variant));
+        setVariantBaselineValues(
+          buildFormValuesFromVariant(selection.variant, carbDisplayBasis)
+        );
         setCurrentCustomNutrients(selection.variant.custom_nutrients ?? null);
         return selection;
       }
@@ -426,6 +434,7 @@ export function EditFoodMode({
       equivalentDraft,
       equivalentBaseline,
       pendingUnitSelection,
+      carbDisplayBasis,
     ]
   );
 
@@ -438,7 +447,11 @@ export function EditFoodMode({
     ): Partial<FoodVariantDetail> => ({
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs: parseDecimalInput(data.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(data.carbs) || 0,
+        parseOptional(data.fiber) ?? 0,
+        carbDisplayBasis
+      ),
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),
@@ -460,7 +473,7 @@ export function EditFoodMode({
       custom_nutrients:
         currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
     }),
-    [currentCustomNutrients]
+    [currentCustomNutrients, carbDisplayBasis]
   );
 
   const handleSubmit = async (data: FoodFormData) => {
@@ -594,7 +607,7 @@ export function EditFoodMode({
             nextVariantId = fallback.id;
             returnedFormData = {
               ...data,
-              ...buildFormValuesFromVariant(fallback),
+              ...buildFormValuesFromVariant(fallback, carbDisplayBasis),
             };
           }
         }
@@ -618,7 +631,10 @@ export function EditFoodMode({
           kind: 'existing',
           variant: createdVariant,
         });
-        nextVariantBaselineValues = buildFormValuesFromVariant(createdVariant);
+        nextVariantBaselineValues = buildFormValuesFromVariant(
+          createdVariant,
+          carbDisplayBasis
+        );
         nextCustomNutrients = createdVariant.custom_nutrients ?? null;
         setVariantBaselineValues(nextVariantBaselineValues);
         setCurrentCustomNutrients(nextCustomNutrients);
@@ -722,8 +738,10 @@ export function EditFoodMode({
               kind: 'existing',
               variant: createdVariant,
             });
-            nextVariantBaselineValues =
-              buildFormValuesFromVariant(createdVariant);
+            nextVariantBaselineValues = buildFormValuesFromVariant(
+              createdVariant,
+              carbDisplayBasis
+            );
             nextCustomNutrients = createdVariant.custom_nutrients ?? null;
             setVariantBaselineValues(nextVariantBaselineValues);
             setCurrentCustomNutrients(nextCustomNutrients);

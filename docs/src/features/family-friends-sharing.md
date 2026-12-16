@@ -1,6 +1,16 @@
 # Family & Friends Sharing
 
-Family & Friends Sharing in SparkyFitness allows you to connect with family members, friends, personal trainers, or coaches. By granting specific access permissions, you can allow others to log meals, track workouts, record check-ins, manage medications, track symptoms, or view progress reports on your behalf.
+![The Add Family Access dialog and its permissions](/screenshots/settings/family-add.png)
+
+Family & Friends Sharing lets you give a family member, friend, trainer or coach access to part of your account. You choose what each person may do, and when the access ends.
+
+1. Open **Settings → Profile & Account → Family Access**.
+2. Press **Add Family Member** and enter the person's email.
+3. Tick the permissions the person needs, such as **View Reports** or **Manage Diary**.
+4. Set an end date if the access should stop by itself, then press **Grant Access**.
+5. The person accepts the invitation, and then appears in **Rules I Created** with **Active** beside it.
+
+If it does not work, the invitation stays **Pending**, which means the person has not accepted it yet. If the person says the app shows none of your data, check the switch beside their row in **Rules I Created**, and the permissions they hold.
 
 The system is built with **least-privilege boundary isolation** using PostgreSQL Row-Level Security (RLS), ensuring that your private credentials and account settings are never shared.
 
@@ -122,7 +132,7 @@ The following data can be **read** by delegates who hold at least one of `can_ma
 Delegates with only library permissions **cannot** read or write any of the above.
 
 ### 3. Workout Feedback (Pain & Difficulty)
-After a workout you can say how it felt (too easy / just right / too hard) and flag pain or discomfort with a note. Adaptive suggestions learn from this. This feedback (`workout_feedback` table) is shared like the rest of your diary: delegates with **Manage Diary** (`can_manage_diary`) can see and record it for you, and delegates with **View Reports** (`can_view_reports`) can see it. Pain notes are health information, so keep that in mind when choosing who gets these permissions.
+After a workout you can say how it felt (**Too easy**, the middle choice, **Too hard**) and flag pain or discomfort with a note. Adaptive suggestions learn from this. This feedback (`workout_feedback` table) is shared like the rest of your diary: delegates with **Manage Diary** (`can_manage_diary`) can see and record it for you, and delegates with **View Reports** (`can_view_reports`) can see it. Pain notes are health information, so keep that in mind when choosing who gets these permissions.
 
 ### 4. Context-Switched Library Isolation
 Your custom food library, recipes, custom exercises, and medication inventory are only visible to delegates when they have switched their active profile context to your profile. This prevents their personal libraries/cabinets from being cluttered with your items.
@@ -148,3 +158,5 @@ If someone else still uses the item — they have logged it, or it sits in their
 
 ### 7. Meal-to-Meal Composition
 A meal's ingredient list can link another reusable meal (e.g. a sauce or side) instead of a plain food. Linking a sub-meal into a parent meal requires the same library access to the sub-meal that reading it directly would require — you cannot link a sub-meal you cannot otherwise view. This check applies independently of, and in addition to, owning the parent meal.
+
+Next step: [Family Access](/features/settings/family-access) to carry on from here.

@@ -13,7 +13,7 @@ async function createUser(
     await client.query('BEGIN'); // Start transaction for atomicity
     // Insert into "user"
     await client.query(
-      'INSERT INTO "user" (id, email, name, image, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())',
+      'INSERT INTO "user" (id, email, name, image, email_verified, created_at, updated_at) VALUES ($1, $2, $3, $4, true, now(), now())',
       [userId, email, full_name, null]
     );
     // Insert into "account" for email/password.
@@ -511,8 +511,12 @@ async function updateUserStatus(userId: string, isActive: boolean) {
     client.release();
   }
 }
+// Admin rename (PUT /api/admin/users/:userId/full-name, behind isAdmin). The
+// profiles row belongs to another account, and its modify policy only lets an
+// account change its own row, so this bypasses RLS like the other admin user
+// actions.
 async function updateUserFullName(userId: string, fullName: string) {
-  const client = await getClient(userId); // User-specific operation
+  const client = await getSystemClient(); // System client for renaming a user (admin operation)
   try {
     const result = await client.query(
       'UPDATE profiles SET full_name = $1, updated_at = now() WHERE id = $2 RETURNING id',

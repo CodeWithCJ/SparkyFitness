@@ -1853,7 +1853,9 @@
       "healthActivityTypeCommon": "Häufig",
       "healthActivityTypeAll": "Alle Aktivitäten",
       "healthActivityTypeSearch": "Aktivitäten suchen",
-      "healthActivityTypeNoMatches": "Keine Treffer"
+      "healthActivityTypeNoMatches": "Keine Treffer",
+      "loadConventionLabel": "Volumenberechnung",
+      "importTooManyImagesDescription": "{{name}} enthält {{count}} Bilder. Jede Übung kann höchstens {{max}} haben. Es wurde nichts importiert."
     },
     "addWorkoutPresetDialog": {
       "searchPlaceholder": "Durchsuche deine Trainingsvorlagen...",
@@ -1929,7 +1931,8 @@
       "days2": "{{daysOfData}} Tage",
       "remaining2": "{{energyUnitString}} verbleibend",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (gemessen)",
-      "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (Algorithmus)"
+      "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (Algorithmus)",
+      "goalWithBurned": "{{base}} + {{burned}} verbrannt"
     },
     "editExerciseEntryDialog": {
       "setLabel": "Satz",
@@ -2318,6 +2321,14 @@
       "include": "Für VO₂-max-Schätzung nutzen",
       "hint": "Bei einem Wettkampf, Traillauf oder einer fehlerhaften Herzfrequenzaufzeichnung deaktivieren. Zählt überall sonst weiterhin als Lauf.",
       "saveError": "VO₂-max-Schätzung konnte nicht aktualisiert werden."
+    },
+    "loadConvention": {
+      "total": "Gesamtlast",
+      "perHand": "Gewicht pro Hand",
+      "perSide": "Wdh. pro Seite",
+      "totalHint": "Das erfasste Gewicht ist die gesamte Last.",
+      "perHandHint": "Das erfasste Gewicht ist eine Kurzhantel, daher zählt es im Volumen doppelt.",
+      "perSideHint": "Die Wiederholungen gelten je Seite. Ein Satz ohne Seitenangabe zählt für beide Seiten."
     }
   },
   "workoutPresetsManager": {
@@ -2511,7 +2522,16 @@
     "resumeWorkoutButton": "Training fortsetzen",
     "resumeWorkoutFailed": "Das Training konnte nicht fortgesetzt werden. Bitte versuche es erneut.",
     "resumeEmptySession": "In dieser Einheit gibt es nichts fortzusetzen.",
-    "sessionUpdatedElsewhere": "Dieses Training wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade das Tagebuch neu und versuche es erneut."
+    "sessionUpdatedElsewhere": "Dieses Training wurde auf einem anderen Gerät oder in einem anderen Tab aktualisiert. Lade das Tagebuch neu und versuche es erneut.",
+    "copyWorkoutAsText": "Training als Text kopieren",
+    "workoutTextCopied": "Training als Text kopiert",
+    "workoutTextCopyFailed": "Kopieren fehlgeschlagen",
+    "workoutText": {
+      "set": "Satz {{number}}",
+      "warmup": "Aufwärmsatz",
+      "reps_one": "{{count}} Wiederholung",
+      "reps_other": "{{count}} Wiederholungen"
+    }
   },
   "foodSearchDialog": {
     "title": "Lebensmittel suchen und hinzufügen",
@@ -3178,7 +3198,8 @@
       "useLatestWeighIn": "Letzten Wiegewert verwenden ({{weight}} {{unit}})",
       "referenceWeightRequired": "Gib ein Bezugsgewicht ein, um g/kg-Ziele zu berechnen.",
       "calculatedMacroGrams": "= {{grams}} g",
-      "macroCaloriesSummary": "Makros gesamt: {{energy}} {{unit}}"
+      "macroCaloriesSummary": "Makros gesamt: {{energy}} {{unit}}",
+      "macroCalorieMismatch": "Kalorien passen nicht zu den Makros (~{{expected}} {{energyUnit}})."
     },
     "mealDistribution": {
       "selectTemplate": "Wähle eine Vorlage zur Verteilung",
@@ -3319,7 +3340,8 @@
     "notice": "Hinweis",
     "type": "Typ",
     "unit": "Einheit",
-    "value": "Wert"
+    "value": "Wert",
+    "apply": "Übernehmen"
   },
   "diary": {
     "nutritionSummary": "Ernährungsübersicht",
@@ -3764,7 +3786,13 @@
       "loggedEarlier": "Vor mehr als {{days}} Tagen eingetragen",
       "trend": "Trend",
       "unavailable": "Gewicht konnte nicht geladen werden."
-    }
+    },
+    "details": "Details",
+    "noContributingFoods": "Heute hat kein erfasstes Lebensmittel zu diesem Nährstoff beigetragen.",
+    "nutrientBreakdown": "Nährstoffübersicht des Tages",
+    "nutrientBreakdownDescription": "Fortschritt aller Makro- und Mikronährstoffe am {{date}}. Klicke auf einen Nährstoff, um die beitragenden Lebensmittel zu sehen.",
+    "setTimeForEntries": "Uhrzeit für Einträge festlegen",
+    "setTimeForEntriesDescription": "Wähle aus, welche Einträge dieser Mahlzeit geändert werden sollen, und lege ihre Uhrzeit fest."
   },
   "foodDiary": {
     "title": "Ernährungstagebuch",
@@ -3805,7 +3833,11 @@
       "noWaterCreditHint": "Dieses Getränk zählt nicht als Wasser",
       "logTime": "Trinkzeit",
       "zeroPercentWater": "0 % Wasser",
-      "todaySDrinks": "Heutige Getränke ({{logEntriesCount}})"
+      "todaySDrinks": "Heutige Getränke ({{logEntriesCount}})",
+      "customAmount": "Eigene Menge",
+      "customAmountTitle": "Eigene Wassermenge erfassen",
+      "customAmountDescription": "Gib eine einmalige Menge in {{unit}} ein, ohne deine Behälter zu ändern.",
+      "logAmount": "Erfassen"
     },
     "copyFoodEntryDialog": {
       "title": "Lebensmitteleinträge kopieren",
@@ -7542,7 +7574,9 @@
     "validationErrorTitle": "Validierungsfehler",
     "aggregateLabel": "Als Mahlzeiten-Gesamtwerte importieren (pro Mahlzeit zusammengefasst)",
     "aggregateDescription": "Diese Datei enthält eine Zeile pro Mahlzeit ohne Lebensmittelname oder Mengenangabe. Die Nährwerte jeder Zeile werden als eine einzelne Portion einer Mahlzeit erfasst, die nach ihrem Mahlzeitentyp benannt ist.",
-    "unit": "Einheit"
+    "unit": "Einheit",
+    "perServingDescription": "Aktiviere dies, wenn deine CSV die Nährwerte für 1 Einheit statt für die gesamte erfasste Menge angibt.",
+    "perServingLabel": "CSV-Nährwerte gelten für 1 Einheit (pro Portion)"
   },
   "healthDataImport": {
     "fileTooLarge": "Die ausgewählte Datei ist zu groß. Bitte lade eine Datei kleiner als 25 MB hoch.",
@@ -8364,7 +8398,13 @@
     "rir": "RIR",
     "startTimer": "Timer starten",
     "stopTimer": "Timer stoppen",
-    "distance2": "Distanz ({{distanceUnit}})"
+    "distance2": "Distanz ({{distanceUnit}})",
+    "side": {
+      "label": "Seite (links / rechts / beide)",
+      "leftShort": "L",
+      "rightShort": "R",
+      "bothShort": "LR"
+    }
   },
   "markdownView": {
     "externalImage": "Externes Bild",
@@ -8546,6 +8586,22 @@
         "treadmill": "Laufband",
         "treadmillIncline": "Laufband, {{incline}} % Steigung",
         "treadmillInclineAdjusted": "Laufband, {{incline}} % Steigung, angepasst"
+      },
+      "bestEfforts": {
+        "title": "Bestleistungen",
+        "subtitle": "Dein schnellster Abschnitt jeder Distanz, gefunden in einem beliebigen Lauf.",
+        "empty": "Zeichne einen Lauf mit GPS-Route von mindestens 1 km auf oder synchronisiere ihn, um deine Bestleistungen zu sehen.",
+        "hint_one": "{{count}} Lauf mit Route durchsucht. Ein Abschnitt reicht nie über eine Pause oder eine Aufzeichnungslücke von mehr als 30 Sekunden.",
+        "hint_other": "{{count}} Läufe mit Route durchsucht. Ein Abschnitt reicht nie über eine Pause oder eine Aufzeichnungslücke von mehr als 30 Sekunden.",
+        "truncated_one": "Dein letzter {{count}} Lauf mit Route wurde durchsucht.",
+        "truncated_other": "Deine letzten {{count}} Läufe mit Route wurden durchsucht.",
+        "d1k": "1 km",
+        "d1mi": "1 Meile",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Halbmarathon",
+        "perKm": "/km",
+        "perMile": "/mi"
       }
     },
     "moreAnalysis": "Weitere Analysen",
@@ -8759,7 +8815,8 @@
       "low": "Grob"
     },
     "aboutThisFood": "Über dieses Lebensmittel",
-    "entryNotes": "Notiz zu diesem Eintrag (optional)"
+    "entryNotes": "Notiz zu diesem Eintrag (optional)",
+    "date": "Datum"
   },
   "release": {
     "whatsNew": "Neuerungen"
@@ -9113,7 +9170,7 @@
     "e-z curl bar": "SZ-Stange",
     "other": "Sonstiges",
     "title": "Ausrüstung",
-    "subtitle": "Deine Laufschuhe, Scheiben und Stangen sowie Trainingsgeräte."
+    "subtitle": "Deine Laufschuhe, Fahrräder, Scheiben und Stangen sowie Trainingsgeräte."
   },
   "interval": {
     "countdown": "Mach dich bereit",
@@ -10169,7 +10226,8 @@
       "saltShort": "Salz",
       "sodiumOption": "Natrium (mg)",
       "saltOption": "Salz (g)",
-      "calculateFromMacros": "Aus Makros berechnen"
+      "calculateFromMacros": "Aus Makros berechnen",
+      "macroCalorieMismatch": "Die eingegebene Energie passt nicht zu den Makros (~{{expected}} {{energyUnit}})."
     },
     "nutrientGrid": {
       "protein": "Protein",
@@ -12683,7 +12741,10 @@
     "search": "Geräte durchsuchen...",
     "presets": "Vorlagen",
     "openMenu": "Menü öffnen",
-    "photo": "Foto"
+    "photo": "Foto",
+    "photoOf": "Foto von {{name}}",
+    "photoHint": "Ein Foto pro Gerät. Entferne es, um ein anderes auszuwählen.",
+    "failedToSavePhoto": "Das Foto konnte nicht gespeichert werden."
   },
   "dailyScores": {
     "title": "Tageswerte",
@@ -12795,5 +12856,41 @@
       "interruptions": "Wachzeit nach dem Einschlafen und wie oft du aufgewacht bist. Liefert deine Quelle diese Werte nicht, wird stattdessen die Schlafeffizienz verwendet.",
       "stages": "Der Anteil an Tief- und REM-Schlaf. Er zählt nur wenig, da Wearables Schlafphasen nur grob messen."
     }
+  },
+  "bikes": {
+    "title": "Fahrräder",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "bike": "Fahrrad",
+    "noBike": "Kein Fahrrad",
+    "addBike": "Fahrrad hinzufügen",
+    "editBike": "Fahrrad bearbeiten",
+    "formDescription": "Erfasse die gefahrene Strecke eines Fahrrads. Komponenten und ihr Verschleiß werden in der Mobile App verwaltet.",
+    "name": "Name",
+    "brand": "Marke",
+    "model": "Modell",
+    "startingDistance": "Bisherige Strecke ({{unit}})",
+    "useAsDefault": "Als mein Standardfahrrad verwenden",
+    "default": "Standardfahrrad",
+    "retire": "Ausmustern",
+    "reactivate": "Reaktivieren",
+    "retired": "Ausgemustert",
+    "retiredSection": "Ausgemustert",
+    "rideCount_one": "{{count}} Fahrt",
+    "rideCount_other": "{{count}} Fahrten",
+    "lastUsed": "zuletzt genutzt {{date}}",
+    "componentsDueNow_one": "{{count}} Teil jetzt fällig",
+    "componentsDueNow_other": "{{count}} Teile jetzt fällig",
+    "componentsDueSoon_one": "{{count}} Teil bald fällig",
+    "componentsDueSoon_other": "{{count}} Teile bald fällig",
+    "empty": "Noch keine Fahrräder. Füge ein Fahrrad hinzu und wähle es bei einer Fahrt aus, um seine Strecke zu zählen.",
+    "deleteTitle": "Dieses Fahrrad löschen?",
+    "deleteDescription": "Seine Komponenten werden gelöscht. Fahrten, die mit diesem Fahrrad erfasst wurden, bleiben in deinem Tagebuch, sind aber keinem Fahrrad mehr zugeordnet.",
+    "added": "Fahrrad hinzugefügt.",
+    "updated": "Fahrrad aktualisiert.",
+    "deleted": "Fahrrad gelöscht.",
+    "failedToLoad": "Fahrräder konnten nicht geladen werden.",
+    "failedToSave": "Fahrrad konnte nicht gespeichert werden.",
+    "failedToDelete": "Fahrrad konnte nicht gelöscht werden.",
+    "failedToAssign": "Das Fahrrad für diese Fahrt konnte nicht aktualisiert werden."
   }
 }

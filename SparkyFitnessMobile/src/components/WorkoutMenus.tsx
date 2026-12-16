@@ -7,7 +7,7 @@ import {
   DEFAULT_DROP_SET_COUNT,
   DEFAULT_DROP_SET_PERCENT,
 } from '@workspace/shared';
-import { SET_TYPE_OPTIONS } from '../utils/workoutSession';
+import { SET_TYPE_OPTIONS, setTypeOption } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 
@@ -138,7 +138,7 @@ export function SetTypeMenu({
     drop: t('workout.setTypeDropSet', { defaultValue: 'Drop set' }),
     failure: t('workout.setTypeFailure', { defaultValue: 'Failure' }),
   };
-  const current = currentType ?? 'normal';
+  const current = setTypeOption(currentType);
   const items: AnchoredMenuItem[] = SET_TYPE_OPTIONS.map((type) => ({
     key: type,
     // i18n-audit-ignore-next-line hardcoded-ui-text -- checkmark is a UI glyph; translated semantic label follows.

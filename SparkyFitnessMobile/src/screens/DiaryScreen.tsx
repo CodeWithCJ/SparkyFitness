@@ -805,7 +805,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         {summary ? (
           <DiaryCalorieMacroSummary
             summary={summary}
-            showNetCarbs={preferences?.show_net_carbs === true}
+            showNetCarbs={
+              preferences?.show_net_carbs === true ||
+              preferences?.carb_display_basis === 'excluding_fiber'
+            }
             customNutrientKeys={customNutrientKeys}
             customNutrients={customNutrients}
           />
@@ -912,7 +915,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           summary.calorieGoal > 0) && (
           <DiaryCalorieMacroSummary
             summary={summary}
-            showNetCarbs={preferences?.show_net_carbs === true}
+            showNetCarbs={
+              preferences?.show_net_carbs === true ||
+              preferences?.carb_display_basis === 'excluding_fiber'
+            }
             customNutrientKeys={customNutrientKeys}
             customNutrients={customNutrients}
           />

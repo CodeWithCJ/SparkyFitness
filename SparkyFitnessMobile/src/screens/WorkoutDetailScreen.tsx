@@ -80,6 +80,7 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import { normalizeDate, formatDate, formatDateLabel } from '../utils/dateUtils';
 import { parseDecimalInput } from '../utils/numericInput';
+import { heartRateSourcesLabel } from '../utils/heartRateSourceLabel';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
@@ -854,7 +855,8 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   bodyWeightKg == null
                     ? null
                     : weightFromKg(bodyWeightKg, weightUnit),
-                  ex.snapshot?.load_convention ?? ex.loadConvention
+                  ex.snapshot?.load_convention ?? ex.loadConvention,
+                  ex.snapshot?.bodyweight_percentage ?? ex.bodyweightPercentage
                 )
               );
             }, sum),
@@ -929,11 +931,17 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     // from the saved session even while editing.
     const heartRate = summarizeWorkoutHeartRate(session.exercises);
     if (heartRate) {
+      const heartRateSource = heartRateSourcesLabel(t, heartRate.sources);
       summaryItems.push({
         value: formatLocalizedNumber(Math.round(heartRate.avgBpm)),
-        label: t('workoutDetail.summary.avgHeartRate', {
-          defaultValue: 'Avg HR',
-        }),
+        label: heartRateSource
+          ? t('workoutDetail.summary.avgHeartRateFrom', {
+              defaultValue: 'Avg HR · {{source}}',
+              source: heartRateSource,
+            })
+          : t('workoutDetail.summary.avgHeartRate', {
+              defaultValue: 'Avg HR',
+            }),
         icon: { name: 'heart-rate', color: heartRateColor },
       });
     }
@@ -988,7 +996,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         <View className="flex-row flex-wrap">
           {summaryItems.map((item) => (
             <View key={item.label} className="w-1/3 py-1.5 pr-2">
-              <Text className="text-xs text-text-muted" numberOfLines={1}>
+              <Text className="text-xs text-text-muted" numberOfLines={2}>
                 {item.label}
               </Text>
               <View className="flex-row items-center mt-0.5">
