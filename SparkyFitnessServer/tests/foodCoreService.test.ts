@@ -2,7 +2,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import foodRepository from '../models/foodRepository.js';
 import foodCoreService from '../services/foodCoreService.js';
 import preferenceService from '../services/preferenceService.js';
-import { fetchProviderFoodDetails } from '../services/foodProviderDetailService.js';
+import { searchOpenFoodFactsByBarcodeFields } from '../integrations/openfoodfacts/openFoodFactsService.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import externalProviderService from '../services/externalProviderService.js';
 vi.mock('../models/foodRepository');
@@ -10,29 +10,48 @@ vi.mock('../services/preferenceService.js', () => ({
   default: { getUserPreferences: vi.fn() },
 }));
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
-vi.mock('../services/foodProviderDetailService.js', () => ({
-  fetchProviderFoodDetails: vi.fn(),
-}));
+vi.mock(
+  '../integrations/openfoodfacts/openFoodFactsService.js',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('../integrations/openfoodfacts/openFoodFactsService.js')
+    >()),
+    searchOpenFoodFactsByBarcodeFields: vi.fn(),
+  })
+);
 vi.mock('../services/externalProviderService.js', () => ({
   default: {
     getActiveOpenFoodFactsProviderId: vi.fn().mockResolvedValue('off-source'),
   },
 }));
 const TEST_USER_ID = 'user-123';
-// What Open Food Facts answers for a product the client claims to have picked.
-const OFF_RESPONSE = {
-  provider_type: 'openfoodfacts',
-  provider_nutriscore_grade: 'c',
-  nutri_score_category: 'beverage',
-  default_variant: {
-    serving_size: 100,
-    serving_unit: 'g',
-    calories: 200,
-    protein: 10,
-    carbs: 25,
-    fat: 8,
+const OFF_BARCODE = '3017620422003';
+// The product Open Food Facts holds for the barcode the client claims to have picked.
+const OFF_PRODUCT = {
+  code: OFF_BARCODE,
+  nutriscore_grade: 'c',
+  categories_tags: ['en:beverages'],
+  nutriments: {
+    'energy-kcal_100g': 200,
+    proteins_100g: 10,
+    carbohydrates_100g: 25,
+    fat_100g: 8,
   },
 };
+const OFF_PER_100G = {
+  serving_size: 100,
+  serving_unit: 'g',
+  calories: 200,
+  protein: 10,
+  carbs: 25,
+  fat: 8,
+};
+const offAnswer = (product: Record<string, unknown> = OFF_PRODUCT) => ({
+  status: 1,
+  status_verbose: 'product found',
+  product,
+});
+const OFF_MISSING = { status: 0, status_verbose: 'product not found' };
 const makeFoodData = (overrides = {}) => ({
   name: 'Test Food',
   brand: 'Test Brand',
@@ -72,9 +91,9 @@ const makeExistingFood = (overrides = {}) => ({
 describe('foodCoreService.createFood', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(fetchProviderFoodDetails).mockResolvedValue({
-      provider_type: 'openfoodfacts',
-    });
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      offAnswer({ code: OFF_BARCODE })
+    );
   });
   it('should return existing food when barcode already exists for user', async () => {
     const existingFood = makeExistingFood();
@@ -839,7 +858,9 @@ describe('foodCoreService provenance trust boundary', () => {
     vi.mocked(foodRepository.createFood).mockResolvedValue(
       makeExistingFood({ id: 'food-new' }) as never
     );
-    vi.mocked(fetchProviderFoodDetails).mockResolvedValue(OFF_RESPONSE);
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      offAnswer()
+    );
   });
 
   const createdFood = () =>
@@ -865,13 +886,21 @@ describe('foodCoreService provenance trust boundary', () => {
       foodCoreService.createFood(TEST_USER_ID, makeFoodData())
     );
 
-    expect(fetchProviderFoodDetails).toHaveBeenCalledWith(
-      expect.objectContaining({
-        credentialUserId: DELEGATE_ID,
-        dataUserId: TEST_USER_ID,
-      })
-    );
+    expect(
+      externalProviderService.getActiveOpenFoodFactsProviderId
+    ).toHaveBeenCalledWith(DELEGATE_ID);
     expect(createdFood().user_id).toBe(TEST_USER_ID);
+  });
+
+  it("asks the official Open Food Facts host, never the person's configured base URL", async () => {
+    await foodCoreService.createFood(TEST_USER_ID, makeFoodData());
+
+    const [barcode, , , userId, providerId] = vi.mocked(
+      searchOpenFoodFactsByBarcodeFields
+    ).mock.calls[0];
+    expect(barcode).toBe(OFF_BARCODE);
+    expect(userId).toBeUndefined();
+    expect(providerId).toBeUndefined();
   });
 
   it('keeps the grade for a smaller serving of the same composition', async () => {
@@ -947,7 +976,9 @@ describe('foodCoreService provenance trust boundary', () => {
   });
 
   it('saves a plain custom food when Open Food Facts reports the product missing', async () => {
-    vi.mocked(fetchProviderFoodDetails).mockResolvedValue(null);
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      OFF_MISSING
+    );
 
     await foodCoreService.createFood(
       TEST_USER_ID,
@@ -961,7 +992,9 @@ describe('foodCoreService provenance trust boundary', () => {
   });
 
   it('keeps the provider identity and category but drops the grade when the Open Food Facts lookup fails', async () => {
-    vi.mocked(fetchProviderFoodDetails).mockRejectedValue(new Error('down'));
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockRejectedValue(
+      new Error('down')
+    );
 
     await foodCoreService.createFood(
       TEST_USER_ID,
@@ -985,7 +1018,7 @@ describe('foodCoreService provenance trust boundary', () => {
 
     await foodCoreService.createFood(TEST_USER_ID, makeFoodData());
 
-    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
     const saved = createdFood();
     expect(saved.provider_type).toBe('openfoodfacts');
     expect(saved.provider_nutriscore_grade).toBeUndefined();
@@ -997,7 +1030,7 @@ describe('foodCoreService provenance trust boundary', () => {
       makeFoodData({ barcode: undefined, provider_external_id: '../admin' })
     );
 
-    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
     expect(createdFood().provider_type).toBeNull();
     expect(createdFood().provider_external_id).toBeNull();
   });
@@ -1011,7 +1044,7 @@ describe('foodCoreService provenance trust boundary', () => {
       })
     );
 
-    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
     expect(createdFood().provider_nutriscore_grade).toBeUndefined();
   });
 
@@ -1026,7 +1059,7 @@ describe('foodCoreService provenance trust boundary', () => {
       makeFoodData({ provider_nutriscore_grade: FORGED_GRADE })
     );
 
-    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
     expect(foodRepository.createFood).not.toHaveBeenCalled();
     expect(foodRepository.updateFood).not.toHaveBeenCalled();
     expect(result).toMatchObject({ provider_nutriscore_grade: 'd' });
@@ -1046,7 +1079,7 @@ describe('foodCoreService provenance trust boundary', () => {
       })
     );
 
-    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
     expect(foodRepository.createFood).not.toHaveBeenCalled();
     const updates = vi.mocked(foodRepository.updateFood).mock.calls;
     for (const [, , sent] of updates) {
@@ -1106,7 +1139,7 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
     provider_external_id: '3017620422003',
     provider_nutriscore_grade: null,
     nutri_score_category: 'beverage',
-    default_variant: { ...OFF_RESPONSE.default_variant, calories },
+    default_variant: { ...OFF_PER_100G, calories },
   });
 
   beforeEach(() => {
@@ -1122,7 +1155,9 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
       id: 'variant-1',
       is_default: true,
     } as never);
-    vi.mocked(fetchProviderFoodDetails).mockResolvedValue(OFF_RESPONSE);
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      offAnswer()
+    );
     vi.mocked(foodRepository.getFoodWithGradedInputs).mockImplementation(
       async (foodId, userId) => ({
         food: await foodRepository.getFoodById(foodId, userId),
@@ -1133,11 +1168,11 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
 
   it("puts Open Food Facts' grade back once the default serving matches it again", async () => {
     vi.mocked(foodRepository.getFoodById).mockResolvedValue(
-      offFood(OFF_RESPONSE.default_variant.calories) as never
+      offFood(OFF_PER_100G.calories) as never
     );
 
     await foodCoreService.updateFoodVariant(TEST_USER_ID, 'variant-1', {
-      calories: OFF_RESPONSE.default_variant.calories,
+      calories: OFF_PER_100G.calories,
     } as never);
 
     expect(foodRepository.restoreProviderGrade).toHaveBeenCalledWith(
@@ -1150,12 +1185,12 @@ describe('updateFoodVariant after a refresh from Open Food Facts', () => {
 
   it('leaves the grade cleared when the stored category differs from Open Food Facts', async () => {
     vi.mocked(foodRepository.getFoodById).mockResolvedValue({
-      ...offFood(OFF_RESPONSE.default_variant.calories),
+      ...offFood(OFF_PER_100G.calories),
       nutri_score_category: 'general',
     } as never);
 
     await foodCoreService.updateFoodVariant(TEST_USER_ID, 'variant-1', {
-      calories: OFF_RESPONSE.default_variant.calories,
+      calories: OFF_PER_100G.calories,
     } as never);
 
     expect(foodRepository.restoreProviderGrade).not.toHaveBeenCalled();

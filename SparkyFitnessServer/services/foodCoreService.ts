@@ -22,7 +22,6 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
-import { fetchProviderFoodDetails } from './foodProviderDetailService.js';
 import { sanitizeBoolean } from '../models/food.js';
 import type {
   BulkImportFoodData,
@@ -338,13 +337,11 @@ type OffVerification =
   | { status: 'not_found' }
   | { status: 'unavailable' };
 
-type OffVerificationUsers = { credentialUserId: string; dataUserId: string };
-
 // OFF product ids are barcodes; anything else would be pasted into the OFF URL.
 const OFF_PRODUCT_ID = /^\d{1,20}$/;
 
 async function fetchVerifiedOffFood(
-  { credentialUserId, dataUserId }: OffVerificationUsers,
+  credentialUserId: string,
   externalId: string
 ): Promise<OffVerification> {
   if (!OFF_PRODUCT_ID.test(externalId)) return { status: 'not_found' };
@@ -357,16 +354,22 @@ async function fetchVerifiedOffFood(
     return { status: 'unavailable' };
   }
   try {
-    const detail = (await fetchProviderFoodDetails({
-      credentialUserId,
-      dataUserId,
-      providerType: 'openfoodfacts',
+    // No user or provider: the official OFF host, without a session. A base
+    // URL the person configured could answer with any grade.
+    const answer = await searchOpenFoodFactsByBarcodeFields(
       externalId,
-      signal: AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS),
-    })) as (VerifiedOffFood & { provider_type?: string }) | null;
-    // The OFF adapter answers null only when OFF itself reports the product missing.
-    return detail?.provider_type === 'openfoodfacts'
-      ? { status: 'verified', food: detail }
+      undefined,
+      'en',
+      undefined,
+      undefined,
+      'personal',
+      AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS)
+    );
+    return answer.status === 1 && answer.product
+      ? {
+          status: 'verified',
+          food: mapOpenFoodFactsProduct(answer.product),
+        }
       : { status: 'not_found' };
   } catch (error) {
     log(
@@ -382,15 +385,15 @@ async function fetchVerifiedOffFood(
  * Client payloads never set the provider Nutri-Score grade. A claim to be an
  * Open Food Facts food is re-fetched from OFF and the grade is taken from that
  * response, only when the saved serving matches OFF's composition. The check
- * goes through the signed-in person's active OFF source (its base URL and
- * login). When none is active, or OFF is down or times out, the identity and the client's
- * category are kept and only the grade is dropped; the identity is cleared only
- * when OFF reports the product does not exist. Other provider types carry no
- * scoring trust and keep the client-supplied identity that dedup and
- * refresh-from-source rely on.
+ * asks the official OFF host, and only while the signed-in person has an
+ * active OFF source. When none is active, or OFF is down or times out, the
+ * identity and the client's category are kept and only the grade is dropped;
+ * the identity is cleared only when OFF reports the product does not exist.
+ * Other provider types carry no scoring trust and keep the client-supplied
+ * identity that dedup and refresh-from-source rely on.
  */
 async function withTrustedProvenance(
-  users: OffVerificationUsers,
+  credentialUserId: string,
   foodData: FoodInput
 ): Promise<FoodInput> {
   const food = { ...foodData };
@@ -398,7 +401,10 @@ async function withTrustedProvenance(
   if (food.provider_type !== 'openfoodfacts') return food;
 
   const verification: OffVerification = food.provider_external_id
-    ? await fetchVerifiedOffFood(users, String(food.provider_external_id))
+    ? await fetchVerifiedOffFood(
+        credentialUserId,
+        String(food.provider_external_id)
+      )
     : { status: 'not_found' };
   if (verification.status === 'unavailable') return food;
   if (verification.status === 'not_found') {
@@ -492,10 +498,7 @@ async function createFoodRow(
       }
     }
     const processedFoodData = deriveAlcoholGramsIfMissing(
-      await withTrustedProvenance(
-        { credentialUserId, dataUserId: authenticatedUserId },
-        foodData
-      )
+      await withTrustedProvenance(credentialUserId, foodData)
     );
     try {
       const newFood = await foodRepository.createFood({
@@ -896,10 +899,10 @@ async function putBackVerifiedOffGrade(userId: string, foodId: string) {
   ) {
     return;
   }
-  const checked = await withTrustedProvenance(
-    { credentialUserId: signedInUserIdOr(userId), dataUserId: userId },
-    { ...food, ...food.default_variant } as FoodInput
-  );
+  const checked = await withTrustedProvenance(signedInUserIdOr(userId), {
+    ...food,
+    ...food.default_variant,
+  } as FoodInput);
   // withTrustedProvenance swaps a 'general' category for OFF's; a stored food
   // keeps its own, so the grade only fits when the two already agree.
   const sameStoredCategory =
