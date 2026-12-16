@@ -66,6 +66,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -270,6 +272,13 @@ fun NewActiveWorkoutView(
     }
   }
 
+  // The bezel or crown moves through the pages like the Apple Watch's crown scroll.
+  val pageStep: (Int) -> Unit = { delta ->
+    coroutineScope.launch {
+      pagerState.animateScrollToPage((pagerState.targetPage + delta).coerceIn(0, pageKinds.lastIndex))
+    }
+  }
+
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -281,26 +290,32 @@ fun NewActiveWorkoutView(
       modifier = Modifier.fillMaxSize()
     ) { pagePos ->
       val kind = pageKinds.getOrElse(pagePos) { NewWorkoutPageKind.SET }
-      val pageActive = isCurrentPage && !anyOverlayOpen && pagerState.currentPage == pagePos
+      // Settled too, so a page takes the bezel back after a swipe that peeked at its neighbour.
+      val pageActive = isCurrentPage && !anyOverlayOpen && pagerState.currentPage == pagePos &&
+        !pagerState.isScrollInProgress
       when (kind) {
         NewWorkoutPageKind.DEMO -> {
           val ex = currentExercise
           if (ex != null && demoImages.isNotEmpty()) {
-            WorkoutDemoPage(
-              name = ex.name,
-              caption = listOfNotNull(ex.equipment, ex.muscle).joinToString(" · "),
-              images = demoImages,
-              animating = pageActive
-            )
+            Box(Modifier.fillMaxSize().wearRotaryStepper(pageActive, ROTARY_PAGE_PIXELS, pageStep)) {
+              WorkoutDemoPage(
+                name = ex.name,
+                caption = listOfNotNull(ex.equipment, ex.muscle).joinToString(" · "),
+                images = demoImages,
+                animating = pageActive
+              )
+            }
           }
         }
         NewWorkoutPageKind.METRICS -> {
-          WorkoutMetricsPage(
-            workoutStore = workoutStore,
-            watchCtx = watchCtx,
-            completedCount = completedIds.size,
-            totalCount = steps.size
-          )
+          Box(Modifier.fillMaxSize().wearRotaryStepper(pageActive, ROTARY_PAGE_PIXELS, pageStep)) {
+            WorkoutMetricsPage(
+              workoutStore = workoutStore,
+              watchCtx = watchCtx,
+              completedCount = completedIds.size,
+              totalCount = steps.size
+            )
+          }
         }
         NewWorkoutPageKind.SET -> {
           NewWorkoutSetScreen(
@@ -311,6 +326,8 @@ fun NewActiveWorkoutView(
             loggedCount = loggedOrder.size,
             setValuesMap = setValuesMap,
             isResting = phase == WorkoutSessionStore.Phase.REST,
+            isPageActive = pageActive,
+            onPageStep = pageStep,
             showsMetrics = topLineMetricsOverride ?: watchCtx.effectiveWorkoutTopLineIsMetrics,
             onToggleTopLine = {
               val cur = topLineMetricsOverride ?: watchCtx.effectiveWorkoutTopLineIsMetrics
@@ -751,6 +768,8 @@ private fun NewWorkoutSetScreen(
   loggedCount: Int,
   setValuesMap: Map<String, SetValues>,
   isResting: Boolean,
+  isPageActive: Boolean,
+  onPageStep: (Int) -> Unit,
   showsMetrics: Boolean,
   onToggleTopLine: () -> Unit,
   onOpenList: () -> Unit,
@@ -779,6 +798,7 @@ private fun NewWorkoutSetScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
+      .wearRotaryStepper(isPageActive, ROTARY_PAGE_PIXELS, onPageStep)
       .padding(horizontal = 16.dp)
       .padding(top = 30.dp, bottom = 24.dp),
     horizontalAlignment = Alignment.CenterHorizontally
@@ -1899,12 +1919,13 @@ private fun WorkoutMorePage(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 30.dp),
     modifier = Modifier
       .fillMaxSize()
-      .wearRotaryScroll(listState, isCurrentPage)
+      .wearRotaryScroll(listState, isCurrentPage, onTurnPastTop = onBackToSet)
   ) {
     item {
       Text(
@@ -2755,6 +2776,7 @@ private fun ExerciseListOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3124,6 +3146,8 @@ fun WorkoutFinishSummaryView(
   var effortIdx by remember(summary.sessionId) { mutableIntStateOf(4) } // starts at 5 (1..10)
   var effortSaved by remember(summary.sessionId) { mutableStateOf(false) }
   var effortSkipped by remember(summary.sessionId) { mutableStateOf(false) }
+  // Tapping the rating gives it the bezel or crown; tapping it again gives it back to the list.
+  var effortCrown by remember(summary.sessionId) { mutableStateOf(false) }
   val effortScores = remember { (1..10).map { it.toDouble() } }
   val allConflicts by workoutStore.directWorkoutConflicts.collectAsState()
   val sessionConflicts = remember(allConflicts, summary.sessionId) {
@@ -3163,13 +3187,14 @@ fun WorkoutFinishSummaryView(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(4.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 32.dp),
     modifier = Modifier
       .fillMaxSize()
       .background(Color.Black)
-      .wearRotaryScroll(listState, isCurrentPage = true)
+      .wearRotaryScroll(listState, isCurrentPage = !effortCrown)
   ) {
     item {
       Text(
@@ -3226,7 +3251,27 @@ fun WorkoutFinishSummaryView(
             )
           }
         } else if (!effortSkipped) {
+          // Saved, skipped or scrolled out of view: the list takes the bezel back.
+          DisposableEffect(Unit) {
+            onDispose { effortCrown = false }
+          }
           Row(
+            modifier = Modifier
+              .clip(RoundedCornerShape(10.dp))
+              .then(if (effortCrown) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+              .semantics { selected = effortCrown }
+              .clickable {
+                Haptics.click()
+                effortCrown = !effortCrown
+              }
+              .wearRotaryStepper(isCurrentPage = effortCrown) { steps ->
+                val next = (effortIdx + steps).coerceIn(0, effortScores.lastIndex)
+                if (next != effortIdx) {
+                  effortIdx = next
+                  Haptics.click()
+                }
+              }
+              .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
@@ -3424,6 +3469,7 @@ private fun SetTypeOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3482,6 +3528,7 @@ private fun SwapExerciseOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3539,6 +3586,7 @@ private fun AddExerciseOverlay(
   val listState = rememberScalingLazyListState()
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),

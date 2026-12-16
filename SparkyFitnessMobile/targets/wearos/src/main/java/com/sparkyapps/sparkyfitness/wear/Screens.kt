@@ -12,7 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,11 +63,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +81,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
@@ -109,6 +107,8 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -140,7 +140,6 @@ import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import com.SparkyApps.SparkyFitnessMobile.R
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -244,16 +243,63 @@ fun SparkyListScaffold(
   }
 }
 
+/** Crown pixels per page turn. A bezel click is always one page. */
+internal const val ROTARY_PAGE_PIXELS = 96f
+
 /**
- * Retains rotary scroll binding for legacy [ScalingLazyListState] callers in [NewWorkoutScreens.kt].
+ * Turns rotary pixels into steps: one per bezel click (low-res rotary input, whatever its size),
+ * or one per `pixelsPerStep` of crown turn. Turning back starts a fresh step.
+ */
+internal class RotaryStepAccumulator(private val lowRes: Boolean) {
+  private var accumulated = 0f
+
+  fun steps(deltaPx: Float, pixelsPerStep: Float): Int {
+    if (deltaPx == 0f) return 0
+    if (lowRes) return if (deltaPx > 0f) 1 else -1
+    if (accumulated != 0f && (accumulated > 0f) != (deltaPx > 0f)) accumulated = 0f
+    accumulated += deltaPx
+    val steps = (accumulated / pixelsPerStep).toInt()
+    accumulated -= steps * pixelsPerStep
+    return steps
+  }
+
+  fun reset() {
+    accumulated = 0f
+  }
+}
+
+/** A turn up at the top of a list leaves it only after a pause, so a spin stops at the top. */
+internal class RotaryTopEdge(private val pauseMs: Long = 300L) {
+  private var lastEventMs: Long? = null
+
+  fun leavesTop(eventMs: Long, deltaPx: Float, atTop: Boolean): Boolean {
+    val paused = lastEventMs?.let { eventMs - it >= pauseMs } ?: true
+    lastEventMs = eventMs
+    return paused && atTop && deltaPx < 0f
+  }
+}
+
+/** Galaxy Watch bezels declare this feature; crowns do not. Same check as Wear Compose's own. */
+@Composable
+private fun rememberLowResRotary(): Boolean {
+  val context = LocalContext.current
+  return remember(context) {
+    context.packageManager.hasSystemFeature("android.hardware.rotaryencoder.lowres")
+  }
+}
+
+/**
+ * Wear Compose rotary scrolling for a `ScalingLazyColumn` with `rotaryScrollableBehavior = null`.
+ * Takes focus whenever [isCurrentPage] turns true, since lists under overlays or in a pager don't.
  */
 @Composable
 fun Modifier.wearRotaryScroll(
   listState: ScalingLazyListState,
-  isCurrentPage: Boolean = true
+  isCurrentPage: Boolean = true,
+  onTurnPastTop: (() -> Unit)? = null
 ): Modifier {
   val focusRequester = remember { FocusRequester() }
-  val scope = rememberCoroutineScope()
+  val topEdge = remember { RotaryTopEdge() }
 
   LaunchedEffect(isCurrentPage) {
     if (isCurrentPage) {
@@ -264,16 +310,28 @@ fun Modifier.wearRotaryScroll(
   }
 
   return this
-    .onRotaryScrollEvent { event ->
-      scope.launch {
-        listState.scrollBy(event.verticalScrollPixels)
+    .then(
+      if (onTurnPastTop != null) {
+        Modifier.onPreRotaryScrollEvent { event ->
+          val leaves = isCurrentPage &&
+            topEdge.leavesTop(event.uptimeMillis, event.verticalScrollPixels, !listState.canScrollBackward)
+          if (leaves) onTurnPastTop()
+          leaves
+        }
+      } else {
+        Modifier
       }
-      true
-    }
-    .focusRequester(focusRequester)
-    .focusable()
+    )
+    .rotaryScrollable(
+      behavior = RotaryScrollableDefaults.behavior(listState),
+      focusRequester = focusRequester
+    )
 }
 
+/**
+ * Calls [onStep] with the steps turned, positive clockwise: one per bezel click, or one per
+ * [pixelsPerStep] of crown turn. Only while [isCurrentPage], which also takes focus.
+ */
 @Composable
 fun Modifier.wearRotaryStepper(
   isCurrentPage: Boolean = true,
@@ -281,11 +339,12 @@ fun Modifier.wearRotaryStepper(
   onStep: (Int) -> Unit
 ): Modifier {
   val focusRequester = remember { FocusRequester() }
-  var accumulator by remember { mutableFloatStateOf(0f) }
+  val lowRes = rememberLowResRotary()
+  val accumulator = remember(lowRes) { RotaryStepAccumulator(lowRes) }
 
   LaunchedEffect(isCurrentPage) {
     if (isCurrentPage) {
-      accumulator = 0f
+      accumulator.reset()
       try {
         focusRequester.requestFocus()
       } catch (_: Throwable) {}
@@ -294,12 +353,9 @@ fun Modifier.wearRotaryStepper(
 
   return this
     .onRotaryScrollEvent { event ->
-      accumulator += event.verticalScrollPixels
-      val steps = (accumulator / pixelsPerStep).toInt()
-      if (steps != 0) {
-        accumulator -= steps * pixelsPerStep
-        onStep(steps)
-      }
+      if (!isCurrentPage) return@onRotaryScrollEvent false
+      val steps = accumulator.steps(event.verticalScrollPixels, pixelsPerStep)
+      if (steps != 0) onStep(steps)
       true
     }
     .focusRequester(focusRequester)

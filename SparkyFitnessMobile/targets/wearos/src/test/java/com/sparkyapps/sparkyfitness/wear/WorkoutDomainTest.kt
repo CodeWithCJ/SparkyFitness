@@ -743,4 +743,45 @@ class WorkoutDomainTest {
         // At y = 20 on D = 200 (R = 100): chord inset = 100 - sqrt(3600) = 40; +20 center offset +4 margin = 64.
         assertEquals(44f, wideExtra, 1e-3f)
     }
+
+    // ---- Bezel and crown input ----
+
+    @Test
+    fun `a bezel click is one step whatever its size`() {
+        val bezel = RotaryStepAccumulator(lowRes = true)
+        assertEquals(1, bezel.steps(96f, 24f))
+        assertEquals(1, bezel.steps(3f, 24f))
+        assertEquals(-1, bezel.steps(-180f, 24f))
+        assertEquals(0, bezel.steps(0f, 24f))
+    }
+
+    @Test
+    fun `a crown adds up small turns and starts afresh when turned back`() {
+        val crown = RotaryStepAccumulator(lowRes = false)
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(1, crown.steps(10f, 24f)) // 30 px: one step, 6 px left over
+        assertEquals(2, crown.steps(50f, 24f)) // 56 px: two steps, 8 px left over
+        // The 8 px left over clockwise is dropped, so the first step back needs a full 24 px.
+        assertEquals(0, crown.steps(-20f, 24f))
+        assertEquals(-1, crown.steps(-4f, 24f))
+        crown.steps(12f, 24f)
+        crown.reset()
+        assertEquals(0, crown.steps(12f, 24f))
+    }
+
+    @Test
+    fun `turning up at the top of a list leaves it only after a pause`() {
+        val edge = RotaryTopEdge(pauseMs = 300L)
+        // The first turn up at the top leaves.
+        assertTrue(edge.leavesTop(eventMs = 1_000L, deltaPx = -20f, atTop = true))
+        // A spin still going reaches the top and stops there.
+        assertFalse(edge.leavesTop(eventMs = 2_000L, deltaPx = -20f, atTop = false))
+        assertFalse(edge.leavesTop(eventMs = 2_100L, deltaPx = -20f, atTop = true))
+        assertFalse(edge.leavesTop(eventMs = 2_200L, deltaPx = -20f, atTop = true))
+        // A new turn after a pause leaves.
+        assertTrue(edge.leavesTop(eventMs = 2_600L, deltaPx = -20f, atTop = true))
+        // Turning down never leaves.
+        assertFalse(edge.leavesTop(eventMs = 5_000L, deltaPx = 20f, atTop = true))
+    }
 }
