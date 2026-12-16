@@ -930,6 +930,33 @@ describe('lookupBarcode', () => {
     expect(result.food.default_variant.calories).toBe(0);
   });
   // --- USDA provider path tests ---
+  it('should look a store label code up locally only and never call a provider', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ...
+    foodRepository.findFoodByBarcode.mockResolvedValue(null);
+    // @ts-expect-error TS(2554): Expected 3 arguments, but got 2.
+    const result = await lookupBarcode('X00157JH7R', TEST_USER_ID);
+    expect(result).toEqual({ source: 'not_found', food: null });
+    expect(foodRepository.findFoodByBarcode).toHaveBeenCalledWith(
+      'X00157JH7R',
+      TEST_USER_ID
+    );
+    expect(preferenceService.getUserPreferences).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
+    expect(searchUsdaFoodsByBarcode).not.toHaveBeenCalled();
+  });
+  it('should return a saved food for a store label code', async () => {
+    const saved = {
+      id: 'food-1',
+      name: 'My label food',
+      barcode: 'X00157JH7R',
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ...
+    foodRepository.findFoodByBarcode.mockResolvedValue(saved);
+    // @ts-expect-error TS(2554): Expected 3 arguments, but got 2.
+    const result = await lookupBarcode('X00157JH7R', TEST_USER_ID);
+    expect(result.source).toBe('local');
+    expect(result.food).toBe(saved);
+  });
   it("should pass the user's language preference to OpenFoodFacts", async () => {
     const barcode = '9876543210123';
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

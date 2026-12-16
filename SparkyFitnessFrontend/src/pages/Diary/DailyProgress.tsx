@@ -341,6 +341,23 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
           amount: cyclingAmount,
         });
 
+  // "+500 kcal breastfeeding" when the day has the extra (#1929).
+  const breastfeeding = summaryData?.breastfeeding;
+  const breastfeedingLabel =
+    breastfeeding?.status === 'added' && breastfeeding.addedKcal > 0
+      ? t('diary.breastfeeding.added', '+{{amount}} {{unit}} breastfeeding', {
+          amount: Math.round(
+            convertEnergy(breastfeeding.addedKcal, 'kcal', energyUnit)
+          ),
+          unit: getEnergyUnitString(energyUnit),
+        })
+      : breastfeeding?.status === 'included_in_measured'
+        ? t(
+            'diary.breastfeeding.included',
+            'Breastfeeding: included in measured expenditure'
+          )
+        : null;
+
   const targetFallbackNotice = getTargetFallbackNotice(t, {
     adaptiveTdeeData,
     fallbackVal: Math.round(
@@ -553,6 +570,14 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 >
                   {cyclingLabel}
                 </Badge>
+              )}
+              {breastfeedingLabel && (
+                <div
+                  className="text-[10px] dark:text-slate-500 text-gray-400"
+                  data-testid="breastfeeding-badge"
+                >
+                  {breastfeedingLabel}
+                </div>
               )}
             </div>
           </div>
@@ -874,6 +899,7 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
               activityMultiplier={activityMultiplier}
               bmrSource={bmrSource}
               calorieCycling={summaryData?.calorieCycling}
+              breastfeeding={summaryData?.breastfeeding}
             />
           </div>
         </div>

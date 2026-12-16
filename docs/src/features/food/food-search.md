@@ -27,6 +27,8 @@ A scan returns a saved local food first, then the best match from your default p
 
 A barcode that finds nothing says so. Try **Other sources**, or type the name.
 
+A store label code with letters (an Amazon FNSKU, for example) is never sent to a provider, so it has no **Other sources**. If it finds nothing, the message says the code isn't linked to a food yet: add a food with that code in the **Barcode** field, or add it to one of your foods, and the next scan finds it. Letters are stored in capitals, so `x00157jh7r` and `X00157JH7R` are the same code.
+
 If the result is wrong, choose **Other sources** and compare matches from the other enabled providers without scanning again. Each one shows its source, product name, brand, calories, protein, carbs and fat.
 
 - Amounts are compared per 100 g or 100 ml where the provider gives a mass or volume serving; other servings keep their own basis, labelled.

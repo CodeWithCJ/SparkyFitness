@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { coachTemplateKey } from '@workspace/shared';
+
+const WEEKLY = 'coaches.templates.weekly_review.weekly';
 
 const mocks = vi.hoisted(() => ({
   repo: {
@@ -130,6 +133,28 @@ describe('buildSuggestion', () => {
       weekly_rate_kg: -0.5,
     });
     expect(built.facts.days_logged).toBe(12);
+    expect(built.facts.followed_target_percent).toBe(98);
+    // With a target, the weekly review keeps its usual text.
+    expect(coachTemplateKey(WEEKLY, built.facts)).toBe(WEEKLY);
+  });
+
+  it('reports the logged days but no share of a target when there is none', async () => {
+    mocks.getCalorieTargetReview.mockResolvedValue({
+      status: 'no_target',
+      daysLogged: 12,
+      observedKgPerWeek: -0.2,
+      impliedKgPerWeek: null,
+      adherencePercent: null,
+      currentTargetKcal: null,
+      suggestion: null,
+    });
+    const built = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(built).toEqual({
+      suggestion: null,
+      facts: { days_logged: 12, observed_kg_per_week: -0.2 },
+    });
+    // So the weekly review is saved under the text that needs no share.
+    expect(coachTemplateKey(WEEKLY, built.facts)).toBe(`${WEEKLY}_no_target`);
   });
 
   it('never offers a target below the floor, or a trivial change', async () => {

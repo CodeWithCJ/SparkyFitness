@@ -257,6 +257,11 @@ export type RootStackParamList = {
         date?: string;
         pickerMode?: FoodPickerMode;
         recipeImportTarget?: RecipeImportPickerTarget;
+        /**
+         * Offer saved meals in the meal-builder picker so they can be linked
+         * as sub-meals. `excludeMealId` is the meal being edited.
+         */
+        subMeals?: { excludeMealId?: string };
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
@@ -285,6 +290,8 @@ export type RootStackParamList = {
     selectedVariantOverride?: FoodUnitVariant;
     pickerMode?: FoodPickerMode;
     ingredientIndex?: number;
+    /** Quantity to start from when editing a linked meal ingredient. */
+    initialQuantity?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
     /** Route to pop back to after a logged food/meal is saved. */

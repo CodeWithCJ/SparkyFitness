@@ -57,6 +57,13 @@ jest.mock('../../src/hooks/useFoodVariants', () => ({
   useCreateFoodVariant: jest.fn(),
 }));
 
+jest.mock('../../src/hooks/useFoods', () => ({
+  useFood: jest.fn(() => ({
+    food: { id: 'food-1', user_id: 'user-1' },
+    isLoading: false,
+  })),
+}));
+
 jest.mock('../../src/hooks/useCopyFoodEntry', () => ({
   useCopyFoodEntry: () => ({ copyFood: jest.fn(), isPending: false }),
 }));
@@ -146,13 +153,29 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
   const { Pressable, Text, View } = require('react-native');
   return {
     __esModule: true,
-    default: ({ options, value, onSelect, renderTrigger }: any) => (
+    default: ({
+      options,
+      value,
+      onSelect,
+      renderTrigger,
+      createOption,
+    }: {
+      options: { label: string; value: string }[];
+      value: string;
+      onSelect: (value: string) => void;
+      renderTrigger?: (props: {
+        onPress: () => void;
+        selectedOption: { label: string; value: string } | undefined;
+      }) => React.ReactNode;
+      createOption?: (query: string) => { label: string } | null;
+    }) => (
       <View>
+        {createOption ? <Text>{createOption('Spoon')?.label}</Text> : null}
         {renderTrigger?.({
           onPress: () => {},
-          selectedOption: options.find((option: any) => option.value === value),
+          selectedOption: options.find((option) => option.value === value),
         })}
-        {options.map((option: any) => (
+        {options.map((option) => (
           <Pressable key={option.value} onPress={() => onSelect(option.value)}>
             <Text>{option.label}</Text>
           </Pressable>
@@ -705,5 +728,15 @@ describe('FoodEntryViewScreen', () => {
         })
       );
     });
+  });
+
+  it('offers a typed unit only on your own entry (#4161)', () => {
+    const own = renderScreen();
+    pressAction(own, navigation, 'Edit');
+    expect(own.getByText('Use "Spoon"')).toBeTruthy();
+    own.unmount();
+
+    const other = renderScreen({ entry: { ...baseEntry, user_id: 'other' } });
+    expect(other.queryByText('Use "Spoon"')).toBeNull();
   });
 });

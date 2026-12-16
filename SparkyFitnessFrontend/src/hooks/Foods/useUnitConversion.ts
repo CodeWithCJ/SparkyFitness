@@ -27,8 +27,6 @@ export interface UseUnitConversionOptions {
 export interface UseUnitConversionResult {
   // State
   pendingUnit: string;
-  setPendingUnit: (unit: string) => void;
-  pendingUnitIsCustom: boolean;
   conversionFactor: number | '';
   setConversionFactor: (factor: number | '') => void;
   autoConversionFactor: number | null;
@@ -116,7 +114,6 @@ export function useUnitConversion({
   preserveUnknownNutrition = false,
 }: UseUnitConversionOptions): UseUnitConversionResult {
   const [pendingUnit, setPendingUnit] = useState('');
-  const [pendingUnitIsCustom, setPendingUnitIsCustom] = useState(false);
   const [conversionFactor, setConversionFactor] = useState<number | ''>('');
   const [autoConversionFactor, setAutoConversionFactor] = useState<
     number | null
@@ -137,7 +134,7 @@ export function useUnitConversion({
     // wants to take the AI value as a starting point and tweak it manually.
   }, []);
 
-  const isConverting = !!(pendingUnit || pendingUnitIsCustom);
+  const isConverting = !!pendingUnit;
 
   const convertibleUnits = useMemo(() => {
     const existingUnits = new Set(
@@ -150,9 +147,7 @@ export function useUnitConversion({
     );
   }, [variants]);
 
-  const dropdownValue = pendingUnitIsCustom
-    ? '__custom__'
-    : pendingUnit || selectedVariant?.id || '';
+  const dropdownValue = pendingUnit || selectedVariant?.id || '';
 
   const buildConvertedVariant = useCallback((): FoodVariant | null => {
     const base = conversionBaseVariant;
@@ -250,22 +245,10 @@ export function useUnitConversion({
 
   const handleUnitChange = useCallback(
     (value: string) => {
-      if (value === '__custom__') {
-        setConversionBaseVariant(selectedVariant || variants[0] || null);
-        setPendingUnitIsCustom(true);
-        setPendingUnit('');
-        setAutoConversionFactor(null);
-        setConversionFactor('');
-        setConversionError('');
-        setAiEstimateDataState(null);
-        return;
-      }
-
       const variant = variants.find((v) => v.id === value);
       if (variant) {
         onVariantSelect(value, variant);
         setPendingUnit('');
-        setPendingUnitIsCustom(false);
         setConversionFactor('');
         setAutoConversionFactor(null);
         setConversionBaseVariant(null);
@@ -286,7 +269,6 @@ export function useUnitConversion({
       );
 
       setPendingUnit(value);
-      setPendingUnitIsCustom(false);
       setConversionFactor('');
       setConversionBaseVariant(autoConversion?.baseVariant || manualBase);
       setAutoConversionFactor(autoConversion?.factor ?? null);
@@ -299,7 +281,6 @@ export function useUnitConversion({
 
   const cancelConversion = useCallback(() => {
     setPendingUnit('');
-    setPendingUnitIsCustom(false);
     setConversionFactor('');
     setAutoConversionFactor(null);
     setConversionBaseVariant(null);
@@ -309,7 +290,6 @@ export function useUnitConversion({
 
   const resetConversionState = useCallback(() => {
     setPendingUnit('');
-    setPendingUnitIsCustom(false);
     setConversionFactor('');
     setAutoConversionFactor(null);
     setConversionBaseVariant(null);
@@ -319,8 +299,6 @@ export function useUnitConversion({
 
   return {
     pendingUnit,
-    setPendingUnit,
-    pendingUnitIsCustom,
     conversionFactor,
     setConversionFactor,
     autoConversionFactor,

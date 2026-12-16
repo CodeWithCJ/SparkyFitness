@@ -399,6 +399,9 @@ async function fetchGarminHealthAndWellnessChunk(
       start_date: startDate,
       end_date: endDate,
       metric_types: metricTypes || [],
+      // Intraday steps are stored under the check-in permission, which the
+      // routes require before this runs; an older Server never sends this.
+      include_intraday_steps: true,
       ...mockDataPayload(),
     });
 

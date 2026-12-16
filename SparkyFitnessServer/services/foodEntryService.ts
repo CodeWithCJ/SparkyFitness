@@ -1,6 +1,9 @@
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
-import { moveDiaryEntries } from '../models/foodEntryMove.js';
+import {
+  moveDiaryEntries,
+  moveMealWaterEntries,
+} from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -2397,6 +2400,14 @@ async function getDailyNutritionSummary(userId: string, date: string) {
 // nesting at <= MAX_MEAL_NESTING_DEPTH (5) at write time; this slightly higher
 // cap protects the diary expansion against unexpectedly deep/legacy structures.
 const MAX_MEAL_FLATTEN_DEPTH = 6;
+const MAX_MEAL_LEAF_ENTRIES = 500;
+
+type FlattenMealRecord = {
+  foods?: MealFoodInput[];
+  serving_size?: number | null;
+  serving_unit?: string | null;
+  total_servings?: number | null;
+} | null;
 
 interface FlattenContext {
   authenticatedUserId: string;
@@ -2406,6 +2417,8 @@ interface FlattenContext {
   entryDate: string;
   entryTime?: string | null;
   foodEntryMealId: string;
+  mealCache?: Map<string, FlattenMealRecord>;
+  leafCount?: { count: number };
 }
 
 // Recursively flattens a meal's ingredient list (foods and linked sub-meals)
@@ -2418,6 +2431,19 @@ async function buildLeafFoodEntries(
   ctx: FlattenContext,
   depth = 0
 ) {
+  const mealCache = (ctx.mealCache ??= new Map<string, FlattenMealRecord>());
+  const leafCount = (ctx.leafCount ??= { count: 0 });
+  const countLeaf = () => {
+    leafCount.count += 1;
+    if (leafCount.count > MAX_MEAL_LEAF_ENTRIES) {
+      throw Object.assign(
+        new Error(
+          `Expanded meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
+  };
   const entries: FoodEntryInput[] = [];
   if (depth > MAX_MEAL_FLATTEN_DEPTH) {
     log(
@@ -2431,24 +2457,22 @@ async function buildLeafFoodEntries(
     if (isMeal) {
       const childMealId = component.child_meal_id;
       if (childMealId) {
-        let child:
-          | {
-              foods?: MealFoodInput[];
-              serving_size?: number | null;
-              serving_unit?: string | null;
-              total_servings?: number | null;
-            }
-          | undefined;
-        try {
-          child = await mealRepository.getMealById(
-            childMealId,
-            ctx.authenticatedUserId
-          );
-        } catch {
-          log(
-            'warn',
-            `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
-          );
+        let child: FlattenMealRecord | undefined = mealCache.get(childMealId);
+        if (child === undefined && !mealCache.has(childMealId)) {
+          try {
+            child =
+              (await mealRepository.getMealById(
+                childMealId,
+                ctx.authenticatedUserId
+              )) ?? null;
+          } catch {
+            child = null;
+            log(
+              'warn',
+              `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
+            );
+          }
+          mealCache.set(childMealId, child ?? null);
         }
         if (child) {
           const servingSize = Number(child.serving_size) || 1.0;
@@ -2475,6 +2499,7 @@ async function buildLeafFoodEntries(
 
       // Fallback for deleted sub-meals (where child_meal_id is null or not found):
       // Treat as a static custom food entry using its snapshot nutrients
+      countLeaf();
       const fallbackQuantity = (Number(component.quantity) || 0) * multiplier;
       const fallbackUnit = component.unit || 'serving';
       entries.push({
@@ -2517,6 +2542,7 @@ async function buildLeafFoodEntries(
       });
       continue;
     }
+    countLeaf();
     const food = await foodRepository.getFoodById(
       String(component.food_id),
       ctx.authenticatedUserId
@@ -2934,11 +2960,51 @@ async function updateFoodEntryMeal(
   foodEntryMealId: string,
   updatedMealData: LoggedMealInput
 ) {
+  const updated = await writeFoodEntryMeal(
+    authenticatedUserId,
+    actingUserId,
+    foodEntryMealId,
+    updatedMealData
+  );
+  // A meal-linked drink (#2898) follows its meal to another day.
+  if (updatedMealData.entry_date) {
+    await moveMealWaterEntries(
+      authenticatedUserId,
+      actingUserId,
+      foodEntryMealId,
+      updatedMealData.entry_date
+    ).catch((error: unknown) => {
+      log(
+        'warn',
+        `Could not move the water of food entry meal ${foodEntryMealId}:`,
+        error
+      );
+    });
+  }
+  return updated;
+}
+async function writeFoodEntryMeal(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  updatedMealData: LoggedMealInput
+) {
   log(
     'info',
     `updateFoodEntryMeal in foodEntryService: foodEntryMealId: ${foodEntryMealId}, updatedMealData: ${JSON.stringify(updatedMealData)}, authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}`
   );
   try {
+    if (
+      Array.isArray(updatedMealData.foods) &&
+      updatedMealData.foods.length > MAX_MEAL_LEAF_ENTRIES
+    ) {
+      throw Object.assign(
+        new Error(
+          `Logged meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
     // Validate and normalize every numeric field before updating the parent or
     // deleting components. Request bodies can contain malformed snapshot data.
     const numericFoodFields = [
@@ -3669,6 +3735,35 @@ async function getFoodEntryMealsByDate(
   }
 }
 
+/** The days with a water row of this logged meal; empty when unreadable. */
+async function readMealWaterDays(
+  userId: string,
+  foodEntryMealId: string
+): Promise<Pick<LinkedWaterEntryRow, 'entry_date' | 'source'>[]> {
+  try {
+    const client = await getClient(userId);
+    try {
+      const result = await client.query(
+        `SELECT DISTINCT entry_date, source
+         FROM water_intake_entries
+         WHERE food_entry_meal_id = $1 AND user_id = $2`,
+        [foodEntryMealId, userId]
+      );
+      return result.rows;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    // A failed read only leaves the day's total to the next recompute.
+    log(
+      'warn',
+      `Could not read linked water rows for food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return [];
+  }
+}
+
 async function deleteFoodEntryMeal(
   authenticatedUserId: string,
   foodEntryMealId: string
@@ -3678,6 +3773,12 @@ async function deleteFoodEntryMeal(
     `deleteFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, foodEntryMealId: ${foodEntryMealId}`
   );
   try {
+    // A meal-linked drink (#2898) goes with its meal through the CASCADE, so
+    // its day's water total is rebuilt afterwards.
+    const linkedDays = await readMealWaterDays(
+      authenticatedUserId,
+      foodEntryMealId
+    );
     // foodRepository.deleteFoodEntryComponentsByFoodEntryMealId will be called due to ON DELETE CASCADE
     // on the food_entries.food_entry_meal_id foreign key.
     const success = await foodEntryMealRepository.deleteFoodEntryMeal(
@@ -3686,6 +3787,22 @@ async function deleteFoodEntryMeal(
     );
     if (!success) {
       throw new Error('Food entry meal not found or not authorized to delete.');
+    }
+    for (const { entry_date, source } of linkedDays) {
+      await measurementRepository
+        .recomputeWaterAggregateForUser(
+          authenticatedUserId,
+          authenticatedUserId,
+          String(entry_date).substring(0, 10),
+          source || 'manual'
+        )
+        .catch((error: unknown) => {
+          log(
+            'warn',
+            `Could not recompute the water aggregate after deleting food entry meal ${foodEntryMealId}:`,
+            error
+          );
+        });
     }
     return { message: 'Food entry meal deleted successfully.' };
   } catch (error) {

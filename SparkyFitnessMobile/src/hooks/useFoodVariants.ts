@@ -9,6 +9,7 @@ import {
 import type { FoodVariantDetail } from '../types/foods';
 import { invalidateFoodCaches } from './invalidateFoodCache';
 import {
+  foodDetailQueryKey,
   foodSearchQueryKey,
   foodsLibraryQueryKey,
   foodsQueryKey,
@@ -46,6 +47,9 @@ export function useCreateFoodVariant() {
       void queryClient.invalidateQueries({
         queryKey: foodVariantsQueryKey(payload.food_id),
         refetchType: 'all',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: foodDetailQueryKey(payload.food_id),
       });
       void queryClient.invalidateQueries({
         queryKey: foodsQueryKey,

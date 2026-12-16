@@ -284,7 +284,7 @@ function SetTypesPage({
       label:
         weightUnit === 'kg'
           ? t('workout.kg', { defaultValue: 'kg' })
-          : t('workout.lbs', { defaultValue: 'lbs' }),
+          : t('workout.lbs', { defaultValue: 'lb' }),
     },
     {
       key: 'reps',

@@ -2,6 +2,7 @@ import { log } from '../config/logging.js';
 import {
   normalizeNutrientName,
   convertNutrientAmount,
+  normalizeBarcodeValue,
 } from '@workspace/shared';
 
 export interface FoodVariantWithProviderNutrients {
@@ -249,10 +250,14 @@ function scaleNutritionForConsumedAmount(
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeBarcode(barcode: any) {
-  if (typeof barcode === 'string' && barcode.length === 12) {
-    return '0' + barcode;
+/**
+ * Normalises a barcode for storage and lookup: trimmed, uppercased, and a
+ * 12-digit UPC-A becomes its 13-digit EAN-13 form. Letters are never padded,
+ * so a 12-character store label (e.g. an Amazon FNSKU) is kept as it is.
+ */
+function normalizeBarcode<T>(barcode: T): T {
+  if (typeof barcode === 'string') {
+    return normalizeBarcodeValue(barcode) as T;
   }
   return barcode;
 }
@@ -264,6 +269,8 @@ function normalizeBarcode(barcode: any) {
  * Returns null when no alternate form exists.
  */
 function altBarcode(barcode: string): string | null {
+  // Only digit codes have an UPC-A / EAN-13 alternate.
+  if (!/^\d+$/.test(barcode)) return null;
   if (barcode.length === 12) return '0' + barcode;
   if (barcode.length === 13 && barcode.startsWith('0')) return barcode.slice(1);
   return null;

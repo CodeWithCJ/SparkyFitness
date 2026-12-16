@@ -8,6 +8,8 @@ interface NutrientPillProps {
   unit?: string;
   fullWidth?: boolean;
   accentColor?: string;
+  /** A short line under the value, such as grams added by exercise. */
+  note?: string;
 }
 
 const NutrientPill: React.FC<NutrientPillProps> = ({
@@ -17,6 +19,7 @@ const NutrientPill: React.FC<NutrientPillProps> = ({
   unit = 'g',
   fullWidth = false,
   accentColor,
+  note,
 }) => {
   return (
     <View
@@ -41,6 +44,14 @@ const NutrientPill: React.FC<NutrientPillProps> = ({
           ? `${Math.round(consumed)}${unit} / ${Math.round(goal)}${unit}`
           : `${Math.round(consumed)}${unit}`}
       </Text>
+      {note ? (
+        <Text
+          className="text-[10px] text-text-muted text-center"
+          numberOfLines={2}
+        >
+          {note}
+        </Text>
+      ) : null}
     </View>
   );
 };

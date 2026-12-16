@@ -16,12 +16,13 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | --- | --- |
 | **Food Name** | Required. How the food is listed and searched |
 | **Brand** | Optional. Shown beside the name |
-| **Barcode** | Optional. **Scan** reads one; standard barcodes are 8 to 14 digits |
+| **Barcode** | Optional. **Scan** reads one; product barcodes are 8 to 14 digits; store labels such as Amazon codes can have 4 to 48 letters and digits, stored in capitals. A food with a label code cannot be offered to Open Food Facts |
 | **Quick Add (don't save to my food list for future use)** | Logs the food once, without keeping it in your library |
 | **Unit Variants** | **Serving Size**, **Unit Type**, **Default** and **Auto-Scale**, then the nutrition for that amount |
 | **Nutrition per 100 g** | **Calories (kcal)**, **Protein (g)**, **Carbohydrates (g)**, **Fat (g)**, then fiber, sugars, sodium and the rest |
 | **Calculate from macros** | Fills calories from your values: 4 per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol |
 | **Share this food publicly** | Lets everyone search it. It starts from your default for new foods |
+| **Unit Type → Use "My bottle"** | Type a unit that is not in the list, then give its size in g or ml, or press **Skip** to add it as a new unit row below, with empty nutrients to type for 1 of it. The row you typed in keeps its unit and nutrients |
 | **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
 | **Notes** | Markdown notes you see each time you log the food |
 | **Added sugars**, **Nutri-Score category**, **Fruit, vegetables & legumes (%)** | Inputs for the grade and warnings; see [Health Score](/features/food/health-score) |
@@ -35,6 +36,8 @@ A new food carries a **Share this food publicly** switch. It starts from your **
 ## Named portions
 
 Keep the label's reference serving and enter its nutrients. Then add a portion with a name and its size. The portion's nutrients follow from the reference: if 100 g has 120 kcal, a 150 g packet has 180 kcal. When you log the food, choose grams or the portion and type how many.
+
+Typing a unit in the unit list and giving its size fills this list too. A unit name has at most 40 characters, no parentheses, and cannot repeat a unit the food already has.
 
 A reference in grams needs a weight portion, and a reference in millilitres needs a volume one. The app cannot convert between the two without a density.
 
