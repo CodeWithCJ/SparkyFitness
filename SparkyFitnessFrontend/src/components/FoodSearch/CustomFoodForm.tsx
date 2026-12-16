@@ -109,9 +109,6 @@ const CustomFoodForm = ({
     useOpenFoodFactsContributionAvailability();
   const [contributionFood, setContributionFood] = useState<Food | null>(null);
   const previewAfterSave = useRef(false);
-  const baseCanOfferContribution =
-    contributionsAvailable &&
-    (!food || isOpenFoodFactsContributionCandidate(food, contributionUserId));
 
   // AI gate for the per-row Convert-with-AI button: admin allows user AI
   // config + active AI service exists + per-user preference is on. Re-checked
@@ -176,7 +173,13 @@ const CustomFoodForm = ({
   });
   // A store label code is never contributed: Open Food Facts takes GTINs only.
   const canOfferContribution =
-    baseCanOfferContribution && hasContributableBarcode(formData.barcode);
+    contributionsAvailable &&
+    (!food ||
+      isOpenFoodFactsContributionCandidate(
+        { ...food, barcode: formData.barcode },
+        contributionUserId
+      )) &&
+    hasContributableBarcode(formData.barcode);
 
   const {
     mutateAsync: refreshFoodFromSource,

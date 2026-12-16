@@ -17,6 +17,7 @@ const mockNavigation = {
   goBack: jest.fn(),
   push: jest.fn(),
   navigate: jest.fn(),
+  isFocused: jest.fn(() => true),
 } as any;
 
 jest.mock('@react-navigation/native', () => {

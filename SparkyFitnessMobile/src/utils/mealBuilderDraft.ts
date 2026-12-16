@@ -261,10 +261,14 @@ export function buildLinkedMealIngredientDraft(
 export function linkedMealEditQuantity(
   row: Pick<MealFood, 'quantity' | 'unit'>,
   child: Pick<Meal, 'serving_size' | 'serving_unit'>
-): number {
+): number | undefined {
   const childUnit = child.serving_unit || 'serving';
-  if (row.unit === 'serving' && childUnit !== 'serving') {
+  const rowUnit = row.unit || 'serving';
+  if (rowUnit === childUnit) {
+    return row.quantity;
+  }
+  if (rowUnit === 'serving' && childUnit !== 'serving') {
     return row.quantity * (child.serving_size || 1);
   }
-  return row.quantity;
+  return undefined;
 }

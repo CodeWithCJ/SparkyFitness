@@ -926,8 +926,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
       : null;
   };
 
+  const aiEstimateRequestIdRef = useRef(0);
+
   /** Skip: the serving becomes one of the typed unit, its nutrients typed here. */
   const applyBlankTypedUnit = (name: string) => {
+    aiEstimateRequestIdRef.current += 1;
     setNewUnitName(null);
     setBlankTypedUnit(name);
     setSwapContext(null);
@@ -967,9 +970,22 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
   };
 
+  const formWithPreciseValues = (): FoodFormData => ({
+    ...form,
+    ...Object.fromEntries(
+      NUMERIC_FOOD_FORM_FIELDS.map((field) => [
+        field,
+        preciseNumericValuesRef.current[field] != null
+          ? toPreciseFormString(preciseNumericValuesRef.current[field])
+          : form[field],
+      ])
+    ),
+  });
+
   const saveTypedUnit = (amount: number) => {
     const unit = getFoodPortionUnit(form.servingUnit);
     if (newUnitName === null || !unit) return;
+    aiEstimateRequestIdRef.current += 1;
     // With a Named portions list it is one more row there.
     if (portions) {
       portions.onChange([
@@ -983,7 +999,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       name: newUnitName,
       amount,
       reference: buildVariantFromFormData(
-        form,
+        formWithPreciseValues(),
         selectedUnitSelection,
         onCustomNutrientsChange
           ? Object.fromEntries(
@@ -1062,6 +1078,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       return;
     }
 
+    const requestId = ++aiEstimateRequestIdRef.current;
     setIsEstimatingAi(true);
     try {
       const result = await requestAiUnitConversion({
@@ -1076,6 +1093,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
           unit: v.serving_unit,
         })),
       });
+      if (aiEstimateRequestIdRef.current !== requestId) return;
 
       // AI tells us: `fromAmount {fromUnit}` ≡ `estimatedAmount {anchor.unit}`.
       // The trusted anchor defines nutrition for `anchor.serving_size
@@ -1368,18 +1386,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     );
   };
 
-  const submitForm = () =>
-    onSubmit({
-      ...form,
-      ...Object.fromEntries(
-        NUMERIC_FOOD_FORM_FIELDS.map((field) => [
-          field,
-          preciseNumericValuesRef.current[field] != null
-            ? toPreciseFormString(preciseNumericValuesRef.current[field])
-            : form[field],
-        ])
-      ),
-    });
+  const submitForm = () => onSubmit(formWithPreciseValues());
 
   const [appliedLabelScan, setAppliedLabelScan] =
     useState<typeof nutritionLabelScan>(undefined);
