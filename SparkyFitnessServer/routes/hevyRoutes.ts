@@ -37,7 +37,9 @@ const enforceHevySyncRateLimit: express.RequestHandler = (req, res, next) => {
 // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit (createUserRateLimiter) bounds per-user syncs; CodeQL only recognizes express-rate-limit.
 router.post(
   '/sync',
+  // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit below bounds per-user syncs.
   authMiddleware.authenticate,
+  // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit below bounds per-user syncs.
   checkPermissionMiddleware('diary'),
   enforceHevySyncRateLimit,
   // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit above bounds per-user syncs.
@@ -103,18 +105,28 @@ router.post(
  *     summary: Get Hevy connection status
  *     tags: [External Integrations]
  */
-router.get('/status', authMiddleware.authenticate, async (req, res) => {
-  try {
-    const userId = req.userId;
-    const status = await hevyService.getStatus(userId);
-    res.status(200).json(status);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    log('error', `Error getting Hevy status: ${error.message}`);
-    res.status(500).json({
-      message: 'Error getting Hevy status',
-      error: publicErrorMessage(error),
-    });
+// codeql[js/missing-rate-limiting] enforceHevySyncRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
+router.get(
+  '/status',
+  // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit below bounds per-user requests.
+  authMiddleware.authenticate,
+  // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit below bounds per-user requests.
+  checkPermissionMiddleware('diary'),
+  enforceHevySyncRateLimit,
+  // codeql[js/missing-rate-limiting] enforceHevySyncRateLimit above bounds per-user requests.
+  async (req, res) => {
+    try {
+      const userId = req.userId;
+      const status = await hevyService.getStatus(userId);
+      res.status(200).json(status);
+    } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      log('error', `Error getting Hevy status: ${error.message}`);
+      res.status(500).json({
+        message: 'Error getting Hevy status',
+        error: publicErrorMessage(error),
+      });
+    }
   }
-});
+);
 export default router;
