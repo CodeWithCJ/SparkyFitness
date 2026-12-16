@@ -255,23 +255,29 @@ interface VerifiedOffFood {
   fruit_veg_legume_percent?: number | null;
   nutri_score_category?: string | null;
   default_variant?: OffServing | null;
-  variants?: OffServing[] | null;
 }
 
-// The serving nutrients a Nutri-Score grade is computed from. Fat sets the
-// saturated-fat ratio of the fat, oil and nut table.
-const OFF_GRADE_NUTRIENTS = [
-  'calories',
-  'fat',
-  'sugars',
-  'saturated_fat',
-  'sodium',
-  'protein',
-  'dietary_fiber',
-] as const;
+// The serving nutrients a Nutri-Score grade is computed from (fat sets the
+// saturated-fat ratio of the fat, oil and nut table), with the slack allowed
+// per 100 g/ml in each one's unit. OFF rounds per-100 values to 0.1 g and whole
+// kcal/mg, and a client's per-serving rounding grows by 100 / serving size, so
+// honest servings from about 12 g/ml pass; smaller ones lose the grade.
+const OFF_GRADE_NUTRIENT_SLACK = {
+  calories: 5,
+  fat: 0.5,
+  sugars: 0.5,
+  saturated_fat: 0.5,
+  sodium: 5,
+  protein: 0.5,
+  dietary_fiber: 0.5,
+} as const;
+const OFF_GRADE_NUTRIENTS = Object.keys(OFF_GRADE_NUTRIENT_SLACK) as Array<
+  keyof typeof OFF_GRADE_NUTRIENT_SLACK
+>;
 const OFF_MATCH_RELATIVE_TOLERANCE = 0.02;
-// Covers a client rounding a serving's values to one decimal.
-const OFF_MATCH_ABSOLUTE_TOLERANCE = 0.1;
+const FRUIT_VEG_LEGUME_SLACK_PERCENT = 0.1;
+// Density is unknown, so only a serving in OFF's own g or ml compares.
+const OFF_COMPARABLE_UNITS = new Set(['g', 'ml']);
 
 const finiteNumber = (value: unknown): number | null => {
   if (value === null || value === undefined || value === '') return null;
@@ -283,50 +289,57 @@ const positiveNumber = (value: unknown): number | null => {
   return n !== null && n > 0 ? n : null;
 };
 const amountOrZero = (value: unknown): number => finiteNumber(value) ?? 0;
-const withinOffTolerance = (actual: number, expected: number): boolean =>
+const withinOffTolerance = (
+  actual: number,
+  expected: number,
+  absolute: number
+): boolean =>
+  Number.isFinite(actual) &&
+  Number.isFinite(expected) &&
   Math.abs(actual - expected) <=
-  Math.max(
-    Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE,
-    OFF_MATCH_ABSOLUTE_TOLERANCE
-  );
+    Math.max(Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE, absolute);
+
+/** A serving's size when it is positive and in g or ml matching `unit`. */
+function comparableServingSize(
+  serving: OffServing | FoodInput | null | undefined,
+  unit: string
+): number | null {
+  const servingUnit = String(serving?.serving_unit ?? '').toLowerCase();
+  return OFF_COMPARABLE_UNITS.has(servingUnit) && servingUnit === unit
+    ? positiveNumber(serving?.serving_size)
+    : null;
+}
 
 /**
  * Whether the saved serving carries Open Food Facts' own composition. A grade
  * describes OFF's nutrients, so a food whose values were changed before saving
- * scores from its own values instead.
+ * scores from its own values instead. Both sides are compared per 100 g/ml,
+ * so neither a tiny nor a huge serving can stretch the tolerance.
  */
 function matchesOffComposition(
   food: FoodInput,
   verified: VerifiedOffFood
 ): boolean {
-  const size = positiveNumber(food.serving_size);
-  const unit = String(food.serving_unit ?? '').toLowerCase();
-  if (size === null || !unit) return false;
-  const servings = [verified.default_variant, ...(verified.variants ?? [])];
-  const offServing = servings.find(
-    (s) =>
-      positiveNumber(s?.serving_size) !== null &&
-      String(s?.serving_unit ?? '').toLowerCase() === unit
-  );
-  if (!offServing) return false;
-  // Compare on the larger serving: a tiny client serving would shrink every
-  // expected amount under the absolute tolerance and let any values through.
-  const offSize = Number(offServing.serving_size);
-  const basis = Math.max(size, offSize);
-  const foodScale = basis / size;
-  const offScale = basis / offSize;
+  const offServing = verified.default_variant;
+  const unit = String(offServing?.serving_unit ?? '').toLowerCase();
+  const foodSize = comparableServingSize(food, unit);
+  const offSize = comparableServingSize(offServing, unit);
+  if (!offServing || foodSize === null || offSize === null) return false;
   // A per-food input, not per serving: unset scores as 0, same as the scorer.
   const sameFruitVegLegume = withinOffTolerance(
     amountOrZero(food.fruit_veg_legume_percent),
-    amountOrZero(verified.fruit_veg_legume_percent)
+    amountOrZero(verified.fruit_veg_legume_percent),
+    FRUIT_VEG_LEGUME_SLACK_PERCENT
   );
   return (
     sameFruitVegLegume &&
     OFF_GRADE_NUTRIENTS.every((key) =>
       withinOffTolerance(
-        amountOrZero((food as unknown as Record<string, unknown>)[key]) *
-          foodScale,
-        amountOrZero(offServing[key]) * offScale
+        (amountOrZero((food as unknown as Record<string, unknown>)[key]) *
+          100) /
+          foodSize,
+        (amountOrZero(offServing[key]) * 100) / offSize,
+        OFF_GRADE_NUTRIENT_SLACK[key]
       )
     )
   );
@@ -368,7 +381,7 @@ async function fetchVerifiedOffFood(
     return answer.status === 1 && answer.product
       ? {
           status: 'verified',
-          food: mapOpenFoodFactsProduct(answer.product),
+          food: mapOpenFoodFactsProduct(answer.product, { autoScale: false }),
         }
       : { status: 'not_found' };
   } catch (error) {

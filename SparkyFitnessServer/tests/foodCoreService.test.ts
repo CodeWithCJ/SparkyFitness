@@ -2,7 +2,10 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import foodRepository from '../models/foodRepository.js';
 import foodCoreService from '../services/foodCoreService.js';
 import preferenceService from '../services/preferenceService.js';
-import { searchOpenFoodFactsByBarcodeFields } from '../integrations/openfoodfacts/openFoodFactsService.js';
+import {
+  mapOpenFoodFactsProduct,
+  searchOpenFoodFactsByBarcodeFields,
+} from '../integrations/openfoodfacts/openFoodFactsService.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import externalProviderService from '../services/externalProviderService.js';
 vi.mock('../models/foodRepository');
@@ -927,6 +930,78 @@ describe('foodCoreService provenance trust boundary', () => {
     );
 
     expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
+  it("drops the grade when OFF's 1 g serving would hide a changed composition", async () => {
+    const ONE_GRAM = 1;
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      offAnswer({
+        ...OFF_PRODUCT,
+        serving_quantity: ONE_GRAM,
+        serving_quantity_unit: 'g',
+      })
+    );
+
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({
+        serving_size: ONE_GRAM,
+        calories: 2,
+        protein: 0.1,
+        carbs: 0.25,
+        fat: 0,
+      })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
+  it('drops the grade for an enormous serving instead of overflowing the comparison', async () => {
+    const ENORMOUS_SERVING_G = 1e308;
+
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ serving_size: ENORMOUS_SERVING_G })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
+  it('drops the grade for a serving that is not in grams or millilitres', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ serving_size: 1, serving_unit: 'piece' })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
+  it("keeps the grade for a food imported at OFF's own rounded serving", async () => {
+    const product = {
+      ...OFF_PRODUCT,
+      serving_quantity: 15,
+      serving_quantity_unit: 'g',
+      nutriments: {
+        'energy-kcal_100g': 539,
+        fat_100g: 30.9,
+        'saturated-fat_100g': 10.6,
+        carbohydrates_100g: 57.5,
+        sugars_100g: 56.3,
+        proteins_100g: 6.3,
+        sodium_100g: 0.0428,
+      },
+    };
+    vi.mocked(searchOpenFoodFactsByBarcodeFields).mockResolvedValue(
+      offAnswer(product)
+    );
+    const imported = mapOpenFoodFactsProduct(product).default_variant;
+
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ ...imported, nutri_score_category: 'beverage' })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBe('c');
   });
 
   it('drops the Open Food Facts grade when the saved nutrients differ from its product', async () => {
