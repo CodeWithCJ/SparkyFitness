@@ -3,11 +3,12 @@ import {
   exerciseDistanceUnit,
   exerciseWeightUnit,
   inventoryForExerciseUnit,
-  toggleExerciseUnits,
+  toggleWorkoutUnits,
+  WORKOUT_UNITS_KEY,
 } from '../../src/utils/exerciseUnits';
 
 describe('exerciseUnits', () => {
-  it('falls back to the preference when an exercise has no switch', () => {
+  it('falls back to the preference when the workout has no switch', () => {
     expect(exerciseWeightUnit({}, 'e1', 'kg')).toBe('kg');
     expect(exerciseWeightUnit(undefined, 'e1', 'lbs')).toBe('lbs');
     expect(
@@ -15,26 +16,39 @@ describe('exerciseUnits', () => {
     ).toBe('miles');
   });
 
-  it('flips a kind and drops the key once it equals the preference again', () => {
-    const once = toggleExerciseUnits({}, 'e1', ['weight'], 'kg', 'km');
-    expect(once).toEqual({ e1: { weight: 'lbs' } });
-    expect(toggleExerciseUnits(once, 'e1', ['weight'], 'kg', 'km')).toEqual({});
+  it('resolves entry override, then workout override, then preference', () => {
+    const units = {
+      [WORKOUT_UNITS_KEY]: { weight: 'lbs' as const },
+      e2: { weight: 'kg' as const },
+    };
+    expect(exerciseWeightUnit(units, 'e1', 'kg')).toBe('lbs');
+    expect(exerciseWeightUnit(units, 'e2', 'kg')).toBe('kg');
+    expect(exerciseDistanceUnit(units, 'e1', 'km')).toBe('km');
   });
 
-  it('keeps the other exercises and does not mutate its input', () => {
-    const before = { e2: { weight: 'lbs' as const } };
-    const next = toggleExerciseUnits(before, 'e1', ['distance'], 'kg', 'km');
+  it('switches the whole workout and back to the preference', () => {
+    const once = toggleWorkoutUnits({}, 'e1', ['weight'], 'kg', 'km');
+    expect(once).toEqual({ [WORKOUT_UNITS_KEY]: { weight: 'lbs' } });
+    expect(exerciseWeightUnit(once, 'e2', 'kg')).toBe('lbs');
+    expect(toggleWorkoutUnits(once, 'e2', ['weight'], 'kg', 'km')).toEqual({});
+  });
+
+  it('keeps the other kind, clears per-exercise overrides and does not mutate', () => {
+    const before = {
+      [WORKOUT_UNITS_KEY]: { distance: 'miles' as const },
+      e2: { weight: 'lbs' as const },
+    };
+    const next = toggleWorkoutUnits(before, 'e1', ['weight'], 'kg', 'km');
     expect(next).toEqual({
-      e2: { weight: 'lbs' },
-      e1: { distance: 'miles' },
+      [WORKOUT_UNITS_KEY]: { distance: 'miles', weight: 'lbs' },
     });
-    expect(before).toEqual({ e2: { weight: 'lbs' } });
+    expect(before.e2).toEqual({ weight: 'lbs' });
   });
 
   it('flips a carry pair together', () => {
     expect(
-      toggleExerciseUnits({}, 'e1', ['weight', 'distance'], 'kg', 'km')
-    ).toEqual({ e1: { weight: 'lbs', distance: 'miles' } });
+      toggleWorkoutUnits({}, 'e1', ['weight', 'distance'], 'kg', 'km')
+    ).toEqual({ [WORKOUT_UNITS_KEY]: { weight: 'lbs', distance: 'miles' } });
   });
 
   describe('inventoryForExerciseUnit', () => {

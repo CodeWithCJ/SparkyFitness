@@ -46,7 +46,7 @@ describe('useLiveExerciseUnits', () => {
     useActiveWorkoutStore.getState().startWorkout(session);
   });
 
-  it('follows the preference until the exercise is switched, then toggles back', () => {
+  it('follows the preference until the workout is switched, then toggles back', () => {
     const { result } = renderHook(() => useLiveExerciseUnits('e1', 'kg', 'km'));
     expect(result.current.weightUnit).toBe('kg');
     expect(result.current.switched.weight).toBe(false);
@@ -67,12 +67,16 @@ describe('useLiveExerciseUnits', () => {
     expect(useActiveWorkoutStore.getState().weightUnit).toBe('kg');
   });
 
-  it('leaves another exercise on the preference', () => {
+  it('a switch switches every exercise, including one not in the session yet, and back', () => {
     const { result: other } = renderHook(() =>
       useLiveExerciseUnits('e2', 'kg', 'km')
     );
     const { result } = renderHook(() => useLiveExerciseUnits('e1', 'kg', 'km'));
     act(() => result.current.toggle('weight'));
+    expect(other.current.weightUnit).toBe('lbs');
+    expect(other.current.switched.weight).toBe(true);
+    act(() => result.current.toggle('weight'));
     expect(other.current.weightUnit).toBe('kg');
+    expect(result.current.weightUnit).toBe('kg');
   });
 });

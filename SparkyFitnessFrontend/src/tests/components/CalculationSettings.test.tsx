@@ -629,6 +629,33 @@ describe('exercise split status', () => {
   });
 });
 
+describe('exercise split explanation', () => {
+  it('names the option and explains how the pieces fit', () => {
+    mockMode = 'dynamic';
+    mockExerciseMacros = true;
+    render(<CalculationSettings />);
+    expect(screen.getByLabelText('Same proportions as my goals')).toBeTruthy();
+    expect(
+      screen.getByTestId('exercise-macro-split-same-hint')
+    ).toHaveTextContent(
+      'Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.'
+    );
+    expect(screen.queryByText(/1\. The Calorie goal card/)).toBeNull();
+    fireEvent.click(screen.getByText('How this works'));
+    expect(screen.getByText(/1\. The Calorie goal card/)).toBeTruthy();
+    expect(screen.getByText(/\+25 g carbs and \+11\.1 g fat/)).toBeTruthy();
+  });
+
+  it('says calorie cycling follows the goal setting, not workout days', () => {
+    render(<CalculationSettings />);
+    expect(
+      screen.getByTestId('calorie-cycling-earn-back-note')
+    ).toHaveTextContent(
+      /paused on every day, whether or not you log a workout/
+    );
+  });
+});
+
 describe('breastfeeding (#1929)', () => {
   const monthsAgo = (months: number) => addMonths(todayInZone('UTC'), -months);
 

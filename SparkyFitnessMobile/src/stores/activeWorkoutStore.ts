@@ -60,7 +60,7 @@ import type {
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
 import {
-  toggleExerciseUnits,
+  toggleWorkoutUnits,
   type ExerciseUnitKind,
   type ExerciseUnits,
 } from '../utils/exerciseUnits';
@@ -743,11 +743,12 @@ export interface ActiveWorkoutState {
    */
   weightUnit: 'kg' | 'lbs';
   /**
-   * Per-exercise unit switches (#4049), keyed by session exercise id. An entry
-   * exists only while the exercise is shown in a unit other than the
-   * preference (`weightUnit` here, the distance preference at the call site),
-   * so "differs" is "key present". Lasts until the workout ends; never written
-   * to the preference.
+   * Workout-wide unit switch (#4049) under `WORKOUT_UNITS_KEY`, applied to
+   * every exercise, including ones added later. An entry keyed by a session
+   * exercise id is a per-exercise override kept only from older persisted
+   * workouts. A key exists only while the unit differs from the preference
+   * (`weightUnit` here, the distance preference at the call site). Lasts until
+   * the workout ends; never written to the preference.
    */
   exerciseUnits: ExerciseUnits;
   /**
@@ -847,8 +848,8 @@ export interface ActiveWorkoutState {
   /** Keep ramp rounding in step with a mid-workout unit preference change. */
   setWeightUnit: (unit: 'kg' | 'lbs') => void;
   /**
-   * Flip one exercise between kg/lb (`weight`) or km/mi (`distance`). A carry
-   * flips both together. `preferredDistance` is the account preference; the
+   * Switch the whole workout to the other unit of this exercise: kg/lb
+   * (`weight`) or km/mi (`distance`). A carry flips both together. `preferredDistance` is the account preference; the
    * store only holds the weight preference.
    */
   switchExerciseUnit: (
@@ -2574,7 +2575,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ? ['weight', 'distance']
           : [kind];
         set({
-          exerciseUnits: toggleExerciseUnits(
+          exerciseUnits: toggleWorkoutUnits(
             state.exerciseUnits,
             entryId,
             kinds,

@@ -206,9 +206,7 @@ describe('ActiveWorkoutFocusSets', () => {
       const onSwitchUnit = jest.fn();
       const { getByLabelText } = renderSets({ tail: true, onSwitchUnit });
       fireEvent.press(
-        getByLabelText(
-          'Weight unit: kg. Double-tap to use lb for this exercise'
-        )
+        getByLabelText('Weight unit: kg. Double-tap to use lb for this workout')
       );
       expect(onSwitchUnit).toHaveBeenCalledWith('weight');
     });

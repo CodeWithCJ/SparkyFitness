@@ -975,11 +975,11 @@ describe('WorkoutFormExerciseList', () => {
     expect(utils.callbacks.setExerciseRest).toHaveBeenCalledWith('b', 120);
   });
 
-  describe('per-exercise unit switch (#4049)', () => {
+  describe('workout-wide unit switch (#4049)', () => {
     const info = (utils: ReturnType<typeof renderList>, id: string) =>
       JSON.parse(utils.getByTestId(`card-${id}-info`).props.children as string);
 
-    it('gives a switched exercise its own unit and leaves the others on the preference', () => {
+    it('shows each exercise in the unit its draft carries', () => {
       const utils = renderList(
         [makeExercise('a', { weightUnit: 'lbs' }), makeExercise('b')],
         { switchExerciseUnit: jest.fn() }

@@ -1,13 +1,15 @@
 import { useCallback, useMemo } from 'react';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
-import type {
-  ExerciseDistanceUnit,
-  ExerciseUnitKind,
-  ExerciseWeightUnit,
+import {
+  exerciseDistanceUnit,
+  exerciseWeightUnit,
+  type ExerciseDistanceUnit,
+  type ExerciseUnitKind,
+  type ExerciseWeightUnit,
 } from '../utils/exerciseUnits';
 
 export interface LiveExerciseUnits {
-  /** The unit this exercise is shown and typed in (switch, else preference). */
+  /** The unit this exercise is shown and typed in (the workout's switch, else preference). */
   weightUnit: ExerciseWeightUnit;
   distanceUnit: ExerciseDistanceUnit;
   /** The account preferences, for the plate inventory and the global store unit. */
@@ -20,17 +22,21 @@ export interface LiveExerciseUnits {
 
 /**
  * One live exercise's display units (#4049): the account preference unless the
- * lifter switched this exercise. Values stay stored in kg and km.
+ * lifter switched the workout; a switch on any exercise applies to all. Values stay stored in kg and km.
  */
 export function useLiveExerciseUnits(
   entryId: string,
   preferredWeightUnit: ExerciseWeightUnit,
   preferredDistanceUnit: ExerciseDistanceUnit = 'km'
 ): LiveExerciseUnits {
-  const override = useActiveWorkoutStore((s) => s.exerciseUnits[entryId]);
+  const units = useActiveWorkoutStore((s) => s.exerciseUnits);
   const switchExerciseUnit = useActiveWorkoutStore((s) => s.switchExerciseUnit);
-  const weightUnit = override?.weight ?? preferredWeightUnit;
-  const distanceUnit = override?.distance ?? preferredDistanceUnit;
+  const weightUnit = exerciseWeightUnit(units, entryId, preferredWeightUnit);
+  const distanceUnit = exerciseDistanceUnit(
+    units,
+    entryId,
+    preferredDistanceUnit
+  );
   const toggle = useCallback(
     (kind: ExerciseUnitKind) =>
       switchExerciseUnit(entryId, kind, preferredDistanceUnit),

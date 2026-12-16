@@ -121,7 +121,7 @@ interface ActiveWorkoutExerciseCardProps {
   entryDate?: string | null;
   distanceUnit?: 'km' | 'miles';
   /**
-   * Edit forms only (#4049): switches this exercise between kg/lb or km/mi.
+   * Edit forms only (#4049): switches the whole workout between kg/lb or km/mi.
    * With it the weight and distance column headers are unit chips;
    * `unitSwitched` says which kinds differ from the account preference.
    */

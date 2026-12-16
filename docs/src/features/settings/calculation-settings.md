@@ -128,10 +128,20 @@ This setting determines **how physical activity changes your calorie budget** th
 **Adjust macro goals with exercise calories** is in Calculation Settings on the web and
 Calorie Settings in the mobile app. It is off by default.
 
+#### How these settings fit together
+
+Three choices work in order, and each one only matters if the one before it lets exercise through:
+
+1. **The Calorie goal card** (Adaptive, Dynamic, Fixed, Percentage Earn-Back, Device Projection) decides whether a workout raises your **calorie** goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.
+2. **Adjust macro goals with exercise calories** decides whether your **macro** goals may grow when the calorie goal grows. Off means they never change.
+3. **Same proportions as my goals** or **Custom split** decides where the extra goes. Percentage goals grow in the same proportions; gram goals stay fixed unless you use **Custom split**.
+
+For example, when a workout adds 200 kcal, **All carbs** gives +50 g carbs, and a 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat (carbs have 4 kcal per gram, fat 9). Both apps show this as a collapsed **How this works** box under **Split extra calories**.
+
 | Control                                       | What it does                                                                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Adjust macro goals with exercise calories** | Lets the calories earned back from exercise raise your protein, carbs and fat targets.                                                      |
-| **Same as my goals** (default)                | The earned calories join the calorie total, so macros entered as percentages grow by their own share. Gram and g/kg goals stay as they are. |
+| **Same proportions as my goals** (default)    | The earned calories join the calorie total, so macros entered as percentages grow by their own share. Gram and g/kg goals stay as they are. |
 | **Custom split**                              | Splits the earned calories by your own percentages and adds the grams on top of your goals, whether they are in grams, percentages or g/kg. |
 | **All carbs**                                 | 0% protein, 100% carbs, 0% fat.                                                                                                             |
 | **Carbs + fat**                               | 0% protein, 50% carbs, 50% fat, by calories.                                                                                                |
@@ -159,7 +169,7 @@ The split divides the calories exercise adds to your goal, so exercise must rais
 
 - **Adaptive** goals already include activity. Use **Dynamic** and turn on **Count activity calories separately**.
 - **Fixed** and **Adaptive** goal modes never add exercise calories. **Percentage** mode needs an earn-back above 0%.
-- Calorie cycling pauses on days when exercise earns calories back.
+- [Calorie cycling](#calorie-cycling) is paused for every day (not only workout days) while your goal adds exercise calories back, that is Dynamic or Percentage Earn-Back, or Device Projection, unless Adaptive full-day targets already include activity.
 
 ### Body-weight (`g/kg`) macro goals and weigh-ins
 

@@ -136,18 +136,43 @@ describe('workoutFormReducer', () => {
         preferred,
       });
 
-    it('converts one exercise and leaves the others alone', () => {
+    it('converts every exercise of the workout from one tap', () => {
       const next = switchWeight(draftWith({}));
       expect(next.exercises[0].weightUnit).toBe('lbs');
       expect(next.exercises[0].sets[0].weight).toBe('132.3');
-      expect(next.exercises[1].weightUnit).toBeUndefined();
-      expect(next.exercises[1].sets[0].weight).toBe('100');
+      expect(next.exercises[1].weightUnit).toBe('lbs');
+      expect(next.exercises[1].sets[0].weight).toBe('220.5');
+    });
+
+    it('a tap on a later exercise switches the first one too', () => {
+      const next = switchWeight(draftWith({}), 'c2');
+      expect(next.exercises.map((e) => e.weightUnit)).toEqual(['lbs', 'lbs']);
+    });
+
+    it('an exercise added after the switch starts in the workout unit', () => {
+      const switched = switchWeight(draftWith({}));
+      const added = workoutFormReducer(switched, {
+        type: 'ADD_EXERCISE',
+        exercise: makeExercise({ id: 'ex-7', name: 'Row' }),
+        exerciseClientId: 'c3',
+        setClientId: 's3',
+        serverId: 'srv-3',
+      });
+      expect(added.exercises[2].weightUnit).toBe('lbs');
+      // Switching back returns all three to the preference.
+      const back = switchWeight(added, 'c3');
+      expect(back.exercises.map((e) => e.weightUnit)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
     });
 
     it('restores the exact original text when switched back untouched', () => {
-      const back = switchWeight(switchWeight(draftWith({})));
+      const back = switchWeight(switchWeight(draftWith({})), 'c2');
       expect(back.exercises[0].weightUnit).toBeUndefined();
       expect(back.exercises[0].sets[0].weight).toBe('60');
+      expect(back.exercises[1].sets[0].weight).toBe('100');
       expect(back.exercises[0].sets[0].unitOrigin).toBeUndefined();
     });
 
@@ -165,11 +190,11 @@ describe('workoutFormReducer', () => {
       expect(back.exercises[0].sets[0].weight).toBe('61.23');
     });
 
-    it('saves a switched exercise from its own unit', () => {
+    it('saves a switched workout from its own unit', () => {
       const next = switchWeight(draftWith({}));
       const payload = buildExercisesPayload(next.exercises, 'kg', 'km');
       expect(payload[0].sets[0].weight).toBeCloseTo(60, 1);
-      expect(payload[1].sets[0].weight).toBe(100);
+      expect(payload[1].sets[0].weight).toBeCloseTo(100, 1);
     });
 
     it('keeps the unit through a draft restore', () => {

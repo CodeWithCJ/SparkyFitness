@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, Text, TouchableOpacity, View } from 'react-native';
 import {
   EXERCISE_MACRO_SPLIT_PRESETS,
   exerciseMacroSplitPresetOf,
@@ -75,6 +75,7 @@ const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
   onSave,
 }) => {
   const { t } = useTranslation();
+  const [howShown, setHowShown] = useState(false);
   const [inputs, setInputs] = useState(() => split.map(String));
   // Re-sync when the saved split changes, during render so the fields show it
   // at once.
@@ -145,8 +146,8 @@ const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
         segments={[
           {
             key: 'goal',
-            label: t('calorieSettings.exerciseMacroSplit.modeGoal', {
-              defaultValue: 'Same as my goals',
+            label: t('calorieSettings.exerciseMacroSplit.modeGoalSame', {
+              defaultValue: 'Same proportions as my goals',
             }),
           },
           {
@@ -161,6 +162,56 @@ const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
           if (next !== mode) onSave({ mode: next });
         }}
       />
+      {mode === 'goal' && (
+        <Text
+          className="text-sm text-text-secondary"
+          testID="exercise-macro-split-same-hint"
+        >
+          {t('calorieSettings.exerciseMacroSplit.modeGoalSameHint', {
+            defaultValue:
+              'Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.',
+          })}
+        </Text>
+      )}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityState={{ expanded: howShown }}
+        onPress={() => setHowShown((shown) => !shown)}
+      >
+        <Text className="text-sm text-accent-primary">
+          {t('calorieSettings.exerciseMacroSplit.howTitle', {
+            defaultValue: 'How this works',
+          })}
+        </Text>
+      </TouchableOpacity>
+      {howShown && (
+        <View className="gap-1">
+          <Text className="text-sm text-text-secondary">
+            {t('calorieSettings.exerciseMacroSplit.howStep1', {
+              defaultValue:
+                '1. The Calorie goal card above decides whether a workout raises your calorie goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.',
+            })}
+          </Text>
+          <Text className="text-sm text-text-secondary">
+            {t('calorieSettings.exerciseMacroSplit.howStep2', {
+              defaultValue:
+                '2. "Adjust macro goals with exercise calories" decides whether your macro goals may grow when the calorie goal grows. Off means they never change.',
+            })}
+          </Text>
+          <Text className="text-sm text-text-secondary">
+            {t('calorieSettings.exerciseMacroSplit.howStep3', {
+              defaultValue:
+                '3. "Same proportions as my goals" or "Custom split" decides where the extra goes. Percentage goals grow in the same proportions; gram goals only grow with Custom split.',
+            })}
+          </Text>
+          <Text className="text-sm text-text-secondary">
+            {t('calorieSettings.exerciseMacroSplit.howExample', {
+              defaultValue:
+                'Example: a workout adds 200 kcal. All carbs gives +50 g carbs. A 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat. Carbs have 4 kcal per gram and fat has 9.',
+            })}
+          </Text>
+        </View>
+      )}
       {mode === 'custom' && (
         <View className="gap-3">
           <Text className="text-sm text-text-secondary">

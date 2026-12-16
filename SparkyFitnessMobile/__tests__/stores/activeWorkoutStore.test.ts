@@ -21,6 +21,7 @@ import {
   fireSuccessHaptic,
 } from '../../src/services/haptics';
 import { newUuid } from '../../src/utils/ids';
+import { exerciseWeightUnit } from '../../src/utils/exerciseUnits';
 import {
   buildSessionExercisesPayload,
   exerciseOffersSides,
@@ -3123,29 +3124,46 @@ describe('activeWorkoutStore', () => {
       });
     });
 
-    describe('per-exercise unit switch (#4049)', () => {
+    describe('workout-wide unit switch (#4049)', () => {
       const state = () => useActiveWorkoutStore.getState();
+      const W = '__workout__';
+      const unitOf = (id: string) =>
+        exerciseWeightUnit(state().exerciseUnits, id, state().weightUnit);
 
-      it('flips one exercise and keeps the preference', () => {
+      it('switches every exercise from one tap and keeps the preference', () => {
         state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-        expect(state().exerciseUnits).toEqual({
-          'ex-uuid-1': { weight: 'lbs' },
-        });
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
+        expect(unitOf('ex-uuid-1')).toBe('lbs');
+        expect(unitOf('ex-uuid-2')).toBe('lbs');
         expect(state().weightUnit).toBe('kg');
       });
 
-      it('reads a typed value in the switched unit and stores kg', () => {
+      it('tapping on another exercise switches everything back', () => {
         state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-        // 135 lb typed on the switched exercise commits as 61.23 kg.
-        state().updateSetField('101', { weight: 61.23 });
-        expect(state().session!.exercises[0].sets[0].weight).toBe(61.23);
-        expect(state().exerciseUnits['ex-uuid-1']?.weight).toBe('lbs');
+        state().switchExerciseUnit('ex-uuid-2', 'weight', 'km');
+        expect(state().exerciseUnits).toEqual({});
+        expect(unitOf('ex-uuid-1')).toBe('kg');
       });
 
-      it('drops the key when switched back to the preference', () => {
+      it('a replaced and a newly added exercise follow the workout', () => {
         state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-        expect(state().exerciseUnits).toEqual({});
+        state().replaceExercise('ex-uuid-1', {
+          id: 'ex-9',
+          name: 'Overhead Press',
+          category: 'Strength',
+          equipment: ['barbell'],
+          primary_muscles: ['shoulders'],
+          secondary_muscles: [],
+          calories_per_hour: 300,
+          source: 'system',
+          images: [],
+          tags: [],
+        });
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
+        // An entry id that did not exist when the switch was made.
+        expect(unitOf('added-later')).toBe('lbs');
+        state().removeExercise('ex-uuid-2');
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
       });
 
       it('flips both kinds for a carry', () => {
@@ -3160,7 +3178,7 @@ describe('activeWorkoutStore', () => {
         state().startWorkout(session);
         state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
         expect(state().exerciseUnits).toEqual({
-          'ex-uuid-1': { weight: 'lbs', distance: 'miles' },
+          [W]: { weight: 'lbs', distance: 'miles' },
         });
       });
 
@@ -3169,33 +3187,12 @@ describe('activeWorkoutStore', () => {
         expect(state().exerciseUnits).toEqual({});
       });
 
-      it('drops the key when the exercise is removed and keeps it when replaced', () => {
-        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-        state().switchExerciseUnit('ex-uuid-2', 'weight', 'km');
-        state().replaceExercise('ex-uuid-1', {
-          id: 'ex-9',
-          name: 'Overhead Press',
-          category: 'Strength',
-          equipment: ['barbell'],
-          primary_muscles: ['shoulders'],
-          secondary_muscles: [],
-          calories_per_hour: 300,
-          source: 'system',
-          images: [],
-          tags: [],
-        });
-        expect(state().exerciseUnits['ex-uuid-1']).toEqual({ weight: 'lbs' });
-        state().removeExercise('ex-uuid-2');
-        expect(state().exerciseUnits['ex-uuid-2']).toBeUndefined();
-        expect(state().exerciseUnits['ex-uuid-1']).toEqual({ weight: 'lbs' });
-      });
-
       it('is written to storage so a restart keeps it', async () => {
         state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
         await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
         const raw = await AsyncStorage.getItem('@SparkyFitness/active-workout');
         expect(JSON.parse(raw ?? '{}').state.exerciseUnits).toEqual({
-          'ex-uuid-1': { weight: 'lbs' },
+          [W]: { weight: 'lbs' },
         });
       });
 
@@ -3207,9 +3204,7 @@ describe('activeWorkoutStore', () => {
         (_label, options) => {
           state().setWeightUnit('lbs');
           state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
-          expect(state().exerciseUnits).toEqual({
-            'ex-uuid-1': { weight: 'kg' },
-          });
+          expect(state().exerciseUnits).toEqual({ [W]: { weight: 'kg' } });
           state().clearWorkout(options);
           expect(state().exerciseUnits).toEqual({});
           expect(state().weightUnit).toBe('lbs');

@@ -173,6 +173,37 @@ describe('CalorieSettingsScreen', () => {
     );
   });
 
+  it('explains the split: same-proportions label, helper and How this works', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(screen.getByText('Same proportions as my goals')).toBeTruthy();
+    expect(
+      screen.getByTestId('exercise-macro-split-same-hint')
+    ).toHaveTextContent(
+      'Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.'
+    );
+    expect(screen.queryByText(/1\. The Calorie goal card/)).toBeNull();
+    // Another card on this screen has a box with the same title.
+    screen
+      .getAllByText('How this works')
+      .forEach((title) => fireEvent.press(title));
+    expect(screen.getByText(/1\. The Calorie goal card/)).toBeTruthy();
+    expect(screen.getByText(/\+25 g carbs and \+11\.1 g fat/)).toBeTruthy();
+  });
+
+  it('says calorie cycling follows the goal setting, not workout days', () => {
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(
+      screen.getByTestId('calorie-cycling-earn-back-note')
+    ).toHaveTextContent(
+      /paused on every day, whether or not you log a workout/
+    );
+  });
+
   it('saves a preset split and keeps an unfinished total back', () => {
     mockPreferences.adjust_macros_with_exercise = true;
     mockPreferences.exercise_macro_split_mode = 'custom';

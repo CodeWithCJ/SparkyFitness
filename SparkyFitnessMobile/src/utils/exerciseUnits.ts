@@ -1,9 +1,10 @@
 import { presetInventory, type PlateInventoryConfig } from '@workspace/shared';
 
 /**
- * Per-exercise display units for a live workout (#4049). Values stay stored in
- * kg and km; this only says which unit one exercise is shown and typed in.
- * Absent means the account preference. The switch never writes the preference.
+ * Workout-wide display units (#4049). Values stay stored in kg and km; this
+ * only says which unit a workout is shown and typed in. The switch applies to
+ * every exercise of the workout, and exercises added later follow it. Absent
+ * means the account preference. The switch never writes the preference.
  */
 export type ExerciseWeightUnit = 'kg' | 'lbs';
 export type ExerciseDistanceUnit = 'km' | 'miles';
@@ -14,15 +15,23 @@ export interface ExerciseUnitOverride {
   distance?: ExerciseDistanceUnit;
 }
 
-/** Session exercise id to its overrides; an entry exists only while it differs. */
+/**
+ * Overrides by key. WORKOUT_UNITS_KEY holds the workout-wide switch; a session
+ * exercise id holds a per-exercise override (older persisted workouts only).
+ * A key exists only while it differs from the preference.
+ */
 export type ExerciseUnits = Record<string, ExerciseUnitOverride>;
+
+export const WORKOUT_UNITS_KEY = '__workout__';
 
 export function exerciseWeightUnit(
   units: ExerciseUnits | undefined,
   entryId: string,
   preferred: ExerciseWeightUnit
 ): ExerciseWeightUnit {
-  return units?.[entryId]?.weight ?? preferred;
+  return (
+    units?.[entryId]?.weight ?? units?.[WORKOUT_UNITS_KEY]?.weight ?? preferred
+  );
 }
 
 export function exerciseDistanceUnit(
@@ -30,7 +39,11 @@ export function exerciseDistanceUnit(
   entryId: string,
   preferred: ExerciseDistanceUnit
 ): ExerciseDistanceUnit {
-  return units?.[entryId]?.distance ?? preferred;
+  return (
+    units?.[entryId]?.distance ??
+    units?.[WORKOUT_UNITS_KEY]?.distance ??
+    preferred
+  );
 }
 
 const otherWeight = (unit: ExerciseWeightUnit): ExerciseWeightUnit =>
@@ -39,27 +52,54 @@ const otherDistance = (unit: ExerciseDistanceUnit): ExerciseDistanceUnit =>
   unit === 'km' ? 'miles' : 'km';
 
 /**
- * Flip the given kinds for one exercise and return the next map. A kind that
- * ends up equal to the preference is dropped, so "differs" is "key present".
- * The input is not mutated.
+ * Switch the whole workout to the other unit of the tapped exercise, for the
+ * given kinds, and return the next map. A kind that ends up equal to the
+ * preference is dropped. Per-exercise overrides of a switched kind are
+ * cleared, so every exercise follows the workout. The input is not mutated.
  */
-export function toggleExerciseUnits(
+export function toggleWorkoutUnits(
   units: ExerciseUnits,
   entryId: string,
   kinds: readonly ExerciseUnitKind[],
   preferredWeight: ExerciseWeightUnit,
   preferredDistance: ExerciseDistanceUnit
 ): ExerciseUnits {
-  const current = units[entryId] ?? {};
-  let weight: ExerciseWeightUnit = current.weight ?? preferredWeight;
-  let distance: ExerciseDistanceUnit = current.distance ?? preferredDistance;
-  if (kinds.includes('weight')) weight = otherWeight(weight);
-  if (kinds.includes('distance')) distance = otherDistance(distance);
-  const next: ExerciseUnitOverride = {};
-  if (weight !== preferredWeight) next.weight = weight;
-  if (distance !== preferredDistance) next.distance = distance;
-  const { [entryId]: _previous, ...rest } = units;
-  return next.weight || next.distance ? { ...rest, [entryId]: next } : rest;
+  const workout = units[WORKOUT_UNITS_KEY] ?? {};
+  let weight: ExerciseWeightUnit = exerciseWeightUnit(
+    units,
+    entryId,
+    preferredWeight
+  );
+  let distance: ExerciseDistanceUnit = exerciseDistanceUnit(
+    units,
+    entryId,
+    preferredDistance
+  );
+  const switchesWeight = kinds.includes('weight');
+  const switchesDistance = kinds.includes('distance');
+  if (switchesWeight) weight = otherWeight(weight);
+  if (switchesDistance) distance = otherDistance(distance);
+  const nextWorkout: ExerciseUnitOverride = {};
+  const nextWeight = switchesWeight ? weight : workout.weight;
+  const nextDistance = switchesDistance ? distance : workout.distance;
+  if (nextWeight && nextWeight !== preferredWeight) {
+    nextWorkout.weight = nextWeight;
+  }
+  if (nextDistance && nextDistance !== preferredDistance) {
+    nextWorkout.distance = nextDistance;
+  }
+  const next: ExerciseUnits = {};
+  for (const [key, value] of Object.entries(units)) {
+    if (key === WORKOUT_UNITS_KEY) continue;
+    const entry: ExerciseUnitOverride = { ...value };
+    if (switchesWeight) delete entry.weight;
+    if (switchesDistance) delete entry.distance;
+    if (entry.weight || entry.distance) next[key] = entry;
+  }
+  if (nextWorkout.weight || nextWorkout.distance) {
+    next[WORKOUT_UNITS_KEY] = nextWorkout;
+  }
+  return next;
 }
 
 /**

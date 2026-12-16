@@ -293,9 +293,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         unitSwitched: { weight: false, distance: false },
       });
       fireEvent.press(
-        getByLabelText(
-          'Weight unit: kg. Double-tap to use lb for this exercise'
-        )
+        getByLabelText('Weight unit: kg. Double-tap to use lb for this workout')
       );
       expect(onSwitchUnit).toHaveBeenCalledWith('weight');
     });
@@ -308,9 +306,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         unitSwitched: { weight: true, distance: false },
       });
       expect(
-        getByLabelText(
-          'Weight unit: lb. Double-tap to use kg for this exercise'
-        )
+        getByLabelText('Weight unit: lb. Double-tap to use kg for this workout')
       ).toBeTruthy();
       expect(getByText('lb')).toBeTruthy();
     });

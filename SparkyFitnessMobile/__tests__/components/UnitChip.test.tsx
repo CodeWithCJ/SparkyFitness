@@ -11,9 +11,9 @@ jest.mock('../../src/components/Icon', () => {
 });
 
 describe('UnitChip', () => {
-  it('shows the weight unit and tells a screen reader what a tap does', () => {
+  it('shows the weight unit with a swap glyph so it reads as a toggle, and tells a screen reader what a tap does', () => {
     const onPress = jest.fn();
-    const { getByText, getByLabelText, queryByTestId } = render(
+    const { getByText, getByLabelText, getByTestId } = render(
       <UnitChip
         kind="weight"
         weightUnit="kg"
@@ -23,9 +23,9 @@ describe('UnitChip', () => {
       />
     );
     expect(getByText('kg')).toBeTruthy();
-    expect(queryByTestId('icon-swap-horizontal')).toBeNull();
+    expect(getByTestId('icon-swap-horizontal')).toBeTruthy();
     fireEvent.press(
-      getByLabelText('Weight unit: kg. Double-tap to use lb for this exercise')
+      getByLabelText('Weight unit: kg. Double-tap to use lb for this workout')
     );
     expect(onPress).toHaveBeenCalledTimes(1);
   });
@@ -42,7 +42,7 @@ describe('UnitChip', () => {
     );
     expect(getByTestId('icon-swap-horizontal')).toBeTruthy();
     expect(
-      getByLabelText('Weight unit: lb. Double-tap to use kg for this exercise')
+      getByLabelText('Weight unit: lb. Double-tap to use kg for this workout')
         .props.accessibilityHint
     ).toBe('Shown in lb for this workout only');
   });

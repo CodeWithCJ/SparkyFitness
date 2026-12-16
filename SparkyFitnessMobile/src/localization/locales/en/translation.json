@@ -1617,6 +1617,7 @@
       "title": "Calorie Cycling",
       "description": "Eat more on training days and less on rest days. Your weekly total stays the same: your daily target x 7.",
       "unavailable": "Not available while exercise calories are added back to your goal: your target already rises on the days you log a workout. Choose Adaptive or Fixed, or use full-day adaptive targets, to cycle calories.",
+      "pausedByEarnBackNote": "Cycling follows your goal setting, not your workouts. It works with Fixed and Adaptive goals, and with Dynamic or Percentage only when your Adaptive goal already includes activity. With any other Dynamic, Percentage or Device projection goal it is paused on every day, whether or not you log a workout.",
       "off": "Off",
       "pausedByWeeklyPlan": "A weekly goal plan is active, so calorie cycling is paused on the days the plan sets.",
       "trainingPercent": "Extra on training days",
@@ -1651,6 +1652,13 @@
     "exerciseMacroSplit": {
       "title": "Split extra calories",
       "modeGoal": "Same as my goals",
+      "modeGoalSame": "Same proportions as my goals",
+      "modeGoalSameHint": "Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.",
+      "howTitle": "How this works",
+      "howStep1": "1. The Calorie goal card above decides whether a workout raises your calorie goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.",
+      "howStep2": "2. \"Adjust macro goals with exercise calories\" decides whether your macro goals may grow when the calorie goal grows. Off means they never change.",
+      "howStep3": "3. \"Same proportions as my goals\" or \"Custom split\" decides where the extra goes. Percentage goals grow in the same proportions; gram goals only grow with Custom split.",
+      "howExample": "Example: a workout adds 200 kcal. All carbs gives +50 g carbs. A 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat. Carbs have 4 kcal per gram and fat has 9.",
       "modeCustom": "Custom split",
       "hint": "Each box is a percent of the extra calories, not grams. Added on top of your macro goals, in grams too. Your goals never go down.",
       "presetAllCarbs": "All carbs",
@@ -2891,8 +2899,8 @@
     "mi": "mi",
     "km": "km",
     "unitSwitch": {
-      "a11yWeight": "Weight unit: {{unit}}. Double-tap to use {{other}} for this exercise",
-      "a11yDistance": "Distance unit: {{unit}}. Double-tap to use {{other}} for this exercise",
+      "a11yWeight": "Weight unit: {{unit}}. Double-tap to use {{other}} for this workout",
+      "a11yDistance": "Distance unit: {{unit}}. Double-tap to use {{other}} for this workout",
       "switchedHint": "Shown in {{unit}} for this workout only"
     },
     "reps": "Reps",

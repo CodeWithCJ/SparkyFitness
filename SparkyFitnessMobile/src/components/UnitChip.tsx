@@ -12,12 +12,12 @@ import type {
 
 interface UnitChipProps {
   kind: ExerciseUnitKind;
-  /** The unit this exercise is shown in now. */
+  /** The unit the workout is shown in now. */
   weightUnit: ExerciseWeightUnit;
   distanceUnit: ExerciseDistanceUnit;
   /** A carry labels its distance in m or yd, and switches both kinds together. */
   carry?: boolean;
-  /** True while this exercise differs from the account preference. */
+  /** True while the workout differs from the account preference. */
   switched: boolean;
   onPress: () => void;
   /** Layout classes and style for the header cell the chip sits in. */
@@ -27,8 +27,9 @@ interface UnitChipProps {
 
 /**
  * A column-header unit that switches one exercise between kg and lb, or km and
- * mi, while logging (#4049). Muted like the plain header text until switched,
- * then accent-coloured with a swap glyph so a switched exercise stands out.
+ * mi, while logging (#4049). Always shows a small swap glyph so it reads as a
+ * toggle; muted until switched, then accent-coloured so a switched exercise
+ * stands out.
  */
 function UnitChip({
   kind,
@@ -71,13 +72,13 @@ function UnitChip({
         kind === 'weight'
           ? t('workout.unitSwitch.a11yWeight', {
               defaultValue:
-                'Weight unit: {{unit}}. Double-tap to use {{other}} for this exercise',
+                'Weight unit: {{unit}}. Double-tap to use {{other}} for this workout',
               unit: label,
               other: otherLabel,
             })
           : t('workout.unitSwitch.a11yDistance', {
               defaultValue:
-                'Distance unit: {{unit}}. Double-tap to use {{other}} for this exercise',
+                'Distance unit: {{unit}}. Double-tap to use {{other}} for this workout',
               unit: label,
               other: otherLabel,
             })
@@ -100,9 +101,8 @@ function UnitChip({
       >
         {label}
       </Text>
-      {switched ? (
-        <Icon name="swap-horizontal" size={10} color={accentPrimary} />
-      ) : null}
+      {/* Always shown so the label reads as a toggle; accent once switched. */}
+      <Icon name="swap-horizontal" size={10} color={color} />
     </Pressable>
   );
 }

@@ -98,8 +98,8 @@ export type DraftExercisesAction =
   | { type: 'REMOVE_SET'; exerciseClientId: string; setClientId: string }
   | {
       /**
-       * Show one exercise in the other weight (kg/lb) or distance (km/mi) unit
-       * (#4049). A carry flips both. `preferred` is the account's units, which
+       * Switch the whole workout to the other weight (kg/lb) or distance (km/mi)
+       * unit of this exercise (#4049). A carry flips both. `preferred` is the account's units, which
        * the draft leaves absent while it matches.
        */
       type: 'SWITCH_EXERCISE_UNIT';
@@ -206,6 +206,13 @@ export function draftExercisesReducer(
       return [
         ...exercises,
         {
+          // A new exercise starts in the workout's current units (#4049).
+          ...(exercises[0]?.weightUnit
+            ? { weightUnit: exercises[0].weightUnit }
+            : {}),
+          ...(exercises[0]?.distanceUnit
+            ? { distanceUnit: exercises[0].distanceUnit }
+            : {}),
           clientId: action.exerciseClientId,
           serverId: action.serverId,
           exerciseId: action.exercise.id,
@@ -416,31 +423,43 @@ export function draftExercisesReducer(
         };
       });
 
-    case 'SWITCH_EXERCISE_UNIT':
+    // Workout-wide: the target units come from the tapped exercise, and every
+    // exercise is converted to them. Each keeps its own unitOrigin, so a
+    // switch back restores the exact text.
+    case 'SWITCH_EXERCISE_UNIT': {
+      const tapped = exercises.find((e) => e.clientId === action.clientId);
+      if (tapped == null) return exercises;
+      const tappedModality = resolveSnapshotModality({
+        modality: tapped.exerciseModality,
+        category: tapped.exerciseCategory,
+      });
+      const both = isWeightDistanceModality(tappedModality);
+      const tappedWeight = tapped.weightUnit ?? action.preferred.weight;
+      const tappedDistance = tapped.distanceUnit ?? action.preferred.distance;
+      const toWeight =
+        both || action.kind === 'weight'
+          ? tappedWeight === 'kg'
+            ? ('lbs' as const)
+            : ('kg' as const)
+          : null;
+      const toDistance =
+        both || action.kind === 'distance'
+          ? tappedDistance === 'km'
+            ? ('miles' as const)
+            : ('km' as const)
+          : null;
       return exercises.map((exercise) => {
-        if (exercise.clientId !== action.clientId) return exercise;
         const modality = resolveSnapshotModality({
           modality: exercise.exerciseModality,
           category: exercise.exerciseCategory,
         });
-        const both = isWeightDistanceModality(modality);
         const from = {
           weight: exercise.weightUnit ?? action.preferred.weight,
           distance: exercise.distanceUnit ?? action.preferred.distance,
         };
         const to = {
-          weight:
-            both || action.kind === 'weight'
-              ? from.weight === 'kg'
-                ? ('lbs' as const)
-                : ('kg' as const)
-              : from.weight,
-          distance:
-            both || action.kind === 'distance'
-              ? from.distance === 'km'
-                ? ('miles' as const)
-                : ('km' as const)
-              : from.distance,
+          weight: toWeight ?? from.weight,
+          distance: toDistance ?? from.distance,
         };
         const {
           weightUnit: _weightUnit,
@@ -460,6 +479,7 @@ export function draftExercisesReducer(
           ),
         };
       });
+    }
 
     case 'UPDATE_SET_FIELD':
       return exercises.map((exercise) => {
@@ -611,7 +631,7 @@ export function useDraftExerciseActions(
     field: 'weight' | 'reps' | 'duration' | 'distance',
     value: string
   ) => void;
-  /** Show one exercise in the other unit (#4049); see SWITCH_EXERCISE_UNIT. */
+  /** Switch the whole workout to the other unit (#4049); see SWITCH_EXERCISE_UNIT. */
   switchExerciseUnit: (
     exerciseClientId: string,
     kind: 'weight' | 'distance',

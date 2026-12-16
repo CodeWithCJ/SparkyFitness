@@ -10,7 +10,13 @@ import {
   type ExerciseMacroSplitPreset,
   type ExerciseMacroSplitStatus,
 } from '@workspace/shared';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -162,11 +168,20 @@ export const ExerciseMacroSplitSettings = ({
           <RadioGroupItem value="goal" id="exercise-split-goal" />
           <Label htmlFor="exercise-split-goal">
             {t(
-              'calculationSettings.exerciseMacroSplitModeGoal',
-              'Same as my goals'
+              'calculationSettings.exerciseMacroSplitModeGoalSame',
+              'Same proportions as my goals'
             )}
           </Label>
         </div>
+        <p
+          className="pl-6 text-sm text-muted-foreground"
+          data-testid="exercise-macro-split-same-hint"
+        >
+          {t(
+            'calculationSettings.exerciseMacroSplitModeGoalSameHint',
+            'Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.'
+          )}
+        </p>
         <div className="flex items-center gap-2">
           <RadioGroupItem value="custom" id="exercise-split-custom" />
           <Label htmlFor="exercise-split-custom">
@@ -177,6 +192,42 @@ export const ExerciseMacroSplitSettings = ({
           </Label>
         </div>
       </RadioGroup>
+
+      <Collapsible>
+        <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground">
+          {t(
+            'calculationSettings.exerciseMacroSplitHowTitle',
+            'How this works'
+          )}
+          <ChevronDown className="h-4 w-4" />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-1 text-sm text-muted-foreground">
+          <p>
+            {t(
+              'calculationSettings.exerciseMacroSplitHowStep1',
+              '1. The Calorie goal card above decides whether a workout raises your calorie goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.'
+            )}
+          </p>
+          <p>
+            {t(
+              'calculationSettings.exerciseMacroSplitHowStep2',
+              '2. "Adjust macro goals with exercise calories" decides whether your macro goals may grow when the calorie goal grows. Off means they never change.'
+            )}
+          </p>
+          <p>
+            {t(
+              'calculationSettings.exerciseMacroSplitHowStep3',
+              '3. "Same proportions as my goals" or "Custom split" decides where the extra goes. Percentage goals grow in the same proportions; gram goals only grow with Custom split.'
+            )}
+          </p>
+          <p>
+            {t(
+              'calculationSettings.exerciseMacroSplitHowExample',
+              'Example: a workout adds 200 kcal. All carbs gives +50 g carbs. A 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat. Carbs have 4 kcal per gram and fat has 9.'
+            )}
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
 
       {mode === 'custom' && (
         <div className="space-y-3">
