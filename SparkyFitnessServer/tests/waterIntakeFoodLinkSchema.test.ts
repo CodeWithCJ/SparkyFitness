@@ -31,6 +31,7 @@ const baseWaterIntakeEntry = {
   created_by_user_id: null,
   logged_at: new Date(),
   hydration_factor: null,
+  food_entry_meal_id: null,
 };
 
 describe('waterIntakeEntriesSchema — food_entry_id', () => {

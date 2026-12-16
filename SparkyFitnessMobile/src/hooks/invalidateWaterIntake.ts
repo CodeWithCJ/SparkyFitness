@@ -3,6 +3,8 @@ import {
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
   waterIntakeLogQueryKey,
+  recentMealsQueryKeyRoot,
+  topMealsQueryKeyRoot,
 } from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 
@@ -18,6 +20,9 @@ export function invalidateWaterIntakeQueries(
   queryClient.invalidateQueries({ queryKey: dailySummaryQueryKey(date) });
   // The itemized log backs hydration reminders and the watch's log view.
   queryClient.invalidateQueries({ queryKey: waterIntakeLogQueryKey(date) });
+  // A meal-linked drink (#2898) logs a saved meal.
+  void queryClient.invalidateQueries({ queryKey: recentMealsQueryKeyRoot });
+  void queryClient.invalidateQueries({ queryKey: topMealsQueryKeyRoot });
   // A linked container logs a drink that can move the day's intake curves.
   void invalidateIntakeKinetics(queryClient, date);
 }

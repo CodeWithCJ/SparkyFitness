@@ -30,6 +30,14 @@ import {
   FOOD_QUANTITY_MODES,
   NUTRIENT_DISPLAY_MODES,
 } from '../../constants/foodLoggingPreferences.ts';
+import {
+  EXERCISE_MACRO_SPLIT_MODES,
+  isValidExerciseMacroSplit,
+} from '../../utils/exerciseMacroSplit.ts';
+import {
+  BREASTFEEDING_KCAL_OVERRIDE_MAX,
+  BREASTFEEDING_MODES,
+} from '../../utils/lactationEnergy.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -54,6 +62,21 @@ const calorieCyclingOffsetsSchema = z
       .max(CALORIE_CYCLING_MAX_OFFSET)
   )
   .length(7);
+
+/** Exercise calorie split (#1955): protein, carbs, fat percentages. */
+const exerciseMacroSplitSchema = z
+  .array(z.number().int().min(0).max(100))
+  .length(3)
+  .refine(isValidExerciseMacroSplit, 'The split must add up to 100.');
+
+/** Breastfeeding (#1929). The birth date is a YYYY-MM-DD calendar day. */
+const breastfeedingBirthDateSchema = z.iso.date().nullable();
+const breastfeedingKcalOverrideSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(BREASTFEEDING_KCAL_OVERRIDE_MAX)
+  .nullable();
 
 const weeklyWeightChangeSchema = z
   .number()
@@ -126,6 +149,11 @@ export const userPreferencesSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema,
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES),
+  exercise_macro_split: exerciseMacroSplitSchema,
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema,
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema,
   calorie_safety_floor_value: z
     .number()
     .int()
@@ -259,6 +287,11 @@ export const userPreferencesInitializerSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
+  exercise_macro_split: exerciseMacroSplitSchema.optional(),
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
   calorie_safety_floor_value: z
     .number()
     .int()
@@ -385,6 +418,11 @@ export const userPreferencesMutatorSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
+  exercise_macro_split: exerciseMacroSplitSchema.optional(),
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
   calorie_safety_floor_value: z
     .number()
     .int()

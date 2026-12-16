@@ -16,7 +16,7 @@ Log the water you drink from the Diary, and see how far you are from your daily 
 
 <img src="/videos/water-containers.webp" alt="Open Water Tracking in Settings and scroll to Manage Water Containers" style="display:block;margin:0 auto;width:793px;max-width:100%">
 
-*Open **Water Tracking**, then **Manage Water Containers**. **Water** and **Drink (linked food)** hold the two kinds, and **Add Container** takes a name, a volume and the servings.*
+*Open **Water Tracking**, then **Manage Water Containers**. **Water** and **Drink (linked food or meal)** hold the two kinds, and **Add Container** takes a name, a volume and the servings.*
 
 **Quick add.** **Quick-Add Drinks** under the card holds your saved drinks, so a coffee or a glass of juice is one press. **Today's drinks (n)** lists every drink of the day, which is how you undo a wrong press.
 

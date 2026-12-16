@@ -22,7 +22,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { isRecipeImportProviderType } from '@workspace/shared';
+import { isRecipeImportProviderType, parseBarcode } from '@workspace/shared';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { toast } from '@/hooks/use-toast';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -899,8 +899,23 @@ const EnhancedFoodSearch = ({
     t,
   ]);
 
-  const searchBarcode = async (barcode: string) => {
+  const searchBarcode = async (rawBarcode: string) => {
     if (!user) return;
+    const parsedBarcode = parseBarcode(rawBarcode);
+    if (!parsedBarcode) {
+      toast({
+        title: t('common.error', 'Error'),
+        description: t(
+          'hooks.useFoodForm.barcodeFormat',
+          'Use 8 to 14 digits, or 4 to 48 letters and digits.'
+        ),
+        variant: 'destructive',
+      });
+      return;
+    }
+    // A GTIN keeps the digits as read; a store label code is uppercased.
+    const barcode =
+      parsedBarcode.kind === 'gtin' ? rawBarcode.trim() : parsedBarcode.value;
     const requestId = ++barcodeRequest.current;
     const accountId = user.id;
     const profileId = user.activeUserId;
@@ -968,10 +983,16 @@ const EnhancedFoodSearch = ({
       } else {
         toast({
           title: t('foodSearch.productNotFound', 'Product not found'),
-          description: t(
-            'foodSearch.noProductFoundForThis',
-            'No product found for this barcode. Check other sources or add a food manually.'
-          ),
+          description:
+            parsedBarcode.kind === 'other'
+              ? t(
+                  'foodSearch.codeNotLinked',
+                  "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it."
+                )
+              : t(
+                  'foodSearch.noProductFoundForThis',
+                  'No product found for this barcode. Check other sources or add a food manually.'
+                ),
           variant: 'destructive',
         });
       }

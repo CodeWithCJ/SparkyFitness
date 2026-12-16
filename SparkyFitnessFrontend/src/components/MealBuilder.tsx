@@ -1,4 +1,5 @@
 import type React from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -1517,9 +1518,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-col sm:flex-row justify-between text-sm text-muted-foreground">
-                    <div>
-                      {mf.quantity} {mf.unit}
-                    </div>
+                    <div>{formatQuantityUnit(t, mf.quantity, mf.unit)}</div>
                     <div className="flex space-x-3 mt-1 sm:mt-0">
                       <div className="flex space-x-3 mt-1 sm:mt-0 flex-wrap gap-y-1">
                         {visibleNutrients.map((key) => {

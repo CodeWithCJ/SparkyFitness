@@ -35,7 +35,7 @@ describe('FocusPlateStrip', () => {
     );
     expect(screen.getByTestId('focus-plate-strip')).toBeTruthy();
     expect(screen.getByText('25 + 15')).toBeTruthy();
-    expect(screen.getByText(/per side/)).toBeTruthy();
+    expect(screen.getByText(/kg per side/)).toBeTruthy();
     // The drawing is half the compact bar: 36 x 0.5 = 18 pt tall.
     expect(screen.getByTestId('focus-plate-drawing').props.style).toEqual(
       expect.objectContaining({ height: 18 })
@@ -95,6 +95,6 @@ describe('FocusPlateStrip', () => {
     );
     expect(screen.getByLabelText('Per side: 45, 45 lb')).toBeTruthy();
     expect(screen.getByText('45 + 45')).toBeTruthy();
-    expect(screen.getByText(/per side/)).toBeTruthy();
+    expect(screen.getByText(/lb per side/)).toBeTruthy();
   });
 });

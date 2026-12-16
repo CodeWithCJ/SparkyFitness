@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   buildNamedFoodPortion,
   getFoodPortionUnit,
+  parseBarcode,
   parseNamedFoodPortion,
   prefillEntryTime,
   toStoredTotalCarbs,
@@ -88,7 +89,7 @@ import { useScreenHeader } from '../../hooks/useScreenHeader';
 import { setPendingActionTagSelection } from '../../services/actionTagSelection';
 import { setPendingContainerLinkSelection } from '../../services/waterContainerLinkSelection';
 import { isFoodSelectionMode } from '../../utils/foodPickerMode';
-import { BarcodeField, BARCODE_REGEX } from './BarcodeField';
+import { BarcodeField } from './BarcodeField';
 import {
   FOOD_VARIANT_FIELDS,
   hasFoodFormChanges,
@@ -508,15 +509,15 @@ export function CreateFoodMode({
     if (
       showBarcodeField &&
       trimmedBarcode !== '' &&
-      !BARCODE_REGEX.test(trimmedBarcode)
+      !parseBarcode(trimmedBarcode)
     ) {
       Toast.show({
         type: 'error',
         text1: t('createFood.errors.invalidBarcode', {
           defaultValue: 'Invalid barcode',
         }),
-        text2: t('createFood.errors.barcodeRequired', {
-          defaultValue: 'Barcode must be 8-14 digits.',
+        text2: t('createFood.errors.barcodeFormat', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
         }),
       });
       return;
@@ -984,6 +985,7 @@ export function CreateFoodMode({
         } else if (pickerMode === 'container-link') {
           if (ingredient.food_id && ingredient.variant_id) {
             setPendingContainerLinkSelection({
+              kind: 'food',
               foodId: ingredient.food_id,
               variantId: ingredient.variant_id,
               foodName: ingredient.food_name ?? savedFood.name,

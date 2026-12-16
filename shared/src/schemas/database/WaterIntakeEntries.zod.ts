@@ -17,6 +17,7 @@ export const waterIntakeEntriesSchema = z.object({
   created_by_user_id: userIdSchema.nullable(),
   logged_at: z.date(),
   food_entry_id: z.string().nullable(),
+  food_entry_meal_id: z.string().nullable(),
   hydration_factor: z.number().nullable(),
 });
 
@@ -34,6 +35,7 @@ export const waterIntakeEntriesInitializerSchema = z.object({
   created_by_user_id: userIdSchema.optional().nullable(),
   logged_at: z.date().optional(),
   food_entry_id: z.string().optional().nullable(),
+  food_entry_meal_id: z.string().optional().nullable(),
   hydration_factor: z.number().optional().nullable(),
 });
 
@@ -51,6 +53,7 @@ export const waterIntakeEntriesMutatorSchema = z.object({
   created_by_user_id: userIdSchema.optional().nullable(),
   logged_at: z.date().optional(),
   food_entry_id: z.string().optional().nullable(),
+  food_entry_meal_id: z.string().optional().nullable(),
   hydration_factor: z.number().optional().nullable(),
 });
 

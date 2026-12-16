@@ -45,6 +45,10 @@ function mockFoodVariant() {
     fat: 10,
   };
 }
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
     isActingOnBehalf: mockActing,

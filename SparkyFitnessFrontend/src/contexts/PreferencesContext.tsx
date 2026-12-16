@@ -64,6 +64,9 @@ import {
   isGlucoseUnit,
   DEFAULT_GLUCOSE_UNIT,
   CALORIE_CYCLING_DEFAULT_OFFSETS,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  type BreastfeedingMode,
+  type ExerciseMacroSplitMode,
   parseCalorieCyclingOffsets,
   type CalorieCyclingMode,
   type GlucoseUnit,
@@ -178,6 +181,11 @@ interface PreferencesContextType {
   autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
+  exerciseMacroSplitMode: ExerciseMacroSplitMode;
+  exerciseMacroSplit: number[];
+  breastfeedingMode: BreastfeedingMode;
+  breastfeedingBabyBirthDate: string | null;
+  breastfeedingKcalOverride: number | null;
   goalModeCustomPercentage: number;
   goalModeWeeklyChangeKg: number;
   calorieSafetyFloorMode: CalorieSafetyFloorMode;
@@ -338,6 +346,11 @@ export interface DefaultPreferences {
   auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
+  exercise_macro_split_mode?: ExerciseMacroSplitMode;
+  exercise_macro_split?: number[];
+  breastfeeding_mode?: BreastfeedingMode;
+  breastfeeding_baby_birth_date?: string | null;
+  breastfeeding_kcal_override?: number | null;
   goal_mode_custom_percentage: number;
   goal_mode_weekly_change_kg: number;
   calorie_safety_floor_mode: SharedUserPreferences['calorie_safety_floor_mode'];
@@ -494,6 +507,33 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [calorieCyclingOffsets, setCalorieCyclingOffsetsState] = useState<
     number[]
   >([...CALORIE_CYCLING_DEFAULT_OFFSETS]);
+  const [exerciseMacroSplitMode, setExerciseMacroSplitModeState] =
+    useState<ExerciseMacroSplitMode>('goal');
+  const [exerciseMacroSplit, setExerciseMacroSplitState] = useState<number[]>([
+    ...DEFAULT_EXERCISE_MACRO_SPLIT,
+  ]);
+  const [breastfeedingMode, setBreastfeedingModeState] =
+    useState<BreastfeedingMode>('off');
+  const [breastfeedingBabyBirthDate, setBreastfeedingBabyBirthDateState] =
+    useState<string | null>(null);
+  const [breastfeedingKcalOverride, setBreastfeedingKcalOverrideState] =
+    useState<number | null>(null);
+  const [breastfeedingOwnerKey, setBreastfeedingOwnerKey] = useState<
+    string | null
+  >(null);
+  const accountKey = user ? `${user.id}:${user.activeUserId}` : null;
+  const currentAccount = useRef(accountKey);
+  useEffect(() => {
+    currentAccount.current = accountKey;
+  }, [accountKey]);
+  const [prevAccountKey, setPrevAccountKey] = useState(accountKey);
+  if (accountKey !== prevAccountKey) {
+    setPrevAccountKey(accountKey);
+    setBreastfeedingOwnerKey(null);
+    setBreastfeedingModeState('off');
+    setBreastfeedingBabyBirthDateState(null);
+    setBreastfeedingKcalOverrideState(null);
+  }
   const [adaptiveActivitySeparate, setAdaptiveActivitySeparateState] =
     useState(false);
   const [goalModeCustomPercentage, setGoalModeCustomPercentageState] =
@@ -852,9 +892,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const loadPreferences = useCallback(
     (isCurrent?: () => boolean): Promise<void> => {
       if (!user) return Promise.resolve();
+      const requestAccount = accountKey;
       return fetchUserPreferences()
         .then(async (data) => {
           if (isCurrent && !isCurrent()) return;
+          if (currentAccount.current !== requestAccount) return;
           if (data) {
             setWeightUnitState(data.default_weight_unit);
             setMeasurementUnitState(data.default_measurement_unit);
@@ -985,6 +1027,20 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
                 ...CALORIE_CYCLING_DEFAULT_OFFSETS,
               ]
             );
+            setExerciseMacroSplitModeState(
+              data.exercise_macro_split_mode ?? 'goal'
+            );
+            setExerciseMacroSplitState(
+              data.exercise_macro_split ?? [...DEFAULT_EXERCISE_MACRO_SPLIT]
+            );
+            setBreastfeedingOwnerKey(requestAccount);
+            setBreastfeedingModeState(data.breastfeeding_mode ?? 'off');
+            setBreastfeedingBabyBirthDateState(
+              data.breastfeeding_baby_birth_date ?? null
+            );
+            setBreastfeedingKcalOverrideState(
+              data.breastfeeding_kcal_override ?? null
+            );
             setAdaptiveActivitySeparateState(
               data.adaptive_activity_separate ?? false
             );
@@ -1047,6 +1103,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [
       user,
+      accountKey,
       loggingLevel,
       createDefaultPreferences,
       createDefaultWaterContainer,
@@ -1080,11 +1137,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   // The server writes to whoever the session is acting for when a queued save
   // runs, so a save queued for one account or profile is dropped once another
   // one has taken over.
-  const accountKey = user ? `${user.id}:${user.activeUserId}` : null;
-  const currentAccount = useRef(accountKey);
-  useEffect(() => {
-    currentAccount.current = accountKey;
-  }, [accountKey]);
   // Edits of saves still in the queue. Two setters can run before React
   // rerenders, so each new snapshot carries the earlier queued edits too, and
   // only the save that empties the queue reloads, so a reload never shows the
@@ -1268,6 +1320,22 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
+        exercise_macro_split_mode:
+          edits.exerciseMacroSplitMode ?? exerciseMacroSplitMode,
+        exercise_macro_split: edits.exerciseMacroSplit ?? exerciseMacroSplit,
+        // Sent only when edited: the server refuses a date that has become too
+        // old, and a delegate never receives the setting (#1929).
+        ...(edits.breastfeedingMode !== undefined
+          ? { breastfeeding_mode: edits.breastfeedingMode }
+          : {}),
+        ...(edits.breastfeedingBabyBirthDate !== undefined
+          ? {
+              breastfeeding_baby_birth_date: edits.breastfeedingBabyBirthDate,
+            }
+          : {}),
+        ...(edits.breastfeedingKcalOverride !== undefined
+          ? { breastfeeding_kcal_override: edits.breastfeedingKcalOverride }
+          : {}),
         goal_mode_custom_percentage:
           edits.goalModeCustomPercentage ?? goalModeCustomPercentage,
         goal_mode_weekly_change_kg:
@@ -1399,6 +1467,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -1708,8 +1778,22 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // --- Context Value Memoization ---
 
+  const breastfeedingForAccount = breastfeedingOwnerKey === accountKey;
+  const scopedBreastfeedingMode: BreastfeedingMode = breastfeedingForAccount
+    ? breastfeedingMode
+    : 'off';
+  const scopedBreastfeedingBabyBirthDate = breastfeedingForAccount
+    ? breastfeedingBabyBirthDate
+    : null;
+  const scopedBreastfeedingKcalOverride = breastfeedingForAccount
+    ? breastfeedingKcalOverride
+    : null;
+
   const contextValue = useMemo(
     () => ({
+      breastfeedingMode: scopedBreastfeedingMode,
+      breastfeedingBabyBirthDate: scopedBreastfeedingBabyBirthDate,
+      breastfeedingKcalOverride: scopedBreastfeedingKcalOverride,
       weightUnit,
       measurementUnit,
       distanceUnit,
@@ -1762,6 +1846,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -1842,6 +1928,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       saveAllPreferences,
     }),
     [
+      scopedBreastfeedingMode,
+      scopedBreastfeedingBabyBirthDate,
+      scopedBreastfeedingKcalOverride,
       weightUnit,
       measurementUnit,
       distanceUnit,
@@ -1895,6 +1984,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,

@@ -470,6 +470,7 @@ const Diary = () => {
             energyUnit={energyUnit}
             convertEnergy={convertEnergy}
             customNutrients={customNutrients}
+            exerciseMacroAdded={summaryData?.exerciseMacroAdded}
           />
         ),
       },
