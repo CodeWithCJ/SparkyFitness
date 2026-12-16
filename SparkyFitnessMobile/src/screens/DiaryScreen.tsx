@@ -917,9 +917,16 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
-        {isDayEmpty && mealTypes.length > 0 ? (
-          renderFoodSection(summary.foodEntries)
-        ) : isDayEmpty ? (
+        {!isDayEmpty && (
+          <WakeUpCard
+            entry={wakeUp}
+            day={selectedDate}
+            navigation={navigation}
+          />
+        )}
+        {/* Keep the meal section mounted when the first copy fills an empty
+            day. Its success toast can still open the preference dialog. */}
+        {isDayEmpty && mealTypes.length === 0 ? (
           <>
             <EmptyDayIllustration />
             <Button
@@ -933,13 +940,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             </Button>
           </>
         ) : (
+          renderFoodSection(summary.foodEntries)
+        )}
+        {!isDayEmpty && (
           <>
-            <WakeUpCard
-              entry={wakeUp}
-              day={selectedDate}
-              navigation={navigation}
-            />
-            {renderFoodSection(summary.foodEntries)}
             <ExerciseSummary
               exerciseEntries={mergeWaitingWorkouts(
                 summary.exerciseEntries,
