@@ -163,6 +163,13 @@ export function allDayHeartRateLoad(
  * for adults (Tudor-Locke et al., CADENCE-Adults, 2019).
  */
 export const BRISK_WALK_STEPS_PER_MINUTE = 100;
+/**
+ * The longest step interval Strain reads. Garmin's blocks are 15 minutes and
+ * the phone's one minute, so a longer one is not walking cadence data. Writers
+ * that store step intervals for Strain drop anything longer, so what is stored
+ * is what can count.
+ */
+export const MAX_STEP_INTERVAL_SECONDS = 3600;
 /** A brisk walking minute counts as this zone, the bottom of moderate effort. */
 export const BRISK_WALK_ZONE = ALL_DAY_MIN_ZONE;
 /**

@@ -9,6 +9,7 @@ import {
   sessionLoadParts,
   STRAIN_HISTORY_DAYS,
   stepsOutsideWindows,
+  MAX_STEP_INTERVAL_SECONDS,
   todayInZone,
   workoutClockWindow,
   type DailyScoresResponse,
@@ -99,7 +100,6 @@ async function getAllDayHeartRate(
  * for an interval that carries into the range.
  */
 const MAX_STEP_SAMPLES_PER_DAY = 5000;
-const MAX_STEP_SAMPLE_SECONDS = 3600;
 
 async function getAllDayStepsByDay(
   userId: string,
@@ -151,7 +151,7 @@ async function getAllDayStepsByDay(
       // The `ex` tag is not read: it was set when the sample was stored, and a
       // workout moved since then would keep (or lose) the wrong steps. The
       // current workout windows decide, in `allDayActivityLoad`.
-      if (sample.seconds > MAX_STEP_SAMPLE_SECONDS) continue;
+      if (sample.seconds > MAX_STEP_INTERVAL_SECONDS) continue;
       const seenKey = `${sample.t}|${sample.seconds}`;
       const providerSeen =
         seen.get(bucket.source_provider) ?? new Set<string>();

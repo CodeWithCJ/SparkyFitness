@@ -15,6 +15,7 @@ import { parseGarminBloodPressure } from '../../integrations/garminconnect/garmi
 // default 'replace' mode because it re-fetches the whole day on every sync.
 import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
 import {
+  MAX_STEP_INTERVAL_SECONDS,
   workoutClockWindow,
   instantToDay,
   instantForDay,
@@ -593,7 +594,7 @@ export async function processGarminHealthAndWellnessData(
             steps > 100_000 ||
             !Number.isInteger(seconds) ||
             seconds <= 0 ||
-            seconds > 86_400
+            seconds > MAX_STEP_INTERVAL_SECONDS
           ) {
             continue;
           }
