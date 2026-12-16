@@ -192,6 +192,7 @@
       "logs": "View Logs",
       "about": "About",
       "shareReport": "Share Diagnostic Report",
+      "kitchenScale": "Kitchen scale",
       "watch": "Apple Watch",
       "addMenu": "Quick Actions",
       "nfcTags": "NFC tags",
@@ -13183,5 +13184,35 @@
     "skip": "Skip",
     "skipHint": "Skip to enter the nutrients for this unit yourself.",
     "saveFailed": "Couldn't save the unit"
+  },
+  "kitchenScale": {
+    "title": "Kitchen scale",
+    "experimentalIos": "Experimental on iOS",
+    "pairedTitle": "Your scale",
+    "useScale": "Use scale when adding food",
+    "useScaleSubtitle": "Fills the quantity from the scale while you add a food.",
+    "useScaleAccessibility": "Use scale when adding food",
+    "forget": "Forget this scale",
+    "scan": "Scan for scales",
+    "scanning": "Scanning. Wake your scale by pressing its button.",
+    "scanSubtitle": "Supported: Renpho Calibra+. Close the Renpho app first.",
+    "noResults": "No scales found yet.",
+    "bluetoothOff": "Bluetooth is off. Turn it on and scan again.",
+    "permissionDenied": "Bluetooth permission is needed to find your scale.",
+    "scanError": "Scan failed: {{message}}",
+    "chip": {
+      "connecting": "Connecting to scale...",
+      "ready": "Scale ready. Place your food on it.",
+      "grams": "{{grams}} g",
+      "gramsRemoved": "{{grams}} g removed",
+      "capture": "Keep weight",
+      "locked": "Weight kept",
+      "weighAgain": "Weigh again",
+      "pickWeightUnit": "Pick a weight unit (g, oz) to use the scale",
+      "bluetoothOff": "Bluetooth is off",
+      "permissionDenied": "Bluetooth permission needed",
+      "notFound": "Scale not found. Wake it and tap to retry",
+      "lost": "Scale disconnected. Tap to retry"
+    }
   }
 }
