@@ -6,13 +6,25 @@ import {
 } from '../../utils/barcodeParam.js';
 import { getBarcodeAlternatives } from '../../services/barcodeLookupService.js';
 import { enrichWithCustomNutrients } from '../../services/foodProviderDetailService.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 
 const router = express.Router();
+const barcodeAlternativesRateLimiter = createUserRateLimiter(60, 60_000);
 const alternatives: RequestHandler<{ barcode: string }> = async (
   req,
   res,
   next
 ) => {
+  const retryAfter = barcodeAlternativesRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many barcode lookups. Please try again shortly.' });
+    return;
+  }
   const barcode = parseBarcodeParam(req.params.barcode);
   if (!barcode) {
     res.status(400).json({ error: INVALID_BARCODE_MESSAGE });

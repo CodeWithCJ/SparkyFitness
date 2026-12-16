@@ -130,8 +130,20 @@ async function getUserGoalsForRange(
 
   let currentFallback = (fallback ?? DEFAULT_GOALS) as Record<string, unknown>;
   const result: Record<string, unknown> = {};
-  let cursor = parseISO(startDate);
-  const end = parseISO(endDate);
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const MAX_GOAL_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+  let cursor = DATE_RE.test(startDate) ? parseISO(startDate) : new Date(NaN);
+  const end = DATE_RE.test(endDate) ? parseISO(endDate) : new Date(NaN);
+  if (
+    Number.isNaN(+cursor) ||
+    Number.isNaN(+end) ||
+    +end < +cursor ||
+    +end - +cursor > MAX_GOAL_RANGE_MS
+  ) {
+    throw Object.assign(new Error('Invalid or overly large goal date range.'), {
+      statusCode: 400,
+    });
+  }
 
   let userProfile = null;
   let userPreferences = null;
