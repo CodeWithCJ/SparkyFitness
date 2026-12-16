@@ -52,18 +52,18 @@ function phaseName(phase: string, t: TranslateFn): string {
 function statusOfType(
   results: readonly ManualSyncResult[]
 ): ManualSyncStatus | null {
-  const active = results.filter(
-    (r) =>
-      r.outcome.status !== 'busy' &&
-      !(
-        r.outcome.status === 'failed' &&
-        r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
-      )
-  );
-  if (active.length === 0) return null;
-  const outcomes = active.map((r) => r.outcome.status);
+  const outcomes = results
+    .filter((r) => r.outcome.status !== 'busy')
+    .map((r) =>
+      r.outcome.status === 'failed' &&
+      r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
+        ? null
+        : r.outcome.status
+    );
+  if (outcomes.length === 0) return null;
   if (outcomes.includes('failed')) return 'failed';
   if (outcomes.includes('partial')) return 'partial';
+  if (outcomes.includes(null)) return null;
   return 'ok';
 }
 
@@ -196,117 +196,130 @@ export function useManualSync() {
       const store = useManualSyncStatusStore.getState();
       const startEpoch = store.epoch;
       const startServerEpoch = store.serverEpoch[serverId] ?? 0;
-      const runId = `${Date.now()}-${Math.random()}`;
-      const records = store.byServer[serverId] ?? {};
-      const isRunning = (key: string) => records[key]?.running === true;
-      if (isRunning(target)) return;
+      const lockKey = `${serverId}:${startEpoch}:${startServerEpoch}:${target}`;
+      if (starting.has(lockKey)) return;
+      starting.add(lockKey);
+      try {
+        const runId = `${Date.now()}-${Math.random()}`;
+        const records = store.byServer[serverId] ?? {};
+        const isRunning = (key: string) => records[key]?.running === true;
+        if (isRunning(target)) return;
 
-      const rowsToSync =
-        target === SYNC_ALL_KEY
-          ? manualSyncTargets(rows).filter(
-              (row) => !isRunning(row.provider_type)
-            )
-          : manualSyncTargets(rows, target);
-      if (rowsToSync.length === 0) return;
+        const rowsToSync =
+          target === SYNC_ALL_KEY
+            ? manualSyncTargets(rows).filter(
+                (row) => !isRunning(row.provider_type)
+              )
+            : manualSyncTargets(rows, target);
+        if (rowsToSync.length === 0) return;
 
-      const typesRunning = [...new Set(rowsToSync.map((r) => r.provider_type))];
-      store.begin(
-        serverId,
-        [...typesRunning, ...(target === SYNC_ALL_KEY ? [SYNC_ALL_KEY] : [])],
-        runId
-      );
-      const settledAt = new Map<string, number>();
-      let accountChanged = false;
-      const hasContextChanged = async () => {
-        const current = useManualSyncStatusStore.getState();
-        return (
-          current.epoch !== startEpoch ||
-          (current.serverEpoch[serverId] ?? 0) !== startServerEpoch ||
-          (await getActiveServerConfigId()) !== serverId
+        const typesRunning = [
+          ...new Set(rowsToSync.map((r) => r.provider_type)),
+        ];
+        store.begin(
+          serverId,
+          [...typesRunning, ...(target === SYNC_ALL_KEY ? [SYNC_ALL_KEY] : [])],
+          runId
         );
-      };
-      const results = await runManualSync(
-        rowsToSync,
-        async (request, item) => {
-          if (accountChanged || (await hasContextChanged())) {
-            accountChanged = true;
-            throw new Error('SERVER_CHANGED');
-          }
-          try {
-            return await postManualSync(
-              request,
-              item,
-              serverConfig ?? undefined
+        const settledAt = new Map<string, number>();
+        let accountChanged = false;
+        const hasContextChanged = async () => {
+          const current = useManualSyncStatusStore.getState();
+          return (
+            current.epoch !== startEpoch ||
+            (current.serverEpoch[serverId] ?? 0) !== startServerEpoch ||
+            (await getActiveServerConfigId()) !== serverId
+          );
+        };
+        let results: ManualSyncResult[] = [];
+        let identityChanged = true;
+        let syncCompleted = false;
+        try {
+          results = await runManualSync(
+            rowsToSync,
+            async (request, item) => {
+              if (accountChanged || (await hasContextChanged())) {
+                accountChanged = true;
+                throw new Error('SERVER_CHANGED');
+              }
+              try {
+                return await postManualSync(
+                  request,
+                  item,
+                  serverConfig ?? undefined
+                );
+              } finally {
+                settledAt.set(item.provider_type, Date.now());
+              }
+            },
+            manualSyncErrorOf
+          );
+          identityChanged = accountChanged || (await hasContextChanged());
+          syncCompleted = true;
+        } finally {
+          const batchFinishedAt = Date.now();
+          const finish = useManualSyncStatusStore.getState().finish;
+          for (const type of typesRunning) {
+            finish(
+              serverId,
+              type,
+              identityChanged || !syncCompleted
+                ? null
+                : statusOfType(results.filter((r) => r.type === type)),
+              settledAt.get(type) ?? batchFinishedAt,
+              runId
             );
-          } finally {
-            settledAt.set(item.provider_type, Date.now());
           }
-        },
-        manualSyncErrorOf
-      );
-      const batchFinishedAt = Date.now();
-      const identityChanged = accountChanged || (await hasContextChanged());
-      const finish = useManualSyncStatusStore.getState().finish;
-      for (const type of typesRunning) {
-        finish(
-          serverId,
-          type,
-          identityChanged
-            ? null
-            : statusOfType(results.filter((r) => r.type === type)),
-          settledAt.get(type) ?? batchFinishedAt,
-          runId
-        );
-      }
-      if (target === SYNC_ALL_KEY) {
-        const hasTimedOut = results.some(
-          (r) =>
-            r.outcome.status === 'failed' &&
-            r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
-        );
-        const statuses = typesRunning.map((type) =>
-          statusOfType(results.filter((r) => r.type === type))
-        );
-        finish(
-          serverId,
-          SYNC_ALL_KEY,
-          identityChanged || hasTimedOut || statuses.every((s) => s == null)
-            ? null
-            : statuses.includes('failed')
-              ? 'failed'
-              : statuses.includes('partial')
-                ? 'partial'
-                : 'ok',
-          batchFinishedAt,
-          runId
-        );
-      }
-      if (identityChanged) return;
+          if (target === SYNC_ALL_KEY) {
+            const hasTimedOut = results.some(
+              (r) =>
+                r.outcome.status === 'failed' &&
+                r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
+            );
+            const statuses = typesRunning.map((type) =>
+              statusOfType(results.filter((r) => r.type === type))
+            );
+            finish(
+              serverId,
+              SYNC_ALL_KEY,
+              identityChanged ||
+                !syncCompleted ||
+                hasTimedOut ||
+                statuses.every((s) => s == null)
+                ? null
+                : statuses.includes('failed')
+                  ? 'failed'
+                  : statuses.includes('partial')
+                    ? 'partial'
+                    : 'ok',
+              batchFinishedAt,
+              runId
+            );
+          }
+        }
+        if (identityChanged) return;
 
-      showSummaryToast(results, t);
-      // What a sync can change: health data, workouts, drinks, bikes and the
-      // providers' own last-sync times.
-      const today = getTodayDate();
-      refreshHealthSyncCache(queryClient);
-      invalidateWaterIntakeQueries(queryClient, today);
-      invalidateExerciseCache(queryClient, today);
-      void queryClient.invalidateQueries({ queryKey: bikesQueryKey });
-      void queryClient.invalidateQueries({
-        queryKey: externalProvidersQueryKey,
-      });
+        showSummaryToast(results, t);
+        // What a sync can change: health data, workouts, drinks, bikes and the
+        // providers' own last-sync times.
+        const today = getTodayDate();
+        refreshHealthSyncCache(queryClient);
+        invalidateWaterIntakeQueries(queryClient, today);
+        invalidateExerciseCache(queryClient, today);
+        void queryClient.invalidateQueries({ queryKey: bikesQueryKey });
+        void queryClient.invalidateQueries({
+          queryKey: externalProvidersQueryKey,
+        });
+      } finally {
+        starting.delete(lockKey);
+      }
     },
     [isConnected, queryClient, rows, t]
   );
 
   const sync = useCallback(
     async (target: ManualSyncProviderType | typeof SYNC_ALL_KEY) => {
-      if (starting.has(target)) return;
-      starting.add(target);
-      try {
-        await runSync(target);
-      } finally {
-        starting.delete(target);
-      }
+      await runSync(target);
     },
     [runSync]
   );
