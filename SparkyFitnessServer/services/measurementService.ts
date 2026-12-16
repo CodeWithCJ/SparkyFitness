@@ -694,7 +694,7 @@ async function deleteLoggedDrinkMeal(
   userId: string,
   actingUserId: string,
   foodEntryMealId: string
-) {
+): Promise<boolean> {
   if (
     actingUserId !== userId &&
     !(await canAccessUserData(userId, 'diary', actingUserId))
@@ -703,17 +703,19 @@ async function deleteLoggedDrinkMeal(
       'warn',
       `Delegate ${actingUserId} lacks diary write permission to delete linked drink meal ${foodEntryMealId} for ${userId}.`
     );
-    return;
+    return false;
   }
-  await foodEntryService
-    .deleteFoodEntryMeal(userId, foodEntryMealId)
-    .catch((error: unknown) => {
-      log(
-        'warn',
-        `Could not delete linked food entry meal ${foodEntryMealId}:`,
-        error
-      );
-    });
+  try {
+    await foodEntryService.deleteFoodEntryMeal(userId, foodEntryMealId);
+    return true;
+  } catch (error: unknown) {
+    log(
+      'warn',
+      `Could not delete linked food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return false;
+  }
 }
 
 async function upsertWaterIntake(
@@ -1052,12 +1054,14 @@ async function upsertWaterIntake(
               });
           }
           if (deleted?.food_entry_meal_id) {
-            removedFoodEntryMealIds.push(deleted.food_entry_meal_id);
-            await deleteLoggedDrinkMeal(
+            const mealDeleted = await deleteLoggedDrinkMeal(
               authenticatedUserId,
               actingUserId,
               deleted.food_entry_meal_id
             );
+            if (mealDeleted) {
+              removedFoodEntryMealIds.push(deleted.food_entry_meal_id);
+            }
           }
         }
       }

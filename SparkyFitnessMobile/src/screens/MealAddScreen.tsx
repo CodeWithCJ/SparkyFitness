@@ -340,6 +340,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           if (ingredientsRevisionRef.current !== startRevision) {
             return;
           }
+          if (!navigation.isFocused()) {
+            return;
+          }
           navigation.navigate('FoodEntryAdd', {
             item: mealToFoodInfo(child),
             pickerMode: 'meal-builder',
