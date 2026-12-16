@@ -466,6 +466,29 @@ describe('mealService validation', () => {
       });
     });
 
+    it.each([
+      ['negative', -5],
+      ['overflowing to Infinity', '1e999'],
+    ])(
+      'rejects %s added sugars on a meal snapshot ingredient',
+      async (_label, addedSugars) => {
+        await expect(
+          mealService.createMeal('user-1', {
+            name: 'Shared snapshot',
+            foods: [
+              {
+                item_type: 'meal',
+                quantity: 1,
+                unit: 'serving',
+                added_sugars: addedSugars,
+              },
+            ],
+          })
+        ).rejects.toMatchObject({ name: 'ValidationError' });
+        expect(mockedMealRepository.createMeal).not.toHaveBeenCalled();
+      }
+    );
+
     it('rejects a meal linking itself on update', async () => {
       mockedMealRepository.getMealById.mockResolvedValue({
         id: 'meal-1',
@@ -666,6 +689,51 @@ describe('mealService validation', () => {
           quantity: 100,
         }),
       ]);
+    });
+  });
+
+  describe('linked sub-meal added sugars', () => {
+    const PARENT_ID = 'parent-meal';
+    const SUB_ID = 'sub-meal';
+    const food = (added_sugars: number | null) => ({
+      food_id: 'f',
+      quantity: 100,
+      unit: 'g',
+      serving_size: 100,
+      added_sugars,
+    });
+    const resolvedAddedSugars = async (subFoods: object[]) => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                serving_size: 1,
+                total_servings: 1,
+                foods: subFoods,
+              }
+        )) as never);
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      return meal.foods[0].added_sugars;
+    };
+
+    it('stays unknown when any ingredient does not know added sugars', async () => {
+      expect(await resolvedAddedSugars([food(5), food(null)])).toBeNull();
+    });
+
+    it('sums added sugars when every ingredient knows them, zero included', async () => {
+      expect(await resolvedAddedSugars([food(5), food(0)])).toBe(5);
     });
   });
 });

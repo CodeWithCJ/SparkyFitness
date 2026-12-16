@@ -25,6 +25,7 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | **Unit Type → Use "My bottle"** | Type a unit that is not in the list, then give its size in g or ml, or press **Skip** to add it as a new unit row below, with empty nutrients to type for 1 of it. The row you typed in keeps its unit and nutrients |
 | **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
 | **Notes** | Markdown notes you see each time you log the food |
+| **Added sugars**, **Nutri-Score category**, **Fruit, vegetables & legumes (%)** | Inputs for the grade and warnings; see [Health Score](/features/food/health-score) |
 
 **Calculate from macros** appears once a macro has a value. It changes nothing until you press it, so a label's own calorie figure stays as printed.
 

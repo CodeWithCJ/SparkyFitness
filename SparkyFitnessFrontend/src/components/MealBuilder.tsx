@@ -23,6 +23,7 @@ import { toast } from '@/hooks/use-toast';
 import { warn, error } from '@/utils/logging';
 import type { Food, FoodVariant, GlycemicIndex } from '@/types/food';
 import type { Meal, MealFood, MealPayload } from '@/types/meal';
+import { computeMealFullRecipeTotals } from '@/utils/mealRecipeTotals';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
 import FoodSearchDialog from './FoodSearch/FoodSearchDialog';
 import MealUnitSelector from '@/pages/Foods/MealUnitSelector';
@@ -107,32 +108,6 @@ const MEAL_SERVING_UNIT_LABELS: Record<MealServingUnit, string> = {
   tsp: 'teaspoon (tsp)',
   piece: 'piece',
 };
-
-// Full nutrient snapshot key set (mirrors meal_foods columns), independent of
-// the user's visible-nutrient display preferences — used when aggregating a
-// linked sub-meal's full-recipe totals so the stored snapshot is complete.
-const ALL_NUTRIENT_KEYS = [
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
-  'water_ml',
-  'alcohol_g',
-] as const;
 
 // Only ingredient identities and amounts govern source nutrition sync. Keep
 // ordinary meal metadata and diary serving controls outside this comparison.
@@ -566,33 +541,6 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     setIsFoodUnitSelectorOpen(true);
   };
 
-  // Aggregates a meal's FULL recipe nutrition from its (already server-resolved,
-  // including any nested linked meals) foods list, using the same
-  // quantity/serving_size scaling as calculateMealNutrition below. Shaped so
-  // storing it on the parent's linked-meal row lets the existing per-row
-  // nutrition math (value * quantity / serving_size) work unchanged.
-  const computeMealFullRecipeTotals = (meal: Meal) => {
-    const totals: Record<string, number> = {};
-    const customTotals: Record<string, number> = {};
-    (meal.foods || []).forEach((component) => {
-      const scale = component.quantity / (component.serving_size || 1);
-      ALL_NUTRIENT_KEYS.forEach((key) => {
-        const val = component[key as keyof MealFood];
-        if (typeof val === 'number') {
-          totals[key] = (totals[key] || 0) + val * scale;
-        }
-      });
-      if (component.custom_nutrients) {
-        Object.entries(component.custom_nutrients).forEach(([name, value]) => {
-          customTotals[name] =
-            (customTotals[name] || 0) +
-            (typeof value === 'number' ? value : Number(value) || 0) * scale;
-        });
-      }
-    });
-    return { ...totals, custom_nutrients: customTotals };
-  };
-
   const handleAddMealToMeal = (meal: Meal) => {
     if (mealId && meal.id === mealId) {
       toast({
@@ -712,6 +660,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         caffeine_mg: mealFoodToEdit.caffeine_mg,
         water_ml: mealFoodToEdit.water_ml,
         alcohol_g: mealFoodToEdit.alcohol_g,
+        added_sugars: mealFoodToEdit.added_sugars,
         glycemic_index: mealFoodToEdit.glycemic_index as GlycemicIndex,
         custom_nutrients: mealFoodToEdit.custom_nutrients,
       };
@@ -746,15 +695,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       fat: selectedVariant.fat,
       serving_size: selectedVariant.serving_size,
       serving_unit: selectedVariant.serving_unit,
-      saturated_fat: selectedVariant.saturated_fat,
+      saturated_fat: selectedVariant.saturated_fat ?? undefined,
       polyunsaturated_fat: selectedVariant.polyunsaturated_fat,
       monounsaturated_fat: selectedVariant.monounsaturated_fat,
       trans_fat: selectedVariant.trans_fat,
       cholesterol: selectedVariant.cholesterol,
-      sodium: selectedVariant.sodium,
+      sodium: selectedVariant.sodium ?? undefined,
       potassium: selectedVariant.potassium,
       dietary_fiber: selectedVariant.dietary_fiber,
-      sugars: selectedVariant.sugars,
+      sugars: selectedVariant.sugars ?? undefined,
       vitamin_a: selectedVariant.vitamin_a,
       vitamin_c: selectedVariant.vitamin_c,
       calcium: selectedVariant.calcium,
@@ -762,6 +711,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       caffeine_mg: selectedVariant.caffeine_mg,
       water_ml: selectedVariant.water_ml,
       alcohol_g: selectedVariant.alcohol_g,
+      added_sugars: selectedVariant.added_sugars,
       glycemic_index: selectedVariant.glycemic_index,
       custom_nutrients: selectedVariant.custom_nutrients,
     };
@@ -1020,6 +970,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           caffeine_mg: mf.caffeine_mg,
           water_ml: mf.water_ml,
           alcohol_g: mf.alcohol_g,
+          added_sugars: mf.added_sugars,
           glycemic_index: mf.glycemic_index,
           custom_nutrients: mf.custom_nutrients,
         })),
@@ -1156,6 +1107,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               caffeine_mg: mf.caffeine_mg,
               water_ml: mf.water_ml,
               alcohol_g: mf.alcohol_g,
+              added_sugars: mf.added_sugars,
               glycemic_index: mf.glycemic_index,
               custom_nutrients: mf.custom_nutrients,
             })),

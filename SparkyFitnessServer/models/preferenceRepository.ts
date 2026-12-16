@@ -170,6 +170,7 @@ async function updateUserPreferences(
         breastfeeding_mode = COALESCE($80, breastfeeding_mode),
         breastfeeding_baby_birth_date = CASE WHEN $82 THEN $81::date ELSE breastfeeding_baby_birth_date END,
         breastfeeding_kcal_override = CASE WHEN $84 THEN $83::smallint ELSE breastfeeding_kcal_override END,
+        front_of_pack_region = COALESCE($85, front_of_pack_region),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -258,6 +259,7 @@ async function updateUserPreferences(
         preferenceData.breastfeeding_baby_birth_date !== undefined,
         preferenceData.breastfeeding_kcal_override,
         preferenceData.breastfeeding_kcal_override !== undefined,
+        preferenceData.front_of_pack_region,
       ]
     );
     return result.rows[0];
@@ -383,6 +385,7 @@ async function upsertUserPreferences(
        breastfeeding_mode,
        breastfeeding_baby_birth_date,
        breastfeeding_kcal_override,
+       front_of_pack_region,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -449,6 +452,7 @@ async function upsertUserPreferences(
        COALESCE($80, 'off'),
        $81::date,
        $83::smallint,
+       COALESCE($85, 'none'),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -537,6 +541,7 @@ async function upsertUserPreferences(
        breastfeeding_mode = COALESCE($80, user_preferences.breastfeeding_mode),
        breastfeeding_baby_birth_date = CASE WHEN $82 THEN EXCLUDED.breastfeeding_baby_birth_date ELSE user_preferences.breastfeeding_baby_birth_date END,
        breastfeeding_kcal_override = CASE WHEN $84 THEN EXCLUDED.breastfeeding_kcal_override ELSE user_preferences.breastfeeding_kcal_override END,
+       front_of_pack_region = COALESCE($85, user_preferences.front_of_pack_region),
        updated_at = now()
      RETURNING *`,
       [
@@ -624,6 +629,7 @@ async function upsertUserPreferences(
         preferenceData.breastfeeding_baby_birth_date !== undefined,
         preferenceData.breastfeeding_kcal_override,
         preferenceData.breastfeeding_kcal_override !== undefined,
+        preferenceData.front_of_pack_region,
       ]
     );
     return result.rows[0];

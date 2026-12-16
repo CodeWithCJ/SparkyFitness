@@ -52,6 +52,7 @@ export interface DayTotals {
   calcium?: number;
   caffeine_mg?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, number>;
 }
 
@@ -79,6 +80,7 @@ const BREAKDOWN_NUTRIENTS = [
   'fat',
   'dietary_fiber',
   'sugars',
+  'added_sugars',
   'saturated_fat',
   'monounsaturated_fat',
   'polyunsaturated_fat',
@@ -486,8 +488,11 @@ const NutritionSummaryCard = ({
                 nutrient === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : metadata.unit;
-              const displayTotal =
-                nutrient === 'calories'
+              const totalUnknown =
+                nutrient === 'added_sugars' && dayTotals.added_sugars == null;
+              const displayTotal = totalUnknown
+                ? '–'
+                : nutrient === 'calories'
                   ? Math.round(
                       convertEnergy(comparisonTotal, 'kcal', energyUnit)
                     ).toString()
@@ -549,7 +554,7 @@ const NutritionSummaryCard = ({
                       <span className="font-medium">{label}</span>
                       <span className="text-muted-foreground">
                         {displayTotal}
-                        {unit}
+                        {totalUnknown ? '' : unit}
                         {goal > 0 ? ` / ${displayGoal}${unit}` : ''}
                       </span>
                     </div>

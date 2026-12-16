@@ -22,6 +22,8 @@ import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
+import FrontOfPackWarnings from '../components/FrontOfPackWarnings';
+import NutriScoreBadge from '../components/NutriScoreBadge';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import { usableFoodImages } from '../utils/foodImages';
 import ServerGate from '../components/ServerGate';
@@ -44,7 +46,11 @@ import {
   useToggleFavorite,
 } from '../hooks';
 import { foodDeletionImpactQueryKey, foodsQueryKey } from '../hooks/queryKeys';
-import { getFoodDeletionImpact, updateFood } from '../services/api/foodsApi';
+import {
+  fetchFoodHealthScore,
+  getFoodDeletionImpact,
+  updateFood,
+} from '../services/api/foodsApi';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import {
   buildExternalVariantOptions,
@@ -54,10 +60,12 @@ import {
   applyDisplayValuesToFoodInfo,
 } from '../utils/foodDetails';
 import type { RootStackScreenProps } from '../types/navigation';
+import { scoreFoodForServing } from '../types/foodInfo';
 import AddNfcTagRow from '../components/AddNfcTagRow';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
 import { useNfcSupport } from '../hooks/useNfcSupport';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 
 type FoodDetailScreenProps = RootStackScreenProps<'FoodDetail'>;
 
@@ -85,6 +93,8 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const canRead = isConnected || status === 'unreachable';
   const { profile } = useProfile();
   const { preferences } = usePreferences({ enabled: isConnected });
+  const frontOfPackRegion = preferences?.front_of_pack_region ?? 'none';
+  const { isEnabled: isFeatureEnabled } = useMobileFeatures();
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
@@ -257,6 +267,10 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const isSelectedVariantDefault = selectedVariant?.is_default === true;
   const canManageVariants = canManageFood && !!selectedVariant;
   const hasMultipleVariants = (variants?.length ?? 0) > 1;
+  // The score is read after a change settles, so a later change or a saved edit
+  // can land first; a read may set the score only if nothing replaced the food since.
+  const scoreRevisionRef = useRef(0);
+  const editRevisionRef = useRef(0);
 
   const handleSetDefaultServing = useCallback(async () => {
     if (
@@ -266,17 +280,39 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
     ) {
       return;
     }
+    const editsBefore = editRevisionRef.current;
     try {
       await setDefaultVariant({
         foodId: food.id,
         variantId: selectedVariant.id,
       });
+      // Counted only once the change succeeded, so a failed later attempt
+      // does not discard this one's score.
+      const change = ++scoreRevisionRef.current;
       Toast.show({
         type: 'success',
         text1: t('foodDetail.defaultServingUpdated', {
           defaultValue: 'Default serving updated',
         }),
       });
+      const serverScore = await fetchFoodHealthScore(food.id);
+      if (change !== scoreRevisionRef.current) return;
+      // An edit saved while the change was pending replaced the serving this
+      // estimate would score, so only the server's score may replace its score.
+      if (
+        serverScore === undefined &&
+        editRevisionRef.current !== editsBefore
+      ) {
+        return;
+      }
+      // The score follows the default serving; estimate it here only when the
+      // server's cannot be read, without the provider grade the change cleared.
+      setFood((prev) => ({
+        ...prev,
+        healthScore:
+          serverScore ??
+          scoreFoodForServing({ ...prev, healthScore: null }, selectedVariant),
+      }));
     } catch (error) {
       Toast.show({
         type: 'error',
@@ -420,6 +456,8 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   }
   useEffect(() => {
     if (updatedItem) {
+      scoreRevisionRef.current += 1;
+      editRevisionRef.current += 1;
       navigation.setParams({
         updatedItem: undefined,
         updatedSelectedVariantId: undefined,
@@ -505,6 +543,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         name: food.name,
         brand: food.brand ?? '',
         notes: food.notes ?? '',
+        nutriScoreCategory: food.nutriScoreCategory ?? '',
         servingSize: String(displayValues.servingSize),
         servingUnit: displayValues.servingUnit,
         calories: String(displayValues.calories),
@@ -537,6 +576,10 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           displayValues.waterMl != null ? String(displayValues.waterMl) : '',
         alcoholG:
           displayValues.alcoholG != null ? String(displayValues.alcoholG) : '',
+        addedSugars:
+          displayValues.addedSugars != null
+            ? String(displayValues.addedSugars)
+            : '',
         cholesterol:
           displayValues.cholesterol != null
             ? String(displayValues.cholesterol)
@@ -631,6 +674,17 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           provider_verified={food.provider_verified}
           customNutrients={selectedCustomNutrients}
         />
+
+        {isFeatureEnabled('nutriScore') && food.healthScore?.nutri_score ? (
+          <NutriScoreBadge nutriScore={food.healthScore.nutri_score} />
+        ) : null}
+
+        {frontOfPackRegion !== 'none' && food.healthScore ? (
+          <FrontOfPackWarnings
+            region={frontOfPackRegion}
+            warnings={food.healthScore.warnings[frontOfPackRegion]}
+          />
+        ) : null}
 
         {food.notes ? (
           <View className="bg-surface rounded-xl p-4">

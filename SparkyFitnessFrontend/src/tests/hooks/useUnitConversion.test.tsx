@@ -284,6 +284,41 @@ describe('useUnitConversion', () => {
     });
   });
 
+  it('keeps unknown Nutri-Score inputs unknown and a known 0 as 0 in a new unit', () => {
+    const gramsVariant = createVariant({
+      id: 'grams',
+      serving_size: 100,
+      serving_unit: 'g',
+      saturated_fat: null,
+      sodium: null,
+      sugars: 0,
+      added_sugars: null,
+    });
+
+    const { result } = renderHook(() =>
+      useUnitConversion({
+        variants: [gramsVariant],
+        selectedVariant: gramsVariant,
+        onVariantSelect,
+      })
+    );
+
+    act(() => {
+      result.current.handleUnitChange('__custom__');
+      result.current.setPendingUnit('scoop');
+    });
+    act(() => {
+      result.current.setConversionFactor(30);
+    });
+
+    expect(result.current.buildConvertedVariant()).toMatchObject({
+      saturated_fat: null,
+      sodium: null,
+      sugars: 0,
+      added_sugars: null,
+    });
+  });
+
   it('stamps AI provenance on the built variant when an estimate is accepted', () => {
     const gramsVariant = createVariant({
       id: 'grams',
