@@ -20,8 +20,6 @@ _Last updated: 2026-12-14_
 
 ## Structure
 
-- Manual provider sync (#3621): `integrations/manualSync.ts` (with `schemas/api/ManualSync.api.zod.ts`) is the one definition of which providers can be synced by hand (`MANUAL_SYNC_PROVIDER_TYPES`, Google Health included), which provider rows can sync (`canManuallySync`, `manualSyncTargets`), each type's route and body (`manualSyncRequest`), how an answer reads (`readManualSyncResponse`, `readManualSyncError`: a 409 `SYNC_ALREADY_RUNNING` is busy, not failed) and the sequential `runManualSync`. It takes no fetcher: the web and the mobile app each pass their own `post`. Ids and data only, no prose.
-
 - Mealie ingredient imports: `utils/recipeImport.ts` preserves explicit compatible quantities, bounds unresolved matching batches to twenty rows, adapts normalized Mealie food search for recipe browsing, and merges suggestions without replacing confirmed mappings in web and mobile. The API contract remains in `schemas/api/RecipeImport.api.zod.ts`.
 
 - `src/glucose/context.ts` - shared glucose context loading and timezone-aware day projection for web/mobile. Reads use the canonical API contracts; independent source failures retain successful layers. `src/constants/bloodGlucose.ts` defines display units and conversion, and `src/utils/measurementTimeline.ts` preserves timestamped readings and sensor gaps. `src/schemas/api/SleepEntries.api.zod.ts` derives serialized sleep responses from the database schema.
