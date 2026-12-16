@@ -154,6 +154,8 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *       samples inside `window` (for a window that has no readings left).
  *       For metric blood_glucose, every sample requires t and mmol_l (mmol/L,
  *       greater than zero and at most 100); source_bundle_id is optional.
+ *       For metric steps, every sample requires t (interval start), steps
+ *       (whole number) and seconds (interval length).
  *       See docs/src/developer/api-reference.md for the field of each metric.
  *     security:
  *       - cookieAuth: []
@@ -168,7 +170,7 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *             properties:
  *               metric:
  *                 type: string
- *                 enum: [heart_rate, hrv, respiration, spo2, stress, body_battery, skin_temperature, blood_glucose]
+ *                 enum: [heart_rate, hrv, respiration, spo2, stress, body_battery, skin_temperature, blood_glucose, steps]
  *               source:
  *                 type: string
  *                 maxLength: 64
@@ -199,12 +201,25 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *                     source_bundle_id:
  *                       type: string
  *                       description: Optional source application identifier for blood_glucose.
+ *                     steps:
+ *                       type: integer
+ *                       minimum: 0
+ *                       description: Required for steps only; steps counted in the interval.
+ *                     seconds:
+ *                       type: integer
+ *                       minimum: 1
+ *                       description: Required for steps only; length of the interval that starts at t.
  *             oneOf:
  *               - properties:
  *                   metric: { enum: [blood_glucose] }
  *                   samples:
  *                     items:
  *                       required: [t, mmol_l]
+ *               - properties:
+ *                   metric: { enum: [steps] }
+ *                   samples:
+ *                     items:
+ *                       required: [t, steps, seconds]
  *               - properties:
  *                   metric:
  *                     enum: [heart_rate, hrv, respiration, spo2, stress, body_battery, skin_temperature]
