@@ -36,7 +36,7 @@ When a run recorded on the watch completes a training-program workout, its ratin
 ## Good to know
 
 - Ratings from the Apple Watch need the watch and phone to reach each other. If the phone is out of range the rating is delivered when it is back, and filed once the workout is in the diary. If the phone app is not running when the rating arrives for a program run, the diary still asks for it as before.
-- On Wear OS the rating goes through the phone. After a workout started on the watch, it can also go straight to your server over Wi-Fi or LTE while the phone is out of reach, unless the phone had already taken that workout over or the watch has no server access of its own. Until it can be sent, it waits on the watch.
+- On Wear OS the rating goes through the phone. After a workout started on the watch, it can also go straight to your server over Wi-Fi or LTE while the phone is out of reach, unless the phone had already taken that workout over or the watch has no server access of its own.
 - Reading ratings from Apple Health needs permission for them. After updating, SparkyFitness asks for Apple Health access once more on the next launch; only the new rating item is new, so allow it there. If you decline, everything else syncs as before and workouts show no effort.
 - Phone-only cardio, such as a GPS recording without a watch, has no Apple Health workout to attach a rating to, so it keeps its existing "How hard was that?" row on the run summary for program workouts and shows no effort otherwise.
 - Health Connect is not covered: a rating is read only from Apple's workout effort score.
