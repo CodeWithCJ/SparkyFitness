@@ -45,23 +45,6 @@ router.get(
     if (Number.isNaN(+parsedStart)) {
       return res.status(400).json({ error: 'Invalid date.' });
     }
-    if (end_date !== undefined) {
-      if (typeof end_date !== 'string' || !STRICT_DATE_RE.test(end_date)) {
-        return res
-          .status(400)
-          .json({ error: 'Invalid end_date format. Use YYYY-MM-DD.' });
-      }
-      const parsedEnd = parseISO(end_date);
-      if (
-        Number.isNaN(+parsedEnd) ||
-        +parsedEnd < +parsedStart ||
-        +parsedEnd - +parsedStart > MAX_GOAL_RANGE_MS
-      ) {
-        return res
-          .status(400)
-          .json({ error: 'Invalid or overly large goal date range.' });
-      }
-    }
     try {
       const goals = await goalService.getUserGoals(
         req.userId,
