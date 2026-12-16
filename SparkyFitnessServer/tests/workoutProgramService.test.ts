@@ -17,6 +17,10 @@ import {
   WorkoutProgramNotFoundError,
   WorkoutProgramNotShareableError,
 } from '../services/workoutProgramService.js';
+import {
+  noteExerciseAdopted,
+  releaseExerciseRollbackOwnership,
+} from '../utils/exerciseImportOwnership.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseRepository.js', () => ({
@@ -562,6 +566,27 @@ describe('import weights and failures', () => {
     expect(createPreset).not.toHaveBeenCalled();
   });
 
+  it('keeps file imports free of rollback ownership when a later insert fails', async () => {
+    getBySource.mockResolvedValue(undefined);
+    addFromDb.mockImplementation(async (_user, _id, onCreated) => {
+      onCreated?.('file-squat');
+      return { id: 'file-squat' };
+    });
+    findByName.mockResolvedValue(undefined);
+    createExercise.mockRejectedValue(new Error('insert failed'));
+
+    await expect(
+      importWorkoutProgram(USER_ID, minimalFile(), {
+        activate: false,
+        allowCustomExercises: true,
+      })
+    ).rejects.toBeInstanceOf(WorkoutProgramExercisesUnavailableError);
+
+    expect(addFromDb).toHaveBeenCalledOnce();
+    expect(deleteExercise).not.toHaveBeenCalled();
+    expect(noteExerciseAdopted('file-squat')).toBe(false);
+  });
+
   it('removes only the exercises a failed built-in import added', async () => {
     const file = minimalFile({ plan: null });
     file.exercises = [
@@ -600,6 +625,43 @@ describe('import weights and failures', () => {
 
     expect(deleteExercise).toHaveBeenCalledTimes(1);
     expect(deleteExercise).toHaveBeenCalledWith('lib-Squat', USER_ID);
+  });
+
+  it('leaves in place an exercise another request imported while the import ran', async () => {
+    const file = minimalFile({ plan: null });
+    file.exercises = [
+      {
+        key: 'e1',
+        name: 'Squat',
+        source: 'free-exercise-db',
+        sourceId: 'Squat',
+      },
+      { key: 'e2', name: 'Row', source: 'free-exercise-db', sourceId: 'Row' },
+    ];
+    file.presets = [];
+    getBySource.mockResolvedValue(undefined);
+    addFromDb.mockImplementation(
+      async (_user: string, id: string, onCreated?: (id: string) => void) => {
+        if (id === 'Row') throw new Error('provider down');
+        onCreated?.(`lib-${id}`);
+        // Another request imported the very same sheet meanwhile and was
+        // handed this row as its saved exercise.
+        noteExerciseAdopted(`lib-${id}`);
+        return { id: `lib-${id}` };
+      }
+    );
+
+    await expect(
+      importWorkoutProgram(USER_ID, file, {
+        activate: false,
+        allowCustomExercises: false,
+      })
+    ).rejects.toBeInstanceOf(WorkoutProgramExercisesUnavailableError);
+
+    // Nothing to delete: the one exercise this import inserted is the one the
+    // other request already reported as saved.
+    expect(deleteExercise).not.toHaveBeenCalled();
+    releaseExerciseRollbackOwnership('lib-Squat');
   });
 
   it('keeps the presets and answers with the plan when it was saved before a later step failed', async () => {
