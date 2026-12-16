@@ -74,21 +74,22 @@ async function fetchMachineWithClient(
 /**
  * Refuses a plate-loaded machine named like one of the person's bars:
  * exercises name both in their equipment tags, so the name must point at one.
+ * The bars are read through `plate_inventory_bar_names`, since the inventory
+ * is owner-only and a diary delegate would otherwise see none.
  */
 async function assertNoBarNameClash(
   client: PoolClient,
   userId: string,
   name: string
 ): Promise<void> {
-  const inventory = await client.query<{ bars: { name?: string | null }[] }>(
-    'SELECT bars FROM plate_inventories WHERE user_id = $1',
+  const bars = await client.query<{ name: string }>(
+    'SELECT name FROM plate_inventory_bar_names($1::uuid) AS name',
     [userId]
   );
-  const bars = inventory.rows[0]?.bars ?? [];
   if (
     equipmentNameClash(
       [name],
-      bars.map((bar) => bar.name)
+      bars.rows.map((row) => row.name)
     )
   ) {
     throw new ValidationError(

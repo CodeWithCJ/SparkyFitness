@@ -246,8 +246,8 @@ describe('gymMachineRepository', () => {
 
   it('refuses a plate-loaded machine named like one of the bars and rolls back', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM plate_inventories')) {
-        return { rows: [{ bars: [{ name: 'Leg  Press' }] }], rowCount: 1 };
+      if (sql.includes('plate_inventory_bar_names')) {
+        return { rows: [{ name: 'Leg  Press' }], rowCount: 1 };
       }
       return sql.includes('FOR UPDATE')
         ? { rows: [{ name: 'Sled' }], rowCount: 1 }
@@ -267,13 +267,24 @@ describe('gymMachineRepository', () => {
 
   it('refuses to create a plate-loaded machine named like one of the bars', async () => {
     query.mockImplementation(async (sql: string) =>
-      sql.includes('FROM plate_inventories')
-        ? { rows: [{ bars: [{ name: 'Leg press' }] }], rowCount: 1 }
+      sql.includes('plate_inventory_bar_names')
+        ? { rows: [{ name: 'Leg press' }], rowCount: 1 }
         : { rows: [row], rowCount: 1 }
     );
     await expect(
-      createGymMachine('user-1', { name: 'Leg press', plate_loaded: true })
+      createGymMachine(
+        'user-1',
+        { name: 'Leg press', plate_loaded: true },
+        'delegate-1'
+      )
     ).rejects.toThrow('share a name with one of your bars');
+    // A diary delegate cannot read the owner-only inventory, so the owner's
+    // bar names come through the access-checked function.
+    expect(
+      query.mock.calls.find(([sql]) =>
+        sql.includes('plate_inventory_bar_names')
+      )?.[1]
+    ).toEqual(['user-1']);
     expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO'))).toBe(
       false
     );
@@ -282,13 +293,15 @@ describe('gymMachineRepository', () => {
 
   it('lets a machine that is not plate loaded share a bar name', async () => {
     query.mockImplementation(async (sql: string) =>
-      sql.includes('FROM plate_inventories')
-        ? { rows: [{ bars: [{ name: 'Leg press' }] }], rowCount: 1 }
+      sql.includes('plate_inventory_bar_names')
+        ? { rows: [{ name: 'Leg press' }], rowCount: 1 }
         : { rows: [row], rowCount: 1 }
     );
     await createGymMachine('user-1', { name: 'Leg press' });
     expect(
-      query.mock.calls.some(([sql]) => sql.includes('FROM plate_inventories'))
+      query.mock.calls.some(([sql]) =>
+        sql.includes('plate_inventory_bar_names')
+      )
     ).toBe(false);
   });
 
