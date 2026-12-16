@@ -85,6 +85,14 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
 });
 
 /**
+ * The longest step interval stored, and the longest Strain reads. Garmin's
+ * blocks are 15 minutes and the phone's one minute, so a longer one is not
+ * walking cadence data; storing nothing Strain would drop keeps what is stored
+ * and what can count the same.
+ */
+export const MAX_STEP_INTERVAL_SECONDS = 3600;
+
+/**
  * Steps counted over one interval that starts at `t` and lasts `seconds`
  * (60 from the phone's per-minute totals, 900 from Garmin's 15-minute blocks).
  * Totals per interval come from the platform's own deduplicated statistics, so
@@ -92,7 +100,7 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
  */
 export const stepsSampleSchema = baseSampleSchema.extend({
   steps: z.number().int().nonnegative().max(100_000),
-  seconds: z.number().int().positive().max(86_400),
+  seconds: z.number().int().positive().max(MAX_STEP_INTERVAL_SECONDS),
 });
 
 export type StepsSample = z.infer<typeof stepsSampleSchema>;

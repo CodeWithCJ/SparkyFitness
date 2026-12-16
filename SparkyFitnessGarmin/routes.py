@@ -599,7 +599,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
             # Intraday steps (15-minute blocks), for Strain's brisk walking credit
-            if "steps_intraday" in metric_types_to_fetch:
+            if request_data.include_intraday_steps and (
+                "steps_intraday" in metric_types_to_fetch
+            ):
                 try:
                     steps_day = project_intraday_steps(
                         garmin.get_steps_data(current_date), current_date
