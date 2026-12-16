@@ -96,4 +96,6 @@ Machines are part of the exercise diary, like [shoes](/features/exercises/shoe-i
 
 Someone who can see one of your presets (for example a public preset) does not see your machines.
 
+Your plates and bars stay private, so a machine a family member adds is not checked against your bar names. If it has the same name as one of your bars, **Plates & bars** asks you to rename one the next time you save it.
+
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.
