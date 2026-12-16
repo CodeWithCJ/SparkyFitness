@@ -24,6 +24,7 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | **Share this food publicly** | Lets everyone search it. It starts from your default for new foods |
 | **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
 | **Notes** | Markdown notes you see each time you log the food |
+| **Added sugars**, **Nutri-Score category**, **Fruit, vegetables & legumes (%)** | Inputs for the grade and warnings; see [Health Score](/features/food/health-score) |
 
 **Calculate from macros** appears once a macro has a value. It changes nothing until you press it, so a label's own calorie figure stays as printed.
 

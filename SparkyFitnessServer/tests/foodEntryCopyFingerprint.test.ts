@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  acceptedCopyFingerprints,
   copyFingerprintFor,
   foodEntryCopyFingerprint,
   hasExactReviewedFoodEntrySnapshot,
@@ -34,6 +35,30 @@ describe('foodEntryCopyFingerprint', () => {
       ).toBe(false);
     }
   );
+
+  it('accepts a to-user fingerprint from a client built before added sugars', () => {
+    const source = { id: 'entry', quantity: 100, added_sugars: 5 };
+    const current = JSON.parse(copyFingerprintFor('to-user')(source));
+    delete current.added_sugars;
+    const reviewed = [
+      { entryId: source.id, sourceFingerprint: JSON.stringify(current) },
+    ];
+
+    expect(
+      hasExactReviewedFoodEntrySnapshot(
+        [source],
+        reviewed,
+        acceptedCopyFingerprints('to-user')
+      )
+    ).toBe(true);
+    expect(
+      hasExactReviewedFoodEntrySnapshot(
+        [{ ...source, quantity: 200 }],
+        reviewed,
+        acceptedCopyFingerprints('to-user')
+      )
+    ).toBe(false);
+  });
 
   it('normalizes database numeric strings and custom nutrient key order', () => {
     const left = foodEntryCopyFingerprint({

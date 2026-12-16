@@ -2119,8 +2119,9 @@ describe('useCustomFoodForm', () => {
     });
 
     // Mirrors the OpenFoodFacts mapper: only energy, carbs, fat, fiber,
-    // protein, saturated fat and sugars are present; every other nutrient is 0
-    // (the server's "not provided" marker) and there is no glycemic index.
+    // protein, saturated fat and sugars are present; sodium is null (unknown),
+    // every other nutrient is 0 (the server's "not provided" marker) and there
+    // is no glycemic index.
     const refreshedVariant: FoodVariant = {
       id: 'variant-1',
       serving_size: 100,
@@ -2133,7 +2134,7 @@ describe('useCustomFoodForm', () => {
       protein: 7.1,
       saturated_fat: 0.2,
       sugars: 25.5,
-      sodium: 0,
+      sodium: null,
       potassium: 0,
       cholesterol: 0,
       trans_fat: 0,

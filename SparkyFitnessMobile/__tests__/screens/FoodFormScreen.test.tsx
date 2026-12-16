@@ -21,6 +21,7 @@ import { consumePendingActionTagSelection } from '../../src/services/actionTagSe
 import { consumePendingContainerLinkSelection } from '../../src/services/waterContainerLinkSelection';
 import {
   createFoodVariant,
+  fetchFoodHealthScore,
   fetchFoodVariants,
   saveFood,
   updateFood,
@@ -28,6 +29,7 @@ import {
   deleteFoodVariant,
   updateFoodEntriesSnapshot,
 } from '../../src/services/api/foodsApi';
+import type { FoodHealthScore } from '@workspace/shared';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
 import type { FoodEntry } from '../../src/types/foodEntries';
 import type { FoodItem, FoodVariantDetail } from '../../src/types/foods';
@@ -131,6 +133,7 @@ jest.mock('../../src/services/api/foodsApi', () => {
     }),
     updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
     fetchFoodVariants: jest.fn(() => Promise.resolve([])),
+    fetchFoodHealthScore: jest.fn(() => Promise.resolve(undefined)),
     saveFood: jest.fn(),
   };
 });
@@ -483,6 +486,7 @@ describe('FoodFormScreen', () => {
       caffeineMg: '',
       waterMl: '',
       alcoholG: '',
+      addedSugars: '',
     };
     const state: {
       food: FoodItem | null;
@@ -641,6 +645,7 @@ describe('FoodFormScreen', () => {
       iron: '',
       vitaminA: '',
       vitaminC: '',
+      addedSugars: '',
     };
     mockUnitSelectionResult = {
       kind: 'draft',
@@ -823,6 +828,7 @@ describe('FoodFormScreen', () => {
         caffeineMg: '',
         waterMl: '',
         alcoholG: '',
+        addedSugars: '',
       };
       const reference: FoodVariantDetail = {
         id: 'grams',
@@ -1199,6 +1205,7 @@ describe('FoodFormScreen', () => {
         caffeineMg: '',
         waterMl: '',
         alcoholG: '',
+        addedSugars: '',
       };
       mockUseAddFoodEntry.mockImplementation(
         jest.requireActual<typeof import('../../src/hooks/useAddFoodEntry')>(
@@ -3021,6 +3028,53 @@ describe('FoodFormScreen', () => {
     });
   });
 
+  it('sends the chosen Nutri-Score category and the entered added sugars, never 0 for a blank', async () => {
+    mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-2' });
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      addedSugars: '4.5',
+      nutriScoreCategory: 'beverage',
+    };
+
+    const screen = renderScreen({
+      mode: 'create-food',
+      pickerMode: 'library',
+    });
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          added_sugars: 4.5,
+          nutri_score_category: 'beverage',
+        }),
+        undefined,
+        undefined,
+        true
+      );
+    });
+
+    mockSaveFoodAsync.mockClear();
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      addedSugars: '',
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          added_sugars: null,
+          nutri_score_category: null,
+        }),
+        undefined,
+        undefined,
+        true
+      );
+    });
+  });
+
   it('blocks save and toasts when the barcode is not 8-14 digits', () => {
     const screen = renderScreen({
       mode: 'create-food',
@@ -3467,6 +3521,7 @@ describe('FoodFormScreen', () => {
         caffeine_mg: 0,
         water_ml: 0,
         alcohol_g: 0,
+        added_sugars: null,
         glycemic_index: undefined,
         custom_nutrients: {},
         source: undefined,
@@ -3879,6 +3934,323 @@ describe('FoodFormScreen', () => {
       );
     });
     expect(mockCreateVariant).not.toHaveBeenCalled();
+  });
+
+  it('sends the Nutri-Score category on edit only when it changed', async () => {
+    answerSyncPrompt('keep');
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as any);
+    const renderEdit = (initialCategory: '' | 'beverage') =>
+      renderScreen({
+        mode: 'edit-food',
+        item: {
+          id: 'food-1',
+          name: 'Tomato Soup',
+          brand: 'Brand Co',
+          servingSize: 250,
+          servingUnit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          source: 'local',
+          originalItem: {},
+        },
+        initialValues: { ...baseValues, nutriScoreCategory: initialCategory },
+        returnKey: 'FoodDetail-key',
+        foodId: 'food-1',
+        variantId: 'variant-1',
+      });
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(renderEdit('').getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalled());
+    expect(updateFood).toHaveBeenLastCalledWith(
+      'food-1',
+      expect.objectContaining({ nutri_score_category: 'beverage' }),
+      undefined
+    );
+
+    updateFood.mockClear();
+    navigation.goBack.mockClear();
+    fireEvent.press(renderEdit('beverage').getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(updateFood).not.toHaveBeenCalled();
+  });
+
+  describe('health score returned after an edit save', () => {
+    const shownBeforeSave: FoodHealthScore = {
+      nutri_score: { grade: 'b', score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+    const heldByServer: FoodHealthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: { brazil: ['sodium'], chile: [], mexico: [] },
+    };
+
+    it.each([
+      ['the server score', heldByServer, '90', heldByServer],
+      [
+        'the score shown before the save when the reload fails',
+        undefined,
+        '90',
+        shownBeforeSave,
+      ],
+      [
+        'no score when the reload fails after the default serving changed',
+        undefined,
+        '120',
+        null,
+      ],
+    ])('returns %s', async (_case, serverScore, savedCalories, expected) => {
+      answerSyncPrompt('keep');
+      jest.mocked(fetchFoodHealthScore).mockResolvedValue(serverScore);
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 250,
+            serving_unit: 'ml',
+            calories: 90,
+            protein: 2,
+            carbs: 12,
+            fat: 3,
+            is_default: true,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const values = {
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: '250',
+        servingUnit: 'ml',
+        calories: '90',
+        protein: '2',
+        carbs: '12',
+        fat: '3',
+      };
+      mockSubmittedFoodFormData = {
+        ...mockSubmittedFoodFormData,
+        ...values,
+        caffeineMg: '',
+        waterMl: '',
+        alcoholG: '',
+        calories: savedCalories,
+      };
+
+      const screen = renderScreen({
+        mode: 'edit-food',
+        item: {
+          id: 'food-1',
+          name: 'Tomato Soup',
+          brand: 'Brand Co',
+          servingSize: 250,
+          servingUnit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          source: 'local',
+          originalItem: {},
+          healthScore: shownBeforeSave,
+        },
+        initialValues: values,
+        returnKey: 'FoodDetail-key',
+        foodId: 'food-1',
+        variantId: 'variant-1',
+      });
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+
+      expect(navigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            params: expect.objectContaining({
+              updatedItem: expect.objectContaining({ healthScore: expected }),
+            }),
+          }),
+        })
+      );
+    });
+  });
+
+  it('resends a reverted Nutri-Score category after an edit save whose response failed', async () => {
+    answerSyncPrompt('keep');
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as any);
+    const screen = renderScreen({
+      mode: 'edit-food',
+      item: {
+        id: 'food-1',
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 90,
+        protein: 2,
+        carbs: 12,
+        fat: 3,
+        source: 'local',
+        originalItem: {},
+      },
+      initialValues: { ...baseValues, nutriScoreCategory: '' },
+      returnKey: 'FoodDetail-key',
+      foodId: 'food-1',
+      variantId: 'variant-1',
+    });
+
+    updateFood.mockRejectedValueOnce(new Error('offline'));
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalledTimes(1));
+    expect(navigation.goBack).not.toHaveBeenCalled();
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalledTimes(2));
+    expect(updateFood).toHaveBeenLastCalledWith(
+      'food-1',
+      expect.objectContaining({ nutri_score_category: null }),
+      undefined
+    );
+  });
+
+  it('does not resend a category from a save cancelled at the overwrite prompt', async () => {
+    const alertSpy = answerSyncPrompt('keep');
+    alertSpy.mockImplementationOnce((_title, _message, buttons) => {
+      (buttons ?? []).find((b) => b.style === 'cancel')?.onPress?.();
+    });
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen({
+      mode: 'edit-food',
+      item: {
+        id: 'food-1',
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 90,
+        protein: 2,
+        carbs: 12,
+        fat: 3,
+        source: 'local',
+        originalItem: {},
+      },
+      initialValues: { ...baseValues, nutriScoreCategory: '' },
+      returnKey: 'FoodDetail-key',
+      foodId: 'food-1',
+      variantId: 'variant-1',
+    });
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      calories: '120',
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(updateFood).not.toHaveBeenCalled();
   });
 
   it('asks before touching past diary entries, and leaves them alone by default', async () => {

@@ -725,6 +725,7 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       p_iron,
       p_caffeine_mg,
       p_alcohol_g,
+      p_added_sugars,
       p_target_exercise_calories_burned,
       p_target_exercise_duration_minutes,
       p_target_steps,
@@ -988,6 +989,11 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       // not a limit of 0 (both are tracked as maximums).
       caffeine_mg: cleanNumber(blankToNull(p_caffeine_mg), true),
       alcohol_g: cleanNumber(blankToNull(p_alcohol_g), true),
+      // Omitted (older client) leaves the stored ceiling alone, like steps.
+      added_sugars:
+        p_added_sugars === undefined
+          ? undefined
+          : cleanNumber(blankToNull(p_added_sugars), true),
       target_exercise_calories_burned: cleanNumber(
         p_target_exercise_calories_burned
       ),
@@ -1031,6 +1037,26 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
         'info',
         `manageGoalTimeline - Updating goal for today or future date: ${p_start_date}. Applying 6-month cascade. Final payload before upsert: ${JSON.stringify(goalPayload)}`
       );
+      // An omitted field keeps the stored value only on conflict, and the
+      // delete below removes the row it would conflict with: carry the value
+      // in force on the start day into the replacement.
+      const omittedFields = (['added_sugars', 'target_steps'] as const).filter(
+        (field) => goalPayload[field] === undefined
+      );
+      if (omittedFields.length > 0) {
+        const goalInForce =
+          (await goalRepository.getGoalByDate(
+            authenticatedUserId,
+            p_start_date
+          )) ??
+          (await goalRepository.getMostRecentGoalBeforeDate(
+            authenticatedUserId,
+            p_start_date
+          ));
+        for (const field of omittedFields) {
+          goalPayload[field] = goalInForce?.[field] ?? null;
+        }
+      }
       const startDate = new Date(p_start_date);
       const endDate = new Date(startDate);
       endDate.setMonth(endDate.getMonth() + 6);

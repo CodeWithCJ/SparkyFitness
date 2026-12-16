@@ -78,13 +78,12 @@ export const NutrientGrid = ({
 
           if (key in nutrition && key !== 'custom_nutrients') {
             const meta = getNutrientMetadata(key, customNutrients);
-            const rawValue = nutrition[
-              key as keyof CalculatedNutrition
-            ] as number;
+            const rawValue = nutrition[key as keyof CalculatedNutrition] as
+              number | null;
             const value =
               key === 'carbs' && showNetCarbs
                 ? toDisplayCarbs(
-                    rawValue,
+                    rawValue ?? 0,
                     nutrition.dietary_fiber ?? 0,
                     'excluding_fiber'
                   )
@@ -99,7 +98,9 @@ export const NutrientGrid = ({
                   {label} ({meta.unit})
                 </Label>
                 <div className="text-lg font-medium">
-                  {formatNutrientValue(key, value, customNutrients)}
+                  {value === null
+                    ? '—'
+                    : formatNutrientValue(key, value, customNutrients)}
                 </div>
               </div>
             );

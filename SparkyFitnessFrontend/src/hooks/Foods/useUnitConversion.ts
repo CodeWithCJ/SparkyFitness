@@ -176,6 +176,10 @@ export function useUnitConversion({
     );
     const scaleOptional = (key: OptionalNutrientKey) =>
       missing.has(key) ? undefined : (base[key] || 0) * ratio;
+    // Blank is unknown for the Nutri-Score inputs, so it stays null, not 0.
+    const scaleNullable = (
+      key: 'saturated_fat' | 'sodium' | 'sugars' | 'added_sugars'
+    ) => (base[key] == null ? null : scaleOptional(key));
     const variant: FoodVariant = {
       serving_size: 1,
       serving_unit: pendingUnit.trim(),
@@ -183,15 +187,15 @@ export function useUnitConversion({
       protein: (base.protein || 0) * ratio,
       carbs: (base.carbs || 0) * ratio,
       fat: (base.fat || 0) * ratio,
-      saturated_fat: scaleOptional('saturated_fat'),
+      saturated_fat: scaleNullable('saturated_fat'),
       polyunsaturated_fat: scaleOptional('polyunsaturated_fat'),
       monounsaturated_fat: scaleOptional('monounsaturated_fat'),
       trans_fat: scaleOptional('trans_fat'),
       cholesterol: scaleOptional('cholesterol'),
-      sodium: scaleOptional('sodium'),
+      sodium: scaleNullable('sodium'),
       potassium: scaleOptional('potassium'),
       dietary_fiber: scaleOptional('dietary_fiber'),
-      sugars: scaleOptional('sugars'),
+      sugars: scaleNullable('sugars'),
       vitamin_a: scaleOptional('vitamin_a'),
       vitamin_c: scaleOptional('vitamin_c'),
       calcium: scaleOptional('calcium'),
@@ -199,6 +203,7 @@ export function useUnitConversion({
       caffeine_mg: scaleOptional('caffeine_mg'),
       water_ml: scaleOptional('water_ml'),
       alcohol_g: scaleOptional('alcohol_g'),
+      added_sugars: scaleNullable('added_sugars'),
       // ABV is a property of the liquid, not a per-serving amount: carried
       // across unchanged like glycemic_index.
       abv_percent: base.abv_percent,

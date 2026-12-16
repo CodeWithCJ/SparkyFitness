@@ -25,6 +25,8 @@ import {
   getActiveServerConfig,
   ServerConfig,
 } from '../../src/services/storage';
+import { externalFoodItemToFoodInfo } from '../../src/types/foodInfo';
+import type { FoodHealthScore } from '@workspace/shared';
 
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
@@ -1560,6 +1562,40 @@ describe('externalFoodSearchApi', () => {
         expect(result.image_source_url).toBe(
           'https://images.openfoodfacts.org/full.jpg'
         );
+      });
+
+      test('carries the Nutri-Score and category the server attached', () => {
+        const healthScore: FoodHealthScore = {
+          nutri_score: { grade: 'b', score: null, source: 'provider' },
+          warnings: { brazil: [], chile: [], mexico: [] },
+        };
+        const item = transformNormalizedFood(
+          {
+            id: 'internal-2',
+            name: 'Juice',
+            brand: null,
+            is_custom: false,
+            provider_external_id: 'ext-456',
+            provider_type: 'openfoodfacts',
+            nutri_score_category: 'beverage',
+            health_score: healthScore,
+            default_variant: {
+              serving_size: 100,
+              serving_unit: 'ml',
+              calories: 45,
+              protein: 0,
+              carbs: 11,
+              fat: 0,
+              is_default: true,
+            },
+          },
+          'openfoodfacts'
+        );
+
+        expect(externalFoodItemToFoodInfo(item)).toMatchObject({
+          healthScore,
+          nutriScoreCategory: 'beverage',
+        });
       });
 
       test('flattens default_variant to top-level fields', () => {
