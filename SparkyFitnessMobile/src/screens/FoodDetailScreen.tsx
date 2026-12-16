@@ -270,6 +270,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   // The score is read after a change settles, so a later change or a saved edit
   // can land first; a read may set the score only if nothing replaced the food since.
   const scoreRevisionRef = useRef(0);
+  const editRevisionRef = useRef(0);
 
   const handleSetDefaultServing = useCallback(async () => {
     if (
@@ -279,6 +280,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
     ) {
       return;
     }
+    const editsBefore = editRevisionRef.current;
     try {
       await setDefaultVariant({
         foodId: food.id,
@@ -295,6 +297,14 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
       });
       const serverScore = await fetchFoodHealthScore(food.id);
       if (change !== scoreRevisionRef.current) return;
+      // An edit saved while the change was pending replaced the serving this
+      // estimate would score, so only the server's score may replace its score.
+      if (
+        serverScore === undefined &&
+        editRevisionRef.current !== editsBefore
+      ) {
+        return;
+      }
       // The score follows the default serving; estimate it here only when the
       // server's cannot be read, without the provider grade the change cleared.
       setFood((prev) => ({
@@ -447,6 +457,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   useEffect(() => {
     if (updatedItem) {
       scoreRevisionRef.current += 1;
+      editRevisionRef.current += 1;
       navigation.setParams({
         updatedItem: undefined,
         updatedSelectedVariantId: undefined,

@@ -733,7 +733,7 @@ describe('FoodDetailScreen', () => {
       warnings: { brazil: [], chile: [], mexico: [] },
     };
 
-    const setNewDefault = async (
+    const pressSetDefault = async (
       shownScore = computedGrade,
       setDefaultVariant = jest.fn().mockResolvedValue({})
     ) => {
@@ -764,11 +764,38 @@ describe('FoodDetailScreen', () => {
       const screen = renderScreen({ healthScore: shownScore });
       fireEvent.press(screen.getByText('100 g (60 cal)'));
       fireEvent.press(await screen.findByText('Set as default'));
+      return screen;
+    };
+
+    const setNewDefault = async (
+      shownScore = computedGrade,
+      setDefaultVariant = jest.fn().mockResolvedValue({})
+    ) => {
+      const screen = await pressSetDefault(shownScore, setDefaultVariant);
       await waitFor(() =>
         expect(mockFetchFoodHealthScore).toHaveBeenCalledWith('food-1')
       );
       return screen;
     };
+
+    const showSavedEdit = (
+      screen: Awaited<ReturnType<typeof pressSetDefault>>,
+      healthScore: FoodHealthScore
+    ) =>
+      screen.rerender(
+        <QueryClientProvider client={queryClient}>
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodDetailScreen
+              navigation={navigation}
+              route={
+                buildRouteWithParams({
+                  updatedItem: { ...baseItem, healthScore },
+                }) as any
+              }
+            />
+          </SafeAreaProvider>
+        </QueryClientProvider>
+      );
 
     afterEach(() => {
       mockNutriScoreOn = false;
@@ -872,26 +899,40 @@ describe('FoodDetailScreen', () => {
       );
 
       const screen = await setNewDefault(computedGrade);
-      screen.rerender(
-        <QueryClientProvider client={queryClient}>
-          <SafeAreaProvider initialMetrics={{ insets, frame }}>
-            <FoodDetailScreen
-              navigation={navigation}
-              route={
-                buildRouteWithParams({
-                  updatedItem: { ...baseItem, healthScore: providerGrade },
-                }) as any
-              }
-            />
-          </SafeAreaProvider>
-        </QueryClientProvider>
-      );
+      showSavedEdit(screen, providerGrade);
       expect(
         await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
       ).toBeTruthy();
       await act(async () => {
         answerDefaultChange(computedGrade);
       });
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
+
+    it('keeps the score of an edit saved while the default change was pending', async () => {
+      let finishDefaultChange: () => void = () => {};
+      const setDefaultVariant = jest.fn().mockReturnValueOnce(
+        new Promise<object>((resolve) => {
+          finishDefaultChange = () => resolve({});
+        })
+      );
+      mockFetchFoodHealthScore.mockResolvedValue(undefined);
+
+      const screen = await pressSetDefault(computedGrade, setDefaultVariant);
+      await waitFor(() => expect(setDefaultVariant).toHaveBeenCalled());
+      showSavedEdit(screen, providerGrade);
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        finishDefaultChange();
+      });
+      await waitFor(() =>
+        expect(mockFetchFoodHealthScore).toHaveBeenCalledWith('food-1')
+      );
 
       expect(
         screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
