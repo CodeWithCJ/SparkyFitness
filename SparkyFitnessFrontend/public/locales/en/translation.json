@@ -2106,6 +2106,7 @@
     "syncingAll": "Syncing all providers...",
     "noActiveProviders": "No active providers found to sync.",
     "alreadyRunning": "{{provider}} is already syncing.",
+    "stillRunning": "{{provider}} may still be running on the server. Check back in a few minutes.",
     "syncCompleted_one": "Successfully synchronized {{count}} provider.",
     "syncCompleted_other": "Successfully synchronized {{count}} providers.",
     "syncFailed_one": "Failed to synchronize {{count}} provider.",
