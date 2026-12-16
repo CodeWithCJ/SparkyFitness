@@ -25,7 +25,6 @@ import {
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_ROW_STYLES,
   DEFAULT_ADD_MENU_CARDS,
-  isAddMenuOptInItem,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
@@ -191,7 +190,6 @@ export const PREFERENCE_DEFAULTS = {
   addMenuCards: [...DEFAULT_ADD_MENU_CARDS] as AddMenuItemKey[],
   addMenuOrder: [...ADD_MENU_ITEM_KEYS] as AddMenuItemKey[],
   hiddenAddMenuItems: [] as AddMenuItemKey[],
-  shownOptInAddMenuItems: [] as AddMenuItemKey[],
   addMenuRowStyles: {} as AddMenuRowStyleOverrides,
   watchPageOrder: [...WATCH_PAGE_KEYS] as WatchPageKey[],
   hiddenWatchPages: [] as WatchPageKey[],
@@ -359,11 +357,6 @@ export type AppPreferencesData = {
   addMenuOrder: AddMenuItemKey[];
   /** + sheet rows turned off in Settings → Quick Actions. */
   hiddenAddMenuItems: AddMenuItemKey[];
-  /**
-   * The opt-in items (the sync items) the person turned on. They start off, so
-   * this is the list of what shows rather than what is hidden.
-   */
-  shownOptInAddMenuItems: AddMenuItemKey[];
   /** Items shown as another style than their default (list, pair or button). */
   addMenuRowStyles: AddMenuRowStyleOverrides;
   /** Swipe order of the Apple Watch app's pages; sent to the watch. */
@@ -781,36 +774,17 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             hiddenAddMenuItems: state.hiddenAddMenuItems.filter(
               (key) => !resolved.includes(key)
             ),
-            // An opt-in item given a card is turned on.
-            shownOptInAddMenuItems: [
-              ...state.shownOptInAddMenuItems,
-              ...resolved.filter(
-                (key) =>
-                  isAddMenuOptInItem(key) &&
-                  !state.shownOptInAddMenuItems.includes(key)
-              ),
-            ],
           };
         }),
       setAddMenuOrder: (order) => set({ addMenuOrder: order }),
       setAddMenuItemHidden: (key, isHidden) =>
-        set((state) =>
-          isAddMenuOptInItem(key)
-            ? {
-                shownOptInAddMenuItems: withMembership(
-                  state.shownOptInAddMenuItems,
-                  key,
-                  !isHidden
-                ),
-              }
-            : {
-                hiddenAddMenuItems: withMembership(
-                  state.hiddenAddMenuItems,
-                  key,
-                  isHidden
-                ),
-              }
-        ),
+        set((state) => ({
+          hiddenAddMenuItems: withMembership(
+            state.hiddenAddMenuItems,
+            key,
+            isHidden
+          ),
+        })),
       setAddMenuRowStyle: (key, style) =>
         set((state) => {
           const { [key]: _previous, ...rest } = state.addMenuRowStyles;
@@ -826,7 +800,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           addMenuCards: [...DEFAULT_ADD_MENU_CARDS],
           addMenuOrder: [...ADD_MENU_ITEM_KEYS],
           hiddenAddMenuItems: [],
-          shownOptInAddMenuItems: [],
           addMenuRowStyles: {},
         }),
       setWatchPageOrder: (order) => set({ watchPageOrder: order }),
@@ -1019,7 +992,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         addMenuCards: state.addMenuCards,
         addMenuOrder: state.addMenuOrder,
         hiddenAddMenuItems: state.hiddenAddMenuItems,
-        shownOptInAddMenuItems: state.shownOptInAddMenuItems,
         addMenuRowStyles: state.addMenuRowStyles,
         watchPageOrder: state.watchPageOrder,
         hiddenWatchPages: state.hiddenWatchPages,

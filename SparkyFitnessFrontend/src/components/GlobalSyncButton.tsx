@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useSyncAllMutation } from '@/hooks/Integrations/useSyncAll';
 import { cn } from '@/lib/utils';
-import { manualSyncTargets } from '@workspace/shared';
+import { MANUAL_SYNC_PROVIDERS } from '@/constants/integrationConstants';
 import { useExternalProvidersQuery } from '@/hooks/Settings/useExternalProviderSettings';
 
 const GlobalSyncButton: React.FC = () => {
@@ -32,7 +32,11 @@ const GlobalSyncButton: React.FC = () => {
     }
   };
 
-  const hasManualSyncProviders = manualSyncTargets(providers ?? []).length > 0;
+  const hasManualSyncProviders = providers?.some(
+    (p) =>
+      (MANUAL_SYNC_PROVIDERS as readonly string[]).includes(p.provider_type) &&
+      p.is_active
+  );
 
   if (!hasManualSyncProviders) return null;
 

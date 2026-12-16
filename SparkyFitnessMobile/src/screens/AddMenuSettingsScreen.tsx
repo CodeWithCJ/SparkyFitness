@@ -16,19 +16,16 @@ import { ReorderSwitchList } from '../components/ReorderSwitchList';
 import Button from '../components/ui/Button';
 import {
   ADD_MENU_CARD_LABELS,
-  ADD_MENU_ITEM_FEATURES,
   ADD_MENU_ITEM_ICONS,
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_TINTS,
   DEFAULT_ADD_MENU_CARDS,
-  isAddMenuSyncKey,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
 import { useServerConnection } from '../hooks';
 import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
 import { useAddMenuItemLabel } from '../hooks/useAddMenuItemLabel';
-import { useManualSyncProviders } from '../hooks/useManualSyncProviders';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -36,11 +33,9 @@ import type { RootStackScreenProps } from '../types/navigation';
 import {
   chunkIntoLines,
   groupRowsByStyle,
-  isAddMenuItemShown,
   mergeGroupOrder,
   placeInCardSlot,
   resolveAddMenuCards,
-  resolveRowStyle,
   rowKeys,
 } from '../utils/addMenu';
 import { resolveKeyOrder } from '../utils/reorderUtils';
@@ -74,12 +69,6 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   const hiddenAddMenuItems = useAppPreferencesStore(
     (s) => s.hiddenAddMenuItems
   );
-  const shownOptInAddMenuItems = useAppPreferencesStore(
-    (s) => s.shownOptInAddMenuItems
-  );
-  const { types: connectedSyncTypes } = useManualSyncProviders();
-  const isShown = (key: AddMenuItemKey) =>
-    isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems);
   const setAddMenuCards = useAppPreferencesStore((s) => s.setAddMenuCards);
   const setAddMenuOrder = useAppPreferencesStore((s) => s.setAddMenuOrder);
   const setAddMenuItemHidden = useAppPreferencesStore(
@@ -99,20 +88,11 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
     () =>
       groupRowsByStyle(
         rowKeys(addMenuOrder, cards).filter(
-          (key) =>
-            isAvailable(key) &&
-            isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems)
+          (key) => !hiddenAddMenuItems.includes(key)
         ),
         addMenuRowStyles
       ),
-    [
-      addMenuOrder,
-      addMenuRowStyles,
-      cards,
-      hiddenAddMenuItems,
-      isAvailable,
-      shownOptInAddMenuItems,
-    ]
+    [addMenuOrder, addMenuRowStyles, cards, hiddenAddMenuItems]
   );
   const styleOptions = useMemo(
     () => [
@@ -132,15 +112,15 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
     [t]
   );
   const rowGroups = useMemo(() => {
-    const available = rowKeys(addMenuOrder, cards).filter(isAvailable);
-    const groups = groupRowsByStyle(available, addMenuRowStyles);
+    const groups = groupRowsByStyle(
+      rowKeys(addMenuOrder, cards).filter(isAvailable),
+      addMenuRowStyles
+    );
     // Which line a pair or button lands on, counting only the ones shown.
     const lineOf = new Map<AddMenuItemKey, number>();
     for (const style of ['compact', 'action'] as const) {
       chunkIntoLines(
-        groups[style].filter((key) =>
-          isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems)
-        )
+        groups[style].filter((key) => !hiddenAddMenuItems.includes(key))
       ).forEach((keys, index) =>
         keys.forEach((key) => lineOf.set(key, index + 1))
       );
@@ -195,22 +175,14 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
         />
       ),
     });
-    // The sync items have their own section below the buttons, whatever style
-    // they are shown as, so they are not listed twice.
-    const own = (keys: AddMenuItemKey[]) =>
-      keys.filter((key) => !isAddMenuSyncKey(key));
     return {
-      list: own(groups.list).map((key) => toItem(key, 'list')),
-      compact: own(groups.compact).map((key) => toItem(key, 'compact')),
-      action: own(groups.action).map((key) => toItem(key, 'action')),
-      sync: available
-        .filter(isAddMenuSyncKey)
-        .map((key) => toItem(key, resolveRowStyle(key, addMenuRowStyles))),
+      list: groups.list.map((key) => toItem(key, 'list')),
+      compact: groups.compact.map((key) => toItem(key, 'compact')),
+      action: groups.action.map((key) => toItem(key, 'action')),
     };
   }, [
     accentColor,
     hiddenAddMenuItems,
-    shownOptInAddMenuItems,
     isAvailable,
     addMenuOrder,
     addMenuRowStyles,
@@ -231,22 +203,14 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
       })),
     [isAvailable, labelFor]
   );
-  // Only an item of a feature that is off counts here; a sync item whose
-  // service is not connected is just not listed.
-  const someFeaturesOff = ADD_MENU_ITEM_KEYS.some(
-    (key) => ADD_MENU_ITEM_FEATURES[key] != null && !isAvailable(key)
-  );
+  const someFeaturesOff = ADD_MENU_ITEM_KEYS.some((key) => !isAvailable(key));
   const isDefault =
     hiddenAddMenuItems.length === 0 &&
-    shownOptInAddMenuItems.length === 0 &&
     Object.keys(addMenuRowStyles).length === 0 &&
     cards.every((key, index) => key === DEFAULT_ADD_MENU_CARDS[index]) &&
     resolveKeyOrder(addMenuOrder, ADD_MENU_ITEM_KEYS).every(
       (key, index) => key === ADD_MENU_ITEM_KEYS[index]
     );
-
-  // Offline with no saved list of services, the section would only mislead.
-  const syncSectionVisible = connectedSyncTypes.length > 0 || isConnected;
 
   const header = useScreenHeader({
     title: t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }),
@@ -405,7 +369,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
               <ReorderSwitchList
                 items={items}
                 testIDPrefix="add-menu"
-                isEnabled={isShown}
+                isEnabled={(key) => !hiddenAddMenuItems.includes(key)}
                 onToggle={(key, enabled) => setAddMenuItemHidden(key, !enabled)}
                 onReorder={(reordered) =>
                   setAddMenuOrder(
@@ -425,51 +389,6 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
             </View>
           );
         })}
-        {syncSectionVisible && (
-          <View>
-            <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
-              {t('addMenuSettings.syncTitle', { defaultValue: 'Sync' })}
-            </Text>
-            <Text className="text-text-secondary text-sm mb-4">
-              {t('addMenuSettings.syncDescription', {
-                defaultValue:
-                  "Sync a connected service from the + menu. Only services you've connected are listed.",
-              })}
-            </Text>
-            {rowGroups.sync.length > 0 ? (
-              <ReorderSwitchList
-                items={rowGroups.sync}
-                testIDPrefix="add-menu"
-                isEnabled={isShown}
-                onToggle={(key, enabled) => setAddMenuItemHidden(key, !enabled)}
-                onReorder={(reordered) =>
-                  setAddMenuOrder(
-                    mergeGroupOrder(addMenuOrder, cards, reordered)
-                  )
-                }
-                reorderA11yLabel={(name) =>
-                  t('addMenuSettings.reorder', {
-                    defaultValue: 'Reorder {{name}}',
-                    name,
-                  })
-                }
-                reorderA11yHint={t('addMenuSettings.reorderHint', {
-                  defaultValue: 'Changes where this row sits in Quick Actions',
-                })}
-              />
-            ) : (
-              <Text
-                testID="add-menu-sync-empty"
-                className="text-text-muted text-sm"
-              >
-                {t('addMenuSettings.syncEmpty', {
-                  defaultValue:
-                    'Connect Garmin, Strava or another service on the website to sync it from here.',
-                })}
-              </Text>
-            )}
-          </View>
-        )}
         {someFeaturesOff && (
           <FeaturesOffNotice
             className="mt-4"
