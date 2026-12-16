@@ -272,19 +272,8 @@ describe('gymMachineRepository', () => {
         : { rows: [row], rowCount: 1 }
     );
     await expect(
-      createGymMachine(
-        'user-1',
-        { name: 'Leg press', plate_loaded: true },
-        'delegate-1'
-      )
+      createGymMachine('user-1', { name: 'Leg press', plate_loaded: true })
     ).rejects.toThrow('share a name with one of your bars');
-    // A diary delegate cannot read the owner-only inventory, so the owner's
-    // bar names come through the access-checked function.
-    expect(
-      query.mock.calls.find(([sql]) =>
-        sql.includes('plate_inventory_bar_names')
-      )?.[1]
-    ).toEqual(['user-1']);
     expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO'))).toBe(
       false
     );

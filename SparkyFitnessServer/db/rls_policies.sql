@@ -548,11 +548,10 @@ AS $function$
   ORDER BY x.id;
 $function$;
 
--- Plate inventories: the bar names of a person whose machines the caller may
--- manage (the owner, or a delegate with Manage Diary), so a plate-loaded
--- machine is never given one of their bars' names. SECURITY DEFINER because
--- plate_inventories is owner-only; it answers no one without diary access,
--- and the server only uses the names to refuse a clash, never returns them.
+-- Plate inventories: the owner's bar names, so their plate-loaded machine is
+-- never given one of them. Answers only the owner: the inventory is private,
+-- so a delegate gets no names and their machine save never depends on it
+-- (otherwise the clash error would let them test guessed bar names).
 CREATE OR REPLACE FUNCTION public.plate_inventory_bar_names(p_user_id uuid) RETURNS SETOF text
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -561,7 +560,7 @@ AS $function$
   FROM public.plate_inventories pi
   CROSS JOIN LATERAL jsonb_array_elements(pi.bars) AS bar
   WHERE pi.user_id = p_user_id
-    AND has_diary_access(p_user_id)
+    AND authenticated_user_id() = p_user_id
     AND bar->>'name' IS NOT NULL;
 $function$;
 

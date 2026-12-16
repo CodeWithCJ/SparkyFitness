@@ -74,8 +74,8 @@ async function fetchMachineWithClient(
 /**
  * Refuses a plate-loaded machine named like one of the person's bars:
  * exercises name both in their equipment tags, so the name must point at one.
- * The bars are read through `plate_inventory_bar_names`, since the inventory
- * is owner-only and a diary delegate would otherwise see none.
+ * `plate_inventory_bar_names` answers only the owner, so a diary delegate's
+ * save is never checked against the owner's private bars.
  */
 async function assertNoBarNameClash(
   client: PoolClient,
