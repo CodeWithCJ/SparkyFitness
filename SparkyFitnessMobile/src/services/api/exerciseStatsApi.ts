@@ -12,23 +12,25 @@ import { apiFetch } from './apiClient';
 
 const SERVICE = 'Exercise Stats API';
 
-/**
- * Cardio sessions in a date range, newest first. The server leaves strength
- * sessions out when no category is given.
- */
-export const fetchCardioSessionsPage = ({
-  startDate,
-  endDate,
-  page,
-  pageSize,
-  unitSystem,
-}: {
+interface ActivitySessionsPageRequest {
   startDate: string;
   endDate: string;
   page: number;
   pageSize: number;
-  unitSystem: 'metric' | 'imperial';
-}): Promise<ExerciseActivityQueryResponse> => {
+  unitSystem?: 'metric' | 'imperial';
+  activityGroup?: 'mobility';
+  signal?: AbortSignal;
+}
+
+const fetchActivitySessionsPage = ({
+  startDate,
+  endDate,
+  page,
+  pageSize,
+  unitSystem = 'metric',
+  activityGroup,
+  signal,
+}: ActivitySessionsPageRequest): Promise<ExerciseActivityQueryResponse> => {
   const params = new URLSearchParams({
     startDate,
     endDate,
@@ -38,12 +40,30 @@ export const fetchCardioSessionsPage = ({
     sortBy: 'entry_date',
     sortOrder: 'desc',
   });
+  if (activityGroup === 'mobility') {
+    // Older servers ignore activityGroup, so retain their exact category filter.
+    params.set('category', 'mobility');
+    params.set('activityGroup', activityGroup);
+    params.set('includeSyncedMobility', 'true');
+  }
   return apiFetch<ExerciseActivityQueryResponse>({
     endpoint: `/api/exercise-stats/query?${params.toString()}`,
     serviceName: SERVICE,
-    operation: 'fetch cardio sessions',
+    operation: activityGroup
+      ? 'fetch mobility sessions'
+      : 'fetch cardio sessions',
+    signal,
   });
 };
+
+/** Without a category filter, the server applies its default Cardio filter. */
+export const fetchCardioSessionsPage = (
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
+) => fetchActivitySessionsPage(request);
+
+export const fetchMobilitySessionsPage = (
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
+) => fetchActivitySessionsPage({ ...request, activityGroup: 'mobility' });
 
 export const fetchExerciseEntry = (
   id: string

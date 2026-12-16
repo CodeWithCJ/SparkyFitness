@@ -2089,7 +2089,7 @@
       },
       "settings": {
         "title": "Configurações do treino",
-        "askEffortSubtitle": "Mostra a tela de esforço depois de Registrar série aqui e no relógio (a mesma opção das Configurações do relógio). O descanso continua começando em Registrar série. A coluna de métrica é escolhida na tabela de séries.",
+        "askEffortSubtitle": "Mostra a tela de esforço depois de Registrar série quando a série ainda não tem esforço, aqui e no relógio (a mesma opção das Configurações do relógio). Você também pode digitá-lo ao lado de Registrar série. O descanso continua começando em Registrar série. A coluna de métrica é escolhida na tabela de séries.",
         "restTimer": "Timer de descanso",
         "restTimerSubtitle": "Duração padrão. Botões de ±15 s na barra de descanso.",
         "restShorter": "Descanso padrão mais curto",
@@ -2104,7 +2104,9 @@
         "holdLog": "Registrar no zero",
         "previousValues": "Valores anteriores",
         "previousValuesSubtitle": "Mostrados uma vez por linha na tabela.",
-        "footnote": "Um exercício por tela. A faixa no topo passa de um exercício para outro."
+        "footnote": "Um exercício por tela. A faixa no topo passa de um exercício para outro.",
+        "celebrateRecords": "Comemorar recordes",
+        "celebrateRecordsSubtitle": "Mostra o cartão de Novo recorde em tela cheia quando uma série registrada supera sua melhor marca. Com esta opção desligada, os recordes continuam sendo salvos e aparecem no resumo do treino."
       }
     }
   },
@@ -3474,7 +3476,20 @@
     "watchFinishConflictActionFinish": "Finalizar treino",
     "watchFinishConflictActionDismiss": "Fechar",
     "watchFinishConflictActionLater": "Depois",
-    "shareExercisePublicly": "Compartilhar este exercício publicamente"
+    "shareExercisePublicly": "Compartilhar este exercício publicamente",
+    "keepOnPhone": "Manter neste celular",
+    "addOtherSide": "Adicionar o outro lado",
+    "sideBoth": "Ambos os lados",
+    "sideLeft": "Lado esquerdo",
+    "sideLeftShort": "E",
+    "sideRight": "Lado direito",
+    "sideRightShort": "D",
+    "loadConvention": {
+      "label": "Cálculo do volume",
+      "total": "Carga total",
+      "per_hand": "Peso por mão",
+      "per_side": "Repetições por lado"
+    }
   },
   "cycleCard": {
     "mode": {
@@ -5239,7 +5254,8 @@
       "mealForRow": "Refeição de {{food}}: {{meal}}",
       "increaseQuantity": "Aumentar a quantidade",
       "decreaseQuantity": "Diminuir a quantidade",
-      "changeServing": "Mudar a porção de {{name}}"
+      "changeServing": "Mudar a porção de {{name}}",
+      "timeForAll": "Horário de todos os itens: {{time}}"
     },
     "actions": {
       "addAll_one": "Adicionar todos ({{count}})",
@@ -5513,7 +5529,8 @@
       "save": "Salvar",
       "reorder": "Reordenar exercícios",
       "saveAsPreset": "Salvar como treino predefinido",
-      "editWorkout": "Editar treino"
+      "editWorkout": "Editar treino",
+      "shareAsText": "Compartilhar treino como texto"
     },
     "title": {
       "edit": "Editar treino"
@@ -5521,6 +5538,13 @@
     "actions": {
       "startHere": "Iniciar o treino aqui",
       "deleteWorkout": "Excluir treino"
+    },
+    "share": {
+      "set": "Série {{number}}",
+      "warmup": "Aquecimento",
+      "reps_one": "{{count}} repetição",
+      "reps_other": "{{count}} repetições",
+      "reps_many": "{{count}} repetições"
     }
   },
   "activityDetail": {
@@ -6792,7 +6816,12 @@
       "now": "Agora",
       "today": "Hoje",
       "tomorrow": "Amanhã"
-    }
+    },
+    "severalDays": "Vários dias",
+    "targetDays": "Dias de destino (até {{max}})",
+    "copyToDays_one": "Copiar para {{count}} dia",
+    "copyToDays_other": "Copiar para {{count}} dias",
+    "copyToDays_many": "Copiar para {{count}} dias"
   },
   "ingredientRow": {
     "lastWarning": "Este é o último ingrediente. Adicione outro para poder salvar, ou use Excluir refeição para remover a refeição inteira.",
@@ -6879,7 +6908,12 @@
     "success": "Refeição copiada",
     "failed": "Falha ao copiar a refeição",
     "foodSuccess": "Alimento copiado",
-    "foodFailed": "Falha ao copiar o alimento"
+    "foodFailed": "Falha ao copiar o alimento",
+    "successDays_one": "Refeição copiada para {{count}} dia",
+    "successDays_other": "Refeição copiada para {{count}} dias",
+    "successDays_many": "Refeição copiada para {{count}} dias",
+    "failedDays": "Copiado para {{copied}} de {{total}} dias",
+    "failedDaysList": "Dias não copiados: {{days}}"
   },
   "foodDelete": {
     "failed": "Falha ao excluir o alimento",
@@ -7832,7 +7866,6 @@
       "caloriesLabel": "Calorias",
       "route": "Percurso",
       "routeA11y": "Percurso deste treino, do ponto verde ao círculo vermelho",
-      "noRoute": "Nenhum percurso GPS salvo. Treinos em ambiente fechado não têm percurso. Uma caminhada ao ar livre só tem percurso se o Apple Health o compartilhou quando o treino foi sincronizado.",
       "heartRate": "Frequência cardíaca",
       "average": "Média {{value}}",
       "peak": "Máx. {{value}}",
@@ -7888,7 +7921,28 @@
       "degreesC": "{{value}} °C",
       "degreesF": "{{value}} °F",
       "caloriesWithUnit": "{{value}} {{unit}}",
-      "paceByZoneFailed": "Falha ao carregar o ritmo por zona de frequência cardíaca"
+      "paceByZoneFailed": "Falha ao carregar o ritmo por zona de frequência cardíaca",
+      "bestEfforts": {
+        "title": "Melhores esforços",
+        "subtitle": "Seu trecho mais rápido em cada distância, encontrado dentro de qualquer corrida.",
+        "empty": "Grave ou sincronize uma corrida com rota de GPS de pelo menos 1 km para ver seus melhores esforços.",
+        "emptyMiles": "Grave ou sincronize uma corrida com rota de GPS de pelo menos 1 milha para ver seus melhores esforços.",
+        "loadFailed": "Falha ao carregar os melhores esforços",
+        "hint_one": "Busca feita em {{formattedCount}} corrida com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_other": "Busca feita em {{formattedCount}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_many": "Busca feita em {{formattedCount}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "truncated_one": "Busca feita na sua corrida com rota mais recente ({{formattedCount}}).",
+        "truncated_other": "Busca feita nas suas {{formattedCount}} corridas com rota mais recentes.",
+        "truncated_many": "Busca feita nas suas {{formattedCount}} corridas com rota mais recentes.",
+        "d1k": "1 km",
+        "d1mi": "1 milha",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Meia maratona",
+        "runTitle": "Trechos mais rápidos desta corrida",
+        "fastest": "Melhor tempo em {{distance}}",
+        "bestEver": "Sua melhor marca"
+      }
     },
     "consistency": {
       "title": "Constância nos treinos",
@@ -8382,7 +8436,8 @@
     "title": "Equipamento",
     "shoesSubtitle": "Tênis de corrida e a quilometragem de cada um",
     "platesSubtitle": "As barras e anilhas que você tem, para a calculadora de anilhas",
-    "machinesSubtitle": "Máquinas da academia e seus ajustes"
+    "machinesSubtitle": "Máquinas da academia e seus ajustes",
+    "bikesSubtitle": "Bicicletas, distância percorrida e desgaste dos componentes"
   },
   "fastingSettings": {
     "title": "Configurações de jejum",
@@ -11962,7 +12017,8 @@
     "diaryDaysKeptTitle": "Dias do diário",
     "diaryDaysKeptValue_one": "{{count}} dia de alimentação",
     "diaryDaysKeptValue_many": "{{count}} dias de alimentação",
-    "diaryDaysKeptValue_other": "{{count}} dias de alimentação"
+    "diaryDaysKeptValue_other": "{{count}} dias de alimentação",
+    "keptOnPhoneMessage": "O envio é feito em Configurações > Offline, que pergunta qual cópia manter se o servidor tiver uma diferente."
   },
   "copyFromYesterday": {
     "title": "Copiar de ontem",
@@ -12926,6 +12982,87 @@
       "choseToEnd": "Decidi encerrar antes",
       "sleepSchedule": "Horário de sono / turno de trabalho",
       "other": "Outro"
+    }
+  },
+  "bikes": {
+    "title": "Bicicletas",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "bike": "Bicicleta",
+    "noBike": "Sem bicicleta",
+    "addBike": "Adicionar bicicleta",
+    "editBike": "Editar bicicleta",
+    "name": "Nome",
+    "brand": "Marca",
+    "model": "Modelo",
+    "startingDistance": "Distância inicial ({{unit}})",
+    "useAsDefault": "Usar como minha bicicleta padrão",
+    "retire": "Aposentar",
+    "reactivate": "Reativar",
+    "retired": "Aposentada",
+    "retiredSection": "Aposentadas",
+    "rideCount_one": "{{count}} pedalada",
+    "rideCount_other": "{{count}} pedaladas",
+    "rideCount_many": "{{count}} pedaladas",
+    "lastUsed": "último uso em {{date}}",
+    "componentsDueNow_one": "{{count}} peça para trocar agora",
+    "componentsDueNow_other": "{{count}} peças para trocar agora",
+    "componentsDueNow_many": "{{count}} peças para trocar agora",
+    "componentsDueSoon_one": "{{count}} peça para trocar em breve",
+    "componentsDueSoon_other": "{{count}} peças para trocar em breve",
+    "componentsDueSoon_many": "{{count}} peças para trocar em breve",
+    "deleteTitle": "Excluir esta bicicleta?",
+    "deleteDescription": "Os componentes dela serão excluídos. As pedaladas registradas com esta bicicleta continuam no seu Diário, mas deixarão de estar vinculadas a uma bicicleta.",
+    "add": "Adicionar",
+    "edit": "Editar",
+    "loadFailed": "Não foi possível carregar suas bicicletas.",
+    "notFound": "Bicicleta não encontrada.",
+    "assignFailed": "Falha ao definir a bicicleta",
+    "empty": "Nenhuma bicicleta ainda",
+    "emptyHint": "Adicione uma bicicleta e escolha-a numa pedalada para contar a distância e acompanhar o desgaste dos componentes.",
+    "nameRequired": "Digite um nome.",
+    "startingInvalid": "Digite 0 ou mais.",
+    "useAsDefaultHint": "As novas pedaladas gravadas no app são registradas com sua bicicleta padrão.",
+    "entryLoadFailed": "Não foi possível carregar a bicicleta desta pedalada.",
+    "activityLoadFailed": "Não foi possível carregar esta atividade.",
+    "preferencesLoadFailed": "Não foi possível carregar sua unidade de distância.",
+    "updateFailed": "Falha ao atualizar a bicicleta",
+    "saveFailed": "Falha ao salvar a bicicleta",
+    "components": "Componentes",
+    "addComponent": "Adicionar componente",
+    "editComponent": "Editar componente",
+    "noComponents": "Nenhum componente ainda. Adicione uma corrente, pneus ou pastilhas de freio para acompanhar o desgaste deles.",
+    "componentHistory": "Histórico",
+    "componentNotFound": "Componente não encontrado.",
+    "componentFailed": "Falha ao atualizar o componente",
+    "componentUsage": "{{distance}} {{unit}} · {{time}} desde {{date}}",
+    "historyUsage": "{{distance}} {{unit}} · de {{from}} a {{to}}",
+    "expectedLife": "Vida útil prevista: {{limits}}",
+    "wearPercent": "{{percent}}% de desgaste",
+    "dueSoon": "Trocar em breve",
+    "dueNow": "Trocar agora",
+    "replace": "Substituir",
+    "retireComponent": "Aposentar",
+    "replaceTitle": "Substituir {{name}}?",
+    "replaceMessage": "A peça antiga fica no histórico e a nova começa a contar a partir de hoje.",
+    "retireTitle": "Aposentar {{name}}?",
+    "retireMessage": "A peça para de contar e vai para o histórico. Adicione uma peça nova quando fizer a troca.",
+    "deleteComponentTitle": "Excluir este componente?",
+    "deleteComponentDescription": "O desgaste dele será perdido. Para mantê-lo no histórico, aposente-o em vez de excluir.",
+    "componentTypeLabel": "Tipo",
+    "installedOn": "Instalado em",
+    "lifeDistance": "Vida útil prevista ({{unit}})",
+    "lifeHours": "Vida útil prevista (horas)",
+    "lifeInvalid": "Digite um número maior que 0.",
+    "lifeRequired": "Defina uma distância, um número de horas ou os dois.",
+    "lifeHint": "Com os dois definidos, a peça precisa ser trocada quando qualquer um deles for atingido.",
+    "componentType": {
+      "chain": "Corrente",
+      "cassette": "Cassete",
+      "tires": "Pneus",
+      "brakePads": "Pastilhas de freio",
+      "cables": "Cabos",
+      "barTape": "Fita de guidão",
+      "custom": "Personalizado"
     }
   }
 }

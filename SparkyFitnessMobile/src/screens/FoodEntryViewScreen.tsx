@@ -979,7 +979,9 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     ]) as [string, string, string, string, string];
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const viewCalories = roundedEnergy(
     scaledValue(entry.calories, entry),

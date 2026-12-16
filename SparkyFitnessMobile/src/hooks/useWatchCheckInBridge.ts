@@ -132,7 +132,12 @@ import {
 import { presetName } from '../components/recording/IntervalSetup';
 import { programWorkoutLabel } from '../components/recording/RunProgramCard';
 import { getAppLocale } from '../localization';
-import { normalizeEnergyUnit, sleepScoreOf } from '@workspace/shared';
+import {
+  hasMeasuredSleepStages,
+  normalizeEnergyUnit,
+  sleepScoreOf,
+} from '@workspace/shared';
+import { finiteNumberOr, finiteNumberOrNull } from '../utils/watchPayload';
 
 /** Saved workouts the watch may start. Presets with no exercises are omitted:
  * the server rejects a session that has none. */
@@ -179,7 +184,9 @@ export function suggestedExercisesForWatch(
 
 /** Clamps a goal-progress fraction to 0...1 — passing a goal always reads as 1. */
 function goalProgress(consumed: number, goal: number): number {
-  if (goal <= 0) return 0;
+  if (!Number.isFinite(consumed) || !Number.isFinite(goal) || goal <= 0) {
+    return 0;
+  }
   return Math.max(0, Math.min(1, consumed / goal));
 }
 
@@ -252,7 +259,7 @@ export function resolveWatchBodyMetrics(
       latestPriorBodyFat = validBf;
       latestPriorBodyFatDay = day;
     }
-    if (row?.weight != null && row.weight > 0) {
+    if (row?.weight != null && Number.isFinite(row.weight) && row.weight > 0) {
       history.push({
         day,
         weightKg: row.weight,
@@ -524,7 +531,12 @@ function extractCreatedWaterEntryId(response: unknown): string | null {
  *
  * Runs on iOS and Android; a no-op where the watch module is absent.
  */
-export function useWatchCheckInBridge(enabled: boolean): void {
+export function useWatchCheckInBridge(
+  enabled: boolean,
+  outboundEnabled: boolean = true
+): void {
+  const outboundActive = enabled && outboundEnabled;
+  const outboundActiveRef = useRef(outboundActive);
   // Ordinary phone-write acks relayed inside the application context (which is
   // latest-value-only and survives the watch app being asleep). Direct watch
   // acks are kept separately in `directAcksRef` with full provenance so they
@@ -547,6 +559,12 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // Increments on every `pushContext` call, so each one can tell whether it is
   // still the newest by the time it has something to send.
   const pushGenerationRef = useRef(0);
+  useEffect(() => {
+    outboundActiveRef.current = outboundActive;
+    if (!outboundActive) {
+      pushGenerationRef.current += 1;
+    }
+  }, [outboundActive]);
   // Guards against a queued transfer being delivered twice — WatchConnectivity
   // makes no once-only promise.
   const handledClientIdsRef = useRef<Set<string>>(new Set());
@@ -642,7 +660,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   const { t } = useTranslation();
   // Units for the custom nutrients the Goals page may list. Rides the same
   // cached query the nutrition screens use.
-  const { customNutrients } = useCustomNutrients({ enabled });
+  const { customNutrients } = useCustomNutrients({ enabled: outboundActive });
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'lbs' ||
     preferences?.default_weight_unit === 'st_lbs'
@@ -689,8 +707,8 @@ export function useWatchCheckInBridge(enabled: boolean): void {
         : null,
     [paceReferenceOnWatch, paceReferenceRace, programStatus]
   );
-  const zone2Band = useZone2HeartRateBand(enabled);
-  const heartRateZoneFloors = useWatchHeartRateZoneFloors(enabled);
+  const zone2Band = useZone2HeartRateBand(outboundActive);
+  const heartRateZoneFloors = useWatchHeartRateZoneFloors(outboundActive);
   const runPlans = useMemo(
     () =>
       buildWatchRunPlans(
@@ -705,13 +723,15 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       ),
     [t, programStatus, programEnabled, watchPaceRanges, zone2Band]
   );
-  const { presets } = useWorkoutPresets({ enabled });
+  const { presets } = useWorkoutPresets({ enabled: outboundActive });
   // Not read while Fasting is off in the app. The watch is then told there is
   // no fast, whatever is cached, with `fastKnown: true`: a push that carries
   // neither `fast` nor `fastKnown` keeps the watch's last fast (a `fast: null`
   // is stripped on its way to the Apple Watch), which would leave a clock
   // running on a complication.
-  const fastQuery = useCurrentFast({ enabled: enabled && !fastingOff });
+  const fastQuery = useCurrentFast({
+    enabled: outboundActive && !fastingOff,
+  });
   const fast = fastQuery.data;
   const fastRenderedUpdatedAt = fastQuery.dataUpdatedAt ?? 0;
   const watchFast = useMemo(
@@ -722,7 +742,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     () => startableWorkoutsForWatch(presets),
     [presets]
   );
-  const { recentExercises, topExercises } = useSuggestedExercises({ enabled });
+  const { recentExercises, topExercises } = useSuggestedExercises({
+    enabled: outboundActive,
+  });
   const suggestedExercises = useMemo(
     () => suggestedExercisesForWatch(recentExercises, topExercises),
     [recentExercises, topExercises]
@@ -779,14 +801,14 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   const { summary: dailySummary, dataUpdatedAt: dailySummaryHookUpdatedAt } =
     useDailySummary({
       date: summaryDate,
-      enabled,
+      enabled: outboundActive,
     });
   const dailySummaryRenderedUpdatedAt = dailySummaryHookUpdatedAt ?? 0;
 
   // What the diary's plan banner offers today, so the watch's workout page can
   // put it first. Same query and completion rule as that banner.
   const { plans: activePlans } = useActiveWorkoutPlans(summaryDate, {
-    enabled,
+    enabled: outboundActive,
   });
   const dayExerciseEntries = dailySummary?.exerciseEntries;
   const scheduledWorkouts = useMemo(
@@ -827,7 +849,10 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // an empty ring for today while the Goals page next to it said "not synced
   // yet" — the same page/complication divergence we chased before, in reverse.
   const calorieGoalProgress = dailySummary
-    ? balance && balance.goal > 0
+    ? balance &&
+      Number.isFinite(balance.goal) &&
+      balance.goal > 0 &&
+      Number.isFinite(balance.progress)
       ? Math.max(0, Math.min(1, balance.progress / 100))
       : 0
     : null;
@@ -845,31 +870,35 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // ring, burned on the right. Null rather than 0 while the summary is still
   // loading, so the watch can show dashes instead of a convincing-looking
   // zero it has no way to tell apart from a real "nothing logged yet".
-  const caloriesConsumed = balance?.eaten ?? null;
-  const caloriesBurned = balance?.burned ?? null;
-  const caloriesRemaining = balance?.remaining ?? null;
-  const proteinConsumed = dailySummary?.protein.consumed ?? null;
-  const proteinGoal = dailySummary?.protein.goal ?? null;
-  const carbsConsumed = dailySummary?.carbs.consumed ?? null;
-  const carbsGoal = dailySummary?.carbs.goal ?? null;
-  const fatConsumed = dailySummary?.fat.consumed ?? null;
-  const fatGoal = dailySummary?.fat.goal ?? null;
+  const caloriesConsumed = finiteNumberOrNull(balance?.eaten);
+  const caloriesBurned = finiteNumberOrNull(balance?.burned);
+  const caloriesRemaining = finiteNumberOrNull(balance?.remaining);
+  const proteinConsumed = finiteNumberOrNull(dailySummary?.protein.consumed);
+  const proteinGoal = finiteNumberOrNull(dailySummary?.protein.goal);
+  const carbsConsumed = finiteNumberOrNull(dailySummary?.carbs.consumed);
+  const carbsGoal = finiteNumberOrNull(dailySummary?.carbs.goal);
+  const fatConsumed = finiteNumberOrNull(dailySummary?.fat.consumed);
+  const fatGoal = finiteNumberOrNull(dailySummary?.fat.goal);
 
   // Today's water totals for the watch's Water page bottle — same
   // `dailySummary` object as the phone's own hydration gauge reads, so the
   // two never disagree.
-  const waterConsumedMl = dailySummary?.waterConsumed ?? null;
-  const waterGoalMl = dailySummary?.waterGoal ?? null;
+  const waterConsumedMl = finiteNumberOrNull(dailySummary?.waterConsumed);
+  const waterGoalMl = finiteNumberOrNull(dailySummary?.waterGoal);
   const stepGoal =
-    dailySummary?.stepsGoal && dailySummary.stepsGoal > 0
+    dailySummary?.stepsGoal != null &&
+    Number.isFinite(dailySummary.stepsGoal) &&
+    dailySummary.stepsGoal > 0
       ? dailySummary.stepsGoal
       : DEFAULT_WATCH_STEP_GOAL;
   // The part of the total that came from logged food's water. Sent only when
   // food water counts toward intake (the same setting the phone's gauge
   // follows), so the watch shows the line only for people who opted in.
-  const waterFromFoodMl = watchWaterFromFoodMl(
-    preferences?.add_food_water_to_intake,
-    dailySummary?.waterFromFood
+  const waterFromFoodMl = finiteNumberOrNull(
+    watchWaterFromFoodMl(
+      preferences?.add_food_water_to_intake,
+      dailySummary?.waterFromFood
+    )
   );
   // The app's globally configured display unit (independent of any one
   // container's own unit) — same source and fallback as the phone's own
@@ -884,7 +913,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     queryKey: waterContainersQueryKey,
     queryFn: fetchWaterContainers,
     staleTime: Infinity,
-    enabled,
+    enabled: outboundActive,
   });
 
   // Today's individual logged drinks, for the watch's water log view. Keyed
@@ -894,7 +923,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     useQuery({
       queryKey: waterIntakeLogQueryKey(summaryDate),
       queryFn: () => fetchWaterIntakeLog(summaryDate),
-      enabled,
+      enabled: outboundActive,
     });
   const waterLogRenderedUpdatedAt = waterLogHookUpdatedAt ?? 0;
 
@@ -907,7 +936,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   const { data: activeMedications } = useQuery({
     queryKey: medicationsListQueryKey({ activeOnly: true }),
     queryFn: () => listMedications({ activeOnly: true }),
-    enabled: enabled && !medicationsOff,
+    enabled: outboundActive && !medicationsOff,
   });
   const {
     data: medicationEntries,
@@ -918,7 +947,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       toDate: summaryDate,
     }),
     queryFn: () => listEntries({ fromDate: summaryDate, toDate: summaryDate }),
-    enabled: enabled && !medicationsOff,
+    enabled: outboundActive && !medicationsOff,
   });
   const medicationEntriesRenderedUpdatedAt =
     medicationEntriesHookUpdatedAt ?? 0;
@@ -1026,22 +1055,38 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   ]);
 
   const { wakeUp: mainSleep, naps: sleepNaps } = useSleepDay(summaryDate, {
-    enabled,
+    enabled: outboundActive,
   });
   const profileTimezone = preferences?.timezone ?? null;
   const watchSleep: WatchSleepSnapshotPayload | null = useMemo(() => {
     if (!mainSleep && sleepNaps.length === 0) return null;
+    const roundOrNull = (value: number | null | undefined): number | null => {
+      const finite = finiteNumberOrNull(value);
+      return finite != null ? Math.round(finite) : null;
+    };
     const napSeconds = sleepNaps.reduce(
-      (sum, nap) => sum + Math.max(0, nap.time_asleep_in_seconds ?? 0),
+      (sum, nap) =>
+        sum + Math.max(0, finiteNumberOr(nap.time_asleep_in_seconds, 0)),
       0
     );
     const mainAsleepSeconds = mainSleep
-      ? Math.max(0, mainSleep.time_asleep_in_seconds ?? 0)
+      ? Math.max(0, finiteNumberOr(mainSleep.time_asleep_in_seconds, 0))
       : 0;
+    // An unstaged night's 0 deep, REM and light are not sent as measurements.
+    const staged =
+      mainSleep != null &&
+      hasMeasuredSleepStages({
+        deep_sleep_seconds: finiteNumberOrNull(mainSleep.deep_sleep_seconds),
+        light_sleep_seconds: finiteNumberOrNull(mainSleep.light_sleep_seconds),
+        rem_sleep_seconds: finiteNumberOrNull(mainSleep.rem_sleep_seconds),
+      });
     const mainInBedSeconds = mainSleep
       ? Math.max(
           0,
-          mainSleep.duration_in_seconds ?? mainSleep.time_asleep_in_seconds ?? 0
+          finiteNumberOr(
+            mainSleep.duration_in_seconds ?? mainSleep.time_asleep_in_seconds,
+            0
+          )
         )
       : 0;
     const zone = mainSleep
@@ -1057,40 +1102,16 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       day: summaryDate,
       totalSeconds: Math.round(mainAsleepSeconds + napSeconds),
       timeInBedSeconds: Math.round(mainInBedSeconds),
-      sleepScore:
-        mainSleep && sleepScoreOf(mainSleep) != null
-          ? Math.round(sleepScoreOf(mainSleep) ?? 0)
-          : null,
+      sleepScore: mainSleep ? roundOrNull(sleepScoreOf(mainSleep)) : null,
       bedtime: bedtime === '—' ? '' : bedtime,
       wakeTime: wakeTime === '—' ? '' : wakeTime,
-      deepSeconds:
-        mainSleep?.deep_sleep_seconds != null
-          ? Math.round(mainSleep.deep_sleep_seconds)
-          : null,
-      remSeconds:
-        mainSleep?.rem_sleep_seconds != null
-          ? Math.round(mainSleep.rem_sleep_seconds)
-          : null,
-      lightSeconds:
-        mainSleep?.light_sleep_seconds != null
-          ? Math.round(mainSleep.light_sleep_seconds)
-          : null,
-      awakeSeconds:
-        mainSleep?.awake_sleep_seconds != null
-          ? Math.round(mainSleep.awake_sleep_seconds)
-          : null,
-      restingHeartRate:
-        mainSleep?.resting_heart_rate != null
-          ? Math.round(mainSleep.resting_heart_rate)
-          : null,
-      hrvMs:
-        mainSleep?.avg_overnight_hrv != null
-          ? Math.round(mainSleep.avg_overnight_hrv)
-          : null,
-      spo2:
-        mainSleep?.average_spo2_value != null
-          ? Math.round(mainSleep.average_spo2_value)
-          : null,
+      deepSeconds: staged ? roundOrNull(mainSleep?.deep_sleep_seconds) : null,
+      remSeconds: staged ? roundOrNull(mainSleep?.rem_sleep_seconds) : null,
+      lightSeconds: staged ? roundOrNull(mainSleep?.light_sleep_seconds) : null,
+      awakeSeconds: roundOrNull(mainSleep?.awake_sleep_seconds),
+      restingHeartRate: roundOrNull(mainSleep?.resting_heart_rate),
+      hrvMs: roundOrNull(mainSleep?.avg_overnight_hrv),
+      spo2: roundOrNull(mainSleep?.average_spo2_value),
       napCount: sleepNaps.length,
       napSeconds: Math.round(napSeconds),
     };
@@ -1110,17 +1131,27 @@ export function useWatchCheckInBridge(enabled: boolean): void {
         return [
           {
             name: summary.name,
-            durationMinutes: Math.round(Number(summary.duration) || 0),
-            calories: Math.round(Number(getSessionCalories(entry)) || 0),
+            durationMinutes: Math.round(
+              finiteNumberOr(Number(summary.duration), 0)
+            ),
+            calories: Math.round(
+              finiteNumberOr(Number(getSessionCalories(entry)), 0)
+            ),
           },
         ];
       });
       return {
         day: summaryDate,
-        minutes: Math.round(dailySummary.exerciseMinutes || 0),
-        minutesGoal: Math.round(dailySummary.exerciseMinutesGoal || 0),
-        calories: Math.round(dailySummary.otherExerciseCalories || 0),
-        caloriesGoal: Math.round(dailySummary.exerciseCaloriesGoal || 0),
+        minutes: Math.round(finiteNumberOr(dailySummary.exerciseMinutes, 0)),
+        minutesGoal: Math.round(
+          finiteNumberOr(dailySummary.exerciseMinutesGoal, 0)
+        ),
+        calories: Math.round(
+          finiteNumberOr(dailySummary.otherExerciseCalories, 0)
+        ),
+        caloriesGoal: Math.round(
+          finiteNumberOr(dailySummary.exerciseCaloriesGoal, 0)
+        ),
         sessionCount: loggedSessions.length,
         sessions: loggedSessions.slice(0, 3),
       };
@@ -1276,7 +1307,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   }, []);
 
   const pushContext = useCallback(async (): Promise<void> => {
-    if (!WatchConnectivity) return;
+    if (!WatchConnectivity || !outboundActiveRef.current) return;
     // Claimed before the first await, checked again before publishing: this
     // is a latest-only guard, so an older push that finishes late is dropped
     // rather than overwriting a newer one.
@@ -1468,14 +1499,18 @@ export function useWatchCheckInBridge(enabled: boolean): void {
         runVoiceCues: recording.audioCues,
         appLanguage: getAppLocale(),
         runAutoPause: recording.autoPause,
-        runCheckInMinutes: recording.checkInMinutes,
-        ...(recording.heartRateBand
+        runCheckInMinutes: finiteNumberOrNull(recording.checkInMinutes),
+        ...(recording.heartRateBand &&
+        Number.isFinite(recording.heartRateBand.minBpm) &&
+        Number.isFinite(recording.heartRateBand.maxBpm)
           ? {
               runHeartRateMinBpm: recording.heartRateBand.minBpm,
               runHeartRateMaxBpm: recording.heartRateBand.maxBpm,
             }
           : {}),
-        ...(recording.paceBand
+        ...(recording.paceBand &&
+        Number.isFinite(recording.paceBand.minSecondsPerKm) &&
+        Number.isFinite(recording.paceBand.maxSecondsPerKm)
           ? {
               runPaceMinSecondsPerKm: recording.paceBand.minSecondsPerKm,
               runPaceMaxSecondsPerKm: recording.paceBand.maxSecondsPerKm,
@@ -1498,7 +1533,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
           ? { fast: watchFast, fastKnown: true }
           : {}),
         steps:
-          todayRow?.steps != null && todayRow.steps >= 0
+          todayRow?.steps != null &&
+          Number.isFinite(todayRow.steps) &&
+          todayRow.steps >= 0
             ? { day: today, count: Math.round(todayRow.steps) }
             : null,
         stepGoal,
@@ -1513,9 +1550,17 @@ export function useWatchCheckInBridge(enabled: boolean): void {
 
       // Superseded while the fetch above was in flight — a newer push has
       // already sent, or is about to, from fresher state than this one holds.
-      if (generation !== pushGenerationRef.current) return;
+      if (
+        !outboundActiveRef.current ||
+        generation !== pushGenerationRef.current
+      )
+        return;
       if ((await getActiveServerConfigId()) !== workoutServerId) return;
-      if (generation !== pushGenerationRef.current) return;
+      if (
+        !outboundActiveRef.current ||
+        generation !== pushGenerationRef.current
+      )
+        return;
 
       await WatchConnectivity.updateContext(context);
 
@@ -1620,9 +1665,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   useEffect(
     () =>
       onRecordingPreferenceChange(() => {
-        if (enabled) void pushContextRef.current();
+        if (outboundActiveRef.current) void pushContextRef.current();
       }),
-    [enabled]
+    []
   );
 
   const ensureAckStateHydrated = useCallback((): Promise<void> => {
@@ -2947,6 +2992,20 @@ export function useWatchCheckInBridge(enabled: boolean): void {
         }
         return latest;
       };
+      // When this hook's outbound queries are disabled (or `forceIfMissing` is
+      // set for a feature-gated query like fasting), cancel any pre-write
+      // in-flight fetch, mark cached data invalidated, and stamp Date.now() so
+      // a direct ack cannot accompany stale cached data once re-enabled.
+      const resolveDirectAckWatermark = async (
+        queryKey: readonly unknown[],
+        forceIfMissing: boolean = !outboundActiveRef.current
+      ): Promise<number> => {
+        const activeUpdatedAt = maxActiveUpdatedAt(queryKey);
+        if (activeUpdatedAt > 0 || !forceIfMissing) return activeUpdatedAt;
+        await queryClient.cancelQueries({ queryKey });
+        await queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+        return Date.now();
+      };
       const recordDirectAck = async (
         entry: Omit<
           DirectAckEntry,
@@ -3040,7 +3099,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             medRefetchSucceeded &&
             summaryDateRef.current === today
           ) {
-            const medWatermark = maxActiveUpdatedAt(
+            const medWatermark = await resolveDirectAckWatermark(
               medicationEntriesQueryKey({ fromDate: today, toDate: today })
             );
             const recorded = await recordDirectAck({
@@ -3187,10 +3246,10 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             waterRefetchSucceeded &&
             summaryDateRef.current === today
           ) {
-            const summaryWatermark = maxActiveUpdatedAt(
+            const summaryWatermark = await resolveDirectAckWatermark(
               dailySummaryQueryKey(today)
             );
-            const waterLogWatermark = maxActiveUpdatedAt(
+            const waterLogWatermark = await resolveDirectAckWatermark(
               waterIntakeLogQueryKey(today)
             );
             const recorded = await recordDirectAck({
@@ -3276,25 +3335,13 @@ export function useWatchCheckInBridge(enabled: boolean): void {
             );
           }
           if (directClientId && fastingRefetchSucceeded) {
-            // While Fasting is off nothing reads the current fast, so there is
-            // no refetch to wait for: the ack then waits for a fast read after
-            // this write, not for the one already cached when Fasting is
-            // turned back on. A read still on its way started before the
-            // write and could end after it, so it is dropped first (the cache
-            // keeps its older answer). Dropping it puts back the state from
-            // before that read, invalidation included, so the fast is marked
-            // again: turning Fasting back on then reads it.
-            let fastWatermark = maxActiveUpdatedAt(fastingCurrentQueryKey);
-            if (fastWatermark === 0) {
-              await queryClient.cancelQueries({
-                queryKey: fastingCurrentQueryKey,
-              });
-              await queryClient.invalidateQueries({
-                queryKey: fastingCurrentQueryKey,
-                refetchType: 'none',
-              });
-              fastWatermark = Date.now();
-            }
+            // While Fasting is off or outbound is disabled nothing reads the
+            // current fast, so the watermark waits for a fresh read after this
+            // write rather than matching a stale cached answer.
+            const fastWatermark = await resolveDirectAckWatermark(
+              fastingCurrentQueryKey,
+              true
+            );
             const recorded = await recordDirectAck({
               clientId: directClientId,
               ownerId: expectedOwnerId ?? '',
@@ -3359,6 +3406,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
     pushContext,
     catchUpToToday,
     reconcilePendingCancelledQueuedTaps,
+    outboundActive,
   });
   useEffect(() => {
     handlersRef.current = {
@@ -3371,6 +3419,7 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       pushContext,
       catchUpToToday,
       reconcilePendingCancelledQueuedTaps,
+      outboundActive,
     };
   });
 
@@ -3464,7 +3513,9 @@ export function useWatchCheckInBridge(enabled: boolean): void {
       );
       claimPendingDirectSyncNotices();
       void handlersRef.current.reconcilePendingCancelledQueuedTaps();
-      void handlersRef.current.pushContext();
+      if (handlersRef.current.outboundActive) {
+        void handlersRef.current.pushContext();
+      }
     });
     const uploadsConfirmedUnsub = subscribeUploadsConfirmed(() => {
       void handlersRef.current.reconcilePendingCancelledQueuedTaps();
@@ -3490,8 +3541,12 @@ export function useWatchCheckInBridge(enabled: boolean): void {
   // covers the second push after a day rollover, once react-query has fetched
   // the new day.
   useEffect(() => {
-    if (!enabled || !WatchConnectivity || !WatchConnectivity.isSupported())
+    if (
+      !outboundActive ||
+      !WatchConnectivity ||
+      !WatchConnectivity.isSupported()
+    )
       return;
     void pushContext();
-  }, [enabled, pushContext]);
+  }, [outboundActive, pushContext]);
 }

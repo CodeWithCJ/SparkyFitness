@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FASTING_PRESETS } from '@/constants/fastingPresets';
+import { FASTING_MEAL_DURATION_OPTIONS } from '@workspace/shared';
 import {
   useFastingPreferences,
   useUpdateFastingPreferencesMutation,
@@ -54,6 +55,9 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
   const [preEndAlertMinutes, setPreEndAlertMinutes] = useState(
     preferences.pre_end_alert_minutes ?? 30
   );
+  const [mealDurationMinutes, setMealDurationMinutes] = useState<number>(
+    preferences.meal_duration_minutes ?? 0
+  );
   const [eatingWindowAlert, setEatingWindowAlert] = useState(
     preferences.eating_window_alert ?? true
   );
@@ -77,6 +81,7 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
         calorie_threshold: Math.min(500, Math.round(calorieThreshold)),
         pre_end_alert_minutes: preEndAlertMinutes,
         eating_window_alert: eatingWindowAlert,
+        meal_duration_minutes: mealDurationMinutes,
       });
       toast({
         title: t('settings.preferences.successTitle', 'Success'),
@@ -240,6 +245,47 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
             )}
           </p>
         </div>
+
+        {/* Meal duration (#4046): only used by automatic fasting */}
+        {autoCalculate && (
+          <div className="space-y-2">
+            <Label htmlFor="meal-duration-minutes">
+              {t('fasting.settings.mealDuration', 'Meal duration')}
+            </Label>
+            <Select
+              value={String(mealDurationMinutes)}
+              onValueChange={(value) => setMealDurationMinutes(Number(value))}
+            >
+              <SelectTrigger id="meal-duration-minutes">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {/* A value saved through the API may not be a preset. */}
+                {[
+                  ...new Set<number>([
+                    ...FASTING_MEAL_DURATION_OPTIONS,
+                    mealDurationMinutes,
+                  ]),
+                ].map((minutes) => (
+                  <SelectItem key={minutes} value={String(minutes)}>
+                    {minutes === 0
+                      ? t('fasting.settings.mealDurationOff', 'Off')
+                      : t('fasting.settings.mealDurationMinutes', {
+                          defaultValue: '{{minutes}} min',
+                          minutes,
+                        })}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'fasting.settings.mealDurationHint',
+                'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.'
+              )}
+            </p>
+          </div>
+        )}
 
         {/* Pre-End Alert Minutes */}
         <div className="space-y-2">

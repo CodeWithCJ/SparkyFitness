@@ -107,7 +107,7 @@ describe('NutritionSummaryCard net carbs summary', () => {
 
     expect(screen.getByText('Net Carbs')).toBeInTheDocument();
     expect(screen.getByText('22.0g')).toBeInTheDocument();
-    expect(screen.getByText('of 50.0g')).toBeInTheDocument();
+    expect(screen.getByText('of 25.0g')).toBeInTheDocument();
   });
 });
 

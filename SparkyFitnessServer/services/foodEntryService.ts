@@ -16,6 +16,12 @@ import type {
 } from '../types/nutrition.js';
 import mealTypeRepository from '../models/mealType.js';
 import goalRepository from '../models/goalRepository.js';
+import goalService from './goalService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -920,6 +926,23 @@ async function createFoodEntry(
       entryWithUser,
       actingUserId
     );
+    if (isUserInitiatedWebhookSource(entryWithUser.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'food.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryWithUser.entry_date,
+          meal_type: newEntry?.meal_type ?? entryWithUser.meal_type,
+          food_name: newEntry?.food_name ?? entryWithUser.food_name,
+          calories: newEntry?.calories ?? entryWithUser.calories,
+          protein: newEntry?.protein ?? entryWithUser.protein,
+          carbs: newEntry?.carbs ?? entryWithUser.carbs,
+          fat: newEntry?.fat ?? entryWithUser.fat,
+        },
+        resolveWebhookInterface(entryWithUser.source)
+      );
+    }
     return newEntry;
   } catch (error) {
     log(
@@ -3825,6 +3848,7 @@ async function exportAllDiaryEntriesToCSVStream(
         waterEntries,
         exerciseEntries,
         waterIntakeLogs,
+        resolvedGoalsByDate,
       ] = await Promise.all([
         foodRepository.getDailyNutritionSummariesByDates(userId, uniqueDates),
         measurementRepository.getWaterIntakesByDates(userId, uniqueDates),
@@ -3837,6 +3861,9 @@ async function exportAllDiaryEntriesToCSVStream(
           null
         ),
         measurementRepository.getWaterIntakeLogsByDates(userId, uniqueDates),
+        goalService
+          .getUserGoalsForRange(userId, minDate, maxDate, true)
+          .catch(() => ({}) as Record<string, unknown>),
       ]);
 
       const summariesCache = new Map();
@@ -3867,7 +3894,9 @@ async function exportAllDiaryEntriesToCSVStream(
 
         summariesCache.set(dateStr, {
           nutrition,
-          goal: getGoalForDate(dateStr),
+          goal:
+            (resolvedGoalsByDate as Record<string, unknown>)[dateStr] ??
+            getGoalForDate(dateStr),
           waterTotal,
           caloriesBurned,
           drinkLogs,
@@ -4202,9 +4231,21 @@ async function exportAllDiaryEntriesToCSVStream(
           currentDateProcessed,
         ]);
 
+      const resolvedLastGoalMap = await goalService
+        .getUserGoalsForRange(
+          userId,
+          currentDateProcessed,
+          currentDateProcessed,
+          true
+        )
+        .catch(() => ({}) as Record<string, unknown>);
+
       const sumData = {
         nutrition: lastSummary,
-        goal: getGoalForDate(currentDateProcessed),
+        goal:
+          (resolvedLastGoalMap as Record<string, unknown>)[
+            currentDateProcessed
+          ] ?? getGoalForDate(currentDateProcessed),
         waterTotal: parseFloat(String(water?.water_ml)) || 0,
         caloriesBurned: caloriesBurned,
         drinkLogs: lastDateDrinkLogs,

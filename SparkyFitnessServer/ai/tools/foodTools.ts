@@ -11,7 +11,9 @@ import {
   addDays,
   getConversionFactor,
   prefillEntryTime,
+  toDisplayCarbs,
   todayInZone,
+  type CarbDisplayBasis,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import foodCoreService from '../../services/foodCoreService.js';
@@ -906,16 +908,43 @@ async function searchFoodInternal(
   return buildPaginatedResult(rows.map(projectFoodItem), totalCount, offset);
 }
 
+async function getUserCarbDisplayBasis(
+  userId: string
+): Promise<CarbDisplayBasis> {
+  try {
+    const prefs = await preferenceService.getUserPreferences(
+      actorUserIdFor(userId),
+      userId
+    );
+    if (
+      prefs?.carb_display_basis === 'excluding_fiber' ||
+      prefs?.show_net_carbs === true
+    ) {
+      return 'excluding_fiber';
+    }
+  } catch {
+    // Fall back to default 'total' when preferences are unavailable.
+  }
+  return 'total';
+}
+
 // One food in a search_food / list_frequent_foods reply.
 function formatFoodSearchItem(
   f: ReturnType<typeof projectFoodItem>,
-  days: number
+  days: number,
+  carbBasis: CarbDisplayBasis = 'total'
 ): string {
   const v = f.variants[0];
   let text = `**${f.name}**`;
   if (f.brand) text += ` (${f.brand})`;
   if (v) {
-    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | C: ${roundNutrient(v.carbs)}g | F: ${roundNutrient(v.fat)}g`;
+    const displayCarbs = toDisplayCarbs(
+      Number(v.carbs ?? 0),
+      Number(v.dietary_fiber ?? 0),
+      carbBasis
+    );
+    const carbPrefix = carbBasis === 'excluding_fiber' ? 'Net C' : 'C';
+    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | ${carbPrefix}: ${roundNutrient(displayCarbs)}g | F: ${roundNutrient(v.fat)}g`;
     if (v.source === 'ai_estimate') {
       text += ` | AI estimate${v.ai_confidence ? ` (${v.ai_confidence} confidence)` : ''}`;
     }
@@ -993,19 +1022,25 @@ export async function getNutritionalSummaryRows(
     startDate,
     endDate
   );
+  const carbBasis = await getUserCarbDisplayBasis(userId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return rows.map((row: any) => {
     const calories = Number(row.calories || 0);
     // Display rows for the MCP tools (callers only print them): day sums of
     // scaled entries carry float noise.
     const nutrient = (value: unknown) => roundNutrient(Number(value || 0));
+    const displayCarbs = toDisplayCarbs(
+      Number(row.carbs || 0),
+      Number(row.fiber || 0),
+      carbBasis
+    );
     return {
       entry_date: dayString(row.entry_date),
       calories: roundEnergy(
         energyUnit === 'kJ' ? convertEnergy(calories, 'kcal', 'kJ') : calories
       ),
       protein: nutrient(row.protein),
-      carbs: nutrient(row.carbs),
+      carbs: nutrient(displayCarbs),
       fat: nutrient(row.fat),
       saturated_fat: nutrient(row.saturated_fat),
       polyunsaturated_fat: nutrient(row.polyunsaturated_fat),
@@ -1500,11 +1535,12 @@ Actions:
                 return `No food matching "${args.food_name}" was logged in the last ${days} days. Search again without used_only to see every matching food.`;
               }
               const title = `Food Search: "${args.food_name}" (${args.search_type}, sort: ${sort}${usedOnly ? ', logged foods only' : ''}; usage = last ${days} days)`;
+              const carbBasis = await getUserCarbDisplayBasis(userId);
               let text = formatList(
                 result.data,
                 title,
                 (f: ReturnType<typeof projectFoodItem>) =>
-                  formatFoodSearchItem(f, days),
+                  formatFoodSearchItem(f, days, carbBasis),
                 {
                   total_count: result.total_count,
                   has_more: result.has_more,
@@ -1544,11 +1580,12 @@ Actions:
                 result.totalCount,
                 offset
               );
+              const carbBasis = await getUserCarbDisplayBasis(userId);
               return formatList(
                 page.data,
                 `Most logged foods, last ${days} days`,
                 (f: ReturnType<typeof projectFoodItem>) =>
-                  formatFoodSearchItem(f, days),
+                  formatFoodSearchItem(f, days, carbBasis),
                 {
                   total_count: page.total_count,
                   has_more: page.has_more,
@@ -1725,8 +1762,16 @@ Actions:
                 if (f[PARTIAL_SERVING_DATA])
                   text +=
                     ' (from the search summary; the full record was unavailable, so log by weight)';
+                const carbBasis = await getUserCarbDisplayBasis(userId);
+                const displayCarbs = toDisplayCarbs(
+                  Number(v.carbs ?? 0),
+                  Number(v.dietary_fiber ?? 0),
+                  carbBasis
+                );
+                const carbLabel =
+                  carbBasis === 'excluding_fiber' ? 'Net Carbs' : 'Carbs';
                 text += `\n  Energy: ${roundEnergy(v.calories ?? v.energy ?? 0)} kcal`;
-                text += `\n  Macros: Protein: ${roundNutrient(v.protein)}g | Carbs: ${roundNutrient(v.carbs)}g | Fat: ${roundNutrient(v.fat)}g`;
+                text += `\n  Macros: Protein: ${roundNutrient(v.protein)}g | ${carbLabel}: ${roundNutrient(displayCarbs)}g | Fat: ${roundNutrient(v.fat)}g`;
                 if (
                   isSet(v.saturated_fat) ||
                   isSet(v.dietary_fiber) ||
@@ -3750,19 +3795,36 @@ Actions:
             const rightKey = `${right.entry.entry_date ?? ''}|${right.entry.entry_time ?? ''}|${right.entry.id ?? ''}`;
             return leftKey.localeCompare(rightKey);
           });
+          const carbBasis = await getUserCarbDisplayBasis(userId);
+          const adjustEntryCarbs = (entry: Record<string, unknown>) => {
+            if (carbBasis !== 'excluding_fiber') return entry;
+            return {
+              ...entry,
+              carbs: toDisplayCarbs(
+                Number(entry.carbs ?? 0),
+                Number(entry.dietary_fiber ?? 0),
+                'excluding_fiber'
+              ),
+            };
+          };
           const page = ordered.slice(offset, offset + limit);
           const hasMore = offset + page.length < ordered.length;
           const data = {
             start_date: startDate,
             end_date: endDate,
+            carb_display_basis: carbBasis,
             food_entries: page
               .filter((item) => item.kind === 'food')
               .map((item) =>
-                projectFoodDiaryEntry(item.entry, DIARY_ENTRY_DROP)
+                adjustEntryCarbs(
+                  projectFoodDiaryEntry(item.entry, DIARY_ENTRY_DROP)
+                )
               ),
             meal_entries: page
               .filter((item) => item.kind === 'meal')
-              .map((item) => compactRecord(item.entry, DIARY_MEAL_DROP)),
+              .map((item) =>
+                adjustEntryCarbs(compactRecord(item.entry, DIARY_MEAL_DROP))
+              ),
             total_count: ordered.length,
             has_more: hasMore,
             next_offset: hasMore ? offset + page.length : null,

@@ -25,6 +25,11 @@ import {
 } from '../utils/sleepStageAggregates.js';
 import userRepository from '../models/userRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import type {
   SleepEntryInput,
   SleepEntryUpsertOptions,
@@ -406,6 +411,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Imported medications and doses carry their own fields, never a
+      // scalar `value` (see healthDataHandlers' synced medication handlers).
+      'Medication',
+      'MedicationDose',
     ];
     const isComplexType = complexTypes.includes(type);
     if (
@@ -1072,11 +1081,23 @@ async function logWaterIntakeAmount(
 
     // Return the latest totals through the same owner the GET uses, matching
     // upsertWaterIntake's response shape.
-    return await hydrationTotalsService.resolveWaterTotalsForDate(
+    const totals = await hydrationTotalsService.resolveWaterTotalsForDate(
       authenticatedUserId,
       actingUserId,
       entryDate
     );
+    if (isUserInitiatedWebhookSource(source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'water.logged',
+        {
+          entry_date: entryDate,
+          water_ml: totals?.water_ml ?? null,
+        },
+        resolveWebhookInterface(source)
+      );
+    }
+    return totals;
   } catch (error) {
     log(
       'error',
@@ -1209,6 +1230,17 @@ async function upsertCheckInMeasurements(
       entryDate,
       measurements
     );
+    if (result && isUserInitiatedWebhookSource(measurements?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'checkin.logged',
+        {
+          entry_date: entryDate,
+          weight: result?.weight ?? measurements?.weight ?? null,
+        },
+        resolveWebhookInterface(measurements?.source)
+      );
+    }
     return result;
   } catch (error) {
     log(
@@ -1706,17 +1738,19 @@ async function processSleepEntry(
       awake_sleep_seconds,
       ...rest
     } = sleepEntryData;
-    // If no stage events are provided, create a default "light sleep" stage. We do NOT
+    // If no stage events are provided, create one "asleep, stage unspecified"
+    // stage for the night (#4126): the source said the person slept but not
+    // how, so it counts as time asleep without claiming light sleep. We do NOT
     // run overlap-delete in this path — the synthetic default would wipe legitimate
     // pre-existing stages stored from earlier real syncs.
     if (!stage_events || stage_events.length === 0) {
       log(
         'info',
-        `No sleep stage events provided for entry on ${entry_date}. Creating default 'light' sleep stage.`
+        `No sleep stage events provided for entry on ${entry_date}. Creating default 'asleep' sleep stage.`
       );
       stage_events = [
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: bedtime,
           end_time: wake_time,
           duration_in_seconds: duration_in_seconds,

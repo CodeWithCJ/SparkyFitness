@@ -86,8 +86,12 @@ import {
   useLiveSessionHistory,
 } from '../hooks/useLiveExerciseCoaching';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
+import {
+  useLiveHeartRate,
+  useLiveHeartRateStore,
+} from '../stores/liveHeartRateStore';
+import { heartRateSourceLabel as heartRateSourceLabelFor } from '../utils/heartRateSourceLabel';
 import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
-import { useLiveHeartRate } from '../stores/liveHeartRateStore';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import AdaptiveSuggestionBanner from './AdaptiveSuggestionBanner';
 import ProgressionHintBanner from './ProgressionHintBanner';
@@ -692,6 +696,18 @@ function ActiveWorkoutExerciseCard({
   // During a live workout, the newest reading the watch sent for this
   // exercise instead; the saved average only exists once the workout is.
   const liveBpm = useLiveHeartRate(isLive ? String(exercise.id) : null);
+  // What measured it, when known: a live reading says so itself (the phone's
+  // own reading is marked, the watch's is not); a saved one carries the entry's
+  // `hr_source`, which stays empty for synced and older workouts.
+  const liveHeartRateSource = useLiveHeartRateStore((s) =>
+    s.reading?.source === 'phone' ? 'headphones' : 'watch'
+  );
+  const heartRateSource = readOnly
+    ? (exercise.hr_source ?? null)
+    : liveBpm != null
+      ? liveHeartRateSource
+      : null;
+  const heartRateSourceLabel = heartRateSourceLabelFor(t, heartRateSource);
   // Live readings take the person's heart rate zone color, as on the watch.
   const liveZoneColor = useHeartRateZoneColor(liveBpm);
   const heartRateText = (() => {
@@ -1663,6 +1679,7 @@ function ActiveWorkoutExerciseCard({
                 valueColor={
                   !readOnly ? (liveZoneColor ?? undefined) : undefined
                 }
+                sourceLabel={heartRateSourceLabel}
                 accessibilityLabel={
                   readOnly
                     ? t('activeWorkout.exercise.heartRateFor', {
@@ -1847,6 +1864,9 @@ function ActiveWorkoutExerciseCard({
                   set={effectiveSet}
                   modality={modality}
                   loadConvention={exercise.exercise_snapshot?.load_convention}
+                  bodyweightPercentage={
+                    exercise.exercise_snapshot?.bodyweight_percentage
+                  }
                   bodyWeightKg={bodyWeightKg}
                   distanceUnit={distanceUnit}
                   renderKey={renderKey}

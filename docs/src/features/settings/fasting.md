@@ -26,6 +26,7 @@ The fasting card on the Diary then counts toward that protocol, and a new fast s
 | Control | What it does |
 | --- | --- |
 | **Calorie Threshold (kcal)** | A snack or drink below this value, such as black coffee or electrolytes, does not break or restart the fast. 0 to 500 kcal |
+| **Meal duration** | Only with **Auto-Calculate**. **Off**, **15**, **30**, **45** or **60 min**: the fast starts this long after the last food you log, so it does not start while you are still eating. The meal keeps its own time, and food logged in that time moves the start later |
 | **Pre-Goal Warning (minutes)** | How long before the target to warn you. 0 to 120 |
 | **Goal & Eating Window Notifications** | Alerts when the goal is reached and when the eating window opens |
 

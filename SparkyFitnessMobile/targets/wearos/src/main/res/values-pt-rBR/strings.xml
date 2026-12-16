@@ -502,4 +502,14 @@
     <string name="workout_conflict_next_btn">Próximo</string>
     <string name="workout_conflict_close_btn">Fechar</string>
     <string name="workout_conflict_action_failed">Não foi possível salvar. Tente de novo.</string>
+    <string name="workout_saving_finish">Salvando treino…</string>
+    <string name="workout_save_failed_title">Não foi possível salvar o treino</string>
+    <string name="workout_save_failed_msg">Falha ao gravar no armazenamento. Tente salvar de novo ou descarte.</string>
+    <string name="complication_custom_off">Desligada</string>
+    <string name="complication_fasting_off_short">Desligado</string>
+    <string name="complication_fasting_long_off">Jejum · Desativado</string>
+    <string name="complication_fasting_turned_off_description">Jejum desativado</string>
+    <string name="workout_new_set_side">%1$s · %2$s</string>
+    <string name="workout_new_side_left">Esquerdo</string>
+    <string name="workout_new_side_right">Direito</string>
 </resources>

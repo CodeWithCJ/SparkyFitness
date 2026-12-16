@@ -400,7 +400,9 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   });
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const liveDailyDelta = useMemo(
     () => computeMultiAddLiveDelta(selection.basketRows),

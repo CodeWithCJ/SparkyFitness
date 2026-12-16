@@ -12,7 +12,41 @@ const MED_COLS = `id, user_id, name, display_name, type_id, route_id,
   strength_value, strength_unit, dose_amount, dose_unit, rxnorm_rxcui, ndc,
   prescriber, pharmacy, rx_number, reason_text, effectiveness_rating,
   color, icon, photo_path, is_active, is_quick, is_glp1, is_supplement, nutrients, notes,
-  source, custom_fields, created_at, updated_at`;
+  source, custom_fields, source_id, created_at, updated_at`;
+
+/** One medication read from a health store (Apple Health, iOS 26+). */
+export interface SyncedMedicationInput {
+  source: string;
+  /** Provider-stable concept id; the sync key. */
+  source_id: string;
+  /** The health store's display text, used only when the row is created. */
+  name: string;
+  /** The person's nickname, used only when the row is created. */
+  display_name: string | null;
+  type_id: string | null;
+  rxnorm_rxcui: string | null;
+  /** False when the health store archived (stopped) the medication. */
+  is_active: boolean;
+  /** Whether the health store keeps a reminder schedule; times are never shared. */
+  has_schedule: boolean;
+  /**
+   * True only for the placeholder a dose creates before its Medication record
+   * arrives. The next full record may fill its missing metadata once; after
+   * that the flag is cleared so a field the person cleared stays cleared.
+   */
+  is_fallback?: boolean;
+}
+
+export interface SyncedMedicationRow {
+  id: string;
+  name: string;
+  display_name: string | null;
+  is_supplement: boolean;
+  nutrients: Record<string, number> | null;
+  dose_amount: number | null;
+  dose_unit: string | null;
+  [key: string]: unknown;
+}
 
 const SCHEDULE_COLS = `id, medication_id, user_id, schedule_type_id, time_of_day,
   dose_amount, days_of_week, interval_days, day_of_month, cycle_on_days, cycle_off_days,
@@ -106,6 +140,168 @@ async function createMedication(userId: string, data: CreateMedicationBody) {
     }
     await client.query('COMMIT');
     return { ...med, schedules };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The row a synced medication already owns, by its provider record id.
+ *
+ * `source_id` is unique per (user, source), so this is the exact row a previous
+ * sync made or linked. Returns null when the person has not imported it yet.
+ */
+type DbClient = Awaited<ReturnType<typeof getClient>>;
+
+const selectSyncedMedication = async (
+  client: DbClient,
+  userId: string,
+  source: string,
+  sourceId: string
+): Promise<SyncedMedicationRow | null> => {
+  const result = await client.query(
+    `SELECT ${MED_COLS} FROM medications
+      WHERE user_id = $1 AND source = $2 AND source_id = $3
+      LIMIT 1`,
+    [userId, source, sourceId]
+  );
+  return (result.rows[0] as SyncedMedicationRow | undefined) ?? null;
+};
+
+async function findSyncedMedication(
+  userId: string,
+  source: string,
+  sourceId: string
+): Promise<SyncedMedicationRow | null> {
+  const client = await getClient(userId);
+  try {
+    return await selectSyncedMedication(client, userId, source, sourceId);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Creates or links the row for a medication read from a health store.
+ *
+ * The match order is exact first: the provider record id, then one unique
+ * RxNorm code, then one unique name. The last two link a medication the person
+ * already keeps in Sparky instead of making a duplicate — but only when
+ * exactly one unlinked row matches, so two strengths of the same drug never
+ * collapse into one.
+ *
+ * A row found this way keeps its own name, dose, supplement payload and
+ * schedules: only the provider link, the archive state and the stored
+ * `custom_fields.apple_health` details change. Apple's API is read-only and
+ * shares no schedule times, so importing an existing row must never rewrite
+ * what the person set up in Sparky.
+ */
+async function upsertSyncedMedication(
+  userId: string,
+  data: SyncedMedicationInput
+): Promise<SyncedMedicationRow> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+
+    let med: SyncedMedicationRow | null = await selectSyncedMedication(
+      client,
+      userId,
+      data.source,
+      data.source_id
+    );
+
+    if (!med && data.rxnorm_rxcui) {
+      const byCode = await client.query(
+        `SELECT ${MED_COLS} FROM medications
+          WHERE user_id = $1 AND rxnorm_rxcui = $2 AND source_id IS NULL
+          LIMIT 2
+          FOR UPDATE`,
+        [userId, data.rxnorm_rxcui]
+      );
+      if (byCode.rows.length === 1) med = byCode.rows[0];
+    }
+
+    if (!med) {
+      const byName = await client.query(
+        `SELECT ${MED_COLS} FROM medications
+          WHERE user_id = $1 AND source_id IS NULL
+            AND lower(btrim(COALESCE(display_name, name))) = lower(btrim($2))
+          LIMIT 2
+          FOR UPDATE`,
+        [userId, data.name]
+      );
+      if (byName.rows.length === 1) med = byName.rows[0];
+    }
+
+    const stored = JSON.stringify({
+      has_schedule: data.has_schedule,
+      fallback: data.is_fallback === true,
+    });
+
+    if (med) {
+      const updated = await client.query(
+        `UPDATE medications SET
+           source = $3,
+           source_id = $4,
+           is_active = $5,
+           -- A dose can create a fallback row before its Medication record
+           -- arrives. Fill its missing provider metadata once, but never a
+           -- field the person cleared on a row they own.
+           type_id = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(type_id, $7) ELSE type_id END,
+           rxnorm_rxcui = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(rxnorm_rxcui, $8) ELSE rxnorm_rxcui END,
+           display_name = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(display_name, $9) ELSE display_name END,
+           custom_fields = COALESCE(custom_fields, '{}'::jsonb)
+             || jsonb_build_object('apple_health', $6::jsonb),
+           updated_at = NOW()
+         WHERE id = $1 AND user_id = $2
+         RETURNING ${MED_COLS}`,
+        [
+          med.id,
+          userId,
+          data.source,
+          data.source_id,
+          data.is_active,
+          stored,
+          data.type_id,
+          data.rxnorm_rxcui,
+          data.display_name,
+        ]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0] as SyncedMedicationRow;
+    }
+
+    const inserted = await client.query(
+      `INSERT INTO medications (
+         user_id, name, display_name, type_id, rxnorm_rxcui, is_active, source,
+         source_id, custom_fields)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+         jsonb_build_object('apple_health', $9::jsonb))
+       RETURNING ${MED_COLS}`,
+      [
+        userId,
+        data.name,
+        data.display_name,
+        data.type_id,
+        data.rxnorm_rxcui,
+        data.is_active,
+        data.source,
+        data.source_id,
+        stored,
+      ]
+    );
+    await client.query('COMMIT');
+    return inserted.rows[0] as SyncedMedicationRow;
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -394,6 +590,8 @@ export {
   addSchedule,
   updateSchedule,
   deleteSchedule,
+  findSyncedMedication,
+  upsertSyncedMedication,
 };
 export default {
   createMedication,
@@ -404,4 +602,6 @@ export default {
   addSchedule,
   updateSchedule,
   deleteSchedule,
+  findSyncedMedication,
+  upsertSyncedMedication,
 };

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -16,12 +16,15 @@ import { useCSSVariable } from 'uniwind';
 import {
   instantHourMinute,
   isValidTimeZone,
+  localDateTimeToUtc,
   type WaterIntakeLogEntry,
 } from '@workspace/shared';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import { invalidateFoodCache } from '../hooks/invalidateFoodCache';
+import { invalidateWaterIntakeQueries } from '../hooks/invalidateWaterIntake';
 import { waterIntakeLogQueryKey } from '../hooks/queryKeys';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -29,6 +32,7 @@ import { getAppLocale } from '../localization';
 import {
   deleteWaterIntakeLogEntry,
   fetchWaterIntakeLog,
+  updateWaterIntakeLogTime,
 } from '../services/api/measurementsApi';
 import type { RootStackScreenProps } from '../types/navigation';
 import { isManualSource } from '../utils/customMeasurementsForm';
@@ -64,12 +68,21 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [editingTarget, setEditingTarget] = useState<{
+    entry: WaterIntakeLogEntry;
+    timezone: string;
+  } | null>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
 
   const { preferences } = usePreferences();
-  const timezone =
+  const accountTimezone =
     preferences?.timezone && isValidTimeZone(preferences.timezone)
       ? preferences.timezone
-      : getDeviceTimezone();
+      : null;
+  const timezone = accountTimezone ?? getDeviceTimezone();
   const unit = preferences?.water_display_unit ?? 'ml';
   const unitLabel = WATER_UNIT_LABELS[unit] ?? unit;
 
@@ -104,13 +117,58 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
     }
   }, [refetch]);
 
-  const formatTime = (entry: WaterIntakeLogEntry) => {
+  const entryTimeHHMM = (entry: WaterIntakeLogEntry, tz: string = timezone) => {
     const { hour, minute } = instantHourMinute(
       entry.logged_at || entry.created_at,
-      timezone
+      tz
     );
-    const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  };
+
+  const formatTime = (entry: WaterIntakeLogEntry) => {
+    const hhmm = entryTimeHHMM(entry);
     return formatTimeLabel(hhmm, preferences?.time_format) ?? hhmm;
+  };
+
+  const openTimeEditor = (entry: WaterIntakeLogEntry) => {
+    if (!accountTimezone) return;
+    setEditingTarget({ entry, timezone: accountTimezone });
+    timeSheetRef.current?.present(entryTimeHHMM(entry, accountTimezone));
+  };
+
+  const handleSelectTime = async (hhmm: string) => {
+    if (!editingTarget) return;
+    const { entry: target, timezone: editTimezone } = editingTarget;
+    setEditingTarget(null);
+    if (hhmm === entryTimeHHMM(target, editTimezone)) return;
+
+    const entryDay = target.entry_date ? target.entry_date.slice(0, 10) : date;
+    const loggedAt = localDateTimeToUtc(
+      `${entryDay}T${hhmm}`,
+      editTimezone
+    ).toISOString();
+
+    setUpdatingIds((prev) => new Set(prev).add(target.id));
+    try {
+      await updateWaterIntakeLogTime(target.id, loggedAt);
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: t('waterLog.updateTimeFailed', {
+          defaultValue: 'Could not update drink time',
+        }),
+      });
+    } finally {
+      setUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      invalidateWaterIntakeQueries(queryClient, date);
+      if (target.food_entry_id) {
+        invalidateFoodCache(queryClient, date);
+      }
+    }
   };
 
   const deleteEntry = async (entry: WaterIntakeLogEntry) => {
@@ -164,17 +222,43 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
     const name =
       item.container_name || t('waterLog.drink', { defaultValue: 'Drink' });
     const manual = isManualSource(item.source);
+    const canEditTime = manual && accountTimezone !== null;
+    const busy = deletingIds.has(item.id) || updatingIds.has(item.id);
+    const formattedTime = formatTime(item);
     return (
       <View
         testID="water-log-row"
         className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 shadow-sm"
       >
-        <Text
-          className="text-sm text-text-muted mr-3"
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {formatTime(item)}
-        </Text>
+        {canEditTime ? (
+          <Pressable
+            onPress={() => openTimeEditor(item)}
+            disabled={busy}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+            className="mr-3 rounded-md bg-raised px-2 py-0.5"
+            style={busy ? { opacity: 0.4 } : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={t('waterLog.editTime', {
+              defaultValue: 'Edit time for {{name}}, currently {{time}}',
+              name,
+              time: formattedTime,
+            })}
+          >
+            <Text
+              className="text-sm font-medium"
+              style={{ fontVariant: ['tabular-nums'], color: accentColor }}
+            >
+              {formattedTime}
+            </Text>
+          </Pressable>
+        ) : (
+          <Text
+            className="text-sm text-text-muted mr-3"
+            style={{ fontVariant: ['tabular-nums'] }}
+          >
+            {formattedTime}
+          </Text>
+        )}
         <View className="flex-1 flex-row items-center mr-2">
           <Text
             numberOfLines={1}
@@ -220,15 +304,15 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
         {manual ? (
           <Pressable
             onPress={() => confirmDelete(item)}
-            disabled={deletingIds.has(item.id)}
+            disabled={busy}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             className="ml-3 p-1"
-            style={deletingIds.has(item.id) ? { opacity: 0.4 } : undefined}
+            style={busy ? { opacity: 0.4 } : undefined}
             accessibilityRole="button"
             accessibilityLabel={t('waterLog.deleteDrink', {
               defaultValue: 'Delete {{name}} at {{time}}',
               name,
-              time: formatTime(item),
+              time: formattedTime,
             })}
           >
             <Icon name="trash" size={18} color={dangerColor} />
@@ -315,6 +399,16 @@ const WaterLogScreen: React.FC<WaterLogScreenProps> = ({ route }) => {
     <View className="flex-1 bg-background">
       {header}
       {content()}
+      <TimeSheet
+        ref={timeSheetRef}
+        value={
+          editingTarget
+            ? entryTimeHHMM(editingTarget.entry, editingTarget.timezone)
+            : ''
+        }
+        commitOn="done"
+        onSelectTime={(hhmm) => void handleSelectTime(hhmm)}
+      />
     </View>
   );
 };

@@ -55,7 +55,29 @@ jest.mock('@/hooks/Reports/useReports', () => ({
   useCalorieBalanceRange: () => ({ data: undefined, isLoading: false }),
   useExerciseDashboardData: () => ({ data: undefined, isLoading: false }),
   useRawStressData: () => mockLoaded(),
-  useReportsData: () => ({ data: {}, isLoading: false }),
+  useReportsData: () => ({ data: mockReportsData, isLoading: false }),
+}));
+let mockReportsData: Record<string, unknown> = {};
+// The Measurements medication marks read every logged dose.
+const mockUseMedicationEntries = jest.fn(
+  (_opts?: unknown, _options?: { enabled?: boolean }) => ({
+    data: [
+      {
+        medication_id: 'med-1',
+        status: 'taken',
+        // The range shown here is the one day the mocked date formatter gives.
+        taken_at: '2026-11-01T08:00:00Z',
+        entry_date: '2026-11-01',
+        med_name_snapshot: null,
+        dose_amount_snapshot: 5,
+        dose_unit_snapshot: 'mg',
+      },
+    ],
+  })
+);
+jest.mock('@/hooks/useMedications', () => ({
+  useMedicationEntries: (opts?: unknown, options?: { enabled?: boolean }) =>
+    mockUseMedicationEntries(opts, options),
 }));
 // The fasting report reads its own data, only on its own tab.
 const mockUseFastingDataRange = jest.fn(
@@ -70,9 +92,13 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
 jest.mock('@/hooks/Goals/useGoals', () => ({
   useDailyGoalsRange: () => ({ data: undefined }),
 }));
+const mockUseMeasurementChartWidgets = jest.fn(
+  (_args: { medicationMarks?: unknown[] }) => []
+);
 jest.mock('@/pages/Reports/MeasurementChartsGrid', () => ({
   generateReportsMeasurementsDefaultLayouts: () => ({}),
-  useMeasurementChartWidgets: () => [],
+  useMeasurementChartWidgets: (args: { medicationMarks?: unknown[] }) =>
+    mockUseMeasurementChartWidgets(args),
 }));
 jest.mock('@/pages/Reports/NutritionChartsGrid', () => ({
   generateReportsNutrientsDefaultLayouts: () => ({}),
@@ -215,6 +241,76 @@ describe('Reports > Medications by address', () => {
     mockActingOnBehalf = true;
     renderReports();
     expect(screen.getByText('Medication report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Measurements medication marks', () => {
+  const lastMarks = () =>
+    mockUseMeasurementChartWidgets.mock.calls.at(-1)?.[0].medicationMarks;
+  const lastEnabled = () =>
+    mockUseMedicationEntries.mock.calls.at(-1)?.[1]?.enabled;
+  const toggle = () =>
+    screen.queryByRole('checkbox', { name: 'Mark medication dose changes' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+    mockReportsData = {
+      medications: [{ id: 'med-1', name: 'Medication A', display_name: null }],
+    };
+  });
+
+  afterAll(() => {
+    mockReportsData = {};
+  });
+
+  it('marks dose changes by default and offers one switch', () => {
+    renderReports('measurements');
+    expect(toggle()).toBeChecked();
+    expect(lastEnabled()).toBe(true);
+    expect(lastMarks()).toEqual([
+      expect.objectContaining({
+        date: '2026-11-01',
+        changes: [
+          { medicationId: 'med-1', name: 'Medication A', dose: '5 mg' },
+        ],
+      }),
+    ]);
+  });
+
+  it('draws nothing, reads no doses and shows no switch while medications is off', () => {
+    setWebFeatureChoices({ medications: false });
+    renderReports('measurements');
+    expect(toggle()).not.toBeInTheDocument();
+    expect(lastEnabled()).toBe(false);
+    expect(lastMarks()).toEqual([]);
+  });
+
+  it('shows no switch to someone with no medications', () => {
+    mockReportsData = {};
+    renderReports('measurements');
+    expect(toggle()).not.toBeInTheDocument();
+    expect(lastMarks()).toEqual([]);
+  });
+
+  it('reads doses only on the Measurements tab', () => {
+    renderReports('charts');
+    expect(lastEnabled()).toBe(false);
+  });
+
+  it('remembers the switch turned off for the person', () => {
+    const first = renderReports('measurements');
+    fireEvent.click(toggle()!);
+    expect(toggle()).not.toBeChecked();
+    expect(lastEnabled()).toBe(false);
+    expect(lastMarks()).toEqual([]);
+    first.unmount();
+
+    renderReports('measurements');
+    expect(toggle()).not.toBeChecked();
+    expect(lastMarks()).toEqual([]);
   });
 });
 

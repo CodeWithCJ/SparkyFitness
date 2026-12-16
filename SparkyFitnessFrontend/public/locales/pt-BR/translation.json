@@ -1856,7 +1856,9 @@
       "healthActivityTypeCommon": "Comuns",
       "healthActivityTypeAll": "Todas as atividades",
       "healthActivityTypeSearch": "Buscar atividades",
-      "healthActivityTypeNoMatches": "Nenhum resultado"
+      "healthActivityTypeNoMatches": "Nenhum resultado",
+      "loadConventionLabel": "Cálculo do volume",
+      "importTooManyImagesDescription": "{{name}} lista {{count}} imagens. Cada exercício pode ter no máximo {{max}}. Nada foi importado."
     },
     "addWorkoutPresetDialog": {
       "searchPlaceholder": "Pesquise seus treinos predefinidos...",
@@ -1932,7 +1934,8 @@
       "days2": "{{daysOfData}} dias",
       "remaining2": "{{energyUnitString}} restantes",
       "bmrMeasured": "TMB: {{bmr}} {{energyUnit}} (medida)",
-      "bmrAlgorithm": "TMB: {{bmr}} {{energyUnit}} (algoritmo)"
+      "bmrAlgorithm": "TMB: {{bmr}} {{energyUnit}} (algoritmo)",
+      "goalWithBurned": "{{base}} + {{burned}} queimadas"
     },
     "editExerciseEntryDialog": {
       "setLabel": "Série",
@@ -2321,6 +2324,14 @@
       "include": "Usar na estimativa de VO₂ máx.",
       "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
       "saveError": "Falha ao atualizar a estimativa de VO2 máx."
+    },
+    "loadConvention": {
+      "total": "Carga total",
+      "perHand": "Peso por mão",
+      "perSide": "Repetições por lado",
+      "totalHint": "O peso registrado é a carga total.",
+      "perHandHint": "O peso registrado é o de um halter, então o volume conta em dobro.",
+      "perSideHint": "As repetições são de cada lado. Uma série sem lado indicado conta os dois lados."
     }
   },
   "workoutPresetForm": {
@@ -2534,7 +2545,17 @@
     "resumeWorkoutButton": "Continuar treino",
     "resumeWorkoutFailed": "Falha ao continuar este treino. Tente novamente.",
     "resumeEmptySession": "Não há nada para continuar nesta sessão.",
-    "sessionUpdatedElsewhere": "Este treino foi atualizado em outro dispositivo ou aba. Recarregue o diário e tente novamente."
+    "sessionUpdatedElsewhere": "Este treino foi atualizado em outro dispositivo ou aba. Recarregue o diário e tente novamente.",
+    "copyWorkoutAsText": "Copiar treino como texto",
+    "workoutTextCopied": "Treino copiado como texto",
+    "workoutTextCopyFailed": "Não foi possível copiar",
+    "workoutText": {
+      "set": "Série {{number}}",
+      "warmup": "Aquecimento",
+      "reps_one": "{{count}} repetição",
+      "reps_other": "{{count}} repetições",
+      "reps_many": "{{count}} repetições"
+    }
   },
   "reports": {
     "exerciseEntriesExportHeaders": {
@@ -6718,7 +6739,13 @@
     "rir": "RIR",
     "startTimer": "Iniciar cronômetro",
     "stopTimer": "Parar cronômetro",
-    "distance2": "Distância ({{distanceUnit}})"
+    "distance2": "Distância ({{distanceUnit}})",
+    "side": {
+      "label": "Lado (esquerdo / direito / ambos)",
+      "leftShort": "E",
+      "rightShort": "D",
+      "bothShort": "ED"
+    }
   },
   "syncRangeDialog": {
     "timeoutWarning": "Para grandes intervalos de data, o navegador pode sair, mas o servidor continuará sincronizando em segundo plano.",
@@ -8066,7 +8093,7 @@
     "e-z curl bar": "Barra W",
     "other": "Outro",
     "title": "Equipamento",
-    "subtitle": "Seus tênis de corrida, anilhas e barras, e máquinas da academia."
+    "subtitle": "Seus tênis de corrida, bicicletas, anilhas e barras, e máquinas da academia."
   },
   "sleepScience": {
     "title": "Ciência do sono",
@@ -9011,6 +9038,24 @@
         "treadmill": "Esteira",
         "treadmillIncline": "Esteira, {{incline}}% de inclinação",
         "treadmillInclineAdjusted": "Esteira, {{incline}}% de inclinação, ajustado"
+      },
+      "bestEfforts": {
+        "title": "Melhores esforços",
+        "subtitle": "Seu trecho mais rápido em cada distância, encontrado dentro de qualquer corrida.",
+        "empty": "Grave ou sincronize uma corrida com rota de GPS de pelo menos 1 km para ver seus melhores esforços.",
+        "hint_one": "Busca feita em {{count}} corrida com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_other": "Busca feita em {{count}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "hint_many": "Busca feita em {{count}} corridas com rota. Um trecho nunca inclui uma pausa nem uma falha na gravação de mais de 30 segundos.",
+        "truncated_one": "Busca feita na sua corrida com rota mais recente ({{count}}).",
+        "truncated_other": "Busca feita nas suas {{count}} corridas com rota mais recentes.",
+        "truncated_many": "Busca feita nas suas {{count}} corridas com rota mais recentes.",
+        "d1k": "1 km",
+        "d1mi": "1 milha",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Meia maratona",
+        "perKm": "/km",
+        "perMile": "/mi"
       }
     },
     "matchedCourses": {
@@ -12888,5 +12933,44 @@
     "photoOf": "Foto de {{name}}",
     "photoHint": "Uma foto por máquina. Remova-a para escolher outra.",
     "failedToSavePhoto": "Falha ao salvar a foto."
+  },
+  "bikes": {
+    "title": "Bicicletas",
+    "movingTime": "{{hours}} h {{minutes}} min",
+    "bike": "Bicicleta",
+    "noBike": "Sem bicicleta",
+    "addBike": "Adicionar bicicleta",
+    "editBike": "Editar bicicleta",
+    "formDescription": "Acompanhe a distância percorrida com uma bicicleta. Os componentes e o desgaste deles são gerenciados no app para celular.",
+    "name": "Nome",
+    "brand": "Marca",
+    "model": "Modelo",
+    "startingDistance": "Distância inicial ({{unit}})",
+    "useAsDefault": "Usar como minha bicicleta padrão",
+    "default": "Bicicleta padrão",
+    "retire": "Aposentar",
+    "reactivate": "Reativar",
+    "retired": "Aposentada",
+    "retiredSection": "Aposentadas",
+    "rideCount_one": "{{count}} pedalada",
+    "rideCount_other": "{{count}} pedaladas",
+    "rideCount_many": "{{count}} pedaladas",
+    "lastUsed": "último uso em {{date}}",
+    "componentsDueNow_one": "{{count}} peça para trocar agora",
+    "componentsDueNow_other": "{{count}} peças para trocar agora",
+    "componentsDueNow_many": "{{count}} peças para trocar agora",
+    "componentsDueSoon_one": "{{count}} peça para trocar em breve",
+    "componentsDueSoon_other": "{{count}} peças para trocar em breve",
+    "componentsDueSoon_many": "{{count}} peças para trocar em breve",
+    "empty": "Nenhuma bicicleta ainda. Adicione uma bicicleta e escolha-a numa pedalada para contar a distância dela.",
+    "deleteTitle": "Excluir esta bicicleta?",
+    "deleteDescription": "Os componentes dela serão excluídos. As pedaladas registradas com esta bicicleta continuam no seu Diário, mas deixarão de estar vinculadas a uma bicicleta.",
+    "added": "Bicicleta adicionada.",
+    "updated": "Bicicleta atualizada.",
+    "deleted": "Bicicleta excluída.",
+    "failedToLoad": "Falha ao carregar as bicicletas.",
+    "failedToSave": "Falha ao salvar a bicicleta.",
+    "failedToDelete": "Falha ao excluir a bicicleta.",
+    "failedToAssign": "Falha ao atualizar a bicicleta desta pedalada."
   }
 }

@@ -101,6 +101,7 @@ export const exerciseLibraryItemSchema = z
     /** Health activity type override (#1750); null is Automatic. Optional: older servers omit it. */
     health_activity_type: z.string().nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()),
     calories_per_hour: z.number().nullable(),
     description: z.string().nullable(),
@@ -136,6 +137,7 @@ export const externalExerciseSearchItemSchema = z
     category: z.string().nullable(),
     modality: exerciseModalitySchema.optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    bodyweight_percentage: z.coerce.number().nullable().optional(),
     calories_per_hour: z.number().nullable(),
     description: z.string().optional(),
     force: z.string().nullable().optional(),

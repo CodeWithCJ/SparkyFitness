@@ -18,6 +18,8 @@ Every food in your library, in one table. Open it from **Foods** in the top bar.
 
 Each row shows the name, the provider badge, a **Public** or **Family** badge, the serving size and the main nutrients. An empty cell means the food has no value for that nutrient.
 
+The line under the name is the serving the numbers are for, such as **Per 100 g**. When the food has more units, a line under it lists them, for example `Other units: 1 cup, cooked · 1 slice (30 g)`. The default serving and a unit with no name, such as "quantity not specified", are left out.
+
 ## Deleting a food
 
 Deleting asks how far to go. **Hide** keeps it out of search and leaves your meals and diary alone. **Delete** removes it from your library and your meals, and keeps your diary. **Delete including history** also removes your logged entries.

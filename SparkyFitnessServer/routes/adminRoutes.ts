@@ -186,7 +186,7 @@ router.delete('/users/:userId', async (req, res, next) => {
       // identity is preserved in details instead, so the entry still says who
       // was removed. Logging after the delete (not before) keeps a failed
       // deletion from leaving a log entry claiming it succeeded.
-      await logAdminAction(req.userId, null, 'USER_DELETED', {
+      await logAdminAction(req.authenticatedUserId, null, 'USER_DELETED', {
         deletedUserId: userId,
         deletedUserEmail: user.email,
       });
@@ -273,10 +273,15 @@ router.put('/users/:userId/status', async (req, res, next) => {
     }
     const success = await userRepository.updateUserStatus(userId, isActive);
     if (success) {
-      await logAdminAction(req.userId, userId, 'USER_STATUS_UPDATED', {
-        targetUserId: userId,
-        newStatus: isActive,
-      });
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_STATUS_UPDATED',
+        {
+          targetUserId: userId,
+          newStatus: isActive,
+        }
+      );
       res.status(200).json({
         message: `User status updated to ${isActive ? 'active' : 'inactive'}.`,
       });
@@ -366,10 +371,15 @@ router.put('/users/:userId/role', async (req, res, next) => {
     }
     const success = await userRepository.updateUserRole(userId, role);
     if (success) {
-      await logAdminAction(req.userId, userId, 'USER_ROLE_UPDATED', {
-        targetUserId: userId,
-        newRole: role,
-      });
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_ROLE_UPDATED',
+        {
+          targetUserId: userId,
+          newRole: role,
+        }
+      );
       res.status(200).json({ message: `User role updated to ${role}.` });
     } else {
       res
@@ -442,10 +452,14 @@ router.put('/users/:userId/full-name', async (req, res, next) => {
     }
     const success = await userRepository.updateUserFullName(userId, fullName);
     if (success) {
-      await logAdminAction(req.userId, userId, 'USER_FULL_NAME_UPDATED', {
-        targetUserId: userId,
-        newFullName: fullName,
-      });
+      // The signed-in admin, not a family account they switched into
+      // (req.userId), which isAdmin does not check.
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_FULL_NAME_UPDATED',
+        { targetUserId: userId, newFullName: fullName }
+      );
       res.status(200).json({ message: 'User full name updated successfully.' });
     } else {
       res
@@ -513,10 +527,15 @@ router.post('/users/:userId/reset-password', async (req, res, next) => {
       },
     });
 
-    await logAdminAction(req.userId, userId, 'USER_PASSWORD_RESET_INITIATED', {
-      targetUserId: userId,
-      email: user.email,
-    });
+    await logAdminAction(
+      req.authenticatedUserId,
+      userId,
+      'USER_PASSWORD_RESET_INITIATED',
+      {
+        targetUserId: userId,
+        email: user.email,
+      }
+    );
     res.status(200).json({ message: 'Password reset email sent to user.' });
   } catch (error) {
     log(
@@ -557,7 +576,7 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    await authService.resetUserMfa(req.userId, userId);
+    await authService.resetUserMfa(req.authenticatedUserId, userId);
     res.status(200).json({ message: 'MFA reset successfully.' });
   } catch (error) {
     log(
@@ -701,10 +720,15 @@ router.post('/ai-service-settings/global', async (req, res, next) => {
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
 
-    await logAdminAction(req.userId, null, 'GLOBAL_AI_SETTING_CREATED', {
-      settingId: result.id,
-      serviceName: service_name,
-    });
+    await logAdminAction(
+      req.authenticatedUserId,
+      null,
+      'GLOBAL_AI_SETTING_CREATED',
+      {
+        settingId: result.id,
+        serviceName: service_name,
+      }
+    );
     res.status(201).json(result);
   } catch (error) {
     log('error', 'Error creating global AI service setting:', error);
@@ -835,10 +859,15 @@ router.put('/ai-service-settings/global/:id', async (req, res, next) => {
     const result =
       await chatRepository.upsertGlobalAiServiceSetting(settingData);
 
-    await logAdminAction(req.userId, null, 'GLOBAL_AI_SETTING_UPDATED', {
-      settingId: id,
-      serviceName: service_name,
-    });
+    await logAdminAction(
+      req.authenticatedUserId,
+      null,
+      'GLOBAL_AI_SETTING_UPDATED',
+      {
+        settingId: id,
+        serviceName: service_name,
+      }
+    );
     res.status(200).json(result);
   } catch (error) {
     log(
@@ -886,10 +915,15 @@ router.delete('/ai-service-settings/global/:id', async (req, res, next) => {
     }
     const success = await chatRepository.deleteGlobalAiServiceSetting(id);
     if (success) {
-      await logAdminAction(req.userId, null, 'GLOBAL_AI_SETTING_DELETED', {
-        settingId: id,
-        serviceName: existing.service_name,
-      });
+      await logAdminAction(
+        req.authenticatedUserId,
+        null,
+        'GLOBAL_AI_SETTING_DELETED',
+        {
+          settingId: id,
+          serviceName: existing.service_name,
+        }
+      );
       res
         .status(200)
         .json({ message: 'Global AI service setting deleted successfully.' });
@@ -1439,11 +1473,16 @@ router.post(
       }
 
       const result = await seedSampleDataForUser(userId);
-      await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_SEEDED', {
-        targetUserId: userId,
-        email: user.email,
-        ...result,
-      });
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_SAMPLE_DATA_SEEDED',
+        {
+          targetUserId: userId,
+          email: user.email,
+          ...result,
+        }
+      );
       res.status(200).json({ message: 'Sample data reset.', ...result });
     } catch (error) {
       log(
@@ -1499,10 +1538,15 @@ router.delete(
       }
 
       await removeSampleDataForUser(userId);
-      await logAdminAction(req.userId, userId, 'USER_SAMPLE_DATA_REMOVED', {
-        targetUserId: userId,
-        email: user.email,
-      });
+      await logAdminAction(
+        req.authenticatedUserId,
+        userId,
+        'USER_SAMPLE_DATA_REMOVED',
+        {
+          targetUserId: userId,
+          email: user.email,
+        }
+      );
       res.status(200).json({ message: 'Sample data removed.' });
     } catch (error) {
       log(

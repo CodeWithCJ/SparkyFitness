@@ -27,6 +27,7 @@ import { SetFieldKey, SortableSetData } from '@/types/workout';
 import {
   SET_TABLE_LAYOUT,
   SET_TYPE_STYLES,
+  setTypeStyle,
   type SetTableModality,
 } from '@/constants/exercises';
 
@@ -82,8 +83,7 @@ export const SortableSetItem = React.memo(
     };
 
     const hasNotes = !!set.notes;
-    const typeBadgeClass =
-      SET_TYPE_STYLES[set.set_type ?? ''] ?? 'bg-muted text-muted-foreground';
+    const typeBadgeClass = setTypeStyle(set.set_type);
     const layout = SET_TABLE_LAYOUT[modality];
     const { showReps, showWeight, showDistance, signedWeight } = layout;
     const gridClass = showRir ? layout.gridClassWithRir : layout.gridClass;

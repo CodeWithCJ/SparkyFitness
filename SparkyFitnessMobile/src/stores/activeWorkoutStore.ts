@@ -25,6 +25,7 @@ import {
   isWarmupSetType,
   WARMUP_REST_SEC,
   shiftPhasesForPause,
+  workoutWeightUnit,
 } from '@workspace/shared';
 import type { Exercise } from '../types/exercise';
 import {
@@ -72,6 +73,7 @@ import { setRestKeepAlive } from '../services/sounds';
 import { useAppPreferencesStore } from './appPreferencesStore';
 import { addLog } from '../services/LogService';
 import WatchConnectivity from '../../modules/watch-connectivity';
+import { finiteNumberOr, isWatchPairedForSend } from '../utils/watchPayload';
 
 const STORAGE_KEY = '@SparkyFitness/active-workout';
 
@@ -137,14 +139,22 @@ export function syncWatchIntervalTiming(timing: {
   pausedAtMs?: number;
   pauseDurationMs?: number;
 }): void {
-  if (!WatchConnectivity?.isSupported()) return;
   const state = useActiveWorkoutStore.getState();
   if (state.sessionId == null) return;
-  const revision = state.watchIntervalRevision + 1;
   const addedPauseMs = timing.paused
     ? 0
-    : Math.max(0, timing.pauseDurationMs ?? 0);
-  const excludedPauseMs = state.watchExcludedPauseMs + addedPauseMs;
+    : Math.max(0, finiteNumberOr(timing.pauseDurationMs, 0));
+  const currentExcludedPauseMs = finiteNumberOr(state.watchExcludedPauseMs, 0);
+  const excludedPauseMs = currentExcludedPauseMs + addedPauseMs;
+  if (!WatchConnectivity || !isWatchPairedForSend()) {
+    // Retain cumulative pause accounting locally even if the watch is not yet
+    // paired/activated so a later timing sync cannot undercount earlier pauses.
+    if (excludedPauseMs !== state.watchExcludedPauseMs) {
+      useActiveWorkoutStore.setState({ watchExcludedPauseMs: excludedPauseMs });
+    }
+    return;
+  }
+  const revision = finiteNumberOr(state.watchIntervalRevision, 0) + 1;
   useActiveWorkoutStore.setState({
     watchIntervalRevision: revision,
     watchExcludedPauseMs: excludedPauseMs,
@@ -154,7 +164,9 @@ export function syncWatchIntervalTiming(timing: {
     revision,
     paused: timing.paused,
     excludedPauseMs,
-    ...(timing.paused && timing.pausedAtMs != null
+    ...(timing.paused &&
+    timing.pausedAtMs != null &&
+    Number.isFinite(timing.pausedAtMs)
       ? { pausedAt: new Date(timing.pausedAtMs).toISOString() }
       : {}),
   });
@@ -187,6 +199,48 @@ function nextWorkoutRunId(startedMs: number): string {
 
 /** Sessions the user threw away, until the watch bridge has been told. */
 const discardedWorkoutIds = new Set<string>();
+const ENDED_WORKOUT_RUN_OUTCOMES_LIMIT = 50;
+const endedWorkoutRunOutcomes = new Map<
+  ActiveWorkoutRunKey,
+  { discarded: boolean }
+>();
+const pinnedWorkoutRunOutcomeCounts = new Map<ActiveWorkoutRunKey, number>();
+
+function trimEndedWorkoutRunOutcomes(): void {
+  if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) return;
+  for (const key of Array.from(endedWorkoutRunOutcomes.keys())) {
+    if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) break;
+    if (pinnedWorkoutRunOutcomeCounts.has(key)) continue;
+    endedWorkoutRunOutcomes.delete(key);
+  }
+}
+
+/**
+ * Pins a run's outcome against eviction while an asynchronous native start for
+ * that run is still in flight.
+ */
+export function pinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  pinnedWorkoutRunOutcomeCounts.set(
+    runKey,
+    (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) + 1
+  );
+}
+
+/**
+ * Releases one pin on a run's outcome once its native start has settled and
+ * trims any excess unpinned outcomes back to the bounded cache cap.
+ */
+export function unpinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  const next = (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) - 1;
+  if (next <= 0) {
+    pinnedWorkoutRunOutcomeCounts.delete(runKey);
+    trimEndedWorkoutRunOutcomes();
+  } else {
+    pinnedWorkoutRunOutcomeCounts.set(runKey, next);
+  }
+}
 
 /**
  * True once if `sessionId` was cleared as a discard rather than a finish. The
@@ -194,6 +248,16 @@ const discardedWorkoutIds = new Set<string>();
  */
 export function consumeWorkoutDiscarded(sessionId: string): boolean {
   return discardedWorkoutIds.delete(sessionId);
+}
+
+/**
+ * Non-destructive check for whether a specific live workout run (`runId` /
+ * `activeWorkoutRunKey`) ended via discard, preserved even if the same diary
+ * session is later started again under a new run id.
+ */
+export function wasWorkoutRunDiscarded(runKey: ActiveWorkoutRunKey): boolean {
+  if (runKey == null) return false;
+  return endedWorkoutRunOutcomes.get(runKey)?.discarded === true;
 }
 
 export interface WorkoutStep {
@@ -2472,7 +2536,16 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       },
 
       clearWorkout: (options) => {
-        const endingSessionId = get().sessionId;
+        const current = get();
+        const endingSessionId = current.sessionId;
+        const endingRunKey = activeWorkoutRunKey(current);
+        if (endingRunKey != null) {
+          endedWorkoutRunOutcomes.delete(endingRunKey);
+          endedWorkoutRunOutcomes.set(endingRunKey, {
+            discarded: Boolean(options?.discarded),
+          });
+          trimEndedWorkoutRunOutcomes();
+        }
         if (options?.discarded && endingSessionId != null) {
           discardedWorkoutIds.add(endingSessionId);
         }
@@ -4398,6 +4471,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...current,
           ...(persisted as Partial<ActiveWorkoutState>),
         };
+        // Normalize persisted weightUnit so an older stored value (e.g. "lb"
+        // from before #4069) never produces NaN in weight-ramp / warm-up math.
+        merged.weightUnit = workoutWeightUnit(merged.weightUnit);
         // If rehydration brings back a running rest whose deadline has
         // already passed, snap it to 'ready'. The OS notification either
         // already fired or will never fire — no haptic here because the merge
@@ -4717,6 +4793,9 @@ export async function persistActiveWorkoutStoreNow(options?: {
 export function __resetActiveWorkoutStoreForTests(): void {
   restInstanceCounter = 0;
   workoutRunCounter = 0;
+  discardedWorkoutIds.clear();
+  endedWorkoutRunOutcomes.clear();
+  pinnedWorkoutRunOutcomeCounts.clear();
   lastActiveWorkoutPersistSucceeded = true;
   activeWorkoutPersistDirty = false;
   notificationActionsSubscription?.remove();

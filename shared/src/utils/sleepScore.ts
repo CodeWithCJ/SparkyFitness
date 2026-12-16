@@ -65,7 +65,11 @@ export interface SleepScoreNight {
   awakeSeconds?: number | null;
   /** Number of awakenings, when the source reports it. */
   awakeCount?: number | null;
-  /** Stage seconds, only when the source reported real stages (not the synthetic light stage). */
+  /**
+   * Stage seconds, only when the source reported real stages. Sleep a source
+   * did not stage (`asleep`, #4126) is in none of them, so an unstaged night
+   * has no stages part.
+   */
   stages?: {
     deepSeconds: number;
     remSeconds: number;
@@ -192,7 +196,9 @@ function stagesPart(night: SleepScoreNight): number | null {
   const stages = night.stages;
   if (!stages) return null;
   const total = stages.deepSeconds + stages.remSeconds + stages.lightSeconds;
-  // Light-only means the source reported no real stages.
+  // No deep or REM means the source reported no real stages: an unstaged
+  // (`asleep`) night has all three at 0, and older nights stored that sleep as
+  // light only.
   if (!(total > 0) || stages.deepSeconds + stages.remSeconds <= 0) return null;
   const deep = stages.deepSeconds / total;
   const rem = stages.remSeconds / total;

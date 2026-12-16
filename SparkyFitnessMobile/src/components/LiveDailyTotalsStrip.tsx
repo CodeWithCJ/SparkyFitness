@@ -4,7 +4,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { TouchableOpacity, View, Text, ActivityIndicator } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { LiveNutritionDelta } from '@workspace/shared';
+import { toDisplayCarbs, type LiveNutritionDelta } from '@workspace/shared';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useLiveDailyTotals } from '../hooks/useLiveDailyTotals';
@@ -110,7 +110,14 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
   const carbsConsumed = showNetCarbs
     ? getNetCarbsValue(totals.carbs.consumed, totals.fiber.consumed)
     : totals.carbs.consumed;
-  const carbsGoal = totals.carbs.goal;
+  const carbsGoal =
+    showNetCarbs && totals.carbs.goal > 0
+      ? toDisplayCarbs(
+          totals.carbs.goal,
+          totals.fiber.goal ?? 0,
+          'excluding_fiber'
+        )
+      : totals.carbs.goal;
   const carbsRemaining = carbsGoal > 0 ? carbsGoal - carbsConsumed : 0;
 
   const macroItems = [

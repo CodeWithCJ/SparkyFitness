@@ -111,7 +111,9 @@
       "healthActivityTypeCommon": "Częste",
       "healthActivityTypeAll": "Wszystkie aktywności",
       "healthActivityTypeSearch": "Szukaj aktywności",
-      "healthActivityTypeNoMatches": "Brak wyników"
+      "healthActivityTypeNoMatches": "Brak wyników",
+      "loadConventionLabel": "Sposób liczenia objętości",
+      "importTooManyImagesDescription": "{{name}} zawiera {{count}} obrazów. Ćwiczenie może mieć najwyżej {{max}}. Niczego nie zaimportowano."
     },
     "addWorkoutPresetDialog": {
       "searchResultsTitle": "Wyniki wyszukiwania",
@@ -577,6 +579,14 @@
       "include": "Uwzględnij w szacowaniu VO₂ max",
       "hint": "Wyłącz dla zawodów, biegu terenowego lub biegu z błędnym odczytem tętna. Nadal będzie liczony jako bieg wszędzie indziej.",
       "saveError": "Nie udało się zaktualizować szacowania VO2 max."
+    },
+    "loadConvention": {
+      "total": "Obciążenie całkowite",
+      "perHand": "Ciężar na rękę",
+      "perSide": "Powtórzenia na stronę",
+      "totalHint": "Wprowadzany ciężar to całe obciążenie.",
+      "perHandHint": "Wprowadzany ciężar to jeden hantel, więc objętość liczy go podwójnie.",
+      "perSideHint": "Powtórzenia dotyczą każdej strony. Seria bez oznaczonej strony liczy obie strony."
     }
   },
   "documentationViewer": {
@@ -8013,7 +8023,13 @@
     "rir": "RIR",
     "startTimer": "Rozpocznij minutnik",
     "stopTimer": "Zatrzymaj minutnik",
-    "distance2": "Dystans ({{distanceUnit}})"
+    "distance2": "Dystans ({{distanceUnit}})",
+    "side": {
+      "label": "Strona (lewa / prawa / obie)",
+      "leftShort": "L",
+      "rightShort": "P",
+      "bothShort": "LP"
+    }
   },
   "success": "Sukces",
   "mood": {

@@ -233,12 +233,17 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'exercise_id',
+        'free_exercise_db_id',
         'exercise_name',
         'exercises',
         'name',
         'searchTerm',
         'muscleGroup',
         'equipment',
+        'primary_muscles',
+        'secondary_muscles',
+        'keep_exercise_id',
+        'remove_exercise_ids',
         'alternative_mode',
         'avoid_muscles',
         'scope',
@@ -252,6 +257,12 @@ describe('published (flat) chatbot tool schemas', () => {
         'description',
         'modality',
         'health_activity_type',
+        'force',
+        'level',
+        'mechanic',
+        'instructions',
+        'images',
+        'shared_with_public',
         'entry_date',
         'entry_time',
         'duration_minutes',
@@ -277,6 +288,8 @@ describe('published (flat) chatbot tool schemas', () => {
       actions: [
         'search_exercises',
         'create_exercise',
+        'update_exercise',
+        'merge_exercises',
         'log_exercise',
         'list_exercise_diary',
         'get_workout_presets',
@@ -294,6 +307,8 @@ describe('published (flat) chatbot tool schemas', () => {
         'suggest_alternatives',
         'rate_workout',
         'get_workout_coaching',
+        'search_free_exercise_db',
+        'import_free_exercise_db',
       ],
     },
     {
@@ -823,6 +838,87 @@ describe('strict discriminated-union validation schemas', () => {
   it('manageFoodSchema rejects an unknown action', () => {
     const result = manageFoodSchema.safeParse({ action: 'bogus' });
     expect(result.success).toBe(false);
+  });
+
+  it('manageExerciseSchema takes a null activity type as Automatic', () => {
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        health_activity_type: null,
+      }).success
+    ).toBe(true);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'create_exercise',
+        name: 'Chin Up',
+        health_activity_type: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it('manageExerciseSchema refuses a cut-off JSON muscle list', () => {
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        primary_muscles: '["lats",',
+      }).success
+    ).toBe(false);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        primary_muscles: 'lats, biceps',
+      }).success
+    ).toBe(true);
+  });
+
+  it('manageExerciseSchema takes an equipment list for the search and alternatives filters', () => {
+    const search = manageExerciseSchema.safeParse({
+      action: 'search_exercises',
+      searchTerm: 'row',
+      equipment: ['barbell'],
+    });
+    expect(search.success && search.data).toMatchObject({
+      equipment: ['barbell'],
+    });
+    const alternatives = manageExerciseSchema.safeParse({
+      action: 'suggest_alternatives',
+      exercise_name: 'Bench Press',
+      equipment: ['dumbbell', 'bands'],
+    });
+    expect(alternatives.success && alternatives.data).toMatchObject({
+      equipment: 'dumbbell, bands',
+    });
+    // An empty list is no equipment at all, not no filter.
+    const none = manageExerciseSchema.safeParse({
+      action: 'suggest_alternatives',
+      exercise_name: 'Bench Press',
+      equipment: [],
+    });
+    expect(none.success && none.data).toMatchObject({
+      equipment: 'body only',
+    });
+  });
+
+  it('manageExerciseSchema refuses a cut-off ID list for merge_exercises', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const other = '22222222-2222-4222-8222-222222222222';
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'merge_exercises',
+        keep_exercise_id: other,
+        remove_exercise_ids: `["${id}",`,
+      }).success
+    ).toBe(false);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'merge_exercises',
+        keep_exercise_id: other,
+        remove_exercise_ids: `[${id}]`,
+      }).success
+    ).toBe(true);
   });
 
   it('manageExerciseSchema accepts sets as an array or a JSON string', () => {

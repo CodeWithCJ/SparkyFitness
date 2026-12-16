@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react-native';
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
+    isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     isReachable: jest.fn(() => true),
     updateRecordingState: jest.fn(() => Promise.resolve()),
     addListener: jest.fn(),
@@ -37,6 +39,8 @@ import { noteWatchRunEntry } from '../../src/services/healthkit/watchRunEntries'
 const watch = (
   jest.requireMock('../../modules/watch-connectivity') as {
     default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
       isReachable: jest.Mock;
       updateRecordingState: jest.Mock;
       addListener: jest.Mock;
@@ -81,6 +85,9 @@ function setSnapshot(
 
 beforeEach(() => {
   jest.clearAllMocks();
+  watch.isSupported.mockReturnValue(true);
+  watch.isPaired.mockReturnValue(true);
+  watch.isReachable.mockReturnValue(true);
   handlers = {};
   watch.addListener.mockImplementation(
     (name: string, handler: (payload: unknown) => void) => {
@@ -472,5 +479,33 @@ describe('useWatchRecordingBridge', () => {
       'batch-1',
       [{ t: Date.UTC(2026, 9, 6, 10, 0, 0), bpm: 141 }]
     );
+  });
+
+  it('skips sending recording state when no watch is paired while hydrating persisted recordings and keeping inbound listeners', () => {
+    watch.isPaired.mockReturnValue(false);
+    setSnapshot(baseSession);
+    renderHook(() => useWatchRecordingBridge(true, false));
+
+    expect(mockedService.hydrate).toHaveBeenCalledTimes(1);
+    expect(watch.updateRecordingState).not.toHaveBeenCalled();
+    expect(handlers.onRecordingHeartRate).toBeDefined();
+  });
+
+  it('replaces or omits non-finite numeric fields in recording state', () => {
+    setSnapshot({
+      ...baseSession,
+      startedAt: NaN,
+      pausedMs: Infinity,
+      pausedAt: NaN,
+    });
+    renderHook(() => useWatchRecordingBridge(true));
+
+    expect(watch.updateRecordingState).toHaveBeenCalledTimes(1);
+    const payload = watch.updateRecordingState.mock.calls[0][0];
+    expect(payload.startedAt).toBe(0);
+    expect(payload.pausedMs).toBe(0);
+    expect(payload.distanceMeters).toBe(0);
+    expect(payload).not.toHaveProperty('pausedAt');
+    expect(payload).not.toHaveProperty('paceSeconds');
   });
 });

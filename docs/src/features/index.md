@@ -26,7 +26,7 @@ SparkyFitness records the things that move your health: what you eat and drink, 
 | --- | --- |
 | [Diary](/features/diary/) | The day at a glance: [meals](/features/diary/meals), [water](/features/diary/water-intake), [weight](/features/diary/weight), [caffeine](/features/diary/caffeine), [blood alcohol](/features/diary/blood-alcohol) and the [exercise diary](/features/diary/exercise) |
 | [Check-In](/features/check-in) | The health tabs: [measurements](/features/measurements), [fasting and mood](/features/check-in/fasting-mood), [mindfulness](/features/check-in/mindfulness), [oral care](/features/oral-care), [blood pressure](/features/check-in/blood-pressure), [sleep](/features/check-in/sleep), [progress photos](/features/check-in/photos) and [symptoms](/features/symptom-tracking) |
-| [Reports](/features/reports) | Charts, tables and exports for every kind of data you log |
+| [Reports](/features/reports) | Charts, tables and exports for every kind of data you log, including [mobility statistics](/features/exercises/mobility-statistics) |
 | [Daily scores](/features/daily-scores) | Recovery, strain and sleep, each on its own ring |
 | [Goals](/features/goals) | Calorie and macro targets, goal weight and cascading goals |
 | [Foods](/features/food/food-database-manager) | Your food library, [search](/features/food/food-search), [food from online sources](/features/food/import-from-online), the [custom food form](/features/food/custom-food-form), [meals](/features/food/meals) and [meal plans](/features/food/meal-plans) |

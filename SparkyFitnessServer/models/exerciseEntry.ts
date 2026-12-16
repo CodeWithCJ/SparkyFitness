@@ -6,9 +6,11 @@ import {
   isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
   type ExercisePresetEntries,
+  type HeartRateSource,
   type WorkoutSessionStatusSet,
   classifyActivitySport,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -19,6 +21,8 @@ import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
 import {
   bodyWeightJoinSql,
+  countedSessionsSql,
+  coveredByLinkedSyncSql,
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
@@ -494,6 +498,8 @@ export interface WatchTelemetryFields {
   stride_length_cm?: number | null;
   /** Average cadence in steps per minute; null clears it. */
   avg_cadence?: number | null;
+  /** What measured the heart rate: 'watch' or 'headphones'. */
+  hr_source?: HeartRateSource | null;
 }
 
 /**
@@ -574,6 +580,9 @@ export function filterStaleWatchTelemetryFields(
     delete next.avg_heart_rate;
     delete next.max_heart_rate;
     delete next.watch_telemetry_observed_at;
+    // The label says what measured the stored heart rate. A snapshot that
+    // was not stored must not relabel the one that was.
+    delete next.hr_source;
   }
   const storedCalories = Number(entry.active_calories);
   if (
@@ -1013,6 +1022,12 @@ async function _updateExerciseEntryWithClient(
       image_url = $7,
       distance = $8,
       avg_heart_rate = $9,
+      -- The label says what measured the stored heart rate; a different
+      -- number typed in by hand is not that measurement.
+      hr_source = CASE
+        WHEN avg_heart_rate IS DISTINCT FROM $9 THEN NULL
+        ELSE hr_source
+      END,
       updated_by_user_id = $10,
       exercise_name = $11,
       calories_per_hour = $12,
@@ -1441,10 +1456,10 @@ async function _createExerciseEntryWithClient(
       // family-shared exercise only needs SELECT access to it.
       await client.query(
         'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${entryData.exercise_id}`]
+        [exerciseLockKey(String(entryData.exercise_id))]
       );
       const exerciseSnapshotQuery = await client.query(
-        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention
+        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention, bodyweight_percentage
          FROM exercises WHERE id = $1`,
         [entryData.exercise_id]
       );
@@ -1498,6 +1513,7 @@ async function _createExerciseEntryWithClient(
         snapshot.health_activity_type ?? null,
         await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
         await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
+        snapshot.bodyweight_percentage ?? 100,
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1509,7 +1525,7 @@ async function _createExerciseEntryWithClient(
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
         'superset_group, entry_time, modality, load_convention';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id${idColumn}`;
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');
@@ -2066,6 +2082,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
           category,
           modality,
           load_convention,
+          bodyweight_percentage,
           calories_per_hour,
           source,
           source_id,
@@ -2091,6 +2108,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
             category: category,
             modality: modality,
             load_convention: load_convention,
+            bodyweight_percentage: bodyweight_percentage,
             calories_per_hour: calories_per_hour,
             source: source,
             source_id: source_id,
@@ -2229,6 +2247,7 @@ async function getExerciseProgressData(
          e.category,
          COALESCE(ee.modality, e.modality) AS modality,
          ee.load_convention,
+         ee.bodyweight_percentage::float8 AS bodyweight_percentage,
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
@@ -2650,8 +2669,10 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
 }
 // Per-day exercise totals over a date range. Backs the chatbot
 // sparky_get_daily_exercise_totals and sparky_get_daily_report tools.
-// `entry_count` counts workouts only: a device's daily "Active Calories" row is
-// not one, but the day keeps its row so its calories stay visible. SUM over the
+// `entry_count` counts workout sessions (countedSessionsSql); a device's daily
+// "Active Calories" row is not one, but the day keeps its row so its calories
+// stay visible. Duration, distance and steps leave out a logged entry whose
+// linked synced partner has that value (coveredByLinkedSyncSql). SUM over the
 // integer `steps` column is a bigint, which node-pg returns as a string, so it
 // is cast; the numeric sums already parse to numbers (db/poolManager.ts).
 async function getDailyExerciseTotalsRange(
@@ -2662,16 +2683,26 @@ async function getDailyExerciseTotalsRange(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT entry_date,
-              (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS entry_count,
-              SUM(COALESCE(duration_minutes, 0)) AS duration_minutes,
-              SUM(COALESCE(calories_applied, calories_burned, 0)) AS calories_burned,
-              SUM(COALESCE(distance, 0)) AS distance,
-              SUM(COALESCE(steps, 0))::float8 AS steps
-       FROM exercise_entries
-       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-       GROUP BY entry_date
-       ORDER BY entry_date ASC`,
+      `WITH sessions AS (${countedSessionsSql(
+        'e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3'
+      )})
+       , session_days AS (
+         SELECT entry_date, COUNT(*)::int AS sessions FROM sessions GROUP BY entry_date
+       )
+       SELECT ee.entry_date,
+              COALESCE(MAX(sd.sessions), 0)::int AS entry_count,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
+                       ELSE COALESCE(ee.duration_minutes, 0) END) AS duration_minutes,
+              SUM(COALESCE(ee.calories_applied, ee.calories_burned, 0)) AS calories_burned,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'distance')} THEN 0
+                       ELSE COALESCE(ee.distance, 0) END) AS distance,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'steps')} THEN 0
+                       ELSE COALESCE(ee.steps, 0) END)::float8 AS steps
+       FROM exercise_entries ee
+       LEFT JOIN session_days sd ON sd.entry_date = ee.entry_date
+       WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
+       GROUP BY ee.entry_date
+       ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );
     return result.rows;

@@ -630,6 +630,39 @@ describe('Fasting Routes', () => {
       expect(res.body).toEqual(updatedPrefs);
     });
 
+    it('PUT /fasting/preferences accepts a meal duration up to 60 minutes (#4046)', async () => {
+      const updatedPrefs = {
+        user_id: 'testUserId',
+        auto_calculate: true,
+        default_protocol: '16-8',
+        target_fasting_hours: 16,
+        target_eating_hours: 8,
+        calorie_threshold: 10,
+        pre_end_alert_minutes: 30,
+        eating_window_alert: false,
+        meal_duration_minutes: 30,
+      };
+      // @ts-expect-error TS(2339)
+      fastingPreferencesRepository.upsertFastingPreferences.mockResolvedValue(
+        updatedPrefs
+      );
+
+      const res = await request(app)
+        .put('/fasting/preferences')
+        .send({ meal_duration_minutes: 30 });
+      expect(res.statusCode).toEqual(200);
+      expect(
+        fastingPreferencesRepository.upsertFastingPreferences
+      ).toHaveBeenCalledWith('testUserId', { meal_duration_minutes: 30 });
+    });
+
+    it('PUT /fasting/preferences rejects a meal duration over 60 minutes', async () => {
+      const res = await request(app)
+        .put('/fasting/preferences')
+        .send({ meal_duration_minutes: 90 });
+      expect(res.statusCode).toEqual(400);
+    });
+
     it('GET /fasting/calculated should return calculated history', async () => {
       const mockCalculated = [
         {

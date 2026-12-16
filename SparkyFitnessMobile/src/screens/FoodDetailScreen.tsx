@@ -85,7 +85,9 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const canRead = isConnected || status === 'unreachable';
   const { profile } = useProfile();
   const { preferences } = usePreferences({ enabled: isConnected });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
   const [food, setFood] = useState(item);
 
   const isLocalFood = food.source === 'local';

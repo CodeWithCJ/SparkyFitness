@@ -148,16 +148,32 @@ describe('resolveRecordingExercise', () => {
 });
 
 describe('recordingCaloriesPerHour', () => {
-  it('is the library cardio exercise rate, the one the server applies', async () => {
+  it.each(['cardio', 'Cardio'])(
+    'uses the library calorie rate for category %j',
+    async (category) => {
+      mockedSearch.mockResolvedValue([
+        exercise({
+          id: 'c',
+          name: 'Running',
+          category,
+          calories_per_hour: 720,
+        }),
+      ]);
+      expect(await recordingCaloriesPerHour('run')).toBe(720);
+      expect(mockedCreateExercise).not.toHaveBeenCalled();
+    }
+  );
+
+  it('omits a padded category rate that older servers may ignore', async () => {
     mockedSearch.mockResolvedValue([
       exercise({
         id: 'c',
         name: 'Running',
-        category: 'cardio',
+        category: ' Cardio ',
         calories_per_hour: 720,
       }),
     ]);
-    expect(await recordingCaloriesPerHour('run')).toBe(720);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
     expect(mockedCreateExercise).not.toHaveBeenCalled();
   });
 
@@ -303,6 +319,7 @@ describe('saveRecordedActivity', () => {
         { t: new Date(T0).toISOString(), bpm: 120 },
         { t: new Date(T0 + 30_000).toISOString(), bpm: 130 },
       ],
+      hrSource: 'watch',
     });
   });
 

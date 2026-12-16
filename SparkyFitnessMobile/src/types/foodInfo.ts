@@ -304,7 +304,7 @@ export const externalFoodItemToFoodInfo = (
 
 export type MealPerServingNutrition = Pick<
   FoodInfoItem,
-  'servingSize' | 'calories' | 'protein' | 'carbs' | 'fat'
+  'servingSize' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber'
 >;
 
 function mealNutrientPerServing(
@@ -330,6 +330,7 @@ export const mealToPerServingNutrition = (
   protein: mealNutrientPerServing(meal, 'protein'),
   carbs: mealNutrientPerServing(meal, 'carbs'),
   fat: mealNutrientPerServing(meal, 'fat'),
+  fiber: mealNutrientPerServing(meal, 'dietary_fiber'),
 });
 
 export const mealToFoodInfo = (meal: Meal): FoodInfoItem => {

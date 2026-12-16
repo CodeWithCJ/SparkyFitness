@@ -1440,7 +1440,9 @@
         "holdLog": "Bei null erfassen",
         "previousValues": "Vorherige Werte",
         "previousValuesSubtitle": "Wird einmal pro Zeile in der Tabelle angezeigt.",
-        "footnote": "Eine Übung pro Bildschirm. Die Leiste oben wechselt zwischen den Übungen."
+        "footnote": "Eine Übung pro Bildschirm. Die Leiste oben wechselt zwischen den Übungen.",
+        "celebrateRecords": "Rekorde feiern",
+        "celebrateRecordsSubtitle": "Zeigt die Vollbild-Karte „Neuer PR!“, wenn ein erfasster Satz deine Bestleistung übertrifft. Ist dies aus, werden Rekorde trotzdem gespeichert und in der Trainingsübersicht angezeigt."
       }
     }
   },
@@ -2796,7 +2798,20 @@
     "watchFinishConflictActionFinish": "Training beenden",
     "watchFinishConflictActionDismiss": "Schließen",
     "watchFinishConflictActionLater": "Später",
-    "shareExercisePublicly": "Diese Übung öffentlich teilen"
+    "shareExercisePublicly": "Diese Übung öffentlich teilen",
+    "keepOnPhone": "Auf diesem Handy behalten",
+    "addOtherSide": "Andere Seite hinzufügen",
+    "sideBoth": "Beide Seiten",
+    "sideLeft": "Linke Seite",
+    "sideLeftShort": "L",
+    "sideRight": "Rechte Seite",
+    "sideRightShort": "R",
+    "loadConvention": {
+      "label": "Volumenberechnung",
+      "total": "Gesamtlast",
+      "per_hand": "Gewicht pro Hand",
+      "per_side": "Wdh. pro Seite"
+    }
   },
   "cycleCard": {
     "mode": {
@@ -4763,7 +4778,8 @@
       "save": "Speichern",
       "reorder": "Übungen neu anordnen",
       "saveAsPreset": "Als Vorlage speichern",
-      "editWorkout": "Training bearbeiten"
+      "editWorkout": "Training bearbeiten",
+      "shareAsText": "Training als Text teilen"
     },
     "title": {
       "edit": "Training bearbeiten"
@@ -4771,6 +4787,12 @@
     "actions": {
       "startHere": "Training hier starten",
       "deleteWorkout": "Training löschen"
+    },
+    "share": {
+      "set": "Satz {{number}}",
+      "warmup": "Aufwärmsatz",
+      "reps_one": "{{count}} Wiederholung",
+      "reps_other": "{{count}} Wiederholungen"
     }
   },
   "activityDetail": {
@@ -4850,7 +4872,19 @@
     "startQuantity": {
       "title": "Startmenge",
       "pickerTitle": "Startmenge",
-      "description": "Mit welcher Menge es losgeht, wenn du ein Lebensmittel zum Erfassen öffnest."
+      "description": "Mit welcher Menge es losgeht, wenn du ein Lebensmittel zum Erfassen öffnest.",
+      "current": "Die Portionsgröße (meist 100 g)",
+      "serving": "Die angegebene Portion des Lebensmittels, falls vorhanden",
+      "lastUsed": "Die Menge, die ich zuletzt erfasst habe",
+      "blank": "Leer, ich gebe die Menge selbst ein"
+    },
+    "shareFoods": {
+      "title": "Neue Lebensmittel öffentlich teilen",
+      "description": "Wenn aktiviert, ist der Teilen-Schalter bei einem neuen Lebensmittel von Anfang an eingeschaltet. Du kannst ihn für jedes Lebensmittel trotzdem ändern."
+    },
+    "shareExercises": {
+      "title": "Neue Übungen öffentlich teilen",
+      "description": "Wenn aktiviert, ist der Teilen-Schalter bei einer neuen Übung von Anfang an eingeschaltet. Du kannst ihn für jede Übung trotzdem ändern."
     }
   },
   "workoutComplete": {
@@ -4963,8 +4997,11 @@
       "noMealType": "Kein Mahlzeitentyp",
       "noMealTypesAvailable": "Es sind keine Mahlzeitentypen verfügbar. Bitte überprüfe deine Kontoeinstellungen.",
       "loadingMealTypes": "Mahlzeitentypen werden noch geladen. Bitte versuche es gleich noch einmal.",
-      "mealTypesLoadFailed": "Mahlzeitentypen konnten nicht geladen werden. Bitte versuche es erneut."
-    }
+      "mealTypesLoadFailed": "Mahlzeitentypen konnten nicht geladen werden. Bitte versuche es erneut.",
+      "sharingFailed": "Freigabe konnte nicht geändert werden",
+      "sharingFailedMessage": "Das Lebensmittel wurde gespeichert. Versuche es erneut, um zu ändern, wer es sehen kann."
+    },
+    "shareFoodPublicly": "Dieses Lebensmittel öffentlich teilen"
   },
   "foodDetail": {
     "sharedPublicly": "Lebensmittel öffentlich geteilt",
@@ -6021,7 +6058,11 @@
       "now": "Jetzt",
       "today": "Heute",
       "tomorrow": "Morgen"
-    }
+    },
+    "severalDays": "Mehrere Tage",
+    "targetDays": "Zieltage (bis zu {{max}})",
+    "copyToDays_one": "Auf {{count}} Tag kopieren",
+    "copyToDays_other": "Auf {{count}} Tage kopieren"
   },
   "ingredientRow": {
     "lastWarning": "Dies ist die letzte Zutat. Füge eine weitere hinzu, bevor du speichern kannst, oder verwende „Mahlzeit löschen“, um die ganze Mahlzeit zu entfernen.",
@@ -6106,7 +6147,11 @@
     "success": "Mahlzeit kopiert",
     "failed": "Mahlzeit konnte nicht kopiert werden",
     "foodSuccess": "Lebensmittel kopiert",
-    "foodFailed": "Lebensmittel konnte nicht kopiert werden"
+    "foodFailed": "Lebensmittel konnte nicht kopiert werden",
+    "successDays_one": "Mahlzeit auf {{count}} Tag kopiert",
+    "successDays_other": "Mahlzeit auf {{count}} Tage kopiert",
+    "failedDays": "Auf {{copied}} von {{total}} Tagen kopiert",
+    "failedDaysList": "Nicht kopiert: {{days}}"
   },
   "foodDelete": {
     "failed": "Lebensmittel konnte nicht gelöscht werden",
@@ -7241,7 +7286,8 @@
       "mealForRow": "Mahlzeit für {{food}}: {{meal}}",
       "increaseQuantity": "Menge erhöhen",
       "decreaseQuantity": "Menge verringern",
-      "changeServing": "Portion für {{name}} ändern"
+      "changeServing": "Portion für {{name}} ändern",
+      "timeForAll": "Uhrzeit für alle Einträge: {{time}}"
     },
     "actions": {
       "addAll_one": "Alle hinzufügen ({{count}})",
@@ -7680,7 +7726,6 @@
       "caloriesLabel": "Kalorien",
       "route": "Route",
       "routeA11y": "Route dieses Trainings, vom grünen Punkt bis zum roten Ring",
-      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine. Ein Spaziergang im Freien hat nur dann eine Route, wenn Apple Health sie bei der Synchronisierung des Trainings geteilt hat.",
       "heartRate": "Herzfrequenz",
       "average": "Ø {{value}}",
       "peak": "Max. {{value}}",
@@ -7735,7 +7780,26 @@
       "splits": "Zwischenzeiten",
       "effort": "Anstrengung",
       "caloriesWithUnit": "{{value}} {{unit}}",
-      "paceByZoneFailed": "Lauftempo nach Herzfrequenzzonen konnte nicht geladen werden"
+      "paceByZoneFailed": "Lauftempo nach Herzfrequenzzonen konnte nicht geladen werden",
+      "bestEfforts": {
+        "title": "Bestleistungen",
+        "subtitle": "Dein schnellster Abschnitt jeder Distanz, gefunden in einem beliebigen Lauf.",
+        "empty": "Zeichne einen Lauf mit GPS-Route von mindestens 1 km auf oder synchronisiere ihn, um deine Bestleistungen zu sehen.",
+        "emptyMiles": "Zeichne einen Lauf mit GPS-Route von mindestens 1 Meile auf oder synchronisiere ihn, um deine Bestleistungen zu sehen.",
+        "loadFailed": "Bestleistungen konnten nicht geladen werden",
+        "hint_one": "{{formattedCount}} Lauf mit Route durchsucht. Ein Abschnitt reicht nie über eine Pause oder eine Aufzeichnungslücke von mehr als 30 Sekunden.",
+        "hint_other": "{{formattedCount}} Läufe mit Route durchsucht. Ein Abschnitt reicht nie über eine Pause oder eine Aufzeichnungslücke von mehr als 30 Sekunden.",
+        "truncated_one": "Dein letzter {{formattedCount}} Lauf mit Route wurde durchsucht.",
+        "truncated_other": "Deine letzten {{formattedCount}} Läufe mit Route wurden durchsucht.",
+        "d1k": "1 km",
+        "d1mi": "1 Meile",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "Halbmarathon",
+        "runTitle": "Schnellste Abschnitte in diesem Lauf",
+        "fastest": "Schnellste {{distance}}",
+        "bestEver": "Deine Bestleistung aller Zeiten"
+      }
     },
     "consistency": {
       "title": "Trainingskonstanz",
@@ -8235,7 +8299,8 @@
     "title": "Ausrüstung",
     "shoesSubtitle": "Laufschuhe und ihre Laufleistung",
     "platesSubtitle": "Deine Stangen und Hantelscheiben für den Scheibenrechner",
-    "machinesSubtitle": "Trainingsgeräte und deine Einstellungen"
+    "machinesSubtitle": "Trainingsgeräte und deine Einstellungen",
+    "bikesSubtitle": "Fahrräder, ihre Strecke und der Verschleiß der Komponenten"
   },
   "fastingSettings": {
     "title": "Fasten-Einstellungen",
@@ -8898,7 +8963,8 @@
     },
     "mealDistribution": {
       "mustBe100": "Muss zum Speichern 100 % ergeben"
-    }
+    },
+    "macroCalorieMismatch": "Kalorien passen nicht zu den Makros (~{{expected}} {{unit}})."
   },
   "reports": {
     "title": "Berichte",
@@ -11699,7 +11765,8 @@
     "mealsKeptValue_one": "{{count}} Mahlzeit",
     "mealsKeptValue_other": "{{count}} Mahlzeiten",
     "diaryDaysKeptValue_one": "{{count}} Ernährungstag",
-    "diaryDaysKeptValue_other": "{{count}} Ernährungstage"
+    "diaryDaysKeptValue_other": "{{count}} Ernährungstage",
+    "keptOnPhoneMessage": "Es wird über Einstellungen > Offline hochgeladen. Dort wirst du gefragt, welche Version du behalten möchtest, falls der Server eine andere hat."
   },
   "copyFromYesterday": {
     "title": "Von gestern kopieren",
@@ -12340,7 +12407,8 @@
     "count_one": "{{count}} ausgewählt",
     "count_other": "{{count}} ausgewählt",
     "deleteConfirm_one": "{{count}} ausgewählten Eintrag löschen?",
-    "deleteConfirm_other": "{{count}} ausgewählte Einträge löschen?"
+    "deleteConfirm_other": "{{count}} ausgewählte Einträge löschen?",
+    "setTime": "Uhrzeit"
   },
   "imageLightbox": {
     "zoomHint": "Zuziehen zum Zoomen · Doppeltippen zum Zurücksetzen",
@@ -12669,6 +12737,58 @@
     "componentsDueSoon_one": "{{count}} Teil bald fällig",
     "componentsDueSoon_other": "{{count}} Teile bald fällig",
     "deleteTitle": "Dieses Fahrrad löschen?",
-    "deleteDescription": "Seine Komponenten werden gelöscht. Fahrten, die mit diesem Fahrrad erfasst wurden, bleiben in deinem Tagebuch, sind aber keinem Fahrrad mehr zugeordnet."
+    "deleteDescription": "Seine Komponenten werden gelöscht. Fahrten, die mit diesem Fahrrad erfasst wurden, bleiben in deinem Tagebuch, sind aber keinem Fahrrad mehr zugeordnet.",
+    "add": "Hinzufügen",
+    "edit": "Bearbeiten",
+    "loadFailed": "Deine Fahrräder konnten nicht geladen werden.",
+    "notFound": "Fahrrad nicht gefunden.",
+    "assignFailed": "Fahrrad konnte nicht zugeordnet werden",
+    "empty": "Noch keine Fahrräder",
+    "emptyHint": "Füge ein Fahrrad hinzu und wähle es bei einer Fahrt aus, um seine Strecke zu zählen und den Verschleiß der Komponenten zu verfolgen.",
+    "nameRequired": "Gib einen Namen ein.",
+    "startingInvalid": "Gib 0 oder mehr ein.",
+    "useAsDefaultHint": "Neue Fahrten, die in der App aufgezeichnet werden, werden mit deinem Standardfahrrad erfasst.",
+    "entryLoadFailed": "Das Fahrrad dieser Fahrt konnte nicht geladen werden.",
+    "activityLoadFailed": "Diese Aktivität konnte nicht geladen werden.",
+    "preferencesLoadFailed": "Deine Entfernungseinheit konnte nicht geladen werden.",
+    "updateFailed": "Fahrrad konnte nicht aktualisiert werden",
+    "saveFailed": "Fahrrad konnte nicht gespeichert werden",
+    "components": "Komponenten",
+    "addComponent": "Komponente hinzufügen",
+    "editComponent": "Komponente bearbeiten",
+    "noComponents": "Noch keine Komponenten. Füge eine Kette, Reifen oder Bremsbeläge hinzu, um ihren Verschleiß zu verfolgen.",
+    "componentHistory": "Verlauf",
+    "componentNotFound": "Komponente nicht gefunden.",
+    "componentFailed": "Komponente konnte nicht aktualisiert werden",
+    "componentUsage": "{{distance}} {{unit}} · {{time}} seit {{date}}",
+    "historyUsage": "{{distance}} {{unit}} · {{from}} bis {{to}}",
+    "expectedLife": "Erwartete Lebensdauer: {{limits}}",
+    "wearPercent": "{{percent}} % verschlissen",
+    "dueSoon": "Bald fällig",
+    "dueNow": "Jetzt fällig",
+    "replace": "Ersetzen",
+    "retireComponent": "Ausmustern",
+    "replaceTitle": "{{name}} ersetzen?",
+    "replaceMessage": "Das alte Teil bleibt im Verlauf, und das neue wird ab heute gezählt.",
+    "retireTitle": "{{name}} ausmustern?",
+    "retireMessage": "Es wird nicht mehr weitergezählt und wandert in den Verlauf. Füge ein neues Teil hinzu, sobald du eines montierst.",
+    "deleteComponentTitle": "Diese Komponente löschen?",
+    "deleteComponentDescription": "Ihr Verschleiß geht verloren. Um sie im Verlauf zu behalten, mustere sie stattdessen aus.",
+    "componentTypeLabel": "Typ",
+    "installedOn": "Montiert am",
+    "lifeDistance": "Erwartete Lebensdauer ({{unit}})",
+    "lifeHours": "Erwartete Lebensdauer (Stunden)",
+    "lifeInvalid": "Gib eine Zahl größer als 0 ein.",
+    "lifeRequired": "Lege eine Strecke, Stunden oder beides fest.",
+    "lifeHint": "Ist beides festgelegt, ist das Teil fällig, sobald einer der Werte erreicht ist.",
+    "componentType": {
+      "chain": "Kette",
+      "cassette": "Kassette",
+      "tires": "Reifen",
+      "brakePads": "Bremsbeläge",
+      "cables": "Züge",
+      "barTape": "Lenkerband",
+      "custom": "Sonstiges"
+    }
   }
 }

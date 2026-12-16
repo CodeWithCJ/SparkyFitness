@@ -11,9 +11,11 @@ import {
   Expand,
   Pause,
 } from 'lucide-react';
-import type {
-  ExerciseLoadConvention,
-  ExerciseModality,
+import {
+  setTypeKind,
+  type ExerciseLoadConvention,
+  type ExerciseModality,
+  type SetTypeKind,
 } from '@workspace/shared';
 import type { WorkoutPresetSet } from '@/types/workout';
 import i18n from 'i18next';
@@ -511,3 +513,18 @@ export const SET_TYPE_STYLES: Record<string, string> = {
   Isometric:
     'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300',
 };
+
+const SET_TYPE_KIND_LABELS: Record<SetTypeKind, string> = {
+  warmup: 'Warm-up',
+  drop: 'Drop Set',
+  failure: 'Failure',
+};
+
+/** Badge style for a stored set_type; mobile ('warmup') and MCP ('Warmup') spellings get their web label's style. */
+export function setTypeStyle(setType: string | null | undefined): string {
+  const kind = setTypeKind(setType);
+  return (
+    SET_TYPE_STYLES[kind ? SET_TYPE_KIND_LABELS[kind] : (setType ?? '')] ??
+    'bg-muted text-muted-foreground'
+  );
+}

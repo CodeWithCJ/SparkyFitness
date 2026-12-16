@@ -2796,7 +2796,19 @@
     "watchFinishConflictActionDismiss": "Odrzuć",
     "watchFinishConflictActionLater": "Później",
     "shareExercisePublicly": "Udostępnij to ćwiczenie publicznie",
-    "keepOnPhone": "Zostaw na tym telefonie"
+    "keepOnPhone": "Zostaw na tym telefonie",
+    "addOtherSide": "Dodaj drugą stronę",
+    "sideBoth": "Obie strony",
+    "sideLeft": "Lewa strona",
+    "sideLeftShort": "L",
+    "sideRight": "Prawa strona",
+    "sideRightShort": "P",
+    "loadConvention": {
+      "label": "Sposób liczenia objętości",
+      "total": "Obciążenie całkowite",
+      "per_hand": "Ciężar na rękę",
+      "per_side": "Powtórzenia na stronę"
+    }
   },
   "cycleCard": {
     "mode": {
@@ -7857,7 +7869,6 @@
       "caloriesLabel": "Kalorie",
       "route": "Trasa",
       "routeA11y": "Trasa tego treningu, od zielonego punktu do czerwonego pierścienia",
-      "noRoute": "Nie zapisano trasy GPS. Treningi w pomieszczeniach jej nie mają. Spacer na zewnątrz ma trasę tylko wtedy, gdy Apple Health udostępniło ją podczas synchronizacji treningu.",
       "heartRate": "Tętno",
       "average": "Śr. {{value}}",
       "peak": "Maks. {{value}}",

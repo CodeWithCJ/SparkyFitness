@@ -21,7 +21,11 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
-import { getDueDosesForDate, formatStrengthPerUnit } from '@workspace/shared';
+import {
+  getDueDosesForDate,
+  formatStrengthPerUnit,
+  SYNCED_MEDICATION_SOURCE,
+} from '@workspace/shared';
 import {
   localizedDescribeSchedule,
   formatLocalizedTimeOfDay,
@@ -76,26 +80,44 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     '--color-text-secondary',
   ]) as [string, string];
 
+  const hasNoSchedules = !med?.schedules || med.schedules.length === 0;
   const isPrn =
-    !med?.schedules ||
-    med.schedules.length === 0 ||
-    med.schedules.some((s) => s.schedule_type_id === 'prn');
+    hasNoSchedules ||
+    (med?.schedules ?? []).some((s) => s.schedule_type_id === 'prn');
+
+  const dueDoses = useMemo(() => {
+    if (!med) return [];
+    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
+  }, [med, selectedDate]);
+
+  // An imported dose that a due slot already shows must not appear twice.
+  const assignedEntryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const due of dueDoses) {
+      const entry = entryForDue(due);
+      if (entry) ids.add(entry.id);
+    }
+    return ids;
+  }, [dueDoses, entryForDue]);
 
   const todayPrnDoses = useMemo(
     () =>
       (entries ?? []).filter(
         (e) =>
           e.medication_id === medicationId &&
-          e.status === 'prn_taken' &&
-          e.entry_date === selectedDate
+          e.entry_date === selectedDate &&
+          // An imported medication starts without a schedule, so Apple's
+          // scheduled dose is stored as `taken`; it is still the day's dose
+          // and must appear here, not only in the day log. A timed schedule
+          // that already shows it as a due slot is left out to avoid a double.
+          (e.status === 'prn_taken' ||
+            (isPrn &&
+              e.status === 'taken' &&
+              e.source === SYNCED_MEDICATION_SOURCE &&
+              !assignedEntryIds.has(e.id)))
       ),
-    [entries, medicationId, selectedDate]
+    [entries, medicationId, selectedDate, isPrn, assignedEntryIds]
   );
-
-  const dueDoses = useMemo(() => {
-    if (!med) return [];
-    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
-  }, [med, selectedDate]);
 
   const handleDelete = useCallback(() => {
     if (!med) return;
@@ -258,6 +280,14 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                   })}
                 </Text>
               </View>
+            )}
+            {med.source_id && (
+              <Text className="text-xs text-text-muted mt-2">
+                {t('medications.detail.importedFromAppleHealth', {
+                  defaultValue:
+                    'Imported from Apple Health. Sync is one-way: changes here do not update Apple Health.',
+                })}
+              </Text>
             )}
           </View>
 

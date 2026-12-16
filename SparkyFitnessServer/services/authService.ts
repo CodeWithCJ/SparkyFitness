@@ -358,20 +358,6 @@ async function deleteFamilyAccessEntry(authenticatedUserId: any, id: any) {
     throw error;
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function updateUserFullName(userId: any, fullName: any) {
-  try {
-    const success = await userRepository.updateUserFullName(userId, fullName);
-    return success;
-  } catch (error) {
-    log(
-      'error',
-      `Error updating full name for user ${userId} in authService:`,
-      error
-    );
-    throw error;
-  }
-}
 async function updateUserMfaSettings(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -467,7 +453,6 @@ export { getFamilyAccessEntries };
 export { createFamilyAccessEntry };
 export { updateFamilyAccessEntry };
 export { deleteFamilyAccessEntry };
-export { updateUserFullName };
 export { updateUserMfaSettings };
 export { resetUserMfa };
 export { logAdminAction };
@@ -489,7 +474,6 @@ export default {
   createFamilyAccessEntry,
   updateFamilyAccessEntry,
   deleteFamilyAccessEntry,
-  updateUserFullName,
   updateUserMfaSettings,
   resetUserMfa,
   logAdminAction,

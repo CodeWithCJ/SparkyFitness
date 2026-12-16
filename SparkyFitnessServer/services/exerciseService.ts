@@ -10,12 +10,19 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { v4 as uuidv4 } from 'uuid';
 import { log } from '../config/logging.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
+import { noteExerciseAdopted } from '../utils/exerciseImportOwnership.js';
 import wgerService from '../integrations/wger/wgerService.js';
 import nutritionixService from '../integrations/nutritionix/nutritionixService.js';
 import { downloadImage } from '../utils/imageDownloader.js';
 import calorieCalculationService, {
   type PreparedCalorieEstimator,
 } from './CalorieCalculationService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
@@ -530,6 +537,22 @@ async function createExerciseEntry(
           }
         );
       }
+    }
+    if (isUserInitiatedWebhookSource(newEntry?.source ?? entryData?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'exercise.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryData?.entry_date,
+          exercise_name: newEntry?.exercise_name ?? entryData?.exercise_name,
+          duration_minutes:
+            newEntry?.duration_minutes ?? entryData?.duration_minutes,
+          calories_burned:
+            newEntry?.calories_burned ?? entryData?.calories_burned,
+        },
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
+      );
     }
     return newEntry;
   } catch (error) {
@@ -1488,9 +1511,15 @@ async function addNutritionixExerciseToUserExercises(
     throw error;
   }
 }
+/** The (user_id, source, source_id) index a concurrent import can lose on. */
+const EXERCISE_SOURCE_UNIQUE_INDEX =
+  'idx_exercises_user_source_source_id_unique';
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
-  freeExerciseDBId: string
+  freeExerciseDBId: string,
+  // Called with the new exercise's id only when this call inserted it (not when
+  // an existing copy was returned), so a caller can undo just its own inserts.
+  onCreated?: (exerciseId: string) => void
 ) {
   const { default: freeExerciseDBService } =
     await import('../integrations/freeexercisedb/FreeExerciseDBService.js');
@@ -1504,6 +1533,10 @@ async function addFreeExerciseDBExerciseToUserExercises(
       authenticatedUserId
     );
     if (existingExercise) {
+      // A built-in program import may have inserted this row a moment ago and
+      // still hold it in its rollback list: note that this request now counts
+      // on it, so that rollback leaves it in place.
+      noteExerciseAdopted(existingExercise.id);
       return existingExercise;
     }
     const exerciseDetails =
@@ -1599,8 +1632,26 @@ async function addFreeExerciseDBExerciseToUserExercises(
       shared_with_public: false, // Imported exercises are private by default
     };
     const newExercise = await exerciseDb.createExercise(exerciseData);
+    onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
+    // Two imports of the same sheet at once both miss the lookup above and
+    // race for the (user_id, source, source_id) unique index: the one that
+    // loses reads back the row the winner wrote, so both callers get the same
+    // exercise, exactly as two sequential imports would.
+    if (isUniqueViolationOn(error, EXERCISE_SOURCE_UNIQUE_INDEX)) {
+      const saved = await exerciseDb.getExerciseBySourceAndSourceId(
+        'free-exercise-db',
+        freeExerciseDBId,
+        authenticatedUserId
+      );
+      if (saved) {
+        // Same as the lookup above: the winner may be an import that could
+        // still take this row back, and this request reports it as saved.
+        noteExerciseAdopted(saved.id);
+        return saved;
+      }
+    }
     log(
       'error',
       `Error adding Free-Exercise-DB exercise ${freeExerciseDBId} for user ${authenticatedUserId}:`,

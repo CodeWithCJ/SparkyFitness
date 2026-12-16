@@ -8,6 +8,7 @@ import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
 import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
 import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
 
@@ -105,6 +106,7 @@ export const exerciseSnapshotResponseSchema = z
     category: z.string().nullable(),
     modality: exerciseModalitySchema.nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()).nullable(),
     primary_muscles: z.array(z.string()).nullable(),
     secondary_muscles: z.array(z.string()).nullable(),
@@ -454,6 +456,12 @@ export const attachExerciseEntryWatchTelemetryRequestSchema = z
      * reached Apple Health gets its cadence filled in afterwards.
      */
     avgCadence: z.number().positive().max(400).nullable().optional(),
+    /**
+     * What measured `hrSamples`: the paired watch or headphones read through
+     * the phone. Stored with the entry so the app can say where the heart
+     * rate came from. Only written together with `hrSamples`.
+     */
+    hrSource: heartRateSourceSchema.optional(),
   })
   .strict()
   .refine(
@@ -584,6 +592,8 @@ export const exerciseEntryResponseSchema = z.object({
   notes: z.string().nullable(),
   distance: z.number().nullable(),
   avg_heart_rate: z.number().nullable(),
+  /** What measured the heart rate of a live workout; null when unknown. */
+  hr_source: heartRateSourceSchema.nullish(),
   source: z.string().nullable(),
   image_url: z.string().nullable().optional(),
   exercise_preset_entry_id: z.string().nullable().optional(),
@@ -684,6 +694,7 @@ export const exerciseProgressResponseSchema = z.object({
   modality: exerciseModalitySchema.nullable().optional(),
   /** How the entry's logged weight and reps count toward volume; missing is `total`. */
   load_convention: exerciseLoadConventionSchema.optional(),
+  bodyweight_percentage: z.coerce.number().nullable().optional(),
   /** The entry's own stored modality (null when unset), as training_review reads it. */
   entry_modality: z.string().nullable().optional(),
   exercise_name: z.string().nullable().optional(),

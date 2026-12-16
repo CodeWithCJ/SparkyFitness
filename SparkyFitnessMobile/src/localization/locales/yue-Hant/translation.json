@@ -7359,7 +7359,6 @@
       "caloriesLabel": "熱量",
       "route": "路線",
       "routeA11y": "今次訓練嘅路線，由綠點去到紅圈",
-      "noRoute": "未有儲存 GPS 路線，室內訓練冇路線，戶外步行只有喺 Apple Health 喺同步時分享先會有一條路線.",
       "heartRate": "心率",
       "average": "平均 {{value}}",
       "peak": "最高 {{value}}",

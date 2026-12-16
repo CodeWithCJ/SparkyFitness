@@ -1065,6 +1065,7 @@ export const formatCustomChartData = (
         date: `${d.entry_date} ${d.entry_hour !== null ? String(d.entry_hour).padStart(2, '0') + ':00' : ''} `,
         value: convertedValue,
         notes: d.notes,
+        source: d.source,
       };
     });
   } else {
@@ -1093,6 +1094,7 @@ export const formatCustomChartData = (
         date: d.entry_date,
         value: convertedValue,
         notes: d.notes,
+        source: d.source,
       };
     });
   }

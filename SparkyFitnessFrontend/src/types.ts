@@ -6,7 +6,8 @@ export interface StressDataPoint {
 export interface SleepStageEvent {
   id: string;
   entry_id: string;
-  stage_type: 'awake' | 'rem' | 'light' | 'deep';
+  // `asleep`: asleep, stage unspecified (#4126).
+  stage_type: 'awake' | 'rem' | 'light' | 'deep' | 'asleep';
   start_time: string;
   end_time: string;
   duration_in_seconds: number;
@@ -96,4 +97,5 @@ export const SLEEP_STAGE_COLORS = {
   rem: '#C084FC', // purple-400
   light: '#60A5FA', // blue-400
   deep: '#4ADE80', // green-400
+  asleep: '#94A3B8', // slate-400: asleep, stage unspecified (#4126)
 };
