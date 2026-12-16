@@ -14,6 +14,8 @@ import React, {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
+import KitchenScaleChip from '../components/KitchenScaleChip';
+import { useKitchenScale } from '../hooks/useKitchenScale';
 import {
   View,
   Text,
@@ -1467,6 +1469,15 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     !isMealItem &&
     isCookedWeightUnit(displayValues.servingUnit);
   const quantityLocked = cookedSectionShown && cookedEnabled;
+  const kitchenScale = useKitchenScale({
+    servingUnit: displayValues.servingUnit,
+    onQuantity: (scaleQuantity) => {
+      // "Weighed it cooked" calculates the raw quantity itself.
+      if (quantityLocked) return;
+      setQuantityEdited(true);
+      setQuantityText(formatServingSizeDisplay(scaleQuantity));
+    },
+  });
 
   // Units the shown serving can be converted into, offered under the saved
   // ones like the web's unit list. Saved foods only: a draft or adjusted
@@ -2068,6 +2079,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     // Permissive gate: operator characters are allowed at keystroke time;
     // evaluateArithmetic applies strict validation when the value is read.
     if (EXPRESSION_INPUT_REGEX.test(text)) {
+      kitchenScale.markManual();
       setQuantityEdited(true);
       setQuantityText(text);
     }
@@ -2124,6 +2136,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const appendQuantityOperator = (operator: string) => {
     if (quantityLocked) return;
+    kitchenScale.markManual();
     setQuantityEdited(true);
     // TextInput has no cursor-position API; the quantity field is short, so
     // append-at-end is the insertion.
@@ -2132,6 +2145,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const adjustQuantity = (delta: number) => {
     if (quantityLocked) return;
+    kitchenScale.markManual();
     setQuantityEdited(true);
     setQuantityText(
       String(nextQuantity(quantity, delta, displayValues.servingSize))
@@ -3499,6 +3513,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               </Text>
             )}
           </View>
+          {!quantityLocked && <KitchenScaleChip scale={kitchenScale} />}
           <View className="flex-row items-center mt-2">
             <Text className="text-text-secondary text-sm">
               {formatLocalizedNumber(servings, { maximumFractionDigits: 1 })}{' '}
