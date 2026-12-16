@@ -105,7 +105,7 @@ export function CopyYesterdayButton({
                   : draft.enabled
                     ? t(
                         'diary.copyNowHint',
-                        'All copied foods will use the current time.'
+                        'All copied foods will use the current time of day.'
                       )
                     : t(
                         'diary.copyOriginalHint',
@@ -152,7 +152,7 @@ export function CopyYesterdayButton({
               >
                 {draft.editing
                   ? t('common.save', 'Save')
-                  : t('common.copy', 'Copy')}
+                  : t('copyFoodEntryDialog.copyButton', 'Copy')}
               </Button>
             </DialogFooter>
           </DialogContent>

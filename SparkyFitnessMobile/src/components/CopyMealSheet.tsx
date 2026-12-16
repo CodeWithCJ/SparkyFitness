@@ -123,7 +123,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       singleFood?: CopySingleFoodOptions;
     } | null>(null);
     const [targetDate, setTargetDate] = useState<string>('');
-    const copyTime = useCopyTime(targetDate);
+    const copyTime = useCopyTime('date');
+    const shortcut = useCopyTime('yesterday');
     const [targetMealTypeId, setTargetMealTypeId] = useState<string | null>(
       null
     );
@@ -560,7 +561,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                 </View>
 
                 {!move && !source.singleFood && !isSeveralDays && (
-                  <CopyTimeToggle {...copyTime} />
+                  <CopyTimeToggle {...copyTime} shortcut={shortcut} />
                 )}
                 <Button
                   variant="primary"

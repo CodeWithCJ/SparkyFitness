@@ -367,10 +367,10 @@ router.post(
  *               useCurrentTime:
  *                 type: boolean
  *                 default: false
- *                 description: Set copied times to now only for today.
+ *                 description: Use the current time of day on the selected target date.
  *               copyTimezone:
  *                 type: string
- *                 description: IANA timezone for today and now. Defaults to the diary owner's timezone.
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -921,10 +921,10 @@ router.post(
  *               useCurrentTime:
  *                 type: boolean
  *                 default: false
- *                 description: Set copied times to now only for today.
+ *                 description: Use the current time of day on the selected target date.
  *               copyTimezone:
  *                 type: string
- *                 description: IANA timezone for today and now. Defaults to the diary owner's timezone.
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.

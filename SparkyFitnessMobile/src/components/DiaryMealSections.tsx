@@ -29,7 +29,7 @@ export default function DiaryMealSections({
   const { t } = useTranslation();
   const accent = useCSSVariable('--color-accent-primary') as string;
   const previousDay = addDays(date, -1);
-  const copyTime = useCopyTime(date);
+  const copyTime = useCopyTime('yesterday');
   const source = useFoodEntriesRange({
     enabled: !offline,
     startDate: previousDay,
@@ -111,9 +111,9 @@ export default function DiaryMealSections({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={[copyLabel, names].filter(Boolean).join(', ')}
-              disabled={isPending}
+              disabled={isPending || !copyTime.visible}
               onPress={() =>
-                copyTime.visible && !copyTime.skipPrompt
+                !copyTime.skipPrompt
                   ? openChoice(id)
                   : copyMeal(id, copyTime.enabled)
               }
@@ -172,7 +172,7 @@ export default function DiaryMealSections({
                   : draft.enabled
                     ? t('copyFromYesterday.nowHint', {
                         defaultValue:
-                          'All copied foods will use the current time.',
+                          'All copied foods will use the current time of day.',
                       })
                     : t('copyFromYesterday.originalHint', {
                         defaultValue: 'Each food will keep its original time.',

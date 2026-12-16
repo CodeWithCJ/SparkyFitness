@@ -617,9 +617,7 @@ const MealCard = ({
                 name={meal.name}
                 mealType={meal.type}
                 targetDate={selectedDate}
-                choice={
-                  selectedDateRelation === 'today' ? copyTimeChoice : undefined
-                }
+                choice={copyTimeChoice}
               />
               <Button
                 size="default"

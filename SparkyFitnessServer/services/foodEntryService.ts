@@ -1,8 +1,4 @@
-import {
-  instantToDay,
-  instantHourMinute,
-  isValidTimeZone,
-} from '@workspace/shared';
+import { clockInZone, isValidTimeZone } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
@@ -1521,11 +1517,7 @@ async function copyFoodEntries(
         typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
           ? copyTimezone
           : await loadUserTimezone(authenticatedUserId);
-      const now = new Date();
-      if (instantToDay(now, zone) === targetDate) {
-        const { hour, minute } = instantHourMinute(now, zone);
-        copyTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
-      }
+      copyTime = `${clockInZone(zone)}:00`;
     }
     // 2. Fetch source entries by canonical id
     const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(

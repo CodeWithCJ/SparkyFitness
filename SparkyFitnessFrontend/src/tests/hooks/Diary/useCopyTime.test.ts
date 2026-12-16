@@ -17,3 +17,16 @@ it('remembers the copy switch across visits and isolates diaries', () => {
   expect(next.result.current.enabled).toBe(true);
   localStorage.removeItem('diary.copyAtCurrentTime.one');
 });
+
+it('keeps date copies independent of the remembered shortcut', () => {
+  const shortcut = renderHook(() => useCopyTime('separate'));
+  act(() => shortcut.result.current.change(true, true));
+  const date = renderHook(() => useCopyTime('separate', 'date'));
+  expect(date.result.current.enabled).toBe(false);
+  expect(date.result.current.skipPrompt).toBe(false);
+  act(() => date.result.current.change(true));
+  const reopened = renderHook(() => useCopyTime('separate'));
+  expect(reopened.result.current.skipPrompt).toBe(true);
+  localStorage.removeItem('diary.copyAtCurrentTime.separate');
+  localStorage.removeItem('diary.copyToDateAtCurrentTime.separate');
+});

@@ -1,14 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { readCopyTimeChoice, storeCopyTimeChoice } from '@workspace/shared';
-import { useToday } from './useDeviceClock';
+import {
+  type CopyTimeTool,
+  copyTimeStorageKey,
+  readCopyTimeChoice,
+  storeCopyTimeChoice,
+} from '@workspace/shared';
 import { useServerConfigs } from './useServerConfigs';
 
-export function useCopyTime(targetDate: string) {
+export function useCopyTime(tool: CopyTimeTool) {
   const { activeConfigId } = useServerConfigs();
-  const today = useToday();
   const client = useQueryClient();
-  const key = 'diary.copyAtCurrentTime.' + activeConfigId;
+  const key = copyTimeStorageKey(tool, activeConfigId);
   const queryKey = ['copyTime', key];
   const { data, isPending } = useQuery({
     queryKey,
@@ -17,7 +20,7 @@ export function useCopyTime(targetDate: string) {
     queryFn: async () =>
       readCopyTimeChoice(await AsyncStorage.getItem(key).catch(() => null)),
   });
-  const visible = !!activeConfigId && targetDate === today && !isPending;
+  const visible = !!activeConfigId && !isPending;
   return {
     visible,
     enabled: visible && !!data?.enabled,

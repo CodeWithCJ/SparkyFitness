@@ -58,7 +58,7 @@ const CopyFromYesterdaySheet = forwardRef<
   ]) as [string, string, string, string];
 
   const [targetDate, setTargetDate] = useState<string>('');
-  const copyTime = useCopyTime(targetDate);
+  const copyTime = useCopyTime('yesterday');
   const [checkedMealIds, setCheckedMealIds] = useState<Set<string>>(new Set());
 
   const [isOpen, setIsOpen] = useState(false);
