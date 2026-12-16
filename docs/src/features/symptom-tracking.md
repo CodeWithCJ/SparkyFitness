@@ -43,9 +43,11 @@ A symptom, food or trigger name that starts with `=`, `+`, `-` or `@` is written
 
 ## Turn it off
 
-The switch is in **Settings → Features**, and the website and the mobile app each have their own. While it is off, the Check-In and Medications **Symptoms** tabs and the **Symptoms** report leave the website, and the **+** menu's **Symptoms & Health** row, the dashboard card and the "Episode still active?" reminders leave the app. Your symptoms also leave the medication calendar, the Medications report and the Custom report metrics. A link to a hidden page offers to turn it back on, and each episode still running gets its reminder back.
+The switch is in **Settings → Features**, and the website and the mobile app each have their own. While it is off, the Check-In and Medications **Symptoms** tabs and the **Symptoms** report leave the website, and the **+** menu's **Symptoms & Health** row, the dashboard card and the "Episode still active?" reminders leave the app. Your symptoms also leave the medication calendar, the Medications report and the Custom report metrics. On the website, a link to a hidden page offers to turn it back on.
 
-Nothing is deleted, and the AI assistant can still log and read your symptoms. Symptoms logged in the Cycle tab follow cycle tracking instead. Someone acting for you on the website sees Symptoms as their permissions allow.
+When you turn it back on in the app, each episode still running gets its reminder back if its time is still ahead. While the app cannot tell whether it is on (for example when it opens offline), the reminders stay as they are.
+
+Nothing is deleted, and the AI assistant can still log and read your symptoms. Symptoms logged in the Cycle tab follow cycle tracking instead. Someone acting for you on the website sees Symptoms as their permissions allow. A server without **Settings → Features** keeps symptoms on and asks you to update.
 
 ## Who can see it
 
