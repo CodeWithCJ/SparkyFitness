@@ -320,9 +320,12 @@ export function allDayActivityLoad(
   for (const minute of minutes) {
     const heart = Math.min(heartByMinute.get(minute) ?? 0, 5);
     const brisk = Math.min(walkByMinute.get(minute) ?? 0, BRISK_WALK_ZONE);
-    // A minute with any brisk credit counts as brisk; light walking fills the rest.
-    const walk =
-      brisk > 0 ? brisk : Math.min(lightByMinute.get(minute) ?? 0, 1);
+    // Light walking adds to the brisk credit of the same minute, up to the
+    // brisk zone, so a mixed minute keeps both.
+    const walk = Math.min(
+      brisk + Math.min(lightByMinute.get(minute) ?? 0, 1),
+      BRISK_WALK_ZONE
+    );
     load += Math.max(heart, walk);
     walkingLoad += walk;
     briskWeight += brisk;

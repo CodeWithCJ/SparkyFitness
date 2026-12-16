@@ -196,16 +196,40 @@ export function stepsSamplesFromMinutes(
   return samples.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
 }
 
+/**
+ * Steps minutes that overlap the window. The minute that holds the window's
+ * start begins before it, so it is stamped at the start (and shortened to the
+ * part inside) rather than dropped, which would lose those steps for good.
+ */
+export function stepsClippedToWindow(
+  samples: readonly { t: string; steps: number; seconds: number }[],
+  startMs: number,
+  endMs: number
+): { t: string; steps: number; seconds: number }[] {
+  const clipped: { t: string; steps: number; seconds: number }[] = [];
+  for (const sample of samples) {
+    const ms = Date.parse(sample.t);
+    const sampleEnd = ms + sample.seconds * 1000;
+    if (sampleEnd <= startMs || ms > endMs) continue;
+    if (ms >= startMs) {
+      clipped.push(sample);
+      continue;
+    }
+    clipped.push({
+      ...sample,
+      t: new Date(startMs).toISOString(),
+      seconds: (sampleEnd - startMs) / 1000,
+    });
+  }
+  return clipped;
+}
+
 /** Back-to-back windows of at most `CHUNK_DAYS`, oldest first, limited to `MAX_DAYS` before `end`. */
 export function heartRateWindows(
   start: Date,
   end: Date
 ): { start: Date; end: Date }[] {
-  // Whole minutes, so no per-minute steps bucket crosses a window's start.
-  const from =
-    Math.floor(
-      Math.max(start.getTime(), end.getTime() - MAX_DAYS * DAY_MS) / 60_000
-    ) * 60_000;
+  const from = Math.max(start.getTime(), end.getTime() - MAX_DAYS * DAY_MS);
   const windows: { start: Date; end: Date }[] = [];
   for (let s = from; s < end.getTime(); s += CHUNK_DAYS * DAY_MS) {
     windows.push({
@@ -478,7 +502,11 @@ async function syncAllDaySamples(
           ? {
               ...common,
               metric,
-              samples: stepsSamplesFromMinutes(read.records).filter(inWindow),
+              samples: stepsClippedToWindow(
+                stepsSamplesFromMinutes(read.records),
+                startMs,
+                endMs
+              ),
             }
           : metric === 'blood_glucose'
             ? {

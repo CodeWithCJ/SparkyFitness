@@ -111,6 +111,8 @@ async function getAllDayStepsByDay(
     // A row stored under another timezone's day can hold local-day samples.
     addDays(endDay, 1)
   );
+  // A sample resent under another stored day exists twice; count it once.
+  const seen = new Map<string, Set<string>>();
   // provider -> local day -> samples
   const perProvider = new Map<
     string,
@@ -127,6 +129,12 @@ async function getAllDayStepsByDay(
       if (!('seconds' in sample) || typeof sample.seconds !== 'number')
         continue;
       if (sample.ex) continue;
+      const seenKey = `${sample.t}|${sample.seconds}`;
+      const providerSeen =
+        seen.get(bucket.source_provider) ?? new Set<string>();
+      seen.set(bucket.source_provider, providerSeen);
+      if (providerSeen.has(seenKey)) continue;
+      providerSeen.add(seenKey);
       for (const part of splitAtLocalMidnight(
         { t: sample.t, steps: sample.steps, seconds: sample.seconds },
         timezone
