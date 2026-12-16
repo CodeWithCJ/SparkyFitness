@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import {
+  equipmentNameClash,
   hasBarNameIssue,
   inventoryConfigToBody,
   presetInventory,
@@ -79,6 +80,8 @@ interface PlateInventoryDialogProps {
   ) => Promise<unknown>;
   onReset: () => void;
   isSaving: boolean;
+  /** The plate-loaded machines' names, which no bar may take. */
+  machineNames?: readonly string[];
 }
 
 const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
@@ -88,6 +91,7 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
   onSubmit,
   onReset,
   isSaving,
+  machineNames,
 }) => {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<DraftState>(() => toDraft(initial));
@@ -140,6 +144,20 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
               'plates.invalid',
               'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.'
             )
+      );
+      return;
+    }
+    const machineName = equipmentNameClash(
+      parsed.data.bars.map((bar) => bar.name),
+      machineNames ?? []
+    );
+    if (machineName) {
+      setError(
+        t(
+          'plates.barNameIsMachine',
+          'One of your plate-loaded machines is already called {{name}}. Give the bar its own name.',
+          { name: machineName }
+        )
       );
       return;
     }

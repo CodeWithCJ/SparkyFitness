@@ -27,7 +27,7 @@ If it does not work, the suggestion is short. Then check **Pairs**: the calculat
 
 The standard kg set is 25, 20, 15, 10, 5, 2.5, 1.25 and 0.5 kg with a 20 kg bar. The lb set is 45, 35, 25, 10, 5, 2.5 and 1.25 lb with a 45 lb bar. Both also have a women's bar, an EZ bar and a trap bar.
 
-Each bar needs its own name. A bar cannot be called Barbell, EZ bar, Trap bar, Hex bar or another built-in equipment name, since every exercise uses those as general tags. The standard bars keep their own fixed ids whatever you call them.
+Each bar needs its own name. A bar cannot be called Barbell, EZ bar, Trap bar, Hex bar or another built-in equipment name, since every exercise uses those as general tags, and it cannot share a name with one of your plate-loaded machines. The standard bars keep their own fixed ids whatever you call them.
 
 Plates are measured in the unit you pick for the inventory. If the app uses another unit, the calculator converts the target exactly and shows the result in the inventory's unit.
 

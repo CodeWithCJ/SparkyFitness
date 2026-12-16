@@ -7,6 +7,7 @@ import {
   GYM_MACHINE_BASE_WEIGHT_MAX_KG,
   GYM_MACHINE_NOTES_MAX,
   LOADING_POINTS_MAX,
+  equipmentNameClash,
   machineBaseWeightIn,
   plateLoadedMachineNameProblem,
   machineStackFromDraft,
@@ -16,6 +17,7 @@ import {
   type MachineStackDraft,
 } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { usePlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
 import { useOnChange } from '@/hooks/useOnChange';
 import {
   Dialog,
@@ -86,6 +88,8 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   // Plate loading: the calculator subtracts the starting weight and splits
   // the plates evenly over the horns. Stones are entered as pounds, as plates.
   const { weightUnit } = usePreferences();
+  const { data: plateInventory } = usePlateInventory();
+  const savedBars = plateInventory?.bars;
   const baseUnit: 'kg' | 'lbs' = weightUnit === 'kg' ? 'kg' : 'lbs';
   const [plateLoaded, setPlateLoaded] = useState(false);
   // The starting weight as typed, with the unit it was typed in; null while
@@ -150,10 +154,19 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     name,
     plate_loaded: plateLoaded,
   });
+  // Nor may it be one of the person's named bars, which are tags too.
+  const nameIsBar =
+    plateLoaded &&
+    !nameBuiltIn &&
+    equipmentNameClash(
+      [name],
+      (savedBars ?? []).map((bar) => bar.name)
+    ) != null;
+  const nameProblem = nameBuiltIn || nameIsBar;
   const isValid =
     name.trim() !== '' &&
     plateFieldsValid &&
-    !nameBuiltIn &&
+    !nameProblem &&
     stackIssue == null;
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -217,21 +230,26 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
                 placeholder={t('machines.namePlaceholder', 'e.g. Chest press')}
                 onChange={(e) => setName(e.target.value)}
                 required
-                aria-invalid={nameBuiltIn}
+                aria-invalid={nameProblem}
                 aria-describedby={
-                  nameBuiltIn ? 'machine-name-error' : undefined
+                  nameProblem ? 'machine-name-error' : undefined
                 }
               />
-              {nameBuiltIn && (
+              {nameProblem && (
                 <p
                   id="machine-name-error"
                   role="alert"
                   className="text-xs text-destructive"
                 >
-                  {t(
-                    'machines.nameBuiltIn',
-                    'A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.'
-                  )}
+                  {nameBuiltIn
+                    ? t(
+                        'machines.nameBuiltIn',
+                        'A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.'
+                      )
+                    : t(
+                        'machines.nameIsBar',
+                        'One of your bars is already called this. Give the machine its own name, for example with its number or brand.'
+                      )}
                 </p>
               )}
             </div>

@@ -175,6 +175,34 @@ describe('plateInventoryRepository', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it('refuses a bar named like a plate-loaded machine and rolls back', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM gym_machines')) {
+        return { rows: [{ name: 'Leg press' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(
+      savePlateInventory('user-1', {
+        weight_unit: 'kg',
+        bars: [{ id: 'b1', name: 'LEG PRESS', kind: 'other', weight: 30 }],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+      })
+    ).rejects.toThrow('plate-loaded machines');
+    // Only plate-loaded machines' names are equipment tags.
+    const read = query.mock.calls.find(([sql]) =>
+      String(sql).includes('FROM gym_machines')
+    );
+    expect(read?.[0]).toContain('plate_loaded');
+    expect(
+      query.mock.calls.some(([sql]) => String(sql).includes('ON CONFLICT'))
+    ).toBe(false);
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('touches no exercise when no bar was renamed', async () => {
     const saved = await savePlateInventory('user-1', {
       weight_unit: 'kg',

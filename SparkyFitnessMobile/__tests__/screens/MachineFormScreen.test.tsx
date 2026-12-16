@@ -19,6 +19,10 @@ const mockDelete = jest.fn();
 const mockSetImage = jest.fn();
 const mockRemoveImage = jest.fn();
 
+let mockSavedBars: { name: string | null }[] | undefined;
+jest.mock('../../src/hooks/usePlateInventory', () => ({
+  useSavedBars: () => mockSavedBars,
+}));
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: jest.fn(),
   useGymMachineMutations: () => ({
@@ -107,6 +111,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPreferences = { default_weight_unit: 'kg' };
+  mockSavedBars = undefined;
   mockCreate.mockResolvedValue({ id: 'machine-new' });
   mockUpdate.mockResolvedValue({ id: 'machine-1' });
   mockSetImage.mockResolvedValue({});
@@ -260,6 +265,17 @@ describe('MachineFormScreen (#3990)', () => {
     fireEvent.changeText(screen.getByLabelText('Name'), 'Smith machine');
     fireEvent(screen.getByLabelText('Plate loaded'), 'valueChange', true);
     expect(screen.getByText(/another built-in equipment name/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not save a plate-loaded machine named like one of the bars', () => {
+    mockSavedBars = [{ name: 'Leg press' }];
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'leg  PRESS');
+    expect(screen.queryByText(/One of your bars is already called/)).toBeNull();
+    fireEvent(screen.getByLabelText('Plate loaded'), 'valueChange', true);
+    expect(screen.getByText(/One of your bars is already called/)).toBeTruthy();
     fireEvent.press(screen.getByText('Save'));
     expect(mockCreate).not.toHaveBeenCalled();
   });

@@ -1,12 +1,14 @@
 import { getClient } from '../db/poolManager.js';
 import {
   barRenames,
+  equipmentNameClash,
   type PlateBar,
   type PlateInventoryResponse,
   type SavePlateInventoryBody,
   type SavePlateInventoryResponse,
 } from '@workspace/shared';
 import { renameEquipmentTagsOnExercises } from './exerciseEquipmentTags.js';
+import { ValidationError } from '../utils/errors.js';
 
 const COLUMNS = `id, user_id, weight_unit, bars, plates, collars_enabled,
   collar_weight, created_at, updated_at`;
@@ -62,6 +64,22 @@ export async function savePlateInventory(
       [userId]
     );
     const previousBars: PlateBar[] | undefined = previous.rows[0]?.bars;
+    // A bar and a plate-loaded machine may not share a name: exercises name
+    // both in their equipment tags.
+    const machines = await client.query(
+      'SELECT name FROM gym_machines WHERE user_id = $1 AND plate_loaded',
+      [userId]
+    );
+    if (
+      equipmentNameClash(
+        data.bars.map((bar) => bar.name),
+        machines.rows.map((row: { name: string }) => row.name)
+      )
+    ) {
+      throw new ValidationError(
+        'A bar cannot share a name with one of your plate-loaded machines'
+      );
+    }
     const actor = authenticatedUserId ?? userId;
     const result = await client.query(
       `INSERT INTO plate_inventories (

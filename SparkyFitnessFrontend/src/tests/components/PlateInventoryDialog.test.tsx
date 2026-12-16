@@ -116,6 +116,18 @@ describe('PlateInventoryDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('blocks a bar named like a plate-loaded machine', async () => {
+    const { onSubmit } = renderDialog({ machineNames: ['Leg press'] });
+    fireEvent.change(screen.getAllByLabelText('Name')[0]!, {
+      target: { value: 'LEG PRESS' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'plate-loaded machines is already called LEG PRESS'
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('removes a bar but keeps at least one', () => {
     renderDialog({
       initial: {

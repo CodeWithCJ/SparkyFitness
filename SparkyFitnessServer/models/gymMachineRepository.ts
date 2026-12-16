@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
+  equipmentNameClash,
   machineRename,
   plateLoadedMachineNameProblem,
   parseMachineWeightStack,
@@ -70,6 +71,32 @@ async function fetchMachineWithClient(
   return result.rows[0] ? mapRow(result.rows[0]) : null;
 }
 
+/**
+ * Refuses a plate-loaded machine named like one of the person's bars:
+ * exercises name both in their equipment tags, so the name must point at one.
+ */
+async function assertNoBarNameClash(
+  client: PoolClient,
+  userId: string,
+  name: string
+): Promise<void> {
+  const inventory = await client.query<{ bars: { name?: string | null }[] }>(
+    'SELECT bars FROM plate_inventories WHERE user_id = $1',
+    [userId]
+  );
+  const bars = inventory.rows[0]?.bars ?? [];
+  if (
+    equipmentNameClash(
+      [name],
+      bars.map((bar) => bar.name)
+    )
+  ) {
+    throw new ValidationError(
+      'A plate-loaded machine cannot share a name with one of your bars'
+    );
+  }
+}
+
 /** The person's machines, ordered by label (machines without one last), then name. */
 export async function getGymMachines(
   userId: string,
@@ -110,6 +137,9 @@ export async function createGymMachine(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const actor = authenticatedUserId ?? userId;
+    if (data.plate_loaded) {
+      await assertNoBarNameClash(client, userId, data.name);
+    }
     // Returned by the INSERT itself: a later lookup could miss a machine
     // that another request deleted in between. A new machine has no presets.
     const inserted = await client.query(
@@ -206,6 +236,14 @@ export async function updateGymMachine(
       throw new ValidationError(
         'A plate-loaded machine cannot be named after built-in equipment'
       );
+    }
+    // Only when the name or the switch changes, so an older machine that
+    // already shares a bar's name can still be edited otherwise.
+    if (
+      machine?.plate_loaded &&
+      (data.name !== undefined || data.plate_loaded === true)
+    ) {
+      await assertNoBarNameClash(client, userId, machine.name);
     }
     let exercisesRenamed = 0;
     if (machine && data.name !== undefined) {

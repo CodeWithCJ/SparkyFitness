@@ -244,6 +244,54 @@ describe('gymMachineRepository', () => {
     expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
   });
 
+  it('refuses a plate-loaded machine named like one of the bars and rolls back', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM plate_inventories')) {
+        return { rows: [{ bars: [{ name: 'Leg  Press' }] }], rowCount: 1 };
+      }
+      return sql.includes('FOR UPDATE')
+        ? { rows: [{ name: 'Sled' }], rowCount: 1 }
+        : {
+            rows: [{ ...row, name: 'leg press', plate_loaded: true }],
+            rowCount: 1,
+          };
+    });
+    await expect(
+      updateGymMachine('user-1', 'machine-1', { name: 'leg press' })
+    ).rejects.toThrow('share a name with one of your bars');
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes('UPDATE exercises'))
+    ).toBe(false);
+  });
+
+  it('refuses to create a plate-loaded machine named like one of the bars', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM plate_inventories')
+        ? { rows: [{ bars: [{ name: 'Leg press' }] }], rowCount: 1 }
+        : { rows: [row], rowCount: 1 }
+    );
+    await expect(
+      createGymMachine('user-1', { name: 'Leg press', plate_loaded: true })
+    ).rejects.toThrow('share a name with one of your bars');
+    expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO'))).toBe(
+      false
+    );
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('lets a machine that is not plate loaded share a bar name', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM plate_inventories')
+        ? { rows: [{ bars: [{ name: 'Leg press' }] }], rowCount: 1 }
+        : { rows: [row], rowCount: 1 }
+    );
+    await createGymMachine('user-1', { name: 'Leg press' });
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes('FROM plate_inventories'))
+    ).toBe(false);
+  });
+
   it('leaves exercise tags alone when a machine that is not plate loaded is renamed', async () => {
     query.mockImplementation(async (sql: string) =>
       sql.includes('FOR UPDATE')

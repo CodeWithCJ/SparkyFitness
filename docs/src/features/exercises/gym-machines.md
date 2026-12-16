@@ -61,7 +61,7 @@ For a machine you load with plates (a leg press, a hack squat, a T-bar row), swi
 - **Starting weight**: what the sled or arms weigh with no plates on, in your weight unit, for example _150 lb_ for a leg press sled. Leave it blank to log the plates only.
 - **Weight horns you load**: the horns (pegs) you put plates on, from 1 to 8. Count only the ones you load; many machines also have storage horns.
 
-The [plate calculator](./plate-calculator.md) then uses the machine for exercises linked to it, or that list its name in their equipment: you log the total (starting weight plus every plate), and it splits the plates evenly over the horns. Renaming a plate-loaded machine also renames it in your exercises' equipment. A plate-loaded machine cannot be called Smith machine or another built-in equipment name; add its number or brand instead, for example _Smith machine R12_.
+The [plate calculator](./plate-calculator.md) then uses the machine for exercises linked to it, or that list its name in their equipment: you log the total (starting weight plus every plate), and it splits the plates evenly over the horns. Renaming a plate-loaded machine also renames it in your exercises' equipment. A plate-loaded machine cannot be called Smith machine or another built-in equipment name, or have the same name as one of your bars; add its number or brand instead, for example _Smith machine R12_.
 
 ## Linking a machine to an exercise
 

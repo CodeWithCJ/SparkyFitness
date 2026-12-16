@@ -37,6 +37,7 @@ import {
   barLabel,
   formatPlateWeight,
 } from '@/components/PlateCalculator/plateFormat';
+import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 import { ShoeFormDialog } from './ShoeFormDialog';
 import { PlateInventoryDialog } from './PlateInventoryDialog';
 import { MachinesSection } from './MachinesSection';
@@ -168,6 +169,7 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
   const { data: stored, isLoading, isError } = usePlateInventory();
   const save = useSavePlateInventoryMutation();
   const reset = useResetPlateInventoryMutation();
+  const { data: machines } = useGymMachines();
   const [open, setOpen] = useState(false);
 
   // Until something is saved, the standard set for the person's unit is used.
@@ -255,6 +257,9 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
         initial={config}
         hasSaved={stored != null}
         onSubmit={(data) => save.mutateAsync(data)}
+        machineNames={(machines ?? [])
+          .filter((machine) => machine.plate_loaded)
+          .map((machine) => machine.name)}
         onReset={() => {
           reset.mutate();
           setOpen(false);

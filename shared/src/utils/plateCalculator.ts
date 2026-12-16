@@ -829,6 +829,27 @@ export function plateCalcInputForMachine(
 }
 
 /**
+ * The first of `names` that one of `others` also uses (ignoring case and
+ * repeated spaces), or null. A named bar and a plate-loaded machine may not
+ * share a name: an exercise tagged with it would load the machine but count
+ * as a barbell, and renaming either would retag exercises meant for the other.
+ */
+export function equipmentNameClash(
+  names: readonly (string | null | undefined)[],
+  others: readonly (string | null | undefined)[]
+): string | null {
+  const taken = new Set(
+    others.flatMap((name) => (name?.trim() ? [barNameKey(name)] : []))
+  );
+  if (taken.size === 0) return null;
+  for (const name of names) {
+    const trimmed = name?.trim();
+    if (trimmed && taken.has(barNameKey(trimmed))) return trimmed;
+  }
+  return null;
+}
+
+/**
  * The tag rename a machine rename makes, or null: only a plate-loaded
  * machine's name is offered as a tag, a built-in equipment name stays every
  * exercise's own, and a name another plate-loaded machine still has keeps

@@ -18,6 +18,7 @@ import {
   misusesPresetBarId,
   presetBarId,
   machineBaseWeightIn,
+  equipmentNameClash,
   machineRename,
   plateCalcInputForMachine,
   plateMachineFor,
@@ -618,6 +619,18 @@ describe('plate-loaded machines', () => {
       barRenames([{ id: 'a', name: 'Barbell' }], [{ id: 'a', name: 'Gym bar' }])
         .size
     ).toBe(0);
+  });
+});
+
+describe('equipmentNameClash', () => {
+  it('finds a name used on both lists, ignoring case and spacing', () => {
+    expect(equipmentNameClash(['SSB', ' Leg  Press '], ['leg press'])).toBe(
+      'Leg  Press'
+    );
+    expect(equipmentNameClash(['SSB'], ['Leg press'])).toBeNull();
+    // Unnamed bars and empty lists never clash.
+    expect(equipmentNameClash([null, '', undefined], ['', null])).toBeNull();
+    expect(equipmentNameClash(['Leg press'], [])).toBeNull();
   });
 });
 
