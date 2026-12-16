@@ -17,20 +17,35 @@ export const GRADED_NUTRIENTS_CHANGED_SQL = `((food_variants.is_default IS DISTI
   AND ROW(${GRADED_VARIANT_COLUMNS.map((column) => `food_variants.${column}`).join(', ')})
   IS DISTINCT FROM ROW(${GRADED_VARIANT_COLUMNS.map((column) => `graded_before.before_${column}`).join(', ')}))) AS graded_nutrients_changed`;
 
-// Every input a grade depends on: the food's own scoring fields plus its
-// default serving. Compare two snapshots around a multi-statement rewrite (the
-// CSV overwrite in food.ts) to tell whether the grade still applies.
+// The default serving a food is shown and scored with (`fv`, for a food `f`).
+// Nothing keeps a food to one `is_default` row, so the newest one wins.
+export const PREFERRED_DEFAULT_VARIANT_JOIN_SQL = `
+  LEFT JOIN LATERAL (
+    SELECT candidate_fv.*
+    FROM food_variants candidate_fv
+    WHERE candidate_fv.food_id = f.id
+      AND candidate_fv.is_default = TRUE
+    ORDER BY
+      candidate_fv.updated_at DESC,
+      candidate_fv.id
+    LIMIT 1
+  ) fv ON TRUE
+`;
+
+// Every input a grade depends on: the food's own scoring fields plus the
+// default serving it is scored with. Compare two snapshots around a
+// multi-statement rewrite (the CSV overwrite in food.ts) or a provider check
+// to tell whether the grade still applies.
 export async function gradedInputsSnapshot(
   client: PoolClient,
   foodId: string
 ): Promise<string> {
   const result = await client.query(
     `SELECT f.fruit_veg_legume_percent, f.nutri_score_category,
-       ${GRADED_VARIANT_COLUMNS.map((column) => `v.${column}`).join(', ')}
+       ${GRADED_VARIANT_COLUMNS.map((column) => `fv.${column}`).join(', ')}
      FROM foods f
-     LEFT JOIN food_variants v ON v.food_id = f.id AND v.is_default
-     WHERE f.id = $1
-     ORDER BY v.id`,
+     ${PREFERRED_DEFAULT_VARIANT_JOIN_SQL}
+     WHERE f.id = $1`,
     [foodId]
   );
   return JSON.stringify(result.rows);

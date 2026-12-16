@@ -29,7 +29,7 @@ async function runOverwriteImport(
   const client = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       calls.push({ sql, params });
-      if (sql.includes('LEFT JOIN food_variants v')) {
+      if (sql.includes('SELECT f.fruit_veg_legume_percent')) {
         return { rows: gradedSnapshots[snapshot++] ?? [] };
       }
       if (sql.includes('SELECT id, name, brand FROM foods')) {

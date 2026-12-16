@@ -283,7 +283,7 @@ describe('restoreProviderGrade', () => {
       if (sql.includes('FOR UPDATE')) {
         return { rows: [{ provider_nutriscore_grade: null }] };
       }
-      if (sql.includes('LEFT JOIN food_variants'))
+      if (sql.includes('SELECT f.fruit_veg_legume_percent'))
         return { rows: snapshotRows };
       return { rows: [] };
     }),
@@ -328,7 +328,7 @@ describe('restoreProviderGrade', () => {
       /FROM foods WHERE id = \$1 FOR UPDATE/.test(s)
     );
     const snapshotRead = sql.findIndex((s) =>
-      s.includes('LEFT JOIN food_variants')
+      s.includes('SELECT f.fruit_veg_legume_percent')
     );
     expect(sql.some((s) => /food_variants[^;]*FOR UPDATE/.test(s))).toBe(false);
     expect(foodLock).toBeGreaterThan(-1);
@@ -361,7 +361,7 @@ describe('getFoodWithGradedInputs', () => {
   it('reads the food and the snapshot inside one repeatable-read transaction', async () => {
     const client = {
       query: vi.fn(async (sql: string) =>
-        sql.includes('LEFT JOIN food_variants')
+        sql.includes('SELECT f.fruit_veg_legume_percent')
           ? { rows: [{ calories: '200' }] }
           : { rows: [{ id: FOOD_ID }] }
       ),

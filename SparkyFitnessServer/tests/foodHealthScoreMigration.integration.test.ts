@@ -7,6 +7,7 @@ import { loadSecrets } from '../utils/secretLoader.js';
 import {
   GRADED_NUTRIENTS_CHANGED_SQL,
   gradedBeforeFromSql,
+  gradedInputsSnapshot,
 } from '../models/providerGradeInvalidation.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -196,6 +197,47 @@ describe.skipIf(!RUN)('20261128120000_add_food_health_score_fields', () => {
 
     it('is false when the default serving is saved as default again', async () => {
       expect(await editVariant(defaultId, 100, true)).toBe(false);
+    });
+  });
+
+  /**
+   * A grade is put back only when the snapshot still matches the serving it
+   * was checked against. With two rows marked default, reads show the newest,
+   * so the snapshot must follow that one too.
+   */
+  describe('gradedInputsSnapshot', () => {
+    async function insertDefault(foodId: string, calories: number, at: string) {
+      const { rows } = await client.query(
+        `INSERT INTO food_variants (food_id, serving_size, serving_unit, calories, is_default, updated_at)
+         VALUES ($1, 100, 'g', $2, TRUE, $3) RETURNING id`,
+        [foodId, calories, at]
+      );
+      return rows[0].id as string;
+    }
+
+    const snapshotCalories = async (foodId: string) =>
+      (
+        JSON.parse(await gradedInputsSnapshot(client, foodId)) as {
+          calories: string;
+        }[]
+      ).map((row) => Number(row.calories));
+
+    it('describes the newest default serving and follows a switch to another', async () => {
+      const { rows } = await client.query(
+        "INSERT INTO foods (name) VALUES ('health score probe') RETURNING id"
+      );
+      const foodId = rows[0].id as string;
+      const olderId = await insertDefault(foodId, 100, '2026-01-01T00:00:00Z');
+      await insertDefault(foodId, 200, '2026-01-02T00:00:00Z');
+
+      expect(await snapshotCalories(foodId)).toEqual([200]);
+
+      await client.query(
+        'UPDATE food_variants SET updated_at = now() WHERE id = $1',
+        [olderId]
+      );
+
+      expect(await snapshotCalories(foodId)).toEqual([100]);
     });
   });
 });

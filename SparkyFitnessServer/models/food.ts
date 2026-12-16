@@ -25,6 +25,7 @@ import {
   GRADED_NUTRIENTS_CHANGED_SQL,
   gradedBeforeFromSql,
   lockServingsThenFood,
+  PREFERRED_DEFAULT_VARIANT_JOIN_SQL,
 } from './providerGradeInvalidation.js';
 import type {
   NutrientValue,
@@ -119,18 +120,6 @@ const DEFAULT_VARIANT_JSON_SQL = `
   ) AS default_variant
 `;
 
-const PREFERRED_DEFAULT_VARIANT_JOIN_SQL = `
-  LEFT JOIN LATERAL (
-    SELECT candidate_fv.*
-    FROM food_variants candidate_fv
-    WHERE candidate_fv.food_id = f.id
-      AND candidate_fv.is_default = TRUE
-    ORDER BY
-      candidate_fv.updated_at DESC,
-      candidate_fv.id
-    LIMIT 1
-  ) fv ON TRUE
-`;
 function sanitizeGlycemicIndex(gi: string | null | undefined) {
   const allowedGICategories = [
     'None',
