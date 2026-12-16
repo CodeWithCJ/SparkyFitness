@@ -1,4 +1,5 @@
 import { beginAccountChange } from '../offline/accountGeneration';
+import { useManualSyncStatusStore } from '../stores/manualSyncStatusStore';
 import { notifyAccountChanged, notifyDiaryDaySaved } from '../offline/events';
 import { clearAllOfflineImages } from '../offline/offlineImages';
 import { useState, useEffect, useCallback } from 'react';
@@ -63,7 +64,10 @@ export function useAuth() {
     });
     // A deleted config's saved watch telemetry and queued batches can never
     // be posted again.
-    setOnServerConfigDeleted(deleteWatchTelemetryForConfig);
+    setOnServerConfigDeleted(async (id) => {
+      await deleteWatchTelemetryForConfig(id);
+      useManualSyncStatusStore.getState().clearServer(id);
+    });
     // The TLS client certificate is only ever shown to the saved servers, so
     // the native side is told whenever that list changes, and once at start.
     const syncClientCertificateHosts = () => {
@@ -81,6 +85,7 @@ export function useAuth() {
       // before the switch, and the active one. The reader is retried until it
       // succeeds; restore waits until the ids are read and purged.
       notifyWatchTelemetryAccountSwitch(takeIdentityChangeServerConfigIds);
+      useManualSyncStatusStore.getState().clearAll();
       queryClient.clear();
       // The challenge week notices carry the previous account's challenge
       // names, members and totals, and no account to tell them apart. With

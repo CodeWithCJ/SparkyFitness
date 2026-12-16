@@ -1,10 +1,12 @@
 import {
   ADD_MENU_ITEM_KEYS,
   DEFAULT_ADD_MENU_CARDS,
+  isAddMenuSyncKey,
 } from '../../src/constants/addMenuItems';
 import {
   chunkIntoLines,
   groupRowsByStyle,
+  isAddMenuItemShown,
   mergeGroupOrder,
   mergeRowOrder,
   resolveRowStyle,
@@ -113,6 +115,31 @@ describe('addMenu', () => {
     });
   });
 
+  describe('opt-in sync items (#3621)', () => {
+    it('never fills an empty card slot with a sync item', () => {
+      const cards = resolveAddMenuCards(['food']);
+      expect(cards.some(isAddMenuSyncKey)).toBe(false);
+      expect(resolveAddMenuCards(['sync:garmin'])).toContain('sync:garmin');
+    });
+
+    it('shows a sync item only once it is turned on, and others unless hidden', () => {
+      expect(isAddMenuItemShown('sync:garmin', [], [])).toBe(false);
+      expect(isAddMenuItemShown('sync:garmin', [], ['sync:garmin'])).toBe(true);
+      expect(isAddMenuItemShown('syncAll', ['syncAll'], ['syncAll'])).toBe(
+        true
+      );
+      expect(isAddMenuItemShown('mood', [], [])).toBe(true);
+      expect(isAddMenuItemShown('mood', ['mood'], [])).toBe(false);
+    });
+
+    it('lists the sync items as buttons by default', () => {
+      const keys = rowKeys(ADD_MENU_ITEM_KEYS, DEFAULT_ADD_MENU_CARDS);
+      expect(groupRowsByStyle(keys).action).toEqual(
+        expect.arrayContaining(['syncAll', 'sync:garmin', 'syncHealth'])
+      );
+    });
+  });
+
   describe('chunkIntoLines', () => {
     it('puts two on a line and leaves a last one alone', () => {
       expect(chunkIntoLines(['a', 'b', 'c'])).toEqual([['a', 'b'], ['c']]);
@@ -131,10 +158,10 @@ describe('addMenu', () => {
       ]);
       const after = rowKeys(merged, cards);
 
-      expect(groupRowsByStyle(after).action).toEqual([
-        'syncHealth',
-        'askSparky',
-      ]);
+      // The sync items are buttons too and follow the two that were moved.
+      expect(
+        groupRowsByStyle(after).action.filter((key) => !isAddMenuSyncKey(key))
+      ).toEqual(['syncHealth', 'askSparky']);
       expect(groupRowsByStyle(after).list).toEqual(
         groupRowsByStyle(before).list
       );
