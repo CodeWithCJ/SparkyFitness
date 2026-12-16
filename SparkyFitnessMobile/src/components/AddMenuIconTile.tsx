@@ -36,14 +36,14 @@ export const AddMenuStatusBadge: React.FC<{
   /** The outer size: a 14 pt disc inside a 2 pt ring. */
   size?: number;
 }> = ({ status, ringColor, size = 18 }) => {
-  const { green } = useAddMenuTintColors();
-  const [bgWarning, textWarning, textInverse] = useCSSVariable([
+  const [bgSuccess, textSuccess, bgWarning, textWarning] = useCSSVariable([
+    '--color-bg-success',
+    '--color-text-success',
     '--color-bg-warning',
     '--color-text-warning',
-    '--color-text-inverse',
   ]) as string[];
-  const backgroundColor = status === 'ok' ? green : bgWarning;
-  const glyphColor = status === 'ok' ? textInverse : textWarning;
+  const backgroundColor = status === 'ok' ? bgSuccess : bgWarning;
+  const glyphColor = status === 'ok' ? textSuccess : textWarning;
   return (
     <View
       testID={`add-menu-status-${status}`}

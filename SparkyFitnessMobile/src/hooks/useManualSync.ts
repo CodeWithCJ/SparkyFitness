@@ -238,25 +238,34 @@ export function useManualSync() {
         manualSyncErrorOf
       );
       const batchFinishedAt = Date.now();
+      const identityChanged =
+        accountChanged ||
+        useManualSyncStatusStore.getState().epoch !== startEpoch ||
+        (await getActiveServerConfigId()) !== serverId;
       const finish = useManualSyncStatusStore.getState().finish;
       for (const type of typesRunning) {
         finish(
           serverId,
           type,
-          accountChanged
+          identityChanged
             ? null
             : statusOfType(results.filter((r) => r.type === type)),
           settledAt.get(type) ?? batchFinishedAt
         );
       }
       if (target === SYNC_ALL_KEY) {
+        const hasTimedOut = results.some(
+          (r) =>
+            r.outcome.status === 'failed' &&
+            r.outcome.httpStatus === MANUAL_SYNC_SLOW_STATUS
+        );
         const statuses = typesRunning.map((type) =>
           statusOfType(results.filter((r) => r.type === type))
         );
         finish(
           serverId,
           SYNC_ALL_KEY,
-          accountChanged || statuses.every((s) => s == null)
+          identityChanged || hasTimedOut || statuses.every((s) => s == null)
             ? null
             : statuses.includes('failed')
               ? 'failed'
@@ -266,7 +275,7 @@ export function useManualSync() {
           batchFinishedAt
         );
       }
-      if (accountChanged) return;
+      if (identityChanged) return;
 
       showSummaryToast(results, t);
       // What a sync can change: health data, workouts, drinks, bikes and the
