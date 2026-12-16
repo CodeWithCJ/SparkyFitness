@@ -800,6 +800,14 @@ class WorkoutDomainTest {
     }
 
     @Test
+    fun `only a bodyweight set's weight goes below zero`() {
+        // An assisted −10 kg nudged up one bezel step stays assisted.
+        assertEquals(-8.75, clampSetWeight(-10.0 + 1.25, bodyweight = true), 0.0)
+        assertEquals(0.0, clampSetWeight(-1.25, bodyweight = false), 0.0)
+        assertEquals(47.63, clampSetWeight(47.6299, bodyweight = false), 0.0)
+    }
+
+    @Test
     fun `a bezel click is one step whatever its size`() {
         val bezel = RotaryStepAccumulator(lowRes = true)
         assertEquals(1, bezel.steps(96f, 24f))

@@ -10,6 +10,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * The bar and plates a person owns, as sent by the phone on a barbell exercise
@@ -84,6 +85,10 @@ fun setValueWheel(field: String, lbs: Boolean, bodyweight: Boolean): WheelRange 
   "distance" -> WheelRange(0.0, 5000.0, 5.0)
   else -> WheelRange(0.0, 200.0, 1.0)
 }
+
+/** A set's weight to 0.01 of the display unit: below zero only as a bodyweight set's assistance. */
+fun clampSetWeight(value: Double, bodyweight: Boolean): Double =
+  ((if (bodyweight) value else max(0.0, value)) * 100.0).roundToInt() / 100.0
 
 /**
  * Bounded-knapsack plate calculator matching `WatchPlates.swift` and

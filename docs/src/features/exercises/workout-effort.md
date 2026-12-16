@@ -16,7 +16,7 @@ The Watch app asks "How hard was that?" on the summary screen. On Wear OS it ask
 1. Tap the number card to select it. The number starts at 5.
 2. Turn the Digital Crown (on Wear OS, the bezel or crown) to change it.
 3. Tap the card again to hand it back to scrolling.
-4. Tap **Save** to keep the rating, or **Done** to skip it.
+4. Tap **Save** to keep the rating, or **Done** (on Wear OS, **Skip**) to skip it.
 
 Until you tap the card the crown scrolls the page, so reading down the summary never changes the rating. Under the number is Apple Health's word for it: Easy (1 to 3), Moderate (4 to 6), Hard (7 to 8) or All Out (9 to 10). You see that number on the workout in the Diary.
 
@@ -35,13 +35,14 @@ When a run recorded on the watch completes a training-program workout, its ratin
 
 ## Good to know
 
-- Ratings from the Watch app need the watch and phone to reach each other. If the phone is out of range the rating is delivered when it is back, and filed once the workout is in the diary. If the phone app is not running when the rating arrives for a program run, the diary still asks for it as before.
+- Ratings from the Apple Watch need the watch and phone to reach each other. If the phone is out of range the rating is delivered when it is back, and filed once the workout is in the diary. If the phone app is not running when the rating arrives for a program run, the diary still asks for it as before.
+- On Wear OS the rating goes straight to your server over Wi-Fi or LTE when it can, otherwise through the phone. With neither in reach it waits on the watch and is sent later.
 - Reading ratings from Apple Health needs permission for them. After updating, SparkyFitness asks for Apple Health access once more on the next launch; only the new rating item is new, so allow it there. If you decline, everything else syncs as before and workouts show no effort.
 - Phone-only cardio, such as a GPS recording without a watch, has no Apple Health workout to attach a rating to, so it keeps its existing "How hard was that?" row on the run summary for program workouts and shows no effort otherwise.
 - Health Connect is not covered: a rating is read only from Apple's workout effort score.
 
 ## If it does not work
 
-The workout shows no effort after you rated it. Check the watch and phone reached each other, and that Apple Health permission for the rating item is allowed.
+The workout shows no effort after you rated it. On Apple Watch, check the watch and phone reached each other, and that Apple Health permission for the rating item is allowed. On Wear OS, check the watch could reach your server or the phone.
 
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

@@ -750,23 +750,35 @@ private fun ActiveWorkoutView(
 
   if (showKeypadFor != null) {
     val mode = showKeypadFor!!
-    val bodyweight = steps.getOrNull(stepIndex)?.bodyweight == true
+    val editedStep = steps.getOrNull(stepIndex)
+    val bodyweight = editedStep?.bodyweight == true
+    val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
     WatchNumberSheet(
-      title = if (mode == "reps") {
-        stringResource(R.string.workout_keypad_reps)
-      } else {
-        stringResource(R.string.weight_keypad_title, workoutStore.weightUnit.suffix)
+      title = when (mode) {
+        "reps" -> stringResource(R.string.workout_keypad_reps)
+        "distance" -> stringResource(
+          R.string.run_keypad_distance,
+          stringResource(if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m)
+        )
+        else -> stringResource(R.string.weight_keypad_title, workoutStore.weightUnit.suffix)
       },
-      initialValue = if (mode == "reps") draftReps.toDouble() else draftWeight,
+      initialValue = when (mode) {
+        "reps" -> draftReps.toDouble()
+        "distance" -> (draftDistanceKm * carryFactor * 10.0).roundToInt() / 10.0
+        else -> draftWeight
+      },
       range = setValueWheel(mode, workoutStore.weightUnit == WeightUnit.LBS, bodyweight),
       format = setValueFormat(mode, bodyweight),
-      allowDecimal = mode == "weight",
+      allowDecimal = mode != "reps",
       allowNegative = mode == "weight" && bodyweight,
       allowZero = mode == "weight" && bodyweight,
       startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
-        if (mode == "reps") workoutStore.setDraftReps(v.roundToInt())
-        else workoutStore.setDraftWeight(v)
+        when (mode) {
+          "reps" -> workoutStore.setDraftReps(v.roundToInt())
+          "distance" -> editedStep?.let { workoutStore.setValue(it.setId, distanceKm = v / carryFactor, notifyPhone = true) }
+          else -> workoutStore.setDraftWeight(v)
+        }
         showKeypadFor = null
       },
       onCancel = { showKeypadFor = null }
@@ -998,7 +1010,10 @@ private fun ActiveWorkoutView(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "distance") SparkyColors.Cyan.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable { adjustMode = "distance" }
+                .clickable {
+                  adjustMode = "distance"
+                  showKeypadFor = "distance"
+                }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
