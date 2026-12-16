@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   pressAction,
@@ -728,7 +728,12 @@ describe('FoodDetailScreen', () => {
     const mockFetchFoodHealthScore =
       fetchFoodHealthScore as jest.MockedFunction<typeof fetchFoodHealthScore>;
 
-    const setNewDefault = async () => {
+    const providerGrade: FoodHealthScore = {
+      nutri_score: { grade: 'a', score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+
+    const setNewDefault = async (shownScore = computedGrade) => {
       mockNutriScoreOn = true;
       mockUseSetDefaultFoodVariant.mockReturnValue({
         setDefaultVariant: jest.fn().mockResolvedValue({}),
@@ -753,7 +758,7 @@ describe('FoodDetailScreen', () => {
         isError: false,
         refetch: jest.fn(),
       });
-      const screen = renderScreen({ healthScore: computedGrade });
+      const screen = renderScreen({ healthScore: shownScore });
       fireEvent.press(screen.getByText('100 g (60 cal)'));
       fireEvent.press(await screen.findByText('Set as default'));
       await waitFor(() =>
@@ -767,10 +772,7 @@ describe('FoodDetailScreen', () => {
     });
 
     it('shows the score the server holds after the save', async () => {
-      mockFetchFoodHealthScore.mockResolvedValue({
-        nutri_score: { grade: 'a', score: null, source: 'provider' },
-        warnings: { brazil: [], chile: [], mexico: [] },
-      });
+      mockFetchFoodHealthScore.mockResolvedValue(providerGrade);
 
       const screen = await setNewDefault();
 
@@ -794,6 +796,44 @@ describe('FoodDetailScreen', () => {
           `Nutri-Score ${estimate?.grade.toUpperCase()} (calculated from nutrients)`
         )
       ).toBeTruthy();
+    });
+
+    it('does not carry the provider grade into the estimate for a new default', async () => {
+      mockFetchFoodHealthScore.mockResolvedValue(undefined);
+
+      const screen = await setNewDefault(providerGrade);
+
+      expect(
+        await screen.findByLabelText(/calculated from nutrients/)
+      ).toBeTruthy();
+      expect(
+        screen.queryByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeNull();
+    });
+
+    it('ignores the score of a default change a later one superseded', async () => {
+      let answerFirst: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            answerFirst = resolve;
+          })
+        )
+        .mockResolvedValueOnce(providerGrade);
+
+      const screen = await setNewDefault();
+      fireEvent.press(await screen.findByText('Set as default'));
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        answerFirst(computedGrade);
+      });
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      expect(screen.queryByLabelText(/Nutri-Score D/)).toBeNull();
     });
   });
 

@@ -4018,13 +4018,20 @@ describe('FoodFormScreen', () => {
     };
 
     it.each([
-      ['the server score', heldByServer, heldByServer],
+      ['the server score', heldByServer, '90', heldByServer],
       [
         'the score shown before the save when the reload fails',
         undefined,
+        '90',
         shownBeforeSave,
       ],
-    ])('returns %s', async (_case, serverScore, expected) => {
+      [
+        'no score when the reload fails after the default serving changed',
+        undefined,
+        '120',
+        null,
+      ],
+    ])('returns %s', async (_case, serverScore, savedCalories, expected) => {
       answerSyncPrompt('keep');
       jest.mocked(fetchFoodHealthScore).mockResolvedValue(serverScore);
       mockUseFoodVariants.mockReturnValue({
@@ -4055,7 +4062,14 @@ describe('FoodFormScreen', () => {
         carbs: '12',
         fat: '3',
       };
-      mockSubmittedFoodFormData = { ...mockSubmittedFoodFormData, ...values };
+      mockSubmittedFoodFormData = {
+        ...mockSubmittedFoodFormData,
+        ...values,
+        caffeineMg: '',
+        waterMl: '',
+        alcoholG: '',
+        calories: savedCalories,
+      };
 
       const screen = renderScreen({
         mode: 'edit-food',
@@ -4164,6 +4178,79 @@ describe('FoodFormScreen', () => {
       expect.objectContaining({ nutri_score_category: null }),
       undefined
     );
+  });
+
+  it('does not resend a category from a save cancelled at the overwrite prompt', async () => {
+    const alertSpy = answerSyncPrompt('keep');
+    alertSpy.mockImplementationOnce((_title, _message, buttons) => {
+      (buttons ?? []).find((b) => b.style === 'cancel')?.onPress?.();
+    });
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen({
+      mode: 'edit-food',
+      item: {
+        id: 'food-1',
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 90,
+        protein: 2,
+        carbs: 12,
+        fat: 3,
+        source: 'local',
+        originalItem: {},
+      },
+      initialValues: { ...baseValues, nutriScoreCategory: '' },
+      returnKey: 'FoodDetail-key',
+      foodId: 'food-1',
+      variantId: 'variant-1',
+    });
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      calories: '120',
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(updateFood).not.toHaveBeenCalled();
   });
 
   it('asks before touching past diary entries, and leaves them alone by default', async () => {

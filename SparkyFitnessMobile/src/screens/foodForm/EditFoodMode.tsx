@@ -233,9 +233,13 @@ export function EditFoodMode({
   const { createVariant } = useCreateFoodVariant();
   const { variants } = useFoodVariants(foodId, { enabled: true });
 
-  // Keep the score shown before the save when the server's cannot be read.
-  const scoreAfterSave = async (): Promise<FoodHealthScore | null> =>
-    (await fetchFoodHealthScore(foodId)) ?? item.healthScore ?? null;
+  // When the server's score cannot be read, the one shown before the save
+  // still holds only if nothing it is scored from changed.
+  const scoreAfterSave = async (
+    scoringInputsMayChange: boolean
+  ): Promise<FoodHealthScore | null> =>
+    (await fetchFoodHealthScore(foodId)) ??
+    (scoringInputsMayChange ? null : (item.healthScore ?? null));
   const savedUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
     [variants]
@@ -558,8 +562,7 @@ export function EditFoodMode({
         )
       )
         foodPayload.nutri_score_category = data.nutriScoreCategory || null;
-      for (const key of Object.keys(foodPayload) as (keyof UpdateFoodPayload)[])
-        attemptedKeys.add(key);
+      let scoringInputsMayChange = 'nutri_score_category' in foodPayload;
       // Only send images when they actually changed: the server treats a
       // supplied `images` array as authoritative and deletes anything omitted,
       // so an unchanged round-trip is wasted work at best.
@@ -568,6 +571,13 @@ export function EditFoodMode({
         : undefined;
       const hasFoodMetadataChange =
         Object.keys(foodPayload).length > 0 || imagesChanged;
+      const sendFoodMetadata = () => {
+        for (const key of Object.keys(
+          foodPayload
+        ) as (keyof UpdateFoodPayload)[])
+          attemptedKeys.add(key);
+        return updateFood(foodId, foodPayload, imageArgs);
+      };
 
       let equivalentChangedCount = 0;
       let skipPortionScaling = false;
@@ -676,7 +686,7 @@ export function EditFoodMode({
         setCurrentCustomNutrients(nextCustomNutrients);
 
         if (hasFoodMetadataChange) {
-          await updateFood(foodId, foodPayload, imageArgs);
+          await sendFoodMetadata();
         }
         invalidateFoodCaches(queryClient, foodId);
       } else {
@@ -782,7 +792,7 @@ export function EditFoodMode({
             setVariantBaselineValues(nextVariantBaselineValues);
             setCurrentCustomNutrients(nextCustomNutrients);
             if (hasFoodMetadataChange) {
-              await updateFood(foodId, foodPayload, imageArgs);
+              await sendFoodMetadata();
             }
             // Create drafted equivalent units only for rows the user added or
             // edited; unchanged baseline rows must not be cloned onto the new
@@ -871,7 +881,7 @@ export function EditFoodMode({
                   item,
                   returnedFormData,
                   nextVariantId,
-                  await scoreAfterSave()
+                  await scoreAfterSave(scoringInputsMayChange)
                 ),
                 updatedSelectedVariantId: nextVariantId,
               }),
@@ -889,9 +899,11 @@ export function EditFoodMode({
           diff.updates.filter((u) => u.id !== currentVariantId).length +
           diff.deletes.length;
 
-        const deletingDefault = diff.deletes.some(
-          (delId) => variants?.find((v) => v.id === delId)?.is_default
-        );
+        const isDefaultRow = (id: string) =>
+          variants?.find((v) => v.id === id)?.is_default === true;
+        const deletingDefault = diff.deletes.some(isDefaultRow);
+        if (deletingDefault || diff.updates.some((row) => isDefaultRow(row.id)))
+          scoringInputsMayChange = true;
         if (deletingDefault) {
           const deleteSet = new Set(diff.deletes);
           const fallback =
@@ -906,7 +918,7 @@ export function EditFoodMode({
         const writes: Promise<unknown>[] = [];
 
         if (hasFoodMetadataChange) {
-          writes.push(updateFood(foodId, foodPayload, imageArgs));
+          writes.push(sendFoodMetadata());
         }
 
         for (const row of diff.creates) {
@@ -992,7 +1004,7 @@ export function EditFoodMode({
             item,
             returnedFormData,
             nextVariantId,
-            await scoreAfterSave()
+            await scoreAfterSave(scoringInputsMayChange)
           ),
           updatedSelectedVariantId: nextVariantId,
         }),

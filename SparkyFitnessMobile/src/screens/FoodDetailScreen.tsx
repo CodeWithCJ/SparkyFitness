@@ -267,6 +267,9 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   const isSelectedVariantDefault = selectedVariant?.is_default === true;
   const canManageVariants = canManageFood && !!selectedVariant;
   const hasMultipleVariants = (variants?.length ?? 0) > 1;
+  // The score is read after the change settles, so a later change can answer
+  // first; only the newest one may set it.
+  const latestDefaultChangeRef = useRef(0);
 
   const handleSetDefaultServing = useCallback(async () => {
     if (
@@ -276,6 +279,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
     ) {
       return;
     }
+    const change = ++latestDefaultChangeRef.current;
     try {
       await setDefaultVariant({
         foodId: food.id,
@@ -288,11 +292,14 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
         }),
       });
       const serverScore = await fetchFoodHealthScore(food.id);
+      if (change !== latestDefaultChangeRef.current) return;
       // The score follows the default serving; estimate it here only when the
-      // server's cannot be read.
+      // server's cannot be read, without the provider grade the change cleared.
       setFood((prev) => ({
         ...prev,
-        healthScore: serverScore ?? scoreFoodForServing(prev, selectedVariant),
+        healthScore:
+          serverScore ??
+          scoreFoodForServing({ ...prev, healthScore: null }, selectedVariant),
       }));
     } catch (error) {
       Toast.show({

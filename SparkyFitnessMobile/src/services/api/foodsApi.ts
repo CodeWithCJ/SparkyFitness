@@ -24,15 +24,17 @@ import {
   PaginatedFoodsResponse,
 } from '../../types/foods';
 
+const requestFood = (foodId: string): Promise<FoodItem> =>
+  apiFetch<FoodItem>({
+    endpoint: `/api/foods/${encodeURIComponent(foodId)}`,
+    serviceName: 'Foods API',
+    operation: 'fetch food',
+  });
+
 /** Fetches one saved food by id. */
 export const fetchFood = async (foodId: string): Promise<FoodItem> =>
   withOfflineFallback<FoodItem>({
-    fetch: () =>
-      apiFetch<FoodItem>({
-        endpoint: `/api/foods/${encodeURIComponent(foodId)}`,
-        serviceName: 'Foods API',
-        operation: 'fetch food',
-      }),
+    fetch: () => requestFood(foodId),
     store: (db, serverConfigId, food) =>
       putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.food, [
         { key: food.id, name: foodSearchName(food), payload: food },
@@ -44,12 +46,13 @@ export const fetchFood = async (foodId: string): Promise<FoodItem> =>
  * The food's health score as the server now holds it. Only the server knows
  * whether a save kept, dropped or restored the Open Food Facts grade.
  * Undefined when the food cannot be read or an older server sends no score.
+ * Never the phone's saved copy: that is the food from before the save.
  */
 export const fetchFoodHealthScore = async (
   foodId: string
 ): Promise<FoodHealthScore | undefined> => {
   try {
-    return (await fetchFood(foodId)).health_score;
+    return (await requestFood(foodId)).health_score;
   } catch {
     return undefined;
   }
