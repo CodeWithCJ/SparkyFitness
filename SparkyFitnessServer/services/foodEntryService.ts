@@ -1,4 +1,8 @@
-import { instantToDay, instantHourMinute } from '@workspace/shared';
+import {
+  instantToDay,
+  instantHourMinute,
+  isValidTimeZone,
+} from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
@@ -1433,7 +1437,8 @@ async function copyFoodEntries(
   sourceMealType: string,
   targetDate: string,
   targetMealType: string,
-  useCurrentTime = false
+  useCurrentTime = false,
+  copyTimezone?: string
 ) {
   try {
     log(
@@ -1460,7 +1465,11 @@ async function copyFoodEntries(
     // Match grouped meals using the same time we write to their foods.
     let copyTime: string | undefined;
     if (useCurrentTime) {
-      const zone = await loadUserTimezone(authenticatedUserId);
+      // Mobile Diary dates follow the device clock. Web uses the owner’s zone.
+      const zone =
+        typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
+          ? copyTimezone
+          : await loadUserTimezone(authenticatedUserId);
       const now = new Date();
       if (instantToDay(now, zone) === targetDate) {
         const { hour, minute } = instantHourMinute(now, zone);
@@ -2213,7 +2222,8 @@ async function copyFoodEntriesFromYesterday(
   actingUserId: string,
   mealType: string,
   targetDate: string,
-  useCurrentTime = false
+  useCurrentTime = false,
+  copyTimezone?: string
 ) {
   try {
     const [yearStr, monthStr, dayStr] = targetDate.split('-');
@@ -2238,7 +2248,8 @@ async function copyFoodEntriesFromYesterday(
       mealType,
       targetDate,
       mealType,
-      useCurrentTime
+      useCurrentTime,
+      copyTimezone
     );
   } catch (error) {
     log(

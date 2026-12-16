@@ -205,6 +205,7 @@ export * from './nutrients/caffeineKinetics.ts';
 export * from './utils/curveSampling.ts';
 export * from './utils/bodyComposition.ts';
 export * from './utils/timezone.ts';
+export * from './utils/copyTimeChoice.ts';
 export * from './utils/calendar.ts';
 export * from './utils/entryTime.ts';
 export * from './utils/hydrationExample.ts';

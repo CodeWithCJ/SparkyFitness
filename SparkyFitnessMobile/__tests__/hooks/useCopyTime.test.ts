@@ -8,13 +8,14 @@ jest.mock('../../src/hooks/useServerConfigs', () => ({
   useServerConfigs: () => ({ activeConfigId: mockConfigId }),
 }));
 jest.mock('../../src/hooks/useDeviceClock', () => ({
-  useTodayInZone: () => '2026-06-10',
+  useToday: () => '2026-06-10',
+  useTodayInZone: () => '2026-06-11',
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { timezone: 'UTC' } }),
 }));
 
-it('remembers the switch for this server and applies it only to today', async () => {
+it('remembers the switch for this server and applies it only to device today when UTC is a day ahead', async () => {
   await AsyncStorage.clear();
   const mount = (day: string) =>
     renderHook(() => useCopyTime(day), {
@@ -25,10 +26,11 @@ it('remembers the switch for this server and applies it only to today', async ()
   const first = mount('2026-06-10');
   await waitFor(() => expect(first.result.current.visible).toBe(true));
   expect(first.result.current.enabled).toBe(false);
-  act(() => first.result.current.change(true));
+  act(() => first.result.current.change(true, true));
   first.unmount();
   const reopened = mount('2026-06-10');
   await waitFor(() => expect(reopened.result.current.enabled).toBe(true));
+  expect(reopened.result.current.skipPrompt).toBe(true);
   const tomorrow = mount('2026-06-11');
   expect(tomorrow.result.current.visible).toBe(false);
   expect(tomorrow.result.current.enabled).toBe(false);

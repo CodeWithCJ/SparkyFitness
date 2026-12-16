@@ -1,4 +1,5 @@
-import { CopyTimeToggle, type CopyTimeChoice } from './CopyTimeToggle';
+import { CopyYesterdayButton } from './CopyYesterdayButton';
+import { type CopyTimeChoice } from './CopyTimeToggle';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,6 @@ import {
 import {
   Edit,
   Trash2,
-  History,
   Utensils,
   ClipboardCopy,
   Copy,
@@ -38,7 +38,6 @@ import {
   formatNutrientValue,
 } from '@/utils/nutrientUtils';
 import {
-  useCopyFoodEntriesFromYesterdayMutation,
   useUpdateFoodEntryMutation,
   useUpdateFoodEntryMealMutation,
 } from '@/hooks/Diary/useFoodEntries';
@@ -317,8 +316,6 @@ const MealCard = ({
   };
   const [searchParams] = useSearchParams();
   const highlightFoodId = searchParams.get('highlight') ?? null;
-  const { mutate: copyFoodEntriesFromYesterday } =
-    useCopyFoodEntriesFromYesterdayMutation();
   const { mutateAsync: updateFoodEntry } = useUpdateFoodEntryMutation();
   const { mutateAsync: updateFoodEntryMeal } = useUpdateFoodEntryMealMutation();
 
@@ -457,15 +454,6 @@ const MealCard = ({
   const mealHasImages = meal.entries.some(
     (item) => mealCardEntryImages(item).length > 0
   );
-
-  const handleCopyFromYesterday = () => {
-    copyFoodEntriesFromYesterday({
-      mealType: meal.type,
-      targetDate: selectedDate,
-      ...(copyTimeChoice?.enabled &&
-        selectedDateRelation === 'today' && { useCurrentTime: true }),
-    });
-  };
 
   return (
     <>
@@ -620,19 +608,15 @@ const MealCard = ({
               >
                 <Users className="w-4 h-4" />
               </Button>
-              <Button
-                size="default"
-                onClick={handleCopyFromYesterday}
-                title={t(
-                  'diary.copyAllFromYesterday',
-                  'Copy all from yesterday'
-                )}
-              >
-                <History className="w-4 h-4" />
-              </Button>
-              {selectedDateRelation === 'today' && copyTimeChoice && (
-                <CopyTimeToggle {...copyTimeChoice} />
-              )}
+              <CopyYesterdayButton
+                key={selectedDate}
+                name={meal.name}
+                mealType={meal.type}
+                targetDate={selectedDate}
+                choice={
+                  selectedDateRelation === 'today' ? copyTimeChoice : undefined
+                }
+              />
               <Button
                 size="default"
                 onClick={() => onConvertToMealClick(meal.type)}
