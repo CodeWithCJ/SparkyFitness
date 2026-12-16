@@ -22,13 +22,13 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
-import { sanitizeBoolean } from '../models/food.js';
+import { sanitizeBoolean, sanitizeNumeric } from '../models/food.js';
 import type {
   BulkImportFoodData,
   FoodInput,
   FoodUpdate,
 } from '../models/food.js';
-import type { FoodVariantInput } from '../types/nutrition.js';
+import type { FoodVariantInput, NutrientValue } from '../types/nutrition.js';
 import {
   removeOrphanedImages,
   removeEntityImageDir,
@@ -279,16 +279,21 @@ const FRUIT_VEG_LEGUME_SLACK_PERCENT = 0.1;
 // Density is unknown, so only a serving in OFF's own g or ml compares.
 const OFF_COMPARABLE_UNITS = new Set(['g', 'ml']);
 
+const isUnset = (value: unknown): boolean =>
+  value === null || value === undefined || value === '';
+// Parsed exactly as the save parses it, so the check sees the stored number.
 const finiteNumber = (value: unknown): number | null => {
-  if (value === null || value === undefined || value === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
+  if (isUnset(value)) return null;
+  const n = sanitizeNumeric(value as NutrientValue);
+  return n !== null && Number.isFinite(n) ? n : null;
 };
 const positiveNumber = (value: unknown): number | null => {
   const n = finiteNumber(value);
   return n !== null && n > 0 ? n : null;
 };
-const amountOrZero = (value: unknown): number => finiteNumber(value) ?? 0;
+// Unset scores as 0, as in the scorer; a value that does not parse is NaN and fails the match.
+const amountOrZero = (value: unknown): number =>
+  isUnset(value) ? 0 : (finiteNumber(value) ?? Number.NaN);
 const withinOffTolerance = (
   actual: number,
   expected: number,

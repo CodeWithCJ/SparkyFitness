@@ -915,6 +915,29 @@ describe('foodCoreService provenance trust boundary', () => {
     expect(createdFood().provider_nutriscore_grade).toBe('c');
   });
 
+  it('reads a quoted number the way the save stores it', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({
+        serving_size: '"30"',
+        calories: '"60"',
+        protein: 3,
+        fat: 2.4,
+      })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBe('c');
+  });
+
+  it('drops the grade when a graded nutrient does not parse, instead of reading it as 0', async () => {
+    await foodCoreService.createFood(
+      TEST_USER_ID,
+      makeFoodData({ sugars: 'unknown' })
+    );
+
+    expect(createdFood().provider_nutriscore_grade).toBeNull();
+  });
+
   it('drops the grade when a tiny serving hides invented values', async () => {
     const TINY_SERVING_G = 0.001;
 
