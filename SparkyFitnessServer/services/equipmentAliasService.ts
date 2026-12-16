@@ -1,6 +1,7 @@
 import type { EquipmentAlias } from '@workspace/shared';
 import { aliasNamesFor, equipmentAliasesFor } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import { signedInUserIdOr } from '../db/poolManager.js';
 import { getGymMachines } from '../models/gymMachineRepository.js';
 import { getPlateInventory } from '../models/plateInventoryRepository.js';
 import { describeError } from '../utils/errors.js';
@@ -10,16 +11,19 @@ import { describeError } from '../utils/errors.js';
  * (barbell, or E-Z curl bar for an EZ bar) and plate-loaded machines
  * (machine). Read as the signed-in person, so someone acting on the owner's
  * behalf, who cannot read the owner's plates and bars, gets only what RLS
- * lets them see. Never throws: without the list, names stay unknown tags.
+ * lets them see. The signed-in person comes from the request, not the
+ * argument, because some exercise routes pass the owner there. Never throws:
+ * without the list, names stay unknown tags.
  */
 export async function loadEquipmentAliases(
   userId: string,
   authenticatedUserId?: string
 ): Promise<Map<string, EquipmentAlias>> {
   try {
+    const actor = signedInUserIdOr(authenticatedUserId ?? userId);
     const [inventory, machines] = await Promise.all([
-      getPlateInventory(userId, authenticatedUserId),
-      getGymMachines(userId, authenticatedUserId),
+      getPlateInventory(userId, actor),
+      getGymMachines(userId, actor),
     ]);
     return equipmentAliasesFor(inventory?.bars, machines);
   } catch (error) {

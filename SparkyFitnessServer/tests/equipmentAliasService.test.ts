@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { dbContextStorage } from '../db/poolManager.js';
 import { getGymMachines } from '../models/gymMachineRepository.js';
 import { getPlateInventory } from '../models/plateInventoryRepository.js';
 import {
@@ -29,6 +30,18 @@ describe('equipmentAliasService', () => {
     expect(getPlateInventory).toHaveBeenCalledWith('owner', 'delegate');
     expect(getGymMachines).toHaveBeenCalledWith('owner', 'delegate');
     expect(aliases.size).toBe(2);
+  });
+
+  it('reads as the signed-in delegate even when the route passes the owner', async () => {
+    vi.mocked(getPlateInventory).mockResolvedValue(null);
+    const aliases = await dbContextStorage.run(
+      { authenticatedUserId: 'delegate' },
+      () => loadEquipmentAliases('owner', 'owner')
+    );
+    expect(getPlateInventory).toHaveBeenCalledWith('owner', 'delegate');
+    expect(getGymMachines).toHaveBeenCalledWith('owner', 'delegate');
+    // RLS hides the owner's inventory from the delegate, so no bar names.
+    expect(aliases.has('safety squat bar')).toBe(false);
   });
 
   it('gives no names when they cannot be read', async () => {
