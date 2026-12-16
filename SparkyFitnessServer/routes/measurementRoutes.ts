@@ -1006,8 +1006,7 @@ router.get(
   async (req, res, next) => {
     try {
       const categories = await measurementService.getCustomCategories(
-        req.userId,
-
+        req.authenticatedUserId ?? req.userId,
         req.userId
       );
       res.status(200).json(categories);
@@ -1486,7 +1485,7 @@ router.get(
               date
             )
           : await measurementService.getCustomMeasurementEntriesByDate(
-              req.userId,
+              req.authenticatedUserId ?? req.userId,
               req.userId,
               date
             );
@@ -1539,7 +1538,8 @@ router.get(
         limit,
         orderBy,
         // @ts-expect-error TS(2698): Spread types may only be created from object types... Remove this comment to see the full error message
-        { ...filter, category_id }
+        { ...filter, category_id },
+        req.authenticatedUserId ?? req.userId
       ); // Pass category_id in filter object
       res.status(200).json(entries);
     } catch (error) {
@@ -1767,8 +1767,7 @@ router.get(
     try {
       const measurements =
         await measurementService.getCustomMeasurementsByDateRange(
-          req.userId,
-
+          req.authenticatedUserId ?? req.userId,
           req.userId,
           categoryId,
           startDate,

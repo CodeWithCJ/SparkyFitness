@@ -18,6 +18,7 @@ import {
   isValidTimeZone,
   isDayString,
   foodVolumeToMl,
+  FEATURE_CUSTOM_CATEGORIES,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -1485,6 +1486,56 @@ async function deleteCheckInMeasurements(authenticatedUserId: any, id: any) {
     throw error;
   }
 }
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
+
+function isDelegatedActor(
+  actorUserId: string | undefined | null,
+  targetUserId: string | undefined | null
+): boolean {
+  return Boolean(actorUserId && targetUserId && actorUserId !== targetUserId);
+}
+
+async function getOwnerOnlyCategoryIds(userId: string): Promise<Set<string>> {
+  const categories = await measurementRepository.getCustomCategories(userId);
+  return new Set(
+    categories
+      .filter((cat: { name?: string }) =>
+        Boolean(cat.name && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name))
+      )
+      .map((cat: { id: string }) => cat.id)
+  );
+}
+
+async function filterEntriesForActor(
+  actorUserId: string,
+  targetUserId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any[]
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  if (!isDelegatedActor(actorUserId, targetUserId) || entries.length === 0) {
+    return entries;
+  }
+  const needsCategoryLookup = entries.some(
+    (entry) => !entry.custom_categories?.name && entry.category_id
+  );
+  const ownerOnlyIds = needsCategoryLookup
+    ? await getOwnerOnlyCategoryIds(targetUserId)
+    : null;
+  return entries.filter((entry) => {
+    const categoryName = entry.custom_categories?.name;
+    if (categoryName) {
+      return !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName);
+    }
+    if (entry.category_id && ownerOnlyIds) {
+      return !ownerOnlyIds.has(entry.category_id);
+    }
+    return true;
+  });
+}
+
 async function getCustomCategories(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
@@ -1498,6 +1549,12 @@ async function getCustomCategories(
     }
     const categories =
       await measurementRepository.getCustomCategories(finalUserId);
+    if (isDelegatedActor(authenticatedUserId, finalUserId)) {
+      return categories.filter(
+        (cat: { name?: string }) =>
+          !cat.name || !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)
+      );
+    }
     return categories;
   } catch (error) {
     log(
@@ -1517,6 +1574,14 @@ async function createCustomCategory(
   categoryData: any
 ) {
   try {
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryData?.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to create this custom category.'
+      );
+    }
     categoryData.user_id = authenticatedUserId; // Ensure user_id is set from authenticated user
     categoryData.created_by_user_id = actingUserId; // Use actingUserId for audit
     const { id, created } =
@@ -1618,7 +1683,8 @@ async function getCustomMeasurementEntries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   orderBy: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  filterObj: any
+  filterObj: any,
+  actorUserId?: string
 ) {
   // Renamed 'filter' to 'filterObj' for clarity
   try {
@@ -1629,7 +1695,11 @@ async function getCustomMeasurementEntries(
       orderBy,
       filterObj
     ); // Pass filterObj
-    return entries;
+    return await filterEntriesForActor(
+      actorUserId ?? authenticatedUserId,
+      authenticatedUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1647,12 +1717,14 @@ async function getCustomMeasurementTimelineEntries(
 ) {
   const timezone = await loadUserTimezone(targetUserId);
   const { start, end } = dayToUtcRange(date, timezone);
-  return measurementRepository.getCustomMeasurementTimelineEntries(
-    targetUserId,
-    authenticatedUserId,
-    start,
-    end
-  );
+  const entries =
+    await measurementRepository.getCustomMeasurementTimelineEntries(
+      targetUserId,
+      authenticatedUserId,
+      start,
+      end
+    );
+  return filterEntriesForActor(authenticatedUserId, targetUserId, entries);
 }
 
 async function getCustomMeasurementEntriesByDate(
@@ -1669,7 +1741,11 @@ async function getCustomMeasurementEntriesByDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1686,10 +1762,16 @@ async function getCustomMeasurementEntriesByDateRange(
   endDate: string
 ) {
   try {
-    return await measurementRepository.getCustomMeasurementEntriesByDateRange(
+    const entries =
+      await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        targetUserId,
+        startDate,
+        endDate
+      );
+    return await filterEntriesForActor(
+      authenticatedUserId,
       targetUserId,
-      startDate,
-      endDate
+      entries
     );
   } catch (error) {
     log(
@@ -1718,7 +1800,11 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1768,6 +1854,12 @@ async function getCustomMeasurementsByDateRange(
   endDate: any
 ) {
   try {
+    if (isDelegatedActor(authenticatedUserId, userId)) {
+      const ownerOnlyIds = await getOwnerOnlyCategoryIds(userId);
+      if (ownerOnlyIds.has(categoryId)) {
+        return [];
+      }
+    }
     const measurements =
       await measurementRepository.getCustomMeasurementsByDateRange(
         userId,
@@ -2097,10 +2189,20 @@ async function upsertCustomMeasurementEntry(
     const categories =
       await measurementRepository.getCustomCategories(authenticatedUserId);
     const category = categories.find(
-      (cat: { id: string; frequency: string }) => cat.id === category_id
+      (cat: { id: string; frequency: string; name?: string }) =>
+        cat.id === category_id
     );
     if (!category) {
       throw new Error(`Custom category with ID ${category_id} not found.`);
+    }
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      category.name &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(category.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to modify this custom category.'
+      );
     }
     const userTimezone =
       payload.timezone && isValidTimeZone(payload.timezone)
