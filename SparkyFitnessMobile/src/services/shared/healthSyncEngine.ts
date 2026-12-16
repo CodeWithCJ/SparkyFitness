@@ -799,11 +799,12 @@ export const runForegroundSync = async (
                 `${opts.logTag} Uploaded ${steps.samplesUploaded} minutes of steps`,
                 'INFO'
               );
-              // Strain counts these steps, so an open Daily Scores card is stale.
-              void queryClient.invalidateQueries({
-                queryKey: dailyScoresRootQueryKey,
-              });
             }
+            // Strain counts these steps, and an emptied window clears stored ones
+            // with no samples sent, so refresh whatever the upload count says.
+            void queryClient.invalidateQueries({
+              queryKey: dailyScoresRootQueryKey,
+            });
           }
         } catch (error) {
           const message =
