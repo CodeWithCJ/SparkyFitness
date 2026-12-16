@@ -367,7 +367,10 @@ router.post(
  *               useCurrentTime:
  *                 type: boolean
  *                 default: false
- *                 description: Set copied times to now only for today in the diary owner's timezone.
+ *                 description: Set copied times to now only for today.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for today and now. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -398,7 +401,8 @@ router.post(
         sourceMealType,
         targetDate,
         targetMealType,
-        req.body.useCurrentTime === true
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
@@ -917,7 +921,10 @@ router.post(
  *               useCurrentTime:
  *                 type: boolean
  *                 default: false
- *                 description: Set copied times to now only for today in the diary owner's timezone.
+ *                 description: Set copied times to now only for today.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for today and now. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -944,7 +951,8 @@ router.post(
         req.originalUserId || req.userId,
         mealType,
         targetDate,
-        req.body.useCurrentTime === true
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);

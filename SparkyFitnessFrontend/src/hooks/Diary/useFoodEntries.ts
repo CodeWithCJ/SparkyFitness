@@ -234,7 +234,6 @@ export const useCopyFoodEntriesFromYesterdayMutation = () => {
     }) => copyFoodEntriesFromYesterday(mealType, targetDate, useCurrentTime),
     onSuccess: () => invalidate(),
     meta: {
-      successMessage: t('diary.copySuccess', 'Entries copied from yesterday.'),
       errorMessage: t('diary.copyError', 'Failed to copy entries.'),
     },
   });

@@ -1,10 +1,11 @@
+import { readCopyTimeChoice, storeCopyTimeChoice } from '@workspace/shared';
 import { useMemo, useState } from 'react';
 
 function readChoice(key: string) {
   try {
-    return localStorage.getItem(key) === 'true';
+    return readCopyTimeChoice(localStorage.getItem(key));
   } catch {
-    return false;
+    return readCopyTimeChoice(null);
   }
 }
 
@@ -12,21 +13,22 @@ export function useCopyTime(userId: string | null) {
   const key = 'diary.copyAtCurrentTime.' + userId;
   const [choice, setChoice] = useState(() => ({
     key,
-    enabled: readChoice(key),
+    ...readChoice(key),
   }));
-  if (choice.key !== key) setChoice({ key, enabled: readChoice(key) });
+  if (choice.key !== key) setChoice({ key, ...readChoice(key) });
   return useMemo(
     () => ({
       enabled: choice.enabled,
-      change: (enabled: boolean) => {
-        setChoice({ key, enabled });
+      skipPrompt: choice.skipPrompt,
+      change: (enabled: boolean, skipPrompt = choice.skipPrompt) => {
+        setChoice({ key, enabled, skipPrompt });
         try {
-          localStorage.setItem(key, String(enabled));
+          localStorage.setItem(key, storeCopyTimeChoice(enabled, skipPrompt));
         } catch {
           /* Keep the choice for this visit when storage is unavailable. */
         }
       },
     }),
-    [choice.enabled, key]
+    [choice.enabled, choice.skipPrompt, key]
   );
 }

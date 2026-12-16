@@ -1,3 +1,4 @@
+import { getDeviceTimezone } from '../../utils/dateUtils';
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
 import type { FoodEntry } from '../../types/foodEntries';
@@ -237,6 +238,12 @@ export async function moveDiaryEntries(
   });
 }
 
+function withCopyTimezone<T extends { useCurrentTime?: boolean }>(payload: T) {
+  return payload.useCurrentTime
+    ? { ...payload, copyTimezone: getDeviceTimezone() }
+    : payload;
+}
+
 export interface CopyFoodEntriesPayload {
   useCurrentTime?: boolean;
   sourceDate: string;
@@ -260,7 +267,7 @@ export const copyFoodEntries = async (
     serviceName: 'Food Entries API',
     operation: 'copy food entries',
     method: 'POST',
-    body: payload,
+    body: withCopyTimezone(payload),
     serverConfig,
   });
 };
@@ -288,7 +295,7 @@ export const copyFoodEntriesFromYesterday = async (
     serviceName: 'Food Entries API',
     operation: 'copy food entries from yesterday',
     method: 'POST',
-    body: payload,
+    body: withCopyTimezone(payload),
     serverConfig,
   });
 };

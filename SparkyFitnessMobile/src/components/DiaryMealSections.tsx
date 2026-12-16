@@ -1,7 +1,8 @@
 import CopyTimeToggle from './CopyTimeToggle';
 import { useCopyTime } from '../hooks/useCopyTime';
-import { useRef } from 'react';
-import { Text, Pressable } from 'react-native';
+import { useRef, useState } from 'react';
+import Button from './ui/Button';
+import { Text, Pressable, Modal, View, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import FoodSummary from './FoodSummary';
@@ -34,14 +35,29 @@ export default function DiaryMealSections({
     startDate: previousDay,
     endDate: previousDay,
   });
-  const { copyFromYesterday, isPending } = useCopyFromYesterday();
+  const [draft, setDraft] = useState<{
+    id: string | null;
+    enabled: boolean;
+    skipPrompt: boolean;
+    date: string;
+  } | null>(null);
+  const openChoice = (id: string | null) =>
+    setDraft({
+      id,
+      enabled: copyTime.enabled,
+      skipPrompt: copyTime.skipPrompt,
+      date,
+    });
+  const { copyFromYesterday, isPending } = useCopyFromYesterday(
+    copyTime.visible ? () => openChoice(null) : undefined
+  );
   const queryClient = useQueryClient();
   const copying = useRef(false);
   const sourceGroups = groupFoodEntriesByMealType(
     source.data ?? [],
     props.mealTypes
   );
-  const copyMeal = (id: string) => {
+  const copyMeal = (id: string, enabled: boolean) => {
     if (copying.current) return;
     copying.current = true;
     copyFromYesterday(
@@ -49,7 +65,7 @@ export default function DiaryMealSections({
         kind: 'selected',
         mealIds: [id],
         targetDate: date,
-        ...(copyTime.enabled && { useCurrentTime: true }),
+        ...(enabled && { useCurrentTime: true }),
       },
       {
         onSettled: async () => {
@@ -70,32 +86,37 @@ export default function DiaryMealSections({
     );
   };
   return (
-    <FoodSummary
-      {...props}
-      onAddToMeal={onSearch}
-      renderMealActions={(group) => {
-        const id = group.mealTypeId;
-        if (!id || !props.mealTypes.some((meal) => meal.id === id)) return null;
-        const previous =
-          !offline &&
-          !source.isError &&
-          !group.entries.length &&
-          sourceGroups.find((sourceMeal) => sourceMeal.mealTypeId === id);
-        if (!previous) return null;
-        const names = previous.entries
-          .map((entry) => entry.food_name)
-          .filter(Boolean)
-          .join(', ');
-        const copyLabel = t('copyFromYesterday.title', {
-          defaultValue: 'Copy from yesterday',
-        });
-        return (
-          <>
+    <>
+      <FoodSummary
+        {...props}
+        onAddToMeal={onSearch}
+        renderMealActions={(group) => {
+          const id = group.mealTypeId;
+          if (!id || !props.mealTypes.some((meal) => meal.id === id))
+            return null;
+          const previous =
+            !offline &&
+            !source.isError &&
+            !group.entries.length &&
+            sourceGroups.find((sourceMeal) => sourceMeal.mealTypeId === id);
+          if (!previous) return null;
+          const names = previous.entries
+            .map((entry) => entry.food_name)
+            .filter(Boolean)
+            .join(', ');
+          const copyLabel = t('copyFromYesterday.title', {
+            defaultValue: 'Copy from yesterday',
+          });
+          return (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={[copyLabel, names].filter(Boolean).join(', ')}
               disabled={isPending}
-              onPress={() => copyMeal(id)}
+              onPress={() =>
+                copyTime.visible && !copyTime.skipPrompt
+                  ? openChoice(id)
+                  : copyMeal(id, copyTime.enabled)
+              }
               className="ml-11 min-h-11 flex-row items-center gap-2 border-t border-border"
             >
               <Icon name="copy" size={16} color={accent} />
@@ -114,10 +135,95 @@ export default function DiaryMealSections({
                 </Text>
               ) : null}
             </Pressable>
-            <CopyTimeToggle {...copyTime} />
-          </>
-        );
-      }}
-    />
+          );
+        }}
+      />
+      {draft && draft.date === date && copyTime.visible && (
+        <Modal
+          transparent
+          animationType="slide"
+          onRequestClose={() => setDraft(null)}
+        >
+          <View className="flex-1 justify-end bg-black/50">
+            <ScrollView
+              className="max-h-[85%] rounded-t-3xl bg-surface"
+              contentContainerClassName="gap-4 px-5 pt-6 pb-12"
+            >
+              <Text className="text-lg font-semibold text-text-primary">
+                {draft.id
+                  ? t('copyFromYesterday.title', {
+                      defaultValue: 'Copy from yesterday',
+                    })
+                  : t('copyFromYesterday.changePreference', {
+                      defaultValue: 'Change preference',
+                    })}
+              </Text>
+              <CopyTimeToggle
+                visible
+                enabled={draft.enabled}
+                skipPrompt={false}
+                change={(enabled) => setDraft({ ...draft, enabled })}
+              />
+              <Text className="text-text-muted">
+                {!draft.id
+                  ? t('copyFromYesterday.future', {
+                      defaultValue: 'Changes apply to future copies only.',
+                    })
+                  : draft.enabled
+                    ? t('copyFromYesterday.nowHint', {
+                        defaultValue:
+                          'All copied foods will use the current time.',
+                      })
+                    : t('copyFromYesterday.originalHint', {
+                        defaultValue: 'Each food will keep its original time.',
+                      })}
+              </Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: draft.skipPrompt }}
+                onPress={() =>
+                  setDraft({ ...draft, skipPrompt: !draft.skipPrompt })
+                }
+                className="flex-row gap-3 items-center py-2"
+              >
+                <View className="size-6 items-center justify-center rounded border border-text-muted">
+                  {draft.skipPrompt && (
+                    <Icon name="checkmark" size={18} color={accent} />
+                  )}
+                </View>
+                <Text className="flex-1 text-text-primary">
+                  {t('copyFromYesterday.remember', {
+                    defaultValue: 'Remember my choice and don’t ask again',
+                  })}
+                </Text>
+              </Pressable>
+              {draft.skipPrompt && (
+                <Text className="text-text-muted">
+                  {t('copyFromYesterday.resetHint', {
+                    defaultValue:
+                      'Saved on this device. Tap “Change preference” after copying to ask again.',
+                  })}
+                </Text>
+              )}
+              <Button
+                variant="primary"
+                onPress={() => {
+                  copyTime.change(draft.enabled, draft.skipPrompt);
+                  setDraft(null);
+                  if (draft.id) copyMeal(draft.id, draft.enabled);
+                }}
+              >
+                {draft.id
+                  ? t('copyMeal.copy', { defaultValue: 'Copy' })
+                  : t('common.save', { defaultValue: 'Save' })}
+              </Button>
+              <Button variant="secondary" onPress={() => setDraft(null)}>
+                {t('common.cancel', { defaultValue: 'Cancel' })}
+              </Button>
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+    </>
   );
 }

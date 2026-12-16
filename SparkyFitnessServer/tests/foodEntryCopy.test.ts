@@ -374,13 +374,16 @@ describe('copy flows resolve custom meal types by name (shared service contract)
   });
 
   it.each([
-    ['2026-06-09', true, '20:45:00'],
-    ['2026-06-09', false, '07:30:00'],
-    ['2026-06-10', true, '07:30:00'],
-    ['2026-06-08', true, '07:30:00'],
+    ['2026-06-09', true, '20:45:00', undefined],
+    ['2026-06-09', false, '07:30:00', undefined],
+    ['2026-06-10', true, '07:30:00', undefined],
+    ['2026-06-08', true, '07:30:00', undefined],
+    ['2026-06-10', true, '12:45:00', 'Asia/Tokyo'],
+    ['2026-06-09', true, '07:30:00', 'Asia/Tokyo'],
+    ['2026-06-09', true, '20:45:00', 'invalid'],
   ] as const)(
-    'copies to %s with useCurrentTime=%s',
-    async (day, enabled, expected) => {
+    'copies to %s with useCurrentTime=%s and expected time %s in %s',
+    async (day, enabled, expected, zone) => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         vi.setSystemTime(new Date('2026-06-10T03:45:21Z'));
@@ -402,7 +405,8 @@ describe('copy flows resolve custom meal types by name (shared service contract)
           'user-1',
           'Lunch',
           day,
-          enabled
+          enabled,
+          zone
         );
         expect(
           vi.mocked(foodRepository.bulkCreateFoodEntries).mock.calls[0]?.[0]
