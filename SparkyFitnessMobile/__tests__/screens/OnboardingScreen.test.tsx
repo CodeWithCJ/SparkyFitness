@@ -4,7 +4,11 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { shouldSuggestClientCertificate } from '../../src/services/clientCertificate';
 import OnboardingScreen from '../../src/screens/OnboardingScreen';
-import { login, fetchAuthSettings } from '../../src/services/api/authService';
+import {
+  login,
+  fetchAuthSettings,
+  notifyIdentityChanged,
+} from '../../src/services/api/authService';
 import { saveServerConfig } from '../../src/services/storage';
 import { TimeoutError } from '../../src/utils/concurrency';
 
@@ -36,6 +40,7 @@ jest.mock('../../src/services/api/authService', () => ({
   setPendingProxyHeaders: jest.fn(),
   clearPendingProxyHeaders: jest.fn(),
   requestPasswordReset: jest.fn(),
+  notifyIdentityChanged: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -374,6 +379,12 @@ describe('OnboardingScreen', () => {
           screen: 'Dashboard',
         });
       });
+      // The saved server is now the active one, so what an earlier account
+      // left on the phone is dropped, as when a server is added in Settings.
+      expect(notifyIdentityChanged).toHaveBeenCalledTimes(1);
+      expect(
+        jest.mocked(notifyIdentityChanged).mock.invocationCallOrder[0]
+      ).toBeGreaterThan(mockSaveServerConfig.mock.invocationCallOrder[0]);
     });
 
     test('Connect with Sign In handles successful login', async () => {
