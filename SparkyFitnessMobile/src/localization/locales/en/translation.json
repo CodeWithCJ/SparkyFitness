@@ -8067,6 +8067,8 @@
     "setInputDescription": "How you enter weight and reps on the watch during a workout: type them on a keypad, or tap a value and turn the Digital Crown or drag it, 0.5 at a time for weight.",
     "setInputKeypad": "Keypad",
     "setInputCrown": "Digital Crown",
+    "setInputDescriptionWearOs": "How you enter weight and reps on the watch during a workout: type them on a keypad, or pick them on a wheel you turn with the bezel, the crown or a swipe, 0.5 at a time for weight. The wheel has a keypad button for an exact value.",
+    "setInputWheel": "Wheel",
     "layoutTitle": "Layout",
     "setScreenMetricsTitle": "Metrics on the set screen",
     "setScreenMetricsSubtitle": "Elapsed time, heart rate and calories. Off moves them to their own page above the set screen: swipe down to see them.",

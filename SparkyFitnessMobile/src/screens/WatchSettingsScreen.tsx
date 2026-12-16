@@ -244,37 +244,42 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
           }
         />
 
-        {!isAndroid && (
-          <>
-            <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
-              {t('watchSettings.setInputTitle', { defaultValue: 'Set input' })}
-            </Text>
-            <Text className="text-text-secondary text-sm mb-4">
-              {t('watchSettings.setInputDescription', {
+        <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+          {t('watchSettings.setInputTitle', { defaultValue: 'Set input' })}
+        </Text>
+        <Text className="text-text-secondary text-sm mb-4">
+          {isAndroid
+            ? t('watchSettings.setInputDescriptionWearOs', {
+                defaultValue:
+                  'How you enter weight and reps on the watch during a workout: type them on a keypad, or pick them on a wheel you turn with the bezel, the crown or a swipe, 0.5 at a time for weight. The wheel has a keypad button for an exact value.',
+              })
+            : t('watchSettings.setInputDescription', {
                 defaultValue:
                   'How you enter weight and reps on the watch during a workout: type them on a keypad, or tap a value and turn the Digital Crown or drag it, 0.5 at a time for weight.',
               })}
-            </Text>
-            <SegmentedControl<WatchSetInputStyle>
-              segments={[
-                {
-                  key: 'keypad',
-                  label: t('watchSettings.setInputKeypad', {
-                    defaultValue: 'Keypad',
-                  }),
-                },
-                {
-                  key: 'crown',
-                  label: t('watchSettings.setInputCrown', {
+        </Text>
+        <SegmentedControl<WatchSetInputStyle>
+          segments={[
+            {
+              key: 'keypad',
+              label: t('watchSettings.setInputKeypad', {
+                defaultValue: 'Keypad',
+              }),
+            },
+            {
+              key: 'crown',
+              label: isAndroid
+                ? t('watchSettings.setInputWheel', {
+                    defaultValue: 'Wheel',
+                  })
+                : t('watchSettings.setInputCrown', {
                     defaultValue: 'Digital Crown',
                   }),
-                },
-              ]}
-              activeKey={watchSetInputStyle}
-              onSelect={setWatchSetInputStyle}
-            />
-          </>
-        )}
+            },
+          ]}
+          activeKey={watchSetInputStyle}
+          onSelect={setWatchSetInputStyle}
+        />
 
         <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
           {t('watchSettings.layoutTitle', { defaultValue: 'Layout' })}

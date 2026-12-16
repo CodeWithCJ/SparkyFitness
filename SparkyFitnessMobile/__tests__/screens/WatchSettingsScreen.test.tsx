@@ -476,6 +476,13 @@ describe('WatchSettingsScreen', () => {
       expect(newWorkoutToggle).toBeTruthy();
       expect(screen.queryByText('Countdown sound & haptic')).toBeNull();
 
+      // Both Wear OS workout views read the set input choice.
+      expect(prefs().watchSetInputStyle).toBe('crown');
+      fireEvent.press(screen.getByText('Keypad'));
+      expect(prefs().watchSetInputStyle).toBe('keypad');
+      fireEvent.press(screen.getByText('Wheel'));
+      expect(prefs().watchSetInputStyle).toBe('crown');
+
       fireEvent(newWorkoutToggle, 'valueChange', true);
       expect(prefs().watchNewWorkout).toBe(true);
       expect(screen.getByText('Top line')).toBeTruthy();
