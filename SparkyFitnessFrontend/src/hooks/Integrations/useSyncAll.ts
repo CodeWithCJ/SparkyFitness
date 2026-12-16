@@ -1,23 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  syncHevyData,
-  syncLiftosaurData,
-  syncIntervalsData,
-  syncZeppBridgeData,
+  manualSyncTargets,
+  runManualSync,
+  summarizeManualSync,
   type ZeppBridgeSyncResult,
-} from '@/api/Integrations/integrations';
+} from '@workspace/shared';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from 'react-i18next';
-import { MANUAL_SYNC_PROVIDERS } from '@/constants/integrationConstants';
-import {
-  handleManualSyncFitbit,
-  handleManualSyncGarmin,
-  handleManualSyncOura,
-  handleManualSyncPolar,
-  handleManualSyncCoros,
-  handleManualSyncStrava,
-  handleManualSync,
-} from '@/api/Settings/externalProviderService';
+import { apiCall, HttpApiError } from '@/api/api';
+import { handleManualSyncGoogleHealth } from '@/api/Settings/externalProviderService';
 import { DataProvider } from '@/types/settings';
 import {
   useDiaryInvalidation,
@@ -25,6 +16,13 @@ import {
 } from '../useInvalidateKeys';
 import { externalProviderKeys } from '@/api/keys/settings';
 import { garminSyncWarning } from '@/hooks/Integrations/garminSyncWarning';
+
+/** Providers whose own row (a saved note or counter) moves when a sync runs. */
+const REFRESHES_PROVIDER_LIST = new Set([
+  'liftosaur',
+  'intervals',
+  'zeppbridge',
+]);
 
 export const useSyncAllMutation = () => {
   const { toast } = useToast();
@@ -35,108 +33,79 @@ export const useSyncAllMutation = () => {
 
   return useMutation({
     mutationFn: async (providers: DataProvider[]) => {
-      const activeSyncProviders = providers.filter(
-        (p) =>
-          p.is_active &&
-          (MANUAL_SYNC_PROVIDERS as readonly string[]).includes(
-            p.provider_type
-          ) &&
-          (p.provider_type === 'hevy' ||
-            p.provider_type === 'liftosaur' ||
-            p.provider_type === 'intervals' ||
-            p.provider_type === 'zeppbridge' ||
-            p.provider_type === 'garmin' ||
-            p.has_token)
-      );
+      const targets = manualSyncTargets(providers);
 
-      if (activeSyncProviders.length === 0) {
+      if (targets.length === 0) {
         throw new Error('NO_PROVIDERS');
       }
 
-      let successCount = 0;
-      let failCount = 0;
-      // A Garmin sync with failed phases still answers 200, so it is neither
-      // counted as a success nor as a failure; it gets its own toast.
+      // One provider after another, as before: each answers 200 even when
+      // part of it failed, so a partial result is neither a success nor a
+      // failure. A 409 "already running" is busy, not a failure.
+      const results = await runManualSync(
+        targets,
+        (request, target) =>
+          // Google Health answers before it syncs; its helper waits for the
+          // server to finish.
+          target.provider_type === 'googlehealth'
+            ? handleManualSyncGoogleHealth()
+            : apiCall(request.path, {
+                method: request.method,
+                body: JSON.stringify(request.body),
+              }),
+        (error) =>
+          error instanceof HttpApiError
+            ? { status: error.status, code: error.code }
+            : {}
+      );
+      for (const result of results) {
+        if (result.outcome.status === 'failed') console.error(result);
+      }
+
+      // The Garmin status may have moved on success, partial failure or error.
+      if (results.some((r) => r.type === 'garmin')) invalidateGarminStatus();
+      if (results.some((r) => REFRESHES_PROVIDER_LIST.has(r.type))) {
+        queryClient.invalidateQueries({
+          queryKey: externalProviderKeys.lists(),
+        });
+      }
+
+      const summary = summarizeManualSync(results);
+      // A later clean Garmin sync must not clear an earlier warning.
       let garminWarning: ReturnType<typeof garminSyncWarning> = null;
       // The last ZeppBridge sync that saved what it could but had records or
       // workout details it could not store; shown with its counts below.
       let zeppBridgeIncomplete: ZeppBridgeSyncResult | null = null;
-
-      for (const provider of activeSyncProviders) {
-        try {
-          switch (provider.provider_type) {
-            case 'strava':
-              await handleManualSyncStrava();
-              break;
-            case 'fitbit':
-              await handleManualSyncFitbit();
-              break;
-            case 'oura':
-              await handleManualSyncOura();
-              break;
-            case 'polar':
-              await handleManualSyncPolar(provider.id);
-              break;
-            case 'coros_mcp':
-              await handleManualSyncCoros({ providerId: provider.id });
-              break;
-            case 'withings':
-              await handleManualSync();
-              break;
-            case 'garmin': {
-              let warning: ReturnType<typeof garminSyncWarning> = null;
-              try {
-                warning = garminSyncWarning(await handleManualSyncGarmin(), t);
-              } finally {
-                // Success, partial failure or error: the status may have moved.
-                invalidateGarminStatus();
-              }
-              // A later clean sync must not clear an earlier warning.
-              if (warning) {
-                garminWarning = warning;
-                continue;
-              }
-              break;
-            }
-            case 'hevy':
-              await syncHevyData(false, provider.id);
-              break;
-            case 'liftosaur':
-              await syncLiftosaurData(false, provider.id);
-              queryClient.invalidateQueries({
-                queryKey: externalProviderKeys.lists(),
-              });
-              break;
-            case 'intervals':
-              await syncIntervalsData(provider.id);
-              queryClient.invalidateQueries({
-                queryKey: externalProviderKeys.lists(),
-              });
-              break;
-            case 'zeppbridge': {
-              const result = await syncZeppBridgeData(provider.id);
-              // Saved whatever it could; refresh even when some records failed.
-              queryClient.invalidateQueries({
-                queryKey: externalProviderKeys.lists(),
-              });
-              // A 200 with failed records, or workouts left without their route or
-              // heart rate, is an incomplete sync, not a success.
-              if (result.failed > 0 || result.workoutDetailsFailed > 0) {
-                zeppBridgeIncomplete = result;
-                failCount++;
-                continue;
-              }
-              break;
-            }
-          }
-          successCount++;
-        } catch (err) {
-          console.error(err);
-          failCount++;
+      for (const result of summary.partial) {
+        if (result.outcome.status !== 'partial') continue;
+        if (result.outcome.kind === 'garmin') {
+          garminWarning = garminSyncWarning(
+            {
+              failedPhases: result.outcome.failedPhases,
+              serviceUnreachable: result.outcome.serviceUnreachable,
+            },
+            t
+          );
+        } else {
+          zeppBridgeIncomplete = result.outcome.result;
         }
       }
+      // An incomplete ZeppBridge sync also counts as a failure, as before.
+      const zeppFailures = summary.partial.filter(
+        (r) => r.outcome.status === 'partial' && r.outcome.kind === 'zeppbridge'
+      ).length;
 
-      return { successCount, failCount, garminWarning, zeppBridgeIncomplete };
+      return {
+        successCount: summary.ok,
+        failCount: summary.failed.length + zeppFailures,
+        garminWarning,
+        zeppBridgeIncomplete,
+        busy: summary.busy.map(
+          (result) =>
+            providers.find((p) => p.id === result.providerId)?.provider_name ??
+            result.type
+        ),
+      };
     },
     onSuccess: (data) => {
       invalidateSyncData();
@@ -165,6 +134,16 @@ export const useSyncAllMutation = () => {
               failed: zepp.failed ?? 0,
             }
           ),
+        });
+      }
+
+      if (data.busy.length > 0) {
+        toast({
+          title: t('common.info', 'Info'),
+          description: t('sync.alreadyRunning', {
+            provider: [...new Set(data.busy)].join(', '),
+            defaultValue: '{{provider}} is already syncing.',
+          }),
         });
       }
 

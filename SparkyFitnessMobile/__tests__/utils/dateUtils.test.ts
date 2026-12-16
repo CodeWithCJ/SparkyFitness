@@ -9,6 +9,7 @@ import {
   formatDate,
   getDateRelationToToday,
   formatRelativeTime,
+  formatCompactRelativeTime,
 } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
@@ -222,6 +223,25 @@ describe('with a pinned clock', () => {
       expect(getDateRelationToToday('2024-06-01')).toBe('past');
       expect(getDateRelationToToday('2024-06-16')).toBe('future');
       expect(getDateRelationToToday('2024-06-30')).toBe('future');
+    });
+  });
+
+  describe('formatCompactRelativeTime', () => {
+    const ago = (ms: number) => new Date(Date.now() - ms);
+    const compact = (ms: number) =>
+      formatCompactRelativeTime(ago(ms), englishTranslator, 'en-US');
+
+    test('reads short ages', async () => {
+      await i18n.changeLanguage('en');
+      expect(compact(10 * 1000)).toBe('Just now');
+      expect(compact(2 * 60 * 1000)).toBe('2m ago');
+      expect(compact(3 * 3600 * 1000)).toBe('3h ago');
+      expect(compact(4 * 24 * 3600 * 1000)).toBe('4d ago');
+    });
+
+    test('names the date past a month', async () => {
+      await i18n.changeLanguage('en');
+      expect(compact(45 * 24 * 3600 * 1000)).not.toMatch(/ago/);
     });
   });
 
