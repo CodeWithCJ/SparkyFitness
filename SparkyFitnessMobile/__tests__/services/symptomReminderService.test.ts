@@ -826,6 +826,25 @@ describe('symptomReminderService', () => {
       expect(await AsyncStorage.getItem('unrelated')).toBe('kept');
     });
 
+    it('still clears the shown nudges and drops the held-back lists when the scheduled ones cannot be read', async () => {
+      mockGetAllScheduled.mockRejectedValueOnce(new Error('unavailable'));
+      mockGetPresented.mockResolvedValue([
+        presented('shown-a', 'symptom-episode-nudge', { serverId: 'server-a' }),
+      ]);
+      await keepNudges([
+        { episodeId: 'ep-c', symptomName: 'Nausea', at: null },
+      ]);
+
+      await cancelSymptomNudgesForAccountChange();
+
+      expect(mockDismiss).toHaveBeenCalledWith('shown-a');
+      expect(await keptNudges('server-a')).toBeNull();
+      expect(mockAddLog).toHaveBeenCalledWith(
+        expect.stringContaining('could not be read to cancel them'),
+        'WARNING'
+      );
+    });
+
     it("never brings back the previous account's held-back nudges for the next one", async () => {
       await keepNudges([
         { episodeId: 'ep-a', symptomName: 'Migraine', at: Date.now() + HOUR },

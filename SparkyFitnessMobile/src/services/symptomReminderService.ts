@@ -320,21 +320,37 @@ async function dismissShownNudges(serverId: string | null): Promise<void> {
  */
 export function cancelSymptomNudgesForAccountChange(): Promise<void> {
   return enqueue('cancelSymptomNudgesForAccountChange', async () => {
-    const nudges = await scheduledNudges();
-    await Promise.all(
-      nudges.map(async (n) => {
-        try {
-          await Notifications.cancelScheduledNotificationAsync(n.identifier);
-        } catch {
-          // already gone
-        }
-      })
-    );
+    // Each step runs on its own, so one that fails never leaves the others
+    // undone.
+    try {
+      const nudges = await scheduledNudges();
+      await Promise.all(
+        nudges.map(async (n) => {
+          try {
+            await Notifications.cancelScheduledNotificationAsync(n.identifier);
+          } catch {
+            // already gone
+          }
+        })
+      );
+    } catch (err) {
+      addLog(
+        `[Symptoms] Scheduled episode nudges could not be read to cancel them after an account change: ${String(err)}`,
+        'WARNING'
+      );
+    }
     await dismissShownNudges(null);
-    const heldBack = (await AsyncStorage.getAllKeys()).filter((key) =>
-      key.startsWith(STOPPED_NUDGES_KEY_PREFIX)
-    );
-    if (heldBack.length > 0) await AsyncStorage.multiRemove(heldBack);
+    try {
+      const heldBack = (await AsyncStorage.getAllKeys()).filter((key) =>
+        key.startsWith(STOPPED_NUDGES_KEY_PREFIX)
+      );
+      if (heldBack.length > 0) await AsyncStorage.multiRemove(heldBack);
+    } catch (err) {
+      addLog(
+        `[Symptoms] Held-back episode nudges could not be dropped after an account change: ${String(err)}`,
+        'WARNING'
+      );
+    }
   });
 }
 
