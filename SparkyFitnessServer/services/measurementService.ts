@@ -841,7 +841,13 @@ async function upsertWaterIntake(
             );
           }
         }
-        if (containerRow.linked_meal_type_id) {
+        const verifiedMealType = containerRow.linked_meal_type_id
+          ? await mealTypeRepository.getMealTypeById(
+              containerRow.linked_meal_type_id,
+              authenticatedUserId
+            )
+          : null;
+        if (verifiedMealType) {
           // An explicit link means "always this bucket" -- e.g. a custom
           // "Drinks" meal type the user wants every drink to land in.
           targetMealTypeId = containerRow.linked_meal_type_id;
@@ -859,7 +865,9 @@ async function upsertWaterIntake(
             id: string;
             name: string;
             default_time?: string | null;
-          }> = await mealTypeRepository.getAllMealTypes(authenticatedUserId);
+          }> =
+            (await mealTypeRepository.getAllMealTypes(authenticatedUserId)) ??
+            [];
           // The meal times are wall-clock times in the user's own day, so
           // "now" has to be read in their zone. Taking the server's clock put
           // a 15:16 drink for a UTC-4 user at 19:16, a whole meal away.

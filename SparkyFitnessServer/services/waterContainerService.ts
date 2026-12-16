@@ -5,6 +5,7 @@ import waterContainerRepository, {
 import foodRepository from '../models/food.js';
 import foodVariantRepository from '../models/foodVariant.js';
 import mealRepository from '../models/mealRepository.js';
+import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { WATER_CONTAINER_UNITS } from '../schemas/waterContainerSchemas.js';
 import {
@@ -79,6 +80,15 @@ async function resolveLinkedVariantId<
 async function resolveLinkedMeal<
   T extends CreateWaterContainerData | UpdateWaterContainerData,
 >(userId: string, containerData: T): Promise<T> {
+  if (containerData.linked_meal_type_id) {
+    const mealType = await mealTypeRepository.getMealTypeById(
+      containerData.linked_meal_type_id,
+      userId
+    );
+    if (!mealType) {
+      throw statusError('Linked meal type not found.', 404);
+    }
+  }
   if (containerData.linked_meal_id) {
     if (containerData.linked_food_id) {
       throw statusError('A drink links to a food or a meal, not both.', 400);

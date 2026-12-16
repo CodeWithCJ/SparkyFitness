@@ -5,6 +5,7 @@ import waterContainerService from '../services/waterContainerService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import mealRepository from '../models/mealRepository.js';
+import mealTypeRepository from '../models/mealType.js';
 import {
   CreateWaterContainerBodySchema,
   UpdateWaterContainerBodySchema,
@@ -43,6 +44,9 @@ const container = {
 describe('meal-linked drinks (#2898)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mealTypeRepository.getMealTypeById).mockResolvedValue({
+      id: 'meal-type-1',
+    });
     vi.mocked(waterContainerRepository.getWaterContainerById).mockResolvedValue(
       container as never
     );
