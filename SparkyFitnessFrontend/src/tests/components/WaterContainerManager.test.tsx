@@ -398,6 +398,33 @@ describe('WaterContainerManager', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it('also rejects a 0 glass volume for a meal drink with our message', async () => {
+    mockToast.mockClear();
+    mockCreate.mockClear();
+    renderWithClient(<WaterContainerManager />);
+    fireEvent.mouseDown(screen.getByText('Drink (linked food or meal)'));
+    fireEvent.click(screen.getByText('Link to food or meal'));
+    fireEvent.click(screen.getByText('Select Shake'));
+    fireEvent.click(await screen.findByText('Confirm meal'));
+    await screen.findByText('1 serving');
+    fireEvent.change(screen.getByLabelText('Container Name'), {
+      target: { value: 'Morning shake' },
+    });
+    fireEvent.change(screen.getByLabelText('Glass volume'), {
+      target: { value: '0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Container' }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Enter the glass volume for a meal drink.',
+        })
+      )
+    );
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
   it('opens catalog dialog and adds a drink preset', async () => {
     renderWithClient(<WaterContainerManager />);
 

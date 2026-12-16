@@ -74,8 +74,9 @@ function FocusPlateStrip({
           <Text className="font-bold text-text-primary">
             {platesText(result.load)}
           </Text>{' '}
-          {t('activeWorkout.focus.plates.perSideLower', {
-            defaultValue: 'per side',
+          {t('activeWorkout.focus.plates.perSideUnitLower', {
+            defaultValue: '{{unit}} per side',
+            unit,
           })}
         </Text>
       </>

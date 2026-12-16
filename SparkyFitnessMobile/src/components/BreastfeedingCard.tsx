@@ -104,6 +104,18 @@ const BreastfeedingCard: React.FC<BreastfeedingCardProps> = ({
     return () => subscription.remove();
   });
 
+  // The number typed in the own-number box counts as soon as it is a valid
+  // amount, before it is saved on blur, so the line below never lags the box.
+  const draftOverrideKcal = (): number | null => {
+    if (overrideText.trim() === '') return null;
+    const kcal = Math.round(energyToKcal(Number(overrideText), energyUnit));
+    return Number.isFinite(kcal) &&
+      kcal >= 0 &&
+      kcal <= BREASTFEEDING_KCAL_OVERRIDE_MAX
+      ? kcal
+      : null;
+  };
+
   const statusText = () => {
     switch (today?.status) {
       case 'included_in_measured':
@@ -123,7 +135,10 @@ const BreastfeedingCard: React.FC<BreastfeedingCardProps> = ({
       case 'added':
         return t('calorieSettings.breastfeeding.extraCalories', {
           defaultValue: 'Extra calories: +{{amount}} {{unit}}/day',
-          amount: formatEnergyNumber(today.addedKcal, energyUnit),
+          amount: formatEnergyNumber(
+            draftOverrideKcal() ?? today.addedKcal,
+            energyUnit
+          ),
           unit,
         });
       default:

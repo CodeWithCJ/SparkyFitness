@@ -207,7 +207,7 @@ describe('ActiveWorkoutFocusSets', () => {
       const { getByLabelText } = renderSets({ tail: true, onSwitchUnit });
       fireEvent.press(
         getByLabelText(
-          'Weight unit: kg. Double-tap to use lbs for this exercise'
+          'Weight unit: kg. Double-tap to use lb for this exercise'
         )
       );
       expect(onSwitchUnit).toHaveBeenCalledWith('weight');
@@ -225,7 +225,7 @@ describe('ActiveWorkoutFocusSets', () => {
         ],
       });
       expect(getByLabelText('Weight for set 1').props.value).toBe('135');
-      expect(getAllByText('lbs').length).toBeGreaterThan(0);
+      expect(getAllByText('lb').length).toBeGreaterThan(0);
       expect(getAllByText(/110\.2/).length).toBeGreaterThan(0);
     });
 
@@ -1376,7 +1376,7 @@ describe('ActiveWorkoutFocusSets', () => {
         weightUnit: 'lbs',
         sets: [makeSet({ weight: null })],
       });
-      expect(getByText(/\(176\.4 lbs\)/)).toBeTruthy();
+      expect(getByText(/\(176\.4 lb\)/)).toBeTruthy();
     });
 
     it('is not shown for weighted or reps-only exercises', () => {

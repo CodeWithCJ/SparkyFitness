@@ -41,6 +41,7 @@ import {
   todayInZone,
   CALORIE_CYCLING_DEFAULT_OFFSETS,
   DEFAULT_EXERCISE_MACRO_SPLIT,
+  exerciseMacroSplitStatus,
   isCalorieCyclingAvailable,
   parseCalorieCyclingOffsets,
   type CalorieSafetyFloorMode,
@@ -799,6 +800,15 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             </Text>
             {normalized.adjustMacrosWithExercise && (
               <ExerciseMacroSplitFields
+                status={exerciseMacroSplitStatus({
+                  calorie_goal_adjustment_mode: normalized.mode,
+                  exercise_calorie_percentage:
+                    normalized.exerciseCaloriePercentage,
+                  goal_mode_calculation_method:
+                    normalized.goalModeCalculationMethod,
+                  adaptive_activity_separate:
+                    normalized.adaptiveActivitySeparate,
+                })}
                 mode={normalized.exerciseMacroSplitMode}
                 split={normalized.exerciseMacroSplit}
                 onSave={({ mode, split }) =>

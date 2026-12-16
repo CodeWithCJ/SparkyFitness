@@ -588,7 +588,7 @@ it('offers the split only while macros follow exercise (#1955)', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'All carbs' }));
 
   const save = screen.getByRole('button', { name: /Save Preferences/ });
-  const protein = screen.getByLabelText('Protein %');
+  const protein = screen.getByLabelText('Protein (% of extra calories)');
   fireEvent.change(protein, { target: { value: '30' } });
   expect(screen.getByRole('alert')).toHaveTextContent('Total: 130%');
   expect(save).toBeDisabled();
@@ -603,6 +603,30 @@ it('offers the split only while macros follow exercise (#1955)', async () => {
       })
     )
   );
+});
+
+describe('exercise split status', () => {
+  it('warns when Adaptive does not count activity separately', () => {
+    mockMode = 'dynamic';
+    mockMethod = 'adaptive';
+    mockSeparate = false;
+    mockExerciseMacros = true;
+    render(<CalculationSettings />);
+    expect(screen.getByTestId('exercise-macro-split-status')).toHaveTextContent(
+      /nothing to split.*Count activity calories separately/s
+    );
+  });
+
+  it('says it is active once activity is counted separately', () => {
+    mockMode = 'dynamic';
+    mockMethod = 'adaptive';
+    mockSeparate = true;
+    mockExerciseMacros = true;
+    render(<CalculationSettings />);
+    expect(screen.getByTestId('exercise-macro-split-status')).toHaveTextContent(
+      'Active: exercise calories added to your goal are split as set below.'
+    );
+  });
 });
 
 describe('breastfeeding (#1929)', () => {
@@ -631,6 +655,39 @@ describe('breastfeeding (#1929)', () => {
     render(<CalculationSettings />);
     expect(screen.getByTestId('breastfeeding-extra')).toHaveTextContent(
       'Already included in your measured expenditure'
+    );
+  });
+
+  it.each([
+    ['a full profile', 1800],
+    ['no height or weight', 0],
+  ])(
+    'leaves the preview target unchanged by breastfeeding with a mature adaptive TDEE and %s',
+    (_name, bmr) => {
+      mockBmr = bmr;
+      if (bmr === 0) mockCalorieInputs = undefined;
+      mockBreastfeedingMode = 'exclusive';
+      mockBabyBirthDate = monthsAgo(2);
+      const { container } = render(<CalculationSettings />);
+      // The 2800 kcal measured TDEE is the target; no 500 kcal is added.
+      expect(container.textContent).toContain(
+        'Daily Calorie Target: 2800 kcal'
+      );
+      expect(container.textContent).toContain(
+        'Final Energy Budget Target:2800 kcal'
+      );
+      expect(container.textContent).not.toContain('3300');
+    }
+  );
+
+  it('hints at the calculated amount in the own-number box instead of a number', () => {
+    mockMethod = 'manual';
+    mockBreastfeedingMode = 'exclusive';
+    mockBabyBirthDate = monthsAgo(2);
+    render(<CalculationSettings />);
+    expect(screen.getByLabelText(/Use my own number/)).toHaveAttribute(
+      'placeholder',
+      'Use the calculated amount'
     );
   });
 

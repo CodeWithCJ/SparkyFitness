@@ -133,3 +133,29 @@ describe('FoodUnitCombobox typed units', () => {
     expect(screen.queryByRole('option', { name: 'Use "Jar"' })).toBeNull();
   });
 });
+
+describe('FoodUnitCombobox long labels (#4161)', () => {
+  it('keeps the full unit text in a title when the control cuts it', () => {
+    const long = variant({
+      id: 'jar',
+      serving_size: 1,
+      serving_unit: 'Half jar (250 g) with a very long name',
+    });
+    render(
+      <FoodUnitCombobox
+        food={{ id: 'food-1', user_id: 'user-1' }}
+        variants={[long]}
+        selectedVariant={long}
+        convertibleUnits={[]}
+        value="jar"
+        onSelect={jest.fn()}
+        onUnitAdded={jest.fn()}
+        labelPrefix="foodUnitSelector"
+      />
+    );
+    expect(screen.getByRole('combobox')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Half jar (250 g) with a very long name')
+    );
+  });
+});

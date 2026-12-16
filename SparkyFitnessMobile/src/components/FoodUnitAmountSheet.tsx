@@ -120,13 +120,21 @@ function AmountPrompt({
                   {t('foodUnitAmount.save', { defaultValue: 'Save' })}
                 </Button>
                 {allowSkip ? (
-                  <Button
-                    variant="secondary"
-                    onPress={onSkip}
-                    disabled={isSaving}
-                  >
-                    {t('foodUnitAmount.skip', { defaultValue: 'Skip' })}
-                  </Button>
+                  <>
+                    <Text className="text-text-secondary text-sm">
+                      {t('foodUnitAmount.skipHint', {
+                        defaultValue:
+                          'Skip to enter the nutrients for this unit yourself.',
+                      })}
+                    </Text>
+                    <Button
+                      variant="secondary"
+                      onPress={onSkip}
+                      disabled={isSaving}
+                    >
+                      {t('foodUnitAmount.skip', { defaultValue: 'Skip' })}
+                    </Button>
+                  </>
                 ) : null}
                 <Button variant="ghost" onPress={close} disabled={isSaving}>
                   {t('common.cancel', { defaultValue: 'Cancel' })}

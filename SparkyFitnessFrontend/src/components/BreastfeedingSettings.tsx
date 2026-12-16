@@ -189,11 +189,10 @@ export const BreastfeedingSettings = ({
               type="number"
               inputMode="numeric"
               min={0}
-              placeholder={
-                energy.source === 'override'
-                  ? undefined
-                  : formatEnergy(energy.calculatedKcal)
-              }
+              placeholder={t(
+                'calculationSettings.breastfeeding.overridePlaceholder',
+                'Use the calculated amount'
+              )}
               value={overrideText}
               onChange={(event) => onOverrideTextChange(event.target.value)}
             />

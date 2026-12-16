@@ -42,7 +42,7 @@ import {
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
 import { useManualSyncItems } from '../hooks/useManualSyncItems';
-import { formatRelativeTime } from '../utils/dateUtils';
+import { formatCompactRelativeTime } from '../utils/dateUtils';
 import { useAppLocale } from '../localization';
 import {
   chunkIntoLines,
@@ -459,7 +459,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       return (
         <Pressable
           key={key}
-          className="flex-1 flex-row items-center justify-center py-3.5 rounded-2xl mx-1.5"
+          className="flex-1 flex-row items-center justify-center px-3 py-3.5 rounded-2xl mx-1.5"
           accessibilityRole="button"
           accessibilityLabel={itemA11yLabel(def)}
           accessibilityState={{ busy: def.status === 'running' }}
@@ -485,11 +485,18 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
             />
           ) : null}
           {def.status === 'running' ? (
-            <ActivityIndicator
-              testID="add-menu-status-running"
-              size="small"
-              color={textSecondary}
-            />
+            // The spinner takes the icon's footprint (20 pt) and never
+            // shrinks, so a long label cannot push it out of the button.
+            <View
+              style={{ width: 20, height: 20 }}
+              className="shrink-0 items-center justify-center"
+            >
+              <ActivityIndicator
+                testID="add-menu-status-running"
+                size="small"
+                color={textSecondary}
+              />
+            </View>
           ) : (
             <View>
               <Icon
@@ -670,6 +677,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The sync items: one per connected service and Sync all. Their hint is
     // when they last synced (the phone's own syncs and the server's, so the
     // web and background ones show too); a tap syncs and keeps the sheet open.
+    const syncedAgo = (at: number) =>
+      formatCompactRelativeTime(new Date(at), t, dateLocale).toLocaleLowerCase(
+        dateLocale
+      );
     for (const key of ADD_MENU_ITEM_KEYS) {
       if (!isAddMenuSyncKey(key)) continue;
       const { status, syncedAt } = stateOf(key);
@@ -678,16 +689,23 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         hint:
           status === 'running'
             ? t('addSheet.syncing', { defaultValue: 'Syncing…' })
-            : syncedAt != null
-              ? t('addSheet.syncedAgo', {
-                  defaultValue: 'Synced {{time}}',
-                  time: formatRelativeTime(
-                    new Date(syncedAt),
-                    t,
-                    dateLocale
-                  ).toLocaleLowerCase(dateLocale),
+            : status === 'failed'
+              ? // The warning badge says the last try did not work, so the
+                // line says so too rather than "Synced" or "Not synced yet".
+                t('addSheet.syncLastFailed', {
+                  defaultValue: 'Last attempt failed',
                 })
-              : t('addSheet.syncNever', { defaultValue: 'Not synced yet' }),
+              : syncedAt != null
+                ? status === 'partial'
+                  ? t('addSheet.syncedPartlyAgo', {
+                      defaultValue: 'Partly synced {{time}}',
+                      time: syncedAgo(syncedAt),
+                    })
+                  : t('addSheet.syncedAgo', {
+                      defaultValue: 'Synced {{time}}',
+                      time: syncedAgo(syncedAt),
+                    })
+                : t('addSheet.syncNever', { defaultValue: 'Not synced yet' }),
         icon: ADD_MENU_ITEM_ICONS[key],
         status: status === 'idle' ? undefined : status,
         keepOpen: true,

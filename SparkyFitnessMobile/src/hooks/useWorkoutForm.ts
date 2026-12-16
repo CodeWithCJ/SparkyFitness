@@ -8,7 +8,7 @@ import {
   type DraftExercisesAction,
 } from './draftExercisesSlice';
 import { getTodayDate, normalizeDate } from '../utils/dateUtils';
-import { weightFromKg } from '../utils/unitConversions';
+import { storedWeightInUnit } from '../utils/unitConversions';
 import {
   buildExercisesPayload,
   resolveSnapshotModality,
@@ -181,11 +181,7 @@ export function workoutFormReducer(
             isPr: set.is_pr,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:
@@ -230,11 +226,7 @@ export function workoutFormReducer(
             notes: set.notes,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:

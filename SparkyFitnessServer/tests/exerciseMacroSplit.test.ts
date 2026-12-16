@@ -4,6 +4,7 @@ import {
   EXERCISE_MACRO_SPLIT_PRESETS,
   exerciseMacroCreditApplies,
   exerciseMacroSplitPresetOf,
+  exerciseMacroSplitStatus,
   isValidExerciseMacroSplit,
   resolveExerciseMacroTargets,
   type MacroGoalFields,
@@ -138,4 +139,119 @@ describe('exercise macro split rules', () => {
       ).toBe(expected);
     }
   );
+});
+
+describe('exerciseMacroSplitStatus', () => {
+  const status = (prefs: Parameters<typeof exerciseMacroSplitStatus>[0]) =>
+    exerciseMacroSplitStatus(prefs);
+
+  it('is inactive for percentage + adaptive without separate activity', () => {
+    expect(
+      status({
+        calorie_goal_adjustment_mode: 'percentage',
+        exercise_calorie_percentage: 100,
+        goal_mode_calculation_method: 'adaptive',
+        adaptive_activity_separate: false,
+      })
+    ).toEqual({ active: false, reason: 'adaptive_needs_dynamic' });
+  });
+
+  it('is still inactive for percentage + adaptive with the switch on (only dynamic separates)', () => {
+    expect(
+      status({
+        calorie_goal_adjustment_mode: 'percentage',
+        exercise_calorie_percentage: 100,
+        goal_mode_calculation_method: 'adaptive',
+        adaptive_activity_separate: true,
+      })
+    ).toEqual({ active: false, reason: 'adaptive_needs_dynamic' });
+  });
+
+  it('dynamic + adaptive needs the separate switch', () => {
+    const base = {
+      calorie_goal_adjustment_mode: 'dynamic',
+      goal_mode_calculation_method: 'adaptive',
+    };
+    expect(status({ ...base, adaptive_activity_separate: false })).toEqual({
+      active: false,
+      reason: 'adaptive_activity_not_separate',
+    });
+    expect(status({ ...base })).toEqual({
+      active: false,
+      reason: 'adaptive_activity_not_separate',
+    });
+    expect(status({ ...base, adaptive_activity_separate: true })).toEqual({
+      active: true,
+    });
+  });
+
+  it('treats an unset mode as dynamic', () => {
+    expect(status({ goal_mode_calculation_method: 'adaptive' })).toEqual({
+      active: false,
+      reason: 'adaptive_activity_not_separate',
+    });
+    expect(status({})).toEqual({ active: true });
+  });
+
+  it('is active for dynamic and percentage with manual or formula goals', () => {
+    for (const method of ['manual', 'tdee', 'mifflin', null]) {
+      expect(
+        status({
+          calorie_goal_adjustment_mode: 'dynamic',
+          goal_mode_calculation_method: method,
+        })
+      ).toEqual({ active: true });
+      expect(
+        status({
+          calorie_goal_adjustment_mode: 'percentage',
+          exercise_calorie_percentage: 50,
+          goal_mode_calculation_method: method,
+        })
+      ).toEqual({ active: true });
+    }
+  });
+
+  it('percentage mode with 0% earn-back is inactive; null defaults to 100%', () => {
+    expect(
+      status({
+        calorie_goal_adjustment_mode: 'percentage',
+        exercise_calorie_percentage: 0,
+      })
+    ).toEqual({ active: false, reason: 'earn_back_zero' });
+    expect(
+      status({
+        calorie_goal_adjustment_mode: 'percentage',
+        exercise_calorie_percentage: null,
+      })
+    ).toEqual({ active: true });
+  });
+
+  it('ignores the percentage outside percentage mode', () => {
+    expect(
+      status({
+        calorie_goal_adjustment_mode: 'dynamic',
+        exercise_calorie_percentage: 0,
+      })
+    ).toEqual({ active: true });
+  });
+
+  it('fixed and adaptive modes never earn exercise back', () => {
+    for (const mode of ['fixed', 'adaptive']) {
+      expect(status({ calorie_goal_adjustment_mode: mode })).toEqual({
+        active: false,
+        reason: 'mode_has_no_earn_back',
+      });
+    }
+  });
+
+  it('reports tdee and smart as active', () => {
+    for (const mode of ['tdee', 'smart']) {
+      expect(
+        status({
+          calorie_goal_adjustment_mode: mode,
+          goal_mode_calculation_method: 'adaptive',
+        })
+      ).toEqual({ active: true });
+    }
+  });
 });

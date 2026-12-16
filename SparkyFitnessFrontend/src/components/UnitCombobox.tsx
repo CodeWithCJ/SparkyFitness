@@ -173,6 +173,12 @@ export function UnitCombobox({
           role="combobox"
           aria-haspopup="listbox"
           aria-expanded={open}
+          // The label is cut to the control's width; the full text is a hover away.
+          title={
+            typeof triggerContent === 'string'
+              ? triggerContent
+              : (selected?.label ?? (value || undefined))
+          }
           className={cn(
             'flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
             className

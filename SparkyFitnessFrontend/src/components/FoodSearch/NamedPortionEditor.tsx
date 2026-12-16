@@ -10,6 +10,7 @@ import { foodUnitNameError } from '@/utils/foodUnitNameError';
 import { NamedPortionFields } from './NamedPortionFields';
 
 interface NamedPortionEditorProps {
+  id?: string;
   unit: 'g' | 'ml' | null;
   onAdd: (definition: FoodPortionDefinition) => boolean;
   /** The food's units; a portion cannot take one of their names. */
@@ -18,6 +19,7 @@ interface NamedPortionEditorProps {
 }
 
 export function NamedPortionEditor({
+  id,
   unit,
   onAdd,
   existingUnits = [],
@@ -37,7 +39,7 @@ export function NamedPortionEditor({
   const check = checkFoodUnitName(name, existingUnits);
 
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <div id={id} className="space-y-3 rounded-lg border p-4 transition-shadow">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">
           {t('customFoodForm.portions', 'Named portions')}

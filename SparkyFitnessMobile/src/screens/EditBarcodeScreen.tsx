@@ -285,8 +285,9 @@ const EditBarcodeScreen: React.FC<EditBarcodeScreenProps> = ({
             </Text>
           ) : (
             <Text className="text-xs" style={{ color: textSecondary }}>
-              {t('editBarcode.help.standardFormat', {
-                defaultValue: 'Standard barcodes are 8 to 14 digits.',
+              {t('editBarcode.help.standardFormatLabels', {
+                defaultValue:
+                  'Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.',
               })}
             </Text>
           )}

@@ -17,6 +17,14 @@ describe('NamedPortionEditor', () => {
       screen.getByText('1 Package (150 g) - 180 kcal')
     ).toBeInTheDocument();
   });
+  it('can be given an id so the form can scroll to it', () => {
+    const { container } = render(
+      <NamedPortionEditor id="named-portions-card" unit="g" onAdd={jest.fn()} />
+    );
+    expect(container.querySelector('#named-portions-card')).toHaveTextContent(
+      'Named portions'
+    );
+  });
   it('adds a named measured portion and keeps cancel local to the draft', () => {
     const onAdd = jest.fn().mockReturnValue(true);
     render(<NamedPortionEditor unit="g" onAdd={onAdd} />);

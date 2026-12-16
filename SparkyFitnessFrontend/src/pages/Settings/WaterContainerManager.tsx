@@ -1,4 +1,5 @@
 import type React from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -195,7 +196,7 @@ const WaterContainerManager: React.FC = () => {
   };
 
   const describeMealPress = (meal: LinkedMeal, quantity: number | '') =>
-    `${quantity} ${meal.serving_unit || 'serving'}`.trim();
+    formatQuantityUnit(t, quantity, meal.serving_unit || 'serving');
 
   const handleFoodSelect = async (item: Food | Meal, type: 'food' | 'meal') => {
     if (!item.id) return;

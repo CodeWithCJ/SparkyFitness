@@ -3,6 +3,10 @@
  * (#1955). Ids and numbers only; each app supplies the words.
  */
 import {
+  isAdaptiveEarnBackSuppressed,
+  normalizeCalorieGoalAdjustmentMode,
+} from './calorieCalculations.ts';
+import {
   MACRO_KCAL_PER_GRAM,
   MACRO_KEYS,
   macroModeOf,
@@ -76,6 +80,62 @@ export function exerciseMacroCreditApplies(
     rules.exercise_macro_split_mode === 'custom' ||
     MACRO_KEYS.some((macro) => macroModeOf(goal, macro) === 'percentage')
   );
+}
+
+export type ExerciseMacroSplitInactiveReason =
+  /** Dynamic + Adaptive: the target already holds activity; the switch is off. */
+  | 'adaptive_activity_not_separate'
+  /** Percentage + Adaptive: only Dynamic can count activity separately. */
+  | 'adaptive_needs_dynamic'
+  /** Percentage mode with 0% of exercise calories earned back. */
+  | 'earn_back_zero'
+  /** Fixed or Adaptive goal mode: exercise never raises the calorie budget. */
+  | 'mode_has_no_earn_back';
+
+export type ExerciseMacroSplitStatus =
+  | { active: true }
+  | { active: false; reason: ExerciseMacroSplitInactiveReason };
+
+export interface ExerciseMacroSplitStatusInput {
+  calorie_goal_adjustment_mode?: string | null;
+  exercise_calorie_percentage?: number | null;
+  goal_mode_calculation_method?: string | null;
+  adaptive_activity_separate?: boolean | null;
+}
+
+/**
+ * Whether logged exercise can raise the calorie goal at all with these
+ * settings, i.e. whether the split has anything to divide. Mirrors the server's
+ * earn-back (`computeCalorieBalance`); reports inactive only where that gives
+ * zero, and active when unsure (TDEE and device projection).
+ */
+export function exerciseMacroSplitStatus(
+  prefs: ExerciseMacroSplitStatusInput
+): ExerciseMacroSplitStatus {
+  const mode = normalizeCalorieGoalAdjustmentMode(
+    prefs.calorie_goal_adjustment_mode
+  );
+  const method = prefs.goal_mode_calculation_method;
+  const separate = prefs.adaptive_activity_separate;
+  if (mode === 'fixed' || mode === 'adaptive') {
+    return { active: false, reason: 'mode_has_no_earn_back' };
+  }
+  if (isAdaptiveEarnBackSuppressed(mode, method, separate)) {
+    return {
+      active: false,
+      reason:
+        mode === 'dynamic'
+          ? 'adaptive_activity_not_separate'
+          : 'adaptive_needs_dynamic',
+    };
+  }
+  if (
+    mode === 'percentage' &&
+    !((prefs.exercise_calorie_percentage ?? 100) > 0)
+  ) {
+    return { active: false, reason: 'earn_back_zero' };
+  }
+  return { active: true };
 }
 
 export interface ResolveExerciseMacroTargetsInput extends ResolveDayMacroTargetsInput {

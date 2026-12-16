@@ -653,8 +653,29 @@ describe('AddSheet', () => {
       const { getByText, getByTestId } = renderAddSheet();
 
       expect(getByText('Sync Garmin')).toBeTruthy();
-      expect(getByText('Synced 2 minutes ago')).toBeTruthy();
+      expect(getByText('Synced 2m ago')).toBeTruthy();
       expect(getByTestId('add-menu-status-ok')).toBeTruthy();
+    });
+
+    it('says a partial sync was partial, not plainly synced', () => {
+      turnOn('sync:garmin');
+      mockSyncStates['sync:garmin'] = {
+        status: 'partial',
+        syncedAt: Date.now() - 5 * 1000,
+      };
+      const { getByText, queryByText, getByTestId } = renderAddSheet();
+      expect(getByText('Partly synced just now')).toBeTruthy();
+      expect(queryByText(/^Synced/)).toBeNull();
+      expect(getByTestId('add-menu-status-partial')).toBeTruthy();
+    });
+
+    it('says the last attempt failed beside the warning, even with no earlier sync', () => {
+      turnOn('sync:hevy');
+      mockSyncStates['sync:hevy'] = { status: 'failed', syncedAt: null };
+      const { getByText, queryByText, getByTestId } = renderAddSheet();
+      expect(getByText('Last attempt failed')).toBeTruthy();
+      expect(queryByText('Not synced yet')).toBeNull();
+      expect(getByTestId('add-menu-status-failed')).toBeTruthy();
     });
 
     it('says when it never synced', () => {

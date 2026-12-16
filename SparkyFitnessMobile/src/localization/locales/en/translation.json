@@ -710,6 +710,7 @@
         "onBar": "on a {{bar}} {{unit}} bar",
         "nearest": "Nearest {{weight}} {{unit}}",
         "perSideLower": "per side",
+        "perSideUnitLower": "{{unit}} per side",
         "calculator": "Plate calculator"
       },
       "planShort": "Plan {{sets}} × {{reps}}",
@@ -845,6 +846,8 @@
     "syncing": "Syncing…",
     "syncedAgo": "Synced {{time}}",
     "syncNever": "Not synced yet",
+    "syncedPartlyAgo": "Partly synced {{time}}",
+    "syncLastFailed": "Last attempt failed",
     "syncOffline": "Syncing needs a connection to your server.",
     "syncDoneTitle": "Sync finished",
     "syncDoneBody_one": "{{count}} service synced",
@@ -1465,6 +1468,12 @@
     "minutesAgo_other": "{{count}} minutes ago",
     "hoursAgo_one": "{{count}} hour ago",
     "hoursAgo_other": "{{count}} hours ago",
+    "minutesAgoShort_one": "{{count}}m ago",
+    "minutesAgoShort_other": "{{count}}m ago",
+    "hoursAgoShort_one": "{{count}}h ago",
+    "hoursAgoShort_other": "{{count}}h ago",
+    "daysAgoShort_one": "{{count}}d ago",
+    "daysAgoShort_other": "{{count}}d ago",
     "yesterdayAt": "Yesterday at {{time}}",
     "onDateAt": "{{date}} at {{time}}",
     "today": "Today",
@@ -1643,14 +1652,19 @@
       "title": "Split extra calories",
       "modeGoal": "Same as my goals",
       "modeCustom": "Custom split",
-      "hint": "Added on top of your macro goals, in grams too. Your goals never go down.",
+      "hint": "Each box is a percent of the extra calories, not grams. Added on top of your macro goals, in grams too. Your goals never go down.",
       "presetAllCarbs": "All carbs",
       "presetCarbsFat": "Carbs + fat",
       "protein": "Protein %",
       "carbs": "Carbs %",
       "fat": "Fat %",
       "total": "Total: {{total}}%",
-      "totalInvalid": "Total: {{total}}%. Use whole numbers that add up to 100."
+      "totalInvalid": "Total: {{total}}%. Use whole numbers that add up to 100.",
+      "statusActive": "Active: exercise calories added to your goal are split as set below.",
+      "statusAdaptiveActivityNotSeparate": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Turn on \"Count activity calories separately\" (Adaptive), or choose another goal calculation method.",
+      "statusAdaptiveNeedsDynamic": "Exercise isn't added to your calorie goal right now, so there is nothing to split. An Adaptive goal already includes activity. Switch the mode to Dynamic and turn on \"Count activity calories separately\", or choose another goal calculation method.",
+      "statusEarnBackZero": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Your exercise earn-back is 0%. Set it above 0%.",
+      "statusNoEarnBack": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Fixed and Adaptive goals don't add exercise calories. Switch the goal mode to Dynamic or Percentage."
     },
     "breastfeeding": {
       "title": "Breastfeeding",
@@ -2872,7 +2886,7 @@
     "bodyweightBannerNoWeight": "Bodyweight exercise: counts your body weight plus the weight you enter. Use a minus sign for assistance. Log a body weight so volume can be calculated.",
     "metricTenrmShort": "10RM",
     "kg": "kg",
-    "lbs": "lbs",
+    "lbs": "lb",
     "prev": "Prev",
     "mi": "mi",
     "km": "km",
@@ -4884,6 +4898,7 @@
       "savedFoodUnitFailedDetails": "You can still add the food, then try saving that unit again.",
       "unitNotSaved": "Couldn't save the new unit",
       "unitNotSavedDetails": "Check your connection and try again.",
+      "needsConnection": "This needs a connection to your server. Try again when you are back online.",
       "chooseDifferentServing": "Choose a different serving.",
       "tagNeedsSavedServing": "Choose one of this food's servings",
       "tagNeedsSavedServingDetails": "A tag logs a saved serving each time, so a serving changed here cannot be used."
@@ -5196,7 +5211,8 @@
       "forFood": "For {{foodName}}"
     },
     "help": {
-      "standardFormat": "Standard barcodes are 8 to 14 digits."
+      "standardFormat": "Standard barcodes are 8 to 14 digits.",
+      "standardFormatLabels": "Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters."
     }
   },
   "workoutDetail": {
@@ -13122,6 +13138,7 @@
     "equals": "1 {{name}} =",
     "save": "Save",
     "skip": "Skip",
+    "skipHint": "Skip to enter the nutrients for this unit yourself.",
     "saveFailed": "Couldn't save the unit"
   }
 }

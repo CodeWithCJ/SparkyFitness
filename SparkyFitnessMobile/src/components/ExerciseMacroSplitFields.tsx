@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Keyboard, Text, View } from 'react-native';
 import {
   EXERCISE_MACRO_SPLIT_PRESETS,
@@ -7,14 +8,54 @@ import {
   isValidExerciseMacroSplit,
   MACRO_KEYS,
   type ExerciseMacroSplit,
+  type ExerciseMacroSplitInactiveReason,
   type ExerciseMacroSplitMode,
   type ExerciseMacroSplitPreset,
+  type ExerciseMacroSplitStatus,
   type MacroKey,
 } from '@workspace/shared';
 import FormInput from './FormInput';
 import SegmentedControl from './SegmentedControl';
 
+/** Why exercise cannot raise the goal, in words. */
+function inactiveMessage(
+  t: TFunction,
+  reason: ExerciseMacroSplitInactiveReason
+): string {
+  switch (reason) {
+    case 'adaptive_activity_not_separate':
+      return t(
+        'calorieSettings.exerciseMacroSplit.statusAdaptiveActivityNotSeparate',
+        {
+          defaultValue:
+            'Exercise isn\'t added to your calorie goal right now, so there is nothing to split. Turn on "Count activity calories separately" (Adaptive), or choose another goal calculation method.',
+        }
+      );
+    case 'adaptive_needs_dynamic':
+      return t(
+        'calorieSettings.exerciseMacroSplit.statusAdaptiveNeedsDynamic',
+        {
+          defaultValue:
+            'Exercise isn\'t added to your calorie goal right now, so there is nothing to split. An Adaptive goal already includes activity. Switch the mode to Dynamic and turn on "Count activity calories separately", or choose another goal calculation method.',
+        }
+      );
+    case 'earn_back_zero':
+      return t('calorieSettings.exerciseMacroSplit.statusEarnBackZero', {
+        defaultValue:
+          "Exercise isn't added to your calorie goal right now, so there is nothing to split. Your exercise earn-back is 0%. Set it above 0%.",
+      });
+    case 'mode_has_no_earn_back':
+    default:
+      return t('calorieSettings.exerciseMacroSplit.statusNoEarnBack', {
+        defaultValue:
+          "Exercise isn't added to your calorie goal right now, so there is nothing to split. Fixed and Adaptive goals don't add exercise calories. Switch the goal mode to Dynamic or Percentage.",
+      });
+  }
+}
+
 interface ExerciseMacroSplitFieldsProps {
+  /** Whether exercise can raise the calorie goal with the saved settings. */
+  status: ExerciseMacroSplitStatus;
   mode: ExerciseMacroSplitMode;
   split: readonly number[];
   onSave: (change: {
@@ -28,6 +69,7 @@ const parse = (inputs: string[]): number[] =>
 
 /** How calories earned back from exercise are split across the macros. */
 const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
+  status,
   mode,
   split,
   onSave,
@@ -79,6 +121,26 @@ const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
           defaultValue: 'Split extra calories',
         })}
       </Text>
+      {status.active ? (
+        <Text
+          className="text-sm text-text-secondary"
+          testID="exercise-macro-split-status"
+        >
+          {t('calorieSettings.exerciseMacroSplit.statusActive', {
+            defaultValue:
+              'Active: exercise calories added to your goal are split as set below.',
+          })}
+        </Text>
+      ) : (
+        <View className="bg-bg-warning rounded-xl p-3">
+          <Text
+            className="text-sm text-text-warning"
+            testID="exercise-macro-split-status"
+          >
+            {inactiveMessage(t, status.reason)}
+          </Text>
+        </View>
+      )}
       <SegmentedControl<ExerciseMacroSplitMode>
         segments={[
           {
@@ -104,7 +166,7 @@ const ExerciseMacroSplitFields: React.FC<ExerciseMacroSplitFieldsProps> = ({
           <Text className="text-sm text-text-secondary">
             {t('calorieSettings.exerciseMacroSplit.hint', {
               defaultValue:
-                'Added on top of your macro goals, in grams too. Your goals never go down.',
+                'Each box is a percent of the extra calories, not grams. Added on top of your macro goals, in grams too. Your goals never go down.',
             })}
           </Text>
           <SegmentedControl<ExerciseMacroSplitPreset | 'none'>

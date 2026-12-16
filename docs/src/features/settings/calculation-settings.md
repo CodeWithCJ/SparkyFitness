@@ -153,6 +153,14 @@ Targets follow the selected diary date and update when activity is edited, remov
 synced. Your saved goals never change. Changes apply from today in your timezone; earlier
 days keep their own setting. Your custom percentages are kept while the switch is off.
 
+#### Why isn't the exercise split changing anything?
+
+The split divides the calories exercise adds to your goal, so exercise must raise the calorie goal first. A line under the switch says whether it does and what to change.
+
+- **Adaptive** goals already include activity. Use **Dynamic** and turn on **Count activity calories separately**.
+- **Fixed** and **Adaptive** goal modes never add exercise calories. **Percentage** mode needs an earn-back above 0%.
+- Calorie cycling pauses on days when exercise earns calories back.
+
 ### Body-weight (`g/kg`) macro goals and weigh-ins
 
 In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), you can set Protein, Carbs, and Fat independently in grams (`g`), percentage of calories (`%`), or grams per kilogram of body weight (`g/kg`). When using `g/kg`, you also set a reference weight (prefilled from your latest weigh-in or entered manually in your preferred weight unit), and the saved `g/kg` multiplier and reference weight are preserved alongside the calculated gram target.

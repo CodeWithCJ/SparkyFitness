@@ -25,7 +25,7 @@ describe('UnitChip', () => {
     expect(getByText('kg')).toBeTruthy();
     expect(queryByTestId('icon-swap-horizontal')).toBeNull();
     fireEvent.press(
-      getByLabelText('Weight unit: kg. Double-tap to use lbs for this exercise')
+      getByLabelText('Weight unit: kg. Double-tap to use lb for this exercise')
     );
     expect(onPress).toHaveBeenCalledTimes(1);
   });
@@ -42,9 +42,9 @@ describe('UnitChip', () => {
     );
     expect(getByTestId('icon-swap-horizontal')).toBeTruthy();
     expect(
-      getByLabelText('Weight unit: lbs. Double-tap to use kg for this exercise')
+      getByLabelText('Weight unit: lb. Double-tap to use kg for this exercise')
         .props.accessibilityHint
-    ).toBe('Shown in lbs for this workout only');
+    ).toBe('Shown in lb for this workout only');
   });
 
   it('labels a distance and a carry distance in their own units', () => {

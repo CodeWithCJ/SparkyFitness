@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -931,7 +932,8 @@ const MealManagement: React.FC = () => {
               <ul className="list-disc pl-5 space-y-1">
                 {viewingMeal.foods.map((food, index) => (
                   <li key={index}>
-                    {food.quantity} {food.unit} - <span>{food.food_name}</span>
+                    {formatQuantityUnit(t, food.quantity, food.unit)} -{' '}
+                    <span>{food.food_name}</span>
                   </li>
                 ))}
               </ul>

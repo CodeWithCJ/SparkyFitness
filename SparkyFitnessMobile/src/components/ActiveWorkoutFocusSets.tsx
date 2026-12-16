@@ -451,7 +451,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   const unitLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   const weightKeyboard = !bodyweight
     ? 'decimal-pad'
     : Platform.OS === 'ios'
@@ -1154,7 +1154,7 @@ function ActiveWorkoutFocusSets({
                 <Text className={headerClass} style={{ flex: 82 }}>
                   {weightUnit === 'kg'
                     ? t('workout.kg', { defaultValue: 'kg' })
-                    : t('workout.lbs', { defaultValue: 'lbs' })}
+                    : t('workout.lbs', { defaultValue: 'lb' })}
                 </Text>
               ))}
             <Text
@@ -1222,7 +1222,7 @@ function ActiveWorkoutFocusSets({
                 <Text className={`flex-1 ${headerClass}`}>
                   {weightUnit === 'kg'
                     ? t('workout.kg', { defaultValue: 'kg' })
-                    : t('workout.lbs', { defaultValue: 'lbs' })}
+                    : t('workout.lbs', { defaultValue: 'lb' })}
                 </Text>
               )}
               {isWeightDurationModality(modality) ? (

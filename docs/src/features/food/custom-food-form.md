@@ -22,7 +22,7 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | **Nutrition per 100 g** | **Calories (kcal)**, **Protein (g)**, **Carbohydrates (g)**, **Fat (g)**, then fiber, sugars, sodium and the rest |
 | **Calculate from macros** | Fills calories from your values: 4 per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol |
 | **Share this food publicly** | Lets everyone search it. It starts from your default for new foods |
-| **Unit Type → Use "My bottle"** | Type a unit that is not in the list, then give its size in g or ml, or press **Skip** and enter the nutrients for 1 of it |
+| **Unit Type → Use "My bottle"** | Type a unit that is not in the list, then give its size in g or ml, or press **Skip** to add it as a new unit row below, with empty nutrients to type for 1 of it. The row you typed in keeps its unit and nutrients |
 | **Named portions → Add portion** | Adds a named size, such as **packet (150 g)** |
 | **Notes** | Markdown notes you see each time you log the food |
 

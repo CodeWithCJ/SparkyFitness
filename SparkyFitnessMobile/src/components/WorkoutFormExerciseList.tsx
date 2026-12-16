@@ -36,7 +36,7 @@ import ExerciseSetRestSheet, {
 } from './ExerciseSetRestSheet';
 import { navigationRef } from './ActiveWorkoutBar';
 import { setWorkoutReorderSource } from '../services/workoutReorderSource';
-import { weightFromKg } from '../utils/unitConversions';
+import { storedWeightInUnit } from '../utils/unitConversions';
 import {
   draftExerciseToCardExercise,
   exerciseFromDraft,
@@ -370,11 +370,7 @@ const WorkoutFormExerciseList = forwardRef<
         const text =
           patch.weight == null
             ? ''
-            : String(
-                parseFloat(
-                  weightFromKg(patch.weight, ownerWeightUnit).toFixed(1)
-                )
-              );
+            : String(storedWeightInUnit(patch.weight, ownerWeightUnit));
         updateSetField(owner, setId, 'weight', text);
       }
       if (patch.reps !== undefined) {

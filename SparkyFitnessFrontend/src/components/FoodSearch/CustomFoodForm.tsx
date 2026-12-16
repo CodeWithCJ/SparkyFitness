@@ -30,8 +30,10 @@ import {
   canAddFoodUnit,
   getConversionFactor,
   parseNamedFoodPortion,
+  type FoodPortionDefinition,
 } from '@workspace/shared';
 import { useAuth } from '@/hooks/useAuth';
+import { toast } from '@/hooks/use-toast';
 import { FoodImagePicker } from './FoodImagePicker';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenFoodFactsContribution';
@@ -55,6 +57,32 @@ const CustomFoodForm = ({
   visibleNutrients: passedVisibleNutrients,
 }: CustomFoodFormProps) => {
   const { t } = useTranslation();
+
+  // A portion typed into a unit picker is added to the Named portions card,
+  // not to the row being edited, so say where it went and bring it into view.
+  const addPortionAndShow = (definition: FoodPortionDefinition): boolean => {
+    const added = addNamedPortion(definition);
+    if (!added) return false;
+    const label = `${definition.name} (${definition.amount} ${definition.unit})`;
+    toast({
+      title: t('customFoodForm.portionAdded', 'Added "{{label}}"', { label }),
+      description: t(
+        'customFoodForm.portionAddedHint',
+        'It is in the Named portions section. Save the food to keep it.'
+      ),
+    });
+    window.setTimeout(() => {
+      const card = document.getElementById('named-portions-card');
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('ring-2', 'ring-primary');
+      window.setTimeout(
+        () => card.classList.remove('ring-2', 'ring-primary'),
+        2000
+      );
+    }, 200);
+    return true;
+  };
   const {
     nutrientDisplayPreferences,
     energyUnit,
@@ -323,7 +351,7 @@ const CustomFoodForm = ({
             ? {
                 existingUnits: foodUnits,
                 portionUnit,
-                onAddPortion: addNamedPortion,
+                onAddPortion: addPortionAndShow,
                 onUseUnit: applyTypedUnit,
               }
             : undefined
@@ -505,6 +533,7 @@ const CustomFoodForm = ({
             />
 
             <NamedPortionEditor
+              id="named-portions-card"
               unit={portionUnit}
               onAdd={addNamedPortion}
               existingUnits={foodUnits}

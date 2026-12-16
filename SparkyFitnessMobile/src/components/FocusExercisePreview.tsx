@@ -202,7 +202,7 @@ function FocusExercisePreview({
             <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
               {weightUnit === 'kg'
                 ? t('workout.kg', { defaultValue: 'kg' })
-                : t('workout.lbs', { defaultValue: 'lbs' })}
+                : t('workout.lbs', { defaultValue: 'lb' })}
             </Text>
           )}
           <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">

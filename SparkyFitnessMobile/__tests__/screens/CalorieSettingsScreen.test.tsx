@@ -151,6 +151,28 @@ describe('CalorieSettingsScreen', () => {
     });
   });
 
+  it('explains why the split does nothing, then says it is active', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    mockPreferences.calorie_goal_adjustment_mode = 'dynamic';
+    mockPreferences.goal_mode_calculation_method = 'adaptive';
+    mockPreferences.adaptive_activity_separate = false;
+    const inactive = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(
+      inactive.getByTestId('exercise-macro-split-status')
+    ).toHaveTextContent(/nothing to split.*Count activity calories separately/);
+    inactive.unmount();
+
+    mockPreferences.adaptive_activity_separate = true;
+    const active = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(active.getByTestId('exercise-macro-split-status')).toHaveTextContent(
+      /Active: exercise calories added to your goal/
+    );
+  });
+
   it('saves a preset split and keeps an unfinished total back', () => {
     mockPreferences.adjust_macros_with_exercise = true;
     mockPreferences.exercise_macro_split_mode = 'custom';
@@ -196,6 +218,17 @@ describe('CalorieSettingsScreen', () => {
       if (event === 'keyboardDidHide') keyboardHideHandlers.push(handler);
       return { remove: jest.fn() };
     }) as unknown as typeof Keyboard.addListener);
+  });
+
+  it('says the split boxes are percents of the extra calories, not grams (#1955)', () => {
+    mockPreferences.adjust_macros_with_exercise = true;
+    mockPreferences.exercise_macro_split_mode = 'custom';
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(
+      screen.getByText(/percent of the extra calories, not grams/)
+    ).toBeTruthy();
   });
 
   it('saves a valid split when the keyboard hides without a blur (#1955)', () => {

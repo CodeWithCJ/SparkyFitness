@@ -251,6 +251,13 @@ describe('EditBarcodeScreen', () => {
     expect(mockUpdateFood).not.toHaveBeenCalled();
   });
 
+  it('hints that store labels can have letters', () => {
+    const screen = renderScreen();
+    expect(
+      screen.getByText(/store labels .* can also have letters/)
+    ).toBeTruthy();
+  });
+
   it('rejects invalid format client-side without calling the API', () => {
     const screen = renderScreen();
     fireEvent.changeText(screen.getByPlaceholderText('012345678905'), 'a b');

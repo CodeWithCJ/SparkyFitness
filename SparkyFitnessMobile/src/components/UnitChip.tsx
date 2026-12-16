@@ -44,7 +44,7 @@ function UnitChip({
   const weightLabel = (unit: ExerciseWeightUnit) =>
     unit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   const distanceLabel = (unit: ExerciseDistanceUnit) =>
     carry
       ? carryDistanceUnitLabel(unit)

@@ -113,6 +113,7 @@ import {
   BREASTFEEDING_KCAL_OVERRIDE_MAX,
   type BreastfeedingMode,
   type ExerciseMacroSplitMode,
+  exerciseMacroSplitStatus,
 } from '@workspace/shared';
 import { ExerciseMacroSplitSettings } from '@/components/ExerciseMacroSplitSettings';
 import { BreastfeedingSettings } from '@/components/BreastfeedingSettings';
@@ -1882,6 +1883,12 @@ const CalculationSettings = () => {
           </p>
           {adjustMacrosWithExercise && (
             <ExerciseMacroSplitSettings
+              status={exerciseMacroSplitStatus({
+                calorie_goal_adjustment_mode: calorieGoalAdjustmentMode,
+                exercise_calorie_percentage: exerciseCaloriePercentage,
+                goal_mode_calculation_method: goalModeCalculationMethod,
+                adaptive_activity_separate: adaptiveActivitySeparate,
+              })}
               mode={exerciseMacroSplitMode}
               onModeChange={setExerciseMacroSplitMode}
               inputs={exerciseSplitInputs}

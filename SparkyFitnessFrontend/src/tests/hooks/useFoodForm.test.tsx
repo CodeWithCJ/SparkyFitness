@@ -389,6 +389,39 @@ describe('useCustomFoodForm', () => {
     );
   });
 
+  it('keeps the original row and adds a blank row for a typed unit (#1940)', async () => {
+    const initialVariants = [
+      createVariant({ serving_size: 100, is_default: true }),
+    ];
+    const food = createFood({ variants: initialVariants });
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ food, onSave: jest.fn() })
+    );
+    await waitFor(() => expect(result.current.variants).toHaveLength(1));
+    act(() => {
+      result.current.applyTypedUnit(0, 'My bottle');
+    });
+    expect(result.current.variants).toHaveLength(2);
+    expect(result.current.variants[0]).toMatchObject({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      is_default: true,
+    });
+    expect(result.current.variants[1]).toMatchObject({
+      serving_size: 1,
+      serving_unit: 'My bottle',
+      calories: undefined,
+      is_default: false,
+    });
+    expect(result.current.variants[1]?.id).toBeUndefined();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringContaining('My bottle'),
+      })
+    );
+  });
+
   it('preserves custom measured-portion nutrition when the gram reference changes', async () => {
     const initialVariants = [
       createVariant({ serving_size: 100, is_default: true }),

@@ -644,7 +644,7 @@ function StepEditor({
   const weightLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   const repsLabel = t('activeWorkout.focus.preview.reps', {
     defaultValue: 'Reps',
   });

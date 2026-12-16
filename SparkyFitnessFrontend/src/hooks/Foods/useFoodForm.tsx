@@ -996,33 +996,42 @@ export function useCustomFoodForm({
   };
 
   /**
-   * A typed unit with no known size: the row becomes one of it, with its
-   * nutrients left empty to type in.
+   * A typed unit with no known size: it is added as a new row of its own
+   * (like mobile) with its nutrients left empty to type in, and the row the
+   * name was typed into keeps its unit and nutrients.
    */
   const applyTypedUnit = (index: number, name: string) => {
     const current = resolvedVariants[index];
     if (!current) return;
+    if (!checkFoodUnitName(name, foodUnits).ok) return;
     const blank: GroupedFormFoodVariant = {
       ...createDefaultFormVariant(customNutrients, {
         serving_size: 1,
         serving_unit: name,
-        is_default: current.is_default,
+        is_default: false,
       }),
-      id: current.id,
+      id: undefined,
       allergens: current.allergens,
       traces: current.traces,
       equivalents: [],
     };
-    const replace = (rows: GroupedFormFoodVariant[]) =>
-      rows.map((row, i) => (i === index ? deepClone(blank) : row));
-    setVariants(replace);
-    setOriginalVariants(replace);
-    setServingSizeScalingBaseVariants(replace);
-    setVariantMeta((previous) =>
-      previous.map((meta, i) =>
-        i === index ? { ...DEFAULT_VARIANT_META } : meta
-      )
-    );
+    setVariants((previous) => [...previous, blank]);
+    setOriginalVariants((previous) => [...previous, deepClone(blank)]);
+    setServingSizeScalingBaseVariants((previous) => [
+      ...previous,
+      deepClone(blank),
+    ]);
+    setLoadedVariants((previous) => [...previous, null]);
+    setVariantMeta((previous) => [...previous, { ...DEFAULT_VARIANT_META }]);
+    toast({
+      title: t('customFoodForm.unitAdded', 'Added "{{name}}" as a new unit', {
+        name,
+      }),
+      description: t(
+        'customFoodForm.unitAddedHint',
+        'It is a new row below. Type its nutrients for 1 of it, then save the food to keep it.'
+      ),
+    });
   };
 
   const duplicateVariant = (index: number) => {

@@ -1026,6 +1026,25 @@ describe('workoutFormReducer', () => {
       ...overrides,
     });
 
+    it('keeps two decimals of a kg weight so a later lb switch reads 135 (#4049)', () => {
+      const session = makeSession();
+      session.exercises[0].sets[0].weight = 61.23;
+      const result = workoutFormReducer(makeEmptyDraft(), {
+        type: 'POPULATE',
+        session,
+        weightUnit: 'kg',
+        distanceUnit: 'km',
+      });
+      expect(result.exercises[0].sets[0].weight).toBe('61.23');
+      const switched = workoutFormReducer(result, {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: result.exercises[0].clientId,
+        kind: 'weight',
+        preferred: { weight: 'kg', distance: 'km' },
+      });
+      expect(switched.exercises[0].sets[0].weight).toBe('135');
+    });
+
     it('populates from a preset session in kg', () => {
       const state = makeEmptyDraft();
       const session = makeSession();
