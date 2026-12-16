@@ -146,13 +146,10 @@ describe('breastfeeding calories (#1929)', () => {
     expect(goals).not.toHaveProperty('breastfeeding');
   });
 
-  it('shows someone else the amount but not the baby’s age or birth date', async () => {
+  it('omits the breastfeeding breakdown for someone acting on the owner’s behalf', async () => {
     const goals = await goalsFor('delegate-1');
-    expect(goals.breastfeeding).toMatchObject({
-      addedKcal: 500,
-      stage: null,
-      source: null,
-    });
+    expect(goals).toMatchObject({ calories: 2500 });
+    expect(goals).not.toHaveProperty('breastfeeding');
     expect(JSON.stringify(goals)).not.toContain('2026-10-14');
   });
 });

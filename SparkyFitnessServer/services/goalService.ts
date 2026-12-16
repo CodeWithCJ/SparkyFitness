@@ -513,12 +513,10 @@ async function getUserGoalsForRange(
           }),
       });
       goalCalories += lactation.addedKcal;
-      if (lactation.status !== 'off') {
-        // Someone acting for the person sees the amount, not the baby's age.
-        processedGoals.breastfeeding =
-          actorUserId === userId
-            ? lactation
-            : { ...lactation, source: null, stage: null };
+      if (lactation.status !== 'off' && actorUserId === userId) {
+        // The amounts encode the mode, the age band and any override, so only
+        // the owner receives the breastfeeding breakdown.
+        processedGoals.breastfeeding = lactation;
       }
 
       // Calorie cycling (#2327): spread the weekly budget over the weekdays.
