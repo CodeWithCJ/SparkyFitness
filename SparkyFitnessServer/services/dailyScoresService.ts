@@ -171,6 +171,36 @@ async function getAllDayStepsByDay(
   return new Map([...best].map(([day, { samples }]) => [day, samples]));
 }
 
+const dayRangeCache = new Map<
+  string,
+  Array<{ day: string; startMs: number; endMs: number }>
+>();
+
+/** The local day holding `ms` and when it ends; day boundaries are cached per timezone. */
+function localDayOf(
+  ms: number,
+  timezone: string
+): { day: string; startMs: number; endMs: number } {
+  let ranges = dayRangeCache.get(timezone);
+  if (!ranges) {
+    ranges = [];
+    dayRangeCache.set(timezone, ranges);
+  }
+  const hit = ranges.find((r) => ms >= r.startMs && ms < r.endMs);
+  if (hit) return hit;
+  const day = instantToDay(ms, timezone);
+  const range = dayToUtcRange(day, timezone);
+  const entry = {
+    day,
+    startMs: range.start.getTime(),
+    endMs: range.end.getTime(),
+  };
+  // Bounded: a request spans about 95 days.
+  if (ranges.length >= 400) ranges.shift();
+  ranges.push(entry);
+  return entry;
+}
+
 /** Splits an interval at each local midnight, sharing its steps by time. */
 function splitAtLocalMidnight(
   sample: StepsIntervalSample,
@@ -181,9 +211,8 @@ function splitAtLocalMidnight(
   const endMs = startMs + sample.seconds * 1000;
   const parts: Array<{ day: string; sample: StepsIntervalSample }> = [];
   let cursor = startMs;
-  let day = instantToDay(cursor, timezone);
   while (cursor < endMs) {
-    const dayEnd = dayToUtcRange(day, timezone).end.getTime();
+    const { day, endMs: dayEnd } = localDayOf(cursor, timezone);
     const to = dayEnd > cursor ? Math.min(endMs, dayEnd) : endMs;
     const share = (to - cursor) / (endMs - startMs);
     parts.push({
@@ -195,7 +224,6 @@ function splitAtLocalMidnight(
       },
     });
     cursor = to;
-    day = addDays(day, 1);
   }
   return parts;
 }
@@ -249,11 +277,16 @@ async function getStrain(
   // of all-day heart rate is too much to read for a reference.
   for (const [stepsDay, samples] of stepsByDay) {
     if (stepsDay === day) continue;
+    // Only the workouts that touch this day, so each day scans a few windows.
+    const range = dayToUtcRange(stepsDay, timezone);
+    const dayWindows = windows.filter(
+      (w) => w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
+    );
     const walking = allDayActivityLoad(
       [],
       samples,
       zones.floors,
-      windows
+      dayWindows
     ).walkingLoad;
     if (walking > 0)
       loadByDay.set(stepsDay, (loadByDay.get(stepsDay) ?? 0) + walking);

@@ -427,14 +427,11 @@ async function syncAllDaySamples(
   for (const planned of heartRateWindows(plan.start, end)) {
     // Steps arrive in whole minutes, so their window starts on a minute mark:
     // no minute straddles the start, and a resent minute keeps its timestamp.
+    // Never earlier than the readable history, which the plan already limits to.
+    const flooredStart = Math.floor(planned.start.getTime() / 60_000) * 60_000;
     const window =
-      metric === 'steps'
-        ? {
-            start: new Date(
-              Math.floor(planned.start.getTime() / 60_000) * 60_000
-            ),
-            end: planned.end,
-          }
+      metric === 'steps' && flooredStart >= end.getTime() - MAX_DAYS * DAY_MS
+        ? { start: new Date(flooredStart), end: planned.end }
         : planned;
     if (await accountChanged()) {
       stopForAccountChange();

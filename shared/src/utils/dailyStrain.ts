@@ -302,7 +302,10 @@ export function allDayActivityLoad(
     const weight = brisk ? BRISK_WALK_ZONE : cadence / 100;
     const endMs = startMs + seconds * 1000;
     // Only the time of the interval that falls outside every workout.
-    for (const [from, to] of outsideWindows(startMs, endMs, workoutWindows)) {
+    const overlapping = workoutWindows.filter(
+      (w) => w.endMs > startMs && w.startMs < endMs
+    );
+    for (const [from, to] of outsideWindows(startMs, endMs, overlapping)) {
       creditSpan(target, from, to, weight);
       creditSpan(brisk ? briskSeconds : lightSeconds, from, to, 1);
     }
