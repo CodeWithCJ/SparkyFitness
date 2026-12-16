@@ -8,6 +8,7 @@ import {
   keepMostDetailedSleepEntries,
   sessionLoadParts,
   STRAIN_HISTORY_DAYS,
+  stepsOutsideWindows,
   todayInZone,
   workoutClockWindow,
   type DailyScoresResponse,
@@ -105,7 +106,7 @@ async function getAllDayStepsByDay(
   startDay: string,
   endDay: string,
   timezone: string
-): Promise<Map<string, StepsIntervalSample[]>> {
+): Promise<Map<string, StepsIntervalSample[][]>> {
   const buckets = await getHealthMetricSamples(
     userId,
     userId,
@@ -158,17 +159,16 @@ async function getAllDayStepsByDay(
       }
     }
   }
-  const best = new Map<
-    string,
-    { samples: StepsIntervalSample[]; total: number }
-  >();
+  // Every provider's samples of each day; the one that counts is chosen once
+  // the workout windows are known, by the steps outside them.
+  const candidates = new Map<string, StepsIntervalSample[][]>();
   for (const days of perProvider.values()) {
     for (const [day, entry] of days) {
       if (day < startDay || day > endDay) continue;
-      if (entry.total > (best.get(day)?.total ?? 0)) best.set(day, entry);
+      candidates.set(day, [...(candidates.get(day) ?? []), entry.samples]);
     }
   }
-  return new Map([...best].map(([day, { samples }]) => [day, samples]));
+  return candidates;
 }
 
 const dayRangeCache = new Map<
@@ -249,7 +249,7 @@ async function getStrain(
     }),
     getAllDayStepsByDay(userId, historyStart, day, timezone).catch((error) => {
       log('warn', `Could not read all-day steps for ${userId}:`, error);
-      return new Map<string, StepsIntervalSample[]>();
+      return new Map<string, StepsIntervalSample[][]>();
     }),
   ]);
 
@@ -275,7 +275,22 @@ async function getStrain(
   // Past walking days join the history, so a big walking day is judged against
   // the person's own walking, not only their workouts. Walking only: 90 days
   // of all-day heart rate is too much to read for a reference.
-  for (const [stepsDay, samples] of stepsByDay) {
+  // One provider a day: the one with the most steps outside workouts, so a
+  // phone's workout minutes cannot win and then be clipped away.
+  const bestSteps = (day: string): StepsIntervalSample[] => {
+    let best: StepsIntervalSample[] = [];
+    let bestTotal = 0;
+    for (const samples of stepsByDay.get(day) ?? []) {
+      const total = stepsOutsideWindows(samples, windows);
+      if (total > bestTotal) {
+        best = samples;
+        bestTotal = total;
+      }
+    }
+    return best;
+  };
+  for (const stepsDay of stepsByDay.keys()) {
+    const samples = bestSteps(stepsDay);
     if (stepsDay === day) continue;
     // Only the workouts that touch this day, so each day scans a few windows.
     const range = dayToUtcRange(stepsDay, timezone);
@@ -291,7 +306,7 @@ async function getStrain(
     if (walking > 0)
       loadByDay.set(stepsDay, (loadByDay.get(stepsDay) ?? 0) + walking);
   }
-  const steps = stepsByDay.get(day) ?? [];
+  const steps = bestSteps(day);
   const allDay = allDayActivityLoad(heartRate, steps, zones.floors, windows);
   const strain = computeDayStrain({
     workoutLoad,

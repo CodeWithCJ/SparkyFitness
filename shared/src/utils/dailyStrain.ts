@@ -224,6 +224,30 @@ function outsideWindows(
   return parts;
 }
 
+/** Steps of the intervals that fall outside every window, shared by time. */
+export function stepsOutsideWindows(
+  steps: readonly StepsIntervalSample[],
+  windows: readonly TimeWindow[]
+): number {
+  let total = 0;
+  for (const sample of steps) {
+    const startMs = Date.parse(sample.t);
+    const seconds = Number(sample.seconds);
+    const count = Number(sample.steps);
+    if (!Number.isFinite(startMs) || !(seconds > 0) || !(count > 0)) continue;
+    const endMs = startMs + seconds * 1000;
+    const overlapping = windows.filter(
+      (w) => w.endMs > startMs && w.startMs < endMs
+    );
+    const outsideMs = outsideWindows(startMs, endMs, overlapping).reduce(
+      (sum, [from, to]) => sum + (to - from),
+      0
+    );
+    total += count * (outsideMs / (endMs - startMs));
+  }
+  return total;
+}
+
 /** Adds `weight` per minute for the part of [startMs, endMs) in each minute, keeping each minute's largest. */
 function creditSpan(
   byMinute: Map<number, number>,

@@ -611,19 +611,30 @@ export async function processGarminHealthAndWellnessData(
         }
       }
     }
-    const stepBuckets = await upsertSamplesByDay(
-      userId,
-      actingUserId,
-      'steps',
-      'garmin',
-      stepSamples
-    );
-    if (stepBuckets > 0) {
-      processedResults.push({
+    // A failed steps write (for example before its migration is applied) is
+    // reported as its own error and must not stop the metrics after it.
+    try {
+      const stepBuckets = await upsertSamplesByDay(
+        userId,
+        actingUserId,
+        'steps',
+        'garmin',
+        stepSamples
+      );
+      if (stepBuckets > 0) {
+        processedResults.push({
+          type: 'health_metric_samples:steps',
+          status: 'success',
+          count: stepSamples.length,
+          buckets: stepBuckets,
+        });
+      }
+    } catch (err) {
+      log('error', `Error storing intraday steps for user ${userId}:`, err);
+      errors.push({
         type: 'health_metric_samples:steps',
-        status: 'success',
-        count: stepSamples.length,
-        buckets: stepBuckets,
+        status: 'error',
+        message: err instanceof Error ? err.message : String(err),
       });
     }
 

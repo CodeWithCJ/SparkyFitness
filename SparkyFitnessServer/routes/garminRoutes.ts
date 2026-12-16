@@ -271,6 +271,8 @@ router.post(
   '/sync/health_and_wellness',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // Replaces the account's stored intraday steps, as the check-in routes do.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
