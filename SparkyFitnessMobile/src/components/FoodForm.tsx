@@ -1021,6 +1021,23 @@ const FoodForm: React.FC<FoodFormProps> = ({
       ...applyCompatibleDraftToFormState(previous, variant, variant),
       servingSize: '1',
     }));
+    if (variant.custom_nutrients) {
+      const numericCustom = Object.fromEntries(
+        Object.entries(variant.custom_nutrients).flatMap(([key, value]) => {
+          const parsed = typeof value === 'number' ? value : Number(value);
+          return Number.isFinite(parsed) ? [[key, parsed]] : [];
+        })
+      );
+      setCustomNutrientForm(
+        Object.fromEntries(
+          Object.entries(numericCustom).map(([key, value]) => [
+            key,
+            formatScaledInput(value),
+          ])
+        )
+      );
+      onCustomNutrientsChange?.(numericCustom);
+    }
     setSelectedUnitSelection(draft);
     setShowManualUpdateBanner(false);
     setNewUnitName(null);

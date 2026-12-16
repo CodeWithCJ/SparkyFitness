@@ -250,6 +250,7 @@ export function buildLinkedMealIngredientDraft(
     cholesterol: totals.cholesterol,
     vitamin_a: totals.vitaminA,
     vitamin_c: totals.vitaminC,
+    added_sugars: totals.addedSugars,
   });
 }
 
@@ -261,14 +262,11 @@ export function buildLinkedMealIngredientDraft(
 export function linkedMealEditQuantity(
   row: Pick<MealFood, 'quantity' | 'unit'>,
   child: Pick<Meal, 'serving_size' | 'serving_unit'>
-): number | undefined {
+): number {
   const childUnit = child.serving_unit || 'serving';
   const rowUnit = row.unit || 'serving';
-  if (rowUnit === childUnit) {
-    return row.quantity;
-  }
   if (rowUnit === 'serving' && childUnit !== 'serving') {
     return row.quantity * (child.serving_size || 1);
   }
-  return undefined;
+  return row.quantity;
 }

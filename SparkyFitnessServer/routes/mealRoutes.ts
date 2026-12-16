@@ -666,21 +666,27 @@ router.put(
     try {
       const mealData = parseMealBody(req);
 
-      const existingMeal = await mealService.getMealById(req.userId, mealId);
-      if (
-        existingMeal.user_id !== undefined &&
-        existingMeal.user_id !== req.userId
-      ) {
-        return res.status(403).json({
-          error: 'Forbidden: You do not own this meal.',
-        });
+      const stagedFiles = stagedFilesFrom(req);
+      let existingMeal: Awaited<
+        ReturnType<typeof mealService.getMealById>
+      > | null = null;
+      if (stagedFiles.length > 0 || mealData.images !== undefined) {
+        existingMeal = await mealService.getMealById(req.userId, mealId);
+        if (
+          existingMeal?.user_id !== undefined &&
+          existingMeal.user_id !== req.userId
+        ) {
+          return res.status(403).json({
+            error: 'Forbidden: You do not own this meal.',
+          });
+        }
       }
 
       // `images` is the client's desired order, with __new__<n> placeholders
       // marking where each uploaded file belongs. A client that sends `images`
       // without any files is performing a removal and/or a reorder.
       uploadedPaths = await finalizeUploadedImages(
-        stagedFilesFrom(req),
+        stagedFiles,
         'meals',
         mealId
       );
@@ -689,7 +695,7 @@ router.put(
       }
 
       const previousImages =
-        mealData.images === undefined ? null : (existingMeal.images ?? []);
+        mealData.images === undefined ? null : (existingMeal?.images ?? []);
 
       const { confirmationMessage, ...updatedMeal } =
         await mealService.updateMeal(req.userId, mealId, mealData);

@@ -1088,26 +1088,25 @@ router.put(
     try {
       const foodData = parseFoodBody(req);
 
-      const foodOwnerId = await foodRepository.getFoodOwnerId(id, req.userId);
-      if (!foodOwnerId) {
-        return res
-          .status(404)
-          .json({ error: 'Food not found or not authorized to update.' });
-      }
-      if (foodOwnerId !== req.userId) {
-        return res.status(403).json({
-          error: 'Forbidden: You do not have permission to update this food.',
-        });
+      const stagedFiles = stagedFilesFrom(req);
+      if (stagedFiles.length > 0) {
+        const foodOwnerId = await foodRepository.getFoodOwnerId(id, req.userId);
+        if (!foodOwnerId) {
+          return res
+            .status(404)
+            .json({ error: 'Food not found or not authorized to update.' });
+        }
+        if (foodOwnerId !== req.userId) {
+          return res.status(403).json({
+            error: 'Forbidden: You do not have permission to update this food.',
+          });
+        }
       }
 
       // `images` is the client's desired order, with __new__<n> placeholders
       // marking where each uploaded file belongs. A client that sends `images`
       // without any files is performing a removal and/or a reorder.
-      uploadedPaths = await finalizeUploadedImages(
-        stagedFilesFrom(req),
-        'foods',
-        id
-      );
+      uploadedPaths = await finalizeUploadedImages(stagedFiles, 'foods', id);
       if (foodData.images !== undefined || uploadedPaths.length > 0) {
         foodData.images = applyImageOrder(foodData.images, uploadedPaths);
       }
