@@ -24,12 +24,16 @@ import {
   PaginatedFoodsResponse,
 } from '../../types/foods';
 
-const requestFood = (foodId: string): Promise<FoodItem> =>
+const requestFood = (foodId: string, signal?: AbortSignal): Promise<FoodItem> =>
   apiFetch<FoodItem>({
     endpoint: `/api/foods/${encodeURIComponent(foodId)}`,
     serviceName: 'Foods API',
     operation: 'fetch food',
+    ...(signal ? { signal } : {}),
   });
+
+// Covers the body read too, so a stalled answer cannot hold a saved form open.
+const HEALTH_SCORE_READ_TIMEOUT_MS = 10_000;
 
 /** Fetches one saved food by id. */
 export const fetchFood = async (foodId: string): Promise<FoodItem> =>
@@ -51,10 +55,17 @@ export const fetchFood = async (foodId: string): Promise<FoodItem> =>
 export const fetchFoodHealthScore = async (
   foodId: string
 ): Promise<FoodHealthScore | undefined> => {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    HEALTH_SCORE_READ_TIMEOUT_MS
+  );
   try {
-    return (await requestFood(foodId)).health_score;
+    return (await requestFood(foodId, controller.signal)).health_score;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 };
 

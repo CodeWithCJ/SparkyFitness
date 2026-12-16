@@ -37,4 +37,21 @@ describe('fetchFoodHealthScore', () => {
 
     await expect(fetchFoodHealthScore('food-1')).resolves.toBeUndefined();
   });
+
+  it('gives up on an answer whose body stalls after the headers', async () => {
+    const READ_TIMEOUT_MS = 10_000;
+    jest.useFakeTimers();
+    jest.mocked(apiFetch).mockImplementation(
+      ({ signal }) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+
+    const result = fetchFoodHealthScore('food-1');
+    jest.advanceTimersByTime(READ_TIMEOUT_MS);
+
+    await expect(result).resolves.toBeUndefined();
+    jest.useRealTimers();
+  });
 });

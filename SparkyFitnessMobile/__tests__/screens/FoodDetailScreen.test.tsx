@@ -733,10 +733,13 @@ describe('FoodDetailScreen', () => {
       warnings: { brazil: [], chile: [], mexico: [] },
     };
 
-    const setNewDefault = async (shownScore = computedGrade) => {
+    const setNewDefault = async (
+      shownScore = computedGrade,
+      setDefaultVariant = jest.fn().mockResolvedValue({})
+    ) => {
       mockNutriScoreOn = true;
       mockUseSetDefaultFoodVariant.mockReturnValue({
-        setDefaultVariant: jest.fn().mockResolvedValue({}),
+        setDefaultVariant,
         isPending: false,
       });
       mockUseFoodVariants.mockReturnValue({
@@ -834,6 +837,65 @@ describe('FoodDetailScreen', () => {
         screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
       ).toBeTruthy();
       expect(screen.queryByLabelText(/Nutri-Score D/)).toBeNull();
+    });
+
+    it('keeps the score of a default change when a later attempt fails', async () => {
+      let answerFirst: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        })
+      );
+      const setDefaultVariant = jest
+        .fn()
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error('offline'));
+
+      const screen = await setNewDefault(computedGrade, setDefaultVariant);
+      fireEvent.press(await screen.findByText('Set as default'));
+      await waitFor(() => expect(setDefaultVariant).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        answerFirst(providerGrade);
+      });
+
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+    });
+
+    it('keeps the score a saved edit returned over an older default change read', async () => {
+      let answerDefaultChange: (score: FoodHealthScore) => void = () => {};
+      mockFetchFoodHealthScore.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerDefaultChange = resolve;
+        })
+      );
+
+      const screen = await setNewDefault(computedGrade);
+      screen.rerender(
+        <QueryClientProvider client={queryClient}>
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodDetailScreen
+              navigation={navigation}
+              route={
+                buildRouteWithParams({
+                  updatedItem: { ...baseItem, healthScore: providerGrade },
+                }) as any
+              }
+            />
+          </SafeAreaProvider>
+        </QueryClientProvider>
+      );
+      expect(
+        await screen.findByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
+      await act(async () => {
+        answerDefaultChange(computedGrade);
+      });
+
+      expect(
+        screen.getByLabelText('Nutri-Score A (from Open Food Facts)')
+      ).toBeTruthy();
     });
   });
 
