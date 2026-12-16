@@ -105,8 +105,12 @@ export type MaterializeDrinkPresetBody = z.infer<
   typeof materializeDrinkPresetBodySchema
 >;
 
+export const MAX_WATER_CONTAINERS_REORDER = 500;
+
 export const reorderWaterContainersBodySchema = z.object({
-  container_ids: z.array(z.number().int().positive()),
+  container_ids: z
+    .array(z.number().int().positive())
+    .max(MAX_WATER_CONTAINERS_REORDER),
 });
 export type ReorderWaterContainersBody = z.infer<
   typeof reorderWaterContainersBodySchema

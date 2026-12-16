@@ -393,10 +393,17 @@ async function getWaterContainerById(
   }
 }
 
+const MAX_WATER_CONTAINERS_REORDER = 500;
+
 async function reorderWaterContainers(
   userId: string,
   containerIds: number[]
 ): Promise<void> {
+  if (containerIds.length > MAX_WATER_CONTAINERS_REORDER) {
+    throw conflictError(
+      `Cannot reorder more than ${MAX_WATER_CONTAINERS_REORDER} containers at once.`
+    );
+  }
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');

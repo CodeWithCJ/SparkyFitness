@@ -25,6 +25,7 @@ import {
   INVALID_BARCODE_MESSAGE,
   parseBarcodeParam,
 } from '../utils/barcodeParam.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import {
   uploadImages,
   applyImageOrder,
@@ -34,6 +35,7 @@ import {
   parseMultipartBody,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
+const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 
 /** Reads a food payload from either a JSON body or a multipart form. */
 function parseFoodBody(req: unknown): Record<string, unknown> {
@@ -701,7 +703,18 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
  *       400:
  *         description: Invalid barcode format.
  */
+// codeql[js/missing-rate-limiting] barcodeLookupRateLimiter (createUserRateLimiter)
+// below bounds per-user lookups; CodeQL only recognizes express-rate-limit.
 router.get('/barcode/:barcode', authenticate, async (req, res, next) => {
+  const retryAfter = barcodeLookupRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many barcode lookups. Please try again shortly.' });
+  }
   const parsedBarcode = parseBarcodeParam(req.params.barcode);
   if (!parsedBarcode) {
     return res.status(400).json({ error: INVALID_BARCODE_MESSAGE });

@@ -8,6 +8,7 @@ import {
 } from '@workspace/shared';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../middleware/requireSelfMiddleware.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import preferenceService from '../services/preferenceService.js';
 import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
 import {
@@ -19,6 +20,21 @@ import {
   updateOpenFoodFactsSyncSettings,
 } from '../services/openFoodFactsSyncSettingsService.js';
 const router = express.Router();
+const preferencesWriteRateLimiter = createUserRateLimiter(60, 60_000);
+
+const enforcePreferencesWriteRateLimit: RequestHandler = (req, res, next) => {
+  const retryAfter = preferencesWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many preference updates. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 
 router.get(
   '/openfoodfacts-contributions',
@@ -267,9 +283,12 @@ router.post('/bootstrap-timezone', authenticate, async (req, res, next) => {
  *       200:
  *         description: Preferences updated successfully.
  */
+// codeql[js/missing-rate-limiting] enforcePreferencesWriteRateLimit (createUserRateLimiter)
+// bounds per-user writes; CodeQL only recognizes express-rate-limit.
 router.put(
   '/',
   authenticate,
+  enforcePreferencesWriteRateLimit,
   validateVoicePreferences,
   async (req, res, next) => {
     const preferenceData = withoutOwnerOnlyWrites(req, req.body);
@@ -397,9 +416,12 @@ router.get('/', authenticate, async (req, res, next) => {
  *       200:
  *         description: Preferences upserted successfully.
  */
+// codeql[js/missing-rate-limiting] enforcePreferencesWriteRateLimit (createUserRateLimiter)
+// bounds per-user writes; CodeQL only recognizes express-rate-limit.
 router.post(
   '/',
   authenticate,
+  enforcePreferencesWriteRateLimit,
   validateVoicePreferences,
   async (req, res, next) => {
     const preferenceData = withoutOwnerOnlyWrites(req, req.body);
