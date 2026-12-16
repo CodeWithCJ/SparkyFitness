@@ -281,7 +281,10 @@ describe('habitRepository', () => {
     expect(result).toBe(rows);
     const [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).toContain("data_type = 'boolean'");
-    expect(params).toEqual(['user-1']);
+    expect(params).toEqual([
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+    ]);
   });
 
   const habitStatements = () =>
@@ -292,11 +295,15 @@ describe('habitRepository', () => {
     mockClient.query.mock.calls.find(([sql]: [string]) => sql.includes(prefix));
 
   it('upsertHabitLog updates the existing row when one exists', async () => {
-    mockClient.query.mockImplementation(async (sql: string) =>
-      sql.startsWith('SELECT id FROM custom_measurements')
-        ? { rows: [{ id: 'cm-1' }] }
-        : { rows: [] }
-    );
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM custom_categories')) {
+        return { rows: [{ id: 'habit-1' }] };
+      }
+      if (sql.startsWith('SELECT id FROM custom_measurements')) {
+        return { rows: [{ id: 'cm-1' }] };
+      }
+      return { rows: [] };
+    });
 
     await habitRepository.upsertHabitLog(
       'user-1',
@@ -307,6 +314,7 @@ describe('habitRepository', () => {
 
     expect(habitStatements()).toEqual([
       'BEGIN',
+      'SELECT id',
       'SELECT pg_advisory_xact_lock(lock_key)',
       'SELECT id',
       'UPDATE custom_measurements',
@@ -319,6 +327,12 @@ describe('habitRepository', () => {
   });
 
   it('upsertHabitLog inserts when no row exists', async () => {
+    mockClient.query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM custom_categories')
+        ? { rows: [{ id: 'habit-1' }] }
+        : { rows: [] }
+    );
+
     await habitRepository.upsertHabitLog(
       'user-1',
       'habit-1',
@@ -331,12 +345,28 @@ describe('habitRepository', () => {
     expect(habitStatements().at(-1)).toBe('COMMIT');
   });
 
+  it('upsertHabitLog rejects non-boolean or owner-only categories', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+    await expect(
+      habitRepository.upsertHabitLog(
+        'user-1',
+        'cat-flow',
+        '2026-06-11',
+        'light'
+      )
+    ).rejects.toThrow(/Habit category not found/);
+  });
+
   it('getHabitHistory adds range clauses only for provided bounds', async () => {
     await habitRepository.getHabitHistory('user-1', 'habit-1');
     let [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).not.toContain('entry_date >=');
     expect(sql).not.toContain('entry_date <=');
-    expect(params).toEqual(['user-1', 'habit-1']);
+    expect(params).toEqual([
+      'user-1',
+      'habit-1',
+      expect.arrayContaining(['menstruation_flow']),
+    ]);
 
     await habitRepository.getHabitHistory(
       'user-1',
@@ -345,9 +375,15 @@ describe('habitRepository', () => {
       '2026-06-11'
     );
     [sql, params] = mockClient.query.mock.calls[1];
-    expect(sql).toContain('entry_date >= $3');
-    expect(sql).toContain('entry_date <= $4');
-    expect(params).toEqual(['user-1', 'habit-1', '2026-06-01', '2026-06-11']);
+    expect(sql).toContain('entry_date >= $4');
+    expect(sql).toContain('entry_date <= $5');
+    expect(params).toEqual([
+      'user-1',
+      'habit-1',
+      expect.arrayContaining(['menstruation_flow']),
+      '2026-06-01',
+      '2026-06-11',
+    ]);
 
     await habitRepository.getHabitHistory(
       'user-1',
@@ -357,8 +393,13 @@ describe('habitRepository', () => {
     );
     [sql, params] = mockClient.query.mock.calls[2];
     expect(sql).not.toContain('entry_date >=');
-    expect(sql).toContain('entry_date <= $3');
-    expect(params).toEqual(['user-1', 'habit-1', '2026-06-11']);
+    expect(sql).toContain('entry_date <= $4');
+    expect(params).toEqual([
+      'user-1',
+      'habit-1',
+      expect.arrayContaining(['menstruation_flow']),
+      '2026-06-11',
+    ]);
   });
 });
 
