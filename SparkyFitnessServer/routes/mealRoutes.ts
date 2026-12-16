@@ -651,6 +651,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
 // codeql[js/missing-rate-limiting] enforceMealUpdateRateLimit (createUserRateLimiter) bounds per-user updates; CodeQL only recognizes express-rate-limit.
 router.put(
   '/:id',
+  // codeql[js/missing-rate-limiting] enforceMealUpdateRateLimit below bounds per-user updates.
   authenticate,
   enforceMealUpdateRateLimit,
   uploadImages,
