@@ -40,6 +40,20 @@ const router = express.Router();
 const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
 
+const enforceFoodUpdateRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = foodUpdateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many food updates. Please try again shortly.' });
+    return;
+  }
+  next();
+};
+
 /** Reads a food payload from either a JSON body or a multipart form. */
 function parseFoodBody(req: unknown): Record<string, unknown> {
   return parseMultipartBody(req, ['images'], 'foodData');
@@ -1054,62 +1068,63 @@ router.get('/:foodId', authenticate, async (req, res, next) => {
  *       404:
  *         description: Food not found or not authorized to update.
  */
-// codeql[js/missing-rate-limiting] foodUpdateRateLimiter (createUserRateLimiter)
-// below bounds per-user updates; CodeQL only recognizes express-rate-limit.
-router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
-  const retryAfter = foodUpdateRateLimiter.hit(
-    req.authenticatedUserId ?? req.userId
-  );
-  if (retryAfter > 0) {
-    res.set('Retry-After', String(retryAfter));
-    return res
-      .status(429)
-      .json({ error: 'Too many food updates. Please try again shortly.' });
-  }
-  const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: 'Food ID is required.' });
-  }
-  let uploadedPaths: string[] = [];
-  try {
-    const foodData = parseFoodBody(req);
-
-    // `images` is the client's desired order, with __new__<n> placeholders
-    // marking where each uploaded file belongs. A client that sends `images`
-    // without any files is performing a removal and/or a reorder.
-    uploadedPaths = await finalizeUploadedImages(
-      stagedFilesFrom(req),
-      'foods',
-      id
-    );
-    if (foodData.images !== undefined || uploadedPaths.length > 0) {
-      foodData.images = applyImageOrder(foodData.images, uploadedPaths);
+// codeql[js/missing-rate-limiting] enforceFoodUpdateRateLimit (createUserRateLimiter) bounds per-user updates; CodeQL only recognizes express-rate-limit.
+router.put(
+  '/:id',
+  authenticate,
+  enforceFoodUpdateRateLimit,
+  uploadImages,
+  // codeql[js/missing-rate-limiting] enforceFoodUpdateRateLimit above bounds per-user updates.
+  async (req, res, next) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      return res.status(400).json({ error: 'Food ID is required.' });
     }
+    let uploadedPaths: string[] = [];
+    try {
+      const foodData = parseFoodBody(req);
 
-    const updatedFood = await foodService.updateFood(req.userId, id, foodData);
-    res.status(200).json(updatedFood);
-  } catch (error) {
-    for (const webPath of uploadedPaths) {
-      const resolved = resolveUploadPathWithinRoot(webPath);
-      if (resolved) {
-        await fsp.unlink(resolved).catch(() => {});
+      // `images` is the client's desired order, with __new__<n> placeholders
+      // marking where each uploaded file belongs. A client that sends `images`
+      // without any files is performing a removal and/or a reorder.
+      uploadedPaths = await finalizeUploadedImages(
+        stagedFilesFrom(req),
+        'foods',
+        id
+      );
+      if (foodData.images !== undefined || uploadedPaths.length > 0) {
+        foodData.images = applyImageOrder(foodData.images, uploadedPaths);
       }
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+
+      const updatedFood = await foodService.updateFood(
+        req.userId,
+        id,
+        foodData
+      );
+      res.status(200).json(updatedFood);
+    } catch (error) {
+      for (const webPath of uploadedPaths) {
+        const resolved = resolveUploadPathWithinRoot(webPath);
+        if (resolved) {
+          await fsp.unlink(resolved).catch(() => {});
+        }
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message === 'Food not found or not authorized to update.') {
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
+      if (error.message === 'Food not found or not authorized to update.') {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
+    } finally {
+      await cleanupStagedImages(req);
     }
-    next(error);
-  } finally {
-    await cleanupStagedImages(req);
   }
-});
+);
 /**
  * @swagger
  * /foods/{id}/deletion-impact:
