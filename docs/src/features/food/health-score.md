@@ -2,6 +2,8 @@
 
 Nutri-Score is a European label, so the badge is off by default. Turn on **Nutri-Score** in **Settings → Features** (separately on the website and in the mobile app) to see a grade from A to E on foods, calculated per 100 g or 100 ml with the 2023 algorithm.
 
+![Foods with their Nutri-Score grades and Brazil front-of-pack warnings](/screenshots/food/cards/health-score.png)
+
 ## Where the grade comes from
 
 A food imported from Open Food Facts shows the grade Open Food Facts publishes, as long as the default serving still has Open Food Facts' calories, fat, saturated fat, sugars, sodium, protein and fiber, the same fruit, vegetable and legume share, and the same Nutri-Score category. Change one of those and SparkyFitness scores the food from its own values instead; other nutrients, such as cholesterol, leave the published grade alone.
