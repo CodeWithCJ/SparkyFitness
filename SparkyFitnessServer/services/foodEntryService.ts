@@ -2974,6 +2974,17 @@ async function writeFoodEntryMeal(
     `updateFoodEntryMeal in foodEntryService: foodEntryMealId: ${foodEntryMealId}, updatedMealData: ${JSON.stringify(updatedMealData)}, authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}`
   );
   try {
+    if (
+      Array.isArray(updatedMealData.foods) &&
+      updatedMealData.foods.length > MAX_MEAL_LEAF_ENTRIES
+    ) {
+      throw Object.assign(
+        new Error(
+          `Logged meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
     // Validate and normalize every numeric field before updating the parent or
     // deleting components. Request bodies can contain malformed snapshot data.
     const numericFoodFields = [

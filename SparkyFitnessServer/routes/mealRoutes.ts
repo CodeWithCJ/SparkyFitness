@@ -686,7 +686,7 @@ router.put(
 
       // Drop upload files the user removed. Best-effort: the database already
       // reflects the new list, so a failed unlink must not fail the update.
-      if (previousImages) {
+      if (previousImages && Array.isArray(updatedMeal.images)) {
         await removeOrphanedImages(previousImages, updatedMeal.images, {
           domain: 'meals',
           entityId: mealId,

@@ -26,6 +26,9 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mealTypeRepository.getMealTypeById).mockImplementation(
+      async (id) => ({ id })
+    );
   });
 
   // #2115: the diary entry used to be hardcoded to `quantity: 1`, so there was
