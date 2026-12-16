@@ -6,6 +6,7 @@ import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
+import { sanitizeAddedSugars } from '../models/food.js';
 import { roundMealServingValue } from '@workspace/shared';
 import type { MealTypes } from '@workspace/shared';
 
@@ -153,6 +154,10 @@ async function validateMealIngredients(
 ) {
   if (!Array.isArray(foods)) return;
   for (const item of foods) {
+    // Every ingredient, snapshots included: logging the meal copies this into other users' diaries.
+    if (item && item.added_sugars !== undefined) {
+      item.added_sugars = sanitizeAddedSugars(item.added_sugars);
+    }
     if (isMealIngredient(item)) {
       if (!item.child_meal_id) {
         // Allow deleted/unlinked sub-meals to remain as static snapshots

@@ -466,6 +466,29 @@ describe('mealService validation', () => {
       });
     });
 
+    it.each([
+      ['negative', -5],
+      ['overflowing to Infinity', '1e999'],
+    ])(
+      'rejects %s added sugars on a meal snapshot ingredient',
+      async (_label, addedSugars) => {
+        await expect(
+          mealService.createMeal('user-1', {
+            name: 'Shared snapshot',
+            foods: [
+              {
+                item_type: 'meal',
+                quantity: 1,
+                unit: 'serving',
+                added_sugars: addedSugars,
+              },
+            ],
+          })
+        ).rejects.toMatchObject({ name: 'ValidationError' });
+        expect(mockedMealRepository.createMeal).not.toHaveBeenCalled();
+      }
+    );
+
     it('rejects a meal linking itself on update', async () => {
       mockedMealRepository.getMealById.mockResolvedValue({
         id: 'meal-1',
