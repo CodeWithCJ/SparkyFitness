@@ -304,8 +304,7 @@ describe('useUnitConversion', () => {
     );
 
     act(() => {
-      result.current.handleUnitChange('__custom__');
-      result.current.setPendingUnit('scoop');
+      result.current.handleUnitChange('scoop');
     });
     act(() => {
       result.current.setConversionFactor(30);
