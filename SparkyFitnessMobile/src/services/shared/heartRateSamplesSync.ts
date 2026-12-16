@@ -196,34 +196,6 @@ export function stepsSamplesFromMinutes(
   return samples.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
 }
 
-/**
- * Steps minutes that overlap the window. The minute that holds the window's
- * start begins before it, so it is stamped at the start (and shortened to the
- * part inside) rather than dropped, which would lose those steps for good.
- */
-export function stepsClippedToWindow(
-  samples: readonly { t: string; steps: number; seconds: number }[],
-  startMs: number,
-  endMs: number
-): { t: string; steps: number; seconds: number }[] {
-  const clipped: { t: string; steps: number; seconds: number }[] = [];
-  for (const sample of samples) {
-    const ms = Date.parse(sample.t);
-    const sampleEnd = ms + sample.seconds * 1000;
-    if (sampleEnd <= startMs || ms > endMs) continue;
-    if (ms >= startMs) {
-      clipped.push(sample);
-      continue;
-    }
-    clipped.push({
-      ...sample,
-      t: new Date(startMs).toISOString(),
-      seconds: (sampleEnd - startMs) / 1000,
-    });
-  }
-  return clipped;
-}
-
 /** Back-to-back windows of at most `CHUNK_DAYS`, oldest first, limited to `MAX_DAYS` before `end`. */
 export function heartRateWindows(
   start: Date,
@@ -452,7 +424,18 @@ async function syncAllDaySamples(
       ? coverageKey(accountId)
       : `${cursorPrefix}:${accountId}`;
   const plan = heartRateSyncPlan(start, end, await readCoverage(key));
-  for (const window of heartRateWindows(plan.start, end)) {
+  for (const planned of heartRateWindows(plan.start, end)) {
+    // Steps arrive in whole minutes, so their window starts on a minute mark:
+    // no minute straddles the start, and a resent minute keeps its timestamp.
+    const window =
+      metric === 'steps'
+        ? {
+            start: new Date(
+              Math.floor(planned.start.getTime() / 60_000) * 60_000
+            ),
+            end: planned.end,
+          }
+        : planned;
     if (await accountChanged()) {
       stopForAccountChange();
       break;
@@ -502,11 +485,7 @@ async function syncAllDaySamples(
           ? {
               ...common,
               metric,
-              samples: stepsClippedToWindow(
-                stepsSamplesFromMinutes(read.records),
-                startMs,
-                endMs
-              ),
+              samples: stepsSamplesFromMinutes(read.records).filter(inWindow),
             }
           : metric === 'blood_glucose'
             ? {

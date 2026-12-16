@@ -97,6 +97,9 @@ async function getAllDayHeartRate(
  * there, its steps shared by time, and the day before `startDay` is read too
  * for an interval that carries into the range.
  */
+const MAX_STEP_SAMPLES_PER_DAY = 5000;
+const MAX_STEP_SAMPLE_SECONDS = 3600;
+
 async function getAllDayStepsByDay(
   userId: string,
   startDay: string,
@@ -118,17 +121,26 @@ async function getAllDayStepsByDay(
     string,
     Map<string, { samples: StepsIntervalSample[]; total: number }>
   >();
-  for (const bucket of buckets) {
+  // Freshest rows first, so a resent copy of a sample wins over a stale one
+  // stored under another day.
+  const freshestFirst = [...buckets].sort(
+    (a, b) =>
+      new Date(b.updated_at ?? 0).getTime() -
+      new Date(a.updated_at ?? 0).getTime()
+  );
+  for (const bucket of freshestFirst) {
     let days = perProvider.get(bucket.source_provider);
     if (!days) {
       days = new Map();
       perProvider.set(bucket.source_provider, days);
     }
-    for (const sample of bucket.samples) {
+    // Bounded work per read: a real day holds a few hundred blocks of a minute
+    // to a quarter hour, so more, or longer ones, are not walking data.
+    for (const sample of bucket.samples.slice(0, MAX_STEP_SAMPLES_PER_DAY)) {
       if (!('steps' in sample) || typeof sample.steps !== 'number') continue;
       if (!('seconds' in sample) || typeof sample.seconds !== 'number')
         continue;
-      if (sample.ex) continue;
+      if (sample.ex || sample.seconds > MAX_STEP_SAMPLE_SECONDS) continue;
       const seenKey = `${sample.t}|${sample.seconds}`;
       const providerSeen =
         seen.get(bucket.source_provider) ?? new Set<string>();
@@ -198,7 +210,11 @@ async function getStrain(
     reportRepository.getTrainingLoadSessions(userId, historyStart, day),
     heartRateZoneService.resolveZonesForUser(userId),
     // The day before the history too, for workouts that cross midnight.
-    reportRepository.getWorkoutClocks(userId, addDays(historyStart, -1), day),
+    reportRepository.getWorkoutClocks(
+      userId,
+      addDays(historyStart, -1),
+      addDays(day, 1)
+    ),
     getAllDayHeartRate(userId, day).catch((error) => {
       log('warn', `Could not read all-day heart rate for ${userId}:`, error);
       return [] as HrSample[];
