@@ -41,7 +41,6 @@ async function upsertHabitLog(
       `SELECT id FROM custom_categories
        WHERE id = $1
          AND user_id = $2
-         AND data_type = 'boolean'
          AND name <> ALL($3::text[])
        LIMIT 1`,
       [habitId, userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
@@ -100,7 +99,6 @@ async function getHabitHistory(
       WHERE cm.user_id = $1
         AND cm.category_id = $2
         AND cc.user_id = $1
-        AND cc.data_type = 'boolean'
         AND cc.name <> ALL($3::text[])
     `;
     const queryParams: unknown[] = [

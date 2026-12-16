@@ -345,7 +345,7 @@ describe('habitRepository', () => {
     expect(habitStatements().at(-1)).toBe('COMMIT');
   });
 
-  it('upsertHabitLog rejects non-boolean or owner-only categories', async () => {
+  it('upsertHabitLog rejects owner-only or missing categories', async () => {
     mockClient.query.mockResolvedValue({ rows: [] });
     await expect(
       habitRepository.upsertHabitLog(
