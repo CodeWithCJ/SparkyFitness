@@ -166,6 +166,40 @@ describe('coachNotificationText', () => {
     );
   });
 
+  it('reads a weekly review with no calorie target, and never shows a missing number', () => {
+    const weekly = (over: Record<string, unknown>) =>
+      coachNotificationText(
+        message(1, { builtin_key: 'weekly_review', ...over })
+      ).body;
+    expect(
+      weekly({
+        template_key: 'coaches.templates.weekly_review.weekly_no_target',
+        template_params: { days_logged: 6 },
+      })
+    ).toBe(
+      'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
+    );
+    // A message saved before that text existed, without the share it quotes.
+    expect(
+      weekly({
+        template_key: 'coaches.templates.weekly_review.weekly',
+        template_params: { days_logged: 6 },
+      })
+    ).toBe(
+      'No daily calorie target is set, so there is nothing to compare your 6 logged days with. Set one to see how closely you follow it.'
+    );
+    // Any other text still waiting for a number gives way to the saved text.
+    expect(
+      coachNotificationText(
+        message(1, {
+          builtin_key: 'nutrition',
+          template_key: 'coaches.templates.nutrition.protein_low',
+          template_params: {},
+        })
+      ).body
+    ).toBe('Message 1');
+  });
+
   it('falls back to the written text for a template this app does not know', () => {
     expect(
       coachNotificationText(

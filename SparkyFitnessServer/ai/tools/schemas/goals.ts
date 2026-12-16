@@ -1,16 +1,12 @@
 import { z } from 'zod';
-import { dateSchema, optionalDateSchema, withDayNote } from './common.js';
+import {
+  blankAsUndefined,
+  dateSchema,
+  goalNumber,
+  optionalDateSchema,
+  withDayNote,
+} from './common.js';
 
-// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
-// those into 0, which set_goals stores as a 0 goal, so they mean "not given".
-// An explicit 0 is still a 0; booleans and arrays are refused, not coerced.
-const blankAsUndefined = (v: unknown) =>
-  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
-const goalNumber = () =>
-  z.preprocess((v) => {
-    const value = blankAsUndefined(v);
-    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
-  }, z.coerce.number().min(0).optional());
 const customNutrients = () =>
   z.preprocess(
     (v) =>
@@ -69,6 +65,9 @@ const setGoalsSchema = z
     ),
     alcohol_g: goalNumber().describe(
       'Daily alcohol / pure ethanol ceiling (g). Default 28 g (~2 US standard drinks) when never set.'
+    ),
+    added_sugars: goalNumber().describe(
+      'Daily added sugars ceiling (g). No default: unset means no ceiling is tracked.'
     ),
     custom_nutrients: customNutrients().describe('Custom nutrient values'),
   })
@@ -137,6 +136,9 @@ export const manageGoalsInput = z.object({
   caffeine_mg: goalNumber().describe('set_goals: daily caffeine ceiling (mg)'),
   alcohol_g: goalNumber().describe(
     'set_goals: daily alcohol / pure ethanol ceiling (g)'
+  ),
+  added_sugars: goalNumber().describe(
+    'set_goals: daily added sugars ceiling (g)'
   ),
   // Custom nutrients as a map of name -> amount (numeric)
   custom_nutrients: customNutrients().describe(
