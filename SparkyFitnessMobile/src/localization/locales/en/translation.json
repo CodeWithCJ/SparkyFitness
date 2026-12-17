@@ -3580,6 +3580,9 @@
     },
     "photo": {
       "frameMeal": "Frame the whole meal",
+      "arScaleDetecting": "Detecting table...",
+      "arScaleReady": "Table scale ready",
+      "arScaleOff": "AR scale off",
       "notSetUp": "AI photo estimates aren't set up",
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
@@ -3604,6 +3607,7 @@
       "chooseLabelPhoto": "Choose label photo from library",
       "choosePhoto": "Choose photo from library",
       "howItWorks": "How photo estimation works",
+      "toggleArScale": "Toggle AR table scale",
       "back": "Go back",
       "flashlightOn": "Turn flashlight on",
       "flashlightOff": "Turn flashlight off",

@@ -2655,6 +2655,64 @@ describe('externalFoodSearchApi', () => {
       );
     });
 
+    test('sends scaleContext when AR table scale is provided', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        base64Image: 'AAAA',
+        mimeType: 'image/jpeg',
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            images: [{ image: 'AAAA', mime_type: 'image/jpeg' }],
+            scaleContext: {
+              frameWidthCm: 42,
+              frameHeightCm: 31.5,
+              cameraDistanceCm: 60,
+            },
+          }),
+        })
+      );
+    });
+
+    test('omits cameraDistanceCm from scaleContext when it is absent', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        base64Image: 'AAAA',
+        mimeType: 'image/jpeg',
+        scaleContext: { frameWidthCm: 42, frameHeightCm: 31.5 },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            images: [{ image: 'AAAA', mime_type: 'image/jpeg' }],
+            scaleContext: { frameWidthCm: 42, frameHeightCm: 31.5 },
+          }),
+        })
+      );
+    });
+
     test('serializes a multi-image images[] payload in request order', async () => {
       mockGetActiveServerConfig.mockResolvedValue(testConfig);
       mockFetch.mockResolvedValue({

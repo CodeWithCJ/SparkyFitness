@@ -21,8 +21,14 @@ import labelScanService, {
   type LabelScanErrorCategory,
 } from '../services/labelScanService.js';
 import foodPhotoEstimationService from '../services/foodPhotoEstimationService.js';
-import type { FoodPhotoEstimateErrorCode } from '@workspace/shared';
-import { isPublicFoodProvider } from '@workspace/shared';
+import type {
+  FoodPhotoEstimateErrorCode,
+  FoodPhotoScaleContext,
+} from '@workspace/shared';
+import {
+  foodPhotoScaleContextSchema,
+  isPublicFoodProvider,
+} from '@workspace/shared';
 import { backfillOffAllergens } from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
@@ -813,6 +819,9 @@ const MAX_PHOTO_IMAGES = (() => {
   const raw = Number(process.env.AI_PHOTO_ESTIMATE_MAX_IMAGES);
   return Number.isInteger(raw) && raw > 0 ? raw : 6;
 })();
+// Upper bound for a real-world AR scale measurement (100 m). Larger values are
+// rejected so a broken client cannot inject nonsense into the prompt.
+const MAX_SCALE_DIMENSION_CM = 10000;
 // Cap the combined base64 payload across all images. The per-image 8MB limit
 // alone allows up to MAX_PHOTO_IMAGES * 8MB, which (parsed, mapped, and
 // re-stringified for the provider) can spike memory enough to OOM a small box
@@ -841,8 +850,15 @@ router.post(
   authenticate,
   checkPermissionMiddleware('diary'),
   async (req, res, next) => {
-    const { image, mime_type, images, description, total_weight, weight_unit } =
-      req.body ?? {};
+    const {
+      image,
+      mime_type,
+      images,
+      description,
+      total_weight,
+      weight_unit,
+      scaleContext,
+    } = req.body ?? {};
 
     // Normalize to an array of { image, mime_type } entries. Accepts the
     // multi-image `images[]` shape or the legacy single `image`/`mime_type`
@@ -962,6 +978,37 @@ router.post(
       }
     }
 
+    // ARKit table-plane scale (#3131): optional, validated strictly so a
+    // malformed client value is rejected instead of reaching the prompt.
+    let parsedScaleContext: FoodPhotoScaleContext | undefined;
+    if (scaleContext !== undefined && scaleContext !== null) {
+      const scaleResult = foodPhotoScaleContextSchema.safeParse(scaleContext);
+      if (!scaleResult.success) {
+        return res.status(400).json({
+          error: 'Invalid scaleContext.',
+          code: 'INVALID_REQUEST',
+        });
+      }
+      const { frameWidthCm, frameHeightCm, cameraDistanceCm } =
+        scaleResult.data;
+      if (
+        frameWidthCm > MAX_SCALE_DIMENSION_CM ||
+        frameHeightCm > MAX_SCALE_DIMENSION_CM ||
+        (cameraDistanceCm !== undefined &&
+          cameraDistanceCm > MAX_SCALE_DIMENSION_CM)
+      ) {
+        return res.status(400).json({
+          error: 'Invalid scaleContext.',
+          code: 'INVALID_REQUEST',
+        });
+      }
+      parsedScaleContext = {
+        frameWidthCm,
+        frameHeightCm,
+        ...(cameraDistanceCm !== undefined ? { cameraDistanceCm } : {}),
+      };
+    }
+
     try {
       const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
       const result =
@@ -970,6 +1017,7 @@ router.post(
           userId: req.userId,
           description: typeof description === 'string' ? description : '',
           weightSlot,
+          scaleContext: parsedScaleContext,
           actorIsAdmin: isAdmin,
         });
       if (result.success) {
