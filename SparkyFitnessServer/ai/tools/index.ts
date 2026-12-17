@@ -10,6 +10,7 @@ import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import { withFixedActor } from '../../db/poolManager.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
 import { ERRORS, isPermissionDenied } from './errors.js';
+import { buildActivitySamplesTools } from './activitySamplesTools.js';
 import { buildAllergenTools } from './allergenTools.js';
 import { buildAskTools } from './askTools.js';
 import { buildCheckinTools } from './checkinTools.js';
@@ -110,6 +111,7 @@ const CATEGORY_BUILDERS: Record<
   exercise: [
     (u, tz) => buildExerciseTools(u, tz),
     (u, tz) => buildExerciseStatsTools(u, tz),
+    (u, tz) => buildActivitySamplesTools(u, tz),
     (u, tz) => buildWorkoutPlanTools(u, tz),
     (u, tz) => buildRunProgramTools(u, tz),
     (u, tz) => buildWorkoutSplitTools(u, tz),

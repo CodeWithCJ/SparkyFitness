@@ -490,3 +490,34 @@ export async function getWorkoutEntriesWithoutHeartRate(
     client.release();
   }
 }
+
+// 4. Entry headers, for choosing which activity's telemetry to read.
+export interface ExerciseEntryHeader {
+  id: string;
+  exercise_name: string | null;
+  entry_date: string;
+  entry_time: string | null;
+  /** IANA zone `entry_time` is in; null when unknown. */
+  record_timezone: string | null;
+  source: string | null;
+  duration_minutes: number | null;
+}
+
+export async function getExerciseEntryHeadersByDate(
+  userId: string,
+  entryDate: string
+): Promise<ExerciseEntryHeader[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, exercise_name, entry_date, entry_time, record_timezone, source, duration_minutes
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date = $2
+       ORDER BY entry_time ASC NULLS LAST, created_at ASC`,
+      [userId, entryDate]
+    )) as { rows: ExerciseEntryHeader[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
