@@ -15,7 +15,10 @@ import {
 } from '../../offline/collections';
 import { readSavedSingle } from '../../offline/foodLibrary';
 import { getOfflineDb } from '../../offline/db';
-import { accountGeneration } from '../../offline/accountGeneration';
+import {
+  accountGeneration,
+  savedCopyReadable,
+} from '../../offline/accountGeneration';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { getActiveServerConfigId } from '../storage';
 
@@ -75,10 +78,15 @@ export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
  * effort: the next successful list fetch replaces it anyway.
  */
 async function updateSavedReports(
+  generation: number,
   change: (reports: CustomReportResponse[]) => CustomReportResponse[]
 ): Promise<void> {
-  const generation = accountGeneration();
   try {
+    // The request was made by an earlier account, or a clean-up of the saved copy
+    // is pending: that copy is not this request's to change.
+    if (accountGeneration() !== generation || !(await savedCopyReadable())) {
+      return;
+    }
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId || accountGeneration() !== generation) return;
     const db = await getOfflineDb();
@@ -123,6 +131,7 @@ export async function saveCustomReport(
   body: SaveCustomReportBody,
   id?: string
 ): Promise<CustomReportResponse> {
+  const generation = accountGeneration();
   const raw = await apiFetch<unknown>({
     endpoint: id
       ? `/api/v2/custom-reports/${encodeURIComponent(id)}`
@@ -133,7 +142,7 @@ export async function saveCustomReport(
     body,
   });
   const saved = customReportResponseSchema.parse(raw);
-  await updateSavedReports((reports) =>
+  await updateSavedReports(generation, (reports) =>
     reports.some((report) => report.id === saved.id)
       ? reports.map((report) => (report.id === saved.id ? saved : report))
       : [...reports, saved]
@@ -142,13 +151,14 @@ export async function saveCustomReport(
 }
 
 export async function deleteCustomReport(id: string): Promise<void> {
+  const generation = accountGeneration();
   await apiFetch<void>({
     endpoint: `/api/v2/custom-reports/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'delete custom report',
     method: 'DELETE',
   });
-  await updateSavedReports((reports) =>
+  await updateSavedReports(generation, (reports) =>
     reports.filter((report) => report.id !== id)
   );
 }
