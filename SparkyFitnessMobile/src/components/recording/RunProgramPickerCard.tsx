@@ -43,7 +43,7 @@ const RunProgramPickerCard: React.FC<Props> = ({
     basic;
   const full = findProgram(program.id) ?? program;
   const outline = programOutline(full);
-  const isCurrent = currentId === program.id;
+  const isCurrent = versions.some((v) => v.id === currentId);
 
   return (
     <View
