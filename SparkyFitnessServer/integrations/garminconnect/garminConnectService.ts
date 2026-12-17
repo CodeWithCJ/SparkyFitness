@@ -695,6 +695,112 @@ function checkGarminMicroserviceHealth(): Promise<boolean> {
   return healthCheckInFlight;
 }
 
+/** A saved route as the Garmin service needs it to build a course. */
+interface CourseToSend {
+  name: string;
+  activity: string;
+  points: { lat: number; lon: number; alt?: number }[];
+}
+
+/**
+ * Like `garminServiceError`, but Garmin rejecting the person's own credentials
+ * (401 or 403) is reported as a 502 so a client never mistakes it for an
+ * expired Sparky session.
+ */
+function garminIntegrationError(message: string, error: unknown): Error {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  if (status === 401 || status === 403) {
+    return Object.assign(new Error(message, { cause: error }), {
+      statusCode: 502,
+    });
+  }
+  return garminServiceError(message, error);
+}
+
+/**
+ * Creates a course on the person's Garmin account from a saved route and
+ * returns Garmin's id for it, or null when Garmin gave none.
+ */
+async function pushCourse(
+  userId: string,
+  course: CourseToSend
+): Promise<number | null> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    // No retries: a lost answer after Garmin created the course would
+    // create a second one.
+    const response = await postWithRetry<{
+      course_id?: number | null;
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_course`,
+      {
+        user_id: userId,
+        tokens,
+        ...course,
+      },
+      0
+    );
+    if (response.data.new_tokens) {
+      // The course exists by now; a failure to keep refreshed tokens must not
+      // turn into a failed send.
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending a course:`,
+          saveError
+        );
+      }
+    }
+    return response.data.course_id ?? null;
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending a course for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send the route to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
+/**
+ * The heart rate zones configured on the person's Garmin account, one entry
+ * per sport profile.
+ */
+async function fetchHeartRateZones(userId: string): Promise<unknown[]> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      zones?: unknown[];
+      new_tokens?: GarminTokenPayload;
+    }>(`${GARMIN_MICROSERVICE_URL}/data/heart_rate_zones`, {
+      user_id: userId,
+      tokens,
+    });
+    if (response.data.new_tokens) {
+      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+    }
+    return response.data.zones ?? [];
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log(
+      'error',
+      `Error fetching heart rate zones for user ${userId}:`,
+      errorData
+    );
+    throw garminIntegrationError(
+      `Failed to read heart rate zones from Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 /**
  * One request to the microservice's root route. Never throws: any failure,
  * including a timeout, reads as unreachable.
@@ -945,12 +1051,14 @@ export {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,
   pushStrengthWorkout,
   pushStrengthPlan,
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
+  pushCourse,
 };
 
 export default {
@@ -964,10 +1072,12 @@ export default {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,
   pushStrengthWorkout,
   pushStrengthPlan,
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
+  pushCourse,
 };

@@ -19,13 +19,16 @@ from garminconnect import (
 from schemas import (
     GarminLoginRequest,
     HealthAndWellnessRequest,
+    HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
     NutritionDiaryRequest,
+    PushCourseRequest,
     PushRunWeekRequest,
     PushRunWorkoutRequest,
     PushStrengthPlanRequest,
     PushStrengthWorkoutRequest,
 )
+from course_push import push_course
 from strength import build_strength_workout
 from workout_publish import publish_workout, publish_workout_on_days
 from workouts import build_running_workout
@@ -60,6 +63,8 @@ router = APIRouter()
 
 MAX_CONCURRENT_GARMIN_REQUESTS = int(os.getenv("GARMIN_MAX_CONCURRENCY", "4"))
 garmin_concurrency_semaphore = asyncio.Semaphore(MAX_CONCURRENT_GARMIN_REQUESTS)
+# Shorter than the phone's 30 s request timeout, so a queued send gives up first.
+COURSE_QUEUE_WAIT_SECONDS = 20
 
 
 def _metric_counts(data) -> dict:
@@ -161,6 +166,77 @@ async def garmin_resume_login(request: Request):
         raise HTTPException(
             status_code=500, detail=f"An unexpected error occurred: {e}"
         )
+
+
+@router.post("/data/heart_rate_zones")
+async def get_heart_rate_zones(request_data: HeartRateZonesRequest):
+    """The heart rate zones configured on the person's Garmin account, per sport."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        zones = await safe_garmin_call(garmin.get_heart_rate_zones_v2)
+        return {
+            "status": "success",
+            "zones": zones or [],
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+@router.post("/data/push_course")
+async def push_course_route(request_data: PushCourseRequest):
+    """Create a course on the person's Garmin account from a Sparky route."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        route = {
+            "name": request_data.name,
+            "activity": request_data.activity,
+            "points": [point.model_dump() for point in request_data.points],
+        }
+        # Wait for a slot no longer than the caller will, and give up before
+        # starting: a send that starts after the caller has stopped waiting
+        # would create a course the person was told did not happen.
+        try:
+            await asyncio.wait_for(
+                garmin_concurrency_semaphore.acquire(), timeout=COURSE_QUEUE_WAIT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=503, detail="Garmin service is busy. Try again in a moment."
+            )
+        try:
+            course_id = await asyncio.to_thread(push_course, garmin, route)
+        finally:
+            garmin_concurrency_semaphore.release()
+        # The course exists now: never let refreshed-token handling turn the
+        # answer into an error.
+        try:
+            new_tokens = json.loads(garmin.client.dumps())
+        except Exception:
+            new_tokens = None
+        return {
+            "status": "success",
+            "course_id": course_id,
+            "new_tokens": new_tokens,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the course: {error}")
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
 
 
 @router.post("/data/health_and_wellness")

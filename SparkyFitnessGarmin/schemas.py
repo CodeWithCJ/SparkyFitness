@@ -7,6 +7,11 @@ class GarminLoginRequest(BaseModel):
     user_id: str
 
 
+class HeartRateZonesRequest(BaseModel):
+    user_id: str
+    tokens: str
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str
@@ -37,6 +42,21 @@ class NutritionDiaryRequest(BaseModel):
     end_date: str
     data_source: str | None = None
     save_mock_data: bool | None = None
+
+
+class CoursePoint(BaseModel):
+    lat: float
+    lon: float
+    alt: float | None = None
+
+
+class PushCourseRequest(BaseModel):
+    user_id: str
+    tokens: str
+    name: str
+    activity: str = "run"
+    # Matches the cap on a stored route; refused before login or thinning.
+    points: list[CoursePoint] = Field(max_length=2000)
 
 
 class RunWorkoutStep(BaseModel):
