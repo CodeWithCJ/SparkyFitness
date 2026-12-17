@@ -165,7 +165,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             style={{ opacity: pinnedIndex === 0 ? 0.3 : 1 }}
                             onPress={() => moveCustomReportPin(report.id, -1)}
                           >
-                            <Icon name="chevron-up" size={20} color={textSecondary} />
+                            <Icon
+                              name="chevron-up"
+                              size={20}
+                              color={textSecondary}
+                            />
                           </Pressable>
                           <Pressable
                             testID={`custom-report-down-${report.id}`}
@@ -189,7 +193,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             }}
                             onPress={() => moveCustomReportPin(report.id, 1)}
                           >
-                            <Icon name="chevron-down" size={20} color={textSecondary} />
+                            <Icon
+                              name="chevron-down"
+                              size={20}
+                              color={textSecondary}
+                            />
                           </Pressable>
                         </>
                       ) : null}
