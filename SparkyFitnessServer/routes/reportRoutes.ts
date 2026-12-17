@@ -19,6 +19,33 @@ import {
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+
+/**
+ * Verifies that the real signed-in actor (`req.authenticatedUserId`) has
+ * `reports` permission whenever `targetUserId` differs from the actor.
+ */
+async function ensureReportsPermission(
+  req: Request,
+  res: Response,
+  targetUserId: string
+): Promise<boolean> {
+  const actorId = req.authenticatedUserId || req.userId;
+  if (actorId && targetUserId !== actorId) {
+    const hasPermission = await canAccessUserData(
+      targetUserId,
+      'reports',
+      actorId
+    );
+    if (!hasPermission) {
+      res.status(403).json({
+        error:
+          'Forbidden: You do not have permission to view reports for this user.',
+      });
+      return false;
+    }
+  }
+  return true;
+}
 const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 /**
  * @swagger
@@ -55,25 +82,12 @@ router.get('/', authenticate, async (req, res, next) => {
         'Target User ID (explicit or context), start date, and end date are required.',
     });
   }
-  // Permission check only if explicit userId is provided that is different from req.userId
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const reportData = await reportService.getReportsData(
-      req.userId,
+      req.authenticatedUserId || req.userId,
       targetUserId,
       startDate,
       endDate
@@ -122,21 +136,8 @@ router.get('/mini-nutrition-trends', authenticate, async (req, res, next) => {
       error: 'Target User ID, start date, and end date are required.',
     });
   }
-  // Permission check if explicit userId provided
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const formattedResults = await reportService.getMiniNutritionTrends(
@@ -192,21 +193,8 @@ router.get(
         error: 'Target User ID, start date, and end date are required.',
       });
     }
-    // Permission check if explicit userId provided
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await { canAccessUserData }.canAccessUserData(
-        userId,
-        'reports',
-
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view reports for this user.',
-        });
-      }
+    if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+      return;
     }
     try {
       const formattedResults = await reportService.getNutritionTrendsWithGoals(
@@ -269,21 +257,8 @@ router.get('/exercise-dashboard', authenticate, async (req, res, next) => {
       error: 'Target User ID, start date, and end date are required.',
     });
   }
-  // Permission check if explicit userId provided
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const dashboardData = await reportService.getExerciseDashboardData(
@@ -341,18 +316,8 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
   }
-  if (userId && userId !== req.userId) {
-    const hasPermission = await canAccessUserData(
-      userId,
-      'reports',
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const data = await reportService.getTrainingConsistency(
@@ -432,18 +397,8 @@ const ownReportHandler =
     if (!targetUserId) {
       return res.status(400).json({ error: 'Target User ID is required.' });
     }
-    if (userId && userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        userId,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view reports for this user.',
-        });
-      }
+    if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+      return;
     }
     try {
       res.status(200).json(await load(req.userId, String(targetUserId)));

@@ -97,6 +97,17 @@ describe('permission gating (switched-context delegate without diary access)', (
     expect(googleHealthService.disconnectGoogleHealth).not.toHaveBeenCalled();
   });
 
+  it('returns 403 from /authorize in a switched/delegated context and does not build an authUrl', async () => {
+    actorState.switched = true;
+    const res = await request(app).get(
+      '/api/integrations/googlehealth/authorize'
+    );
+    expect(res.statusCode).toBe(403);
+    expect(
+      googleHealthIntegrationService.getAuthorizationUrl
+    ).not.toHaveBeenCalled();
+  });
+
   it('returns 403 from /callback in a switched/delegated context and does not exchange tokens', async () => {
     // /callback is self-only (requireSelfActor), not gated by
     // checkPermissionMiddleware/permissionState: account linking must never
