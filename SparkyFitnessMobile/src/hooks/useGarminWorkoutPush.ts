@@ -176,18 +176,14 @@ export function useSendStrengthPlanToGarmin() {
                 from: formatDateWithYear(result.from),
                 to: formatDateWithYear(result.to),
                 exercises: unmatched.join(', '),
-                defaultValue_one:
-                  '{{count}} workout from {{from}} to {{to}} is on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.',
-                defaultValue_other:
+                defaultValue:
                   '{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.',
               })
             : t('garminPush.planSentHint', {
                 count: days,
                 from: formatDateWithYear(result.from),
                 to: formatDateWithYear(result.to),
-                defaultValue_one:
-                  '{{count}} workout from {{from}} to {{to}} is on your Garmin calendar and will reach your watch with its next sync.',
-                defaultValue_other:
+                defaultValue:
                   '{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.',
               }),
       });

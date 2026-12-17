@@ -2003,7 +2003,9 @@ async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
             status_code=400, detail="Missing tokens, date or exercises."
         )
     try:
-        workout, unmatched = build_strength_workout(
+        # Matching exercise names is CPU work: keep it off the event loop.
+        workout, unmatched = await asyncio.to_thread(
+            build_strength_workout,
             request_data.name,
             [exercise.model_dump() for exercise in request_data.exercises],
         )
@@ -2061,8 +2063,10 @@ async def push_strength_plan(request_data: PushStrengthPlanRequest):
         for item in request_data.workouts:
             if not item.dates or not item.exercises:
                 raise ValueError("Each workout needs days and exercises.")
-            workout, unmatched = build_strength_workout(
-                item.name, [exercise.model_dump() for exercise in item.exercises]
+            workout, unmatched = await asyncio.to_thread(
+                build_strength_workout,
+                item.name,
+                [exercise.model_dump() for exercise in item.exercises],
             )
             built.append((item, workout, unmatched))
     except ValueError as error:

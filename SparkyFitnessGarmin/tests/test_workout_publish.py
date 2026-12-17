@@ -102,7 +102,10 @@ class PublishOnDaysTests(unittest.TestCase):
     def test_a_day_already_on_the_calendar_is_not_scheduled_again(self):
         garmin = FakeGarmin(
             workouts=[{"workoutName": "Plan W1D1", "workoutId": 7}],
-            scheduled=[{"workoutId": 7}],
+            scheduled=[
+                {"workoutId": 7, "date": "2026-12-07"},
+                {"workoutId": 7, "date": "2026-12-14"},
+            ],
         )
         result = publish_workout_on_days(garmin, WORKOUT, ["2026-12-07", "2026-12-14"])
         self.assertEqual([c for c in garmin.calls if c[0] == "schedule"], [])

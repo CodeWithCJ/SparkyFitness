@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GarminLoginRequest(BaseModel):
@@ -70,6 +70,11 @@ class PushRunWeekRequest(BaseModel):
     workouts: list[RunWorkoutItem]
 
 
+# Caps so one oversized workout cannot tie up the shared service.
+MAX_EXERCISES = 60
+MAX_SETS = 60
+
+
 class StrengthSet(BaseModel):
     reps: int | None = None
     weight_kg: float | None = None
@@ -79,7 +84,7 @@ class StrengthSet(BaseModel):
 
 class StrengthExercise(BaseModel):
     name: str
-    sets: list[StrengthSet] = []
+    sets: list[StrengthSet] = Field(default=[], max_length=MAX_SETS)
 
 
 class PushStrengthWorkoutRequest(BaseModel):
@@ -87,13 +92,13 @@ class PushStrengthWorkoutRequest(BaseModel):
     tokens: str
     name: str
     date: str  # YYYY-MM-DD, the day to schedule it on
-    exercises: list[StrengthExercise]
+    exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
 
 
 class StrengthPlanItem(BaseModel):
     name: str
-    dates: list[str]  # YYYY-MM-DD, every day to schedule it on
-    exercises: list[StrengthExercise]
+    dates: list[str] = Field(max_length=120)  # YYYY-MM-DD, every day to schedule it on
+    exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
 
 
 class PushStrengthPlanRequest(BaseModel):

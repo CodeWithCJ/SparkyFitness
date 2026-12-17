@@ -74,11 +74,18 @@ def publish_workout_on_days(
     first = publish_workout(garmin, workout, days[0])
     workout_id = first["workout_id"]
     scheduled = [days[0]] if not first["already_scheduled"] else []
-    for day in days[1:]:
-        if is_scheduled(garmin, workout_id, day):
-            continue
-        garmin.schedule_workout(workout_id, day)
-        scheduled.append(day)
+    if len(days) > 1:
+        # One calendar read for the whole range instead of one per day.
+        on_calendar = {
+            (str(entry.get("workoutId")), entry.get("date"))
+            for entry in garmin.get_scheduled_workouts_by_period(min(days), max(days))
+            or []
+        }
+        for day in days[1:]:
+            if (str(workout_id), day) in on_calendar:
+                continue
+            garmin.schedule_workout(workout_id, day)
+            scheduled.append(day)
     return {
         "workout_id": workout_id,
         "replaced": first["replaced"],

@@ -203,19 +203,24 @@ const num = z.coerce.number().nullable();
 /** What the push reads of a saved workout; weights are kilograms. */
 const presetForGarminSchema = z.object({
   name: z.string(),
-  exercises: z.array(
-    z.object({
-      exercise_name: z.string(),
-      sets: z.array(
-        z.object({
-          reps: num,
-          weight: num,
-          duration: num,
-          rest_time: num,
-        })
-      ),
-    })
-  ),
+  // Capped so one oversized preset cannot tie up the shared Garmin service.
+  exercises: z
+    .array(
+      z.object({
+        exercise_name: z.string(),
+        sets: z
+          .array(
+            z.object({
+              reps: num,
+              weight: num,
+              duration: num,
+              rest_time: num,
+            })
+          )
+          .max(60),
+      })
+    )
+    .max(60),
 });
 
 type PresetExercises = z.infer<typeof presetForGarminSchema>['exercises'];

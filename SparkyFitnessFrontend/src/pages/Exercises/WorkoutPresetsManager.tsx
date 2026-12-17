@@ -488,6 +488,7 @@ const WorkoutPresetsManager = () => {
       isExporting,
       user?.id,
       weightUnit,
+      timezone,
       garminLinked,
       isActingOnBehalf,
       isPushingToGarmin,
