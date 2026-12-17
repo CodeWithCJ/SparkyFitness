@@ -80,7 +80,7 @@ router.get('/', async (req, res, next) => {
  * /v2/run-program/next:
  *   get:
  *     summary: The next run program workout, compact
- *     description: Only the workout that is due next (its steps, no logs or other workouts), for clients with little memory such as a watch. `{ workout: null }` when there is no enabled program or it is finished.
+ *     description: 'Only the workout that is due next (its steps, no logs or other workouts), for clients with little memory such as a watch. `{ workout: null }` when there is no enabled program or it is finished.'
  *     tags: [Exercise]
  *     responses:
  *       200:

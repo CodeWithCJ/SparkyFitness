@@ -14,6 +14,16 @@ jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
   }),
 }));
 
+jest.mock('@/hooks/Exercises/useWorkoutPrograms', () => ({
+  useExportWorkoutProgramMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+  useImportWorkoutProgramMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, defaultOrValues?: string | Record<string, unknown>) =>
