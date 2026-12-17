@@ -914,7 +914,7 @@ export function labRangeStatus(
 
 /**
  * Lowercases a printed marker name and strips diacritics so Vietnamese names
- * match with or without dấu. `đ` is its own letter, not an accented `d`.
+ * match with or without diacritics. `đ` is its own letter, not an accented `d`.
  */
 export function foldLabMarkerName(name: string): string {
   return name
@@ -925,7 +925,7 @@ export function foldLabMarkerName(name: string): string {
     .replace(/\p{M}+/gu, '');
 }
 
-/** Finds the preset a printed marker name refers to (case- and dấu-insensitive). */
+/** Finds the preset a printed marker name refers to (case- and diacritic-insensitive). */
 export function findLabMarkerPreset(name: string): LabMarkerPreset | undefined {
   const needle = foldLabMarkerName(name);
   return LAB_MARKER_PRESETS.find(

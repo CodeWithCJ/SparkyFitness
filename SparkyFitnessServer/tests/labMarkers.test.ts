@@ -32,7 +32,7 @@ describe('findLabMarkerPreset', () => {
     expect(findLabMarkerPreset(' LDL-C ')?.key).toBe('ldl');
     expect(findLabMarkerPreset('vitamin_d')?.key).toBe('vitamin_d');
   });
-  it('matches Vietnamese report names, with or without dấu', () => {
+  it('matches Vietnamese report names, with or without diacritics', () => {
     expect(findLabMarkerPreset('Acid uric')?.key).toBe('uric_acid');
     expect(findLabMarkerPreset('Cholesterol toàn phần')?.key).toBe(
       'total_cholesterol'
@@ -49,7 +49,7 @@ describe('findLabMarkerPreset', () => {
   it('returns undefined for unknown markers', () => {
     expect(findLabMarkerPreset('not a marker')).toBeUndefined();
   });
-  it('lets the marker picker find a Vietnamese alias without dấu', () => {
+  it('lets the marker picker find a Vietnamese alias without diacritics', () => {
     const keys = (query: string) =>
       buildLabPickerOptions([], query)
         .filter((option) => option.kind === 'preset')
