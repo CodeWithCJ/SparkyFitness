@@ -8685,6 +8685,7 @@
       "intensity": "Intensity minutes",
       "intensityDetail": "Last 7 days, goal {{goal}}",
       "noChange": "No change in 4 weeks",
+      "noComparison": "Not enough history to compare",
       "up": "Up {{value}} in 4 weeks",
       "down": "Down {{value}} in 4 weeks"
     },

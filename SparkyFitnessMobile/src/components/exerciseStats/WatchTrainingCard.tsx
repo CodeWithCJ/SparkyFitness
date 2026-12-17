@@ -32,7 +32,12 @@ const WatchTrainingCard: React.FC<WatchTrainingCardProps> = ({ summary }) => {
   if (!summary) return null;
 
   const changeText = (score: WatchScore) => {
-    if (score.change == null || score.change === 0) {
+    if (score.change == null) {
+      return t('exerciseStatistics.watch.noComparison', {
+        defaultValue: 'Not enough history to compare',
+      });
+    }
+    if (score.change === 0) {
       return t('exerciseStatistics.watch.noChange', {
         defaultValue: 'No change in 4 weeks',
       });

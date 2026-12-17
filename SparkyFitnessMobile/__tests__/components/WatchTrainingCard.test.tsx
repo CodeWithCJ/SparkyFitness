@@ -51,11 +51,23 @@ describe('WatchTrainingCard', () => {
     expect(ready.getByText('Recovered')).toBeTruthy();
   });
 
-  it('shows a score with no change as such', () => {
+  it('does not claim no change when there is nothing to compare', () => {
     const screen = render(
       <WatchTrainingCard
         summary={summary({
           enduranceScore: { value: 6120, day: '2026-12-09', change: null },
+        })}
+      />
+    );
+    expect(screen.queryByText('No change in 4 weeks')).toBeNull();
+    expect(screen.getByText('Not enough history to compare')).toBeTruthy();
+  });
+
+  it('shows a score with no change as such', () => {
+    const screen = render(
+      <WatchTrainingCard
+        summary={summary({
+          enduranceScore: { value: 6120, day: '2026-12-09', change: 0 },
         })}
       />
     );

@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchDailyWatchMetrics } from '../services/api/measurementsApi';
-import { addDays, getTodayDate } from '../utils/dateUtils';
+import { addDays } from '../utils/dateUtils';
 import {
   WATCH_TRAINING_DAYS,
   watchTrainingSummary,
 } from '../utils/watchTraining';
 import { watchTrainingQueryKey } from './queryKeys';
+import { useToday } from './useDeviceClock';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 /**
@@ -16,7 +17,7 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  * background. `summary` is null when the account has none of them.
  */
 export function useWatchTraining(enabled = true) {
-  const today = getTodayDate();
+  const today = useToday();
   const startDate = addDays(today, -(WATCH_TRAINING_DAYS - 1));
   const query = useQuery({
     queryKey: watchTrainingQueryKey(startDate, today),
