@@ -207,3 +207,31 @@ CREATE TRIGGER update_daily_completeness_status_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 
+-- #4033: General-purpose daily/weekly journal notes, separate from symptoms.
+CREATE TABLE IF NOT EXISTS public.journal_entries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
+  entry_date DATE NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
+  entry_text TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT journal_entries_category_check
+    CHECK (category IN ('diet', 'weight', 'exercise', 'general')),
+  CONSTRAINT journal_entries_entry_text_not_blank
+    CHECK (char_length(btrim(entry_text)) > 0)
+);
+
+CREATE INDEX IF NOT EXISTS idx_journal_entries_user_date
+  ON public.journal_entries (user_id, entry_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_journal_entries_user_category_date
+  ON public.journal_entries (user_id, category, entry_date DESC);
+
+DROP TRIGGER IF EXISTS update_journal_entries_updated_at
+  ON public.journal_entries;
+CREATE TRIGGER update_journal_entries_updated_at
+  BEFORE UPDATE ON public.journal_entries
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+

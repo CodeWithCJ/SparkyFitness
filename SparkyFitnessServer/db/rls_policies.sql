@@ -103,6 +103,7 @@ BEGIN
     'water_intake',
     'water_intake_entries',
     'daily_completeness_status',
+    'journal_entries',
     'weekly_goal_plans',
     'workout_plan_assignment_sets',
     'workout_plan_template_assignments',
@@ -888,6 +889,7 @@ SELECT create_diary_policy('water_intake');
 SELECT create_diary_policy('water_intake_entries');
 -- Daily completeness markers and journal notes (#2503, #4033) follow diary access.
 SELECT create_diary_policy('daily_completeness_status');
+SELECT create_diary_policy('journal_entries');
 
 
 -- Library access tables

@@ -74,3 +74,20 @@ export const dailyCompletenessKeys = {
   day: (date: string) => [...dailyCompletenessKeys.all, 'day', date] as const,
 };
 
+export const journalKeys = {
+  all: ['journal'] as const,
+  lists: () => [...journalKeys.all, 'list'] as const,
+  list: (filters: {
+    startDate?: string;
+    endDate?: string;
+    category?: string;
+    search?: string;
+  }) =>
+    [
+      ...journalKeys.lists(),
+      filters.startDate ?? '',
+      filters.endDate ?? '',
+      filters.category ?? '',
+      filters.search ?? '',
+    ] as const,
+};

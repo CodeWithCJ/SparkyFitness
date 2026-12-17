@@ -4513,6 +4513,46 @@
       "shortNone": "None",
       "shortPartial": "Partial"
     },
+    "journal": {
+      "title": "Journal",
+      "composerLabel": "Journal note",
+      "placeholder": "Write a note about your day…",
+      "categoryLabel": "Note category",
+      "shortcutHint": "Ctrl/⌘ + Enter",
+      "save": "Save",
+      "categories": {
+        "general": "General",
+        "diet": "Diet",
+        "weight": "Weight",
+        "exercise": "Exercise"
+      },
+      "filterLabel": "Filter notes by category",
+      "filters": {
+        "all": "All"
+      },
+      "rangeLabel": "Date range",
+      "ranges": {
+        "today": "Today",
+        "week": "This Week",
+        "last30Days": "Last 30 Days"
+      },
+      "searchLabel": "Search notes",
+      "searchPlaceholder": "Search notes…",
+      "loading": "Loading notes…",
+      "loadError": "Failed to load journal notes.",
+      "retry": "Try again",
+      "emptyFiltered": "No notes match your search or filters.",
+      "empty": "No journal notes yet.",
+      "edit": "Edit note",
+      "editLabel": "Edit journal note",
+      "delete": "Delete note",
+      "confirmDelete": "Delete",
+      "cancel": "Cancel",
+      "saveChanges": "Save",
+      "saveError": "Failed to save the journal note.",
+      "updateError": "Failed to update the journal note.",
+      "deleteError": "Failed to delete the journal note."
+    },
     "nutritionSummary": "Nutrition Summary",
     "dailyEnergyGoal": "Daily Energy Goal",
     "waterIntake": "Water Intake",

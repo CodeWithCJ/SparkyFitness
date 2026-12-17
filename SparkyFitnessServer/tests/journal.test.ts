@@ -1,0 +1,318 @@
+import { vi, beforeEach, describe, expect, it } from 'vitest';
+// @ts-expect-error TS7016 supertest typing
+import request from 'supertest';
+import express from 'express';
+import type { PoolClient } from 'pg';
+import { v4 as uuidv4 } from 'uuid';
+import { getClient } from '../db/poolManager.js';
+import journalRoutes from '../routes/v2/journalRoutes.js';
+import {
+  createJournalEntry,
+  deleteJournalEntry,
+  getJournalEntries,
+  updateJournalEntry,
+} from '../services/journalService.js';
+import errorHandler from '../middleware/errorHandler.js';
+
+vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+vi.mock('../middleware/authMiddleware.js', () => ({
+  authenticate: (
+    req: express.Request,
+    _res: express.Response,
+    next: express.NextFunction
+  ) => {
+    req.userId = 'test-user-id';
+    req.authenticatedUserId = 'test-user-id';
+    next();
+  },
+}));
+
+const delegation = vi.hoisted(
+  () => new Map<string, { diary: boolean; reports: boolean }>()
+);
+
+vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
+  default: (
+    req: express.Request,
+    _res: express.Response,
+    next: express.NextFunction
+  ) => {
+    const target = req.header('x-target-user');
+    if (target) req.userId = target;
+    next();
+  },
+}));
+
+vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
+  default: vi.fn(
+    () =>
+      (
+        req: express.Request,
+        res: express.Response,
+        next: express.NextFunction
+      ) => {
+        if (req.userId === req.authenticatedUserId) return next();
+        const grant = delegation.get(String(req.userId));
+        const isWrite = req.method !== 'GET';
+        if (
+          !grant ||
+          (isWrite ? !grant.diary : !grant.diary && !grant.reports)
+        ) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+        next();
+      }
+  ),
+}));
+
+const app = express();
+app.use(express.json());
+app.use('/api/v2/journal', journalRoutes);
+app.use(errorHandler);
+
+const ENTRY_ID = uuidv4();
+const CREATED = '2026-12-15T08:30:00.000Z';
+const UPDATED = '2026-12-15T09:00:00.000Z';
+
+function entryRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: ENTRY_ID,
+    user_id: 'test-user-id',
+    entry_date: '2026-12-15',
+    category: 'general',
+    entry_text: 'Felt strong today',
+    created_at: CREATED,
+    updated_at: CREATED,
+    ...overrides,
+  };
+}
+
+const query = vi.fn();
+const release = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  delegation.clear();
+  query.mockReset();
+  release.mockReset();
+  vi.mocked(getClient).mockResolvedValue({
+    query,
+    release,
+  } as unknown as PoolClient);
+});
+
+describe('journal repository and service', () => {
+  it('creates an entry and maps the row to the API shape', async () => {
+    query.mockResolvedValueOnce({ rows: [entryRow()] });
+    const entry = await createJournalEntry('user-1', 'auth-1', {
+      entry_date: '2026-12-15',
+      category: 'general',
+      entry_text: 'Felt strong today',
+    });
+    expect(entry).toEqual({
+      id: ENTRY_ID,
+      entry_date: '2026-12-15',
+      category: 'general',
+      entry_text: 'Felt strong today',
+      created_at: CREATED,
+      updated_at: CREATED,
+    });
+    expect(query.mock.calls[0]?.[1]).toEqual([
+      'user-1',
+      '2026-12-15',
+      'general',
+      'Felt strong today',
+    ]);
+    expect(vi.mocked(getClient)).toHaveBeenCalledWith('user-1', 'auth-1');
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('filters, escapes search wildcards and orders newest first', async () => {
+    query.mockResolvedValueOnce({ rows: [entryRow()] });
+    const result = await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      category: 'diet',
+      search: '50%_!',
+    });
+    expect(result.entries).toHaveLength(1);
+    const sql = String(query.mock.calls[0]?.[0]);
+    expect(sql).toContain('entry_date >= $2::date');
+    expect(sql).toContain('entry_date <= $3::date');
+    expect(sql).toContain('category = $4');
+    expect(sql).toContain("entry_text ILIKE $5 ESCAPE '!'");
+    expect(sql).toContain('ORDER BY entry_date DESC, created_at DESC, id DESC');
+    expect(query.mock.calls[0]?.[1]).toEqual([
+      'user-1',
+      '2026-12-01',
+      '2026-12-15',
+      'diet',
+      '%50!%!_!!%',
+    ]);
+  });
+
+  it('rejects a reversed date range', async () => {
+    await expect(
+      getJournalEntries('user-1', 'user-1', {
+        startDate: '2026-12-16',
+        endDate: '2026-12-15',
+      })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(vi.mocked(getClient)).not.toHaveBeenCalled();
+  });
+
+  it('updates only supplied fields and returns null for a missing entry', async () => {
+    query.mockResolvedValueOnce({
+      rows: [entryRow({ entry_text: 'Edited', updated_at: UPDATED })],
+    });
+    const updated = await updateJournalEntry('user-1', 'user-1', ENTRY_ID, {
+      entry_text: 'Edited',
+    });
+    expect(updated?.entry_text).toBe('Edited');
+    const sql = String(query.mock.calls[0]?.[0]);
+    expect(sql).toContain('entry_text = $3');
+    expect(sql).not.toContain('category =');
+    expect(query.mock.calls[0]?.[1]).toEqual([ENTRY_ID, 'user-1', 'Edited']);
+
+    query.mockResolvedValueOnce({ rows: [] });
+    await expect(
+      updateJournalEntry('user-1', 'user-1', ENTRY_ID, { entry_text: 'X' })
+    ).resolves.toBeNull();
+  });
+
+  it('deletes only the user entry', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: ENTRY_ID }], rowCount: 1 });
+    await expect(
+      deleteJournalEntry('user-1', 'user-1', ENTRY_ID)
+    ).resolves.toBe(true);
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(
+      deleteJournalEntry('user-1', 'user-1', ENTRY_ID)
+    ).resolves.toBe(false);
+  });
+});
+
+describe('journal routes', () => {
+  it('lists entries with filters and tolerates cache-busting params', async () => {
+    query.mockResolvedValueOnce({ rows: [entryRow()] });
+    const res = await request(app).get(
+      '/api/v2/journal?startDate=2026-12-01&endDate=2026-12-15&category=general&search=strong&_=123'
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.entries).toEqual([
+      {
+        id: ENTRY_ID,
+        entry_date: '2026-12-15',
+        category: 'general',
+        entry_text: 'Felt strong today',
+        created_at: CREATED,
+        updated_at: CREATED,
+      },
+    ]);
+  });
+
+  it('rejects an invalid query category and reversed dates', async () => {
+    expect(
+      (await request(app).get('/api/v2/journal?category=unknown')).statusCode
+    ).toBe(400);
+    expect(
+      (
+        await request(app).get(
+          '/api/v2/journal?startDate=2026-12-16&endDate=2026-12-15'
+        )
+      ).statusCode
+    ).toBe(400);
+  });
+
+  it('creates with a default general category and rejects blank text', async () => {
+    query.mockResolvedValueOnce({ rows: [entryRow()] });
+    const ok = await request(app)
+      .post('/api/v2/journal')
+      .send({ entry_date: '2026-12-15', entry_text: 'Felt strong today' });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.body.id).toBe(ENTRY_ID);
+    expect(query.mock.calls[0]?.[1]).toEqual([
+      'test-user-id',
+      '2026-12-15',
+      'general',
+      'Felt strong today',
+    ]);
+
+    const blank = await request(app)
+      .post('/api/v2/journal')
+      .send({ entry_date: '2026-12-15', entry_text: '   ' });
+    expect(blank.statusCode).toBe(400);
+    expect(vi.mocked(getClient)).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates and deletes entries, returning 404 when missing', async () => {
+    query.mockResolvedValueOnce({
+      rows: [entryRow({ category: 'exercise', entry_text: '5k run' })],
+    });
+    const patched = await request(app)
+      .patch(`/api/v2/journal/${ENTRY_ID}`)
+      .send({ category: 'exercise', entry_text: '5k run' });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.body.category).toBe('exercise');
+
+    query.mockResolvedValueOnce({ rows: [] });
+    const missingPatch = await request(app)
+      .patch(`/api/v2/journal/${ENTRY_ID}`)
+      .send({ entry_text: 'Nothing' });
+    expect(missingPatch.statusCode).toBe(404);
+
+    expect(
+      (
+        await request(app)
+          .patch('/api/v2/journal/not-a-uuid')
+          .send({ entry_text: 'Nothing' })
+      ).statusCode
+    ).toBe(400);
+    expect(
+      (await request(app).patch(`/api/v2/journal/${ENTRY_ID}`).send({}))
+        .statusCode
+    ).toBe(400);
+
+    query.mockResolvedValueOnce({ rows: [{ id: ENTRY_ID }], rowCount: 1 });
+    const deleted = await request(app).delete(`/api/v2/journal/${ENTRY_ID}`);
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.body.success).toBe(true);
+
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    expect(
+      (await request(app).delete(`/api/v2/journal/${ENTRY_ID}`)).statusCode
+    ).toBe(404);
+  });
+
+  it('allows diary delegates to read/write and blocks reports-only writes', async () => {
+    delegation.set('owner-id', { diary: false, reports: true });
+    query.mockResolvedValueOnce({ rows: [] });
+    expect(
+      (
+        await request(app)
+          .get('/api/v2/journal')
+          .set('x-target-user', 'owner-id')
+      ).statusCode
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .post('/api/v2/journal')
+          .set('x-target-user', 'owner-id')
+          .send({ entry_date: '2026-12-15', entry_text: 'Note' })
+      ).statusCode
+    ).toBe(403);
+
+    delegation.set('owner-id', { diary: true, reports: false });
+    query.mockResolvedValueOnce({ rows: [entryRow()] });
+    const write = await request(app)
+      .post('/api/v2/journal')
+      .set('x-target-user', 'owner-id')
+      .send({ entry_date: '2026-12-15', entry_text: 'Note' });
+    expect(write.statusCode).toBe(201);
+    expect(vi.mocked(getClient)).toHaveBeenCalledWith(
+      'owner-id',
+      'test-user-id'
+    );
+  });
+});

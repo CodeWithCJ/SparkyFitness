@@ -246,6 +246,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     water_intake: 'diary',
     water_intake_entries: 'diary',
     daily_completeness_status: 'diary',
+    journal_entries: 'diary',
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',

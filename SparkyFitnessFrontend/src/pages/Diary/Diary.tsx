@@ -18,6 +18,7 @@ import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import ExerciseCard from './ExerciseCard';
 import DailyCompletenessBar from './DailyCompletenessBar';
+import JournalWidget from './JournalWidget';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { mealWidgetKey } from '@/utils/dashboardLayout';
 import {
@@ -32,6 +33,7 @@ import {
   Dumbbell,
   HeartPulse,
   Trophy,
+  BookOpen,
 } from 'lucide-react';
 import { DailyHealthMetricsCard } from '@/components/Health/DailyHealthMetricsCard';
 import { useDailyHealthMetrics } from '@/hooks/useGenericHealth';
@@ -616,6 +618,13 @@ const Diary = () => {
         render: () => <BloodAlcoholCard date={selectedDate} />,
       });
     }
+
+    list.push({
+      key: 'journal',
+      title: t('diary.journal.title', 'Journal'),
+      icon: BookOpen,
+      render: () => <JournalWidget date={selectedDate} />,
+    });
 
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
