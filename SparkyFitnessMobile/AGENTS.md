@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 SparkyFitness Mobile is a React Native 0.88 + Expo SDK 58 app for syncing Apple Health / Health Connect data with the SparkyFitness backend, tracking nutrition, hydration, fasting, measurements, exercise, saved foods, meal templates, custom exercises, workout presets, iOS / Android widgets, the active workout HUD, and the Sparky AI chat.
 
@@ -230,7 +230,7 @@ npx expo prebuild --clean
 ## Exercise, Workouts, And Fasting
 
 - Exercise and workout preset flows use `ExerciseSearch`, `PresetSearch`, detail/form screens, paginated/search hooks, mutation hooks, and shared workout payload helpers in `utils/workoutSession.ts`.
-- The suggested weight and reps of each set (the live placeholders, progression, deload, adaptive, ramp, saved warm-ups and machine stacks) are worked out in `@workspace/shared` (`shared/src/utils/setTargets.ts`); `utils/workoutSession.ts` re-exports them under their old names. Change the rules there, never in a copy here.
+- The suggested weight and reps of each set (the live placeholders, progression, deload, adaptive, ramp, saved warm-ups and machine stacks) are worked out in `@workspace/shared` (`shared/src/utils/setTargets.ts`); `utils/workoutSession.ts` re-exports them under their old names. What a live start from a preset is built from (its sets via `buildPresetStartExercises`, the Tabata/EMOM rounds via `expandTimedFormatSets`, `extractPlannedSetValues`, `keyLiveStartInputs` in `activeWorkoutStore.startWorkout`, `earlierSessionSetsOf`, `resolveWarmupOptions` and `withWarmupScaling`) is in `shared/src/utils/presetLiveStart.ts`, which the server's suggested-targets endpoint uses too; `buildPresetStartExercisesPayload` and `makeDefaultStartSet` only add the lifter's default rest. Change the rules there, never in a copy here.
 - Session responses are discriminated unions from `@workspace/shared`: preset workouts and individual activity sessions have different shapes. Keep detail/edit screens type-safe.
 - Workout/activity drafts are persisted by `workoutDraftService`; `useWorkoutForm`, `useActivityForm`, and `useDraftPersistence` own form state.
 - Exercise selection returns via `CommonActions.setParams` and a nonce pattern through `useSelectedExercise`.
