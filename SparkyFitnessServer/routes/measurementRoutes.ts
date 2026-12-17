@@ -1202,7 +1202,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomMeasurementEntry(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1347,7 +1348,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomCategory(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {

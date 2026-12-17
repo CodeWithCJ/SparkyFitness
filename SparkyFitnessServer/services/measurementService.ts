@@ -1677,7 +1677,12 @@ async function updateCustomCategory(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(authenticatedUserId: any, id: any) {
+async function deleteCustomCategory(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1691,6 +1696,21 @@ async function deleteCustomCategory(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom category.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categories =
+        await measurementRepository.getCustomCategories(authenticatedUserId);
+      const existing = categories.find(
+        (cat: { id: string; name?: string }) => cat.id === id
+      );
+      if (
+        !existing?.name ||
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom category.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomCategory(
       id,
@@ -2267,7 +2287,12 @@ async function upsertCustomMeasurementEntry(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
+async function deleteCustomMeasurementEntry(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const entryOwnerId =
       await measurementRepository.getCustomMeasurementOwnerId(
@@ -2281,6 +2306,18 @@ async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom measurement entry.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categoryName =
+        await measurementRepository.getCustomMeasurementCategoryName(
+          id,
+          authenticatedUserId
+        );
+      if (!categoryName || OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom measurement entry.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomMeasurement(
       id,

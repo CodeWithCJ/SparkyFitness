@@ -11,6 +11,10 @@ vi.mock('../models/measurementRepository.js', () => ({
     createCustomCategory: vi.fn(),
     getCustomCategoryOwnerId: vi.fn(),
     updateCustomCategory: vi.fn(),
+    deleteCustomCategory: vi.fn(),
+    getCustomMeasurementOwnerId: vi.fn(),
+    getCustomMeasurementCategoryName: vi.fn(),
+    deleteCustomMeasurement: vi.fn(),
   },
   WATER_ENTRY_CLIENT_ID_INDEX: 'idx_water_intake_entries_client_id',
 }));
@@ -216,5 +220,33 @@ describe('measurementService custom category isolation for delegates', () => {
       'menstruation_flow'
     );
     expect(ownerCat).toEqual(CATEGORIES[1]);
+  });
+
+  it('blocks delegates from deleting reproductive categories and their entries', async () => {
+    vi.mocked(measurementRepository.getCustomCategoryOwnerId).mockResolvedValue(
+      OWNER_ID as never
+    );
+    vi.mocked(
+      measurementRepository.getCustomMeasurementOwnerId
+    ).mockResolvedValue(OWNER_ID as never);
+    vi.mocked(
+      measurementRepository.getCustomMeasurementCategoryName
+    ).mockResolvedValue('menstruation_flow');
+
+    await expect(
+      measurementService.deleteCustomCategory(OWNER_ID, 'cat-flow', DELEGATE_ID)
+    ).rejects.toThrow(/Forbidden/);
+    expect(measurementRepository.deleteCustomCategory).not.toHaveBeenCalled();
+
+    await expect(
+      measurementService.deleteCustomMeasurementEntry(
+        OWNER_ID,
+        'entry-flow-1',
+        DELEGATE_ID
+      )
+    ).rejects.toThrow(/Forbidden/);
+    expect(
+      measurementRepository.deleteCustomMeasurement
+    ).not.toHaveBeenCalled();
   });
 });
