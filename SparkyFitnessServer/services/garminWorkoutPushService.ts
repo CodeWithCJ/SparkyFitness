@@ -234,6 +234,15 @@ function hasDistanceSets(exercises: PresetExercises): boolean {
   return exercises.some((exercise) => exercise.modality === 'weight_distance');
 }
 
+/**
+ * Only the person's own saved workouts are copied to their Garmin account: a
+ * family member's shared one is readable but not theirs to export.
+ */
+function isOwnPreset(row: unknown, userId: string): boolean {
+  const owner = (row as { user_id?: unknown } | null)?.user_id;
+  return owner === undefined || String(owner) === String(userId);
+}
+
 type PresetExercises = z.infer<typeof presetForGarminSchema>['exercises'];
 
 /** A saved workout's exercises as the Garmin service takes them (kg, blanks as null). */
@@ -275,6 +284,7 @@ export async function pushPresetToGarmin(
   date?: string
 ): Promise<PushStrengthWorkoutResult> {
   const row: unknown = await getWorkoutPresetById(presetId, userId);
+  if (!isOwnPreset(row, userId)) return { status: 'not_found' };
   const parsed = presetForGarminSchema.safeParse(row);
   // A saved workout that is there but over the size limits is not "missing".
   if (!parsed.success) return { status: row ? 'unsupported' : 'not_found' };
@@ -423,6 +433,7 @@ export async function pushWorkoutPlanToGarmin(
   for (const [presetId, days] of daysByPreset) {
     if (days.size === 0) continue;
     const row: unknown = await getWorkoutPresetById(presetId, userId);
+    if (!isOwnPreset(row, userId)) continue;
     const parsed = presetForGarminSchema.safeParse(row);
     if (!parsed.success) {
       // Over the size limits: say so instead of dropping it silently.
