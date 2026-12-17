@@ -6,6 +6,8 @@ const journalDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format.');
 
 export const JOURNAL_ENTRY_TEXT_MAX_LENGTH = 10000;
+export const JOURNAL_MAX_RANGE_DAYS = 367;
+export const JOURNAL_LIST_MAX_LIMIT = 200;
 
 const journalEntryTextSchema = z
   .string()
@@ -46,10 +48,16 @@ export type UpdateJournalEntryRequest = z.infer<
 
 export const JournalEntriesQuerySchema = z
   .object({
-    startDate: journalDateSchema.optional(),
-    endDate: journalDateSchema.optional(),
+    startDate: journalDateSchema,
+    endDate: journalDateSchema,
     category: JournalCategorySchema.optional(),
     search: z.string().trim().max(200).optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(JOURNAL_LIST_MAX_LIMIT)
+      .optional(),
     // React Native's fetch appends a cache-busting query key when asked.
     _: z.string().optional(),
   })

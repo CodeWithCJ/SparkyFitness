@@ -1249,8 +1249,7 @@ async function withFoodImportSlot<T>(
 async function importFoodsInBulkUnlocked(
   authenticatedUserId: string,
   foodDataArray: BulkImportFoodData[],
-  overwrite: boolean,
-  releaseSlot: () => void
+  overwrite: boolean
 ) {
   try {
     return await foodRepository.createFoodsInBulk(
@@ -1261,8 +1260,7 @@ async function importFoodsInBulkUnlocked(
         glycemic_index: food.glycemic_index || null,
         custom_nutrients: sanitizeCustomNutrients(food.custom_nutrients),
       })),
-      overwrite,
-      { onBeforeImageLocalization: releaseSlot }
+      overwrite
     );
   } catch (error) {
     log(
@@ -1293,13 +1291,8 @@ async function importFoodsInBulk(
       throw foodImportError('Each food must be an object.', 400);
     }
   }
-  return withFoodImportSlot(signedInUserIdOr(authenticatedUserId), (release) =>
-    importFoodsInBulkUnlocked(
-      authenticatedUserId,
-      foodDataArray,
-      overwrite,
-      release
-    )
+  return withFoodImportSlot(signedInUserIdOr(authenticatedUserId), () =>
+    importFoodsInBulkUnlocked(authenticatedUserId, foodDataArray, overwrite)
   );
 }
 async function getFoodsNeedingReview(authenticatedUserId: string) {

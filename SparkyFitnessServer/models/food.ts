@@ -1618,8 +1618,7 @@ interface DuplicateFoodRow {
 async function createFoodsInBulk(
   userId: string,
   foodDataArray: BulkImportFoodData[],
-  overwrite = false,
-  options: { onBeforeImageLocalization?: () => void } = {}
+  overwrite = false
 ) {
   if (!Array.isArray(foodDataArray)) {
     throw new ValidationError('Food data must be an array.');
@@ -2075,7 +2074,6 @@ async function createFoodsInBulk(
     await txClient.query('COMMIT');
     txClient.release();
     client = null;
-    options.onBeforeImageLocalization?.();
 
     // Pull provider-hosted images local, in small batches so a large import
     // doesn't open hundreds of simultaneous outbound connections. The

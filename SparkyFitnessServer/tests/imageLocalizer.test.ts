@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/imageDownloader.js', () => ({
   downloadImage: vi.fn(),
+  MAX_IMAGE_BYTES: 10 * 1024 * 1024,
 }));
 
 const { downloadImage } = await import('../utils/imageDownloader.js');
@@ -134,5 +135,54 @@ describe('localizeImages', () => {
       'https://cdn.example.com/bad.png',
       '/uploads/foods/food-1/ok.png',
     ]);
+  });
+
+  it('reserves each concurrent download from the shared byte budget', async () => {
+    const budget = { remainingBytes: 15 * 1024 * 1024 };
+    const seen: number[] = [];
+    const resolvers: Array<() => void> = [];
+    mockDownloadImage.mockImplementation(
+      (
+        _url: string,
+        _entityId: string,
+        _domain?: string,
+        options?: { maxBytes?: number; onBytes?: (bytes: number) => void }
+      ) => {
+        seen.push(options?.maxBytes ?? 0);
+        return new Promise<string>((resolve) => {
+          resolvers.push(() => {
+            options?.onBytes?.(1024 * 1024);
+            resolve('/uploads/foods/food-1/x.png');
+          });
+        });
+      }
+    );
+
+    const pending = localizeImages(
+      ['https://cdn.example.com/a.png', 'https://cdn.example.com/b.png'],
+      'food-1',
+      'foods',
+      { budget }
+    );
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    resolvers.forEach((resolve) => resolve());
+    await pending;
+
+    expect(seen).toEqual([10 * 1024 * 1024, 5 * 1024 * 1024]);
+    expect(budget.remainingBytes).toBe(13 * 1024 * 1024);
+  });
+
+  it('refunds a reservation when a download fails', async () => {
+    const budget = { remainingBytes: 5 * 1024 * 1024 };
+    mockDownloadImage.mockRejectedValue(new Error('too large'));
+
+    await localizeImages(
+      ['https://cdn.example.com/bad.png'],
+      'food-1',
+      'foods',
+      { budget }
+    );
+
+    expect(budget.remainingBytes).toBe(5 * 1024 * 1024);
   });
 });

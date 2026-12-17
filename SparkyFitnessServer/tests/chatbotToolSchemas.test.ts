@@ -1077,6 +1077,33 @@ describe('strict discriminated-union validation schemas', () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it('manageWorkoutPlansSchema rejects workout plan date ranges wider than the shared maximum', () => {
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Too Long',
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Far Future',
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe('ranged tool date limits', () => {

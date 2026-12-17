@@ -18,6 +18,7 @@ import {
   MAX_PLAN_ASSIGNMENTS,
   WORKOUT_PLAN_MAX_TOTAL_SETS,
 } from '@workspace/shared';
+import { toolDateRangeError } from '../ai/tools/schemas/common.js';
 
 export interface WorkoutPlanAssignmentSetInput {
   id?: number | string | null;
@@ -63,6 +64,25 @@ export interface UpdateWorkoutPlanTemplateInput {
   entry_mode?: 'prompt' | 'prefill';
   assignments?: WorkoutPlanAssignmentInput[] | null;
   currentClientDate?: string | null;
+}
+
+function toDayString(value: string | Date | null | undefined): string | null {
+  if (!value) return null;
+  return value instanceof Date
+    ? value.toISOString().slice(0, 10)
+    : String(value).slice(0, 10);
+}
+
+function assertWorkoutPlanDateRange(
+  startDate: string | Date | null | undefined,
+  endDate: string | Date | null | undefined,
+  today: string
+): void {
+  const end = toDayString(endDate);
+  if (!end) return;
+  const start = toDayString(startDate) ?? today;
+  const rangeError = toolDateRangeError(start, end);
+  if (rangeError) throw new Error(rangeError);
 }
 
 function assertWorkoutPlanAssignmentBounds(
@@ -159,6 +179,11 @@ async function createWorkoutPlanTemplate(
       userId
     );
   }
+  const today = await resolveTemplateStartDay(
+    userId,
+    planData.currentClientDate
+  );
+  assertWorkoutPlanDateRange(planData.start_date, planData.end_date, today);
   try {
     const newPlan =
       await workoutPlanTemplateRepository.createWorkoutPlanTemplate({
@@ -180,10 +205,6 @@ async function createWorkoutPlanTemplate(
       log(
         'info',
         `createWorkoutPlanTemplate service - New plan is active, weekly, and prefill, creating exercise entries from template ${newPlan.id}`
-      );
-      const today = await resolveTemplateStartDay(
-        userId,
-        planData.currentClientDate
       );
       await exerciseRepository.createExerciseEntriesFromTemplate(
         newPlan.id,
@@ -305,6 +326,11 @@ async function updateWorkoutPlanTemplate(
   const today = await resolveTemplateStartDay(
     userId,
     updateData.currentClientDate
+  );
+  assertWorkoutPlanDateRange(
+    updateData.start_date ?? existingTemplate?.start_date,
+    updateData.end_date ?? existingTemplate?.end_date,
+    today
   );
   // When a prefill plan is updated, remove the entries it generated so they
   // can be regenerated. A prompt or sequential plan never generates entries;

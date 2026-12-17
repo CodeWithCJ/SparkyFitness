@@ -49,7 +49,7 @@ describe('userRepository.updateUserStatus', () => {
     vi.clearAllMocks();
   });
 
-  it('deactivating revokes sessions and API keys and clears the cache', async () => {
+  it('deactivating clears ban expiry, revokes sessions and API keys and clears the cache', async () => {
     const client = mockClient();
     vi.mocked(getSystemClient).mockResolvedValue(client);
 
@@ -59,8 +59,8 @@ describe('userRepository.updateUserStatus', () => {
     const calls = callsOf(client);
     expect(calls.map((call) => call.sql)).toEqual([
       'BEGIN',
-      'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
-      'DELETE FROM "session" WHERE user_id = $1',
+      'UPDATE "user" SET banned = $1, ban_expires = NULL, updated_at = now() WHERE id = $2 RETURNING id',
+      'DELETE FROM "session" WHERE user_id = $1 OR impersonated_by = $1',
       'DELETE FROM public.api_key WHERE reference_id = $1',
       'COMMIT',
     ]);
@@ -81,7 +81,7 @@ describe('userRepository.updateUserStatus', () => {
     const calls = callsOf(client);
     expect(calls.map((call) => call.sql)).toEqual([
       'BEGIN',
-      'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
+      'UPDATE "user" SET banned = $1, ban_expires = NULL, updated_at = now() WHERE id = $2 RETURNING id',
       'COMMIT',
     ]);
     expect(calls[1].params).toEqual([false, USER_ID]);

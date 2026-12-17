@@ -14,10 +14,11 @@ import {
 import { journalKeys } from '@/api/keys/diary';
 
 export interface JournalFilters {
-  startDate?: string;
-  endDate?: string;
+  startDate: string;
+  endDate: string;
   category?: JournalCategory;
   search?: string;
+  limit?: number;
 }
 
 export const useJournalEntries = (filters: JournalFilters) => {

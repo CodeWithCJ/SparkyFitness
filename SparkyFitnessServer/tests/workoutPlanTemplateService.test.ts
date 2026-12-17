@@ -319,6 +319,19 @@ describe('workoutPlanTemplateService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('rejects a plan date range wider than the shared maximum', async () => {
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Too Long',
+          start_date: '2020-01-01',
+          end_date: '2026-12-31',
+        })
+      ).rejects.toThrow('Date range too large');
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).not.toHaveBeenCalled();
+    });
+
     it('creates active weekly plan with entry_mode prefill and materializes entries', async () => {
       const mockCreated = {
         id: TEMPLATE_ID,
@@ -543,6 +556,24 @@ describe('workoutPlanTemplateService', () => {
       expect(createExerciseEntriesFromTemplate).not.toHaveBeenCalled();
       expect(result.schedule_type).toBe('sequential');
       expect(result.regenerated_entries).toEqual({ removed: 2, created: 0 });
+    });
+
+    it('rejects an update date range wider than the shared maximum', async () => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateOwnerId
+      ).mockResolvedValue(USER_ID);
+
+      await expect(
+        workoutPlanTemplateService.updateWorkoutPlanTemplate(
+          USER_ID,
+          TEMPLATE_ID,
+          {
+            start_date: '2020-01-01',
+            end_date: '2026-12-31',
+          }
+        )
+      ).rejects.toThrow('Date range too large');
+      expect(updateWorkoutPlanTemplateWithClient).not.toHaveBeenCalled();
     });
 
     it('throws error when updating weekly plan with invalid day_of_week', async () => {

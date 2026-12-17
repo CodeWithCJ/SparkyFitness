@@ -1,5 +1,9 @@
 import { log } from '../config/logging.js';
-import { downloadImage, type ImageDomain } from './imageDownloader.js';
+import {
+  downloadImage,
+  MAX_IMAGE_BYTES,
+  type ImageDomain,
+} from './imageDownloader.js';
 
 /**
  * Normalizes a raw images value (jsonb column, request body, provider payload)
@@ -121,8 +125,16 @@ async function localizeImages(
         ) {
           return;
         }
-        if (options.budget && options.budget.remainingBytes <= 0) {
-          return;
+        let reservation: number | undefined;
+        if (options.budget) {
+          if (options.budget.remainingBytes <= 0) {
+            return;
+          }
+          reservation = Math.min(
+            options.budget.remainingBytes,
+            MAX_IMAGE_BYTES
+          );
+          options.budget.remainingBytes -= reservation;
         }
         try {
           const hasOptions =
@@ -130,14 +142,19 @@ async function localizeImages(
           localized[index] = hasOptions
             ? await downloadImage(image, entityId, domain, {
                 deadlineAt: options.deadlineAt,
-                maxBytes: options.budget?.remainingBytes,
+                maxBytes: reservation ?? MAX_IMAGE_BYTES,
                 onBytes: (bytes) => {
-                  if (options.budget) options.budget.remainingBytes -= bytes;
+                  if (options.budget && reservation !== undefined) {
+                    options.budget.remainingBytes += reservation - bytes;
+                  }
                 },
               })
             : await downloadImage(image, entityId, domain);
           changed = true;
         } catch (error) {
+          if (options.budget && reservation !== undefined) {
+            options.budget.remainingBytes += reservation;
+          }
           const message =
             error instanceof Error ? error.message : String(error);
           log(

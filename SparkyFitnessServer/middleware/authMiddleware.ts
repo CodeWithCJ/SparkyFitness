@@ -44,11 +44,35 @@ async function finishAuthentication<P extends ParamsDictionary>(
   res: Response,
   next: NextFunction,
   user: AuthenticatedUser,
-  apiKeyReadOnly: boolean
+  apiKeyReadOnly: boolean,
+  impersonatedBy?: string | null
 ) {
   if (isAccountBanned(user)) {
     log('warn', `Authentication: Refused deactivated account ${user.id}`);
     return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+  if (impersonatedBy) {
+    try {
+      const impersonator =
+        await userRepository.findAuthIdentityById(impersonatedBy);
+      if (!impersonator) {
+        log(
+          'warn',
+          `Authentication: Refused impersonation session started by deactivated account ${impersonatedBy}`
+        );
+        return res.status(403).json({ error: 'Account is deactivated.' });
+      }
+    } catch (error) {
+      log(
+        'error',
+        `Authentication: Failed to verify impersonator ${impersonatedBy}:`,
+        error
+      );
+      res.set('Retry-After', String(authUnavailableRetryAfterSeconds));
+      return res
+        .status(503)
+        .json({ error: 'Authentication is temporarily unavailable.' });
+    }
   }
   if (
     apiKeyReadOnly &&
@@ -178,12 +202,20 @@ const authenticate = async <P extends ParamsDictionary>(
       }
     }
     if (session && session.user) {
+      const impersonatedByRaw = (
+        session.session as { impersonatedBy?: unknown } | undefined
+      )?.impersonatedBy;
+      const impersonatedBy =
+        typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
+          ? impersonatedByRaw
+          : undefined;
       return finishAuthentication(
         req,
         res,
         next,
         session.user as AuthenticatedUser,
-        apiKeyReadOnly
+        apiKeyReadOnly,
+        impersonatedBy
       );
     }
   } catch (error) {

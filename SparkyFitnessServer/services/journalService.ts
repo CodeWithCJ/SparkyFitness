@@ -1,5 +1,7 @@
 import {
+  addDays,
   compareDays,
+  JOURNAL_MAX_RANGE_DAYS,
   type CreateJournalEntryRequest,
   type JournalEntriesListResponse,
   type JournalEntriesQuery,
@@ -15,19 +17,26 @@ function badRequest(message: string): Error {
 async function getJournalEntries(
   userId: string,
   authenticatedUserId: string | undefined,
-  filters: JournalEntriesQuery = {}
+  filters: Partial<JournalEntriesQuery> = {}
 ): Promise<JournalEntriesListResponse> {
-  if (
-    filters.startDate &&
-    filters.endDate &&
-    compareDays(filters.startDate, filters.endDate) > 0
-  ) {
+  const { startDate, endDate } = filters;
+  if (!startDate || !endDate) {
+    throw badRequest('startDate and endDate are required.');
+  }
+  if (compareDays(startDate, endDate) > 0) {
     throw badRequest('startDate must be on or before endDate.');
+  }
+  if (
+    compareDays(addDays(startDate, JOURNAL_MAX_RANGE_DAYS - 1), endDate) < 0
+  ) {
+    throw badRequest(
+      `Date range cannot exceed ${JOURNAL_MAX_RANGE_DAYS} days.`
+    );
   }
   const entries = await journalRepository.listJournalEntries(
     userId,
     authenticatedUserId,
-    filters
+    { ...filters, startDate, endDate }
   );
   return { entries };
 }

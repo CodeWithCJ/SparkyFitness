@@ -9,6 +9,7 @@ import {
   localDateToDay,
   setsDurationMinutes,
 } from '@workspace/shared';
+import { toolDateRangeError } from '../ai/tools/schemas/common.js';
 
 // Source stamped on every diary row that a prefill plan generates. Entries a
 // user logs from a plan session keep their own source ('manual', 'Manual',
@@ -103,6 +104,10 @@ async function createExerciseEntriesFromTemplate(
       'info',
       `createExerciseEntriesFromTemplate - Plan start_date: ${startDay}, end_date: ${endDay}`
     );
+    const rangeError = toolDateRangeError(startDay, endDay);
+    if (rangeError) {
+      throw new Error(rangeError);
+    }
     // Start from today if template start_date is in the past
     let currentDay = compareDays(startDay, today) < 0 ? today : startDay;
     // Rows still linked to an assignment at this point survived the cleanup in

@@ -148,14 +148,42 @@ describe('journal repository and service', () => {
       '2026-12-15',
       'diet',
       '%50!%!_!!%',
+      200,
+    ]);
+    expect(sql).toContain('LIMIT $6');
+  });
+
+  it('applies a caller-supplied row limit', async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      limit: 50,
+    });
+    const sql = String(query.mock.calls[0]?.[0]);
+    expect(sql).toContain('LIMIT $4');
+    expect(query.mock.calls[0]?.[1]).toEqual([
+      'user-1',
+      '2026-12-01',
+      '2026-12-15',
+      50,
     ]);
   });
 
-  it('rejects a reversed date range', async () => {
+  it('rejects missing, reversed and overly wide date ranges', async () => {
+    await expect(
+      getJournalEntries('user-1', 'user-1', {})
+    ).rejects.toMatchObject({ status: 400 });
     await expect(
       getJournalEntries('user-1', 'user-1', {
         startDate: '2026-12-16',
         endDate: '2026-12-15',
+      })
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      getJournalEntries('user-1', 'user-1', {
+        startDate: '2025-01-01',
+        endDate: '2026-12-31',
       })
     ).rejects.toMatchObject({ status: 400 });
     expect(vi.mocked(getClient)).not.toHaveBeenCalled();
@@ -211,10 +239,11 @@ describe('journal routes', () => {
     ]);
   });
 
-  it('rejects an invalid query category and reversed dates', async () => {
+  it('rejects an invalid query category, missing dates and reversed dates', async () => {
     expect(
       (await request(app).get('/api/v2/journal?category=unknown')).statusCode
     ).toBe(400);
+    expect((await request(app).get('/api/v2/journal')).statusCode).toBe(400);
     expect(
       (
         await request(app).get(
@@ -290,7 +319,7 @@ describe('journal routes', () => {
     expect(
       (
         await request(app)
-          .get('/api/v2/journal')
+          .get('/api/v2/journal?startDate=2026-12-01&endDate=2026-12-15')
           .set('x-target-user', 'owner-id')
       ).statusCode
     ).toBe(200);

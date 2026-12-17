@@ -497,13 +497,17 @@ async function updateUserStatus(userId: string, isActive: boolean) {
     const banned = !isActive;
     await client.query('BEGIN');
     const result = await client.query(
-      'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
+      'UPDATE "user" SET banned = $1, ban_expires = NULL, updated_at = now() WHERE id = $2 RETURNING id',
       [banned, userId]
     );
     if (result.rowCount > 0 && banned) {
       // Deactivation must cut off live credentials immediately: delete
-      // sessions and Better Auth API keys (keyed by reference_id = user id).
-      await client.query('DELETE FROM "session" WHERE user_id = $1', [userId]);
+      // sessions (including impersonation sessions this account started) and
+      // Better Auth API keys (keyed by reference_id = user id).
+      await client.query(
+        'DELETE FROM "session" WHERE user_id = $1 OR impersonated_by = $1',
+        [userId]
+      );
       await client.query('DELETE FROM public.api_key WHERE reference_id = $1', [
         userId,
       ]);

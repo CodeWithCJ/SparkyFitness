@@ -16,6 +16,7 @@ export const getJournalEntries = (
       endDate: filters.endDate,
       category: filters.category,
       search: filters.search,
+      limit: filters.limit,
     },
   });
 

@@ -24,6 +24,7 @@ vi.mock('../models/userRepository.js', () => ({
   default: {
     ensureUserInitialization: vi.fn().mockResolvedValue(undefined),
     updateUserLastLogin: vi.fn().mockResolvedValue(undefined),
+    findAuthIdentityById: vi.fn(),
   },
 }));
 
@@ -38,6 +39,7 @@ vi.mock('better-call', () => ({
 }));
 
 import { authenticate } from '../middleware/authMiddleware.js';
+import userRepository from '../models/userRepository.js';
 import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
 
 const API_KEY = 'k'.repeat(64);
@@ -94,6 +96,7 @@ describe('authenticate middleware: deactivated accounts', () => {
     clearApiKeySessionCache();
     mockGetSession.mockReset();
     mockGetApiKeyPermissions.mockReset().mockResolvedValue(null);
+    vi.mocked(userRepository.findAuthIdentityById).mockReset();
   });
 
   it('refuses a banned session cookie with 403', async () => {
@@ -166,6 +169,35 @@ describe('authenticate middleware: deactivated accounts', () => {
     const { res, next } = await run(`Bearer ${API_KEY}`);
 
     expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('refuses an impersonation session whose impersonator is deactivated', async () => {
+    mockGetSession.mockResolvedValue({
+      user: { id: 'target', name: 'Target', banned: false },
+      session: { id: 's1', impersonatedBy: 'admin-1' },
+    });
+    vi.mocked(userRepository.findAuthIdentityById).mockResolvedValue(null);
+
+    const { res, next } = await run(null);
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({ error: 'Account is deactivated.' });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the impersonator lookup errors', async () => {
+    mockGetSession.mockResolvedValue({
+      user: { id: 'target', name: 'Target', banned: false },
+      session: { id: 's1', impersonatedBy: 'admin-1' },
+    });
+    vi.mocked(userRepository.findAuthIdentityById).mockRejectedValue(
+      new Error('db down')
+    );
+
+    const { res, next } = await run(null);
+
+    expect(res.statusCode).toBe(503);
     expect(next).not.toHaveBeenCalled();
   });
 });

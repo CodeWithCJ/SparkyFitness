@@ -38,7 +38,7 @@ function domainUploadsDir(domain: ImageDomain): string {
 // Image URLs are externally sourced; download through the public-host guard and
 // accept only raster image types/sizes before writing under the served uploads dir.
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_REDIRECTS = 5;
 const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
   ['image/png', ['.png']],

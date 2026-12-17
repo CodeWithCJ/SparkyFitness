@@ -3,7 +3,13 @@ import {
   EXERCISE_ENTRY_MAX_SETS,
   MAX_PLAN_ASSIGNMENTS,
 } from '@workspace/shared';
-import { dateSchema, setTypeEnum, uuidSchema, withDayNote } from './common.js';
+import {
+  dateSchema,
+  setTypeEnum,
+  toolDateRangeError,
+  uuidSchema,
+  withDayNote,
+} from './common.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
 // a positive integer, not a UUID. z.coerce accepts the numeric string the model
@@ -19,6 +25,25 @@ const confirmedSchema = z
   .describe(
     'Must be true to apply the mutation (update/delete). If omitted or false, the tool returns a confirmation prompt and does not change anything.'
   );
+
+function planDateRangeError(value: {
+  start_date?: string;
+  end_date?: string;
+}): string | null {
+  if (!value.end_date) return null;
+  const start = value.start_date ?? new Date().toISOString().slice(0, 10);
+  return toolDateRangeError(start, value.end_date);
+}
+
+function refinePlanDateRange(
+  value: { start_date?: string; end_date?: string },
+  ctx: z.RefinementCtx
+): void {
+  const error = planDateRangeError(value);
+  if (error) {
+    ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+  }
+}
 
 export const workoutPlanSetSchema = z
   .object({
@@ -185,7 +210,8 @@ const createWorkoutPlanSchema = z
     sessions: workoutPlanSessionsInputSchema.optional(),
     assignments: workoutPlanSessionsInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refinePlanDateRange);
 
 const updateWorkoutPlanSchema = z
   .object({
@@ -202,7 +228,8 @@ const updateWorkoutPlanSchema = z
     sessions: workoutPlanSessionsInputSchema.optional(),
     assignments: workoutPlanSessionsInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refinePlanDateRange);
 
 const deleteWorkoutPlanSchema = z
   .object({

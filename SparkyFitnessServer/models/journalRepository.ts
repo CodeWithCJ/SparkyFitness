@@ -1,10 +1,11 @@
 import { getClient } from '../db/poolManager.js';
-import type {
-  CreateJournalEntryRequest,
-  JournalCategory,
-  JournalEntriesQuery,
-  JournalEntryResponse,
-  UpdateJournalEntryRequest,
+import {
+  JOURNAL_LIST_MAX_LIMIT,
+  type CreateJournalEntryRequest,
+  type JournalCategory,
+  type JournalEntriesQuery,
+  type JournalEntryResponse,
+  type UpdateJournalEntryRequest,
 } from '@workspace/shared';
 
 const JOURNAL_ENTRY_COLUMNS = `id, user_id, entry_date::text AS entry_date, category, entry_text,
@@ -49,7 +50,7 @@ export function escapeLikePattern(value: string): string {
 async function listJournalEntries(
   userId: string,
   authenticatedUserId: string | undefined,
-  filters: JournalEntriesQuery = {}
+  filters: JournalEntriesQuery
 ): Promise<JournalEntryResponse[]> {
   const client = await getClient(userId, authenticatedUserId);
   try {
@@ -72,11 +73,13 @@ async function listJournalEntries(
       params.push(`%${escapeLikePattern(search)}%`);
       conditions.push(`entry_text ILIKE $${params.length} ESCAPE '!'`);
     }
+    params.push(filters.limit ?? JOURNAL_LIST_MAX_LIMIT);
     const result = await client.query(
       `SELECT ${JOURNAL_ENTRY_COLUMNS}
          FROM journal_entries
         WHERE ${conditions.join(' AND ')}
-        ORDER BY entry_date DESC, created_at DESC, id DESC`,
+        ORDER BY entry_date DESC, created_at DESC, id DESC
+        LIMIT $${params.length}`,
       params
     );
     return (result.rows as JournalEntryRow[]).map(mapRow);
