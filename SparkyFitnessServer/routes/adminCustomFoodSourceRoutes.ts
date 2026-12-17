@@ -33,9 +33,9 @@ const enforceAdminCustomFoodSourceRateLimit: express.RequestHandler = (
 
 // Instance-wide admin-only configuration (#2455).
 // codeql[js/missing-rate-limiting] enforceAdminCustomFoodSourceRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
-router.use(authenticate);
-router.use(isAdmin);
+router.use(authenticate); // codeql[js/missing-rate-limiting] enforceAdminCustomFoodSourceRateLimit below bounds per-user requests; CodeQL only recognizes express-rate-limit.
 router.use(enforceAdminCustomFoodSourceRateLimit);
+router.use(isAdmin); // codeql[js/missing-rate-limiting] enforceAdminCustomFoodSourceRateLimit above bounds per-user requests; CodeQL only recognizes express-rate-limit.
 
 function handleRouteError(
   error: unknown,

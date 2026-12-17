@@ -119,6 +119,26 @@ describe('date-effective calorie-burn deduplication', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('checks only the range start and history change days for a wide range', async () => {
+    vi.mocked(
+      exerciseEntryRepository.getExerciseCalorieEntryRowsRange
+    ).mockResolvedValue([
+      row('manual-new', '2026-12-17', 'manual', '10:00', 200),
+      row('garmin-new', '2026-12-17', 'garmin', '10:10', 240),
+    ]);
+
+    const splits = await getDedupedDailyExerciseCalorieSplits(
+      USER,
+      '2000-01-01',
+      '2026-12-31'
+    );
+
+    expect(splits.map((split) => split.entry_date)).toEqual(['2026-12-17']);
+    expect(
+      exerciseEntryRepository.getExerciseCalorieEntryRowsRange
+    ).toHaveBeenCalledWith(USER, '2000-01-01', '2026-12-31');
+  });
+
   it('annotates a selected day with that day’s recorded mode', async () => {
     const sessions = [
       {

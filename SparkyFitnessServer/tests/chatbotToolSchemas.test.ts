@@ -4,10 +4,13 @@ import { zodSchema } from 'ai';
 import { z } from 'zod';
 import {
   DAY_TIMEZONE_NOTE,
+  MAX_TOOL_DATE_RANGE_DAYS,
   dateSchema,
   optionalDateSchema,
+  toolDateRangeError,
   withDayNote,
 } from '../ai/tools/schemas/common.js';
+import { exerciseDateRangeSchema } from '../ai/tools/exerciseTools.js';
 import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
@@ -1073,6 +1076,51 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('ranged tool date limits', () => {
+  it('rejects date ranges wider than the shared maximum', () => {
+    const start = '2020-01-01';
+    const end = '2026-12-31';
+    expect(toolDateRangeError(start, end)).toContain(
+      String(MAX_TOOL_DATE_RANGE_DAYS)
+    );
+    expect(
+      dailyReportSchema.safeParse({ start_date: start, end_date: end }).success
+    ).toBe(false);
+    expect(
+      GetHealthSummarySchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+    expect(
+      exerciseDateRangeSchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+  });
+
+  it('accepts a range within the maximum and rejects reversed ranges', () => {
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      GetHealthSummarySchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-12-31', '2026-01-01')).toContain(
+      'on or before'
+    );
   });
 });
 

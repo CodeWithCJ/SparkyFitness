@@ -24,7 +24,8 @@ export async function getAdaptiveActivityCalories(
   endDate: string,
   measurements: readonly ActivityCheckIn[],
   includeCheckin = true,
-  dedupMode?: CalorieBurnDedupMode | CalorieBurnDedupModeResolver
+  dedupMode?: CalorieBurnDedupMode | CalorieBurnDedupModeResolver,
+  dedupCandidateDays?: readonly string[]
 ): Promise<Map<string, number>> {
   const resolveMode: CalorieBurnDedupModeResolver | undefined =
     typeof dedupMode === 'function'
@@ -37,7 +38,8 @@ export async function getAdaptiveActivityCalories(
       userId,
       startDate,
       endDate,
-      resolveMode
+      resolveMode,
+      dedupCandidateDays
     ),
     includeCheckin
       ? measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(

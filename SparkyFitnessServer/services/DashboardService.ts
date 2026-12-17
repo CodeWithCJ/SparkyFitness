@@ -7,6 +7,7 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
   preferencesOnDay,
 } from './calorieRuleHistoryService.js';
 import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
@@ -96,7 +97,8 @@ async function getDashboardStats(
       date,
       date,
       (day) =>
-        calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
+        calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
+      calorieRuleChangeDays(calorieRuleHistory, date, date)
     );
     const split = exerciseSplits[0];
     const exercise = {

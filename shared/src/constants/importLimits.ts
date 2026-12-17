@@ -4,6 +4,13 @@
  */
 export const FOOD_DIARY_IMPORT_MAX_ROWS = 5000;
 export const EXERCISE_IMPORT_MAX_ROWS = 2000;
+/** Sets one imported exercise entry may carry. */
+export const EXERCISE_IMPORT_MAX_SETS_PER_ENTRY = 200;
+/** Activity detail rows one imported exercise entry may carry. */
+export const EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY = 100;
+/** Sets plus activity detail rows one exercise import request may carry in all. */
+export const EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS =
+  EXERCISE_IMPORT_MAX_ROWS * 10;
 /** Image URLs one imported exercise may list. */
 export const EXERCISE_IMPORT_MAX_IMAGES_PER_ROW = 10;
 /** Image URLs one exercise import request may list in all. */

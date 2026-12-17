@@ -7,6 +7,7 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
   preferencesOnDay,
 } from './calorieRuleHistoryService.js';
 import bmrService from './bmrService.js';
@@ -375,7 +376,12 @@ async function calculateAdaptiveTdee(
                   currentPreferences,
                   calorieRuleHistory,
                   day
-                )
+                ),
+              calorieRuleChangeDays(
+                calorieRuleHistory,
+                startDateStr,
+                endDateStr
+              )
             )
           : undefined,
       },
@@ -497,7 +503,12 @@ async function calculateAdaptiveTdeeRange(
           checkInMeasurements || [],
           true,
           (day) =>
-            calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
+            calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
+          calorieRuleChangeDays(
+            calorieRuleHistory,
+            fetchStartDateStr,
+            endDateStr
+          )
         )
       : undefined;
 

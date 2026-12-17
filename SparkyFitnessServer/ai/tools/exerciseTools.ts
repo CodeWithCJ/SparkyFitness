@@ -84,7 +84,12 @@ import {
   dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
-import { flagSchema, optionalDateSchema } from './schemas/common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  flagSchema,
+  optionalDateSchema,
+  toolDateRangeError,
+} from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { ValidationError } from '../../utils/errors.js';
@@ -922,12 +927,13 @@ function exerciseDateRange(
     end_date?: string;
   },
   tz: string
-): { startDate: string; endDate: string } {
+): { startDate: string; endDate: string; error?: string } {
   const today = todayInZone(tz);
   const date = query.date || undefined;
   const startDate = date || query.start_date || today;
   const endDate = date || query.end_date || startDate;
-  return { startDate, endDate };
+  const error = toolDateRangeError(startDate, endDate);
+  return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
 // Renders a row's bare-DATE entry_date as a calendar-day string for JSON
@@ -1551,11 +1557,23 @@ async function getExerciseProgress(
 }
 
 // Standalone domain tools.
-const exerciseDateRangeSchema = z.object({
-  date: optionalDateSchema,
-  start_date: optionalDateSchema,
-  end_date: optionalDateSchema,
-});
+export const exerciseDateRangeSchema = z
+  .object({
+    date: optionalDateSchema,
+    start_date: optionalDateSchema,
+    end_date: optionalDateSchema,
+  })
+  .refine(
+    (value) =>
+      !!value.date ||
+      !value.start_date ||
+      !value.end_date ||
+      toolDateRangeError(value.start_date, value.end_date) === null,
+    {
+      message: `Date range too large (maximum ${MAX_TOOL_DATE_RANGE_DAYS} days).`,
+      path: ['end_date'],
+    }
+  );
 
 const exercisePaginationSchema = z.object({
   limit: z.number().int().min(1).max(500).optional(),
@@ -1606,13 +1624,13 @@ const recentExerciseEntriesSchema = z.object({
 });
 
 const exerciseUsageSchema = exerciseDateRangeSchema
-  .merge(exercisePaginationSchema)
+  .safeExtend(exercisePaginationSchema.shape)
   .extend({
     exercise_id: z.string().min(1),
   });
 
 const exerciseProgressSchema = exerciseDateRangeSchema
-  .merge(exercisePaginationSchema)
+  .safeExtend(exercisePaginationSchema.shape)
   .extend({
     exercise_id: z.string().optional(),
     exercise_name: z.string().optional(),
@@ -3334,7 +3352,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
+          const { startDate, endDate, error } = exerciseDateRange(
+            parsed.data,
+            tz
+          );
+          if (error) return ERRORS.VALIDATION(error);
           const { limit, offset } = normalizePagination(
             parsed.data.limit,
             parsed.data.offset
@@ -3396,7 +3418,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
+          const { startDate, endDate, error } = exerciseDateRange(
+            parsed.data,
+            tz
+          );
+          if (error) return ERRORS.VALIDATION(error);
           const rows = await exerciseEntryDb.getDailyExerciseTotalsRange(
             userId,
             startDate,
@@ -3487,7 +3513,8 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
         }
         try {
           const { exercise_id, ...query } = parsed.data;
-          const { startDate, endDate } = exerciseDateRange(query, tz);
+          const { startDate, endDate, error } = exerciseDateRange(query, tz);
+          if (error) return ERRORS.VALIDATION(error);
           const { limit, offset } = normalizePagination(
             query.limit,
             query.offset

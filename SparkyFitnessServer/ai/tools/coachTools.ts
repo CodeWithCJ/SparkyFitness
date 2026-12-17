@@ -17,6 +17,7 @@ import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
+import { toolDateRangeError } from './schemas/common.js';
 import { getResolvedExerciseCaloriesTotal } from '../../services/exerciseCalorieRangeService.js';
 import { dayString, formatSuccess, localDateTime } from './formatting.js';
 import {
@@ -628,6 +629,11 @@ export function buildCoachTools(userId: string, tz: string) {
         if (!parsed.success) {
           return formatZodError(parsed.error);
         }
+        const rangeError = toolDateRangeError(
+          parsed.data.start_date!,
+          parsed.data.end_date || parsed.data.start_date!
+        );
+        if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {
           const result = await getHealthSummary(
             userId,

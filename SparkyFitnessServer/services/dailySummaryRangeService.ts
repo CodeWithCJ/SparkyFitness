@@ -7,6 +7,7 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
   preferencesOnDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
@@ -177,7 +178,9 @@ export async function getDailySummaryRange({
     targetUserId,
     startDate,
     endDate,
-    (day) => calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
+    (day) =>
+      calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
+    calorieRuleChangeDays(calorieRuleHistory, startDate, endDate)
   );
 
   const eatenByDate = new Map<string, number>();

@@ -6,6 +6,7 @@ import exerciseEntryDb from '../../models/exerciseEntry.js';
 import measurementRepository from '../../models/measurementRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
+import { toolDateRangeError } from './schemas/common.js';
 import { dayString, formatJsonResult, roundEnergy } from './formatting.js';
 import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorieRangeService.js';
 import { getNutritionalSummaryRows, getWaterHistoryRows } from './foodTools.js';
@@ -222,6 +223,9 @@ export function buildReportTools(userId: string, tz: string) {
         if (!parsed.success) {
           return formatZodError(parsed.error);
         }
+        const range = reportDateRange(parsed.data, tz);
+        const rangeError = toolDateRangeError(range.startDate, range.endDate);
+        if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {
           const data = await getDailyReport(userId, tz, parsed.data);
           return formatJsonResult(data);

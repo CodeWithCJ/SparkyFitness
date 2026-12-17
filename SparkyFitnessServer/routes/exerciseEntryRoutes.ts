@@ -23,6 +23,7 @@ import {
   demoUploadGuard,
 } from '../middleware/demoGuardMiddleware.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { isValidUuid } from '../utils/uuidUtils.js';
 import { fileURLToPath } from 'url';
 import {
@@ -44,6 +45,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+const exerciseImportRateLimiter = createUserRateLimiter(10, 10 * 60_000);
+const enforceExerciseImportRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = exerciseImportRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many exercise import requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
   : path.join(__dirname, '../uploads');
@@ -1925,46 +1944,52 @@ router.delete('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Failed to import exercise entries.
  */
-router.post('/import-history-csv', authenticate, async (req, res, next) => {
-  try {
-    const { entries } = req.body;
-    if (!entries || !Array.isArray(entries)) {
-      return res
-        .status(400)
-        .json({ error: 'Invalid data format. Expected an array of entries.' });
-    }
-    if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
-      return res.status(400).json({
-        error: `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
-      });
-    }
-    const result = await exerciseEntryService.importExerciseEntriesFromCsv(
-      req.userId,
+// codeql[js/missing-rate-limiting] enforceExerciseImportRateLimit (createUserRateLimiter) bounds per-user imports; CodeQL only recognizes express-rate-limit.
+router.post(
+  '/import-history-csv',
+  authenticate,
+  enforceExerciseImportRateLimit,
+  async (req, res, next) => {
+    try {
+      const { entries } = req.body;
+      if (!entries || !Array.isArray(entries)) {
+        return res.status(400).json({
+          error: 'Invalid data format. Expected an array of entries.',
+        });
+      }
+      if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+        return res.status(400).json({
+          error: `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
+        });
+      }
+      const result = await exerciseEntryService.importExerciseEntriesFromCsv(
+        req.userId,
 
-      req.originalUserId || req.userId,
-      entries
-    );
-    res.status(201).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.status === 400) {
-      return res.status(400).json({
-        error:
-          error instanceof Error ? error.message : 'Invalid import request.',
-      });
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.status === 409) {
-      return (
-        res
-          .status(409)
-          // @ts-expect-error TS(2571): Object is of type 'unknown'.
-          .json({ error: error.message, details: error.details })
+        req.originalUserId || req.userId,
+        entries
       );
+      res.status(201).json(result);
+    } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 400) {
+        return res.status(400).json({
+          error:
+            error instanceof Error ? error.message : 'Invalid import request.',
+        });
+      }
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 409) {
+        return (
+          res
+            .status(409)
+            // @ts-expect-error TS(2571): Object is of type 'unknown'.
+            .json({ error: error.message, details: error.details })
+        );
+      }
+      next(error);
     }
-    next(error);
   }
-});
+);
 // Memory storage: FIT files are decoded from the buffer and never hit disk.
 // Real activity files are ~0.1-5MB; the limits bound worst-case buffering.
 // No fileFilter — a filter error aborts the whole batch, so non-FIT files are

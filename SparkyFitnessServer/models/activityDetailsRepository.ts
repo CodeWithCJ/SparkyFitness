@@ -74,6 +74,19 @@ async function createActivityDetail(userId: any, detail: any) {
     client.release();
   }
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function createActivityDetails(userId: any, details: any[]) {
+  const client = await getClient(userId);
+  try {
+    const rows = [];
+    for (const detail of details) {
+      rows.push(await _createActivityDetailWithClient(client, detail));
+    }
+    return rows;
+  } finally {
+    client.release();
+  }
+}
 /** One provider detail of a synced workout entry, as a sync writes it. */
 interface SyncedActivityDetail {
   exercise_entry_id: string;
@@ -416,6 +429,7 @@ async function deleteActivityDetailsByEntryIdAndProvider(
   }
 }
 export { createActivityDetail };
+export { createActivityDetails };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
@@ -426,6 +440,7 @@ export { deleteActivityDetailsByEntryIdAndProvider };
 export { _deleteActivityDetailsByEntryIdAndProviderWithClient };
 export default {
   createActivityDetail,
+  createActivityDetails,
   replaceActivityDetail,
   _createActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,

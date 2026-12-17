@@ -6,8 +6,11 @@ import {
   buildDailyExerciseCalorieSplitRows,
   resolveCalorieBurnDedupMode,
 } from './calorieBalanceService.js';
-import { calorieBurnDedupModeOnDay } from './calorieRuleHistoryService.js';
-import { addDays, type ExerciseSessionResponse } from '@workspace/shared';
+import {
+  calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
+} from './calorieRuleHistoryService.js';
+import type { ExerciseSessionResponse } from '@workspace/shared';
 import type { CalorieBurnDedupMode } from '@workspace/shared';
 import type { DailyExerciseCalorieSplit } from '../models/exerciseEntry.js';
 
@@ -19,7 +22,10 @@ async function loadCalorieBurnDedupModeResolver(
   userId: string,
   startDate: string,
   endDate: string
-): Promise<CalorieBurnDedupModeResolver> {
+): Promise<{
+  modeOnDay: CalorieBurnDedupModeResolver;
+  candidateDays: string[];
+}> {
   const [preferences, history] = await Promise.all([
     preferenceRepository.getUserPreferences(userId),
     calorieRuleHistoryRepository.getCalorieRuleHistory(
@@ -28,7 +34,10 @@ async function loadCalorieBurnDedupModeResolver(
       endDate
     ),
   ]);
-  return (day) => calorieBurnDedupModeOnDay(preferences, history, day);
+  return {
+    modeOnDay: (day) => calorieBurnDedupModeOnDay(preferences, history, day),
+    candidateDays: calorieRuleChangeDays(history, startDate, endDate),
+  };
 }
 
 /**
@@ -47,26 +56,35 @@ export async function getCalorieBurnDedupModeOnDay(
   userId: string,
   day: string
 ): Promise<CalorieBurnDedupMode> {
-  const resolver = await loadCalorieBurnDedupModeResolver(userId, day, day);
-  return resolver(day);
+  const { modeOnDay } = await loadCalorieBurnDedupModeResolver(
+    userId,
+    day,
+    day
+  );
+  return modeOnDay(day);
 }
 
 export async function getDedupedDailyExerciseCalorieSplits(
   userId: string,
   startDate: string,
   endDate: string,
-  resolveMode?: CalorieBurnDedupModeResolver
+  resolveMode?: CalorieBurnDedupModeResolver,
+  candidateDays?: readonly string[]
 ): Promise<DailyExerciseCalorieSplit[]> {
-  const modeOnDay =
-    resolveMode ??
-    (await loadCalorieBurnDedupModeResolver(userId, startDate, endDate));
-  let anyNonOffDay = false;
-  for (let day = startDate; day <= endDate; day = addDays(day, 1)) {
-    if (modeOnDay(day) !== 'off') {
-      anyNonOffDay = true;
-      break;
-    }
+  let modeOnDay = resolveMode;
+  let days = candidateDays;
+  if (!modeOnDay) {
+    const loaded = await loadCalorieBurnDedupModeResolver(
+      userId,
+      startDate,
+      endDate
+    );
+    modeOnDay = loaded.modeOnDay;
+    days = loaded.candidateDays;
   }
+  const anyNonOffDay = (days && days.length > 0 ? days : [startDate]).some(
+    (day) => modeOnDay!(day) !== 'off'
+  );
   if (!anyNonOffDay) {
     return exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
       userId,

@@ -2,7 +2,12 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import preferenceRepository from '../models/preferenceRepository.js';
-import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
+import {
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
+} from '@workspace/shared';
 import { importExerciseEntriesFromCsv } from '../services/exerciseEntryService.js';
 
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
@@ -26,6 +31,7 @@ vi.mock('../models/workoutPresetRepository', () => ({
 vi.mock('../models/activityDetailsRepository', () => ({
   default: {
     createActivityDetail: vi.fn(),
+    createActivityDetails: vi.fn(),
   },
 }));
 vi.mock('../models/preferenceRepository', () => ({
@@ -74,6 +80,96 @@ describe('importExerciseEntriesFromCsv set durations', () => {
       exerciseRepository.findExerciseByNameAndUserId
     ).not.toHaveBeenCalled();
     expect(exerciseEntryRepository.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-array sets and activity_details before writing', async () => {
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, [
+        {
+          entry_date: '2026-07-01',
+          exercise_name: 'Run',
+          sets: 'not-an-array',
+        },
+      ])
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Invalid sets'),
+    });
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, [
+        {
+          entry_date: '2026-07-01',
+          exercise_name: 'Run',
+          sets: [],
+          activity_details: { field_name: 'x', value: 'y' },
+        },
+      ])
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Invalid activity_details'),
+    });
+    expect(
+      exerciseRepository.findExerciseByNameAndUserId
+    ).not.toHaveBeenCalled();
+    expect(exerciseEntryRepository.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many sets or activity details in one entry before writing', async () => {
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, [
+        {
+          entry_date: '2026-07-01',
+          exercise_name: 'Run',
+          sets: Array.from(
+            { length: EXERCISE_IMPORT_MAX_SETS_PER_ENTRY + 1 },
+            () => ({ set_number: 1 })
+          ),
+        },
+      ])
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Too many sets'),
+    });
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, [
+        {
+          entry_date: '2026-07-01',
+          exercise_name: 'Run',
+          sets: [],
+          activity_details: Array.from(
+            { length: EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY + 1 },
+            () => ({ field_name: 'x', value: 'y' })
+          ),
+        },
+      ])
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Too many activity details'),
+    });
+    expect(
+      exerciseRepository.findExerciseByNameAndUserId
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many nested items across the whole request before writing', async () => {
+    const perEntry = EXERCISE_IMPORT_MAX_SETS_PER_ENTRY;
+    const entriesNeeded =
+      Math.floor(EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS / perEntry) + 1;
+    const entries = Array.from({ length: entriesNeeded }, (_, index) => ({
+      entry_date: '2026-07-01',
+      exercise_name: `Workout ${index}`,
+      sets: Array.from({ length: perEntry }, () => ({ set_number: 1 })),
+    }));
+
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, entries)
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining('Too many sets and activity details'),
+    });
+    expect(
+      exerciseRepository.findExerciseByNameAndUserId
+    ).not.toHaveBeenCalled();
   });
 
   it('converts fractional duration_min to integer seconds without losing precision (issue #1903)', async () => {

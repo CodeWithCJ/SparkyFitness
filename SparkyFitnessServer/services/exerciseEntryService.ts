@@ -10,6 +10,9 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import { parseISO, isValid } from 'date-fns';
 import {
   EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
@@ -64,6 +67,70 @@ async function importExerciseEntriesFromCsv(
     // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
     error.status = 400;
     throw error;
+  }
+  let totalNestedItems = 0;
+  for (const entryGroup of entries) {
+    if (
+      !entryGroup ||
+      typeof entryGroup !== 'object' ||
+      Array.isArray(entryGroup)
+    ) {
+      const error = new Error('Invalid entry: expected an object.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const label = entryGroup.exercise_name ?? 'unknown';
+    if (entryGroup.sets !== undefined && !Array.isArray(entryGroup.sets)) {
+      const error = new Error(
+        `Invalid sets for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (
+      entryGroup.activity_details !== undefined &&
+      !Array.isArray(entryGroup.activity_details)
+    ) {
+      const error = new Error(
+        `Invalid activity_details for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const setCount = Array.isArray(entryGroup.sets)
+      ? entryGroup.sets.length
+      : 0;
+    const detailCount = Array.isArray(entryGroup.activity_details)
+      ? entryGroup.activity_details.length
+      : 0;
+    if (setCount > EXERCISE_IMPORT_MAX_SETS_PER_ENTRY) {
+      const error = new Error(
+        `Too many sets for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_SETS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (detailCount > EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY) {
+      const error = new Error(
+        `Too many activity details for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    totalNestedItems += setCount + detailCount;
+    if (totalNestedItems > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS) {
+      const error = new Error(
+        `Too many sets and activity details in one request (maximum ${EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
   }
   let createdCount = 0;
   const updatedCount = 0;
@@ -146,8 +213,9 @@ async function importExerciseEntriesFromCsv(
           distanceInKm = parseFloat(distanceInKm);
         }
       }
+      const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = entryGroup.sets.map((set: any) => {
+      const setsWithConvertedWeight = rawSets.map((set: any) => {
         let weightInKg = set.weight;
         if (weightInKg !== undefined && weightInKg !== null) {
           if (weightUnit === 'lbs') {
@@ -233,22 +301,21 @@ async function importExerciseEntriesFromCsv(
       ); // Add source and actingUserId
       // 6. Create Activity Details
       if (
-        entryGroup.activity_details &&
+        Array.isArray(entryGroup.activity_details) &&
         entryGroup.activity_details.length > 0
       ) {
-        for (const detail of entryGroup.activity_details) {
-          await activityDetailsRepository.createActivityDetail(
-            authenticatedUserId,
-            {
-              exercise_entry_id: newEntry.id,
-              provider_name: 'CSV_Import_Custom',
-              detail_type: detail.field_name,
-              detail_data: detail.value,
-              created_by_user_id: actingUserId,
-              updated_by_user_id: actingUserId,
-            }
-          );
-        }
+        await activityDetailsRepository.createActivityDetails(
+          authenticatedUserId,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entryGroup.activity_details.map((detail: any) => ({
+            exercise_entry_id: newEntry.id,
+            provider_name: 'CSV_Import_Custom',
+            detail_type: detail.field_name,
+            detail_data: detail.value,
+            created_by_user_id: actingUserId,
+            updated_by_user_id: actingUserId,
+          }))
+        );
       }
       createdCount++;
     } catch (error) {
