@@ -46,7 +46,7 @@ Time below zone 1 is not counted in any zone.
 
 ## Import from Garmin
 
-With a Garmin Connect account linked, **Import from Garmin** appears next to Save. It reads the running zones set on your Garmin account (max heart rate, resting heart rate and the five zone floors) and fills the form with them as custom zones. Nothing is saved until you press Save, so you can review or adjust the values first. Garmin's own zones are not kept in sync afterwards; import again if you change them on the watch.
+With a Garmin Connect account linked, **Import from Garmin** appears next to Save. It reads the running zones set on your Garmin account (max heart rate, resting heart rate and the five zone floors) and fills the form with them as custom zones. Nothing is saved until you press Save, so you can review or adjust the values first. Garmin's own zones are not kept in sync afterwards; import again if you change them on the watch. In the mobile app the same import is the **Use Garmin zones** button on the Heart Rate Zones screen; it also fills max heart rate, and an empty resting heart rate, and nothing is stored until you save.
 
 ## Which age formula is used
 

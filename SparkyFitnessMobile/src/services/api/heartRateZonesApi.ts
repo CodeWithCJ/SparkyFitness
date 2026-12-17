@@ -1,4 +1,5 @@
 import type {
+  GarminHeartRateZonesResponse,
   HeartRateZonesResponse,
   UpdateHeartRateZonesBody,
 } from '@workspace/shared';
@@ -25,3 +26,12 @@ export const saveHeartRateZones = (
     method: 'PUT',
     body,
   });
+
+/** The zones set on the linked Garmin account. Nothing is saved by reading them. */
+export const fetchGarminHeartRateZones =
+  (): Promise<GarminHeartRateZonesResponse> =>
+    apiFetch<GarminHeartRateZonesResponse>({
+      endpoint: '/api/v2/heart-rate-zones/garmin',
+      serviceName: SERVICE,
+      operation: 'fetch Garmin heart rate zones',
+    });

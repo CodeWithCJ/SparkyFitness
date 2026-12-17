@@ -11259,6 +11259,11 @@
     "appleImported": "Apple Health zones filled in. Save to keep them.",
     "appleHint": "Fills in the zones from Apple Health as custom zones. Your max heart rate stays as it is, and an empty resting heart rate is filled in too. Save to keep them.",
     "appleFailed": "Apple Health didn't share five heart rate zones. Check that Health access is allowed, then try again.",
+    "garminImport": "Use Garmin zones",
+    "garminReading": "Reading Garmin Connect…",
+    "garminImported": "Garmin zones filled in. Save to keep them.",
+    "garminHint": "Fills in the zones, max heart rate and an empty resting heart rate from your Garmin account as custom zones. Save to keep them.",
+    "garminFailed": "Garmin Connect didn't share heart rate zones. Check that your Garmin account is linked and synced, then try again.",
     "errors": {
       "maxRange": "Max heart rate must be between {{min}} and {{max}} bpm.",
       "restingRange": "Resting heart rate must be between {{min}} and {{max}} bpm.",

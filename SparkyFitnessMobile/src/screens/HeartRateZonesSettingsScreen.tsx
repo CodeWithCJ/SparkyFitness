@@ -30,6 +30,7 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
+  useGarminHeartRateZones,
   useHeartRateZones,
   useUpdateHeartRateZones,
 } from '../hooks/useHeartRateZones';
@@ -102,6 +103,7 @@ const HeartRateZonesSettingsScreen: React.FC<
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+  const garmin = useGarminHeartRateZones();
   const importingRef = useRef(false);
   const canImportApple = appleHeartZonesAvailable();
 
@@ -230,6 +232,52 @@ const HeartRateZonesSettingsScreen: React.FC<
           defaultValue: 'Apple Health zones filled in. Save to keep them.',
         }),
       });
+    } finally {
+      importingRef.current = false;
+      setImporting(false);
+    }
+  };
+
+  const importGarmin = async () => {
+    const current = draftRef.current;
+    if (!current || importingRef.current) return;
+    importingRef.current = true;
+    setImporting(true);
+    setError(null);
+    try {
+      const imported = await garmin.read();
+      const latest = draftRef.current ?? current;
+      setDraft({
+        ...latest,
+        method: 'custom',
+        floors: imported.custom_floors.map(String),
+        maxHr:
+          imported.max_heart_rate != null
+            ? String(imported.max_heart_rate)
+            : latest.maxHr,
+        restingHr:
+          latest.restingHr !== ''
+            ? latest.restingHr
+            : imported.resting_heart_rate != null
+              ? String(imported.resting_heart_rate)
+              : latest.restingHr,
+      });
+      Toast.show({
+        type: 'success',
+        text1: t('heartRateZones.garminImported', {
+          defaultValue: 'Garmin zones filled in. Save to keep them.',
+        }),
+      });
+    } catch (garminError) {
+      addLog('Failed to read Garmin heart rate zones', 'ERROR', [
+        String(garminError),
+      ]);
+      setError(
+        t('heartRateZones.garminFailed', {
+          defaultValue:
+            "Garmin Connect didn't share heart rate zones. Check that your Garmin account is linked and synced, then try again.",
+        })
+      );
     } finally {
       importingRef.current = false;
       setImporting(false);
@@ -582,6 +630,39 @@ const HeartRateZonesSettingsScreen: React.FC<
                   {t('heartRateZones.appleHint', {
                     defaultValue:
                       'Fills in the zones from Apple Health as custom zones. Your max heart rate stays as it is, and an empty resting heart rate is filled in too. Save to keep them.',
+                  })}
+                </Text>
+              </>
+            ) : null}
+
+            {garmin.linked ? (
+              <>
+                <Pressable
+                  testID="heart-rate-zones-garmin"
+                  accessibilityRole="button"
+                  disabled={importing || update.isPending}
+                  onPress={() => {
+                    void importGarmin();
+                  }}
+                  className="py-3 items-center active:opacity-70"
+                >
+                  <Text
+                    className="text-base font-semibold"
+                    style={{ color: accent }}
+                  >
+                    {importing
+                      ? t('heartRateZones.garminReading', {
+                          defaultValue: 'Reading Garmin Connect…',
+                        })
+                      : t('heartRateZones.garminImport', {
+                          defaultValue: 'Use Garmin zones',
+                        })}
+                  </Text>
+                </Pressable>
+                <Text className="text-xs text-text-muted mb-2">
+                  {t('heartRateZones.garminHint', {
+                    defaultValue:
+                      'Fills in the zones, max heart rate and an empty resting heart rate from your Garmin account as custom zones. Save to keep them.',
                   })}
                 </Text>
               </>
