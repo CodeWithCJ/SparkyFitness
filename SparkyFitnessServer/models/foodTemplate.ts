@@ -15,6 +15,10 @@ import {
 export const TEMPLATE_HORIZON_DAYS = 365;
 // About 137 entries a day for a full year; a heavy real plan writes a few dozen.
 export const MAX_TEMPLATE_FOOD_ENTRIES = 50_000;
+// Day strings compare as text, so a five-digit year would sort before 9999.
+const LAST_DAY = '9999-12-31';
+const withinLastDay = (day: string) =>
+  day.length > LAST_DAY.length ? LAST_DAY : day;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteFoodEntriesByMealPlanId(mealPlanId: any, userId: any) {
@@ -157,8 +161,10 @@ async function createFoodEntriesFromTemplate(
       ? typeof end_date === 'string'
         ? end_date.slice(0, 10)
         : localDateToDay(end_date)
-      : addDays(startDay, TEMPLATE_HORIZON_DAYS);
-    const horizonEndDay = addDays(currentDay, TEMPLATE_HORIZON_DAYS - 1);
+      : withinLastDay(addDays(startDay, TEMPLATE_HORIZON_DAYS));
+    const horizonEndDay = withinLastDay(
+      addDays(currentDay, TEMPLATE_HORIZON_DAYS - 1)
+    );
     const endDay =
       compareDays(planEndDay, horizonEndDay) > 0 ? horizonEndDay : planEndDay;
     const foodEntriesToInsert = [];

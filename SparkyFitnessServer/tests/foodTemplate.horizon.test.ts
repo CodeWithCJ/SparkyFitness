@@ -60,11 +60,12 @@ const everyDayAssignments = (perDay: number, item: object) =>
 const stubQueries = (
   endDate: string | null,
   assignments: object[],
-  lookups: object[][]
+  lookups: object[][],
+  startDate = PLAN_START
 ) => {
   const results = [
     { rows: [] },
-    { rows: [{ start_date: PLAN_START, end_date: endDate, assignments }] },
+    { rows: [{ start_date: startDate, end_date: endDate, assignments }] },
     ...lookups.map((rows) => ({ rows })),
   ];
   const query = vi.fn(async () => results.shift() ?? { rows: [] });
@@ -111,6 +112,19 @@ describe('createFoodEntriesFromTemplate bounds', () => {
 
     expect(entryDates()[0]).toBe(TODAY);
     expect(entryDates().at(-1)).toBe('2027-12-01');
+  });
+
+  it('writes the days of a plan at the end of year 9999', async () => {
+    stubQueries(
+      '9999-12-02',
+      everyDayAssignments(1, FOOD_ITEM),
+      [[FOOD_ROW], [VARIANT_ROW]],
+      '9999-12-01'
+    );
+
+    await createFoodEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
+
+    expect(entryDates()).toEqual(['9999-12-01', '9999-12-02']);
   });
 
   it('stops at the row cap however many assignments a day holds', async () => {
