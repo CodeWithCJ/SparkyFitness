@@ -75,7 +75,7 @@ function assertExerciseWriteBounds(
 ): void {
   if (!data || typeof data !== 'object') return;
   const checkSets = (sets: unknown, where: string) => {
-    if (sets === undefined) return;
+    if (sets === undefined || sets === null) return;
     if (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS) {
       throw new ValidationError(
         `${where}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`

@@ -1331,6 +1331,7 @@ async function _createExerciseEntryWithClient(
   try {
     if (
       entryData.sets !== undefined &&
+      entryData.sets !== null &&
       (!Array.isArray(entryData.sets) ||
         entryData.sets.length > EXERCISE_ENTRY_MAX_SETS)
     ) {
