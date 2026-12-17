@@ -352,11 +352,12 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
       <PagerView
         ref={pagerRef}
         style={{
-          height: customReports.length > 0
-            ? CUSTOM_REPORT_PAGER_HEIGHT
-            : keysToRender.includes('expenditure')
-              ? EXPENDITURE_PAGER_HEIGHT
-              : PAGER_HEIGHT,
+          height:
+            customReports.length > 0
+              ? CUSTOM_REPORT_PAGER_HEIGHT
+              : keysToRender.includes('expenditure')
+                ? EXPENDITURE_PAGER_HEIGHT
+                : PAGER_HEIGHT,
         }}
         initialPage={0}
         onPageSelected={handlePageSelected}
