@@ -23,6 +23,7 @@ import {
   calculateWarmupSets,
   type WarmupOptions,
   isWarmupSetType,
+  keyLiveStartInputs,
   WARMUP_REST_SEC,
   shiftPhasesForPause,
   workoutWeightUnit,
@@ -2072,30 +2073,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // the first uncompleted step (null = every step already done). The
         // store stays clean — the server already knows these completions.
         const completedSetIds = seedCompletionFromSession(session);
-        // Key the live-start plan (positional, from the stripped create
-        // payload) to the created session's set ids — same exercise and set
-        // order by construction.
-        const plannedSetValues: Record<string, PlannedSetValues> = {};
-        opts?.plannedSetValues?.forEach((plannedSets, exerciseIndex) => {
-          session.exercises[exerciseIndex]?.sets.forEach((s, setIndex) => {
-            const planned = plannedSets[setIndex];
-            if (
-              planned != null &&
-              (planned.weight != null ||
-                planned.reps != null ||
-                planned.duration != null ||
-                planned.distance != null)
-            ) {
-              plannedSetValues[String(s.id)] = planned;
-            }
-          });
-        });
-
-        const exerciseConfigs: Record<string, LiveExerciseConfig> = {};
-        opts?.exerciseConfigs?.forEach((config, exerciseIndex) => {
-          const exercise = session.exercises[exerciseIndex];
-          if (exercise != null) exerciseConfigs[String(exercise.id)] = config;
-        });
+        // Key the live-start plan and configs (positional, from the stripped
+        // create payload) to the created session's ids — same exercise and
+        // set order by construction.
+        const { plannedSetValues, exerciseConfigs } = keyLiveStartInputs(
+          session.exercises,
+          opts?.plannedSetValues,
+          opts?.exerciseConfigs
+        );
 
         const workoutFormat = opts?.workoutFormat ?? 'standard';
         const timeCapSeconds = opts?.timeCapSeconds ?? null;
