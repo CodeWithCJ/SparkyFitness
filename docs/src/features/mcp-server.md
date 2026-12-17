@@ -1,6 +1,8 @@
 # AI Assistant & MCP Server
 
-SparkyFitness includes a powerful **Model Context Protocol (MCP)** server. This allows you to connect advanced AI assistants (like Claude Desktop, Cursor, or custom AI clients) directly to your personal health data securely.
+![The Developer Resources section](/screenshots/settings/developer-resources.png)
+
+SparkyFitness includes a **Model Context Protocol (MCP)** server. This allows you to connect advanced AI assistants (like Claude Desktop, Cursor, or custom AI clients) directly to your personal health data securely.
 
 When you enable the MCP Server, your AI assistant transforms into a **Personal Health Intelligence** layer that can read your health logs, track your progress, and provide hyper-personalized coaching based on your actual data.
 
@@ -18,7 +20,7 @@ Track your diet, manage meals, and analyze your nutritional intake.
 
 | Feature                | Tool Action                         | Example Prompt                                                                  |
 | :--------------------- | :---------------------------------- | :------------------------------------------------------------------------------ |
-| **Log Food**           | `log_food`                          | "I just had a 250g steak and a salad."                                          |
+| **Log Food**           | `log_food`                          | "I had a 250g steak and a salad."                                          |
 | **Quick Add**          | `log_external_food` / `create_food` | "Quick add my restaurant tasting menu, ~1200 kcal — don't save it to my foods." |
 | **Meal Templates**     | `log_meal`                          | "Log my 'Standard Breakfast' for today."                                        |
 | **Water Tracking**     | `log_water`                         | "I drank 500ml of water."                                                       |
@@ -50,6 +52,7 @@ Manage your workouts, track strength progress, and use presets.
 | **Alternatives**      | `suggest_alternatives`  | "What can I do instead of bench press? Only dumbbells." |
 | **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
 | **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
+| **Workout Programs**  | `list_workout_splits`, `import_workout_split` | "I train at home with dumbbells three days a week. Which program fits, and add it." |
 
 ### 📈 Biometrics & Check-ins
 
@@ -62,8 +65,13 @@ Monitor your weight, sleep, mood, and daily habits.
 | **Sleep & Mood**   | `log_sleep`, `log_mood`       | "I slept 7 hours and feel like an 8/10."        |
 | **Fasting Status** | `get_fasting_status`          | "Am I still in my fasting window?"              |
 | **Weight History** | `get_biometrics_history`      | "Show me my weight trend for the last 30 days." |
-| **Custom Metrics** | `log_custom_metric`           | "My blood pressure was 120/80 today."           |
+| **Custom Metrics** | `log_custom_metric`           | "Log 7 glasses of tea as a custom metric today." |
 | **Oral Care**      | `get_oral_care_summary`       | "Did I brush twice a day this week?"            |
+| **Blood Pressure** | `log_blood_pressure`, `get_blood_pressure_summary` | "Log 122 over 79 with a pulse of 64." |
+| **Immunizations**  | `list_immunizations`          | "Which vaccines am I due for?"                  |
+| **Provider Sync**  | `sparky_sync_providers`       | "Sync my providers, then show today's steps."   |
+
+`sparky_sync_providers` pulls from every connected provider the server syncs itself, or one of them, over the same recent days as the automatic sync. It returns a status and last sync time per provider, never credentials. Read-only API keys do not get it. Data that a phone or Home Assistant sends to SparkyFitness cannot be pulled.
 
 ### 📋 Goals, Habits & Reports
 
@@ -212,3 +220,9 @@ _Note: for a local-dev server over plain HTTP, add `--allow-http` to the args an
     - Auth: Bearer
     - API Key: The API key from above
 4.  Save the options and refresh the web page. You can enable it on new chats through the Integration option.
+
+## If it does not work
+
+The client reports an error, or a write is refused. Check the API key: a deleted or expired key refuses everything, and a read-only key refuses every write. That is the one thing to check.
+
+Next step: [Developer Resources](/features/settings/developer-resources) to carry on from here.

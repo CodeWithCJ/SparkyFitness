@@ -8,6 +8,7 @@ import Toast from 'react-native-toast-message';
 import EditBarcodeScreen from '../../src/screens/EditBarcodeScreen';
 import { updateFood } from '../../src/services/api/foodsApi';
 import { lookupBarcodeV2 } from '../../src/services/api/externalFoodSearchApi';
+import type { FoodItem } from '../../src/types/foods';
 
 jest.mock('../../src/services/api/foodsApi', () => ({
   updateFood: jest.fn(),
@@ -207,12 +208,64 @@ describe('EditBarcodeScreen', () => {
     alertSpy.mockRestore();
   });
 
+  it('saves a label code with letters, uppercase-compared to the stored value', async () => {
+    mockLookupBarcodeV2.mockResolvedValue({
+      source: 'not_found',
+      food: null,
+    });
+    mockUpdateFood.mockResolvedValue({
+      id: 'food-1',
+      name: 'Greek Yogurt',
+      brand: null,
+      is_custom: true,
+      barcode: 'X00157JH7R',
+      default_variant: {} as unknown as FoodItem['default_variant'],
+    });
+    const screen = renderScreen();
+
+    fireEvent.changeText(
+      screen.getByPlaceholderText('012345678905'),
+      'x00157jh7r'
+    );
+    pressAction(screen, navigation, 'Save');
+
+    await waitFor(() => {
+      expect(mockUpdateFood).toHaveBeenCalledWith('food-1', {
+        barcode: 'x00157jh7r',
+      });
+    });
+    expect(
+      navigation.dispatch.mock.calls[0][0].payload.params.updatedBarcode
+    ).toBe('X00157JH7R');
+  });
+
+  it('short-circuits when a lowercase label code matches the stored uppercase one', () => {
+    const screen = renderScreen({ currentBarcode: 'X00157JH7R' });
+    fireEvent.changeText(
+      screen.getByPlaceholderText('012345678905'),
+      'x00157jh7r'
+    );
+
+    pressAction(screen, navigation, 'Save');
+    expect(mockLookupBarcodeV2).not.toHaveBeenCalled();
+    expect(mockUpdateFood).not.toHaveBeenCalled();
+  });
+
+  it('hints that store labels can have letters', () => {
+    const screen = renderScreen();
+    expect(
+      screen.getByText(/store labels .* can also have letters/)
+    ).toBeTruthy();
+  });
+
   it('rejects invalid format client-side without calling the API', () => {
     const screen = renderScreen();
-    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), 'abc');
+    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), 'a b');
 
-    // Save is disabled when value is invalid, so the regex inline error shows.
-    expect(screen.getByText(/Barcode must be 8-14 digits/)).toBeTruthy();
+    // Save is disabled when value is invalid, so the format error shows.
+    expect(
+      screen.getByText(/Use 8 to 14 digits, or 4 to 48 letters/)
+    ).toBeTruthy();
     expect(mockUpdateFood).not.toHaveBeenCalled();
   });
 

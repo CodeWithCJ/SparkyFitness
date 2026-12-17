@@ -22,13 +22,17 @@ import {
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
-import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
-import { addDays } from '../utils/dateUtils';
+import type {
+  MedicationDetail,
+  MedicationEntry,
+  MedicationEntryStatus,
+} from '@workspace/shared';
+import { addDays, getDeviceTimezone } from '../utils/dateUtils';
 import {
   belongsToOtherServer,
-  currentServerId,
+  currentServerConfig,
 } from './notificationServerScope';
-import { isDoseLogged } from '../utils/medications';
+import { doseEntryLookup, isDoseLogged } from '../utils/medications';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   acknowledgeNativeMedicationActionResults,
@@ -37,11 +41,7 @@ import {
   isNativeMedicationActionClaimed,
 } from './medicationNativeBridge';
 import { syncNativeMedicationSnoozeMinutes } from './medicationNativeSync';
-import i18n, {
-  getDeviceLanguage,
-  initializeI18n,
-  normalizeLanguage,
-} from '../localization/i18n';
+import i18n, { ensureI18nInitialized } from '../localization/i18n';
 
 export const MEDICATION_NOTIFICATION_TASK_NAME =
   'MEDICATION_NOTIFICATION_ACTION_TASK';
@@ -439,7 +439,9 @@ export async function syncSnoozedMedicationReminders(
   desiredKeys: Set<string>,
   activeSnoozeNotifications: Notifications.NotificationContent[] = [],
   ownedMedicationIds?: Set<string>,
-  todayEntries?: MedicationEntry[]
+  todayEntries?: MedicationEntry[],
+  medications?: readonly MedicationDetail[],
+  timezone: string = getDeviceTimezone()
 ): Promise<Set<string>> {
   return withPendingActionsLock(async () => {
     const read = await tryReadSnoozedReminders();
@@ -549,12 +551,21 @@ export async function syncSnoozedMedicationReminders(
       }
 
       const entriesForDate = await getEntriesForDate(candidate.entryDate);
+      const loggedEntry =
+        entriesForDate === null
+          ? null
+          : doseEntryLookup(
+              medications,
+              entriesForDate,
+              candidate.entryDate,
+              timezone
+            );
       const hasUnloggedDose =
-        entriesForDate === null ||
+        loggedEntry === null ||
         candidate.doses.some(
           (d) =>
             (!ownedMedicationIds || ownedMedicationIds.has(d.medicationId)) &&
-            !isDoseLogged(entriesForDate, d.medicationId, d.scheduleId)
+            !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
       if (hasUnloggedDose) {
         retainedBaseKeys.add(candidate.baseKey);
@@ -584,10 +595,18 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
   // account. Queued records belonging to another account must be retained in
   // storage so they can be replayed when that account is active again, while
   // never writing another account's doses into the current account.
+  //
+  // The account is taken once here and every request below is sent with it. A
+  // request without it goes to whichever account is signed in when it goes
+  // out, so a switch on the same server mid-replay would write a press checked
+  // against one account with another's credentials.
+  const serverConfig = await currentServerConfig();
+  if (!serverConfig) return false;
   let ownedMedicationIds: Set<string>;
   let activeUserIds: Set<string>;
+  let medications: MedicationDetail[];
   try {
-    const medications = await listMedications();
+    medications = await listMedications({ serverConfig });
     ownedMedicationIds = new Set(medications.map((m) => m.id));
     activeUserIds = new Set(
       medications
@@ -602,7 +621,7 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
 
   const resolvedIds = new Set<string>();
   let anySucceeded = false;
-  const activeServerId = await currentServerId();
+  const activeServerId = serverConfig.id;
 
   for (const record of pending) {
     const dedupeKey = actionDedupeId(record);
@@ -647,10 +666,17 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           ...(ownedDoses.length === 1
             ? { medicationId: ownedDoses[0].medicationId }
             : {}),
+          serverConfig,
         });
 
+        const loggedEntry = doseEntryLookup(
+          medications,
+          existing,
+          record.entryDate,
+          getDeviceTimezone()
+        );
         const unlogged = ownedDoses.filter(
-          (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
 
         if (unlogged.length > 0) {
@@ -660,13 +686,16 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
               : undefined;
           await Promise.all(
             unlogged.map((d) =>
-              createEntry({
-                medication_id: d.medicationId,
-                schedule_id: d.scheduleId,
-                status: record.status,
-                entry_date: record.entryDate,
-                taken_at: takenAt,
-              })
+              createEntry(
+                {
+                  medication_id: d.medicationId,
+                  schedule_id: d.scheduleId,
+                  status: record.status,
+                  entry_date: record.entryDate,
+                  taken_at: takenAt,
+                },
+                serverConfig
+              )
             )
           );
         }
@@ -806,20 +835,13 @@ async function handleSnoozeNotificationAction(
     // Fall back to in-memory default if storage rehydration fails in headless mode.
   }
 
-  try {
-    if (!i18n.isInitialized) {
-      const prefsLang = useAppPreferencesStore.getState()?.languagePreference;
-      const targetLang = normalizeLanguage(
-        data?.locale ??
-          (prefsLang && prefsLang !== 'system'
-            ? prefsLang
-            : getDeviceLanguage())
-      );
-      await initializeI18n(targetLang);
-    }
-  } catch {
-    // Fall back to default English strings if i18n init fails in headless mode.
-  }
+  // The stored language preference, not the reminder's `locale` (only `pl`
+  // or `en`): this run's i18n setup is also what a background task in the
+  // same headless runtime writes other reminders with. Falls back to the
+  // English strings if i18n cannot be set up headless.
+  await ensureI18nInitialized(
+    useAppPreferencesStore.getState()?.languagePreference ?? data?.locale
+  );
 
   try {
     await ensureMedicationReminderChannel();
@@ -1191,7 +1213,10 @@ async function handleNotificationAction(
 
     // A reminder made for another saved server is not written to this one:
     // keep it queued until that server is active again.
-    if (belongsToOtherServer(serverId, await currentServerId())) {
+    // The account is taken once: the check below and every request after it
+    // use the same one, even if the signed-in account changes meanwhile.
+    const serverConfig = await currentServerConfig();
+    if (belongsToOtherServer(serverId, serverConfig?.id ?? null)) {
       await enqueuePendingAction({
         key,
         notificationId,
@@ -1213,7 +1238,8 @@ async function handleNotificationAction(
     // the signed-in account owns, whether or not the reminder carries identity
     // fields; if ownership cannot be checked (offline) the press is queued, and
     // the replay checks it the same way.
-    const medications = await listMedications();
+    if (!serverConfig) throw new Error('Server configuration not found.');
+    const medications = await listMedications({ serverConfig });
     const ownedIds = new Set(medications.map((m) => m.id));
     const activeUserIds = new Set(
       medications
@@ -1256,10 +1282,17 @@ async function handleNotificationAction(
       fromDate: entryDate,
       toDate: entryDate,
       ...(doses.length === 1 ? { medicationId: doses[0].medicationId } : {}),
+      serverConfig,
     });
 
+    const loggedEntry = doseEntryLookup(
+      medications,
+      existing,
+      entryDate,
+      getDeviceTimezone()
+    );
     const unlogged = doses.filter(
-      (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+      (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
     );
 
     if (unlogged.length === 0) {
@@ -1272,13 +1305,16 @@ async function handleNotificationAction(
 
     await Promise.all(
       unlogged.map((d) =>
-        createEntry({
-          medication_id: d.medicationId,
-          schedule_id: d.scheduleId,
-          status,
-          entry_date: entryDate,
-          taken_at: takenAt,
-        })
+        createEntry(
+          {
+            medication_id: d.medicationId,
+            schedule_id: d.scheduleId,
+            status,
+            entry_date: entryDate,
+            taken_at: takenAt,
+          },
+          serverConfig
+        )
       )
     );
 

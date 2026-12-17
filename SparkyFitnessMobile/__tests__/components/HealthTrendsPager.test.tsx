@@ -65,6 +65,26 @@ jest.mock('../../src/components/Vo2MaxLineChart', () => {
   };
 });
 
+jest.mock('../../src/components/BloodPressureLineChart', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () =>
+      ReactModule.createElement(View, { testID: 'blood-pressure-chart' }),
+  };
+});
+
+jest.mock('../../src/components/ExpenditureLineChart', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () =>
+      ReactModule.createElement(View, { testID: 'expenditure-chart' }),
+  };
+});
+
 jest.mock('../../src/components/MoodLineChart', () => {
   const ReactModule = require('react');
   const { View } = require('react-native');
@@ -636,5 +656,90 @@ describe('Mood page', () => {
     renderPager({ visibleTrends: ['steps', 'mood'] });
     expect(screen.queryByTestId('mood-chart')).toBeNull();
     expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+});
+
+describe('Blood pressure page', () => {
+  test('shows once readings exist', () => {
+    renderPager({
+      visibleTrends: ['steps', 'bloodPressure'],
+      bloodPressure: populated({
+        day: '2026-06-03',
+        systolic: 128,
+        diastolic: 82,
+        readings: 1,
+      }),
+    });
+    expect(screen.getByTestId('blood-pressure-chart')).toBeTruthy();
+  });
+
+  test('hides itself for someone who never logs a reading', () => {
+    renderPager({ visibleTrends: ['steps', 'bloodPressure'] });
+    expect(screen.queryByTestId('blood-pressure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('is never the fallback page when nothing else has data', () => {
+    renderPager({ visibleTrends: ['bloodPressure'] });
+    expect(screen.queryByTestId('blood-pressure-chart')).toBeNull();
+  });
+});
+
+describe('Expenditure page', () => {
+  const measured = {
+    date: '2026-06-03',
+    tdee: 2500,
+    confidence: 'HIGH' as const,
+    isFallback: false,
+    daysOfData: 40,
+    estimateStatus: 'adaptive' as const,
+  };
+  const fallback = {
+    ...measured,
+    isFallback: true,
+    estimateStatus: 'fallback' as const,
+  };
+
+  test('shows once the estimate has learned something from the person own logs', () => {
+    renderPager({
+      visibleTrends: ['steps', 'expenditure'],
+      expenditure: populated(measured),
+    });
+    expect(screen.getByTestId('expenditure-chart')).toBeTruthy();
+  });
+
+  test('stays away while every day is only the formula baseline', () => {
+    renderPager({
+      visibleTrends: ['steps', 'expenditure'],
+      expenditure: populated(fallback),
+    });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('hides itself for someone with no estimate at all, and on a failed read', () => {
+    renderPager({ visibleTrends: ['steps', 'expenditure'] });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('never becomes the page shown when it is all there is', () => {
+    renderPager({
+      visibleTrends: ['expenditure'],
+      expenditure: populated(fallback),
+    });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+  });
+
+  test('passes the weight trend smoothing on to the weight chart', () => {
+    renderPager({
+      visibleTrends: ['weight'],
+      weight: weightSeries,
+      weightTrendOptions: { method: 'ema', alpha: 0.2 },
+    });
+    expect(screen.getByTestId('weight-chart').props.trendOptions).toEqual({
+      method: 'ema',
+      alpha: 0.2,
+    });
   });
 });

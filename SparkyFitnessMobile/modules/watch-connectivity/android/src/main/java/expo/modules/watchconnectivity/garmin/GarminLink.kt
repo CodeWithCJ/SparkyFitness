@@ -359,8 +359,10 @@ internal object GarminLink {
    * JS was `startGarmin` rather than `stopGarmin` and Garmin Connect is
    * installed (`WatchConnectivityPackage`). A process Garmin Connect started
    * to deliver a message then has the SDK and its listener in place; while JS
-   * is not running, a request is answered from the cache and other messages
-   * go to the hub's inbound queue, as for any message without JS. Nothing is
+   * is not running, a request is answered from the cache. No other type is
+   * accepted yet ([GARMIN_INBOUND_TYPES]) and nothing is queued for JS, so a
+   * later write type needs its own handling, owner check and persistence in
+   * `WatchConnectivityHub.handleGarminPayload`. Nothing is
    * pushed to a watch that did not ask until JS has listened, so a background
    * start (a widget, an alarm, a job) leaves the watches alone. Never throws:
    * it runs inside Application.onCreate.
@@ -1453,7 +1455,7 @@ internal object GarminLink {
   }
 
   private fun onInbound(device: IQDevice, payloads: List<Map<String, Any>>) {
-    val ctx = appContext ?: return
+    if (appContext == null) return
     val id = device.deviceIdentifier
     var requested = false
     for (payload in payloads) {
@@ -1463,7 +1465,7 @@ internal object GarminLink {
         continue
       }
       if (type == GARMIN_TYPE_REQUEST_CONTEXT) requested = true
-      WatchConnectivityHub.handleGarminPayload(ctx, payload)
+      WatchConnectivityHub.handleGarminPayload(payload)
     }
     if (!sdkReady) {
       // Only the binder service delivers this early: Garmin Connect hands the

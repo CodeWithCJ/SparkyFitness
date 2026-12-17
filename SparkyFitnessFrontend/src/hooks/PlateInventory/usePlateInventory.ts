@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
 import type { SavePlateInventoryBody } from '@workspace/shared';
@@ -26,6 +27,28 @@ export const usePlateInventory = () => {
       ),
     },
   });
+};
+
+/**
+ * Reads the inventory once, for code that runs outside render (the workout
+ * player's load pass). Null while acting on someone's behalf, when nothing is
+ * saved, or when the read fails, so callers fall back to the standard set.
+ */
+export const useLoadPlateInventory = () => {
+  const queryClient = useQueryClient();
+  const { isActingOnBehalf } = useActiveUser();
+  return useCallback(async () => {
+    if (isActingOnBehalf) return null;
+    try {
+      const response = await queryClient.ensureQueryData({
+        queryKey: plateInventoryKeys.all,
+        queryFn: fetchPlateInventory,
+      });
+      return response.inventory;
+    } catch {
+      return null;
+    }
+  }, [queryClient, isActingOnBehalf]);
 };
 
 export const useSavePlateInventoryMutation = () => {

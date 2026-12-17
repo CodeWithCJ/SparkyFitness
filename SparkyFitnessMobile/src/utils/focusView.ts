@@ -1,14 +1,27 @@
-import type {
-  ExerciseModality,
-  ExerciseRecentSessionSet,
+import type { TFunction } from 'i18next';
+import type { WorkoutPreset } from '../types/workoutPresets';
+import type { CompletedSetMap } from '../stores/activeWorkoutStore';
+import {
+  hasMachineStack,
+  machineStackWeightsKg,
+  stepAlongMachineStackKg,
+  type ExerciseModality,
+  type ExerciseRecentSessionSet,
+  type MachineWeightStack,
+  type PresetSessionResponse,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
-import { distanceFromKm, storedWeightInUnit } from './unitConversions';
+import {
+  distanceFromKm,
+  storedWeightInUnit,
+  weightToKg,
+} from './unitConversions';
 import {
   effectiveSetDurationSec,
   formatDurationSeconds,
   isCardioModality,
   isDurationModality,
+  isUntouchedFabricatedSet,
   isWarmupSetType,
   isWeightDistanceModality,
   isWeightDurationModality,
@@ -35,6 +48,36 @@ const SWIPE_DISTANCE = 64;
 const SWIPE_VELOCITY = 600;
 const SWIPE_MIN_DISTANCE = 20;
 const LAST_TIME_MAX_SETS = 5;
+
+/**
+ * The weight +/- of a focus stepper on a machine with a weight stack (#3990):
+ * one position along the stack from a display-unit weight, in the display
+ * unit; null past either end. Undefined without a usable stack, so the
+ * stepper keeps its fixed step.
+ */
+export function machineStackStepper(
+  stack: MachineWeightStack | null | undefined,
+  unit: 'kg' | 'lbs'
+): ((base: number, direction: 1 | -1) => number | null) | undefined {
+  if (!hasMachineStack(stack)) return undefined;
+  const positionsKg = machineStackWeightsKg(stack);
+  return (base, direction) => {
+    // A position shown rounded in the display unit (12 kg as 26.5 lb, which
+    // reads back as 12.02 kg) is that position, so the next press moves on
+    // from it instead of landing on it again.
+    const shown = positionsKg.find(
+      (positionKg) => storedWeightInUnit(positionKg, unit) === base
+    );
+    const fromKg = shown ?? weightToKg(base, unit);
+    // Positions that show as the same value in this unit (8.1 and 8.13 kg are
+    // both 17.9 lb) count as one step, so a press always changes the value.
+    let next = stepAlongMachineStackKg(stack, fromKg, direction);
+    while (next != null && storedWeightInUnit(next, unit) === base) {
+      next = stepAlongMachineStackKg(stack, next, direction);
+    }
+    return next == null ? null : storedWeightInUnit(next, unit);
+  };
+}
 
 /** Whether the active exercise should pull the view, given the last manual move. */
 export function shouldFollowActive(
@@ -136,4 +179,104 @@ export function formatLastTimeSets(
       return weight ?? '';
     })
     .filter((text) => text !== '');
+}
+
+/**
+ * Short, translated lines on how today's workout differs in structure from the
+ * preset it started from (the same differences the "Update preset?" check
+ * counts): exercises added or removed, and a changed number of sets.
+ */
+export function describePresetChanges(
+  session: PresetSessionResponse,
+  preset: WorkoutPreset,
+  t: TFunction,
+  completedSetIds: CompletedSetMap
+): string[] {
+  const lines: string[] = [];
+  const unmatched = [...preset.exercises];
+  // Mirror buildPresetUpdateExercises: an exercise whose library row is gone
+  // never reaches a preset, so it is neither added nor counted.
+  const kept = session.exercises.filter((e) => e.exercise_id != null);
+  const matchedIndexes: number[] = [];
+  for (const exercise of kept) {
+    const name =
+      exercise.exercise_snapshot?.name ??
+      t('workout.exercise', { defaultValue: 'Exercise' });
+    const index = unmatched.findIndex(
+      (p) => p != null && p.exercise_id === exercise.exercise_id
+    );
+    if (index < 0) {
+      lines.push(
+        t('workoutComplete.changes.added', {
+          defaultValue: '{{name}} added.',
+          name,
+        })
+      );
+      continue;
+    }
+    matchedIndexes.push(preset.exercises.indexOf(unmatched[index]));
+    const [match] = unmatched.splice(index, 1, null as never);
+    const before = match.sets?.length ?? 0;
+    // A preset exercise saved without sets shows one untouched placeholder
+    // set in the session; that is not a change. The same rule as
+    // buildPresetUpdateExercises, so a used set always gets its line.
+    const placeholderOnly = isUntouchedFabricatedSet(
+      before,
+      exercise.sets,
+      completedSetIds
+    );
+    if (before !== exercise.sets.length && !placeholderOnly) {
+      lines.push(
+        t('workoutComplete.changes.sets', {
+          defaultValue: '{{name}} {{count}} sets, was {{before}}.',
+          defaultValue_one: '{{name}} {{count}} set, was {{before}}.',
+          defaultValue_other: '{{name}} {{count}} sets, was {{before}}.',
+          name,
+          count: exercise.sets.length,
+          before,
+        })
+      );
+    } else if (
+      !placeholderOnly &&
+      exercise.sets.some(
+        (set, i) =>
+          (set.set_type ?? null) !== (match.sets?.[i]?.set_type ?? null)
+      )
+    ) {
+      lines.push(
+        t('workoutComplete.changes.setTypes', {
+          defaultValue: '{{name}} set types changed.',
+          name,
+        })
+      );
+    }
+    if ((exercise.superset_group ?? null) !== (match.superset_group ?? null)) {
+      lines.push(
+        t('workoutComplete.changes.superset', {
+          defaultValue: '{{name}} superset changed.',
+          name,
+        })
+      );
+    }
+  }
+  for (const removed of unmatched) {
+    if (removed == null) continue;
+    lines.push(
+      t('workoutComplete.changes.removed', {
+        defaultValue: '{{name}} removed.',
+        name: removed.exercise_name,
+      })
+    );
+  }
+  if (
+    lines.length === 0 &&
+    matchedIndexes.some((value, i) => i > 0 && value < matchedIndexes[i - 1])
+  ) {
+    lines.push(
+      t('workoutComplete.changes.order', {
+        defaultValue: 'Exercise order changed.',
+      })
+    );
+  }
+  return lines;
 }

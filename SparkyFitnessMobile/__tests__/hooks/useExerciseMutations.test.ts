@@ -13,6 +13,7 @@ import {
   useUpdateExercise,
   useDeleteExerciseLibrary,
 } from '../../src/hooks/useExerciseMutations';
+import { useActiveWorkoutStore } from '../../src/stores/activeWorkoutStore';
 import { createTestQueryClient, createQueryWrapper } from './queryTestUtils';
 import type { QueryClient } from './queryTestUtils';
 
@@ -435,6 +436,30 @@ describe('useExerciseMutations', () => {
           ['exerciseSearch'],
         ])
       );
+    });
+
+    it('hands the saved exercise to a running workout', async () => {
+      const saved = {
+        id: 'ex-1',
+        name: 'Updated',
+        load_convention: 'per_side',
+      };
+      mockUpdateExercise.mockResolvedValue(saved);
+      const original = useActiveWorkoutStore.getState().refreshExerciseSettings;
+      const refresh = jest.fn();
+      useActiveWorkoutStore.setState({ refreshExerciseSettings: refresh });
+      try {
+        const { result } = renderHook(() => useUpdateExercise(), { wrapper });
+        await act(async () => {
+          await result.current.updateExerciseAsync({
+            id: 'ex-1',
+            payload: { load_convention: 'per_side' },
+          });
+        });
+        expect(refresh).toHaveBeenCalledWith(saved);
+      } finally {
+        useActiveWorkoutStore.setState({ refreshExerciseSettings: original });
+      }
     });
 
     it('shows permission toast on 403', async () => {

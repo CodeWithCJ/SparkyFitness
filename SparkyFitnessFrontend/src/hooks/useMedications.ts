@@ -519,10 +519,14 @@ export const useDeletePenMutation = (medId: string) => {
 
 // --- Entries & Adherence Queries & Mutations ------------------------------
 
-export const useMedicationEntries = (opts?: ListMedicationEntriesOptions) =>
+export const useMedicationEntries = (
+  opts?: ListMedicationEntriesOptions,
+  options?: { enabled?: boolean }
+) =>
   useQuery({
     queryKey: medKeys.entries(opts),
     queryFn: () => medicationService.listMedicationEntries(opts),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'hooks.useMedications.failedToLoadLoggedDoses',
@@ -634,6 +638,33 @@ export const useAddScheduleMutation = (medId: string) => {
       successMessage: i18n.t(
         'hooks.useMedications.scheduleAdded',
         'Schedule added.'
+      ),
+    },
+  });
+};
+
+export const useUpdateScheduleMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Partial<MedicationSchedule>;
+    }) => medicationService.updateSchedule(id, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['medications'] });
+      invalidateReports(queryClient);
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'hooks.useMedications.couldNotUpdateSchedule',
+        'Could not update schedule.'
+      ),
+      successMessage: i18n.t(
+        'hooks.useMedications.scheduleUpdated',
+        'Schedule updated.'
       ),
     },
   });

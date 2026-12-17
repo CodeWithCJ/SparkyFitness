@@ -24,6 +24,7 @@ from schemas import (
 )
 from service import (
     ALL_HEALTH_METRICS,
+    body_composition_record,
     GARMIN_DATA_SOURCE,
     IS_CN,
     SAVE_MOCK_DATA,
@@ -37,9 +38,11 @@ from service import (
     mock_filename,
     meters_to_km,
     project_body_battery_fallback,
+    project_intraday_steps,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
+    totals_captured_at,
 )
 
 logging.basicConfig(level=logging.DEBUG)
@@ -283,8 +286,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Stamped before the fetch so request-start order wins at the
-                # Node side's total_calories upsert gate.
+                # Fallback stamp, taken before the fetch. When Garmin says how
+                # far its totals run (the watch's last upload), that wins below.
                 summary_captured_at = datetime.now(timezone.utc)
                 try:
                     summary_data = garmin.get_user_summary(current_date)
@@ -297,6 +300,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
                 if summary_data:
+                    summary_captured_at = totals_captured_at(
+                        summary_data, summary_captured_at
+                    )
                     if "steps" in metric_types_to_fetch:
                         steps_value = summary_data.get("totalSteps")
                         if steps_value is None:
@@ -590,6 +596,21 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 except Exception as e:
                     logger.warning(
                         f"Could not retrieve heart rate data for {current_date}: {e}"
+                    )
+
+            # Intraday steps (15-minute blocks), for Strain's brisk walking credit
+            if request_data.include_intraday_steps and (
+                "steps_intraday" in metric_types_to_fetch
+            ):
+                try:
+                    steps_day = project_intraday_steps(
+                        garmin.get_steps_data(current_date), current_date
+                    )
+                    if steps_day:
+                        health_data["steps_intraday"].append(steps_day)
+                except Exception as e:
+                    logger.warning(
+                        f"Could not retrieve intraday steps for {current_date}: {e}"
                     )
 
             # Sleep
@@ -1404,23 +1425,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 f"[GARMIN_SYNC] Body composition entry ALL KEYS: {list(entry.keys())}"
                             )
                             health_data["body_composition"].append(
-                                {
-                                    "date": entry.get(
-                                        "date"
-                                    ),  # Use the date from the entry itself
-                                    "weight": safe_convert(
-                                        entry.get("weight"), grams_to_kg
-                                    ),
-                                    "body_fat_percentage": entry.get("bodyFat"),
-                                    "bmi": entry.get("bmi"),
-                                    "body_water_percentage": entry.get("bodyWater"),
-                                    "bone_mass": safe_convert(
-                                        entry.get("boneMass"), grams_to_kg
-                                    ),
-                                    "muscle_mass": safe_convert(
-                                        entry.get("muscleMass"), grams_to_kg
-                                    ),
-                                }
+                                body_composition_record(entry, current_date)
                             )
                 except Exception as e:
                     logger.warning(
@@ -1672,6 +1677,10 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 activity_details = sub_results[0] if not isinstance(sub_results[0], Exception) else None
                 activity_splits = sub_results[1] if not isinstance(sub_results[1], Exception) else None
                 activity_weather = sub_results[2] if not isinstance(sub_results[2], Exception) else None
+                if isinstance(activity_weather, dict) and "measurementSystem" not in activity_weather:
+                    unit_system = getattr(garmin, "unit_system", None)
+                    if unit_system:
+                        activity_weather = {**activity_weather, "measurementSystem": unit_system}
                 activity_hr_in_timezones = sub_results[3] if not isinstance(sub_results[3], Exception) else None
                 activity_exercise_sets = sub_results[4] if not isinstance(sub_results[4], Exception) else None
                 activity_gear = sub_results[5] if not isinstance(sub_results[5], Exception) else None

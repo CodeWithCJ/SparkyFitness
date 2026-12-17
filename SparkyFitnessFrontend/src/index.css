@@ -185,6 +185,14 @@
     @apply bg-background text-foreground;
   }
 
+  /* Tailwind v4 removed Preflight's `cursor: pointer` on buttons; restore it
+     for enabled buttons while keeping `@layer utilities` overrides (e.g.
+     `cursor-help`, `cursor-grab`, `cursor-default`) higher priority. */
+  button:not(:disabled):not([aria-disabled='true']),
+  [role='button']:not(:disabled):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
   /* The customizable widget grid measures its container width and picks a
      react-grid-layout breakpoint from it, while tile heights are measured from
      their content. Without a reserved gutter, a scrollbar appearing/disappearing
@@ -235,4 +243,15 @@
   .dialog-viewport-fit > * {
     min-width: 0;
   }
+}
+
+/* Recharts' default tooltip hardcodes light inline colors; follow the theme
+   so every chart that uses it stays readable in dark mode. */
+.recharts-default-tooltip {
+  background-color: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground));
+}
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: hsl(var(--foreground));
 }

@@ -315,6 +315,70 @@ describe('upsertSamplesByDay', () => {
         { t: at('23:30:00'), bpm: 52, sl: 'night-1' },
       ]);
     });
+
+    it('skips incoming samples at the instants of kept linked samples', async () => {
+      // A workout's copy of the readings shares the all-day source, so the
+      // all-day re-sync must not add a second, unlinked copy of each one.
+      stored = [
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('08:00:00'), bpm: 61 },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [
+          incoming('08:00:00', 62),
+          incoming('09:00:00', 140),
+          incoming('09:00:10', 145),
+          incoming('09:00:20', 130),
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+          skipLinkedDuplicates: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('08:00:00'), bpm: 62 },
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('09:00:20'), bpm: 130 },
+      ]);
+    });
+
+    it('keeps incoming duplicates of linked samples without skipLinkedDuplicates', async () => {
+      stored = [{ t: at('09:00:00'), bpm: 140, ex: 'workout-1' }];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [incoming('09:00:00', 140)],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:00'), bpm: 140 },
+      ]);
+    });
   });
 
   it('acquires multi-day merge locks in chronological order regardless of input order', async () => {

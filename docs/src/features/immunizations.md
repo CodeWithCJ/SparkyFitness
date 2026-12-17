@@ -1,0 +1,42 @@
+# Immunizations
+
+Your vaccine records, and what is due next.
+
+![The Immunizations page](/screenshots/immunizations/immunizations.png)
+
+**Import from a record** takes a PDF or picture of a vaccination record and reads it. **From C-CDA (XML / zip)** takes a clinical document from a clinic. **Add immunization** logs one by hand.
+
+## Add one
+
+1. Open **Immunizations** from the top bar.
+2. Press **Add immunization**.
+3. Fill in **Vaccine** and **Date given**. The other fields are optional.
+4. Press **Save**. The record joins the list with its due badge.
+
+If **Save** stays grey, **Vaccine** or **Date given** is empty. A date in the future is refused with a message under the field.
+
+| Field | Notes |
+| --- | --- |
+| Vaccine | Required |
+| Date given | Required. A future date is refused |
+| Next due | Optional. It drives the due badge |
+| Dose number | 1 to 20 |
+| Lot number | From the vial label |
+| Given by | Clinic or person |
+| Site | Where the injection went |
+| Vaccine code | Optional, for a standard code set |
+| Notes | Free text |
+
+**Save** writes the record. **Edit** on a row opens the same form, and the bin deletes the record after a confirmation.
+
+## The list
+
+Each row shows the vaccine and the dose number, the date it was given, who gave it and the next due date. A row past its due date carries a red **Overdue** badge; one that is close carries **Due soon**. With no records the page says **No immunizations yet** and offers the same three buttons.
+
+## Importing
+
+Both import dialogs show what they read before anything is saved. Check each row, then confirm. Nothing is saved until you confirm, and the file is not kept.
+
+**Settings → Features → Immunizations** hides the tab while it is off. Your records stay.
+
+Next step: [Check-In](/features/check-in) to carry on from here.

@@ -387,24 +387,38 @@ async function calculateAdaptiveTdee(
   }
 }
 
+interface AdaptiveTdeeRangeOptions {
+  /**
+   * Write the days worked out here to the process cache. The expenditure chart turns this
+   * off: it asks for hundreds of days nobody else reads, and the cache has no size bound.
+   * Defaults to true.
+   */
+  populateCache?: boolean;
+  /** Only these days, each within the range; every day of the range when omitted. */
+  days?: readonly string[];
+}
+
 async function calculateAdaptiveTdeeRange(
   userId: string,
   startDateStr: string,
-  endDateStr: string
+  endDateStr: string,
+  options: AdaptiveTdeeRangeOptions = {}
 ): Promise<Record<string, AdaptiveTdeeResult>> {
   const cacheEligible = canUseAdaptiveTdeeCache(userId);
+  const writeCache = cacheEligible && options.populateCache !== false;
   const startCalculationDate = dayToPickerDate(startDateStr);
   const endCalculationDate = dayToPickerDate(endDateStr);
 
   const results: Record<string, AdaptiveTdeeResult> = {};
-  const days = eachDayOfInterval({
-    start: startCalculationDate,
-    end: endCalculationDate,
-  });
+  const requestedDays: string[] = options.days
+    ? [...options.days]
+    : eachDayOfInterval({
+        start: startCalculationDate,
+        end: endCalculationDate,
+      }).map((day) => format(day, 'yyyy-MM-dd'));
 
-  const missingDays: Date[] = [];
-  for (const day of days) {
-    const dateStr = format(day, 'yyyy-MM-dd');
+  const missingDays: string[] = [];
+  for (const dateStr of requestedDays) {
     const cacheKey = `adaptive_tdee_${userId}_${dateStr}`;
     const cachedResult = cacheEligible
       ? tdeeCache.get<AdaptiveTdeeResult>(cacheKey)
@@ -412,7 +426,7 @@ async function calculateAdaptiveTdeeRange(
     if (cachedResult) {
       results[dateStr] = cachedResult;
     } else {
-      missingDays.push(day);
+      missingDays.push(dateStr);
     }
   }
 
@@ -458,8 +472,8 @@ async function calculateAdaptiveTdeeRange(
     const preferencesOn = (dateStr: string) =>
       userPreferences &&
       preferencesOnDay(userPreferences, calorieRuleHistory, dateStr);
-    const activityCaloriesByDate = days.some((day) => {
-      const dayPreferences = preferencesOn(format(day, 'yyyy-MM-dd'));
+    const activityCaloriesByDate = requestedDays.some((dateStr) => {
+      const dayPreferences = preferencesOn(dateStr);
       return isAdaptiveActivitySeparated(
         dayPreferences?.calorie_goal_adjustment_mode,
         dayPreferences?.goal_mode_calculation_method,
@@ -474,10 +488,7 @@ async function calculateAdaptiveTdeeRange(
         )
       : undefined;
 
-    for (const day of days) {
-      const dateStr = format(day, 'yyyy-MM-dd');
-      if (results[dateStr]) continue;
-
+    for (const dateStr of missingDays) {
       const result = computeAdaptiveTdeeFromData(
         {
           profile: userProfile,
@@ -491,7 +502,7 @@ async function calculateAdaptiveTdeeRange(
       );
 
       const cacheKey = `adaptive_tdee_${userId}_${dateStr}`;
-      if (cacheEligible && result.activityAdjustedTdee === undefined)
+      if (writeCache && result.activityAdjustedTdee === undefined)
         tdeeCache.set(cacheKey, result);
       results[dateStr] = result;
     }
@@ -546,6 +557,7 @@ export {
   clearUserTdeeCache,
 };
 export type {
+  AdaptiveTdeeRangeOptions,
   UserProfile,
   UserPreferences,
   LatestMeasurement,

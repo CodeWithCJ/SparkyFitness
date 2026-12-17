@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BAND_MIN_NIGHTS,
   MIN_BASELINE_NIGHTS,
+  MIN_RECENT_NIGHTS,
+  baselineStats,
+  type ReadinessVitalInput,
+  type ReadinessWarningInput,
   computeFitnessFatigue,
   computeReadiness,
   WARMUP_DAYS,
@@ -98,134 +103,275 @@ describe('computeReadiness', () => {
     TODAY,
     percentMaxFloors(190)
   );
-  const learning = computeFitnessFatigue(
+  const learningCurve = computeFitnessFatigue(
     steady(-10, 0),
     TODAY,
     percentMaxFloors(190)
   );
+  const vital = (
+    current: number,
+    baseline: number,
+    spread: number,
+    extra: Partial<ReadinessVitalInput> = {}
+  ): ReadinessVitalInput => ({
+    current,
+    baseline,
+    spread,
+    nights: 40,
+    recentNights: 7,
+    lastNight: current,
+    ...extra,
+  });
+  const usualHrv = vital(60, 60, 0.1);
+  const usualRhr = vital(52, 52, 2);
 
   it('has no score without any data', () => {
-    const result = computeReadiness({ fitnessFatigue: learning });
+    const result = computeReadiness({ fitnessFatigue: learningCurve });
     expect(result).toMatchObject({ score: null, level: 'noData' });
   });
 
-  it('uses just sleep when the curve is still learning', () => {
-    const result = computeReadiness({
-      fitnessFatigue: learning,
-      sleepHours: 4,
-    });
-    expect(result.factors).toEqual({ sleep: 50 });
-    expect(result.score).toBe(50);
-    expect(result.weakest).toBe('sleep');
+  it('has no score from sleep alone: recovery needs a watch measure', () => {
+    const result = computeReadiness({ fitnessFatigue: fresh, sleepHours: 8 });
+    expect(result.score).toBeNull();
+    expect(result.level).toBe('noData');
+    expect(result.factors).toEqual({ sleep: 97 });
   });
 
-  it('is high when fresh, rested and the watch metrics are at baseline', () => {
+  it('never weights training form', () => {
     const result = computeReadiness({
       fitnessFatigue: fresh,
-      sleepHours: 8,
-      restingHeartRate: 52,
-      restingHeartRateBaseline: 52,
-      hrv: 60,
-      hrvBaseline: 60,
+      hrv: usualHrv,
     });
-    expect(result.level).toBe('high');
-    expect(result.weakest).toBeNull();
+    expect(result.factors.form).toBeUndefined();
+    expect(result.score).toBe(100);
   });
 
-  it('drops with a raised resting heart rate and a low HRV', () => {
+  it('weights HRV 0.45, resting heart rate 0.30 and sleep 0.25', () => {
+    // HRV 2 SD below the usual scores 0, the rest 100.
     const result = computeReadiness({
       fitnessFatigue: fresh,
-      sleepHours: 8,
-      restingHeartRate: 60,
-      restingHeartRateBaseline: 52,
-      hrv: 40,
-      hrvBaseline: 60,
+      sleepHours: 8.25,
+      hrv: vital(60 * Math.exp(-0.2), 60, 0.1),
+      restingHeartRate: usualRhr,
     });
-    expect(result.factors.restingHeartRate).toBeLessThan(50);
-    expect(result.factors.hrv).toBeLessThan(50);
-    expect(result.level).not.toBe('high');
+    expect(result.factors).toEqual({
+      hrv: 0,
+      restingHeartRate: 100,
+      sleep: 100,
+    });
+    // 55 weighted, below the warning cap anyway.
+    expect(result.score).toBe(55);
+    expect(result.weakest).toBe('hrv');
   });
 
-  it('does not penalise a higher HRV or a lower resting heart rate', () => {
+  it('scores HRV inside the usual range as 100 and gives the range', () => {
     const result = computeReadiness({
       fitnessFatigue: fresh,
-      restingHeartRate: 48,
-      restingHeartRateBaseline: 52,
-      hrv: 80,
-      hrvBaseline: 60,
+      hrv: vital(57.5, 60, 0.1, { lastNight: 52 }),
     });
-    expect(result.factors.restingHeartRate).toBe(100);
     expect(result.factors.hrv).toBe(100);
+    expect(result.vitals?.hrv).toEqual({
+      current: 57.5,
+      baseline: 60,
+      nights: 40,
+      recentNights: 7,
+      lastNight: 52,
+      usualLow: 57.1,
+      usualHigh: 63.1,
+    });
+  });
+
+  it('falls toward 0 at two standard deviations below the usual', () => {
+    // ln(50/60) / 0.1 = -1.82 SD: (2 - 1.82) / 1.5 of the way.
+    const result = computeReadiness({
+      fitnessFatigue: fresh,
+      hrv: vital(50, 60, 0.1),
+    });
+    expect(result.factors.hrv).toBe(12);
+    expect(result.score).toBeLessThanOrEqual(69);
+  });
+
+  it('notes an HRV above the usual without penalising it', () => {
+    const result = computeReadiness({
+      fitnessFatigue: fresh,
+      hrv: vital(70, 60, 0.1),
+    });
+    expect(result.factors.hrv).toBe(100);
+    expect(result.vitals?.hrv?.aboveUsual).toBe(true);
+  });
+
+  it('does not flag a very steady person for noise', () => {
+    // The spread is floored at 0.05 ln: 57 is -1.03 SD, not -5 SD.
+    const result = computeReadiness({
+      fitnessFatigue: fresh,
+      hrv: vital(57, 60, 0.01),
+    });
+    expect(result.factors.hrv).toBe(65);
+  });
+
+  it('judges resting heart rate against its usual range, floored at 2 bpm', () => {
+    const rhr = (current: number, spread = 2) =>
+      computeReadiness({
+        fitnessFatigue: fresh,
+        restingHeartRate: vital(current, 52, spread),
+      });
+    expect(rhr(53).factors.restingHeartRate).toBe(100);
+    // Below the usual is noted, never penalised.
+    expect(rhr(48).factors.restingHeartRate).toBe(100);
+    expect(rhr(48).vitals?.restingHeartRate?.belowUsual).toBe(true);
+    // 1.5 SD above: a third of the way, and a warning that caps the score.
+    const raised = rhr(55);
+    expect(raised.factors.restingHeartRate).toBe(33);
+    expect(raised.score).toBe(33);
+    // A 0.5 bpm spread is below what a wearable can measure: floored to 2.
+    expect(rhr(53, 0.5).factors.restingHeartRate).toBe(100);
+  });
+
+  describe('learning', () => {
+    it('waits for the baseline before scoring against it', () => {
+      const result = computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: vital(40, 60, 0.1, { nights: BAND_MIN_NIGHTS - 1 }),
+      });
+      expect(result.factors.hrv).toBeUndefined();
+      expect(result.learning).toEqual(['hrv']);
+      expect(result.score).toBeNull();
+      expect(result.vitals?.hrv).toMatchObject({ current: 40, baseline: 60 });
+    });
+
+    it('needs three of the last seven nights', () => {
+      const result = computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: vital(40, 60, 0.1, { recentNights: MIN_RECENT_NIGHTS - 1 }),
+        restingHeartRate: usualRhr,
+      });
+      expect(result.factors.hrv).toBeUndefined();
+      expect(result.learning).toEqual(['hrv']);
+      expect(result.score).toBe(100);
+    });
+
+    it('shows nothing for a baseline under five nights', () => {
+      const result = computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: vital(40, 60, 0.1, { nights: MIN_BASELINE_NIGHTS - 1 }),
+      });
+      expect(result.vitals).toBeUndefined();
+      expect(result.learning).toBeUndefined();
+    });
+  });
+
+  it('flags the overreaching pattern: HRV up, resting HR down, training heavy', () => {
+    const tired = computeFitnessFatigue(
+      [
+        ...steady(-80, -15),
+        ...Array.from({ length: 7 }, (_, i) => run(-i, 120)),
+      ],
+      TODAY,
+      percentMaxFloors(190)
+    );
+    expect(tired.status).toBe('tired');
+    const result = computeReadiness({
+      fitnessFatigue: tired,
+      hrv: vital(75, 60, 0.1),
+      restingHeartRate: vital(47, 52, 2),
+    });
+    expect(result.overreachingPattern).toBe(true);
+    expect(
+      computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: vital(75, 60, 0.1),
+        restingHeartRate: vital(47, 52, 2),
+      }).overreachingPattern
+    ).toBeUndefined();
+  });
+
+  describe('respiration and skin temperature', () => {
+    const warn = (
+      key: 'respiration' | 'skinTemperature',
+      reading: ReadinessWarningInput
+    ) =>
+      computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: usualHrv,
+        [key]: reading,
+      });
+
+    it('caps the score when respiration is well above the usual', () => {
+      const result = warn('respiration', {
+        current: 18,
+        baseline: 14,
+        spread: 0.5,
+        nights: 30,
+      });
+      expect(result.warnings).toEqual(['respiration']);
+      expect(result.score).toBe(69);
+      expect(result.vitals?.respiration).toMatchObject({
+        current: 18,
+        baseline: 14,
+        aboveUsual: true,
+      });
+      // It warns but is never a weighted factor.
+      expect(Object.keys(result.factors)).not.toContain('respiration');
+    });
+
+    it('needs a real rise, not one breath of noise', () => {
+      const result = warn('respiration', {
+        current: 14.8,
+        baseline: 14,
+        spread: 0.3,
+        nights: 30,
+      });
+      expect(result.warnings).toBeUndefined();
+      expect(result.score).toBe(100);
+    });
+
+    it('caps on skin temperature only after two raised nights', () => {
+      const night = (previous: number | null) =>
+        warn('skinTemperature', {
+          current: 0.6,
+          baseline: 0,
+          spread: 0.1,
+          nights: 30,
+          previous,
+        });
+      expect(night(0.1).warnings).toBeUndefined();
+      expect(night(null).warnings).toBeUndefined();
+      expect(night(0.5).warnings).toEqual(['skinTemperature']);
+      expect(night(0.5).level).toBe('moderate');
+    });
+
+    it('ignores both until the baseline has enough nights', () => {
+      const result = warn('respiration', {
+        current: 20,
+        baseline: 14,
+        spread: 0.5,
+        nights: BAND_MIN_NIGHTS - 1,
+      });
+      expect(result.warnings).toBeUndefined();
+      expect(result.vitals?.respiration).toBeUndefined();
+    });
   });
 
   it('respects a custom sleep need', () => {
     const result = computeReadiness({
-      fitnessFatigue: learning,
+      fitnessFatigue: learningCurve,
       sleepHours: 6,
       sleepNeedHours: 6,
+      hrv: usualHrv,
     });
     expect(result.factors.sleep).toBe(100);
   });
+});
 
-  describe('watch baselines', () => {
-    const base = {
-      fitnessFatigue: fresh,
-      sleepHours: 8,
-      restingHeartRate: 52,
-      restingHeartRateBaseline: 52,
-    };
-
-    it('leaves HRV out when the baseline has too few nights', () => {
-      const result = computeReadiness({
-        ...base,
-        hrv: 20,
-        hrvBaseline: 70,
-        hrvBaselineNights: MIN_BASELINE_NIGHTS - 1,
-      });
-      expect(result.factors.hrv).toBeUndefined();
-      expect(result.vitals?.hrv).toBeUndefined();
-      expect(result.level).toBe('high');
+describe('baselineStats', () => {
+  it('gives the median, sample spread and count of finite values', () => {
+    expect(baselineStats([1, 2, 3, 4, Number.NaN])).toEqual({
+      median: 2.5,
+      spread: Math.sqrt(5 / 3),
+      nights: 4,
     });
-
-    it('leaves resting heart rate out when the baseline has too few nights', () => {
-      const result = computeReadiness({
-        ...base,
-        restingHeartRate: 80,
-        restingHeartRateBaselineNights: 2,
-      });
-      expect(result.factors.restingHeartRate).toBeUndefined();
-      expect(result.level).toBe('high');
-    });
-
-    it('still caps the score on a real HRV drop with enough nights', () => {
-      const result = computeReadiness({
-        ...base,
-        hrv: 41,
-        hrvBaseline: 68,
-        hrvBaselineNights: MIN_BASELINE_NIGHTS,
-      });
-      expect(result.factors.hrv).toBe(0);
-      expect(result.score).toBe(69);
-      expect(result.level).toBe('moderate');
-      expect(result.weakest).toBe('hrv');
-      expect(result.vitals?.hrv).toEqual({
-        current: 41,
-        baseline: 68,
-        nights: MIN_BASELINE_NIGHTS,
-      });
-    });
-
-    it('leaves the factor out when there is no baseline', () => {
-      const result = computeReadiness({ ...base, hrv: 41, hrvBaseline: null });
-      expect(result.factors.hrv).toBeUndefined();
-      expect(result.vitals?.hrv).toBeUndefined();
-    });
-
-    it('trusts a baseline whose night count is unknown', () => {
-      const result = computeReadiness({ ...base, hrv: 41, hrvBaseline: 68 });
-      expect(result.factors.hrv).toBe(0);
-      expect(result.vitals?.hrv).toEqual({ current: 41, baseline: 68 });
-    });
+    expect(baselineStats([7])).toEqual({ median: 7, spread: null, nights: 1 });
+    expect(baselineStats([])).toBeNull();
   });
 });
 

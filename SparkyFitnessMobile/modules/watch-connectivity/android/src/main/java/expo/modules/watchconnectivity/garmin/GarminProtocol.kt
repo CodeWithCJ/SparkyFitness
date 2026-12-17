@@ -13,10 +13,11 @@ internal const val GARMIN_TYPE_REQUEST_CONTEXT = "requestContext"
  * The watch -> phone types the Garmin app sends; anything else is ignored.
  * The SDK's broadcast receiver is exported and does not check the sender, so
  * another app on the phone can forge a "watch" message: only these types reach
- * the shared router, never the Wear OS ones the Garmin app does not send. The
- * binder service only accepts calls signed by Garmin, but its messages pass the
- * same list, since the link can be in either mode. A new write type is added
- * here together with its watch side.
+ * `WatchConnectivityHub.handleGarminPayload`, never the Wear OS ones the Garmin
+ * app does not send. The binder service only accepts calls signed by Garmin,
+ * but its messages pass the same list, since the link can be in either mode. A
+ * new write type is added here together with its watch side and its handling
+ * (with an owner check) in `handleGarminPayload`.
  */
 internal val GARMIN_INBOUND_TYPES = setOf(GARMIN_TYPE_REQUEST_CONTEXT)
 

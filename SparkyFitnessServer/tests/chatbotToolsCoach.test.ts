@@ -4,6 +4,8 @@ import { buildCoachTools } from '../ai/tools/coachTools.js';
 import coachRepository from '../models/coachRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getResolvedExerciseCaloriesTotal } from '../services/exerciseCalorieRangeService.js';
+import goalService from '../services/goalService.js';
+import syncedDataService from '../services/syncedDataService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 vi.mock('../models/coachRepository', () => ({
@@ -37,6 +39,17 @@ vi.mock('../services/exerciseCalorieRangeService', () => ({
   getResolvedExerciseCaloriesRange: vi.fn(),
   getResolvedExerciseCaloriesTotal: vi.fn(),
 }));
+vi.mock('../services/goalService', () => ({
+  default: {
+    getUserGoals: vi.fn(),
+    getUserGoalsForRange: vi.fn(),
+  },
+}));
+vi.mock('../services/syncedDataService', () => ({
+  default: {
+    getSyncedSources: vi.fn(),
+  },
+}));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
 }));
@@ -59,6 +72,8 @@ beforeEach(() => {
   vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue(
     []
   );
+  vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({});
+  vi.mocked(syncedDataService.getSyncedSources).mockResolvedValue([]);
   tools = buildCoachTools('user-1', 'UTC');
 });
 
@@ -446,6 +461,14 @@ describe('sparky_get_30_day_trends', () => {
       { entry_date: '2026-05-20', weight: '82' },
       { entry_date: '2026-06-05', weight: '81.2' },
     ]);
+    vi.mocked(syncedDataService.getSyncedSources).mockResolvedValue([
+      {
+        source: 'HealthKit',
+        totalCount: 40,
+        byTable: { sleep_entries: 40 },
+        lastWrittenAt: new Date('2026-06-10T06:30:00Z'),
+      },
+    ]);
 
     const result = await tools.sparky_get_30_day_trends.execute!(
       { end_date: '2026-06-10' },
@@ -461,6 +484,10 @@ describe('sparky_get_30_day_trends', () => {
               days_logged: 12,
               avg_daily_calories: 2151,
               avg_daily_protein: 95.3,
+            },
+            adherence: {
+              calories: { goal: null, days_compared: 0, days_within_10pct: 0 },
+              protein: { goal: null, days_compared: 0, days_met: 0 },
             },
             exercise: {
               total_workouts: 8,
@@ -488,6 +515,7 @@ describe('sparky_get_30_day_trends', () => {
                 { date: '2026-06-05', weight: 81.2 },
               ],
             },
+            sync: [{ source: 'HealthKit', last_written: '2026-06-10T06:30' }],
           },
           null,
           2
@@ -534,6 +562,206 @@ describe('sparky_get_30_day_trends', () => {
     // score conversion would floor it to 1 and invent a mood nobody logged.
     const parsed = JSON.parse(result.replace('# 30-Day Trends\n\n', ''));
     expect(parsed.mood).toEqual({ entries: 0, avg_mood: 0 });
+  });
+
+  function mockEmpty30DayAggregates() {
+    vi.mocked(getResolvedExerciseCaloriesTotal).mockResolvedValue(0);
+    vi.mocked(coachRepository.get30DayFoodAggregates).mockResolvedValue({
+      days_logged: 0,
+      avg_daily_calories: '0',
+      avg_daily_protein: '0',
+    });
+    vi.mocked(coachRepository.get30DayExerciseAggregates).mockResolvedValue({
+      total_workouts: 0,
+      active_days: 0,
+      total_calories_burned: '0',
+    });
+    vi.mocked(coachRepository.get30DayMoodAggregates).mockResolvedValue({
+      entries: 0,
+      avg_mood: '0',
+    });
+    vi.mocked(coachRepository.get30DaySleepAggregates).mockResolvedValue({
+      entries: 0,
+      avg_duration_seconds: '0',
+      avg_sleep_score: '0',
+    });
+    vi.mocked(coachRepository.get30DayWeightSeries).mockResolvedValue([]);
+  }
+
+  async function trendsFor(args: Record<string, unknown>) {
+    const result = (await tools.sparky_get_30_day_trends.execute!(
+      args,
+      opts
+    )) as string;
+    return JSON.parse(result.replace('# 30-Day Trends\n\n', ''));
+  }
+
+  it("counts each logged day against that day's calorie and protein goal", async () => {
+    mockEmpty30DayAggregates();
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      // 10% under 2000: inside. Protein exactly on goal: met.
+      {
+        entry_date: '2026-06-06',
+        calories: '1800',
+        protein: '120',
+        food_entry_count: '1',
+      },
+      // 11% over: outside. Protein short.
+      {
+        entry_date: '2026-06-07',
+        calories: '2220',
+        protein: '119.9',
+        food_entry_count: '1',
+      },
+      // Supplements only: calories from a supplement, but no food entry.
+      {
+        entry_date: '2026-06-08',
+        calories: '100',
+        protein: '20',
+        food_entry_count: '0',
+      },
+      // The goal changed on 06-09: 2500 is inside 10% of 2400. No protein goal.
+      {
+        entry_date: '2026-06-09',
+        calories: '2500',
+        protein: '150',
+        food_entry_count: '1',
+      },
+    ]);
+    vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({
+      '2026-06-06': { calories: 2000, protein: 120 },
+      '2026-06-07': { calories: 2000, protein: 120 },
+      '2026-06-08': { calories: 2000, protein: 120 },
+      '2026-06-09': { calories: 2400, protein: 0 },
+    });
+
+    const parsed = await trendsFor({ end_date: '2026-06-09' });
+
+    expect(parsed.adherence).toEqual({
+      calories: { goal: 2400, days_compared: 3, days_within_10pct: 2 },
+      protein: { goal: null, days_compared: 2, days_met: 1 },
+    });
+    // Same window and per-day rows sparky_get_nutrition_summary reads, and
+    // the goals the diary shows (adjusted), as sparky_manage_goals get_goals.
+    expect(reportRepository.getDailyNutritionTotalsRange).toHaveBeenCalledWith(
+      'user-1',
+      '2026-05-11',
+      '2026-06-09'
+    );
+    expect(goalService.getUserGoalsForRange).toHaveBeenCalledWith(
+      'user-1',
+      '2026-05-11',
+      '2026-06-09',
+      true
+    );
+  });
+
+  it('keeps a day exactly 10% off the goal inside, despite float rounding', async () => {
+    mockEmpty30DayAggregates();
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      // 10% of 2002 is 200.2: 1801.8 sits on the boundary.
+      {
+        entry_date: '2026-06-07',
+        calories: '1801.8',
+        protein: '0',
+        food_entry_count: '1',
+      },
+      {
+        entry_date: '2026-06-08',
+        calories: '1801.81',
+        protein: '0',
+        food_entry_count: '1',
+      },
+      {
+        entry_date: '2026-06-09',
+        calories: '1801.79',
+        protein: '0',
+        food_entry_count: '1',
+      },
+    ]);
+    vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({
+      '2026-06-07': { calories: 2002 },
+      '2026-06-08': { calories: 2002 },
+      '2026-06-09': { calories: 2002 },
+    });
+
+    const parsed = await trendsFor({ end_date: '2026-06-09' });
+
+    expect(parsed.adherence.calories).toEqual({
+      goal: 2002,
+      days_compared: 3,
+      days_within_10pct: 2,
+    });
+  });
+
+  it('counts a protein total a float hair under the goal as met', async () => {
+    mockEmpty30DayAggregates();
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      // 0.1 + 0.2 style noise from serving-scaled sums.
+      {
+        entry_date: '2026-06-08',
+        calories: '2000',
+        protein: String(119.99999999999999),
+        food_entry_count: '1',
+      },
+      {
+        entry_date: '2026-06-09',
+        calories: '2000',
+        protein: '119.99',
+        food_entry_count: '1',
+      },
+    ]);
+    vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({
+      '2026-06-08': { calories: 2000, protein: 120 },
+      '2026-06-09': { calories: 2000, protein: 120 },
+    });
+
+    const parsed = await trendsFor({ end_date: '2026-06-09' });
+
+    expect(parsed.adherence.protein).toEqual({
+      goal: 120,
+      days_compared: 2,
+      days_met: 1,
+    });
+  });
+
+  it('leaves today out of adherence while it is still going', async () => {
+    mockEmpty30DayAggregates();
+    const today = todayInZone('UTC');
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      {
+        entry_date: today,
+        calories: '400',
+        protein: '20',
+        food_entry_count: '1',
+      },
+    ]);
+    vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({
+      [today]: { calories: 2000, protein: 120 },
+    });
+
+    const parsed = await trendsFor({});
+
+    expect(parsed.adherence).toEqual({
+      calories: { goal: 2000, days_compared: 0, days_within_10pct: 0 },
+      protein: { goal: 120, days_compared: 0, days_met: 0 },
+    });
+  });
+
+  it('returns null adherence and sync instead of failing when they cannot be read', async () => {
+    mockEmpty30DayAggregates();
+    vi.mocked(goalService.getUserGoalsForRange).mockRejectedValue(
+      new Error('goals boom')
+    );
+    vi.mocked(syncedDataService.getSyncedSources).mockRejectedValue(
+      new Error('sync boom')
+    );
+
+    const parsed = await trendsFor({ end_date: '2026-06-09' });
+
+    expect(parsed.adherence).toBeNull();
+    expect(parsed.sync).toBeNull();
+    expect(parsed.food.days_logged).toBe(0);
   });
 
   it('maps repository failures to DB_ERROR', async () => {

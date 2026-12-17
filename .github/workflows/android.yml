@@ -55,6 +55,10 @@ jobs:
           sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m/' android/gradle.properties
           sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64/' android/gradle.properties
           printf '\norg.gradle.caching=true\n' >> android/gradle.properties
+          # Fewer parallel Gradle workers: the native builds for each ABI run
+          # side by side with Kotlin/Java compilation and ran the runner out of
+          # memory (daemon killed mid-build on v1.13.0).
+          printf 'org.gradle.workers.max=2\n' >> android/gradle.properties
 
       - name: Cache Gradle packages
         uses: actions/cache@v4

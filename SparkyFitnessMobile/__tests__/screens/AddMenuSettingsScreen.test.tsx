@@ -9,7 +9,10 @@ import {
 
 import AddMenuSettingsScreen from '../../src/screens/AddMenuSettingsScreen';
 import BottomSheetPicker from '../../src/components/BottomSheetPicker';
-import { ADD_MENU_ITEM_KEYS } from '../../src/constants/addMenuItems';
+import {
+  ADD_MENU_ITEM_KEYS,
+  isAddMenuSyncKey,
+} from '../../src/constants/addMenuItems';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -41,9 +44,12 @@ const mockCycle = {
 jest.mock('../../src/hooks/useCycleMode', () => ({
   useCycleMode: () => mockCycle,
 }));
+// Cycle follows mockCycle; the other features are on unless listed here.
+let mockFeaturesOff = new Set<string>();
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({
-    isEnabled: (key: string) => key === 'cycle' && mockCycle.enabled,
+    isEnabled: (key: string) =>
+      key === 'cycle' ? mockCycle.enabled : !mockFeaturesOff.has(key),
   }),
 }));
 jest.mock('../../src/hooks/useDiscreetMode', () => ({
@@ -52,6 +58,16 @@ jest.mock('../../src/hooks/useDiscreetMode', () => ({
 let mockConnected = true;
 jest.mock('../../src/hooks', () => ({
   useServerConnection: () => ({ isConnected: mockConnected }),
+}));
+
+// The connected services; none unless a test says so.
+let mockSyncTypes: string[] = [];
+jest.mock('../../src/hooks/useManualSyncProviders', () => ({
+  useManualSyncProviders: () => ({
+    rows: [],
+    types: mockSyncTypes,
+    isLoading: false,
+  }),
 }));
 
 jest.mock('../../src/components/Icon', () => {
@@ -90,6 +106,8 @@ describe('AddMenuSettingsScreen', () => {
       discreetMode: false,
     });
     mockConnected = true;
+    mockFeaturesOff = new Set();
+    mockSyncTypes = [];
   });
 
   test('lists every row in the saved order, adding ones it lacks', () => {
@@ -104,7 +122,9 @@ describe('AddMenuSettingsScreen', () => {
     // Ordered within the group the sheet draws them in.
     expect(keys.indexOf('syncHealth')).toBeLessThan(keys.indexOf('askSparky'));
     // Everything except the four cards is a row.
-    expect(keys).toHaveLength(ADD_MENU_ITEM_KEYS.length - 4);
+    expect(keys).toHaveLength(
+      ADD_MENU_ITEM_KEYS.filter((key) => !isAddMenuSyncKey(key)).length - 4
+    );
     expect(keys).not.toContain('food');
   });
 
@@ -266,6 +286,94 @@ describe('AddMenuSettingsScreen', () => {
       expect(screen.getByTestId('features-off-notice')).toBeTruthy();
       expect(screen.queryByTestId('features-off-manage')).toBeNull();
     });
+
+    test('include Oral care while oral care is off, with one line for both', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+      expect(screen.getByTestId('add-menu-row-oralCare')).toBeTruthy();
+      expect(screen.queryByTestId('features-off-notice')).toBeNull();
+      screen.unmount();
+
+      mockFeaturesOff = new Set(['oralCare']);
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-oralCare')).toBeNull();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+      screen.unmount();
+
+      Object.assign(mockCycle, { enabled: false });
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-oralCare')).toBeNull();
+      expect(screen.queryByTestId('add-menu-row-wellness')).toBeNull();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+    });
+
+    test('leave out Mindfulness while mindfulness is off (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+      expect(screen.getByTestId('add-menu-row-mindfulness')).toBeTruthy();
+      screen.unmount();
+
+      mockFeaturesOff = new Set(['mindfulness']);
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-mindfulness')).toBeNull();
+      expect(screen.getByTestId('add-menu-row-oralCare')).toBeTruthy();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+    });
+
+    test('leave out Symptoms & Health while symptoms is off (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+      expect(screen.getByTestId('add-menu-row-symptoms')).toBeTruthy();
+      expect(screen.queryByTestId('features-off-notice')).toBeNull();
+      screen.unmount();
+
+      const before = useAppPreferencesStore.getState();
+      mockFeaturesOff = new Set(['symptoms']);
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-symptoms')).toBeNull();
+      expect(screen.queryByText('Symptoms & Health')).toBeNull();
+      expect(screen.getByTestId('add-menu-row-oralCare')).toBeTruthy();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+      // Its place and switch are kept for when it comes back.
+      const after = useAppPreferencesStore.getState();
+      expect(after.addMenuOrder).toEqual(before.addMenuOrder);
+      expect(after.hiddenAddMenuItems).toEqual(before.hiddenAddMenuItems);
+      expect(after.hiddenAddMenuItems).not.toContain('symptoms');
+    });
+
+    test('leave the Symptoms & Health tile empty while symptoms is off, and do not offer it for one (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      useAppPreferencesStore
+        .getState()
+        .setAddMenuCards(['symptoms', 'exercise', 'measurements', 'scanFood']);
+      mockFeaturesOff = new Set(['symptoms']);
+      renderScreen();
+
+      expect(
+        screen.getByTestId('add-menu-slot-0').props.accessibilityLabel
+      ).toBe('Tile 1: Empty');
+      expect(screen.getByTestId('add-menu-slot-0-empty')).toBeTruthy();
+      expect(useAppPreferencesStore.getState().addMenuCards[0]).toBe(
+        'symptoms'
+      );
+      const tilePickers = screen
+        .UNSAFE_getAllByType(BottomSheetPicker)
+        .filter((picker) => picker.props.title === 'Choose a tile');
+      expect(tilePickers).toHaveLength(4);
+      tilePickers.forEach((picker) =>
+        expect(
+          picker.props.options.map(({ value }: { value: string }) => value)
+        ).not.toContain('symptoms')
+      );
+    });
   });
 
   test('reset clears the style choices', () => {
@@ -373,5 +481,99 @@ describe('AddMenuSettingsScreen', () => {
       'scanFood',
     ]);
     expect(state.hiddenAddMenuItems).toEqual([]);
+  });
+
+  describe('sync items (#3621)', () => {
+    test('has a Sync section that lists only connected services, off by default', () => {
+      mockSyncTypes = ['garmin', 'hevy'];
+      renderScreen();
+
+      expect(screen.getByText('Sync')).toBeTruthy();
+      expect(screen.getByTestId('add-menu-row-syncAll')).toBeTruthy();
+      expect(screen.getByTestId('add-menu-row-sync:garmin')).toBeTruthy();
+      expect(screen.getByTestId('add-menu-row-sync:hevy')).toBeTruthy();
+      expect(screen.queryByTestId('add-menu-row-sync:strava')).toBeNull();
+      expect(
+        screen.getByTestId('add-menu-switch-sync:garmin').props.value
+      ).toBe(false);
+      // Listed once, not again under Buttons.
+      expect(screen.getAllByTestId('add-menu-row-sync:garmin')).toHaveLength(1);
+    });
+
+    test('turning one on shows it, turning it off hides it, and the choice is kept', () => {
+      mockSyncTypes = ['garmin'];
+      renderScreen();
+
+      fireEvent(
+        screen.getByTestId('add-menu-switch-sync:garmin'),
+        'valueChange',
+        true
+      );
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:garmin',
+      ]);
+      expect(useAppPreferencesStore.getState().hiddenAddMenuItems).toEqual([]);
+
+      fireEvent(
+        screen.getByTestId('add-menu-switch-sync:garmin'),
+        'valueChange',
+        false
+      );
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    test('keeps a choice for a service that is not connected right now', () => {
+      useAppPreferencesStore.setState({
+        shownOptInAddMenuItems: ['sync:hevy'],
+      });
+      mockSyncTypes = ['garmin'];
+      renderScreen();
+
+      expect(screen.queryByTestId('add-menu-row-sync:hevy')).toBeNull();
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:hevy',
+      ]);
+    });
+
+    test('says how to connect one when none is connected', () => {
+      renderScreen();
+
+      expect(screen.getByTestId('add-menu-sync-empty')).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Connect Garmin, Strava or another service on the website to sync it from here.'
+        )
+      ).toBeTruthy();
+    });
+
+    test('leaves the section out offline with no saved services', () => {
+      mockConnected = false;
+      renderScreen();
+
+      expect(screen.queryByText('Sync')).toBeNull();
+      expect(screen.queryByTestId('add-menu-sync-empty')).toBeNull();
+    });
+
+    test('does not call a service that is not connected a feature that is off', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+
+      expect(screen.queryByText(/Some features are turned off/)).toBeNull();
+    });
+
+    test('reset turns the sync items off again', () => {
+      mockSyncTypes = ['garmin'];
+      useAppPreferencesStore.setState({
+        shownOptInAddMenuItems: ['sync:garmin'],
+      });
+      renderScreen();
+
+      fireEvent.press(screen.getByTestId('add-menu-reset'));
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
   });
 });

@@ -24,7 +24,12 @@ const platformHasWatchSupport =
  * subscription down and set it up again on each pass.
  */
 function subscribe(onStoreChange: () => void): () => void {
-  if (!WatchConnectivity) return () => {};
+  if (
+    !WatchConnectivity ||
+    typeof WatchConnectivity.addListener !== 'function'
+  ) {
+    return () => {};
+  }
   const subscription = WatchConnectivity.addListener(
     'onReachabilityChange',
     onStoreChange
@@ -36,10 +41,15 @@ function subscribe(onStoreChange: () => void): () => void {
 // `useSyncExternalStore` compares by identity and would loop forever on a
 // freshly-allocated object.
 const getIsReachable = () =>
-  WatchConnectivity ? WatchConnectivity.isReachable() : false;
+  typeof WatchConnectivity?.isReachable === 'function'
+    ? WatchConnectivity.isReachable() === true
+    : false;
 const getIsPaired = () =>
-  WatchConnectivity ? WatchConnectivity.isPaired() : false;
+  typeof WatchConnectivity?.isPaired === 'function'
+    ? WatchConnectivity.isPaired() === true
+    : false;
 const getFalse = () => false;
+const subscribeNoop = () => () => {};
 
 /**
  * Read-only view of the Apple Watch link, for diagnostics and status UI.
@@ -53,13 +63,23 @@ const getFalse = () => false;
  * followed by an immediate second render — the cascade `react-hooks/
  * set-state-in-effect` warns about.
  */
-export function useWatchConnectivity(): WatchLinkStatus {
-  const isReachable = useSyncExternalStore(subscribe, getIsReachable, getFalse);
-  const isPaired = useSyncExternalStore(subscribe, getIsPaired, getFalse);
+export function useWatchConnectivity(enabled: boolean = true): WatchLinkStatus {
+  const isReachable = useSyncExternalStore(
+    enabled ? subscribe : subscribeNoop,
+    enabled ? getIsReachable : getFalse,
+    getFalse
+  );
+  const isPaired = useSyncExternalStore(
+    enabled ? subscribe : subscribeNoop,
+    enabled ? getIsPaired : getFalse,
+    getFalse
+  );
   // Ask the native module too: on Android it is false without Google Play
   // services even though the module loads and can restore a cached pairing.
   const isSupported =
-    platformHasWatchSupport && WatchConnectivity?.isSupported() === true;
+    enabled &&
+    platformHasWatchSupport &&
+    WatchConnectivity?.isSupported?.() === true;
 
   return { isSupported, isPaired, isReachable };
 }

@@ -793,6 +793,40 @@ describe('source row identity and safe mapping reuse', () => {
     ).rejects.toMatchObject({ code: 'INCOMPLETE_MAPPING' });
     expect(m.save).not.toHaveBeenCalled();
   });
+  it('allows saving a meal when unwanted original ingredients are removed', async () => {
+    const twoIngredientRecipe = {
+      ...recipe,
+      recipeIngredient: [
+        recipe.recipeIngredient[0],
+        {
+          ...recipe.recipeIngredient[0],
+          referenceId: 'water-1',
+          food: { id: 'water-food', name: 'Water' },
+          originalText: '500 ml water',
+          quantity: 500,
+          unit: { id: 'ml', name: 'ml', abbreviation: 'ml' },
+        },
+      ],
+    };
+    m.recipe.mockResolvedValue(twoIngredientRecipe);
+    const saved = await service.save('u', 'u', {
+      providerId: 'p',
+      recipeSlug: 'rice',
+      sourceFingerprint: recipeFingerprint(twoIngredientRecipe),
+      mappings: [mapping],
+    });
+    expect(saved.mealId).toBe('meal');
+    expect(m.save).toHaveBeenCalledWith(
+      'u',
+      expect.objectContaining({
+        foods: [expect.objectContaining({ food_id: 'food' })],
+      }),
+      expect.objectContaining({
+        mappings: [mapping],
+      }),
+      expect.anything()
+    );
+  });
   it('reuses food identity across original text changes but ignores legacy context-v1 keys', async () => {
     const cooked = {
       ...recipe,

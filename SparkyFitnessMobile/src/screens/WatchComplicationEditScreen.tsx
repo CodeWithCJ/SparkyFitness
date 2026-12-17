@@ -4,6 +4,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { isShownByFeature } from '@workspace/shared';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import ComplicationColorPicker from '../components/ComplicationColorPicker';
 import ComplicationIconPicker from '../components/ComplicationIconPicker';
@@ -14,6 +15,8 @@ import SegmentedControl from '../components/SegmentedControl';
 import SettingsRow from '../components/SettingsRow';
 import Button from '../components/ui/Button';
 import Switch from '../components/ui/Switch';
+import { COMPLICATION_SOURCE_FEATURES } from '../constants/watchPages';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useWatchComplicationList } from '../hooks/useWatchComplicationList';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -30,6 +33,7 @@ import {
   complicationSourceLabel,
   defaultLookFor,
   isComplicationSource,
+  itemsOf,
   sourceHasProgress,
   upsertComplication,
   type ComplicationColor,
@@ -100,6 +104,7 @@ const WatchComplicationEditScreen: React.FC<
   const shownWatchNutrients = useAppPreferencesStore(
     (s) => s.shownWatchNutrients
   );
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
 
   const existing = useMemo(
     () => list.find((d) => d.id === complicationId),
@@ -130,6 +135,16 @@ const WatchComplicationEditScreen: React.FC<
       .filter((key) => !FIXED_NUTRIENT_KEYS.includes(key))
       .map((key) => `${NUTRIENT_SOURCE_PREFIX}${key}`);
     const inUse = [form.source, ...form.extras.map((e) => e.source)];
+    // A value of a feature turned off in Settings → Features is not offered
+    // as a new pick, but one this complication shows, or was saved with,
+    // stays selectable, so switching away and back before saving works.
+    const saved = existing ? itemsOf(existing).map((item) => item.source) : [];
+    const fixed = COMPLICATION_SOURCES.filter(
+      (source) =>
+        isShownByFeature(COMPLICATION_SOURCE_FEATURES[source], isFeatureOn) ||
+        inUse.includes(source) ||
+        saved.includes(source)
+    );
     // A saved nutrient source stays selectable after it leaves the Goals page.
     for (const source of inUse) {
       if (
@@ -139,8 +154,8 @@ const WatchComplicationEditScreen: React.FC<
         nutrients.push(source);
       }
     }
-    return [...COMPLICATION_SOURCES, ...nutrients] as ComplicationSource[];
-  }, [shownWatchNutrients, form.source, form.extras]);
+    return [...fixed, ...nutrients] as ComplicationSource[];
+  }, [shownWatchNutrients, form.source, form.extras, existing, isFeatureOn]);
 
   const optionsFor = (own: ComplicationSource) => {
     const taken = [form.source, ...form.extras.map((e) => e.source)].filter(

@@ -19,6 +19,8 @@ import {
   enqueueChallengeWeekNotificationTask,
 } from '../../src/services/challengeWeekNotificationService';
 import { cancelMedicationRemindersForAccountChange } from '../../src/services/medicationReminderService';
+import { cancelImmunizationRemindersForAccountChange } from '../../src/services/immunizationReminderService';
+import { cancelSymptomNudgesForAccountChange } from '../../src/services/symptomReminderService';
 import { beginAccountChange } from '../../src/offline/accountGeneration';
 import { subscribeAccountChanged } from '../../src/offline/events';
 import { useGuidedCheckInStore } from '../../src/stores/guidedCheckInStore';
@@ -91,6 +93,14 @@ jest.mock('../../src/services/medicationReminderService', () => ({
   cancelMedicationRemindersForAccountChange: jest
     .fn()
     .mockResolvedValue(undefined),
+}));
+jest.mock('../../src/services/immunizationReminderService', () => ({
+  cancelImmunizationRemindersForAccountChange: jest
+    .fn()
+    .mockResolvedValue(undefined),
+}));
+jest.mock('../../src/services/symptomReminderService', () => ({
+  cancelSymptomNudgesForAccountChange: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../../src/services/challengeWeekNotificationService', () => ({
   cancelChallengeWeekNotifications: jest.fn().mockResolvedValue(true),
@@ -334,7 +344,7 @@ describe('useAuth', () => {
     expect(dismissDeliveredChallengeWeekNotifications).toHaveBeenCalledTimes(1);
   });
 
-  test("identity changed callback cancels the previous account's medication reminders before it waits on the account change", async () => {
+  test("identity changed callback cancels the previous account's medication reminders, vaccine reminders and symptom nudges before it waits on the account change", async () => {
     let finishAccountChange: () => void = () => {};
     (beginAccountChange as jest.Mock).mockImplementationOnce(
       () =>
@@ -354,6 +364,10 @@ describe('useAuth', () => {
     // Queued before the first await, so the new account's reconcile comes
     // after it.
     expect(cancelMedicationRemindersForAccountChange).toHaveBeenCalledTimes(1);
+    expect(cancelImmunizationRemindersForAccountChange).toHaveBeenCalledTimes(
+      1
+    );
+    expect(cancelSymptomNudgesForAccountChange).toHaveBeenCalledTimes(1);
     await act(async () => {
       finishAccountChange();
       await done;

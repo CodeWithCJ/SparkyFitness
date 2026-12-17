@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "SparkyFitness cần quyền truy cập máy ảnh để quét mã vạch và nhãn thực phẩm.",
+    "NSHealthShareUsageDescription": "SparkyFitness đọc dữ liệu Sức khỏe, như hoạt động, buổi tập và số đo cơ thể, để hiển thị trong ứng dụng và đồng bộ với máy chủ SparkyFitness do bạn tự lưu trữ.",
+    "NSHealthUpdateUsageDescription": "SparkyFitness ghi dữ liệu bạn nhập trong ứng dụng, như dinh dưỡng, lượng nước uống và buổi tập, vào Apple Health để đồng bộ dữ liệu giữa hai ứng dụng.",
+    "NSLocalNetworkUsageDescription": "SparkyFitness kết nối với các máy chủ tự lưu trữ trong mạng cục bộ của bạn.",
+    "NSLocationWhenInUseUsageDescription": "SparkyFitness dùng vị trí của bạn để ghi lại lộ trình, quãng đường và tốc độ khi bạn đi bộ, chạy bộ hoặc đạp xe."
+  }
+}

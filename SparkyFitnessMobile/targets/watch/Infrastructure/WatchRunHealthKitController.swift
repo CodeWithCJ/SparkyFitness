@@ -472,6 +472,15 @@ final class WatchRunHealthKitController: NSObject, CLLocationManagerDelegate {
             return
         }
         let finalElapsed = endingBuilder.elapsedTime
+        // The series gets a row only every `distanceSeriesInterval`, so a run
+        // that passes 5 km and ends inside that window would leave its last row
+        // below the mark. A closing row at the finish lets the phone place the
+        // mark of an outdoor test. An indoor run's series is scaled to the
+        // distance the wearer confirms, so it is left as sampled.
+        if save, runPlace == .outdoor, metrics.distanceMeters > 0,
+           (distanceSeries.last?.first ?? -1) < finalElapsed.rounded() {
+            distanceSeries.append([finalElapsed.rounded(), metrics.distanceMeters])
+        }
         let endingRoute = routeBuilder
         let endingClientId = clientId
         let rows = (route: routeRows, heartRate: heartRateRows, laps: lapMarks, lapDistances: lapDistances)

@@ -13,6 +13,9 @@ class HealthAndWellnessRequest(BaseModel):
     start_date: str
     end_date: str
     metric_types: list[str] = []
+    # Sent only by a Server that checks check-in access before storing intraday
+    # steps; a Server that does not send it never receives them.
+    include_intraday_steps: bool = False
     data_source: str | None = None
     save_mock_data: bool | None = None
 

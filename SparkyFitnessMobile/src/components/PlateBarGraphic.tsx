@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import {
@@ -22,7 +23,7 @@ const PLATE_HEIGHT_MIN = 16;
 const PLATE_HEIGHT_MAX = 30;
 
 /** One side of the bar: the bar stub, then the plates from heaviest outwards. */
-export const PlateSide: React.FC<{ load: PlateLoad; barWeight: number }> = ({
+const PlateSide: React.FC<{ load: PlateLoad; barWeight: number }> = ({
   load,
   barWeight,
 }) => {
@@ -64,6 +65,52 @@ export const PlateSide: React.FC<{ load: PlateLoad; barWeight: number }> = ({
 };
 
 /**
+ * The plate load for a set's weight on the person's own inventory, or null
+ * until it is known (the standard preset is never passed off as theirs while
+ * the first load settles or after it failed) and when no bar suits the
+ * equipment.
+ */
+export function usePlateLoad(
+  targetWeight: number | null,
+  weightUnit: PlateUnit,
+  equipment?: readonly string[] | null,
+  /** The account's unit, when the exercise is switched to another (#4049). */
+  preferredWeightUnit?: PlateUnit
+) {
+  const {
+    inventory: savedInventory,
+    hasSaved,
+    isLoading,
+    isError,
+  } = usePlateInventory(weightUnit);
+  // A switched exercise loads from the standard plates of its unit when the
+  // saved plates are in the other one.
+  const inventory = useMemo(
+    () =>
+      preferredWeightUnit == null
+        ? savedInventory
+        : inventoryForExerciseUnit(
+            savedInventory,
+            weightUnit,
+            preferredWeightUnit
+          ),
+    [savedInventory, weightUnit, preferredWeightUnit]
+  );
+  const bar = suggestBar(equipment, inventory.bars);
+
+  const result = useMemo(() => {
+    if (!bar || targetWeight == null || targetWeight <= 0) return null;
+    return calculatePlateLoad(
+      plateCalcInputFor(inventory, bar, targetWeight, weightUnit)
+    );
+  }, [inventory, bar, targetWeight, weightUnit]);
+
+  if ((isLoading || isError) && !hasSaved) return null;
+  if (!bar || !result) return null;
+  return { result, unit: inventory.unit };
+}
+
+/**
  * The plates for one side of the bar, drawn in the exercise header like the
  * bar itself. Only an exactly loadable weight is drawn; anything else shows
  * the nearest loadable weight below it, marked as not exact, never rounded.
@@ -74,23 +121,9 @@ export default function PlateBarGraphic({
   equipment,
 }: PlateBarGraphicProps) {
   const { t } = useTranslation();
-  const { inventory, hasSaved, isLoading, isError } =
-    usePlateInventory(weightUnit);
-  const bar = suggestBar(equipment, inventory.bars);
-
-  const result = useMemo(() => {
-    if (!bar || targetWeight == null || targetWeight <= 0) return null;
-    return calculatePlateLoad(
-      plateCalcInputFor(inventory, bar, targetWeight, weightUnit)
-    );
-  }, [inventory, bar, targetWeight, weightUnit]);
-
-  // Until the first load settles, or when it failed, the standard preset
-  // would be drawn as the person's own plates. A successful response with
-  // nothing saved keeps the preset, and a loaded inventory survives a later
-  // error.
-  if ((isLoading || isError) && !hasSaved) return null;
-  if (!bar || !result) return null;
+  const load = usePlateLoad(targetWeight, weightUnit, equipment);
+  if (!load) return null;
+  const { result, unit } = load;
 
   if (result.status === 'exact' && result.load) {
     return (
@@ -101,7 +134,7 @@ export default function PlateBarGraphic({
             '{{perSide}} {{unit}} per side on a {{bar}} {{unit}} bar',
           perSide: formatPlateWeight(result.load.perSideWeight),
           bar: formatPlateWeight(result.barWeight),
-          unit: inventory.unit,
+          unit: unit,
         })}
       >
         <PlateSide load={result.load} barWeight={result.barWeight} />
@@ -116,14 +149,14 @@ export default function PlateBarGraphic({
         accessibilityLabel={t('plates.graphicNotExact', {
           defaultValue: 'Your plates cannot make exactly {{weight}} {{unit}}.',
           weight: formatPlateWeight(result.target),
-          unit: inventory.unit,
+          unit: unit,
         })}
       >
         {result.below
           ? t('plates.graphicNearest', {
               defaultValue: 'Plates: nearest {{weight}} {{unit}}',
               weight: formatPlateWeight(result.below.totalWeight),
-              unit: inventory.unit,
+              unit: unit,
             })
           : t('plates.graphicBelowBar', {
               defaultValue: 'Plates: lighter than the bar',

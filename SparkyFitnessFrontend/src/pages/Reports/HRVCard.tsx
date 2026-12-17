@@ -14,7 +14,8 @@ import {
 } from 'recharts';
 import { Activity } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { parseISO } from 'date-fns';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { calculateBaseline, getHRVStatus } from '@/utils/reportUtil';
 import { useHealthMetricSamples } from '@/hooks/useGenericHealth';
 import { samplesForDay } from '@/utils/healthMetricSamples';
@@ -31,7 +32,6 @@ interface HRVCardProps {
 
 interface TransformedData {
   date: string;
-  displayDate: string;
   hrv: number | null;
 }
 
@@ -61,7 +61,6 @@ const HRVCard = ({ data }: HRVCardProps) => {
 
     const transformed: TransformedData[] = validData.map((entry) => ({
       date: entry.date,
-      displayDate: formatDateInUserTimezone(parseISO(entry.date), 'MMM dd'),
       hrv: entry.avg_overnight_hrv!,
     }));
 
@@ -74,7 +73,7 @@ const HRVCard = ({ data }: HRVCardProps) => {
     };
 
     return { transformedData: transformed, latestHRV, baseline, stats };
-  }, [data, formatDateInUserTimezone]);
+  }, [data]);
 
   const latestDate = transformedData[transformedData.length - 1]?.date;
   const { data: hrvSampleBuckets = [] } = useHealthMetricSamples(
@@ -263,13 +262,20 @@ const HRVCard = ({ data }: HRVCardProps) => {
               </ComposedChart>
             ) : (
               <ComposedChart data={transformedData}>
+                <YearBoundaryLines
+                  points={dateAxisPoints(transformedData.map((d) => d.date))}
+                  mode="point"
+                />
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
                   stroke="hsl(var(--border))"
                 />
                 <XAxis
-                  dataKey="displayDate"
+                  dataKey="date"
+                  tickFormatter={(date) =>
+                    formatDateInUserTimezone(date, 'MMM dd')
+                  }
                   fontSize={10}
                   tickLine={false}
                   stroke="hsl(var(--muted-foreground))"
@@ -284,6 +290,9 @@ const HRVCard = ({ data }: HRVCardProps) => {
                   tick={{ fill: 'hsl(var(--muted-foreground))' }}
                 />
                 <Tooltip
+                  labelFormatter={(date) =>
+                    formatDateInUserTimezone(String(date), 'MMM dd, yyyy')
+                  }
                   contentStyle={{
                     backgroundColor: 'hsl(var(--background))',
                     border: '1px solid hsl(var(--border))',

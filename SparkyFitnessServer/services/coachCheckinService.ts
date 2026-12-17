@@ -18,6 +18,7 @@ import {
   type CoachBecause,
   type CoachRuleKind,
   type CoachRules,
+  type CoachSignalKey,
   type CoachSignalSnapshot,
 } from '@workspace/shared';
 import aiCoachRepository, {
@@ -156,7 +157,7 @@ async function signalOptions(
 ): Promise<CoachSignalOptions> {
   const on = (key: string) =>
     coaches.find((coach) => coach.builtin_key === key) !== undefined;
-  const hasSignal = (signal: string) =>
+  const hasSignal = (signal: CoachSignalKey) =>
     coaches.some((c) =>
       rulesOf(c).rules.some(
         (r) => r.enabled && r.conditions.some((cond) => cond.signal === signal)
@@ -170,8 +171,8 @@ async function signalOptions(
     includeStalls: on('training') || hasSignal('stalled_lifts'),
     includeGoalStreaks:
       on('nutrition') ||
-      hasSignal('calorie_goal_streak_days') ||
-      hasSignal('protein_goal_streak_days'),
+      hasSignal('calorie_goal_hit_streak_days') ||
+      hasSignal('protein_goal_hit_streak_days'),
     includeCycle: isFeatureEnabledAnywhere('cycle', {
       choices: null,
       cycleEnabled: cycle?.enabled ?? null,

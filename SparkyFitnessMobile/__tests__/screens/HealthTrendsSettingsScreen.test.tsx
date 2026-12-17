@@ -9,6 +9,18 @@ import {
 } from '../../src/stores/appPreferencesStore';
 import { initializeI18n } from '../../src/localization/i18n';
 
+let mockBloodPressureOn = true;
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) =>
+      key === 'bloodPressure' ? mockBloodPressureOn : true,
+  }),
+}));
+
+jest.mock('../../src/hooks/useServerConnection', () => ({
+  useServerConnection: () => ({ isConnected: true }),
+}));
+
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -54,6 +66,7 @@ describe('HealthTrendsSettingsScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockBloodPressureOn = true;
     __resetAppPreferencesStoreForTests();
   });
 
@@ -75,6 +88,8 @@ describe('HealthTrendsSettingsScreen', () => {
         'heartRate',
         'vo2max',
         'mood',
+        'bloodPressure',
+        'expenditure',
       ],
     });
 
@@ -89,6 +104,8 @@ describe('HealthTrendsSettingsScreen', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
+      'expenditure',
     ]);
     expect(orderedRowKeys()).toHaveLength(HEALTH_TREND_KEYS.length);
   });
@@ -127,6 +144,8 @@ describe('HealthTrendsSettingsScreen', () => {
       'heartRate',
       'vo2max',
       'mood',
+      'bloodPressure',
+      'expenditure',
     ]);
   });
 
@@ -137,6 +156,60 @@ describe('HealthTrendsSettingsScreen', () => {
 
     expect(useAppPreferencesStore.getState().healthTrendOrder).toEqual([
       ...HEALTH_TREND_KEYS,
+    ]);
+  });
+
+  test('leaves the blood pressure graph out while its feature is off, with a notice', () => {
+    mockBloodPressureOn = false;
+    renderScreen();
+
+    expect(orderedRowKeys()).not.toContain('bloodPressure');
+    expect(orderedRowKeys()).toHaveLength(HEALTH_TREND_KEYS.length - 1);
+    expect(screen.getByTestId('features-off-notice')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('features-off-manage'));
+    expect(navigation.navigate).toHaveBeenCalledWith('FeatureSettings');
+  });
+
+  test('shows no notice while every feature is on', () => {
+    renderScreen();
+
+    expect(orderedRowKeys()).toContain('bloodPressure');
+    expect(screen.queryByTestId('features-off-notice')).toBeNull();
+  });
+
+  test('a drag in the shortened list keeps the hidden graph where it was', () => {
+    mockBloodPressureOn = false;
+    useAppPreferencesStore.setState({
+      healthTrendOrder: [
+        'steps',
+        'bloodPressure',
+        'weight',
+        'sleep',
+        'hydration',
+        'calories',
+        'heartRate',
+        'vo2max',
+        'mood',
+        'expenditure',
+      ],
+    });
+    renderScreen();
+
+    moveRow('steps', 'increment');
+
+    // Steps and weight swap; blood pressure keeps its place between them.
+    expect(useAppPreferencesStore.getState().healthTrendOrder).toEqual([
+      'weight',
+      'bloodPressure',
+      'steps',
+      'sleep',
+      'hydration',
+      'calories',
+      'heartRate',
+      'vo2max',
+      'mood',
+      'expenditure',
     ]);
   });
 });

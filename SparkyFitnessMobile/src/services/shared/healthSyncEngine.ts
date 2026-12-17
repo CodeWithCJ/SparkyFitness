@@ -34,8 +34,13 @@ import { createSerialQueue } from '../../utils/serialQueue';
 import {
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
+  dailyScoresRootQueryKey,
 } from '../../hooks/queryKeys';
-import { syncAllDayHeartRate, syncAllDayGlucose } from './heartRateSamplesSync';
+import {
+  syncAllDayHeartRate,
+  syncAllDayGlucose,
+  syncAllDaySteps,
+} from './heartRateSamplesSync';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
@@ -88,6 +93,12 @@ export interface HealthReadProvider {
     telemetry?: TelemetryRunContext,
     runId?: number
   ): Promise<ReadResult>;
+  /** Steps per minute, totalled across sources by the platform (Strain's
+   *  brisk walking credit). Failures are `{ error }`, never a throw. */
+  readStepsPerMinute?(
+    startDate: Date,
+    endDate: Date
+  ): Promise<ReadResult<{ t: string; steps: number }>>;
   /** Earliest stored sample for the metric across all history (history-import
    *  floor probe). No data = { records: [] }; failures = { error }, never null. */
   readEarliestRecord?(
@@ -348,12 +359,28 @@ export const collectHealthData = async (
     ? !(await serverSupportsPerRecordWater())
     : false;
 
+  // A server built before medication sync creates a custom measurement category
+  // for an unknown record type and rejects the records, so the medication metric
+  // is sent only when the server says it knows the type. The run's cursor still
+  // advances, so after the server is updated use Import Full History to fill the
+  // gap.
+  let runMetrics = metrics;
+  if (metrics.some((m) => m.recordType === 'MedicationSync')) {
+    if (!(await api.serverSupportsMedicationSync())) {
+      addLog(
+        '[HealthSync] Server does not support imported medications; skipping the medication sync until it is updated.',
+        'WARNING'
+      );
+      runMetrics = metrics.filter((m) => m.recordType !== 'MedicationSync');
+    }
+  }
+
   if (telemetry.interactive && provider.prepareInteractiveRead) {
     await provider.prepareInteractiveRead(metrics, windows, telemetry);
   }
 
   const results = await runTasksInBatches(
-    metrics,
+    runMetrics,
     METRIC_FETCH_CONCURRENCY,
     (metric) =>
       withTimeout(
@@ -374,7 +401,7 @@ export const collectHealthData = async (
   );
 
   const outcomes = results.map((result, index) => {
-    const metric = metrics[index];
+    const metric = runMetrics[index];
 
     if (result.status === 'skipped') {
       return {
@@ -707,7 +734,10 @@ export const runForegroundSync = async (
       const glucoseEnabled = metricsToSync.some(
         (metric) => metric.recordType === 'BloodGlucose'
       );
-      if (!heartRateEnabled && !glucoseEnabled) {
+      const stepsEnabled =
+        typeof provider.readStepsPerMinute === 'function' &&
+        metricsToSync.some((metric) => metric.recordType === 'Steps');
+      if (!heartRateEnabled && !glucoseEnabled && !stepsEnabled) {
         return;
       }
       if (!account) return;
@@ -754,6 +784,27 @@ export const runForegroundSync = async (
               `${opts.logTag} Uploaded ${heartRate.samplesUploaded} all-day heart rate readings`,
               'INFO'
             );
+          }
+          if (stepsEnabled) {
+            const steps = await syncAllDaySteps(
+              provider,
+              account,
+              windows.aggregatedStart,
+              windows.end,
+              telemetry,
+              opts.logTag
+            );
+            if (steps.samplesUploaded > 0) {
+              addLog(
+                `${opts.logTag} Uploaded ${steps.samplesUploaded} minutes of steps`,
+                'INFO'
+              );
+            }
+            // Strain counts these steps, and an emptied window clears stored ones
+            // with no samples sent, so refresh whatever the upload count says.
+            void queryClient.invalidateQueries({
+              queryKey: dailyScoresRootQueryKey,
+            });
           }
         } catch (error) {
           const message =

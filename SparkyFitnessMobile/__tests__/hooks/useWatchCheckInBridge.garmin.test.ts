@@ -26,38 +26,49 @@ jest.mock('../../src/constants/garmin', () => ({
   isGarminWatchEnabled: jest.fn(() => true),
 }));
 // What rendering the whole bridge needs, for the account epoch of a push.
+// The same objects on every render, as React Query and the stores give, so
+// a rerender changes `pushContext` only when something it reads changes.
+const mockStable = {
+  noData: { data: undefined },
+  noPreferences: { preferences: undefined },
+  noCustomNutrients: { customNutrients: [] },
+  noSummary: { summary: undefined },
+  noSleep: { wakeUp: null, naps: [] },
+  noSuggestions: { recentExercises: [], topExercises: [] },
+  noPresets: { presets: [] },
+  noPlans: { plans: [] },
+  noRunProgram: { status: null, enabled: false },
+  noRunPlans: [],
+};
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual<typeof import('@tanstack/react-query')>(
     '@tanstack/react-query'
   ),
-  useQuery: jest.fn(() => ({ data: undefined })),
+  useQuery: jest.fn(() => mockStable.noData),
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
-  usePreferences: jest.fn(() => ({ preferences: undefined })),
+  usePreferences: jest.fn(() => mockStable.noPreferences),
 }));
 jest.mock('../../src/hooks/useCustomNutrients', () => ({
-  useCustomNutrients: jest.fn(() => ({ customNutrients: [] })),
+  useCustomNutrients: jest.fn(() => mockStable.noCustomNutrients),
 }));
 jest.mock('../../src/hooks/useDailySummary', () => ({
-  useDailySummary: jest.fn(() => ({ summary: undefined })),
+  useDailySummary: jest.fn(() => mockStable.noSummary),
 }));
 jest.mock('../../src/hooks/useSleepDay', () => ({
-  useSleepDay: jest.fn(() => ({ wakeUp: null, naps: [] })),
+  useSleepDay: jest.fn(() => mockStable.noSleep),
 }));
 jest.mock('../../src/hooks/useSuggestedExercises', () => ({
-  useSuggestedExercises: jest.fn(() => ({
-    recentExercises: [],
-    topExercises: [],
-  })),
+  useSuggestedExercises: jest.fn(() => mockStable.noSuggestions),
 }));
 jest.mock('../../src/hooks/useWorkoutPresets', () => ({
-  useWorkoutPresets: jest.fn(() => ({ presets: [] })),
+  useWorkoutPresets: jest.fn(() => mockStable.noPresets),
 }));
 jest.mock('../../src/hooks/useActiveWorkoutPlan', () => ({
-  useActiveWorkoutPlans: jest.fn(() => ({ plans: [] })),
+  useActiveWorkoutPlans: jest.fn(() => mockStable.noPlans),
 }));
 jest.mock('../../src/hooks/useFasting', () => ({
-  useCurrentFast: jest.fn(() => ({ data: undefined })),
+  useCurrentFast: jest.fn(() => mockStable.noData),
 }));
 jest.mock('../../src/hooks/useZone2HeartRateBand', () => ({
   useZone2HeartRateBand: jest.fn(() => null),
@@ -66,10 +77,10 @@ jest.mock('../../src/hooks/useWatchHeartRateZoneFloors', () => ({
   useWatchHeartRateZoneFloors: jest.fn(() => null),
 }));
 jest.mock('../../src/services/runProgramService', () => ({
-  useRunProgram: jest.fn(() => ({ status: null, enabled: false })),
+  useRunProgram: jest.fn(() => mockStable.noRunProgram),
 }));
 jest.mock('../../src/utils/watchRunPlans', () => ({
-  buildWatchRunPlans: jest.fn(() => []),
+  buildWatchRunPlans: jest.fn(() => mockStable.noRunPlans),
 }));
 jest.mock('../../src/services/watchIndoorScale', () => ({
   getWatchIndoorScale: jest.fn(() => Promise.resolve(null)),
@@ -182,7 +193,7 @@ describe('sendContextToWatches', () => {
   });
 
   test('sends the context and publishes its Garmin snapshot, with the account epoch, when both transports are there', async () => {
-    await expect(sendContextToWatches(context, 2)).resolves.toBe(true);
+    await expect(sendContextToWatches(context, 2, true)).resolves.toBe(true);
 
     expect(watch.updateContext).toHaveBeenCalledWith(context);
     expect(garmin.publish).toHaveBeenCalledWith(
@@ -192,7 +203,7 @@ describe('sendContextToWatches', () => {
   });
 
   test('a push that started before there was a Garmin sync publishes nothing to it', async () => {
-    await sendContextToWatches(context, null);
+    await sendContextToWatches(context, null, true);
 
     expect(watch.updateContext).toHaveBeenCalledWith(context);
     expect(garmin.publish).not.toHaveBeenCalled();
@@ -201,7 +212,7 @@ describe('sendContextToWatches', () => {
   test('starts both sends before waiting for either', () => {
     watch.updateContext.mockReturnValue(new Promise<void>(() => {}));
 
-    void sendContextToWatches(context, 0);
+    void sendContextToWatches(context, 0, true);
 
     expect(watch.updateContext).toHaveBeenCalledTimes(1);
     expect(garmin.publish).toHaveBeenCalledTimes(1);
@@ -211,7 +222,7 @@ describe('sendContextToWatches', () => {
     watch.updateContext.mockRejectedValue(new Error('data layer down'));
 
     // Answers that the context did not reach the watch.
-    await expect(sendContextToWatches(context, 0)).resolves.toBe(false);
+    await expect(sendContextToWatches(context, 0, true)).resolves.toBe(false);
 
     expect(garmin.publish).toHaveBeenCalledTimes(1);
     expect(addLog).toHaveBeenCalledWith(
@@ -224,7 +235,7 @@ describe('sendContextToWatches', () => {
     garmin.publish.mockReturnValue(new Promise<void>(() => {}));
 
     const outcome = await Promise.race([
-      sendContextToWatches(context, 0).then(() => 'returned'),
+      sendContextToWatches(context, 0, true).then(() => 'returned'),
       flush().then(() => 'still waiting'),
     ]);
 
@@ -235,7 +246,7 @@ describe('sendContextToWatches', () => {
   test('a failed Garmin publish does not affect the Wear OS push', async () => {
     garmin.publish.mockRejectedValue(new Error('no Garmin Connect'));
 
-    await expect(sendContextToWatches(context, 0)).resolves.toBe(true);
+    await expect(sendContextToWatches(context, 0, true)).resolves.toBe(true);
     await flush();
 
     expect(watch.updateContext).toHaveBeenCalledWith(context);
@@ -250,7 +261,7 @@ describe('sendContextToWatches', () => {
       throw new Error('bridge gone');
     });
 
-    await sendContextToWatches(context, 0);
+    await sendContextToWatches(context, 0, true);
 
     expect(garmin.publish).toHaveBeenCalledTimes(1);
     expect(addLog).toHaveBeenCalledWith(
@@ -262,7 +273,7 @@ describe('sendContextToWatches', () => {
   test('without a Garmin sync (no Garmin Connect, iOS) only the context goes out', async () => {
     mockedGetGarminSync.mockReturnValue(null);
 
-    await sendContextToWatches(context, 0);
+    await sendContextToWatches(context, 0, true);
 
     expect(watch.updateContext).toHaveBeenCalledTimes(1);
     expect(garmin.publish).not.toHaveBeenCalled();
@@ -272,10 +283,20 @@ describe('sendContextToWatches', () => {
   test('with Garmin only, the Wear OS context is not sent', async () => {
     watch.isSupported.mockReturnValue(false);
 
-    await expect(sendContextToWatches(context, 0)).resolves.toBe(false);
+    await expect(sendContextToWatches(context, 0, true)).resolves.toBe(false);
 
     expect(watch.updateContext).not.toHaveBeenCalled();
     expect(garmin.publish).toHaveBeenCalledTimes(1);
+  });
+
+  test('with no Apple Watch or Wear OS watch paired, only Garmin gets the push', async () => {
+    await expect(sendContextToWatches(context, 0, false)).resolves.toBe(false);
+
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    expect(garmin.publish).toHaveBeenCalledWith(
+      buildGarminSnapshot(context),
+      0
+    );
   });
 });
 
@@ -445,7 +466,7 @@ describe('subscribeGarminSync', () => {
     expect(garmin.forgetAll).toHaveBeenCalledTimes(1);
   });
 
-  test('useGarminWatchSync answers whether the sync has linked, turning true when Garmin becomes available', async () => {
+  test('useGarminWatchSync answers whether the sync is linked, turning true when Garmin becomes available and false when it goes', async () => {
     mockedGetGarminSync.mockReturnValue(null);
     const { result } = renderHook(() => useGarminWatchSync());
     await act(flush);
@@ -456,8 +477,14 @@ describe('subscribeGarminSync', () => {
       relinkGarminSync();
       await flush();
     });
-
     expect(result.current).toBe(true);
+
+    // The simulator switch turned off, or Garmin Connect removed, then a
+    // return to the foreground.
+    mockedGetGarminSync.mockReturnValue(null);
+    await act(foreground);
+
+    expect(result.current).toBe(false);
   });
 
   test('useGarminWatchSync is already true on the first render when Garmin was available at mount', () => {
@@ -574,6 +601,90 @@ describe('useWatchCheckInBridge Garmin account epoch', () => {
       expect.any(Function)
     );
     expect(garmin.publish).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+});
+
+describe('useWatchCheckInBridge outbound gate with Garmin', () => {
+  const mockedUseCustomNutrients = (
+    jest.requireMock('../../src/hooks/useCustomNutrients') as {
+      useCustomNutrients: jest.Mock;
+    }
+  ).useCustomNutrients;
+  let garmin: jest.Mocked<GarminSync>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    garmin = fakeGarminSync();
+    mockedGetGarminSync.mockReturnValue(garmin);
+    mockedGarminEnabled.mockReturnValue(true);
+    mockedAccountEpoch.mockReturnValue(0);
+    mockedSyncCredentials.mockResolvedValue('server-1');
+    watch.isSupported.mockReturnValue(true);
+    watch.updateContext.mockResolvedValue(undefined);
+    watch.addListener.mockImplementation(() => ({ remove: jest.fn() }));
+  });
+
+  test('with no Apple Watch or Wear OS watch paired, a linked Garmin sync still gets its data and the push', async () => {
+    const { unmount } = renderHook(() => useWatchCheckInBridge(true, false));
+    await act(flush);
+
+    expect(mockedUseCustomNutrients).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+    expect(garmin.publish).toHaveBeenCalledTimes(1);
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test('with neither a paired watch nor Garmin, nothing is fetched or pushed', async () => {
+    mockedGetGarminSync.mockReturnValue(null);
+    mockedGarminEnabled.mockReturnValue(false);
+
+    const { unmount } = renderHook(() => useWatchCheckInBridge(true, false));
+    await act(flush);
+
+    expect(mockedUseCustomNutrients).toHaveBeenLastCalledWith({
+      enabled: false,
+    });
+    expect(garmin.publish).not.toHaveBeenCalled();
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test('Garmin going away closes the gate again on a phone with no paired watch', async () => {
+    const { unmount } = renderHook(() => useWatchCheckInBridge(true, false));
+    await act(flush);
+    expect(mockedUseCustomNutrients).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+
+    // The simulator switch turned off in Settings → Garmin.
+    mockedGarminEnabled.mockReturnValue(false);
+    mockedGetGarminSync.mockReturnValue(null);
+    await act(async () => {
+      relinkGarminSync();
+      await flush();
+    });
+
+    expect(mockedUseCustomNutrients).toHaveBeenLastCalledWith({
+      enabled: false,
+    });
+    unmount();
+  });
+
+  test('a watch paired while the Garmin sync keeps pushes on gets the context at once', async () => {
+    const { rerender, unmount } = renderHook(
+      ({ paired }: { paired: boolean }) => useWatchCheckInBridge(true, paired),
+      { initialProps: { paired: false } }
+    );
+    await act(flush);
+    expect(watch.updateContext).not.toHaveBeenCalled();
+
+    rerender({ paired: true });
+    await act(flush);
+
+    expect(watch.updateContext).toHaveBeenCalled();
     unmount();
   });
 });

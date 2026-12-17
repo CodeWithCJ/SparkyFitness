@@ -602,9 +602,13 @@ struct WatchContext: Codable, Equatable {
     /// the plain heart colour.
     var heartRateZoneFloors: [Double]? = nil
     /// Optional features turned off in the phone app (`offFeatures`, such as
-    /// `medications`): their pages leave the watch. Nil, from an older phone
-    /// or before the phone knows its choices, reads as none off.
+    /// `medications` or `fasting`): their pages leave the watch. Nil, from an
+    /// older phone or before the phone knows its choices, reads as none off.
     var offFeatures: [String]? = nil
+    /// The phone's "At zero" choice for a timed hold: `log` ends the hold and
+    /// logs the set at the plan; anything else (nil from an older phone)
+    /// keeps counting, up to twice the plan.
+    var holdAtZero: String? = nil
 
     static let empty = WatchContext(
         today: nil,
@@ -654,6 +658,13 @@ struct WatchContext: Codable, Equatable {
     /// style this build doesn't know.
     var effectiveSetInputStyle: SetInputStyle {
         setInputStyle.flatMap(SetInputStyle.init(rawValue:)) ?? .crown
+    }
+
+    var logsHoldAtZero: Bool { holdAtZero == "log" }
+
+    /// Whether the phone app lists `key` (its feature key) in `offFeatures`.
+    func isFeatureOff(_ key: String) -> Bool {
+        offFeatures?.contains(key) ?? false
     }
 
     /// The pages to swipe between, in order — see `WatchPage.visible`.

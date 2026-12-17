@@ -37,6 +37,7 @@ import { formatRelativeTime } from '../utils/dateUtils';
 import type { DiagnosticQueryState } from '../types/diagnosticReport';
 import Constants from 'expo-constants';
 import { useDiscreetMode } from '../hooks/useDiscreetMode';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import WatchConnectivity from '../../modules/watch-connectivity';
 import {
   canUseGarminSimulator,
@@ -79,6 +80,8 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
 
   const { isConnected } = useServerConnection();
   const coachesOn = useCoachesAvailable();
+  // Fasting's settings row leaves while fasting is off in Settings → Features.
+  const fastingOn = useMobileFeatures().isEnabled('fasting');
   const { activeConfig } = useServerConfigs();
   const { preferences: userPreferences } = usePreferences({
     enabled: isConnected,
@@ -412,7 +415,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
                   iconColor={catPink}
                 />
               )}
-              {isConnected && (
+              {isConnected && fastingOn && (
                 <SettingsRow
                   icon="timer"
                   title={t('settings.rows.fasting', {

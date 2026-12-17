@@ -9,6 +9,7 @@ import {
   resolveRecordZone,
   sessionLoad,
   userHourMinute,
+  median,
 } from '@workspace/shared';
 import reportRepository from '../models/reportRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
@@ -44,14 +45,6 @@ function calculatePaybackNights(debtHours: any) {
   return Math.ceil(debtHours);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function median(values: any) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 !== 0
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mean(values: any) {
   if (values.length === 0) return 0;
@@ -334,8 +327,7 @@ async function calculateBaseline(
     const allTSTs = history
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .map((e: any) => getTST(e))
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .filter((t: any) => t !== null && t >= 3 && t <= 14);
+      .filter((t): t is number => t !== null && t >= 3 && t <= 14);
     let fallbackNeed = median(allTSTs);
     // Weighted pull toward default 8.25 if data is sparse
     const weight = Math.min(1, allTSTs.length / 30);

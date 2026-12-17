@@ -44,6 +44,8 @@ body:
         - Web frontend
         - Mobile app (iOS)
         - Mobile app (Android)
+        - Apple Watch
+        - Wear OS
         - Server / API
         - Database / migrations
         - AI / SparkyAI

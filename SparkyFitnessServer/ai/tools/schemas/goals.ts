@@ -1,16 +1,12 @@
 import { z } from 'zod';
-import { dateSchema, optionalDateSchema } from './common.js';
+import {
+  blankAsUndefined,
+  dateSchema,
+  goalNumber,
+  optionalDateSchema,
+  withDayNote,
+} from './common.js';
 
-// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
-// those into 0, which set_goals stores as a 0 goal, so they mean "not given".
-// An explicit 0 is still a 0; booleans and arrays are refused, not coerced.
-const blankAsUndefined = (v: unknown) =>
-  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
-const goalNumber = () =>
-  z.preprocess((v) => {
-    const value = blankAsUndefined(v);
-    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
-  }, z.coerce.number().min(0).optional());
 const customNutrients = () =>
   z.preprocess(
     (v) =>
@@ -30,7 +26,7 @@ const getGoalsSchema = z
   .object({
     action: z.literal('get_goals'),
     target_date: optionalDateSchema.describe(
-      'Date to fetch goals for (defaults to today)'
+      withDayNote('Date to fetch goals for (defaults to today)')
     ),
   })
   .strict();
@@ -40,7 +36,7 @@ const setGoalsSchema = z
     action: z.literal('set_goals'),
     start_date: dateSchema
       .optional()
-      .describe('Date when these goals take effect'),
+      .describe(withDayNote('Date when these goals take effect')),
     calories: goalNumber().describe('Daily calorie goal'),
     protein: goalNumber().describe('Daily protein goal (g)'),
     carbs: goalNumber().describe('Daily carbohydrate goal (g)'),
@@ -70,6 +66,9 @@ const setGoalsSchema = z
     alcohol_g: goalNumber().describe(
       'Daily alcohol / pure ethanol ceiling (g). Default 28 g (~2 US standard drinks) when never set.'
     ),
+    added_sugars: goalNumber().describe(
+      'Daily added sugars ceiling (g). No default: unset means no ceiling is tracked.'
+    ),
     custom_nutrients: customNutrients().describe('Custom nutrient values'),
   })
   .strict();
@@ -98,11 +97,11 @@ export const manageGoalsInput = z.object({
       'Action to perform; see the tool description for the fields each action needs.'
     ),
   target_date: optionalDateSchema.describe(
-    'get_goals: date to fetch goals for (defaults to today)'
+    withDayNote('get_goals: date to fetch goals for (defaults to today)')
   ),
   start_date: dateSchema
     .optional()
-    .describe('set_goals: date when these goals take effect'),
+    .describe(withDayNote('set_goals: date when these goals take effect')),
   calories: goalNumber().describe('set_goals: daily calorie goal'),
   protein: goalNumber().describe('set_goals: daily protein goal (g)'),
   carbs: goalNumber().describe('set_goals: daily carbohydrate goal (g)'),
@@ -137,6 +136,9 @@ export const manageGoalsInput = z.object({
   caffeine_mg: goalNumber().describe('set_goals: daily caffeine ceiling (mg)'),
   alcohol_g: goalNumber().describe(
     'set_goals: daily alcohol / pure ethanol ceiling (g)'
+  ),
+  added_sugars: goalNumber().describe(
+    'set_goals: daily added sugars ceiling (g)'
   ),
   // Custom nutrients as a map of name -> amount (numeric)
   custom_nutrients: customNutrients().describe(

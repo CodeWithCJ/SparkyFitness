@@ -37,6 +37,9 @@ jest.mock('@react-navigation/native', () => {
 jest.mock('../../src/hooks/useCoaches', () => ({
   useCoachesAvailable: () => false,
 }));
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => true }),
+}));
 jest.mock('../../src/hooks', () => ({
   useServerConnection: jest.fn(),
   useServerConfigs: jest.fn(),
