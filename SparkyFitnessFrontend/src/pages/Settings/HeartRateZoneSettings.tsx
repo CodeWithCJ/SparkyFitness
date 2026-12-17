@@ -148,16 +148,21 @@ export const HeartRateZoneSettings = () => {
   // Fills the form with the zones on the Garmin account; nothing is saved
   // until the person presses Save.
   const importFromGarmin = () => {
-    if (!draft) return;
+    if (!data) return;
     readGarminZones.mutate(undefined, {
       onSuccess: (zones) => {
         setError(null);
-        setDraft({
-          ...draft,
-          maxHr: zones.max_heart_rate?.toString() ?? draft.maxHr,
-          restingHr: zones.resting_heart_rate?.toString() ?? draft.restingHr,
-          method: 'custom',
-          floors: zones.custom_floors.map(String),
+        // Merge into the form as it is when the answer arrives, not as it was
+        // when the button was pressed.
+        setDraft((latest) => {
+          const base = latest ?? draftFrom(data);
+          return {
+            ...base,
+            maxHr: zones.max_heart_rate?.toString() ?? base.maxHr,
+            restingHr: zones.resting_heart_rate?.toString() ?? base.restingHr,
+            method: 'custom',
+            floors: zones.custom_floors.map(String),
+          };
         });
       },
     });
@@ -419,13 +424,18 @@ export const HeartRateZoneSettings = () => {
             </p>
 
             <div className="flex gap-2">
-              <Button onClick={save} disabled={!dirty || update.isPending}>
+              <Button
+                onClick={save}
+                disabled={
+                  !dirty || update.isPending || readGarminZones.isPending
+                }
+              >
                 {t('settings.heartRateZones.save', 'Save')}
               </Button>
               <Button
                 variant="outline"
                 onClick={reset}
-                disabled={update.isPending}
+                disabled={update.isPending || readGarminZones.isPending}
               >
                 {t('settings.heartRateZones.reset', 'Reset to default')}
               </Button>
@@ -433,7 +443,7 @@ export const HeartRateZoneSettings = () => {
                 <Button
                   variant="outline"
                   onClick={importFromGarmin}
-                  disabled={readGarminZones.isPending}
+                  disabled={readGarminZones.isPending || update.isPending}
                 >
                   {t(
                     'settings.heartRateZones.importGarmin',

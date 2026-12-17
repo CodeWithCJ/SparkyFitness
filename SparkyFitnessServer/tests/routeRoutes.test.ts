@@ -411,7 +411,10 @@ describe('sending a route to Garmin', () => {
 
   it('sends the saved route as a course', async () => {
     vi.mocked(getRoute).mockResolvedValueOnce(route as never);
-    mockGetProvider.mockResolvedValueOnce({ id: 'p1' });
+    mockGetProvider.mockResolvedValueOnce({
+      id: 'p1',
+      user_id: 'test-user-id',
+    });
     mockPushCourse.mockResolvedValueOnce(77);
     const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
     expect(res.status).toBe(200);
@@ -426,6 +429,14 @@ describe('sending a route to Garmin', () => {
   it('answers 400 when Garmin is not linked', async () => {
     vi.mocked(getRoute).mockResolvedValueOnce(route as never);
     mockGetProvider.mockResolvedValueOnce(null);
+    const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
+    expect(res.status).toBe(400);
+    expect(mockPushCourse).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 when the Garmin account belongs to someone else', async () => {
+    vi.mocked(getRoute).mockResolvedValueOnce(route as never);
+    mockGetProvider.mockResolvedValueOnce({ id: 'p1', user_id: 'other-user' });
     const res = await request(app).post(`/api/v2/routes/${ID}/garmin`);
     expect(res.status).toBe(400);
     expect(mockPushCourse).not.toHaveBeenCalled();

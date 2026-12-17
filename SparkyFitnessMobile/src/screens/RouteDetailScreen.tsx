@@ -134,7 +134,8 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
         Toast.show({
           type: 'success',
           text1: t('routes.sentToGarmin', {
-            defaultValue: 'Sent to Garmin. Sync your watch to get it.',
+            defaultValue:
+              'Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.',
           }),
         })
       )

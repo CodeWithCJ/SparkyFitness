@@ -304,7 +304,7 @@ const HeartRateZonesSettingsScreen: React.FC<
     right: {
       kind: 'primary',
       busy: update.isPending,
-      disabled: !dirty || update.isPending,
+      disabled: !dirty || update.isPending || importing,
       onPress: save,
     },
   });
@@ -671,7 +671,7 @@ const HeartRateZonesSettingsScreen: React.FC<
             <Pressable
               testID="heart-rate-zones-reset"
               accessibilityRole="button"
-              disabled={update.isPending}
+              disabled={update.isPending || importing}
               onPress={reset}
               className="mt-2 py-3 items-center active:opacity-70"
             >

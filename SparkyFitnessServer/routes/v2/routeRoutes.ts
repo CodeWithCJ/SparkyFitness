@@ -501,7 +501,7 @@ router.post('/:id/garmin', async (req, res, next) => {
         req.userId,
         'garmin'
       );
-    if (!provider) {
+    if (!provider || provider.user_id !== req.userId) {
       return res
         .status(400)
         .json({ error: 'Garmin Connect account not found for this user.' });

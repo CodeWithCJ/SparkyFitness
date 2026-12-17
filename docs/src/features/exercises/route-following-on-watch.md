@@ -46,7 +46,7 @@ The maps are Apple Maps, and the watch asks Apple for the tiles on screen. Spark
 
 ## Send a route to a Garmin watch
 
-If your Garmin account is linked, open a saved route and press **Send to Garmin**. Sparky creates a private course on your Garmin account, and your watch gets it the next time it syncs with Garmin Connect.
+If your Garmin account is linked, open a saved route and press **Send to Garmin**. Sparky creates a private course on your Garmin account. That does not put it on a watch by itself: in Garmin Connect, open the course, choose **Send to Device**, pick your watch, then sync the watch.
 
 - Sending again creates another course. Sparky does not track or delete courses on Garmin, so remove old ones in Garmin Connect.
 - Distance and climb are measured again from the route's points, so they can differ slightly from the numbers Sparky shows.

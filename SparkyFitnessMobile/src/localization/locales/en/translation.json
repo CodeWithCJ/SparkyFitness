@@ -11106,7 +11106,7 @@
     "renameFailed": "Could not rename",
     "shareGpx": "Share as GPX",
     "sendToGarmin": "Send to Garmin",
-    "sentToGarmin": "Sent to Garmin. Sync your watch to get it.",
+    "sentToGarmin": "Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.",
     "sendToGarminFailed": "Could not send the route to Garmin",
     "shareFailed": "Could not share the route",
     "deleteTitle": "Delete this route?",

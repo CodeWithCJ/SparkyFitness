@@ -1,5 +1,10 @@
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock
+
+GARMIN_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(GARMIN_DIR))
 
 from course_push import build_course, course_id_of, push_course
 

@@ -154,7 +154,7 @@ describe('GET /api/v2/heart-rate-zones/garmin', () => {
   });
 
   it('returns the Garmin zones for a linked account', async () => {
-    link.mockResolvedValue({ id: 'p' } as never);
+    link.mockResolvedValue({ id: 'p', user_id: 'test-user-id' } as never);
     const zones = {
       sport: 'RUNNING',
       max_heart_rate: 190,
@@ -172,11 +172,18 @@ describe('GET /api/v2/heart-rate-zones/garmin', () => {
     expect(
       (await request(app).get('/api/v2/heart-rate-zones/garmin')).status
     ).toBe(400);
-    link.mockResolvedValue({ id: 'p' } as never);
+    link.mockResolvedValue({ id: 'p', user_id: 'test-user-id' } as never);
     vi.mocked(getGarminHeartRateZones).mockResolvedValue(null);
     expect(
       (await request(app).get('/api/v2/heart-rate-zones/garmin')).status
     ).toBe(404);
+  });
+
+  it('does not use another person\'s Garmin account', async () => {
+    link.mockResolvedValue({ id: 'p', user_id: 'other-user' } as never);
+    const res = await request(app).get('/api/v2/heart-rate-zones/garmin');
+    expect(res.status).toBe(400);
+    expect(getGarminHeartRateZones).not.toHaveBeenCalled();
   });
 
   it('is refused while acting for someone else', async () => {
