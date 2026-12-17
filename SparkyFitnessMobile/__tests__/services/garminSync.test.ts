@@ -29,6 +29,10 @@ jest.mock('../../modules/watch-connectivity', () => ({
   },
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+// The shared sync records the signed-in account before it reads the cache.
+jest.mock('../../src/services/watchServerCredentials', () => ({
+  recordSignedInWatchAccount: jest.fn(() => Promise.resolve('server-1')),
+}));
 jest.mock('../../src/constants/garmin', () => ({
   isGarminWatchEnabled: jest.fn(() => true),
 }));
@@ -110,6 +114,7 @@ interface Harness {
   >;
   setCache: jest.Mock<Promise<void>, [GarminSnapshotMessage | null]>;
   getCache: jest.Mock<Promise<GarminSnapshotMessage | null>, []>;
+  recordAccount: jest.Mock<Promise<string | null>, []>;
   start: jest.Mock<Promise<GarminStatus>, []>;
   getStatus: jest.Mock<Promise<GarminStatus>, []>;
   log: jest.Mock<void, [string]>;
@@ -133,6 +138,9 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
   const getCache = jest.fn<Promise<GarminSnapshotMessage | null>, []>(() =>
     Promise.resolve(null)
   );
+  const recordAccount = jest.fn<Promise<string | null>, []>(() =>
+    Promise.resolve('server-1')
+  );
   const start = jest.fn<Promise<GarminStatus>, []>(() =>
     Promise.resolve({ state: 'ready', devices: devices ?? [] })
   );
@@ -144,6 +152,7 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
     sendMessage,
     setCache,
     getCache,
+    recordAccount,
     start,
     getStatus,
     log,
@@ -155,6 +164,7 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
     sendMessage,
     setCache,
     getCache,
+    recordAccount,
     start,
     getStatus,
     log,
@@ -391,6 +401,47 @@ describe('createGarminSync', () => {
       await h.sync.resync('1');
 
       expect(h.sendMessage).toHaveBeenCalledWith('1', cachedMessage);
+    });
+
+    test("another server's copy, left by a delete that failed, is not replayed: the watch is emptied", async () => {
+      // The account moved to server-2 (or to no server), the native delete
+      // failed and the app started again before server-2 published.
+      for (const owner of ['server-2', null]) {
+        const h = harness();
+        h.getCache.mockResolvedValue(cachedMessage);
+        h.recordAccount.mockResolvedValue(owner);
+
+        await h.sync.resync('1');
+
+        expect(h.sendMessage.mock.calls).toEqual([['1', ACCOUNT_CLEARED]]);
+        // Signed out, the cache is not even read.
+        if (owner === null) expect(h.getCache).not.toHaveBeenCalled();
+      }
+    });
+
+    test('records the current account natively before it reads the cache', async () => {
+      const h = harness();
+      h.getCache.mockResolvedValue(cachedMessage);
+
+      await h.sync.resync('1');
+
+      expect(h.recordAccount).toHaveBeenCalledTimes(1);
+      expect(h.recordAccount.mock.invocationCallOrder[0]).toBeLessThan(
+        h.getCache.mock.invocationCallOrder[0]
+      );
+    });
+
+    test('a failed read of the active server says nothing: the watch keeps what it shows', async () => {
+      const h = harness();
+      h.getCache.mockResolvedValue(cachedMessage);
+      h.recordAccount.mockRejectedValue(new Error('storage unavailable'));
+
+      await h.sync.resync('1');
+
+      expect(h.sendMessage).not.toHaveBeenCalled();
+      expect(h.log).toHaveBeenCalledWith(
+        expect.stringContaining('Garmin snapshot cache read failed')
+      );
     });
 
     test('the replay is not recorded, so the first publish is in full', async () => {

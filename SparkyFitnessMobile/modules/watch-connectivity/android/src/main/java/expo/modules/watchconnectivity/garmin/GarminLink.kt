@@ -336,7 +336,7 @@ internal object GarminLink {
       val stored = readCache(appCtx)
       main.post {
         cached = stored.message
-        cacheUnreadable = stored.failed
+        cacheUnreadable = stored.unusable != null
         markCacheLoaded()
       }
     }
@@ -596,8 +596,8 @@ internal object GarminLink {
    * Keeps [raw], the latest full `snapshot` message, for replays while
    * nothing in JS listens for resyncs; null deletes it. It is stored as given
    * (values cleaned) and the link never reads its content; JS can read it back
-   * with `getGarminSnapshotCache`. [onDone] gets null, or what went wrong, on
-   * the worker thread.
+   * with `getGarminSnapshotCache`. [onDone] gets null, or what went wrong (a
+   * write that did not reach the disk included), on the worker thread.
    */
   fun setSnapshotCache(context: Context, raw: Map<String, Any?>?, onDone: (Throwable?) -> Unit) {
     val appCtx = context.applicationContext
@@ -620,11 +620,24 @@ internal object GarminLink {
           } else {
             editor.remove(GARMIN_SNAPSHOT_INSTALL_KEY)
           }
+          // Whose it is, for a restart after a delete that failed
+          // (GarminSnapshotCache); the owner is in the message.
+          editor.putLong(
+            GARMIN_SNAPSHOT_CREDENTIALS_KEY,
+            WatchConnectivityHub.getCredentialsGeneration(appCtx)
+          )
         } else {
           editor.remove(GARMIN_SNAPSHOT_CACHE_KEY)
           editor.remove(GARMIN_SNAPSHOT_INSTALL_KEY)
+          editor.remove(GARMIN_SNAPSHOT_CREDENTIALS_KEY)
         }
-        editor.apply()
+        // Written at once, so a write that fails is reported (JS logs it)
+        // rather than leaving the previous copy for a later process while
+        // answering success.
+        if (!editor.commit()) {
+          failure = IllegalStateException("The Garmin snapshot could not be stored")
+          Log.w(TAG, "Failed to store the Garmin snapshot")
+        }
       } catch (e: Throwable) {
         Log.w(TAG, "Failed to store the Garmin snapshot: ${e.message}")
         failure = e
@@ -641,16 +654,16 @@ internal object GarminLink {
 
   /**
    * The cached snapshot message as stored (values cleaned), or null when
-   * nothing is stored, to [onResult] on the worker thread, with `failed` true
-   * when the stored copy could not be read (JS must not take that for signed
-   * out). Read there so it follows every earlier [setSnapshotCache] and
-   * [clearAccount].
+   * nothing is stored for this account, to [onResult] on the worker thread,
+   * with why when the stored copy cannot be used (unreadable, or from before
+   * the current sign-in; JS must not take that for signed out). Read there so
+   * it follows every earlier [setSnapshotCache] and [clearAccount].
    */
-  fun readSnapshotCache(context: Context, onResult: (Map<String, Any>?, Boolean) -> Unit) {
+  fun readSnapshotCache(context: Context, onResult: (Map<String, Any>?, String?) -> Unit) {
     val appCtx = context.applicationContext
     worker.execute {
       val read = readCache(appCtx)
-      onResult(read.message?.message, read.failed)
+      onResult(read.message?.message, read.unusable)
     }
   }
 
@@ -671,6 +684,7 @@ internal object GarminLink {
         val written = prefs(appCtx).edit()
           .remove(GARMIN_SNAPSHOT_CACHE_KEY)
           .remove(GARMIN_SNAPSHOT_INSTALL_KEY)
+          .remove(GARMIN_SNAPSHOT_CREDENTIALS_KEY)
           .commit()
         if (written) null else IllegalStateException("The stored Garmin snapshot could not be deleted")
       } catch (e: Throwable) {
@@ -1956,28 +1970,47 @@ internal object GarminLink {
     null
   }
 
-  /** What the stored snapshot read gave: a message, nothing stored, or a failure. */
-  private class CacheRead(val message: GarminOutboundMessage?, val failed: Boolean)
+  /**
+   * What the stored snapshot read gave: a message for this account, nothing
+   * (`unusable` null), or why the copy cannot be used.
+   */
+  private class CacheRead(val message: GarminOutboundMessage?, val unusable: String?)
 
   private fun readCache(context: Context): CacheRead {
     return try {
       val prefs = prefs(context)
-      val json = prefs.getString(GARMIN_SNAPSHOT_CACHE_KEY, null)
-        ?: return CacheRead(null, failed = false)
-      // Written by another install (restored from a backup or copied from
-      // another phone): no account here has published it, so it reads as
-      // empty, and goes.
-      val install = ownInstallTime(context)
-      if (install != null && prefs.getLong(GARMIN_SNAPSHOT_INSTALL_KEY, 0L) != install) {
-        prefs.edit().remove(GARMIN_SNAPSHOT_CACHE_KEY).remove(GARMIN_SNAPSHOT_INSTALL_KEY).apply()
-        return CacheRead(null, failed = false)
+      val stored = GarminSnapshotCache.evaluate(
+        json = prefs.getString(GARMIN_SNAPSHOT_CACHE_KEY, null),
+        storedInstall = prefs.getLong(GARMIN_SNAPSHOT_INSTALL_KEY, 0L),
+        ownInstall = ownInstallTime(context),
+        storedGeneration = if (prefs.contains(GARMIN_SNAPSHOT_CREDENTIALS_KEY)) {
+          prefs.getLong(GARMIN_SNAPSHOT_CREDENTIALS_KEY, 0L)
+        } else {
+          null
+        },
+        currentOwner = WatchConnectivityHub.getTelemetryOwner(context),
+        currentGeneration = WatchConnectivityHub.getCredentialsGeneration(context)
+      )
+      when (stored) {
+        is GarminStoredSnapshot.Use -> CacheRead(stored.message, unusable = null)
+        is GarminStoredSnapshot.Empty -> {
+          if (stored.drop) {
+            prefs.edit()
+              .remove(GARMIN_SNAPSHOT_CACHE_KEY)
+              .remove(GARMIN_SNAPSHOT_INSTALL_KEY)
+              .remove(GARMIN_SNAPSHOT_CREDENTIALS_KEY)
+              .apply()
+          }
+          CacheRead(null, unusable = null)
+        }
+        is GarminStoredSnapshot.Unusable -> {
+          Log.w(TAG, "The stored Garmin snapshot is not used: ${stored.why}")
+          CacheRead(null, unusable = stored.why)
+        }
       }
-      val message = GarminOutboundMessage.fromJson(json)
-      if (message == null) Log.w(TAG, "The stored Garmin snapshot could not be parsed")
-      CacheRead(message, failed = message == null)
     } catch (e: Throwable) {
       Log.w(TAG, "Failed to read the Garmin snapshot: ${e.message}")
-      CacheRead(null, failed = true)
+      CacheRead(null, unusable = "it could not be read")
     }
   }
 }

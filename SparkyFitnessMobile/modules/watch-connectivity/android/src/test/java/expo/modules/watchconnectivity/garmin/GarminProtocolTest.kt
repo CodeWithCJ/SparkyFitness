@@ -308,4 +308,85 @@ class GarminProtocolTest {
   fun onlyRequestContextIsAcceptedFromTheWatch() {
     assertEquals(setOf("requestContext"), GARMIN_INBOUND_TYPES)
   }
+
+  private fun storedSnapshotJson(owner: String = "server-1"): String =
+    GarminOutboundMessage.prepare(snapshotFromJs().apply { put("owner", owner) }).toJson()
+
+  private fun evaluate(
+    json: String? = storedSnapshotJson(),
+    storedInstall: Long = 1_000L,
+    ownInstall: Long? = 1_000L,
+    storedGeneration: Long? = 7L,
+    currentOwner: String = "server-1",
+    currentGeneration: Long = 7L
+  ) = GarminSnapshotCache.evaluate(
+    json, storedInstall, ownInstall, storedGeneration, currentOwner, currentGeneration
+  )
+
+  @Test
+  fun theStoredSnapshotIsUsedForTheAccountThatWroteIt() {
+    val stored = evaluate()
+    assertTrue(stored is GarminStoredSnapshot.Use)
+    assertEquals("server-1", (stored as GarminStoredSnapshot.Use).message.owner)
+  }
+
+  @Test
+  fun nothingStoredReadsAsEmptyAndDropsNothing() {
+    val stored = evaluate(json = null)
+    assertTrue(stored is GarminStoredSnapshot.Empty)
+    assertFalse((stored as GarminStoredSnapshot.Empty).drop)
+  }
+
+  @Test
+  fun aCopyFromAnotherInstallReadsAsEmptyAndGoes() {
+    val stored = evaluate(storedInstall = 1_000L, ownInstall = 2_000L)
+    assertTrue(stored is GarminStoredSnapshot.Empty)
+    assertTrue((stored as GarminStoredSnapshot.Empty).drop)
+  }
+
+  @Test
+  fun anotherOwnersCopyReadsAsEmptyAndGoes() {
+    // A server switch or removal, or no server any more.
+    for (currentOwner in listOf("server-2", "")) {
+      val stored = evaluate(currentOwner = currentOwner, currentGeneration = 8L)
+      assertTrue(stored is GarminStoredSnapshot.Empty)
+      assertTrue((stored as GarminStoredSnapshot.Empty).drop)
+    }
+    // A copy with no owner is never used.
+    assertTrue(evaluate(json = storedSnapshotJson(owner = "")) is GarminStoredSnapshot.Empty)
+  }
+
+  @Test
+  fun aCopyFromBeforeTheCurrentSignInIsNeitherUsedNorTakenForSignedOut() {
+    // Signed in again, or out, on the same server configuration.
+    assertTrue(evaluate(currentGeneration = 8L) is GarminStoredSnapshot.Unusable)
+    // Written before the stamp existed.
+    assertTrue(evaluate(storedGeneration = null) is GarminStoredSnapshot.Unusable)
+    // Not JSON at all.
+    assertTrue(evaluate(json = "not json") is GarminStoredSnapshot.Unusable)
+  }
+
+  @Test
+  fun aCopyAFailedDeleteLeftIsNotReplayedAfterARestart() {
+    // server-1's account was left for server-2 and the snapshot delete
+    // failed, so server-1's copy is still stored when the process starts
+    // again, and the hub has recorded the new owner (the credential sync
+    // that follows the change, or JS before it reads the cache). A watch
+    // asks before any JS runs.
+    val stored = evaluate(currentOwner = "server-2", currentGeneration = 8L)
+    assertTrue(stored is GarminStoredSnapshot.Empty)
+    assertEquals(
+      GarminResyncAction.SEND_ACCOUNT_CLEARED,
+      GarminResyncPolicy.decide(
+        jsListening = false,
+        jsHasListened = false,
+        reason = GarminResyncReason.REQUESTED,
+        hasCache = stored is GarminStoredSnapshot.Use
+      )
+    )
+    // Signed in again on the same server instead: nothing is replayed, and
+    // the watch is not emptied either (the link answers nothing for a copy
+    // it cannot use) until the next publish replaces it.
+    assertTrue(evaluate(currentGeneration = 8L) is GarminStoredSnapshot.Unusable)
+  }
 }

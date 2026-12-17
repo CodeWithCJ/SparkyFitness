@@ -1795,10 +1795,13 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
   clearGarminAccount?(): Promise<void>;
   /**
    * The full `snapshot` message last stored with `setGarminSnapshotCache`,
-   * as stored, or null when nothing is stored. Rejects when the stored copy
-   * cannot be read, so that is never taken for a signed-out phone. Lets a JS
-   * runtime that has not published yet answer a watch with the same message
-   * the native side would replay.
+   * as stored, or null when nothing is stored for the account the native side
+   * has recorded (another owner's copy, left by a delete that failed, reads
+   * as null). Rejects when the stored copy cannot be used (unreadable, or
+   * written under credentials recorded since), so that is never taken for a
+   * signed-out phone. Lets a JS runtime that has not published yet answer a
+   * watch with the same message the native side would replay; record the
+   * current account first (`syncWatchServerCredentials`).
    */
   getGarminSnapshotCache?(): Promise<GarminSnapshotMessage | null>;
   /**

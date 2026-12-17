@@ -11518,6 +11518,22 @@ internal object WatchConnectivityHub {
     }
   }
 
+  /**
+   * The credentials generation, which every change of the signed-in server
+   * credentials or of the owner raises once it is recorded here (a sign-in, a
+   * sign-out, a server switch, recorded by the next credential sync).
+   * GarminLink stamps its snapshot cache with it, so a copy an account change
+   * failed to delete is not used once the change is recorded, after a
+   * restart too.
+   */
+  internal fun getCredentialsGeneration(context: Context): Long {
+    synchronized(credentialsStateLock) {
+      return context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getLong(CREDENTIALS_GENERATION_KEY, 0L)
+    }
+  }
+
   private fun hrQueueDir(context: Context): File {
     val dir = File(context.applicationContext.filesDir, "WatchHeartRateQueue")
     if (!dir.exists()) dir.mkdirs()
@@ -12606,8 +12622,9 @@ class WatchConnectivityModule : Module() {
       }
     }
 
-    // The cached snapshot message as stored, or null when nothing is stored.
-    // A read that fails rejects instead, so JS never mistakes it for a
+    // The cached snapshot message as stored, or null when nothing is stored
+    // for this account. A copy that cannot be used (unreadable, or from before
+    // the current sign-in) rejects instead, so JS never mistakes it for a
     // signed-out phone and empties a watch that should keep its figures.
     AsyncFunction("getGarminSnapshotCache") { promise: Promise ->
       val ctx = appContext.reactContext
@@ -12615,9 +12632,9 @@ class WatchConnectivityModule : Module() {
         promise.reject("ERR_GARMIN_CACHE", "React context unavailable", null)
         return@AsyncFunction
       }
-      GarminLink.readSnapshotCache(ctx) { message, failed ->
-        if (failed) {
-          promise.reject("ERR_GARMIN_CACHE", "The stored Garmin snapshot could not be read", null)
+      GarminLink.readSnapshotCache(ctx) { message, unusable ->
+        if (unusable != null) {
+          promise.reject("ERR_GARMIN_CACHE", "The stored Garmin snapshot cannot be used: $unusable", null)
         } else {
           promise.resolve(message)
         }

@@ -4,6 +4,7 @@ import { getAuthHeaders } from './api/authService';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
+  getSavedActiveServerConfigId,
   proxyHeadersToRecord,
   type ServerConfig,
 } from './storage';
@@ -78,6 +79,29 @@ export async function syncWatchServerCredentials(): Promise<string | null> {
     () => undefined
   );
   return resultPromise;
+}
+
+/**
+ * For a reader that judges native data against the signed-in account (the
+ * Garmin snapshot cache): records the active server's owner and credentials
+ * natively, as a context push does, but only while one is signed in and
+ * readable, and never clears anything; then waits until every credential sync
+ * queued before it has run, so a superseded call does not leave the native
+ * side on the previous account. Answers the owner, or null when no active
+ * server is saved (signed out: the identity change already cleared things).
+ * Rejects when one is saved but cannot be read (a keychain failure), so that
+ * is never taken for signed out.
+ */
+export async function recordSignedInWatchAccount(): Promise<string | null> {
+  const savedId = await getSavedActiveServerConfigId();
+  if (savedId === null) return null;
+  const activeCfg = await getActiveServerConfig();
+  if (activeCfg?.id !== savedId) {
+    throw new Error('The active server configuration could not be read');
+  }
+  await syncWatchServerCredentials();
+  await credentialSyncQueue;
+  return savedId;
 }
 
 /**

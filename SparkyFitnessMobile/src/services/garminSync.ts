@@ -12,6 +12,7 @@ import WatchConnectivity, {
 } from '../../modules/watch-connectivity';
 import { isGarminWatchEnabled } from '../constants/garmin';
 import { addLog } from './LogService';
+import { recordSignedInWatchAccount } from './watchServerCredentials';
 
 /**
  * What each Garmin watch gets, and when (`agent-docs/garmin.md`, "Phone
@@ -50,6 +51,14 @@ export interface GarminSyncDeps {
   ) => Promise<GarminSendResult>;
   setCache: (message: GarminSnapshotMessage | null) => Promise<void>;
   getCache: () => Promise<GarminSnapshotMessage | null>;
+  /**
+   * `recordSignedInWatchAccount()`: records the signed-in server configuration
+   * and its credentials natively (never clearing anything) and answers its
+   * id, null when signed out. The cache is read after it, so the native side
+   * judges its copy against the account the phone is on now rather than the
+   * last one it recorded.
+   */
+  recordAccount: () => Promise<string | null>;
   /** `startGarmin()`: starts the link if it can, and its status. */
   start: () => Promise<GarminStatus>;
   /** `garminStatus()`: the status, starting nothing. */
@@ -76,9 +85,10 @@ export interface GarminSync {
   accountEpoch(): number;
   /**
    * Sends that watch the latest snapshot in full (`onGarminResync`), or,
-   * before this runtime has published one, the native cache's copy. With
-   * neither (signed out), it sends `accountCleared`, so a watch that was away
-   * when the account was cleared still drops it.
+   * before this runtime has published one, the native cache's copy for this
+   * account. With neither (signed out, or only another account's copy
+   * cached), it sends `accountCleared`, so a watch that was away when the
+   * account was cleared still drops it.
    */
   resync(deviceId: string): Promise<void>;
   /** The link and its watches as the native side reports them. */
@@ -227,9 +237,9 @@ interface WatchState {
 }
 
 /**
- * What `readCache` found: the cached message, nothing (`empty`: no account
- * has published since the last clear), or something that could not be read,
- * which says nothing either way.
+ * What `readCache` found: the cached message, nothing (`empty`: this account
+ * has not published since the last clear), or something that could not be
+ * read, which says nothing either way.
  */
 type CacheRead = GarminSnapshotMessage | 'empty' | 'unreadable';
 
@@ -473,12 +483,14 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
    * Answers a resync that comes before this JS runtime has a snapshot.
    *
    * With the native cache's copy, sends that: this runtime started after the
-   * cache was written, or the server has not answered since. That copy is the
-   * same account's last snapshot, since every account change deletes it.
+   * cache was written, or the server has not answered since. It is this
+   * account's last snapshot: `readCache` records the current account natively
+   * first, and reads another account's copy (one an account change failed to
+   * delete) as nothing cached.
    *
-   * With nothing cached either, no account has published since the last
-   * clear (signed out, or the server was removed or switched), so the watch
-   * gets `accountCleared`. The clear itself reaches only the watches
+   * With nothing cached for this account, it has not published since the
+   * last clear (signed out, or the server was removed or switched), so the
+   * watch gets `accountCleared`. The clear itself reaches only the watches
    * connected then, and the native side sends it on a resync only while
    * nothing here listens.
    *
@@ -515,9 +527,20 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
   async function readCache(): Promise<CacheRead> {
     await cacheTail;
     try {
+      // The native side judges its copy against the account it has recorded
+      // (owner and credentials generation), which a sign-in, sign-out or
+      // switch reaches only with the next credential sync; recording it first
+      // keeps a copy an account change failed to delete from coming back.
+      const owner = await deps.recordAccount();
+      // Signed out: the identity change already emptied the watches
+      // natively, and any copy left is another account's.
+      if (owner === null) return 'empty';
       const message = await deps.getCache();
       if (message === null) return 'empty';
-      return isSnapshotMessage(message) ? message : 'unreadable';
+      if (!isSnapshotMessage(message)) return 'unreadable';
+      // Another server configuration's copy: nothing this account cached.
+      if (message.owner !== owner) return 'empty';
+      return message;
     } catch (error) {
       deps.log(`Garmin snapshot cache read failed: ${String(error)}`);
       return 'unreadable';
@@ -704,6 +727,7 @@ export function getGarminSync(): GarminSync | null {
       getCache: () =>
         watch.getGarminSnapshotCache?.() ??
         Promise.reject(new Error('getGarminSnapshotCache is unavailable')),
+      recordAccount: recordSignedInWatchAccount,
       start: () => watch.startGarmin?.() ?? Promise.resolve(UNAVAILABLE),
       getStatus: () => watch.garminStatus?.() ?? Promise.resolve(UNAVAILABLE),
       log: (message) => {

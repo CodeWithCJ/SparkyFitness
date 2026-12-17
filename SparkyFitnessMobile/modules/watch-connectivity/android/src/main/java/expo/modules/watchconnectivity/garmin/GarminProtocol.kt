@@ -38,6 +38,12 @@ internal const val GARMIN_SNAPSHOT_CACHE_KEY = "sparky.garmin.lastSnapshot"
 internal const val GARMIN_SNAPSHOT_INSTALL_KEY = "sparky.garmin.lastSnapshotInstall"
 
 /**
+ * The hub's credentials generation when the cached snapshot was written
+ * ([GarminSnapshotCache]).
+ */
+internal const val GARMIN_SNAPSHOT_CREDENTIALS_KEY = "sparky.garmin.lastSnapshotCredentials"
+
+/**
  * The cap on a message's ESTIMATED size ([GarminWire.estimateSerializedBytes]),
  * which errs high: it counts every repeated key string per nutrient row, while
  * the SDK's serializer stores each string once, so a Goals topic estimated at
@@ -217,6 +223,9 @@ internal class GarminOutboundMessage private constructor(
 ) {
   val type: String? get() = message["type"] as? String
 
+  /** The server configuration a `snapshot` was published for. */
+  val owner: String? get() = message["owner"] as? String
+
   fun fits(capBytes: Int = GARMIN_SEND_CAP_BYTES): Boolean = estimatedBytes <= capBytes
 
   /** The message as handed to the SDK, with its send number and origin. */
@@ -248,5 +257,65 @@ internal class GarminOutboundMessage private constructor(
     /** The `accountCleared` the link sends on its own. */
     fun accountCleared(): GarminOutboundMessage =
       prepare(linkedMapOf("type" to GARMIN_TYPE_ACCOUNT_CLEARED, "v" to GARMIN_PROTOCOL_VERSION))
+  }
+}
+
+/** What a stored snapshot is worth now ([GarminSnapshotCache.evaluate]). */
+internal sealed class GarminStoredSnapshot {
+  /** This install's and this account's: replayed while JS is away, and read back by JS. */
+  class Use(val message: GarminOutboundMessage) : GarminStoredSnapshot()
+
+  /**
+   * Nothing the account has cached: nothing stored, or a copy another install
+   * or another account left ([drop]: it goes). A watch that asks is then sent
+   * `accountCleared`.
+   */
+  class Empty(val drop: Boolean) : GarminStoredSnapshot()
+
+  /**
+   * A copy that says nothing about the account: unreadable, or written under
+   * other credentials of the same server configuration (a sign-in or a
+   * sign-out since). It is neither replayed nor taken for signed out, and the
+   * next publish replaces it.
+   */
+  class Unusable(val why: String) : GarminStoredSnapshot()
+}
+
+/**
+ * Whether the stored snapshot may be used. An account change deletes it, but
+ * a delete can fail (a full disk), and a copy left behind would come back at
+ * the next process start. So a copy counts only for the account the hub
+ * records now, which the account change itself writes: its `owner` (the
+ * server configuration that published it) against the telemetry owner
+ * (`setTelemetryOwner`), and the credentials generation it was written under
+ * against the current one (`setServerCredentials`, `clearServerCredentials`).
+ */
+internal object GarminSnapshotCache {
+  fun evaluate(
+    json: String?,
+    storedInstall: Long,
+    ownInstall: Long?,
+    storedGeneration: Long?,
+    currentOwner: String,
+    currentGeneration: Long
+  ): GarminStoredSnapshot {
+    if (json == null) return GarminStoredSnapshot.Empty(drop = false)
+    // Written by another install (restored from a backup or copied from
+    // another phone): no account here has published it.
+    if (ownInstall != null && storedInstall != ownInstall) {
+      return GarminStoredSnapshot.Empty(drop = true)
+    }
+    val message = GarminOutboundMessage.fromJson(json)
+      ?: return GarminStoredSnapshot.Unusable("it could not be parsed")
+    // Another server configuration's, or no account now: an account change
+    // whose delete failed left it.
+    val owner = message.owner
+    if (owner.isNullOrEmpty() || owner != currentOwner) {
+      return GarminStoredSnapshot.Empty(drop = true)
+    }
+    if (storedGeneration != currentGeneration) {
+      return GarminStoredSnapshot.Unusable("it predates the current sign-in")
+    }
+    return GarminStoredSnapshot.Use(message)
   }
 }

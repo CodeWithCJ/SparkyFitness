@@ -4,10 +4,12 @@ import { getAuthHeaders } from '../../src/services/api/authService';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
+  getSavedActiveServerConfigId,
   proxyHeadersToRecord,
 } from '../../src/services/storage';
 import {
   isPayloadForActiveServer,
+  recordSignedInWatchAccount,
   syncWatchServerCredentials,
 } from '../../src/services/watchServerCredentials';
 
@@ -23,6 +25,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
   getActiveServerConfigId: jest.fn(),
+  getSavedActiveServerConfigId: jest.fn(),
   proxyHeadersToRecord: jest.fn(() => ({})),
 }));
 
@@ -176,6 +179,75 @@ describe('watchServerCredentials', () => {
 
       (getActiveServerConfigId as jest.Mock).mockResolvedValue(null);
       expect(await isPayloadForActiveServer({ ownerId: 'srv-1' })).toBe(false);
+    });
+  });
+
+  describe('recordSignedInWatchAccount', () => {
+    const config = { id: 'srv-1', url: 'https://example.com' };
+
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+    });
+
+    it('signed out, answers null and touches nothing natively', async () => {
+      (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue(null);
+
+      await expect(recordSignedInWatchAccount()).resolves.toBeNull();
+
+      expect(WatchConnectivity?.setTelemetryOwner).not.toHaveBeenCalled();
+      expect(WatchConnectivity?.setServerCredentials).not.toHaveBeenCalled();
+      expect(WatchConnectivity?.clearServerCredentials).not.toHaveBeenCalled();
+    });
+
+    it('rejects, touching nothing natively, when the saved server cannot be read', async () => {
+      (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
+      (getActiveServerConfig as jest.Mock).mockResolvedValue(null);
+
+      await expect(recordSignedInWatchAccount()).rejects.toThrow();
+
+      expect(WatchConnectivity?.setTelemetryOwner).not.toHaveBeenCalled();
+      expect(WatchConnectivity?.clearServerCredentials).not.toHaveBeenCalled();
+    });
+
+    it('records the signed-in owner and credentials, then answers it', async () => {
+      (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
+      (getActiveServerConfig as jest.Mock).mockResolvedValue(config);
+
+      await expect(recordSignedInWatchAccount()).resolves.toBe('srv-1');
+
+      expect(WatchConnectivity?.setTelemetryOwner).toHaveBeenCalledWith(
+        'srv-1'
+      );
+      expect(WatchConnectivity?.setServerCredentials).toHaveBeenCalledWith(
+        'https://example.com',
+        expect.any(Object),
+        'srv-1'
+      );
+      expect(WatchConnectivity?.clearServerCredentials).not.toHaveBeenCalled();
+    });
+
+    it('waits for a sync queued after its own, so a superseded call does not answer early', async () => {
+      (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
+      (getActiveServerConfig as jest.Mock).mockResolvedValue(config);
+      const order: string[] = [];
+      (WatchConnectivity?.setServerCredentials as jest.Mock).mockImplementation(
+        async () => {
+          order.push('credentials written');
+        }
+      );
+
+      const recorded = recordSignedInWatchAccount().then(() => {
+        order.push('recorded');
+      });
+      // A context push starts its own sync meanwhile and supersedes it.
+      const pushed = syncWatchServerCredentials();
+      await Promise.all([recorded, pushed]);
+
+      expect(order[order.length - 1]).toBe('recorded');
+      expect(order).toContain('credentials written');
     });
   });
 });
