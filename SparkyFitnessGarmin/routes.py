@@ -194,7 +194,7 @@ async def push_course_route(request_data: PushCourseRequest):
             "activity": request_data.activity,
             "points": [point.model_dump() for point in request_data.points],
         }
-        course_id = await asyncio.to_thread(push_course, garmin, route)
+        course_id = await safe_garmin_call(push_course, garmin, route)
         return {
             "status": "success",
             "course_id": course_id,

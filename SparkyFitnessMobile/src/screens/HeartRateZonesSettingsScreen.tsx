@@ -34,6 +34,7 @@ import {
   useHeartRateZones,
   useUpdateHeartRateZones,
 } from '../hooks/useHeartRateZones';
+import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from '../services/LogService';
 import {
   appleHeartZonesAvailable,
@@ -241,11 +242,15 @@ const HeartRateZonesSettingsScreen: React.FC<
   const importGarmin = async () => {
     const current = draftRef.current;
     if (!current || importingRef.current) return;
+    const startedUnder = accountGeneration();
     importingRef.current = true;
     setImporting(true);
     setError(null);
     try {
       const imported = await garmin.read();
+      // The answer belongs to the account that asked; drop it if the active
+      // account changed while the request ran.
+      if (accountGeneration() !== startedUnder) return;
       const latest = draftRef.current ?? current;
       setDraft({
         ...latest,
