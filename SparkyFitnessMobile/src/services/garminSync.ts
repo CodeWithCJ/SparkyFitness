@@ -31,9 +31,12 @@ import { recordSignedInWatchAccount } from './watchServerCredentials';
 const GARMIN_PROTOCOL_VERSION = 1;
 
 /**
- * How old the `pushedAt` a watch last got may grow while no topic changes.
- * The watch shows it as the time its figures are from, so once the phone has
- * confirmed the same figures for this long, it gets the envelope alone.
+ * How old the `pushedAt` a watch last got may grow before it gets every topic
+ * again. The watch shows it as the time its figures are from, so it keeps up
+ * with the phone confirming the same figures; and `sent` only says Garmin
+ * Connect took a message, not that the watch stored it (protocol v1 has no
+ * ack, and a watch that cannot store a topic deletes its copy), so a topic it
+ * lost comes back with this refresh.
  */
 export const GARMIN_PUSHED_AT_REFRESH_MS = 5 * 60 * 1000;
 
@@ -51,6 +54,11 @@ export interface GarminSyncDeps {
   ) => Promise<GarminSendResult>;
   setCache: (message: GarminSnapshotMessage | null) => Promise<void>;
   getCache: () => Promise<GarminSnapshotMessage | null>;
+  /**
+   * `garminMessageFits()`: whether a message fits the Connect IQ cap as the
+   * link sends it. True when the native side cannot tell.
+   */
+  fits: (message: GarminPhoneMessage) => boolean;
   /**
    * `recordSignedInWatchAccount()`: records the signed-in server configuration
    * and its credentials natively (never clearing anything) and answers its
@@ -223,10 +231,16 @@ interface WatchState {
   delivered: Map<string, string> | null;
   /**
    * The `pushedAt` of the last message the watch confirmed. It shows that
-   * time with its figures, so an unchanged snapshot still goes out as a bare
-   * envelope once it is `GARMIN_PUSHED_AT_REFRESH_MS` newer.
+   * time with its figures, so an unchanged snapshot goes out again with every
+   * topic once it is `GARMIN_PUSHED_AT_REFRESH_MS` newer (the envelope alone
+   * when there are none).
    */
   deliveredPushedAt: number | null;
+  /**
+   * What `sendOversized` last logged for this watch, so a refresh that trims
+   * the same topic again every few minutes does not log it each time.
+   */
+  oversizedLogged: string | null;
   /**
    * Bumped by every forget. A send that started before one does not record
    * its result: the watch may have dropped it since (reconnect, new account).
@@ -268,6 +282,7 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
       state = {
         delivered: null,
         deliveredPushedAt: null,
+        oversizedLogged: null,
         generation: 0,
         tail: Promise.resolve(),
       };
@@ -331,9 +346,9 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
   }
 
   /**
-   * Whether a watch that already has every topic of `snapshot` should still
-   * get its envelope, so the time it shows the figures as from keeps up with
-   * the phone confirming them.
+   * Whether a watch should get every topic of `snapshot` again, whatever it
+   * already has (`GARMIN_PUSHED_AT_REFRESH_MS`), or the envelope alone when
+   * there are none.
    */
   function pushedAtStale(
     state: WatchState,
@@ -360,7 +375,8 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
    * Sends one watch what it is missing of the latest snapshot. Read when the
    * send runs rather than when it was queued, so a watch behind a slow send
    * gets the newest figures, and a queued send with nothing new sends nothing
-   * (or the envelope alone, once its `pushedAt` is worth refreshing).
+   * (or every topic again once its `pushedAt` is worth refreshing; the
+   * envelope alone when there are none).
    */
   async function sendLatest(
     deviceId: string,
@@ -376,12 +392,17 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
     if (!snapshot) return;
     const generation = state.generation;
     const full = state.delivered === null;
-    const names = changedTopicNames(snapshot.topics, state.delivered);
+    // Every topic once the figures the watch has are stale: what it confirmed
+    // may not be what it stored (GARMIN_PUSHED_AT_REFRESH_MS).
+    const refresh = !full && pushedAtStale(state, snapshot);
+    const names = refresh
+      ? topicNames(snapshot.topics)
+      : changedTopicNames(snapshot.topics, state.delivered);
     // A watch whose holdings are unknown gets the envelope even without
     // topics, so the owner reaches it and it drops another account's topics.
-    // One that has every topic gets it once its `pushedAt` is stale: the
-    // watch rewrites its `meta` from an envelope without topics.
-    if (names.length === 0 && !full && !pushedAtStale(state, snapshot)) return;
+    // A refresh with no topics is the envelope alone: the watch rewrites its
+    // `meta` from it.
+    if (names.length === 0 && !full && !refresh) return;
 
     const message = snapshotMessage(
       snapshot,
@@ -431,9 +452,13 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
       if (generation !== state.generation) return false;
       if (result === 'sent') {
         onSent?.();
-        deps.log(
-          `Garmin ${what} is too large for ${deviceId}; sent without its nutrient rows`
-        );
+        const logged = `${what}:${stableJson(trimmed.topics)}`;
+        if (state.oversizedLogged !== logged) {
+          state.oversizedLogged = logged;
+          deps.log(
+            `Garmin ${what} is too large for ${deviceId}; sent without its nutrient rows`
+          );
+        }
         return true;
       }
       if (result !== 'tooLarge') {
@@ -640,12 +665,16 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
       return;
     }
     latest = snapshot;
-    const cached = writeCache(
-      snapshotMessage(
-        snapshot,
-        pickTopics(snapshot.topics, topicNames(snapshot.topics))
-      )
+    const message = snapshotMessage(
+      snapshot,
+      pickTopics(snapshot.topics, topicNames(snapshot.topics))
     );
+    // The link replays the cached copy on its own while nothing here listens,
+    // and cannot trim one over the cap, so it caches one it can send: without
+    // the nutrient rows when the whole message is too large, as a live send
+    // falls back to (`sendOversized`).
+    const trimmed = deps.fits(message) ? null : withoutNutrientRows(message);
+    const cached = writeCache(trimmed ?? message);
     // Starting is idempotent natively, and also what notices Garmin Connect
     // installed, or back, since the link last reported.
     if (linkState !== 'ready') await start();
@@ -727,6 +756,7 @@ export function getGarminSync(): GarminSync | null {
       getCache: () =>
         watch.getGarminSnapshotCache?.() ??
         Promise.reject(new Error('getGarminSnapshotCache is unavailable')),
+      fits: (message) => watch.garminMessageFits?.(message) ?? true,
       recordAccount: recordSignedInWatchAccount,
       start: () => watch.startGarmin?.() ?? Promise.resolve(UNAVAILABLE),
       getStatus: () => watch.garminStatus?.() ?? Promise.resolve(UNAVAILABLE),

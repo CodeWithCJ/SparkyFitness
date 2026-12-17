@@ -115,6 +115,7 @@ interface Harness {
   setCache: jest.Mock<Promise<void>, [GarminSnapshotMessage | null]>;
   getCache: jest.Mock<Promise<GarminSnapshotMessage | null>, []>;
   recordAccount: jest.Mock<Promise<string | null>, []>;
+  fits: jest.Mock<boolean, [GarminPhoneMessage]>;
   start: jest.Mock<Promise<GarminStatus>, []>;
   getStatus: jest.Mock<Promise<GarminStatus>, []>;
   log: jest.Mock<void, [string]>;
@@ -141,6 +142,7 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
   const recordAccount = jest.fn<Promise<string | null>, []>(() =>
     Promise.resolve('server-1')
   );
+  const fits = jest.fn<boolean, [GarminPhoneMessage]>(() => true);
   const start = jest.fn<Promise<GarminStatus>, []>(() =>
     Promise.resolve({ state: 'ready', devices: devices ?? [] })
   );
@@ -153,6 +155,7 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
     setCache,
     getCache,
     recordAccount,
+    fits,
     start,
     getStatus,
     log,
@@ -165,6 +168,7 @@ function harness(devices: GarminDevice[] | null = [device('1')]): Harness {
     setCache,
     getCache,
     recordAccount,
+    fits,
     start,
     getStatus,
     log,
@@ -260,23 +264,42 @@ describe('createGarminSync', () => {
     const unchanged = (pushedAt: number) =>
       snapshot({ pushedAt, water: { ml: 500 } });
 
-    test('an unchanged snapshot goes out as a bare envelope once its pushedAt is five minutes newer than the watch has', async () => {
+    test('an unchanged snapshot goes out again with every topic once its pushedAt is five minutes newer than the watch has', async () => {
       const h = harness();
       await h.publish(unchanged(1_000));
 
       await h.publish(unchanged(1_000 + GARMIN_PUSHED_AT_REFRESH_MS - 1));
       expect(h.sendMessage).toHaveBeenCalledTimes(1);
 
+      // 'sent' did not prove the watch stored them: a topic it lost comes
+      // back with the refresh, which also moves its "as of" time.
       await h.publish(unchanged(1_000 + GARMIN_PUSHED_AT_REFRESH_MS));
       expect(h.sendMessage).toHaveBeenCalledTimes(2);
-      expect(h.sendMessage).toHaveBeenLastCalledWith('1', {
-        type: 'snapshot',
-        v: 1,
-        pushedAt: 1_000 + GARMIN_PUSHED_AT_REFRESH_MS,
-        today: '2026-11-19',
-        owner: 'server-1',
+      expect(h.sendMessage).toHaveBeenLastCalledWith(
+        '1',
+        expect.objectContaining({
+          type: 'snapshot',
+          pushedAt: 1_000 + GARMIN_PUSHED_AT_REFRESH_MS,
+          topics: { goals: goals(1200), water: { ml: 500 } },
+        })
+      );
+    });
+
+    test('a snapshot with no topics refreshes with the envelope alone', async () => {
+      const h = harness();
+      const bare = (pushedAt: number): GarminSnapshotPayload => ({
+        ...snapshot({ pushedAt }),
         topics: {},
       });
+      await h.publish(bare(1_000));
+
+      await h.publish(bare(1_000 + GARMIN_PUSHED_AT_REFRESH_MS - 1));
+      await h.publish(bare(1_000 + GARMIN_PUSHED_AT_REFRESH_MS));
+
+      expect(h.sentTopics()).toEqual([
+        ['1', []],
+        ['1', []],
+      ]);
     });
 
     test('counts from the last pushedAt the watch confirmed, a changed topic included', async () => {
@@ -302,10 +325,10 @@ describe('createGarminSync', () => {
         })
       );
       expect(h.sendMessage).toHaveBeenCalledTimes(3);
-      expect(h.sentTopics()[2]).toEqual(['1', []]);
+      expect(h.sentTopics()[2]).toEqual(['1', ['goals', 'water']]);
     });
 
-    test('an envelope that did not arrive does not count, so the next publish is in full', async () => {
+    test('a refresh that did not arrive does not count, so the next publish is in full', async () => {
       const h = harness();
       await h.publish(unchanged(1_000));
       h.sendMessage.mockResolvedValueOnce('notConnected');
@@ -315,7 +338,7 @@ describe('createGarminSync', () => {
 
       expect(h.sentTopics()).toEqual([
         ['1', ['goals', 'water']],
-        ['1', []],
+        ['1', ['goals', 'water']],
         ['1', ['goals', 'water']],
       ]);
     });
@@ -723,6 +746,24 @@ describe('createGarminSync', () => {
       );
     });
 
+    test('a refresh trims it again without logging it again', async () => {
+      const h = harness();
+      h.sendMessage.mockImplementation(overWithRows);
+
+      await h.publish(snapshot());
+      await h.publish(
+        snapshot({ pushedAt: 1_000 + GARMIN_PUSHED_AT_REFRESH_MS })
+      );
+
+      expect(h.sendMessage).toHaveBeenLastCalledWith(
+        '1',
+        expect.objectContaining({
+          topics: { goals: { ...goals(1200), nutrients: [] } },
+        })
+      );
+      expect(h.log).toHaveBeenCalledTimes(1);
+    });
+
     test('that send is recorded: the same topic is not tried again, a changed one is sent in full', async () => {
       const h = harness();
       h.sendMessage.mockImplementation(overWithRows);
@@ -951,6 +992,34 @@ describe('createGarminSync', () => {
   });
 
   describe('cache', () => {
+    test('caches the message without its nutrient rows when the whole one would not fit, so the link can replay it', async () => {
+      const h = harness();
+      h.fits.mockReturnValue(false);
+
+      await h.publish(snapshot());
+
+      expect(h.setCache).toHaveBeenCalledWith(
+        expect.objectContaining({
+          topics: { goals: { ...goals(1200), nutrients: [] } },
+        })
+      );
+      // The live send is unchanged: in full first, trimmed only if refused.
+      expect(h.sendMessage).toHaveBeenCalledWith(
+        '1',
+        expect.objectContaining({ topics: { goals: goals(1200) } })
+      );
+    });
+
+    test('caches the whole message when it fits', async () => {
+      const h = harness();
+
+      await h.publish(snapshot());
+
+      expect(h.fits).toHaveBeenCalledTimes(1);
+      expect(h.setCache).toHaveBeenCalledWith(
+        expect.objectContaining({ topics: { goals: goals(1200) } })
+      );
+    });
     test('gets the full message for a signed-in owner', async () => {
       const h = harness();
       const payload = snapshot({ water: { ml: 500 } });

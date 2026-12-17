@@ -1805,6 +1805,13 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    */
   getGarminSnapshotCache?(): Promise<GarminSnapshotMessage | null>;
   /**
+   * Whether a message fits Connect IQ's size cap as the link would send it
+   * (the native estimate, with room for `seq` and `origin`), so the snapshot
+   * JS caches for the native replay is one the link can send. Android only;
+   * absent on older builds.
+   */
+  garminMessageFits?(message: GarminPhoneMessage): boolean;
+  /**
    * Sends one message to one Garmin watch, as given (values converted for
    * Connect IQ; the only keys added are `seq` and `origin`, which number
    * every send). Sends go out one at a time across

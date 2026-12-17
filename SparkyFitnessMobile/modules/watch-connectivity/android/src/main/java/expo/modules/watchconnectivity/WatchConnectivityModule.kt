@@ -30,6 +30,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.watchconnectivity.garmin.GARMIN_TYPE_REQUEST_CONTEXT
 import expo.modules.watchconnectivity.garmin.GarminLink
+import expo.modules.watchconnectivity.garmin.GarminOutboundMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -12641,8 +12642,20 @@ class WatchConnectivityModule : Module() {
       }
     }
 
-    // The latest full snapshot message, replayed natively only while nothing
-    // in JS listens for onGarminResync; null deletes it.
+    // Whether a message fits the Connect IQ cap as the link sends it
+    // (GarminWire's estimate, with room for seq and origin). JS asks before it
+    // caches a snapshot, so the copy the link replays on its own is one it
+    // can send.
+    Function("garminMessageFits") { message: ReadableMap ->
+      try {
+        GarminOutboundMessage.prepare(message.toHashMap()).fits()
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
+    // The latest snapshot message, replayed natively only while nothing in JS
+    // listens for onGarminResync; null deletes it.
     AsyncFunction("setGarminSnapshotCache") { message: ReadableMap?, promise: Promise ->
       val ctx = appContext.reactContext
       if (ctx == null) {
