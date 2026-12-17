@@ -398,11 +398,7 @@ export async function pushWorkoutPlanToGarmin(
     // The plan's days for each weekday, worked out once however many
     // assignments use that weekday.
     const daysOfWeek = new Map<number, string[]>();
-    for (
-      let day = first;
-      compareDays(day, last) <= 0;
-      day = addDays(day, 1)
-    ) {
+    for (let day = first; compareDays(day, last) <= 0; day = addDays(day, 1)) {
       const weekday = dayOfWeek(day);
       daysOfWeek.set(weekday, [...(daysOfWeek.get(weekday) ?? []), day]);
     }
