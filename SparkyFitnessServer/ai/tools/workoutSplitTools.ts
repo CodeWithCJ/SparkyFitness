@@ -198,7 +198,7 @@ Adding needs confirmed=true after the user has agreed. Ask their goal, experienc
                     ? ''
                     : lengthChangesProgram
                       ? `, fitted to ${trainer.sessionMinutes}-minute sessions`
-                      : ', with its sets left as written (a session length of that size changes nothing for this program)'
+                      : `, with no further adjustment for ${trainer.sessionMinutes}-minute sessions (the length changes nothing more for this program)`
                 }${trainer.focus ? `, with extra ${trainer.focus} work` : ''}`
               : '';
             return confirmFirst(
