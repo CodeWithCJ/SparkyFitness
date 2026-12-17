@@ -644,3 +644,5 @@ export const bloodPressureRangeQueryKey = (
   startDate: string,
   endDate: string
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
+
+export const garminLinkedQueryKey = ['garminLinked'] as const;

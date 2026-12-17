@@ -67,11 +67,12 @@ import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
 import {
+  expandTimedFormatSets,
   inventoryConfigFrom,
   isBodyweightModality,
+  withWarmupScaling as withSharedWarmupScaling,
   workoutWeightUnit,
 } from '@workspace/shared';
-import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   extractPlannedSetValues,
   isDurationModality,
@@ -227,22 +228,13 @@ function withWarmupScaling(
   stored: GetPlateInventoryResponse['inventory'],
   unit: 'kg' | 'lbs'
 ): LiveExerciseConfig[] | undefined {
-  if (configs == null) return configs;
-  const inventory = inventoryConfigFrom(stored, unit);
-  const preferences = useAppPreferencesStore.getState();
-  return configs.map((config, index) => {
-    const options = resolveWarmupOptions(
-      preferences,
-      unit,
-      session.exercises[index]?.exercise_snapshot?.equipment,
-      inventory
-    );
-    return {
-      ...config,
-      warmup_increment: options.increment ?? null,
-      warmup_bar_kg: options.barWeightKg ?? null,
-    };
-  });
+  return withSharedWarmupScaling(
+    configs,
+    session.exercises.map((exercise) => exercise.exercise_snapshot?.equipment),
+    useAppPreferencesStore.getState(),
+    inventoryConfigFrom(stored, unit),
+    unit
+  );
 }
 
 /**
@@ -1154,50 +1146,11 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           sourcePresetId != null
             ? (await getActiveServerConfig())?.id
             : undefined;
-        let resolvedExercises = exercises;
-        if (workoutFormat === 'tabata') {
-          resolvedExercises = exercises.map((ex) => {
-            if (ex.sets.length < 8 && ex.sets.length > 0) {
-              const baseSets = ex.sets;
-              const expandedSets = Array.from({ length: 8 }, (_, i) => {
-                const templateSet = baseSets[i % baseSets.length]!;
-                return {
-                  ...templateSet,
-                  set_number: i + 1,
-                  duration: templateSet.duration ?? 20,
-                  rest_time: templateSet.rest_time ?? 10,
-                };
-              });
-              return { ...ex, sets: expandedSets };
-            }
-            return ex;
-          });
-        } else if (
-          workoutFormat === 'emom' &&
-          timeCapSeconds != null &&
-          timeCapSeconds >= 60
-        ) {
-          const emomRounds = Math.floor(timeCapSeconds / 60);
-          if (emomRounds > 1) {
-            resolvedExercises = exercises.map((ex) => {
-              if (ex.sets.length < emomRounds && ex.sets.length > 0) {
-                const baseSets = ex.sets;
-                const expandedSets = Array.from(
-                  { length: emomRounds },
-                  (_, i) => {
-                    const templateSet = baseSets[i % baseSets.length]!;
-                    return {
-                      ...templateSet,
-                      set_number: i + 1,
-                    };
-                  }
-                );
-                return { ...ex, sets: expandedSets };
-              }
-              return ex;
-            });
-          }
-        }
+        const resolvedExercises = expandTimedFormatSets(
+          exercises,
+          workoutFormat,
+          timeCapSeconds
+        );
 
         // Hevy-style start: sets are created with empty weight/reps — the
         // plan renders as gray placeholders and is only recorded when a set

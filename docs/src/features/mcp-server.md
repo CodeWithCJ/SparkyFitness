@@ -52,7 +52,7 @@ Manage your workouts, track strength progress, and use presets.
 | **Alternatives**      | `suggest_alternatives`  | "What can I do instead of bench press? Only dumbbells." |
 | **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
 | **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
-| **Workout Programs**  | `list_workout_splits`, `import_workout_split` | "I train at home with dumbbells three days a week. Which program fits, and add it." |
+| **Workout Programs**  | `list_workout_splits`, `recommend_workout_split`, `import_workout_split` | "I train at home with dumbbells three days a week. Which program fits, and add it." |
 
 ### 📈 Biometrics & Check-ins
 
@@ -78,7 +78,7 @@ Monitor your weight, sleep, mood, and daily habits.
 Set targets and get consolidated performance reviews.
 
 - **Habit Tracking** (`sparky_manage_habits`): "Did I take my vitamins today?"
-- **Goal Management** (`sparky_manage_goals`): "Set a new weight goal of 175 lbs by July."
+- **Goal Management** (`sparky_manage_goals`): "Set a new weight goal of 175 lbs by July." or "Treat my calorie goal as a limit, not a minimum."
 - **Weekly Reports** (`sparky_get_report`): "Give me a weekly performance summary."
 - **Profile Settings** (`sparky_manage_profile`): "Change my energy unit to kJ."
 

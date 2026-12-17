@@ -1082,7 +1082,8 @@
     "immunizationEdit": "Edit immunization",
     "immunizationImport": "Import record",
     "workoutSplits": "Workout programs",
-    "customReports": "Custom charts"
+    "customReports": "Custom charts",
+    "runProgramBrowse": "All programs"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -10653,6 +10654,17 @@
       "later": "Move my goal to {{date}}",
       "lower": "Plan a {{distance}} instead",
       "continue": "Continue anyway"
+    },
+    "browse": {
+      "open": "Browse all programs",
+      "openHint": "Look at any program week by week. Your plan stays as it is.",
+      "intro": "Look through any program, week by week. Nothing here changes the plan you are following.",
+      "current": "Current program",
+      "showWeeks": "Show every week",
+      "hideWeeks": "Hide the weeks",
+      "week": "Week {{week}}",
+      "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
     }
   },
   "speechVoice": {
@@ -11123,6 +11135,9 @@
     "rename": "Rename",
     "renameFailed": "Could not rename",
     "shareGpx": "Share as GPX",
+    "sendToGarmin": "Send to Garmin",
+    "sentToGarmin": "Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.",
+    "sendToGarminFailed": "Could not send the route to Garmin",
     "shareFailed": "Could not share the route",
     "deleteTitle": "Delete this route?",
     "deleteMessage": "Recorded activities it was saved from are not affected.",
@@ -11274,6 +11289,11 @@
     "appleImported": "Apple Health zones filled in. Save to keep them.",
     "appleHint": "Fills in the zones from Apple Health as custom zones. Your max heart rate stays as it is, and an empty resting heart rate is filled in too. Save to keep them.",
     "appleFailed": "Apple Health didn't share five heart rate zones. Check that Health access is allowed, then try again.",
+    "garminImport": "Use Garmin zones",
+    "garminReading": "Reading Garmin Connect…",
+    "garminImported": "Garmin zones filled in. Save to keep them.",
+    "garminHint": "Fills in the zones, max heart rate and an empty resting heart rate from your Garmin account as custom zones. Save to keep them.",
+    "garminFailed": "Garmin Connect didn't share heart rate zones. Check that your Garmin account is linked and synced, then try again.",
     "errors": {
       "maxRange": "Max heart rate must be between {{min}} and {{max}} bpm.",
       "restingRange": "Resting heart rate must be between {{min}} and {{max}} bpm.",
@@ -13197,12 +13217,35 @@
       "tooLarge": "That PDF is too large to read (limit 14 MB)."
     }
   },
+  "garminPush": {
+    "alreadySent": "This program is already on your Garmin calendar.",
+    "sentThrough": "Sent to Garmin through {{date}}. Sending again replaces them.",
+    "error": "Could not send the workout to Garmin Connect",
+    "nothing": "No workout to send",
+    "planSentHint_one": "{{count}} workout from {{from}} to {{to}} is on your Garmin calendar and will reach your watch with its next sync.",
+    "planSentHint_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.",
+    "planSentUnmatched_one": "{{count}} workout from {{from}} to {{to}} is on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "planSentUnmatched_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "send": "Send to Garmin",
+    "sendPlan": "Send next 4 weeks to Garmin",
+    "sendAll": "Send all to Garmin",
+    "sendAllTreadmill": "Send all indoor runs to Garmin",
+    "sendTreadmill": "Send indoor run to Garmin",
+    "sendWeek": "Send week to Garmin",
+    "sending": "Sending…",
+    "sent": "Sent to Garmin Connect",
+    "sentHint": "{{name}} will reach your watch with its next sync, under Training → Workouts.",
+    "sentUnmatched": "{{name}} will reach your watch with its next sync. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "weekSentHint_one": "{{count}} workout is on your Garmin calendar and will reach your watch with its next sync.",
+    "weekSentHint_other": "{{count}} workouts are on your Garmin calendar and will reach your watch with its next sync."
+  },
   "workoutSplits": {
     "card": {
       "summary": "{{days}} days a week, {{sessions}} sessions in rotation",
       "showSessions": "Show sessions",
       "hideSessions": "Hide sessions",
-      "add": "Add to my workouts"
+      "add": "Add to my workouts",
+      "sessionMinutes": "{{name}} · about {{minutes}} min"
     },
     "filters": {
       "venue": "Where I train",
@@ -13230,7 +13273,8 @@
     },
     "page": {
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
-      "none": "No program matches those filters. Try a different one."
+      "none": "No program matches those filters. Try a different one.",
+      "finder": "Find my program"
     },
     "import": {
       "screenTitle": "Add program",
@@ -13315,6 +13359,28 @@
       "back": "Back",
       "shoulders": "Shoulders",
       "arms": "Arms",
+      "legs": "Legs"
+    },
+    "finder": {
+      "title": "Find my program",
+      "intro": "Answer a few questions and get the closest ready-made program, fitted to how long you want to train and a muscle you want to give extra attention.",
+      "experience": "Training experience",
+      "minutes": "Workout length",
+      "minutesShort": "{{minutes}} min",
+      "focus": "Muscle to focus on",
+      "balanced": "Balanced program",
+      "bestMatch": "Best match.",
+      "matches": "Matches everything you asked for.",
+      "differs": "Closest match: {{differences}}.",
+      "differsDays": "{{days}} days a week",
+      "differsGoal": "a {{goal}} program",
+      "differsLevel": "a {{level}} program"
+    },
+    "focus": {
+      "core": "Core",
+      "chest": "Chest",
+      "arms": "Arms",
+      "shoulders": "Shoulders",
       "legs": "Legs"
     }
   },
