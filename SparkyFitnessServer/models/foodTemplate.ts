@@ -158,7 +158,7 @@ async function createFoodEntriesFromTemplate(
         ? end_date.slice(0, 10)
         : localDateToDay(end_date)
       : addDays(startDay, TEMPLATE_HORIZON_DAYS);
-    const horizonEndDay = addDays(currentDay, TEMPLATE_HORIZON_DAYS);
+    const horizonEndDay = addDays(currentDay, TEMPLATE_HORIZON_DAYS - 1);
     const endDay =
       compareDays(planEndDay, horizonEndDay) > 0 ? horizonEndDay : planEndDay;
     const foodEntriesToInsert = [];
@@ -250,8 +250,9 @@ async function createFoodEntriesFromTemplate(
       const key = `${entry.food_id || entry.meal_id}-${entry.meal_type_id}-${dateStr}-${entry.variant_id}`;
       existingFoodEntries.add(key);
     });
+    let mealOverBudget = false;
     const rowCapReached = () =>
-      foodEntriesToInsert.length >= MAX_TEMPLATE_FOOD_ENTRIES;
+      mealOverBudget || foodEntriesToInsert.length >= MAX_TEMPLATE_FOOD_ENTRIES;
     while (compareDays(currentDay, endDay) <= 0 && !rowCapReached()) {
       const dow = dayOfWeek(currentDay);
       const assignmentsForDay = assignments.filter(
@@ -267,6 +268,17 @@ async function createFoodEntriesFromTemplate(
           if (existingFoodEntries.has(entryKey)) continue;
           const meal = mealsMap.get(assignment.meal_id);
           if (!meal) continue;
+          const mealRows = mealFoods.filter(
+            (foodItem: { variant_id: string }) =>
+              variantsMap.has(foodItem.variant_id)
+          ).length;
+          if (
+            foodEntriesToInsert.length + mealRows >
+            MAX_TEMPLATE_FOOD_ENTRIES
+          ) {
+            mealOverBudget = true;
+            break;
+          }
           const mealQuantity = assignment.quantity || 1.0;
           const mealUnit = assignment.unit || 'serving';
           log(
