@@ -1053,6 +1053,33 @@ $$;
 
 
 --
+-- Name: is_owner_only_custom_category(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_owner_only_custom_category(category_uuid uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
+        'menstruation_flow',
+        'menstruation_period',
+        'ovulation_test',
+        'cervical_mucus',
+        'intermenstrual_bleeding'
+      )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
+  );
+$$;
+
+
+--
 -- Name: manage_goal_timeline(uuid, date, numeric, numeric, numeric, numeric, integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -14287,14 +14314,14 @@ CREATE POLICY modify_policy ON public.check_in_photos USING (((public.authentica
 -- Name: custom_categories modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_categories USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_categories USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id)))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_measurements USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_measurements USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id))))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -15406,14 +15433,14 @@ CREATE POLICY select_policy ON public.check_in_photos FOR SELECT USING (public.h
 -- Name: custom_categories select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING ((public.has_checkin_read_access(user_id) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING ((public.has_checkin_read_access(user_id) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -16544,6 +16571,13 @@ GRANT ALL ON FUNCTION public.is_admin() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.is_challenge_member(p_challenge_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION is_owner_only_custom_category(category_uuid uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.is_owner_only_custom_category(category_uuid uuid) TO sparky_app;
 
 
 --
