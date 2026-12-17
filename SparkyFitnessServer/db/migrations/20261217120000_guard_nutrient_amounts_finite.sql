@@ -10,12 +10,16 @@
 -- `x >= 0 AND x < 'Infinity'` refuses -Infinity, negatives, Infinity and NaN,
 -- while NULL (unknown) passes. abv_percent keeps its own 0-100 range check.
 --
--- The runner commits each file on its own, and every lock is held to the
--- commit. This file only adds the checks as NOT VALID: a short ACCESS
--- EXCLUSIVE lock with no table scan, after which no new bad value can be
--- written. 20261217120001_validate_nutrient_amounts_finite.sql then cleans the
--- existing rows and validates without blocking reads or writes. Safe to run
--- again.
+-- The runner holds every lock until this file commits. So all three tables
+-- are cleaned first, under row locks only, and the checks are added last as
+-- NOT VALID: their ACCESS EXCLUSIVE lock scans nothing and lasts only until
+-- the commit. VALIDATE CONSTRAINT is left out because it would scan under that
+-- lock; the cleanup already fixed the stored rows.
+--
+-- A bad nutrient becomes NULL (unknown), a bad serving size becomes 1 (as in
+-- 20260726000000_guard_serving_size_positive.sql, since NULL serving sizes are
+-- read inconsistently), and a bad quantity becomes 0, so the row adds nothing
+-- instead of an invented amount. Safe to run again.
 
 DO $$
 DECLARE
@@ -28,8 +32,12 @@ DECLARE
   ];
   target record;
   col text;
+  finite text;
   checks text[];
+  fixes text[];
   constraint_name text;
+  add_constraints text[] := ARRAY[]::text[];
+  add_constraint text;
 BEGIN
   FOR target IN
     SELECT * FROM (VALUES
@@ -45,12 +53,28 @@ BEGIN
          AND conrelid = format('public.%I', target.tbl)::regclass
     );
     checks := ARRAY[]::text[];
+    fixes := ARRAY[]::text[];
     FOREACH col IN ARRAY target.cols LOOP
-      checks := checks || format('(%1$I >= 0 AND %1$I < ''Infinity'')', col);
+      finite := format('(%1$I >= 0 AND %1$I < ''Infinity'')', col);
+      checks := checks || finite;
+      -- NOT on a NULL column is NULL, so the ELSE branch keeps it.
+      fixes := fixes || format(
+        '%1$I = CASE WHEN NOT %2$s THEN %3$s ELSE %1$I END',
+        col, finite,
+        CASE col WHEN 'serving_size' THEN '1' WHEN 'quantity' THEN '0' ELSE 'NULL' END
+      );
     END LOOP;
     EXECUTE format(
+      'UPDATE public.%I SET %s WHERE NOT (%s)',
+      target.tbl, array_to_string(fixes, ', '), array_to_string(checks, ' AND ')
+    );
+    add_constraints := add_constraints || format(
       'ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
       target.tbl, constraint_name, array_to_string(checks, ' AND ')
     );
+  END LOOP;
+
+  FOREACH add_constraint IN ARRAY add_constraints LOOP
+    EXECUTE add_constraint;
   END LOOP;
 END $$;
