@@ -60,3 +60,18 @@ function goalsLayoutDropsTheGoalOnlyForACutShortName(logger as Logger) as Boolea
     Test.assert(GoalsLayout.dropsGoal(150, -10, 90));
     return true;
 }
+
+// The grey text gets what the amount and the name leave on the row, the name
+// taking its own width up to the minimum; it never goes below nothing.
+(:test)
+function goalsLayoutLeavesTheAmountAndANameBeforeTheUnit(logger as Logger) as Boolean {
+    // A long name: 300 px row, a 40 px amount, 6 px gaps, 90 px minimum.
+    Test.assertEqual(152, GoalsLayout.detailRoom(300, 40, 6, 200, 90));
+    Test.assertEqual(0, GoalsLayout.detailRoom(140, 40, 6, 200, 90));
+    Test.assertEqual(0, GoalsLayout.detailRoom(100, 40, 6, 200, 90));
+    // A short name ("Water", 73 px) leaves "/ 2500ml" (119 px) whole on the
+    // fenix 8's bottom row: 282 - 70 - 15 - 73 = 124.
+    Test.assertEqual(124, GoalsLayout.detailRoom(282, 70, 5, 73, 90));
+    Test.assert(GoalsLayout.detailRoom(282, 70, 5, 73, 90) >= 119);
+    return true;
+}

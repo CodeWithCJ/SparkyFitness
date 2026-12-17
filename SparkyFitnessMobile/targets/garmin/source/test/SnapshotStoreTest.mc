@@ -90,10 +90,11 @@ module SnapshotFixtures {
 (:test)
 function snapshotStoreStoresKnownTopicsAndMeta(logger as Logger) as Boolean {
     SnapshotFixtures.reset();
-    SnapshotStore.applySnapshot(SnapshotFixtures.snapshotMessage("server-a", {
+    // Stored whole: every topic it carries and `meta`.
+    Test.assert(SnapshotStore.applySnapshot(SnapshotFixtures.snapshotMessage("server-a", {
         "goals" => SnapshotFixtures.goalsTopic(1900),
         "someFutureTopic" => {"x" => 1}
-    } as Dictionary<String, Object>));
+    } as Dictionary<String, Object>)));
 
     Test.assertEqual(1900.0d, SnapshotFixtures.storedRemaining());
     Test.assert(Storage.getValue("someFutureTopic") == null);
@@ -149,7 +150,7 @@ function snapshotStoreWipesTopicsWhenTheAccountChanges(logger as Logger) as Bool
 function snapshotStoreAccountClearedKeepsOnlyTheSeq(logger as Logger) as Boolean {
     SnapshotFixtures.reset();
     SnapshotStore.applySnapshot(SnapshotFixtures.sent(SnapshotFixtures.snapshotMessage("server-a", {"goals" => SnapshotFixtures.goalsTopic(1900)} as Dictionary<String, Object>), 5l));
-    SnapshotStore.clearAll(SnapshotFixtures.accountCleared(6l));
+    Test.assert(SnapshotStore.clearAll(SnapshotFixtures.accountCleared(6l)));
     Test.assert(SnapshotStore.readGoals() == null);
     var meta = Wire.dictionary(Storage.getValue(SnapshotStore.KEY_META) as Object?);
     Test.assert(meta != null);
@@ -164,9 +165,9 @@ function snapshotStoreAccountClearedKeepsOnlyTheSeq(logger as Logger) as Boolean
     SnapshotStore.clearAll(SnapshotFixtures.accountCleared(null));
     Test.assertEqual(6.0d, SnapshotStore.seq());
 
-    // Nothing stored and no number: nothing to keep.
+    // Nothing stored and no number: nothing to keep, and nothing failed.
     SnapshotFixtures.reset();
-    SnapshotStore.clearAll(SnapshotFixtures.accountCleared(null));
+    Test.assert(SnapshotStore.clearAll(SnapshotFixtures.accountCleared(null)));
     Test.assert(Storage.getValue(SnapshotStore.KEY_META) == null);
     return true;
 }

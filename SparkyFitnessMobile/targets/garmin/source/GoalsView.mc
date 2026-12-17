@@ -26,12 +26,6 @@ class GoalsView extends WatchUi.View {
     // The design grid is the fenix 8 43 mm screen.
     private const DESIGN_WIDTH = 416.0;
 
-    // The longest the stale timer waits at once. A phone clock far ahead of
-    // the watch's can put staleAt weeks away, past what a timer's
-    // milliseconds (a 32-bit Number) hold; a capped wait sets itself again,
-    // reading the clock again, so a DST or time-zone change still lands on
-    // midnight.
-    private const MAX_TIMER_SECONDS = 60 * 60;
 
     private var _scale as Float;
     // Nothing redraws a page left open, so "as of" would only appear with the
@@ -96,15 +90,18 @@ class GoalsView extends WatchUi.View {
         if (staleAt > now && staleAt - now < wait) {
             wait = staleAt - now;
         }
-        if (wait > MAX_TIMER_SECONDS) {
-            wait = MAX_TIMER_SECONDS;
+        // Capped (SyncTime.CLOCK_RECHECK_SECONDS): a phone clock far ahead of
+        // the watch's can put staleAt weeks away, and a clock change can move
+        // midnight; a capped wait sets itself again from the clock.
+        if (wait > SyncTime.CLOCK_RECHECK_SECONDS) {
+            wait = SyncTime.CLOCK_RECHECK_SECONDS;
         }
         _staleTimer.start(method(:onStaleTimer), wait * 1000, false);
     }
 
-    // Set again first: a wait cut to MAX_TIMER_SECONDS ends before the
-    // figures are old or the day turns, and then this only redraws the same
-    // page.
+    // Set again first: a wait cut to SyncTime.CLOCK_RECHECK_SECONDS ends
+    // before the figures are old or the day turns, and then this only redraws
+    // the same page.
     function onStaleTimer() as Void {
         setStaleTimer();
         WatchUi.requestUpdate();
@@ -324,11 +321,28 @@ class GoalsView extends WatchUi.View {
             room += detailWidth - shortWidth;
             detailWidth = shortWidth;
         }
+        // A long custom unit is cut to what the amount and the name leave it
+        // (the name keeping its width up to its minimum); a text that fits,
+        // "/ goal" included, is left whole.
+        var detailRoom = GoalsLayout.detailRoom(2 * textHalf, amountWidth, gap, labelWidth, s(MIN_LABEL_WIDTH));
+        if (detailWidth > detailRoom) {
+            var fitted = detailRoom > 0 ? Graphics.fitTextToArea(detail, font, detailRoom, textHeight, true) : null;
+            if (fitted != null) {
+                detail = fitted;
+            } else {
+                detail = "";
+            }
+            var fittedWidth = detail.length() > 0 ? dc.getTextWidthInPixels(detail, font) : 0;
+            room += detailWidth - fittedWidth;
+            detailWidth = fittedWidth;
+        }
 
         dc.setColor(GoalPalette.SECONDARY_TEXT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(right, top, font, detail, Graphics.TEXT_JUSTIFY_RIGHT);
+        if (detailWidth > 0) {
+            dc.drawText(right, top, font, detail, Graphics.TEXT_JUSTIFY_RIGHT);
+        }
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(right - detailWidth - gap, top, font, amount, Graphics.TEXT_JUSTIFY_RIGHT);
+        dc.drawText(detailWidth > 0 ? right - detailWidth - gap : right, top, font, amount, Graphics.TEXT_JUSTIFY_RIGHT);
 
         if (room > 0) {
             dc.setColor(GoalPalette.TEXT, Graphics.COLOR_TRANSPARENT);
@@ -475,6 +489,18 @@ module GoalsLayout {
     // or one cut but still long enough to read, keeps the goal on the line.
     function dropsGoal(labelWidth as Number, room as Number, minimum as Number) as Boolean {
         return labelWidth > room && room < minimum;
+    }
+
+    // The widest the grey text ("/ goal" or the unit) may be on a row `width`
+    // wide: what the amount, the three gaps and the name leave, the name
+    // taking its own width up to `minimumLabel`. A text wider than that (a
+    // long custom unit) is cut to it, so it never pushes the amount off the
+    // row or the name below its minimum; one that fits is left whole. Never
+    // below 0.
+    function detailRoom(width as Number, amountWidth as Number, gap as Number, labelWidth as Number, minimumLabel as Number) as Number {
+        var name = labelWidth < minimumLabel ? labelWidth : minimumLabel;
+        var room = width - amountWidth - 3 * gap - name;
+        return room > 0 ? room : 0;
     }
 }
 

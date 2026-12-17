@@ -20,7 +20,12 @@ module Inbound {
         ACCOUNT_CLEARED,
         // A snapshot or accountCleared already applied, or sent before the
         // last one applied, left alone (see apply).
-        LATE_MESSAGE
+        LATE_MESSAGE,
+        // A snapshot or accountCleared not stored whole (the object store is
+        // full or failing): what it carried is gone rather than shown with
+        // the wrong day or time (SnapshotStore). The phone counts it as
+        // delivered, so the open app asks for everything again (Link).
+        STORAGE_FAILED
     }
 
     // `v` is not checked: unknown types and keys are ignored instead, so a
@@ -54,10 +59,8 @@ module Inbound {
             return LATE_MESSAGE;
         }
         if (snapshot) {
-            SnapshotStore.applySnapshot(message);
-            return SNAPSHOT;
+            return SnapshotStore.applySnapshot(message) ? SNAPSHOT : STORAGE_FAILED;
         }
-        SnapshotStore.clearAll(message);
-        return ACCOUNT_CLEARED;
+        return SnapshotStore.clearAll(message) ? ACCOUNT_CLEARED : STORAGE_FAILED;
     }
 }

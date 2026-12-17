@@ -91,9 +91,6 @@ module NutrientList {
 }
 
 class NutrientMenu extends WatchUi.Menu2 {
-    // The longest the day timer waits at once; it then reads the clock again.
-    private const MAX_TIMER_SECONDS = 60 * 60;
-
     // How many rows it was built with; refresh only updates them in place.
     var count as Number;
     // Wakes the list at local midnight while it is shown, when its rows stop
@@ -123,11 +120,13 @@ class NutrientMenu extends WatchUi.Menu2 {
         _dayTimer.stop();
     }
 
+    // Capped (SyncTime.CLOCK_RECHECK_SECONDS), so a clock change that moves
+    // midnight is noticed within minutes; each wake refreshes the rows.
     private function setDayTimer() as Void {
         _dayTimer.stop();
         var wait = SyncTime.secondsToMidnight();
-        if (wait > MAX_TIMER_SECONDS) {
-            wait = MAX_TIMER_SECONDS;
+        if (wait > SyncTime.CLOCK_RECHECK_SECONDS) {
+            wait = SyncTime.CLOCK_RECHECK_SECONDS;
         }
         _dayTimer.start(method(:onDayTimer), wait * 1000, false);
     }

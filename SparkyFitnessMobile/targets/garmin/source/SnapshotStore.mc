@@ -77,8 +77,10 @@ module SnapshotStore {
     }
 
     // A `snapshot` message: replaces each known topic it carries, after
-    // wiping every topic when it comes from another account.
-    function applySnapshot(message as Dictionary<String, Object?>) as Void {
+    // wiping every topic when it comes from another account. Answers whether
+    // it was stored whole, every topic it carries and `meta` (Inbound reports
+    // it, so the open app can ask for everything again).
+    function applySnapshot(message as Dictionary<String, Object?>) as Boolean {
         var owner = Wire.string(message.get(META_OWNER));
         if (owner == null) {
             owner = "";
@@ -93,27 +95,36 @@ module SnapshotStore {
             deleteTopics();
         }
 
-        // A topic not stored (object store full): the phone was told the
-        // message arrived, so it sends that topic again only when it changes
-        // or the watch asks (the app opening, a reconnect). Its older copy is
-        // deleted, so the next envelope without topics cannot date it as new,
-        // and `meta` is left as it was, so this message is not taken as
-        // applied (isLate). The other topics are still written, so each one
-        // the message carried is either current or gone.
+        // A message not stored whole (object store full) leaves nothing of
+        // itself: every topic it wrote is deleted, the one that failed too,
+        // and `meta` is left as it was, so it is not taken as applied
+        // (isLate) and no envelope without topics dates old figures as new.
+        // Kept, its topics would show under the previous message's time and
+        // send number: an older "as of", and a late message could replace
+        // them. The phone was told it arrived, so it sends them again when
+        // they change, with its five-minute refresh, or when the watch asks
+        // (the app opening, a reconnect, or right after this failure, Link).
         var failed = false;
+        var written = [] as Array<String>;
         var topics = Wire.dictionary(message.get(MESSAGE_TOPICS));
         if (topics != null) {
             for (var i = 0; i < TOPICS.size(); i++) {
                 var name = TOPICS[i];
                 var topic = Wire.dictionary(topics.get(name));
-                if (topic != null && !writeValue(name, topic as Dictionary<Storage.KeyType, Storage.ValueType>)) {
+                if (topic == null) {
+                    continue;
+                }
+                if (writeValue(name, topic as Dictionary<Storage.KeyType, Storage.ValueType>)) {
+                    written.add(name);
+                } else {
                     Storage.deleteValue(name);
                     failed = true;
                 }
             }
         }
         if (failed) {
-            return;
+            deleteWritten(written);
+            return false;
         }
 
         var newMeta = {META_OWNER => owner} as Dictionary<Storage.KeyType, Storage.ValueType>;
@@ -126,23 +137,35 @@ module SnapshotStore {
             newMeta.put(META_TODAY, today);
         }
         putSeq(newMeta, message);
-        writeValue(KEY_META, newMeta);
+        if (writeValue(KEY_META, newMeta)) {
+            return true;
+        }
+        deleteWritten(written);
+        return false;
+    }
+
+    function deleteWritten(names as Array<String>) as Void {
+        for (var i = 0; i < names.size(); i++) {
+            Storage.deleteValue(names[i]);
+        }
     }
 
     // `accountCleared`: the phone signed out, so nothing it sent may stay.
     // Only the message's `seq` and `origin` are kept, in a `meta` with no
     // owner, day or time (nothing draws a time without a topic, and no owner
     // is no account, see ownerChanged), so a late copy of the signed-out
-    // account's snapshot is still dropped (isLate).
-    function clearAll(message as Dictionary<String, Object?>) as Void {
+    // account's snapshot is still dropped (isLate). Answers whether that
+    // `meta` was stored: the figures are gone either way, and when it was not,
+    // the previous `meta` stays, so a copy older than it is still dropped.
+    function clearAll(message as Dictionary<String, Object?>) as Boolean {
         deleteTopics();
         var newMeta = {} as Dictionary<Storage.KeyType, Storage.ValueType>;
         putSeq(newMeta, message);
         if (newMeta.isEmpty()) {
             Storage.deleteValue(KEY_META);
-        } else {
-            writeValue(KEY_META, newMeta);
+            return true;
         }
+        return writeValue(KEY_META, newMeta);
     }
 
     // The message's `seq` and `origin` replace the stored pair (it was not

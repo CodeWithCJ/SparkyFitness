@@ -49,6 +49,8 @@ class BackgroundService extends System.ServiceDelegate {
                 return "accountCleared";
             case Inbound.LATE_MESSAGE:
                 return "late message dropped";
+            case Inbound.STORAGE_FAILED:
+                return "not stored (storage)";
             case Inbound.UNKNOWN_TYPE:
                 return "unknown type ignored";
             default:

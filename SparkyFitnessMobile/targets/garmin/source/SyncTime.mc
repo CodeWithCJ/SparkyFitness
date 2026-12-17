@@ -19,6 +19,15 @@ module SyncTime {
     // recently.
     const STALE_AFTER_SECONDS = 15 * 60;
 
+    // The longest an open page or list waits before it reads the clock again
+    // (secondsToMidnight). The time can change under it (a time zone, a DST
+    // change, the clock set by hand), and a jump past midnight would
+    // otherwise leave yesterday's figures up until the wait ran out; nothing
+    // tells an open view. A capped wait also keeps the milliseconds inside a
+    // timer's 32-bit Number. Only views on screen wait, so waking every few
+    // minutes costs little.
+    const CLOCK_RECHECK_SECONDS = 5 * 60;
+
     // Epoch ms (how the phone sends times) to the watch's seconds.
     function moment(epochMs as Double) as Moment {
         return new Time.Moment((epochMs / 1000.0d).toNumber());

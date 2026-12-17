@@ -1801,7 +1801,7 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    * written under credentials recorded since), so that is never taken for a
    * signed-out phone. Lets a JS runtime that has not published yet answer a
    * watch with the same message the native side would replay; record the
-   * current account first (`syncWatchServerCredentials`).
+   * signed-in account first (`recordSignedInWatchAccount`).
    */
   getGarminSnapshotCache?(): Promise<GarminSnapshotMessage | null>;
   /**

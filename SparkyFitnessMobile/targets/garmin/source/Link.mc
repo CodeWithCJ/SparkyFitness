@@ -34,10 +34,14 @@ class Link {
 
     private var _queue as Array<OutboundMessage>;
     private var _sending as Boolean;
+    // Asked for everything again after a message that could not be stored,
+    // and nothing has been stored since.
+    private var _askedAfterFailure as Boolean;
 
     function initialize() {
         _queue = [] as Array<OutboundMessage>;
         _sending = false;
+        _askedAfterFailure = false;
     }
 
     // Registering also delivers whatever waited in the mailbox; then the
@@ -69,12 +73,23 @@ class Link {
     // applied is dropped (Inbound.apply).
     function onPhoneMessage(msg as Communications.PhoneAppMessage) as Void {
         var result = Inbound.apply(msg.data);
-        if (result == Inbound.SNAPSHOT || result == Inbound.ACCOUNT_CLEARED) {
+        var stored = result == Inbound.SNAPSHOT || result == Inbound.ACCOUNT_CLEARED;
+        if (stored || result == Inbound.STORAGE_FAILED) {
             // The phone answers a request with one whole message, so the page
             // stops saying it is waiting.
             SyncRequest.clear();
             NutrientList.refresh();
             WatchUi.requestUpdate();
+        }
+        if (stored) {
+            _askedAfterFailure = false;
+        } else if (result == Inbound.STORAGE_FAILED && !_askedAfterFailure) {
+            // The phone counts the message as delivered and does not resend
+            // a topic it thinks the watch has, so the watch asks for
+            // everything again; once until something is stored, so a store
+            // that stays full does not answer each resend with a request.
+            _askedAfterFailure = true;
+            requestContext();
         }
     }
 
