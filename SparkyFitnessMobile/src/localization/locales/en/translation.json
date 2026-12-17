@@ -8065,7 +8065,8 @@
     "customCharts": "Custom charts",
     "moveEarlier": "Move {{name}} earlier",
     "moveLater": "Move {{name}} later",
-    "customChartsHint": "Your custom charts, shown after the graphs above in the order pinned. Pin up to {{max}}."
+    "customChartsHint": "Your custom charts, shown after the graphs above in the order pinned. Pin up to {{max}}.",
+    "customChartInactive": "Not shown: {{max}} other charts are already on the Dashboard."
   },
   "quickActions": {
     "scanFood": "Scan food",

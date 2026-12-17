@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import PagerView from 'react-native-pager-view';
 import HealthTrendsPager from '../../src/components/HealthTrendsPager';
@@ -788,6 +789,24 @@ describe('Expenditure page', () => {
     test('shows a pinned report even with every built-in graph hidden', () => {
       renderPager({ visibleTrends: [], customReports: reports });
       expect(chartOrder()).toEqual(['custom-a-chart', 'custom-b-chart']);
+    });
+
+    test('gives a pager with a pinned report the taller height', () => {
+      renderPager({
+        visibleTrends: ['steps', 'sleep'],
+        sleep: sleepSeries,
+        customReports: reports,
+      });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(480);
+    });
+
+    test('keeps the standard height with nothing pinned', () => {
+      renderPager({ visibleTrends: ['steps', 'sleep'], sleep: sleepSeries });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(350);
     });
 
     test('is unchanged with nothing pinned', () => {

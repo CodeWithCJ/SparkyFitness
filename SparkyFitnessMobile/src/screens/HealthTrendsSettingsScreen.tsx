@@ -24,6 +24,7 @@ import {
 import {
   countLivePins,
   MAX_PINNED_CUSTOM_REPORTS,
+  selectPinnedCustomReports,
 } from '../utils/pinnedCustomReports';
 import { mergeSubsetOrder } from '../utils/reorderUtils';
 
@@ -68,6 +69,13 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
   const knownReportIds = useMemo(
     () => customReports.map((report) => report.id),
     [customReports]
+  );
+  const activeReportIds = useMemo(
+    () =>
+      selectPinnedCustomReports(customReports, pinnedCustomReportIds).map(
+        (report) => report.id
+      ),
+    [customReports, pinnedCustomReportIds]
   );
   const pinLimitReached =
     countLivePins(pinnedCustomReportIds, knownReportIds) >=
@@ -149,10 +157,20 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
             {customReports.map((report) => {
               const pinnedIndex = pinnedCustomReportIds.indexOf(report.id);
               const pinned = pinnedIndex !== -1;
+              const inactive = pinned && !activeReportIds.includes(report.id);
               return (
                 <SettingsRow
                   key={report.id}
                   title={report.name}
+                  subtitle={
+                    inactive
+                      ? t('healthTrendsSettings.customChartInactive', {
+                          defaultValue:
+                            'Not shown: {{max}} other charts are already on the Dashboard.',
+                          max: MAX_PINNED_CUSTOM_REPORTS,
+                        })
+                      : undefined
+                  }
                   testID={`custom-report-pin-row-${report.id}`}
                   rightAccessory={
                     <View className="flex-row items-center gap-2">
