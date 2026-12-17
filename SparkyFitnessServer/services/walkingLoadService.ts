@@ -1,6 +1,7 @@
 import {
   addDays,
   dayWalkingLoad,
+  instantToDay,
   LIGHT_WALK_STEPS_PER_MINUTE,
   workoutClockWindow,
   type DayLoad,
@@ -31,7 +32,22 @@ function windowsByDay(
   for (const clock of clocks) {
     const window = workoutClockWindow(clock, timezone);
     if (!window) continue;
-    for (const day of [clock.entry_date, addDays(clock.entry_date, 1)]) {
+    // Every profile-local day the window touches, plus the recorded day and
+    // the next (the recording zone can differ from the profile zone).
+    const days = new Set<string>([
+      clock.entry_date,
+      addDays(clock.entry_date, 1),
+    ]);
+    let cursor = instantToDay(window.startMs, timezone);
+    const lastDay = instantToDay(
+      Math.max(window.startMs, window.endMs - 1),
+      timezone
+    );
+    for (let i = 0; i < 4 && cursor <= lastDay; i++) {
+      days.add(cursor);
+      cursor = addDays(cursor, 1);
+    }
+    for (const day of days) {
       const list = byDay.get(day);
       if (list) list.push(window);
       else byDay.set(day, [window]);
@@ -64,7 +80,7 @@ async function getDailyWalkingLoads(
       reportRepository.getWorkoutClocks(
         userId,
         addDays(startDate, -1),
-        endDate
+        addDays(endDate, 1)
       ),
     ]);
     const windows = windowsByDay(clocks, timezone);

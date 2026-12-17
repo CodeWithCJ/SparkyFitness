@@ -47,7 +47,7 @@ describe('getDailyWalkingLoads', () => {
     expect(m.getWorkoutClocks).toHaveBeenCalledWith(
       'u1',
       '2026-09-15',
-      '2026-10-13'
+      '2026-10-14'
     );
   });
 

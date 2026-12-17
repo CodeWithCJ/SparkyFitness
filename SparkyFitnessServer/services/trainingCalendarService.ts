@@ -15,6 +15,7 @@ import {
   computeFitnessFatigue,
   calendarEntryLinks,
   CURVE_DAYS,
+  WARMUP_DAYS,
   groupPresetEntries,
   loadSportGroup,
   MATCH_WINDOW_DAYS,
@@ -134,13 +135,13 @@ async function getTrainingCalendar(
         heartRateZoneService.resolveZonesForUser(targetUserId),
         reportRepository.getTrainingLoadSessions(
           targetUserId,
-          addDays(today, -(CURVE_DAYS - 1)),
+          addDays(today, -(CURVE_DAYS + WARMUP_DAYS - 1)),
           today
         ),
         // The same walking the Reports form counts, so both show one form.
         getDailyWalkingLoads(
           targetUserId,
-          addDays(today, -(CURVE_DAYS - 1)),
+          addDays(today, -(CURVE_DAYS + WARMUP_DAYS - 1)),
           today,
           timezone
         ),

@@ -151,7 +151,7 @@ describe('getTrainingCalendar boundaries', () => {
       '2026-10-14'
     );
     const [, start, end, timezone] = mocks.getDailyWalkingLoads.mock.calls[0]!;
-    expect([start, end, timezone]).toEqual(['2026-07-17', '2026-10-14', 'UTC']);
+    expect([start, end, timezone]).toEqual(['2026-04-24', '2026-10-14', 'UTC']);
     expect(calendar.fitnessFatigue.today?.load).toBe(200);
   });
 });
