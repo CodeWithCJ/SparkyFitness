@@ -46,6 +46,7 @@ import {
   type WatchPageKey,
   type WatchSetInputStyle,
   type WatchWorkoutCountdown,
+  type WearSetInputStyle,
   type WatchWorkoutTopLine,
 } from '../constants/watchPages';
 import type {
@@ -211,6 +212,7 @@ export const PREFERENCE_DEFAULTS = {
   watchNutrientOrder: [] as string[],
   shownWatchNutrients: [...DEFAULT_WATCH_NUTRIENTS] as string[],
   watchSetInputStyle: 'crown' as WatchSetInputStyle,
+  wearSetInputStyle: 'keypad' as WearSetInputStyle,
   reportOrder: [...REPORT_KEYS] as ReportKey[],
   hiddenReports: [] as ReportKey[],
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
@@ -419,6 +421,8 @@ export type AppPreferencesData = {
   shownWatchNutrients: string[];
   /** How the watch takes a set's weight and reps: keypad or Digital Crown. */
   watchSetInputStyle: WatchSetInputStyle;
+  /** The same choice on Wear OS: keypad or number wheel. */
+  wearSetInputStyle: WearSetInputStyle;
   foodSearchOwnershipFilter: OwnershipFilter;
   foodsLibraryOwnershipFilter: OwnershipFilter;
   mealsLibraryOwnershipFilter: OwnershipFilter;
@@ -538,6 +542,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWatchNutrientOrder: (order: string[]) => void;
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
   setWatchSetInputStyle: (value: WatchSetInputStyle) => void;
+  setWearSetInputStyle: (value: WearSetInputStyle) => void;
   setFoodSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setFoodsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setMealsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
@@ -840,6 +845,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         }),
       setWatchNutrientOrder: (order) => set({ watchNutrientOrder: order }),
       setWatchSetInputStyle: (value) => set({ watchSetInputStyle: value }),
+      setWearSetInputStyle: (value) => set({ wearSetInputStyle: value }),
       setWatchNutrientShown: (key, isShown) =>
         set((state) => ({
           shownWatchNutrients: withMembership(
@@ -1002,6 +1008,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         watchNutrientOrder: state.watchNutrientOrder,
         shownWatchNutrients: state.shownWatchNutrients,
         watchSetInputStyle: state.watchSetInputStyle,
+        wearSetInputStyle: state.wearSetInputStyle,
         reportOrder: state.reportOrder,
         hiddenReports: state.hiddenReports,
         reportDefaultRange: state.reportDefaultRange,

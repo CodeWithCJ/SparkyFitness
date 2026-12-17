@@ -800,6 +800,19 @@ class WorkoutDomainTest {
     }
 
     @Test
+    fun `set values open on the keypad unless the wheel is chosen`() {
+        fun keypadFirst(style: String?) = ContextPayloadMapper.parseContext(
+            JSONObject().apply { if (style != null) put("setInputStyle", style) },
+            WatchContext.empty
+        ).effectiveSetInputIsKeypad
+        assertTrue(keypadFirst(null))
+        assertTrue(keypadFirst("keypad"))
+        // What a phone app from before the Wear OS choice always sends.
+        assertTrue(keypadFirst("crown"))
+        assertFalse(keypadFirst("wheel"))
+    }
+
+    @Test
     fun `only a bodyweight set's weight goes below zero`() {
         // An assisted −10 kg nudged up one bezel step stays assisted.
         assertEquals(-8.75, clampSetWeight(-10.0 + 1.25, bodyweight = true), 0.0)

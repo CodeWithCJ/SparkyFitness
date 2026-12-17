@@ -966,6 +966,12 @@ private fun ActiveWorkoutView(
           }
         }
       } else {
+        // Keypad: the first tap selects the value for +/- and the bezel, the next opens the keypad.
+        // Wheel: the first tap opens the wheel, and the value stays selected.
+        val tapValue: (String) -> Unit = { field ->
+          if (!watchCtx.effectiveSetInputIsKeypad || adjustMode == field) showKeypadFor = field
+          adjustMode = field
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -974,10 +980,7 @@ private fun ActiveWorkoutView(
             modifier = Modifier
               .clip(RoundedCornerShape(10.dp))
               .background(if (adjustMode == "reps") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-              .clickable {
-                adjustMode = "reps"
-                showKeypadFor = "reps"
-              }
+              .clickable { tapValue("reps") }
               .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
@@ -990,10 +993,7 @@ private fun ActiveWorkoutView(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "weight") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable {
-                  adjustMode = "weight"
-                  showKeypadFor = "weight"
-                }
+                .clickable { tapValue("weight") }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -1017,10 +1017,7 @@ private fun ActiveWorkoutView(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "distance") SparkyColors.Cyan.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable {
-                  adjustMode = "distance"
-                  showKeypadFor = "distance"
-                }
+                .clickable { tapValue("distance") }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -2592,6 +2589,7 @@ private fun WatchRunActiveView(
     TreadmillDistanceView(
       estimatedMeters = distanceMeters,
       usesMiles = runStore.usesMiles,
+      keypadFirst = runStore.checkInStore?.watchContext?.value?.effectiveSetInputIsKeypad ?: true,
       onConfirm = { actualMeters -> runStore.confirmDistance(actualMeters) },
       onSkip = { runStore.confirmDistance(null) }
     )
@@ -3094,6 +3092,7 @@ private fun WatchRunSettingsSheet(
 private fun TreadmillDistanceView(
   estimatedMeters: Double,
   usesMiles: Boolean,
+  keypadFirst: Boolean,
   onConfirm: (Double) -> Unit,
   onSkip: () -> Unit
 ) {
@@ -3114,6 +3113,7 @@ private fun TreadmillDistanceView(
       range = WheelRange(0.05, 100.0, 0.05),
       format = { String.format(Locale.getDefault(), "%.2f", it) },
       allowDecimal = true,
+      startWithKeypad = keypadFirst,
       onConfirm = { v ->
         displayVal = max(0.01, v)
         showKeypad = false

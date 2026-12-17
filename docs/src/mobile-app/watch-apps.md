@@ -40,7 +40,7 @@ Swipe between pages on the watch. Choose which pages show, and in what order, on
 The settings screen also picks which nutrients the Goals page lists, and:
 
 - **Ask for effort (RPE) after each set**: on by default for new installs (an existing choice is kept). When on, logging a set holds it behind a quick effort rating (1–10 on Apple Watch, 5–10 on Wear OS, or 1–10 in the new workout view).
-- **Set input**: type weight and reps on a keypad, or adjust them without typing. On Apple Watch, tap a value and turn the Digital Crown, then tap it again to type. On Wear OS, a tapped value opens a wheel you turn with the bezel, the crown or a swipe, with a keypad button for an exact value; this also applies to weight check-ins. On Wear OS the bezel or crown also scrolls lists and moves through the workout pages.
+- **Set input**: type weight and reps on a keypad, or adjust them without typing. On Apple Watch, tap a value and turn the Digital Crown, then tap it again to type. On Wear OS the choice is **Keypad** (the default) or **Wheel**: with Wheel, a tapped value opens a wheel you turn with the bezel, the crown or a swipe, with a keypad button for an exact value; this also applies to weight check-ins and the treadmill distance. Either way, on Wear OS the bezel or crown steps values, scrolls lists and moves through the workout pages.
 - **Apple Watch only:** double-tap to tick a set (watchOS 11 and a watch that supports it).
 
 ## Workouts

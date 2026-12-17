@@ -1391,6 +1391,7 @@ fun WeightEntryPage(store: CheckInStore, isCurrentPage: Boolean = true) {
       },
       format = { String.format(Locale.getDefault(), "%.1f", it) },
       allowDecimal = true,
+      startWithKeypad = store.watchContext.value.effectiveSetInputIsKeypad,
       onConfirm = { v ->
         if (mode == "weight") store.setDraftWeight(v) else store.setDraftBodyFat(v)
         showKeypadFor = null
