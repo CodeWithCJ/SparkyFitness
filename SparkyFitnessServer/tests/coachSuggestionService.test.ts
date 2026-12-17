@@ -133,7 +133,8 @@ describe('buildSuggestion', () => {
       weekly_rate_kg: -0.5,
     });
     expect(built.facts.days_logged).toBe(12);
-    expect(built.facts.followed_target_percent).toBe(98);
+    expect(built.facts.average_intake_percent_of_target).toBe(98);
+    expect(built.facts).not.toHaveProperty('followed_target_percent');
     // With a target, the weekly review keeps its usual text.
     expect(coachTemplateKey(WEEKLY, built.facts)).toBe(WEEKLY);
   });

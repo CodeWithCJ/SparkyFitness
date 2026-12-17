@@ -17,7 +17,13 @@ describe('coachTemplateKey', () => {
     expect(coachTemplateKey(WEEKLY, null)).toBe(WEEKLY_NO_TARGET);
   });
 
-  it('keeps the usual text when the message carries the number', () => {
+  it('accepts zero under either name and ignores null values', () => {
+    expect(
+      coachTemplateKey(WEEKLY, { average_intake_percent_of_target: null })
+    ).toBe(WEEKLY_NO_TARGET);
+    expect(
+      coachTemplateKey(WEEKLY, { average_intake_percent_of_target: 0 })
+    ).toBe(WEEKLY);
     expect(
       coachTemplateKey(WEEKLY, { days_logged: 6, followed_target_percent: 92 })
     ).toBe(WEEKLY);
@@ -84,7 +90,10 @@ describe('weekly review texts', () => {
   it('has the sibling text in both apps, quoting only what such a message carries', () => {
     for (const catalog of catalogs) {
       const texts = catalog.coaches.templates.weekly_review;
-      expect(texts.weekly).toContain('{{followed_target_percent}}');
+      expect(texts.weekly).toBe(
+        'Your week: on average you ate about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.'
+      );
+      expect(texts.weekly).not.toContain('you followed your target');
       const names = [
         ...(texts.weekly_no_target ?? '').matchAll(/\{\{\s*([\w.]+)/g),
       ].map((match) => match[1]);

@@ -413,6 +413,40 @@ describe('LocaleValidator', () => {
     );
   });
 
+  it('accepts the legacy percent placeholder only in the weekly review', () => {
+    const weekly = 'coaches.templates.weekly_review.weekly';
+    const current = '{{average_intake_percent_of_target}}';
+    const legacy = '{{followed_target_percent}}';
+    createFixtureStructure({
+      en: JSON.stringify({ [weekly]: current, other: current }),
+      pl: JSON.stringify({ [weekly]: legacy, other: legacy }),
+    });
+
+    const validator = new LocaleValidator(enLocalePath, plLocalePath);
+    const { errors } = validator.validate();
+    expect(errors).toEqual([
+      expect.objectContaining({ rule: 'placeholder-mismatch', key: 'other' }),
+    ]);
+  });
+
+  it('still checks other placeholders in the weekly review', () => {
+    const weekly = 'coaches.templates.weekly_review.weekly';
+    createFixtureStructure({
+      en: JSON.stringify({
+        [weekly]: '{{average_intake_percent_of_target}} {{days}}',
+      }),
+      pl: JSON.stringify({
+        [weekly]: '{{followed_target_percent}} {{count}}',
+      }),
+    });
+
+    const validator = new LocaleValidator(enLocalePath, plLocalePath);
+    const { errors } = validator.validate();
+    expect(errors).toEqual([
+      expect.objectContaining({ rule: 'placeholder-mismatch', key: weekly }),
+    ]);
+  });
+
   it('8. passes for same placeholders in different order', () => {
     const tmpDir = createFixtureStructure({
       en: '{"msg": "Delete {{name}} and {{count}}?"}',
