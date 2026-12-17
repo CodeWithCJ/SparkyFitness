@@ -9,6 +9,13 @@ import {
   dayOfWeek,
   localDateToDay,
 } from '@workspace/shared';
+
+// One year, the span an open-ended plan has always filled. A longer plan fills a
+// year from its first written day; saving it again moves that year forward.
+export const TEMPLATE_HORIZON_DAYS = 365;
+// About 137 entries a day for a full year; a heavy real plan writes a few dozen.
+export const MAX_TEMPLATE_FOOD_ENTRIES = 50_000;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteFoodEntriesByMealPlanId(mealPlanId: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
@@ -144,14 +151,16 @@ async function createFoodEntriesFromTemplate(
       typeof start_date === 'string'
         ? start_date.slice(0, 10)
         : localDateToDay(start_date);
-    // If end_date is not provided, default to one year from start_date
-    const endDay = end_date
+    // Start from today if template start_date is in the past
+    let currentDay = compareDays(startDay, today) < 0 ? today : startDay;
+    const planEndDay = end_date
       ? typeof end_date === 'string'
         ? end_date.slice(0, 10)
         : localDateToDay(end_date)
-      : addDays(startDay, 365);
-    // Start from today if template start_date is in the past
-    let currentDay = compareDays(startDay, today) < 0 ? today : startDay;
+      : addDays(startDay, TEMPLATE_HORIZON_DAYS);
+    const horizonEndDay = addDays(currentDay, TEMPLATE_HORIZON_DAYS);
+    const endDay =
+      compareDays(planEndDay, horizonEndDay) > 0 ? horizonEndDay : planEndDay;
     const foodEntriesToInsert = [];
     const mealIds = new Set();
     const foodIds = new Set();
@@ -241,13 +250,16 @@ async function createFoodEntriesFromTemplate(
       const key = `${entry.food_id || entry.meal_id}-${entry.meal_type_id}-${dateStr}-${entry.variant_id}`;
       existingFoodEntries.add(key);
     });
-    while (compareDays(currentDay, endDay) <= 0) {
+    const rowCapReached = () =>
+      foodEntriesToInsert.length >= MAX_TEMPLATE_FOOD_ENTRIES;
+    while (compareDays(currentDay, endDay) <= 0 && !rowCapReached()) {
       const dow = dayOfWeek(currentDay);
       const assignmentsForDay = assignments.filter(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (a: any) => a.day_of_week === dow
       );
       for (const assignment of assignmentsForDay) {
+        if (rowCapReached()) break;
         if (assignment.item_type === 'meal') {
           const mealFoods = mealFoodsMap.get(assignment.meal_id) || [];
           if (mealFoods.length === 0) continue;
@@ -400,6 +412,12 @@ async function createFoodEntriesFromTemplate(
         }
       }
       currentDay = addDays(currentDay, 1);
+    }
+    if (rowCapReached()) {
+      log(
+        'warn',
+        `Template ${templateId} stopped at the ${MAX_TEMPLATE_FOOD_ENTRIES} food entry cap`
+      );
     }
     if (foodEntriesToInsert.length > 0) {
       const insertQuery = format(
