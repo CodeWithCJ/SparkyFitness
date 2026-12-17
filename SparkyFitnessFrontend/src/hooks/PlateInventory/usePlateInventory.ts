@@ -1,13 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
-import {
-  CANONICAL_EQUIPMENT,
-  resolveBarEquipment,
-  resolveCanonicalOrCustomEquipment,
-  withBarEquipmentSuggestions,
-  type GymMachineResponse,
-  type SavePlateInventoryBody,
+import type {
+  GymMachineResponse,
+  SavePlateInventoryBody,
 } from '@workspace/shared';
 import {
   deletePlateInventory,
@@ -16,8 +12,7 @@ import {
 } from '@/api/PlateInventory/plateInventoryService';
 import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
-import { toast } from '@/hooks/use-toast';
-import { useExerciseInvalidation } from '@/hooks/useInvalidateKeys';
+import { useInvalidateExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 
 // The inventory is the signed-in person's own; the server refuses anyone acting
@@ -41,32 +36,10 @@ export const usePlateInventory = () => {
 
 /**
  * The person's gym machines, for finding the plate-loaded machine an
- * exercise names in its equipment. Undefined until loaded.
+ * exercise is linked to. Undefined until loaded.
  */
 export const usePlateMachines = (): readonly GymMachineResponse[] | undefined =>
   useGymMachines().data;
-
-/**
- * What an exercise form's equipment field needs to offer the person's named
- * bars and plate-loaded machines: the suggestions (bars, then machines, then
- * the built-in list), the resolver that stores a typed name in its own
- * spelling. No extra tag is added: the server counts these names as their
- * equipment (barbell, E-Z curl bar or machine) when it compares exercises.
- */
-export const useBarEquipmentTags = () => {
-  const { data: inventory } = usePlateInventory();
-  const machines = usePlateMachines();
-  const bars = inventory?.bars;
-  return useMemo(() => {
-    const loaded = (machines ?? []).filter((machine) => machine.plate_loaded);
-    const named = [...(bars ?? []), ...loaded];
-    return {
-      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, named),
-      resolveValue: (input: string) =>
-        resolveBarEquipment(input, named, resolveCanonicalOrCustomEquipment),
-    };
-  }, [bars, machines]);
-};
 
 /**
  * Reads the inventory once, for code that runs outside render (the workout
@@ -92,25 +65,14 @@ export const useLoadPlateInventory = () => {
 
 export const useSavePlateInventoryMutation = () => {
   const queryClient = useQueryClient();
-  const invalidateExercises = useExerciseInvalidation();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
-      // Bar names count as equipment in exercise alternatives and filters,
-      // and a renamed bar was renamed in exercise equipment too.
-      invalidateExercises();
-      const renamed = saved.exercises_renamed ?? 0;
-      if (renamed > 0) {
-        toast({
-          description: i18n.t('plates.exercisesRenamed', {
-            count: renamed,
-            defaultValue: 'Updated the bar name in {{count}} exercises.',
-            defaultValue_one: 'Updated the bar name in {{count}} exercise.',
-            defaultValue_other: 'Updated the bar name in {{count}} exercises.',
-          }),
-        });
-      }
+      // A removed bar loses its exercise links, and a bar's kind decides the
+      // equipment its linked exercises count as.
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('plates.saved', 'Plates and bars saved.'),
@@ -124,13 +86,13 @@ export const useSavePlateInventoryMutation = () => {
 
 export const useResetPlateInventoryMutation = () => {
   const queryClient = useQueryClient();
-  const invalidateExercises = useExerciseInvalidation();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
-      // The named bars are gone, so their names no longer count as equipment.
-      invalidateExercises();
+      // The bars are gone, and so are the exercise links to them.
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('plates.reset', 'Plates and bars reset.'),

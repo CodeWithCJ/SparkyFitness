@@ -1,6 +1,5 @@
 // pages/Exercises/EditExerciseDialog.tsx
 import { useTranslation } from 'react-i18next';
-import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   Dialog,
   DialogContent,
@@ -31,13 +30,16 @@ import { useEditExerciseForm } from '@/hooks/Exercises/useEditExerciseForm';
 import {
   isExerciseModality,
   CANONICAL_MUSCLES,
+  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
+  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
 import { TagInput } from '@/components/ui/TagInput';
+import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
@@ -48,7 +50,6 @@ interface EditExerciseDialogProps {
 
 export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
   const { t } = useTranslation();
-  const barEquipment = useBarEquipmentTags();
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const isDuplicate = form.dialogMode === 'duplicate';
 
@@ -336,13 +337,19 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
                   id="edit-equipment"
                   value={form.editExerciseEquipment}
                   onChange={form.setEditExerciseEquipment}
-                  suggestions={barEquipment.suggestions}
-                  resolveValue={barEquipment.resolveValue}
+                  suggestions={CANONICAL_EQUIPMENT}
+                  resolveValue={resolveCanonicalOrCustomEquipment}
                   getLabel={(eq) => localizeEquipment(t, eq)}
                   isCanonical={isCanonicalEquipment}
                 />
               </div>
             </div>
+
+            <ExerciseEquipmentLinkField
+              id="edit-equipment-link"
+              value={form.equipmentLink.choice}
+              onChange={form.equipmentLink.setChoice}
+            />
 
             {/* Primary Muscles */}
             <div className="grid grid-cols-4 items-start gap-4">

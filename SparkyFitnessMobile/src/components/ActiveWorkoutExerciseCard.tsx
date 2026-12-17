@@ -651,7 +651,11 @@ function ActiveWorkoutExerciseCard({
   // The set the plates graphic shows: the active one, else the first working
   // set, using the weight it would log (typed or assumed).
   const plateEquipment = exercise.exercise_snapshot?.equipment ?? null;
-  const platesUsed = useUsesPlates(plateEquipment, machine);
+  const platesUsed = useUsesPlates(
+    plateEquipment,
+    machine,
+    exercise.exercise_id
+  );
   const showPlates = mode !== 'view' && !cardioForm && platesUsed;
   const plateTargetKgValue = useMemo(
     () =>
@@ -1690,6 +1694,7 @@ function ActiveWorkoutExerciseCard({
                 weightUnit={weightUnit}
                 equipment={plateEquipment}
                 machine={machine}
+                exerciseId={exercise.exercise_id}
               />
             )}
             {bestDisplay != null && (

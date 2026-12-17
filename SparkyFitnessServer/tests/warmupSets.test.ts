@@ -295,16 +295,24 @@ describe('warmupBarWeightKg', () => {
     ).toBe(15);
   });
 
-  it('uses a bar the equipment names, even with no barbell tag', () => {
-    expect(
-      warmupBarWeightKg(['Safety squat bar'], {
-        unit: 'kg',
-        bars: [
-          { id: 'b', name: null, kind: 'barbell', weight: 20 },
-          { id: 's', name: 'Safety squat bar', kind: 'other', weight: 30 },
-        ],
-      })
-    ).toBe(30);
+  it('uses the bar linked to the exercise, even with no barbell tag', () => {
+    const inventory = {
+      unit: 'kg' as const,
+      bars: [
+        { id: 'b', name: null, kind: 'barbell' as const, weight: 20 },
+        {
+          id: 's',
+          name: 'Safety squat bar',
+          kind: 'other' as const,
+          weight: 30,
+        },
+      ],
+    };
+    const link = { bar_id: 's', gym_machine_id: null };
+    expect(warmupBarWeightKg(['Safety squat bar'], inventory, link)).toBe(30);
+    expect(warmupBarWeightKg(['barbell'], inventory, link)).toBe(30);
+    // The name alone no longer picks the bar.
+    expect(warmupBarWeightKg(['Safety squat bar'], inventory)).toBeUndefined();
   });
 
   it('is undefined for anything not loaded on a bar', () => {

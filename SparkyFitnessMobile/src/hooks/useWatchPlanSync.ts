@@ -7,9 +7,14 @@ import WatchConnectivity, {
 import { isTempSetId } from '../utils/workoutSession';
 import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
-import { gymMachinesQueryKey, plateInventoryQueryKey } from './queryKeys';
+import {
+  exerciseEquipmentLinksQueryKey,
+  gymMachinesQueryKey,
+  plateInventoryQueryKey,
+} from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
 import { fetchGymMachines } from '../services/api/gymMachinesApi';
+import { fetchExerciseEquipmentLinks } from '../services/api/exerciseEquipmentLinkApi';
 import { buildWatchWorkoutStartPayload } from './useStartLiveWorkout';
 import { sendWatchExerciseImages } from '../services/watchExerciseImages';
 
@@ -126,9 +131,10 @@ export function useWatchPlanSync(enabled: boolean): void {
 
     sync(useActiveWorkoutStore.getState());
     sendImages(useActiveWorkoutStore.getState());
-    // The plate inventory feeds the Plates tile, and the gym machines decide
-    // which exercises are on a plate-loaded machine (no plates on the watch);
-    // send the plan again once either has loaded, whichever path armed it.
+    // The plate inventory feeds the Plates tile, and the gym machines and the
+    // exercise equipment links decide which bar an exercise uses or whether it
+    // is on a plate-loaded machine (no plates on the watch); send the plan
+    // again once any of them has loaded, whichever path armed it.
     void queryClient
       .prefetchQuery({
         queryKey: plateInventoryQueryKey,
@@ -141,6 +147,12 @@ export function useWatchPlanSync(enabled: boolean): void {
         queryFn: fetchGymMachines,
       })
       .catch(() => undefined);
+    void queryClient
+      .prefetchQuery({
+        queryKey: [...exerciseEquipmentLinksQueryKey],
+        queryFn: fetchExerciseEquipmentLinks,
+      })
+      .catch(() => undefined);
     const unsubscribeInventory = queryClient
       .getQueryCache()
       .subscribe((event) => {
@@ -148,7 +160,8 @@ export function useWatchPlanSync(enabled: boolean): void {
         if (
           event.type === 'updated' &&
           (root === plateInventoryQueryKey[0] ||
-            root === gymMachinesQueryKey[0])
+            root === gymMachinesQueryKey[0] ||
+            root === exerciseEquipmentLinksQueryKey[0])
         ) {
           sync(useActiveWorkoutStore.getState());
         }

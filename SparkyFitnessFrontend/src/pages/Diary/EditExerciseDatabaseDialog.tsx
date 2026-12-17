@@ -1,7 +1,6 @@
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import {
   Dialog,
   DialogContent,
@@ -38,14 +37,18 @@ import {
   loadConventionForModality,
   resolveExerciseModality,
   CANONICAL_MUSCLES,
+  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
+  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
 import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
+import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
+import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 interface EditExerciseDatabaseDialogProps {
@@ -72,9 +75,10 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   getEnergyUnitString,
 }) => {
   const { t } = useTranslation();
-  const barEquipment = useBarEquipmentTags();
   const { loggingLevel } = usePreferences();
   const { mutateAsync: updateExercise } = useUpdateExerciseMutation();
+  // The bar or plate-loaded machine the plate calculator loads for it.
+  const equipmentLink = useExerciseEquipmentLinkChoice();
 
   // 1. Alle Hooks MÜSSEN am Anfang stehen
   const [prevId, setPrevId] = useState<string | undefined>(undefined);
@@ -85,6 +89,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   // 2. Derived State Sync (statt useEffect und ohne Early Return davor)
   if (exerciseToEdit && exerciseToEdit.id !== prevId) {
     setPrevId(exerciseToEdit.id);
+    equipmentLink.edit(exerciseToEdit.id);
     setFormData({
       name: exerciseToEdit.name || '',
       category: exerciseToEdit.category || '',
@@ -143,6 +148,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
       imageFiles.forEach((file) => data.append('images', file));
 
       await updateExercise({ id: exerciseToEdit.id, payload: data });
+      await equipmentLink.save(exerciseToEdit.id);
       onOpenChange(false);
       onSaveSuccess();
     } catch (err) {
@@ -442,13 +448,19 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
                 id="db-equipment"
                 value={formData.equipment || []}
                 onChange={(tags) => handleFieldChange('equipment', tags)}
-                suggestions={barEquipment.suggestions}
-                resolveValue={barEquipment.resolveValue}
+                suggestions={CANONICAL_EQUIPMENT}
+                resolveValue={resolveCanonicalOrCustomEquipment}
                 getLabel={(eq) => localizeEquipment(t, eq)}
                 isCanonical={isCanonicalEquipment}
               />
             </div>
           </div>
+
+          <ExerciseEquipmentLinkField
+            id="db-equipment-link"
+            value={equipmentLink.choice}
+            onChange={equipmentLink.setChoice}
+          />
 
           {/* Instructions */}
           <div className="grid grid-cols-4 items-start gap-4">

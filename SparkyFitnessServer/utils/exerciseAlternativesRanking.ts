@@ -1,8 +1,6 @@
 import {
   normalizeEquipmentList,
   normalizeMuscleList,
-  withEquipmentAliases,
-  type EquipmentAlias,
   type CanonicalEquipment,
   type CanonicalMuscle,
   type ExerciseAlternativeMode,
@@ -46,12 +44,6 @@ export interface AlternativeRankingOptions {
   availableEquipment?: readonly string[];
   /** A candidate working any of these muscles (primary or secondary) is dropped. */
   excludeMuscles?: readonly string[];
-  /**
-   * The person's own equipment names (named bars, plate-loaded machines) and
-   * the built-in equipment each counts as, so an exercise tagged only with
-   * one is not taken for bodyweight.
-   */
-  equipmentAliases?: ReadonlyMap<string, EquipmentAlias>;
 }
 
 export interface RankedAlternative<T extends AlternativeCandidate> {
@@ -109,19 +101,12 @@ export function rankAlternatives<T extends AlternativeCandidate>(
     normalizeMuscleList(source.secondaryMuscles)
   );
   const sourceEquipment = new Set<CanonicalEquipment>(
-    normalizeEquipmentList(
-      withEquipmentAliases(source.equipment, options.equipmentAliases)
-    )
+    normalizeEquipmentList(source.equipment)
   );
   const available =
     options.availableEquipment && options.availableEquipment.length > 0
       ? new Set<CanonicalEquipment>(
-          normalizeEquipmentList(
-            withEquipmentAliases(
-              options.availableEquipment,
-              options.equipmentAliases
-            )
-          )
+          normalizeEquipmentList(options.availableEquipment)
         )
       : null;
   const excluded = new Set<CanonicalMuscle>(
@@ -148,9 +133,7 @@ export function rankAlternatives<T extends AlternativeCandidate>(
     }
 
     const equipment = new Set<CanonicalEquipment>(
-      normalizeEquipmentList(
-        withEquipmentAliases(candidate.equipment, options.equipmentAliases)
-      )
+      normalizeEquipmentList(candidate.equipment)
     );
     const sharesEquipment = intersects(equipment, sourceEquipment);
     if (options.mode === 'different_equipment' && sharesEquipment) continue;

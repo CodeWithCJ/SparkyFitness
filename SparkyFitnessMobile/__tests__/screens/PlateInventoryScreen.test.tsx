@@ -9,10 +9,6 @@ import {
 import { initializeI18n } from '../../src/localization/i18n';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
-let mockMachines: { name: string; plate_loaded: boolean }[] = [];
-jest.mock('../../src/hooks/useGymMachines', () => ({
-  useGymMachines: () => ({ machines: mockMachines }),
-}));
 jest.mock('../../src/hooks/usePlateInventory', () => ({
   usePlateInventory: jest.fn(),
   usePlateInventoryMutations: jest.fn(),
@@ -78,7 +74,6 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
-  mockMachines = [];
   jest.mocked(usePlateInventoryMutations).mockReturnValue({
     saveMutation: { mutate: save, isPending: false },
     resetMutation: { mutate: reset, isPending: false },
@@ -152,41 +147,6 @@ describe('PlateInventoryScreen', () => {
     fireEvent.press(screen.getByText('Save'));
     expect(save).not.toHaveBeenCalled();
     expect(screen.getByText(/Check the weights and pairs/)).toBeTruthy();
-  });
-
-  it('does not save two bars with the same name and says why', () => {
-    renderScreen();
-    const names = screen.getAllByLabelText('Name');
-    fireEvent.changeText(names[0]!, 'Gym bar');
-    fireEvent.changeText(names[1]!, 'gym  BAR');
-    fireEvent.press(screen.getByText('Save'));
-    expect(save).not.toHaveBeenCalled();
-    expect(screen.getByText(/Two bars cannot share a name/)).toBeTruthy();
-  });
-
-  it('does not save a bar named after built-in equipment', () => {
-    renderScreen();
-    fireEvent.changeText(screen.getAllByLabelText('Name')[0]!, 'Barbell');
-    fireEvent.press(screen.getByText('Save'));
-    expect(save).not.toHaveBeenCalled();
-    expect(screen.getByText(/another built-in equipment name/)).toBeTruthy();
-  });
-
-  it('does not save a bar named like a plate-loaded machine', () => {
-    mockMachines = [
-      { name: 'Leg press', plate_loaded: true },
-      { name: 'Chest press', plate_loaded: false },
-    ];
-    renderScreen();
-    const names = screen.getAllByLabelText('Name');
-    // A machine that is not plate loaded is no equipment tag.
-    fireEvent.changeText(names[1]!, 'Chest press');
-    fireEvent.changeText(names[0]!, 'LEG PRESS');
-    fireEvent.press(screen.getByText('Save'));
-    expect(save).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(/plate-loaded machines is already called LEG PRESS/)
-    ).toBeTruthy();
   });
 
   it('numbers each bar so several of the same type stay distinguishable', () => {

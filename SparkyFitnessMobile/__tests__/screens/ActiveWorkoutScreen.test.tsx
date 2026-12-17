@@ -46,6 +46,14 @@ const mockUseIsFocused = useIsFocused as jest.MockedFunction<
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: () => ({ machines: [] }),
 }));
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
+  useExerciseEquipmentLink: () => null,
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({ preferences: null })),
 }));

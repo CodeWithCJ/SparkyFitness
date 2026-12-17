@@ -1,21 +1,14 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import Toast from 'react-native-toast-message';
 import {
-  CANONICAL_EQUIPMENT,
   inventoryConfigFrom,
   plateMachineFor,
-  resolveBarEquipment,
-  resolveCanonicalOrCustomEquipment,
   usesPlates,
-  withBarEquipmentSuggestions,
-  type PlateBar,
   type PlateLoadedMachineFields,
   type PlateInventoryConfig,
   type PlateUnit,
   type SavePlateInventoryBody,
 } from '@workspace/shared';
-import i18n from '../localization/i18n';
 import {
   deletePlateInventory,
   fetchPlateInventory,
@@ -23,8 +16,9 @@ import {
 } from '../services/api/plateInventoryApi';
 import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { invalidateEquipmentNameCaches } from './useExerciseMutations';
+import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
 import { useGymMachines } from './useGymMachines';
+import { useExerciseEquipmentLink } from './useExerciseEquipmentLinks';
 
 /**
  * The person's plates and bars. Until something is saved this is the standard
@@ -64,31 +58,19 @@ export function usePlateInventoryMutations() {
 
   const saveMutation = useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       refresh();
-      // Bar names count as equipment for exercises, and a renamed bar was
-      // renamed in the person's exercise equipment too.
-      invalidateEquipmentNameCaches(queryClient);
-      const renamed = saved.exercises_renamed ?? 0;
-      if (renamed > 0) {
-        Toast.show({
-          type: 'success',
-          text1: i18n.t('plates.exercisesRenamed', {
-            count: renamed,
-            defaultValue: 'Updated the bar name in {{count}} exercises.',
-            defaultValue_one: 'Updated the bar name in {{count}} exercise.',
-            defaultValue_other: 'Updated the bar name in {{count}} exercises.',
-          }),
-        });
-      }
+      // A removed bar loses its exercise links, and a bar's kind decides the
+      // equipment its linked exercises count as.
+      invalidateEquipmentLinkCaches(queryClient);
     },
   });
   const resetMutation = useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
       refresh();
-      // The named bars are gone, so their names no longer count as equipment.
-      invalidateEquipmentNameCaches(queryClient);
+      // The bars are gone, and so are the exercise links to them.
+      invalidateEquipmentLinkCaches(queryClient);
     },
   });
 
@@ -96,64 +78,33 @@ export function usePlateInventoryMutations() {
 }
 
 /**
- * The person's saved bars (none until an inventory is saved; the standard set
- * has no typed names), for matching equipment tags to bars.
- */
-export function useSavedBars(): readonly PlateBar[] | undefined {
-  const query = useQuery({
-    queryKey: plateInventoryQueryKey,
-    queryFn: fetchPlateInventory,
-  });
-  // Bars edited on another device reach the cache when a screen regains focus.
-  useRefetchOnFocus(query.refetch);
-  return query.data?.inventory?.bars;
-}
-
-/**
- * What an exercise form's equipment field needs to offer the person's named
- * bars and plate-loaded machines: the suggestions (bars, then machines, then
- * the built-in list), the resolver that stores a typed name in its own
- * spelling. No extra tag is added: the server counts these names as their
- * equipment (barbell, E-Z curl bar or machine) when it compares exercises.
- */
-export function useBarEquipmentTags() {
-  const bars = useSavedBars();
-  const { machines } = useGymMachines();
-  return useMemo(() => {
-    const loaded = machines.filter((machine) => machine.plate_loaded);
-    const named = [...(bars ?? []), ...loaded];
-    return {
-      suggestions: withBarEquipmentSuggestions(CANONICAL_EQUIPMENT, named),
-      resolveValue: (input: string) =>
-        resolveBarEquipment(input, named, resolveCanonicalOrCustomEquipment),
-    };
-  }, [bars, machines]);
-}
-
-/**
  * Whether an exercise gets the plate calculator: a plate-loaded machine
- * (linked through its workout preset, or named in its equipment) or a bar.
+ * (its workout preset's, or the one linked to the exercise), a linked bar,
+ * or equipment loaded on a bar.
  */
 export function useUsesPlates(
   equipment: readonly string[] | null | undefined,
-  linkedMachine: PlateLoadedMachineFields | null | undefined
+  presetMachine: PlateLoadedMachineFields | null | undefined,
+  exerciseId: string | null | undefined
 ): boolean {
-  const bars = useSavedBars();
+  const link = useExerciseEquipmentLink(exerciseId);
   const { machines } = useGymMachines();
-  return usesPlates(equipment, linkedMachine, machines, bars);
+  return usesPlates(equipment, presetMachine, link, machines);
 }
 
 /**
- * The plate inventory plus the plate-loaded machine an exercise uses, if
- * any; with no machine the calculator loads a bar.
+ * The plate inventory plus what the calculator loads for an exercise: the
+ * plate-loaded machine (its preset's, or the one linked to it), else a bar,
+ * for which `link` names the bar the person chose (`barForExercise`).
  */
 export function usePlateSetup(
   weightUnit: PlateUnit,
-  equipment: readonly string[] | null | undefined,
-  linkedMachine: PlateLoadedMachineFields | null | undefined
+  presetMachine: PlateLoadedMachineFields | null | undefined,
+  exerciseId: string | null | undefined
 ) {
   const plateInventory = usePlateInventory(weightUnit);
   const { machines } = useGymMachines();
-  const machine = plateMachineFor(equipment, linkedMachine, machines);
-  return { ...plateInventory, machine };
+  const link = useExerciseEquipmentLink(exerciseId);
+  const machine = plateMachineFor(presetMachine, link, machines);
+  return { ...plateInventory, machine, link };
 }

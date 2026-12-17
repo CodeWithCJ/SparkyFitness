@@ -50,9 +50,8 @@ jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
   }),
 }));
 
-let mockPlateInventory: Record<string, unknown> | null = null;
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
-  usePlateInventory: () => ({ data: mockPlateInventory, isLoading: false }),
+  usePlateInventory: () => ({ data: null, isLoading: false }),
   useSavePlateInventoryMutation: () => ({
     mutateAsync: jest.fn(),
     isPending: false,
@@ -423,51 +422,6 @@ describe('Shoes page', () => {
         );
         const sent = mockCreateMachine.mock.calls[0][0];
         expect(sent.base_weight_kg).toBe(150);
-      });
-
-      it('refuses a plate-loaded machine named after built-in equipment', () => {
-        renderWithClient(<EquipmentManager />);
-        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
-        fireEvent.change(screen.getByLabelText('Name'), {
-          target: { value: 'Smith machine' },
-        });
-        fireEvent.click(screen.getByRole('switch', { name: 'Plate loaded' }));
-        expect(screen.getByRole('alert').textContent).toContain(
-          'another built-in equipment name'
-        );
-        expect(
-          (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
-            .disabled
-        ).toBe(true);
-      });
-
-      it('refuses a plate-loaded machine named like one of the bars', () => {
-        mockPlateInventory = {
-          weight_unit: 'kg',
-          bars: [{ id: 'b1', name: 'Leg press', kind: 'other', weight: 30 }],
-          plates: [],
-          collars_enabled: false,
-          collar_weight: 0,
-        };
-        try {
-          renderWithClient(<EquipmentManager />);
-          fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
-          fireEvent.change(screen.getByLabelText('Name'), {
-            target: { value: 'leg PRESS' },
-          });
-          // Not plate loaded, the name is fine.
-          expect(screen.queryByRole('alert')).toBeNull();
-          fireEvent.click(screen.getByRole('switch', { name: 'Plate loaded' }));
-          expect(screen.getByRole('alert').textContent).toContain(
-            'One of your bars is already called this'
-          );
-          expect(
-            (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
-              .disabled
-          ).toBe(true);
-        } finally {
-          mockPlateInventory = null;
-        }
       });
 
       it('saves a weight stack and previews its weights', async () => {

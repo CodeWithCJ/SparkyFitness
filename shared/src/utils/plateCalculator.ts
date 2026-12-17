@@ -460,76 +460,30 @@ const EZ_BAR = /\be-?z[ -]?(curl )?bar\b|\bsz[ -]?bar\b/;
 const TRAP_BAR = /\b(trap|hex) bar\b/;
 
 type EquipmentTags = readonly string[] | string | null | undefined;
-/** The part of a bar that equipment tags are matched against. */
-type NamedBar = { name?: string | null };
 
 function equipmentItems(equipment: EquipmentTags): readonly string[] {
   if (equipment == null) return [];
   return typeof equipment === 'string' ? [equipment] : equipment;
 }
 
-/**
- * How a bar's name and an exercise's equipment tag are compared: ignoring
- * case, surrounding spaces and repeated spaces.
- */
-export function barNameKey(name: string): string {
-  return name.trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-/**
- * The bar an exercise names in its equipment: the first bar, in the person's
- * order, whose typed name equals one of the tags. Bars without a typed name
- * never match (the built-in kinds are found by `suggestBar`'s rules), and
- * neither does one saved earlier under a built-in name ("Barbell"), so a
- * generic tag stays generic.
- */
-export function barNamedInEquipment<T extends NamedBar>(
-  equipment: EquipmentTags,
-  bars: readonly T[] | null | undefined
-): T | null {
-  if (!bars || bars.length === 0) return null;
-  const tags = new Set(equipmentItems(equipment).map(barNameKey));
-  tags.delete('');
-  if (tags.size === 0) return null;
-  return (
-    bars.find(
-      (bar) =>
-        bar.name != null &&
-        tags.has(barNameKey(bar.name)) &&
-        !isBuiltInEquipmentName(bar.name)
-    ) ?? null
-  );
-}
-
-/**
- * Whether an exercise's equipment list is loaded with plates on a bar: it
- * mentions a barbell, EZ bar or trap bar, or names one of the person's `bars`.
- */
-export function usesBarbell(
-  equipment: EquipmentTags,
-  bars?: readonly NamedBar[] | null
-): boolean {
-  const list = equipmentItems(equipment);
-  const generic = list.some((item) => {
-    const name = barNameKey(item);
+/** Whether an exercise's equipment list is loaded with plates on a bar. */
+export function usesBarbell(equipment: EquipmentTags): boolean {
+  return equipmentItems(equipment).some((item) => {
+    const name = item.toLowerCase();
     return name.includes('barbell') || EZ_BAR.test(name) || TRAP_BAR.test(name);
   });
-  return generic || barNamedInEquipment(list, bars) != null;
 }
 
 /**
- * The bar an exercise most likely uses: a bar the equipment names, then a
- * trap bar or EZ bar when the equipment says so, otherwise the standard
- * barbell, else the first bar.
+ * The bar an exercise most likely uses: a trap bar or EZ bar when the
+ * equipment says so, otherwise the standard barbell, else the first bar.
  */
-export function suggestBar<T extends { kind: BarKind; name?: string | null }>(
+export function suggestBar<T extends { kind: BarKind }>(
   equipment: EquipmentTags,
   bars: readonly T[]
 ): T | null {
   if (bars.length === 0) return null;
-  const named = barNamedInEquipment(equipment, bars);
-  if (named) return named;
-  const list = equipmentItems(equipment).map(barNameKey);
+  const list = equipmentItems(equipment).map((e) => e.toLowerCase());
   const wants: BarKind = list.some((e) => TRAP_BAR.test(e))
     ? 'trap'
     : list.some((e) => EZ_BAR.test(e))
@@ -540,93 +494,6 @@ export function suggestBar<T extends { kind: BarKind; name?: string | null }>(
     bars.find((b) => b.kind === 'barbell') ??
     bars[0]!
   );
-}
-
-/**
- * The equipment suggestions for an exercise form: the person's named bars
- * first, then `suggestions`, each name once.
- */
-export function withBarEquipmentSuggestions(
-  suggestions: readonly string[],
-  bars: readonly NamedBar[] | null | undefined
-): string[] {
-  const seen = new Set(suggestions.map(barNameKey));
-  const barNames: string[] = [];
-  for (const bar of bars ?? []) {
-    const name = bar.name?.trim();
-    if (!name) continue;
-    const key = barNameKey(name);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    barNames.push(name);
-  }
-  return [...barNames, ...suggestions];
-}
-
-/**
- * A typed equipment tag as it is stored: a bar's name in the bar's own
- * spelling, anything else through `resolve` (the form's usual resolver).
- */
-export function resolveBarEquipment(
-  input: string,
-  bars: readonly NamedBar[] | null | undefined,
-  resolve: (input: string) => string
-): string {
-  const name = barNamedInEquipment(input, bars)?.name?.trim();
-  return name || resolve(input);
-}
-
-/**
- * The renames a save makes: for each bar (matched by id) whose typed name
- * changed, its old name's key mapped to the new name. A rename is skipped
- * when another bar still carries the old name, since tags with it still
- * point at that bar.
- */
-export function barRenames(
-  previous: readonly Pick<PlateBar, 'id' | 'name'>[],
-  next: readonly Pick<PlateBar, 'id' | 'name'>[]
-): Map<string, string> {
-  const nextById = new Map(next.map((bar) => [bar.id, bar]));
-  const stillNamed = new Set(
-    next.flatMap((bar) => (bar.name ? [barNameKey(bar.name)] : []))
-  );
-  const renames = new Map<string, string>();
-  for (const old of previous) {
-    const oldName = old.name?.trim();
-    const newName = nextById.get(old.id)?.name?.trim();
-    if (!oldName || !newName || oldName === newName) continue;
-    const oldKey = barNameKey(oldName);
-    if (oldKey !== barNameKey(newName) && stillNamed.has(oldKey)) continue;
-    // A built-in equipment name ("Barbell") is every exercise's tag, not
-    // this bar's: renaming the bar leaves those tags alone.
-    if (isBuiltInEquipmentName(oldName)) continue;
-    renames.set(oldKey, newName);
-  }
-  return renames;
-}
-
-/**
- * An exercise's equipment tags with renamed bars' old names replaced by the
- * new ones (each tag once), or null when no tag was renamed.
- */
-export function renameBarTags(
-  tags: readonly string[],
-  renames: ReadonlyMap<string, string>
-): string[] | null {
-  let renamedAny = false;
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const tag of tags) {
-    const renamed = renames.get(barNameKey(tag));
-    const value = renamed ?? tag;
-    if (renamed != null && renamed !== tag) renamedAny = true;
-    // A rename can land on a tag the exercise already has: keep it once.
-    const key = barNameKey(value);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(value);
-  }
-  return renamedAny ? result : null;
 }
 
 /** What a person owns, in the shape the calculator and both editors use. */
@@ -664,25 +531,6 @@ export function misusesPresetBarId(bar: {
   if (!bar.id.startsWith('preset-')) return false;
   return (
     !PRESET_BAR_KINDS.includes(bar.kind) || bar.id !== presetBarId(bar.kind)
-  );
-}
-
-/**
- * A whole name that is a generic bar spelling the bar rules read (`EZ_BAR`,
- * `TRAP_BAR`), such as "Trap bar", "Hex bar" or "E-Z bar".
- */
-const GENERIC_BAR_NAME =
-  /^(?:(?:trap|hex) bar|e-?z[ -]?(?:curl )?bar|sz[ -]?bar)$/;
-
-/**
- * Whether a name is built-in equipment (or one of its spellings, such as
- * "EZ bar" or "Smith machine") or a generic bar spelling ("Trap bar").
- * Exercises use those as generic tags, so no bar or plate-loaded machine may
- * take one as its name, and a rename never rewrites them.
- */
-export function isBuiltInEquipmentName(name: string): boolean {
-  return (
-    normalizeEquipment(name) != null || GENERIC_BAR_NAME.test(barNameKey(name))
   );
 }
 
@@ -766,34 +614,67 @@ export interface PlateLoadedMachineFields {
 }
 
 /**
- * The plate-loaded machine an exercise uses: the machine it is linked to (a
- * workout preset's machine) when that one is plate loaded, else the first of
- * `machines` that is plate loaded and named in the equipment tags. Null when
- * neither, so the bar rules apply.
+ * The bar or plate-loaded machine a person chose for an exercise
+ * (`exercise_equipment_links`): exactly one of the two ids is set.
  */
-export function plateMachineFor<T extends PlateLoadedMachineFields>(
+export interface ExerciseEquipmentLinkRef {
+  bar_id: string | null;
+  gym_machine_id: string | null;
+}
+
+/**
+ * The plate-loaded machine an exercise uses: the machine its workout preset
+ * links when that one is plate loaded, else the plate-loaded machine the
+ * person linked to the exercise. Null when neither, so the bar rules apply.
+ */
+export function plateMachineFor<
+  P extends PlateLoadedMachineFields,
+  M extends PlateLoadedMachineFields & { id: string },
+>(
+  presetMachine: P | null | undefined,
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  machines: readonly M[] | null | undefined
+): P | M | null {
+  if (presetMachine?.plate_loaded) return presetMachine;
+  const id = link?.gym_machine_id;
+  if (!id) return null;
+  return (
+    (machines ?? []).find(
+      (machine) => machine.id === id && machine.plate_loaded
+    ) ?? null
+  );
+}
+
+/**
+ * The bar to load for an exercise: the bar the person linked to it, else the
+ * one its equipment suggests (`suggestBar`).
+ */
+export function barForExercise<T extends { id: string; kind: BarKind }>(
   equipment: EquipmentTags,
-  linked: T | null | undefined,
-  machines?: readonly T[] | null
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  bars: readonly T[]
 ): T | null {
-  if (linked?.plate_loaded) return linked;
-  const loaded = (machines ?? []).filter((machine) => machine.plate_loaded);
-  return barNamedInEquipment(equipment, loaded);
+  const id = link?.bar_id;
+  const linked = id ? bars.find((bar) => bar.id === id) : undefined;
+  return linked ?? suggestBar(equipment, bars);
 }
 
 /**
  * Whether an exercise gets the plate calculator: it uses a plate-loaded
- * machine (`plateMachineFor`) or is loaded on a bar (`usesBarbell`).
+ * machine (`plateMachineFor`), is linked to a bar, or its equipment is
+ * loaded on a bar (`usesBarbell`).
  */
 export function usesPlates(
   equipment: EquipmentTags,
-  linked: PlateLoadedMachineFields | null | undefined,
-  machines?: readonly PlateLoadedMachineFields[] | null,
-  bars?: readonly NamedBar[] | null
+  presetMachine: PlateLoadedMachineFields | null | undefined,
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  machines:
+    readonly (PlateLoadedMachineFields & { id: string })[] | null | undefined
 ): boolean {
   return (
-    plateMachineFor(equipment, linked, machines) != null ||
-    usesBarbell(equipment, bars)
+    plateMachineFor(presetMachine, link, machines) != null ||
+    Boolean(link?.bar_id) ||
+    usesBarbell(equipment)
   );
 }
 
@@ -834,57 +715,6 @@ export function plateCalcInputForMachine(
   };
 }
 
-/**
- * The first of `names` that one of `others` also uses (ignoring case and
- * repeated spaces), or null. A named bar and a plate-loaded machine may not
- * share a name: an exercise tagged with it would load the machine but count
- * as a barbell, and renaming either would retag exercises meant for the other.
- */
-export function equipmentNameClash(
-  names: readonly (string | null | undefined)[],
-  others: readonly (string | null | undefined)[]
-): string | null {
-  const taken = new Set(
-    others.flatMap((name) => (name?.trim() ? [barNameKey(name)] : []))
-  );
-  if (taken.size === 0) return null;
-  for (const name of names) {
-    const trimmed = name?.trim();
-    if (trimmed && taken.has(barNameKey(trimmed))) return trimmed;
-  }
-  return null;
-}
-
-/**
- * The tag rename a machine rename makes, or null: only a plate-loaded
- * machine's name is offered as a tag, a built-in equipment name stays every
- * exercise's own, and a name another plate-loaded machine still has keeps
- * pointing at that machine.
- */
-export function machineRename(
-  oldName: string,
-  newName: string,
-  machine: PlateLoadedMachineFields,
-  otherMachines: readonly PlateLoadedMachineFields[]
-): Map<string, string> | null {
-  const before = oldName.trim();
-  const after = newName.trim();
-  if (!machine.plate_loaded || !before || !after || before === after) {
-    return null;
-  }
-  if (isBuiltInEquipmentName(before)) return null;
-  const oldKey = barNameKey(before);
-  if (
-    oldKey !== barNameKey(after) &&
-    otherMachines.some(
-      (other) => other.plate_loaded && barNameKey(other.name) === oldKey
-    )
-  ) {
-    return null;
-  }
-  return new Map([[oldKey, after]]);
-}
-
 /** The built-in equipment a bar of each kind counts as. */
 const BAR_KIND_EQUIPMENT: Record<BarKind, CanonicalEquipment> = {
   barbell: 'barbell',
@@ -894,70 +724,34 @@ const BAR_KIND_EQUIPMENT: Record<BarKind, CanonicalEquipment> = {
   other: 'barbell',
 };
 
-/** A name of the person's own and the built-in equipment it counts as. */
-export interface EquipmentAlias {
-  /** The name as the person typed it (how exercises store the tag). */
-  name: string;
-  equipment: CanonicalEquipment;
+/**
+ * The built-in equipment a linked bar or plate-loaded machine counts as, so
+ * an exercise linked to a safety squat bar is found under Barbell and ranked
+ * with barbell exercises. Null for a machine that is not plate loaded.
+ */
+export function equipmentForLink(
+  target: { bar_kind: BarKind } | { machine_plate_loaded: boolean }
+): CanonicalEquipment | null {
+  if ('bar_kind' in target) return BAR_KIND_EQUIPMENT[target.bar_kind];
+  return target.machine_plate_loaded ? 'machine' : null;
 }
 
 /**
- * The person's own equipment names, by `barNameKey`: each named bar counts as
- * its kind's built-in equipment (an EZ bar as E-Z curl bar, any other as
- * barbell) and each plate-loaded machine as machine. Exercise matching uses
- * it so a tag like "Safety squat bar" needs no extra Barbell tag. A name
- * that is built-in equipment already is left out.
+ * For an equipment filter's values: the bar kinds whose linked exercises it
+ * also matches, and whether exercises linked to a plate-loaded machine match.
  */
-export function equipmentAliasesFor(
-  bars: readonly { name?: string | null; kind: BarKind }[] | null | undefined,
-  machines: readonly PlateLoadedMachineFields[] | null | undefined
-): Map<string, EquipmentAlias> {
-  const aliases = new Map<string, EquipmentAlias>();
-  const add = (
-    rawName: string | null | undefined,
-    equipment: CanonicalEquipment
-  ) => {
-    const name = rawName?.trim();
-    if (!name || isBuiltInEquipmentName(name)) return;
-    const key = barNameKey(name);
-    if (!aliases.has(key)) aliases.set(key, { name, equipment });
-  };
-  for (const bar of bars ?? []) add(bar.name, BAR_KIND_EQUIPMENT[bar.kind]);
-  for (const machine of machines ?? []) {
-    if (machine.plate_loaded) add(machine.name, 'machine');
-  }
-  return aliases;
-}
-
-/** Equipment tags with the person's own names replaced by what they count as. */
-export function withEquipmentAliases(
-  tags: readonly (string | null | undefined)[] | null | undefined,
-  aliases: ReadonlyMap<string, EquipmentAlias> | null | undefined
-): (string | null | undefined)[] {
-  if (!tags) return [];
-  if (!aliases || aliases.size === 0) return [...tags];
-  return tags.map((tag) =>
-    tag == null ? tag : (aliases.get(barNameKey(tag))?.equipment ?? tag)
-  );
-}
-
-/**
- * The person's own equipment names that count as one of `equipment` (an
- * equipment filter's values), as stored in exercise tags, so filtering by
- * Barbell also finds an exercise tagged only "Safety squat bar".
- */
-export function aliasNamesFor(
-  equipment: readonly string[],
-  aliases: ReadonlyMap<string, EquipmentAlias> | null | undefined
-): string[] {
-  if (!aliases || aliases.size === 0 || equipment.length === 0) return [];
+export function linkMatchesForEquipment(equipment: readonly string[]): {
+  barKinds: BarKind[];
+  machine: boolean;
+} {
   const wanted = new Set(
     equipment.flatMap((value) => {
       const canonical = normalizeEquipment(value);
       return canonical ? [canonical] : [];
     })
   );
-  return [...aliases.values()]
-    .filter((alias) => wanted.has(alias.equipment))
-    .map((alias) => alias.name);
+  return {
+    barKinds: BAR_KINDS.filter((kind) => wanted.has(BAR_KIND_EQUIPMENT[kind])),
+    machine: wanted.has('machine'),
+  };
 }

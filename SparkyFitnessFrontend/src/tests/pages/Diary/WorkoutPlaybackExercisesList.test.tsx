@@ -22,6 +22,9 @@ jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   usePlateInventory: () => ({ data: null }),
   usePlateMachines: () => undefined,
 }));
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ data: undefined }),
+}));
 jest.mock('@/components/PlateCalculator/PlateCalculatorDialog', () => ({
   PlateCalculatorDialog: () => null,
 }));

@@ -29,6 +29,14 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: () => ({ machines: [] }),
 }));
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
+  useExerciseEquipmentLink: () => null,
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const { presetInventory } = jest.requireActual('@workspace/shared');
   return {

@@ -1,8 +1,9 @@
 import {
+  barForExercise,
   inventoryConfigFrom,
   normalizePlates,
-  suggestBar,
   usesBarbell,
+  type ExerciseEquipmentLinkRef,
   type PlateInventoryConfig,
   type PlateUnit,
   type StoredPlateInventory,
@@ -21,20 +22,22 @@ export function watchEquipmentLabel(
 /**
  * The bar and plates the watch needs to work out plates per side for any
  * weight it edits to, or nothing for an exercise that is not loaded on a bar.
+ * A bar the person linked to the exercise comes first (`barForExercise`).
  * The search itself is `calculatePlateLoad` in `@workspace/shared`; the watch
  * runs the same one on this data (`WatchPlates.swift`).
  */
 export function buildWatchPlateConfig(
   equipment: readonly string[] | null | undefined,
   stored: StoredPlateInventory | null | undefined,
-  fallbackUnit: PlateUnit
+  fallbackUnit: PlateUnit,
+  link?: ExerciseEquipmentLinkRef | null
 ): WatchPlateConfigPayload | undefined {
-  if (!usesBarbell(equipment, stored?.bars)) return undefined;
+  if (!usesBarbell(equipment) && !link?.bar_id) return undefined;
   const inventory: PlateInventoryConfig = inventoryConfigFrom(
     stored,
     fallbackUnit
   );
-  const bar = suggestBar(equipment, inventory.bars);
+  const bar = barForExercise(equipment, link, inventory.bars);
   if (!bar) return undefined;
   return {
     unit: inventory.unit,

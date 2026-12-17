@@ -5,7 +5,7 @@ import {
   calculatePlateLoad,
   plateCalcInputFor,
   plateCalcInputForMachine,
-  suggestBar,
+  barForExercise,
   type PlateLoad,
   type PlateLoadedMachineFields,
   type PlateUnit,
@@ -18,8 +18,10 @@ interface PlateBarGraphicProps {
   targetWeight: number | null;
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
-  /** The exercise's linked machine; a plate-loaded one replaces the bar. */
+  /** The workout preset's machine; a plate-loaded one replaces the bar. */
   machine?: PlateLoadedMachineFields | null;
+  /** The exercise, for the bar or machine the person linked to it. */
+  exerciseId?: string | null;
 }
 
 const PLATE_HEIGHT_MIN = 16;
@@ -77,14 +79,12 @@ export function usePlateLoad(
   targetWeight: number | null,
   weightUnit: PlateUnit,
   equipment?: readonly string[] | null,
-  linkedMachine?: PlateLoadedMachineFields | null
+  presetMachine?: PlateLoadedMachineFields | null,
+  exerciseId?: string | null
 ) {
-  const { inventory, hasSaved, isLoading, isError, machine } = usePlateSetup(
-    weightUnit,
-    equipment,
-    linkedMachine
-  );
-  const bar = machine ? null : suggestBar(equipment, inventory.bars);
+  const { inventory, hasSaved, isLoading, isError, machine, link } =
+    usePlateSetup(weightUnit, presetMachine, exerciseId);
+  const bar = machine ? null : barForExercise(equipment, link, inventory.bars);
 
   const result = useMemo(() => {
     if (targetWeight == null || targetWeight <= 0) return null;
@@ -114,9 +114,16 @@ export default function PlateBarGraphic({
   weightUnit,
   equipment,
   machine,
+  exerciseId,
 }: PlateBarGraphicProps) {
   const { t } = useTranslation();
-  const load = usePlateLoad(targetWeight, weightUnit, equipment, machine);
+  const load = usePlateLoad(
+    targetWeight,
+    weightUnit,
+    equipment,
+    machine,
+    exerciseId
+  );
   if (!load) return null;
   const { result, unit, isMachine } = load;
 

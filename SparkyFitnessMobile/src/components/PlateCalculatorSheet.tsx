@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
+import Toast from 'react-native-toast-message';
 import {
+  barForExercise,
   calculatePlateLoad,
   machineBaseWeightIn,
   nextLoadableWeight,
@@ -15,9 +17,12 @@ import {
 } from '@workspace/shared';
 import { navigationRef } from './ActiveWorkoutBar';
 import FocusPage, { FocusPageButton } from './FocusPage';
+import Switch from './ui/Switch';
 import Icon from './Icon';
 import PlateBarDrawing from './PlateBarDrawing';
 import { usePlateSetup } from '../hooks/usePlateInventory';
+import { useGymMachines } from '../hooks/useGymMachines';
+import { useSetExerciseEquipmentLinkMutation } from '../hooks/useExerciseEquipmentLinks';
 import { barLabel, formatPlateWeight } from '../utils/plateFormat';
 import { plateUnitLabel } from '../utils/plateUnitLabel';
 import { useCSSVariable } from 'uniwind';
@@ -30,10 +35,15 @@ interface PlateCalculatorSheetProps {
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
   /**
-   * The machine the exercise is linked to (its workout preset's). A
-   * plate-loaded one, or one the equipment names, is loaded instead of a bar.
+   * The machine the exercise's workout preset links. A plate-loaded one is
+   * loaded instead of a bar, and no other bar or machine is offered.
    */
   machine?: PlateLoadedMachineFields | null;
+  /**
+   * The exercise, for the bar or plate-loaded machine the person linked to
+   * it and for "Remember for this exercise".
+   */
+  exerciseId?: string | null;
   /** Names the set under the target weight on the page. */
   exerciseName?: string;
   setNumber?: number;
@@ -57,7 +67,8 @@ export default function PlateCalculatorSheet({
   targetWeight,
   weightUnit,
   equipment,
-  machine: linkedMachine,
+  machine: presetMachine,
+  exerciseId,
   exerciseName,
   setNumber,
   onUseWeight,
@@ -66,8 +77,31 @@ export default function PlateCalculatorSheet({
   const {
     inventory,
     isLoading: inventoryLoading,
-    machine,
-  } = usePlateSetup(weightUnit, equipment, linkedMachine);
+    link,
+  } = usePlateSetup(weightUnit, presetMachine, exerciseId);
+  const { machines } = useGymMachines();
+  const saveLink = useSetExerciseEquipmentLinkMutation();
+  const plateMachines = machines.filter((m) => m.plate_loaded);
+  // The preset's plate-loaded machine decides; otherwise the person picks a
+  // bar or plate-loaded machine, starting from the exercise's link.
+  const fixedMachine = presetMachine?.plate_loaded ? presetMachine : null;
+  const linkedMachine = link?.gym_machine_id
+    ? (plateMachines.find((m) => m.id === link.gym_machine_id) ?? null)
+    : null;
+  const linkedKey = linkedMachine
+    ? `machine:${linkedMachine.id}`
+    : link?.bar_id && inventory.bars.some((b) => b.id === link.bar_id)
+      ? `bar:${link.bar_id}`
+      : null;
+  const suggested = barForExercise(equipment, link, inventory.bars);
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const selectedKey =
+    chosenKey ?? linkedKey ?? (suggested ? `bar:${suggested.id}` : null);
+  const pickedMachine = fixedMachine
+    ? null
+    : (plateMachines.find((m) => `machine:${m.id}` === selectedKey) ?? null);
+  const machine: PlateLoadedMachineFields | null =
+    fixedMachine ?? pickedMachine;
   // The page's − / + move the target to the next loadable weight. A step is
   // only valid for the target, the plates and the machine setup it was worked
   // out from, so a new target, a changed inventory (the saved one arriving) or
@@ -90,12 +124,44 @@ export default function PlateCalculatorSheet({
     setAdjustedWeight(null);
   }
   const shownTarget = adjustedWeight ?? targetWeight;
-  const [chosenBarId, setChosenBarId] = useState<string | null>(null);
   // A plate-loaded machine is loaded on its horns instead of a bar.
   const bar: PlateBar | null = machine
     ? null
-    : (inventory.bars.find((b) => b.id === chosenBarId) ??
+    : (inventory.bars.find((b) => `bar:${b.id}` === selectedKey) ??
       suggestBar(equipment, inventory.bars));
+  const shownKey = pickedMachine
+    ? `machine:${pickedMachine.id}`
+    : !fixedMachine && bar
+      ? `bar:${bar.id}`
+      : null;
+  const canRemember = exerciseId != null && shownKey != null;
+  const remembered = linkedKey != null && linkedKey === shownKey;
+  const rememberLabel = t('plates.rememberForExercise', {
+    defaultValue: 'Remember for this exercise',
+  });
+  const setRemembered = (on: boolean) => {
+    if (!exerciseId) return;
+    const linkBody = !on
+      ? null
+      : pickedMachine
+        ? { gym_machine_id: pickedMachine.id }
+        : bar
+          ? { bar_id: bar.id }
+          : null;
+    saveLink.mutate(
+      { exerciseId, link: linkBody },
+      {
+        onError: () =>
+          Toast.show({
+            type: 'error',
+            text1: t('plates.failedToSaveLink', {
+              defaultValue:
+                'Failed to save the bar or machine for this exercise.',
+            }),
+          }),
+      }
+    );
+  };
   const inputFor = (target: number): PlateCalcInput | null =>
     machine
       ? plateCalcInputForMachine(inventory, machine, target, weightUnit)
@@ -256,17 +322,17 @@ export default function PlateCalculatorSheet({
         </View>
       )}
 
-      {bar && inventory.bars.length > 1 && (
+      {shownKey != null && inventory.bars.length + plateMachines.length > 1 && (
         <View
           accessibilityRole="radiogroup"
           className="flex-row flex-wrap gap-2"
         >
           {inventory.bars.map((option) => {
-            const selected = option.id === bar.id;
+            const selected = `bar:${option.id}` === shownKey;
             return (
               <Pressable
                 key={option.id}
-                onPress={() => setChosenBarId(option.id)}
+                onPress={() => setChosenKey(`bar:${option.id}`)}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 className={`h-9 justify-center rounded-full px-3 active:opacity-70 ${selected ? 'bg-accent-primary' : 'bg-control'}`}
@@ -279,6 +345,36 @@ export default function PlateCalculatorSheet({
               </Pressable>
             );
           })}
+          {plateMachines.map((option) => {
+            const selected = `machine:${option.id}` === shownKey;
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => setChosenKey(`machine:${option.id}`)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                className={`h-9 justify-center rounded-full px-3 active:opacity-70 ${selected ? 'bg-accent-primary' : 'bg-control'}`}
+              >
+                <Text
+                  className={`text-[14px] font-bold ${selected ? 'text-white' : 'text-text-primary'}`}
+                >
+                  {option.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {canRemember && (
+        <View className="flex-row items-center justify-between">
+          <Text className="text-[15px] text-text-primary">{rememberLabel}</Text>
+          <Switch
+            accessibilityLabel={rememberLabel}
+            value={remembered}
+            disabled={saveLink.isPending}
+            onValueChange={setRemembered}
+          />
         </View>
       )}
 

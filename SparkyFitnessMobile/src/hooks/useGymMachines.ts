@@ -14,9 +14,7 @@ import {
 import { gymMachinesQueryKey } from './queryKeys';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { invalidateEquipmentNameCaches } from './useExerciseMutations';
-import Toast from 'react-native-toast-message';
-import i18n from '../localization/i18n';
+import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
 
 /** The person's gym machines (#3990). */
 export function useGymMachines(options?: { enabled?: boolean }) {
@@ -55,35 +53,16 @@ export function useGymMachineMutations() {
 
   const createMutation = useMutation({
     mutationFn: (data: CreateGymMachineBody) => createGymMachine(data),
-    onSuccess: (saved) => {
-      refreshMachines();
-      // A plate-loaded machine's name counts as equipment for exercises.
-      if (saved.plate_loaded) invalidateEquipmentNameCaches(queryClient);
-    },
+    onSuccess: refreshMachines,
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       refreshMachinesAndPresets();
-      // A plate-loaded machine's name counts as equipment for exercises (the
-      // switch may have just changed), and a renamed one was renamed in
-      // exercise equipment too.
-      invalidateEquipmentNameCaches(queryClient);
-      const renamed = saved.exercises_renamed ?? 0;
-      if (renamed > 0) {
-        Toast.show({
-          type: 'success',
-          text1: i18n.t('machines.exercisesRenamed', {
-            count: renamed,
-            defaultValue: 'Updated the machine name in {{count}} exercises.',
-            defaultValue_one: 'Updated the machine name in {{count}} exercise.',
-            defaultValue_other:
-              'Updated the machine name in {{count}} exercises.',
-          }),
-        });
-      }
+      // Switching plate loading changes whether linked exercises count it.
+      invalidateEquipmentLinkCaches(queryClient);
     },
   });
 
@@ -91,8 +70,8 @@ export function useGymMachineMutations() {
     mutationFn: (id: string) => deleteGymMachine(id),
     onSuccess: () => {
       refreshMachinesAndPresets();
-      // A plate-loaded machine's name no longer counts as equipment.
-      invalidateEquipmentNameCaches(queryClient);
+      // Exercise links to the machine are removed with it.
+      invalidateEquipmentLinkCaches(queryClient);
     },
   });
 

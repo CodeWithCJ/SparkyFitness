@@ -5,9 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import {
   PLATE_PAIRS_MAX,
-  equipmentNameClash,
   presetInventory,
-  hasBarNameIssue,
   savePlateInventoryBodySchema,
   type BarKind,
   type PlateInventoryConfig,
@@ -26,7 +24,6 @@ import {
   usePlateInventory,
   usePlateInventoryMutations,
 } from '../hooks/usePlateInventory';
-import { useGymMachines } from '../hooks/useGymMachines';
 import { addLog } from '../services/LogService';
 import { barLabel } from '../utils/plateFormat';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -91,9 +88,7 @@ const PlateInventoryForm: React.FC<{
   mutations: PlateInventoryMutations;
   /** The header's Save button calls whatever the form last put here. */
   saveRef: React.MutableRefObject<(() => void) | null>;
-  /** The plate-loaded machines' names, which no bar may take. */
-  machineNames: readonly string[];
-}> = ({ initial, hasSaved, onDone, mutations, saveRef, machineNames }) => {
+}> = ({ initial, hasSaved, onDone, mutations, saveRef }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -139,28 +134,9 @@ const PlateInventoryForm: React.FC<{
     });
     if (!parsed.success) {
       setError(
-        hasBarNameIssue(parsed.error)
-          ? t('plates.barNameInvalid', {
-              defaultValue:
-                'Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.',
-            })
-          : t('plates.invalid', {
-              defaultValue:
-                'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.',
-            })
-      );
-      return;
-    }
-    const machineName = equipmentNameClash(
-      parsed.data.bars.map((bar) => bar.name),
-      machineNames
-    );
-    if (machineName) {
-      setError(
-        t('plates.barNameIsMachine', {
-          name: machineName,
+        t('plates.invalid', {
           defaultValue:
-            'One of your plate-loaded machines is already called {{name}}. Give the bar its own name.',
+            'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.',
         })
       );
       return;
@@ -364,12 +340,6 @@ const PlateInventoryForm: React.FC<{
             unit: draft.unit,
           })}
         />
-        <Text className="text-xs text-text-muted mb-3">
-          {t('plates.barNameHint', {
-            defaultValue:
-              "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
-          })}
-        </Text>
         {draft.bars.map((bar, index) => {
           const title =
             bar.name.trim() || barLabel(t, { name: null, kind: bar.kind });
@@ -525,10 +495,6 @@ const PlateInventoryScreen: React.FC<Props> = ({ navigation }) => {
     usePlateInventory(weightUnit);
 
   const mutations = usePlateInventoryMutations();
-  const { machines } = useGymMachines();
-  const machineNames = machines
-    .filter((machine) => machine.plate_loaded)
-    .map((machine) => machine.name);
   const saveRef = useRef<(() => void) | null>(null);
   const ready = !isLoading && !isError;
 
@@ -572,7 +538,6 @@ const PlateInventoryScreen: React.FC<Props> = ({ navigation }) => {
           onDone={() => navigation.goBack()}
           mutations={mutations}
           saveRef={saveRef}
-          machineNames={machineNames}
         />
       )}
     </View>

@@ -1,6 +1,5 @@
 // pages/Exercises/AddCustomExerciseForm.tsx
 import { useTranslation } from 'react-i18next';
-import { useBarEquipmentTags } from '@/hooks/PlateInventory/usePlateInventory';
 import { Button } from '@/components/ui/button';
 import ExerciseLoadConventionField from './ExerciseLoadConventionField';
 import BodyweightPercentageField from './BodyweightPercentageField';
@@ -23,12 +22,15 @@ import {
 import {
   isExerciseModality,
   CANONICAL_MUSCLES,
+  CANONICAL_EQUIPMENT,
   isCanonicalMuscle,
   isCanonicalEquipment,
   resolveCanonicalOrCustomMuscle,
+  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
 import { TagInput } from '@/components/ui/TagInput';
+import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
@@ -41,7 +43,6 @@ export default function AddCustomExerciseForm({
   form,
 }: AddCustomExerciseFormProps) {
   const { t } = useTranslation();
-  const barEquipment = useBarEquipmentTags();
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const {
     newExerciseName,
@@ -371,13 +372,19 @@ export default function AddCustomExerciseForm({
             id="equipment"
             value={newExerciseEquipment}
             onChange={setNewExerciseEquipment}
-            suggestions={barEquipment.suggestions}
-            resolveValue={barEquipment.resolveValue}
+            suggestions={CANONICAL_EQUIPMENT}
+            resolveValue={resolveCanonicalOrCustomEquipment}
             getLabel={(eq) => localizeEquipment(t, eq)}
             isCanonical={isCanonicalEquipment}
           />
         </div>
       </div>
+
+      <ExerciseEquipmentLinkField
+        id="equipment-link"
+        value={form.equipmentLink.choice}
+        onChange={form.equipmentLink.setChoice}
+      />
 
       {/* Primary Muscles */}
       <div className="grid grid-cols-4 items-start gap-4">

@@ -20,8 +20,10 @@ interface Props {
   targetWeight: number | null;
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
-  /** The exercise's linked machine; a plate-loaded one replaces the bar. */
+  /** The workout preset's machine; a plate-loaded one replaces the bar. */
   machine?: PlateLoadedMachineFields | null;
+  /** The exercise, for the bar or machine the person linked to it. */
+  exerciseId?: string | null;
   /** Opens the plate calculator sheet for the set. */
   onOpenCalculator: () => void;
 }
@@ -36,10 +38,17 @@ function FocusPlateStrip({
   weightUnit,
   equipment,
   machine,
+  exerciseId,
   onOpenCalculator,
 }: Props) {
   const { t } = useTranslation();
-  const load = usePlateLoad(targetWeight, weightUnit, equipment, machine);
+  const load = usePlateLoad(
+    targetWeight,
+    weightUnit,
+    equipment,
+    machine,
+    exerciseId
+  );
   if (!load) return null;
   const { result, unit: plateUnit, isMachine } = load;
   const unit = plateUnitLabel(t, plateUnit);

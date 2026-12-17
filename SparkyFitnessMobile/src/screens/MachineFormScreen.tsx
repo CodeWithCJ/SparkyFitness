@@ -10,9 +10,7 @@ import {
   GYM_MACHINE_BASE_WEIGHT_MAX_KG,
   GYM_MACHINE_NOTES_MAX,
   LOADING_POINTS_MAX,
-  equipmentNameClash,
   machineBaseWeightIn,
-  plateLoadedMachineNameProblem,
   machineStackFromDraft,
   machineStackToDraft,
   type CreateGymMachineBody,
@@ -24,7 +22,6 @@ import FormInput from '../components/FormInput';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
-import { useSavedBars } from '../hooks/usePlateInventory';
 import { parseDecimalInput } from '../utils/numericInput';
 import { weightToKg } from '../utils/unitConversions';
 import FoodImagePicker from '../components/FoodImagePicker';
@@ -96,7 +93,6 @@ const MachineForm: React.FC<{
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
   const { preferences } = usePreferences();
-  const savedBars = useSavedBars();
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   // Plate loading: the calculator subtracts the starting weight and splits
@@ -159,25 +155,7 @@ const MachineForm: React.FC<{
   } = machineStackFromDraft(stackDraft);
 
   const nameMissing = name.trim() === '';
-  // A plate-loaded machine's name becomes an equipment tag.
-  const nameBuiltIn = plateLoadedMachineNameProblem({
-    name,
-    plate_loaded: plateLoaded,
-  });
-  // Nor may it be one of the person's named bars, which are tags too.
-  const nameIsBar =
-    plateLoaded &&
-    !nameBuiltIn &&
-    equipmentNameClash(
-      [name],
-      (savedBars ?? []).map((bar) => bar.name)
-    ) != null;
-  const cannotSave =
-    nameMissing ||
-    baseWeightInvalid ||
-    nameBuiltIn ||
-    nameIsBar ||
-    stackIssue != null;
+  const cannotSave = nameMissing || baseWeightInvalid || stackIssue != null;
   const isSaving =
     createMutation.isPending ||
     updateMutation.isPending ||
@@ -295,22 +273,6 @@ const MachineForm: React.FC<{
         {nameMissing && (
           <Text className="text-sm text-icon-danger mt-1">
             {t('machines.nameRequired', { defaultValue: 'Enter a name.' })}
-          </Text>
-        )}
-        {nameBuiltIn && (
-          <Text className="text-sm text-icon-danger mt-1">
-            {t('machines.nameBuiltIn', {
-              defaultValue:
-                'A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.',
-            })}
-          </Text>
-        )}
-        {nameIsBar && (
-          <Text className="text-sm text-icon-danger mt-1">
-            {t('machines.nameIsBar', {
-              defaultValue:
-                'One of your bars is already called this. Give the machine its own name, for example with its number or brand.',
-            })}
           </Text>
         )}
         <View className="mt-4">

@@ -85,6 +85,7 @@ import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { usePlateInventory } from '../hooks/usePlateInventory';
 import { useGymMachines } from '../hooks/useGymMachines';
+import { useExerciseEquipmentLinks } from '../hooks/useExerciseEquipmentLinks';
 import { usePreferences } from '../hooks/usePreferences';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { getActiveServerConfig } from '../services/storage';
@@ -362,8 +363,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
   // The bar a barbell exercise's warm-ups never go under.
   const { inventory: plateInventory } = usePlateInventory(weightUnit);
-  // Plate-loaded machines an exercise can name in its equipment.
+  // The plate-loaded machines and bars the person linked to exercises.
   const { machines: gymMachines } = useGymMachines();
+  const { links: equipmentLinks } = useExerciseEquipmentLinks();
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
       if (!warmupCalculatorEnabled) return false;
@@ -391,7 +393,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             weightUnit,
             ex?.exercise_snapshot?.equipment,
             plateInventory,
-            exerciseConfigs[entryId]?.machine?.weight_stack
+            exerciseConfigs[entryId]?.machine?.weight_stack,
+            ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
         ).length > 0
       );
@@ -407,6 +410,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupDumbbellRounding,
       plateInventory,
       exerciseConfigs,
+      equipmentLinks,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -425,11 +429,19 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             weightUnit,
             ex?.exercise_snapshot?.equipment,
             plateInventory,
-            exerciseConfigs[entryId]?.machine?.weight_stack
+            exerciseConfigs[entryId]?.machine?.weight_stack,
+            ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
         );
     },
-    [warmupWeightKg, weightUnit, session, plateInventory, exerciseConfigs]
+    [
+      warmupWeightKg,
+      weightUnit,
+      session,
+      plateInventory,
+      exerciseConfigs,
+      equipmentLinks,
+    ]
   );
 
   const handleReorderMove = useCallback((from: number, to: number) => {
@@ -663,6 +675,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     weightKg: number | null;
     equipment: readonly string[] | null;
     machine: PresetExerciseMachine | null;
+    exerciseId: string | null;
     exerciseName?: string;
     setNumber?: number;
   } | null>(null);
@@ -681,9 +694,15 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         ? (useActiveWorkoutStore.getState().exerciseConfigs[String(ex.id)]
             ?.machine ?? null)
         : null;
+      const exerciseId = ex?.exercise_id ?? null;
       if (
         !ex ||
-        !usesPlates(equipment, machine, gymMachines, plateInventory.bars)
+        !usesPlates(
+          equipment,
+          machine,
+          exerciseId ? equipmentLinks.get(exerciseId) : null,
+          gymMachines
+        )
       ) {
         return null;
       }
@@ -698,11 +717,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : null,
         equipment,
         machine,
+        exerciseId,
         exerciseName: ex.exercise_snapshot?.name,
         setNumber: set?.set_number,
       };
     },
-    [plannedSetValues, plateInventory.bars, gymMachines]
+    [plannedSetValues, equipmentLinks, gymMachines]
   );
   const openPlateCalculator = useCallback(
     (setId: string, weightKg?: number | null) => {
@@ -771,8 +791,10 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         focusedExercise
           ? exerciseConfigs[String(focusedExercise.id)]?.machine
           : null,
-        gymMachines,
-        plateInventory.bars
+        focusedExercise?.exercise_id
+          ? equipmentLinks.get(focusedExercise.exercise_id)
+          : null,
+        gymMachines
       );
     return [
       ...(showCalculator
@@ -839,7 +861,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     completedSetIds,
     metricColumn,
     openPlateCalculator,
-    plateInventory.bars,
+    equipmentLinks,
     gymMachines,
     exerciseConfigs,
     setFocusedSetKey,
@@ -1696,6 +1718,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           weightUnit={weightUnit}
           equipment={plateCalc?.equipment}
           machine={plateCalc?.machine}
+          exerciseId={plateCalc?.exerciseId}
           exerciseName={plateCalc?.exerciseName}
           setNumber={plateCalc?.setNumber}
           onUseWeight={(weight) => {

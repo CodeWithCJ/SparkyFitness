@@ -3,6 +3,7 @@ import type { PresetSessionResponse } from '@workspace/shared';
 import { useWatchPlanSync } from '../../src/hooks/useWatchPlanSync';
 import { queryClient } from '../../src/hooks/queryClient';
 import {
+  exerciseEquipmentLinksQueryKey,
   gymMachinesQueryKey,
   plateInventoryQueryKey,
 } from '../../src/hooks/queryKeys';
@@ -25,6 +26,9 @@ jest.mock('../../src/services/api/plateInventoryApi', () => ({
 }));
 jest.mock('../../src/services/api/gymMachinesApi', () => ({
   fetchGymMachines: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock('../../src/services/api/exerciseEquipmentLinkApi', () => ({
+  fetchExerciseEquipmentLinks: jest.fn(() => new Promise(() => {})),
 }));
 
 jest.mock('../../src/services/watchExerciseImages', () => ({
@@ -94,14 +98,17 @@ describe('useWatchPlanSync', () => {
     jest.clearAllMocks();
     __resetActiveWorkoutStoreForTests();
     queryClient.removeQueries({ queryKey: [...gymMachinesQueryKey] });
+    queryClient.removeQueries({
+      queryKey: [...exerciseEquipmentLinksQueryKey],
+    });
     queryClient.removeQueries({ queryKey: plateInventoryQueryKey });
   });
 
-  it('drops the plates once the machines show the exercise is on a plate-loaded machine', () => {
+  it('drops the plates once the link shows the exercise is on a plate-loaded machine', () => {
     const session = makeSession();
     (
       session.exercises[1]!.exercise_snapshot as { equipment?: string[] }
-    ).equipment = ['Barbell', 'Linear leg press'];
+    ).equipment = ['Barbell'];
     act(() => {
       useActiveWorkoutStore.getState().startWorkout(session);
       useActiveWorkoutStore.setState({ watchArmedAt: ARMED_AT });
@@ -122,6 +129,20 @@ describe('useWatchPlanSync', () => {
           },
         ]
       );
+    });
+    // The machine alone changes nothing: no exercise is linked to it yet.
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+
+    act(() => {
+      queryClient.setQueryData([...exerciseEquipmentLinksQueryKey], {
+        links: [
+          {
+            exercise_id: session.exercises[1]!.exercise_id,
+            bar_id: null,
+            gym_machine_id: 'machine-1',
+          },
+        ],
+      });
     });
 
     expect(mockUpdateWorkoutPlan).toHaveBeenCalledTimes(1);

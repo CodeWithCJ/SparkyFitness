@@ -1,16 +1,11 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
-  equipmentNameClash,
-  machineRename,
-  plateLoadedMachineNameProblem,
   parseMachineWeightStack,
   type CreateGymMachineBody,
   type GymMachineResponse,
   type UpdateGymMachineBody,
 } from '@workspace/shared';
-import { renameEquipmentTagsOnExercises } from './exerciseEquipmentTags.js';
-import { ValidationError } from '../utils/errors.js';
 
 // The presets the reader can see that link a machine, for the machine row
 // named `alias`. The alias is always a constant of this file, never input.
@@ -71,38 +66,6 @@ async function fetchMachineWithClient(
   return result.rows[0] ? mapRow(result.rows[0]) : null;
 }
 
-/**
- * The person's bar names. `plate_inventory_bar_names` answers only the owner,
- * so for a diary delegate this is empty and their saves are never checked
- * against the owner's private bars.
- */
-async function barNamesOf(
-  client: PoolClient,
-  userId: string
-): Promise<string[]> {
-  const bars = await client.query<{ name: string }>(
-    'SELECT name FROM plate_inventory_bar_names($1::uuid) AS name',
-    [userId]
-  );
-  return bars.rows.map((row) => row.name);
-}
-
-/**
- * Refuses a plate-loaded machine named like one of the person's bars:
- * exercises name both in their equipment tags, so the name must point at one.
- */
-async function assertNoBarNameClash(
-  client: PoolClient,
-  userId: string,
-  name: string
-): Promise<void> {
-  if (equipmentNameClash([name], await barNamesOf(client, userId))) {
-    throw new ValidationError(
-      'A plate-loaded machine cannot share a name with one of your bars'
-    );
-  }
-}
-
 /** The person's machines, ordered by label (machines without one last), then name. */
 export async function getGymMachines(
   userId: string,
@@ -135,34 +98,6 @@ export async function getGymMachineById(
   }
 }
 
-/**
- * Refuses a plate-loaded machine named like another of the person's
- * plate-loaded machines: an exercise tagged with the name would load
- * whichever came first.
- */
-async function assertNoMachineNameClash(
-  client: PoolClient,
-  userId: string,
-  name: string,
-  machineId: string | null
-): Promise<void> {
-  const others = await client.query<{ name: string }>(
-    `SELECT name FROM gym_machines
-      WHERE user_id = $1 AND plate_loaded AND id IS DISTINCT FROM $2::uuid`,
-    [userId, machineId]
-  );
-  if (
-    equipmentNameClash(
-      [name],
-      others.rows.map((row) => row.name)
-    )
-  ) {
-    throw new ValidationError(
-      'Another plate-loaded machine already has this name'
-    );
-  }
-}
-
 export async function createGymMachine(
   userId: string,
   data: CreateGymMachineBody,
@@ -171,10 +106,6 @@ export async function createGymMachine(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const actor = authenticatedUserId ?? userId;
-    if (data.plate_loaded) {
-      await assertNoBarNameClash(client, userId, data.name);
-      await assertNoMachineNameClash(client, userId, data.name, null);
-    }
     // Returned by the INSERT itself: a later lookup could miss a machine
     // that another request deleted in between. A new machine has no presets.
     const inserted = await client.query(
@@ -205,11 +136,7 @@ export async function createGymMachine(
   }
 }
 
-/**
- * Changes only the fields given; null clears an optional one. Renaming a
- * plate-loaded machine also renames it in the equipment tags of the person's
- * own exercises, in the same transaction (`exercises_renamed`).
- */
+/** Changes only the fields given; null clears an optional one. */
 export async function updateGymMachine(
   userId: string,
   machineId: string,
@@ -218,20 +145,7 @@ export async function updateGymMachine(
 ): Promise<GymMachineResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
-    await client.query('BEGIN');
-    const before = await client.query(
-      'SELECT name, plate_loaded FROM gym_machines WHERE id = $1 AND user_id = $2 FOR UPDATE',
-      [machineId, userId]
-    );
-    if (before.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return null;
-    }
-    const oldName = String(before.rows[0].name);
-    // Exercise tags named this machine only while it was plate loaded; before
-    // that, its old name may be a bar's, so switching on never retags.
-    const wasPlateLoaded = Boolean(before.rows[0].plate_loaded);
-    await client.query(
+    const result = await client.query(
       `UPDATE gym_machines SET
          name = CASE WHEN $3::boolean THEN $4 ELSE name END,
          label = CASE WHEN $5::boolean THEN $6 ELSE label END,
@@ -244,7 +158,8 @@ export async function updateGymMachine(
          weight_horns = CASE WHEN $18::boolean THEN $19::smallint ELSE weight_horns END,
          updated_by_user_id = $13,
          updated_at = NOW()
-       WHERE id = $1 AND user_id = $2`,
+       WHERE id = $1 AND user_id = $2
+       RETURNING id`,
       [
         machineId,
         userId,
@@ -267,70 +182,17 @@ export async function updateGymMachine(
         data.weight_horns ?? 2,
       ]
     );
-    const machine = await fetchMachineWithClient(client, userId, machineId);
-    // Checked on the saved machine: the update may change the name or the
-    // switch alone. The catch below rolls the update back.
-    if (machine && plateLoadedMachineNameProblem(machine)) {
-      throw new ValidationError(
-        'A plate-loaded machine cannot be named after built-in equipment'
-      );
-    }
-    // Only when the name or the switch changes, so an older machine that
-    // already shares a bar's name can still be edited otherwise.
-    if (
-      machine?.plate_loaded &&
-      (data.name !== undefined || data.plate_loaded === true)
-    ) {
-      await assertNoBarNameClash(client, userId, machine.name);
-      await assertNoMachineNameClash(client, userId, machine.name, machineId);
-    }
-    let exercisesRenamed = 0;
-    if (machine && wasPlateLoaded && data.name !== undefined) {
-      const others = await client.query(
-        `SELECT name, plate_loaded FROM gym_machines
-          WHERE user_id = $1 AND id <> $2`,
-        [userId, machineId]
-      );
-      const renames = machineRename(
-        oldName,
-        machine.name,
-        machine,
-        others.rows.map((row: { name: string; plate_loaded: boolean }) => ({
-          name: String(row.name),
-          plate_loaded: Boolean(row.plate_loaded),
-        }))
-      );
-      if (renames) {
-        // Exercises are the owner's to write, so a delegate's rename could
-        // not move the tags and would leave them on the old name.
-        if ((authenticatedUserId ?? userId) !== userId) {
-          throw new ValidationError(
-            'Only the owner can rename a plate-loaded machine, because the rename also updates their exercises'
-          );
-        }
-        // A delegate's save is not checked against the owner's bars, so the
-        // old name may also be a bar's: its tags may mean the bar, so they
-        // are left alone rather than moved to this machine.
-        if (!equipmentNameClash([oldName], await barNamesOf(client, userId))) {
-          exercisesRenamed = await renameEquipmentTagsOnExercises(
-            client,
-            userId,
-            renames
-          );
-        }
-      }
-    }
-    await client.query('COMMIT');
-    return machine ? { ...machine, exercises_renamed: exercisesRenamed } : null;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
+    if (result.rowCount === 0) return null;
+    return await fetchMachineWithClient(client, userId, machineId);
   } finally {
     client.release();
   }
 }
 
-/** Deletes a machine; preset exercises linked to it lose the link (ON DELETE SET NULL). */
+/**
+ * Deletes a machine; preset exercises linked to it lose the link (ON DELETE
+ * SET NULL) and exercise equipment links to it are removed (ON DELETE CASCADE).
+ */
 export async function deleteGymMachine(
   userId: string,
   machineId: string,

@@ -349,7 +349,11 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   const liveBpm = useLiveHeartRate(String(exercise.id));
   const zoneColor = useHeartRateZoneColor(liveBpm);
   const plateEquipment = snapshot?.equipment ?? null;
-  const platesUsed = useUsesPlates(plateEquipment, liveConfig?.machine);
+  const platesUsed = useUsesPlates(
+    plateEquipment,
+    liveConfig?.machine,
+    exercise.exercise_id
+  );
   const showPlates = platesUsed && !cardioForm;
   // Once a set is logged (or a hold started) the lifter knows the movement, so
   // the demo shrinks and the current set takes the screen. The stored
@@ -694,6 +698,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             weightUnit={weightUnit}
             equipment={plateEquipment}
             machine={liveConfig?.machine}
+            exerciseId={exercise.exercise_id}
             onOpenCalculator={() =>
               onOpenPlateCalculator(plateSetId, plateTarget)
             }

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  barForExercise,
   calculatePlateLoad,
   convertPlateWeight,
   getPrecision,
@@ -8,7 +9,6 @@ import {
   machineBaseWeightIn,
   plateCalcInputFor,
   plateCalcInputForMachine,
-  plateMachineFor,
   suggestBar,
   type PlateBar,
   type PlateLoad,
@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -34,6 +35,11 @@ import {
   usePlateInventory,
   usePlateMachines,
 } from '@/hooks/PlateInventory/usePlateInventory';
+import {
+  useExerciseEquipmentLinks,
+  useSetExerciseEquipmentLinkMutation,
+} from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
 import { kgToLbs } from '@/utils/unitConversions';
 import { barLabel, formatPlateWeight } from './plateFormat';
@@ -46,11 +52,21 @@ interface PlateCalculatorDialogProps {
   weightUnit: WeightUnit;
   equipment?: string[] | null;
   /**
-   * The machine the exercise is linked to (its preset's). A plate-loaded
-   * one, or one the equipment names, is loaded instead of a bar.
+   * The machine the exercise's workout preset links. A plate-loaded one is
+   * loaded instead of a bar, and the choice below is not offered.
    */
   machine?: PlateLoadedMachineFields | null;
+  /**
+   * The exercise, for the bar or plate-loaded machine the person linked to
+   * it and for "Remember for this exercise". Without it the choice is for
+   * this time only.
+   */
+  exerciseId?: string | null;
 }
+
+/** A choice in the bar or machine picker. */
+const barKey = (id: string) => `bar:${id}`;
+const machineKey = (id: string) => `machine:${id}`;
 
 /** Plates are measured in kg or lb; stones show as pounds. */
 const plateUnitFor = (unit: WeightUnit): PlateUnit =>
@@ -124,24 +140,79 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
   weightKg,
   weightUnit,
   equipment,
-  machine: linkedMachine,
+  machine: presetMachine,
+  exerciseId,
 }) => {
   const { t } = useTranslation();
+  const { isActingOnBehalf } = useActiveUser();
   const { data: stored } = usePlateInventory();
   const machines = usePlateMachines();
-  const machine = plateMachineFor(equipment, linkedMachine, machines);
+  const { data: links } = useExerciseEquipmentLinks();
+  const saveLink = useSetExerciseEquipmentLinkMutation();
+  const link = exerciseId ? (links?.get(exerciseId) ?? null) : null;
   const targetUnit = plateUnitFor(weightUnit);
   const inventory = useMemo(
     () => inventoryConfigFrom(stored, targetUnit),
     [stored, targetUnit]
   );
+  const plateMachines = useMemo(
+    () => (machines ?? []).filter((m) => m.plate_loaded),
+    [machines]
+  );
+  // The preset's plate-loaded machine decides; otherwise the person picks a
+  // bar or plate-loaded machine, starting from the exercise's link.
+  const fixedMachine = presetMachine?.plate_loaded ? presetMachine : null;
+  const linkedMachine = link?.gym_machine_id
+    ? (plateMachines.find((m) => m.id === link.gym_machine_id) ?? null)
+    : null;
+  const linkedKey = linkedMachine
+    ? machineKey(linkedMachine.id)
+    : link?.bar_id && inventory.bars.some((b) => b.id === link.bar_id)
+      ? barKey(link.bar_id)
+      : null;
+  const suggested = barForExercise(equipment, link, inventory.bars);
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const selectedKey =
+    chosenKey ?? linkedKey ?? (suggested ? barKey(suggested.id) : null);
 
-  const [chosenBarId, setChosenBarId] = useState<string | null>(null);
+  const pickedMachine = fixedMachine
+    ? null
+    : (plateMachines.find((m) => machineKey(m.id) === selectedKey) ?? null);
+  const machine: PlateLoadedMachineFields | null =
+    fixedMachine ?? pickedMachine;
   // A plate-loaded machine is loaded on its horns instead of a bar.
   const bar: PlateBar | null = machine
     ? null
-    : (inventory.bars.find((b) => b.id === chosenBarId) ??
+    : (inventory.bars.find((b) => barKey(b.id) === selectedKey) ??
       suggestBar(equipment, inventory.bars));
+  const shownKey = machine
+    ? fixedMachine
+      ? null
+      : selectedKey
+    : bar
+      ? barKey(bar.id)
+      : null;
+  const canRemember =
+    exerciseId != null &&
+    !fixedMachine &&
+    !isActingOnBehalf &&
+    shownKey != null;
+  const remembered = linkedKey != null && linkedKey === shownKey;
+  const setRemembered = (on: boolean) => {
+    if (!exerciseId) return;
+    if (!on) {
+      saveLink.mutate({ exerciseId, link: null });
+      return;
+    }
+    if (pickedMachine) {
+      saveLink.mutate({
+        exerciseId,
+        link: { gym_machine_id: pickedMachine.id },
+      });
+    } else if (bar) {
+      saveLink.mutate({ exerciseId, link: { bar_id: bar.id } });
+    }
+  };
 
   // The weight as the set row shows it, so the target is what the person
   // sees, not a longer decimal from the stored kilograms.
@@ -203,21 +274,51 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                 )}
               </p>
             )}
-            {bar && (
+            {!fixedMachine && shownKey != null && (
               <div className="space-y-1">
-                <Label htmlFor="plate-calc-bar">{t('plates.bar', 'Bar')}</Label>
-                <Select value={bar.id} onValueChange={setChosenBarId}>
+                <Label htmlFor="plate-calc-bar">
+                  {plateMachines.length > 0
+                    ? t('plates.barOrMachine', 'Bar or machine')
+                    : t('plates.bar', 'Bar')}
+                </Label>
+                <Select value={shownKey} onValueChange={setChosenKey}>
                   <SelectTrigger id="plate-calc-bar">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {inventory.bars.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
+                      <SelectItem key={b.id} value={barKey(b.id)}>
                         {barLabel(t, b)} · {formatPlateWeight(b.weight)} {unit}
+                      </SelectItem>
+                    ))}
+                    {plateMachines.map((m) => (
+                      <SelectItem key={m.id} value={machineKey(m.id)}>
+                        {m.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {canRemember && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="plate-calc-remember"
+                      checked={remembered}
+                      disabled={saveLink.isPending}
+                      onCheckedChange={(checked) =>
+                        setRemembered(checked === true)
+                      }
+                    />
+                    <Label
+                      htmlFor="plate-calc-remember"
+                      className="text-sm font-normal"
+                    >
+                      {t(
+                        'plates.rememberForExercise',
+                        'Remember for this exercise'
+                      )}
+                    </Label>
+                  </div>
+                )}
               </div>
             )}
 

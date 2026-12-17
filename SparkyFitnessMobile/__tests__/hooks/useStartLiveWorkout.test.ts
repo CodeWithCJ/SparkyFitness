@@ -58,6 +58,10 @@ jest.mock('../../src/services/api/gymMachinesApi', () => ({
   fetchGymMachines: jest.fn(async () => []),
 }));
 
+jest.mock('../../src/services/api/exerciseEquipmentLinkApi', () => ({
+  fetchExerciseEquipmentLinks: jest.fn(async () => ({ links: [] })),
+}));
+
 jest.mock('../../src/services/api/preferencesApi', () => ({
   ...jest.requireActual('../../src/services/api/preferencesApi'),
   fetchPreferences: jest.fn(async () => ({ default_weight_unit: 'kg' })),
@@ -968,8 +972,14 @@ describe('useStartLiveWorkout', () => {
     const base = makeSession().exercises[0];
     appQueryClient.setQueryData(
       ['gymMachines'],
-      [{ name: 'Leg press', plate_loaded: true, weight_horns: 2 }]
+      [{ id: 'm1', name: 'Leg press', plate_loaded: true, weight_horns: 2 }]
     );
+    // The exercise is linked to the machine; its tags still say barbell.
+    appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+      links: [
+        { exercise_id: base.exercise_id, bar_id: null, gym_machine_id: 'm1' },
+      ],
+    });
     act(() => {
       useActiveWorkoutStore.getState().startWorkout({
         ...makeSession(),
@@ -994,5 +1004,6 @@ describe('useStartLiveWorkout', () => {
     const [press] = mockStartWorkout.mock.calls[0][0].exercises;
     expect(press.plates).toBeUndefined();
     appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
+    appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
   });
 });

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  isBuiltInEquipmentName,
   isValidPlateWeight,
   LOADING_POINTS_MAX,
 } from '../../utils/plateCalculator.ts';
@@ -102,7 +101,7 @@ export function parseMachineWeightStack(
   return parsed.success ? parsed.data : null;
 }
 
-const gymMachineFieldsSchema = z.object({
+export const createGymMachineBodySchema = z.object({
   name: z.string().trim().min(1).max(GYM_MACHINE_NAME_MAX),
   /** The number or code on the machine, e.g. "R04". */
   label: optionalText(GYM_MACHINE_LABEL_MAX),
@@ -125,38 +124,10 @@ const gymMachineFieldsSchema = z.object({
   weight_stack: machineWeightStackSchema.nullable().optional(),
 });
 
-/**
- * A plate-loaded machine's name is offered as an equipment tag, so it may not
- * be built-in equipment ("Smith machine"), which every exercise uses as a
- * generic tag.
- */
-export function plateLoadedMachineNameProblem(machine: {
-  name: string;
-  plate_loaded?: boolean | null;
-}): boolean {
-  return Boolean(machine.plate_loaded) && isBuiltInEquipmentName(machine.name);
-}
-
-export const createGymMachineBodySchema = gymMachineFieldsSchema.superRefine(
-  (value, ctx) => {
-    if (plateLoadedMachineNameProblem(value)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['name'],
-        message:
-          'A plate-loaded machine cannot be named after built-in equipment',
-      });
-    }
-  }
-);
 /** What a client sends; the server stores the parsed (trimmed) form. */
 export type CreateGymMachineBody = z.input<typeof createGymMachineBodySchema>;
 
-/**
- * Only the fields sent change, so the name rule is checked against the saved
- * machine after the update (`updateGymMachine`).
- */
-export const updateGymMachineBodySchema = gymMachineFieldsSchema.partial();
+export const updateGymMachineBodySchema = createGymMachineBodySchema.partial();
 export type UpdateGymMachineBody = z.input<typeof updateGymMachineBodySchema>;
 
 export const gymMachineResponseSchema = z.object({
@@ -175,8 +146,6 @@ export const gymMachineResponseSchema = z.object({
   weight_stack: machineWeightStackSchema.nullable(),
   /** Workout presets with at least one exercise linked to this machine. */
   preset_count: z.number(),
-  /** On an update: exercises whose equipment tag followed a rename. */
-  exercises_renamed: z.number().int().min(0).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

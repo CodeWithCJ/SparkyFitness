@@ -65,6 +65,7 @@ import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { usePlateInventory } from '../hooks/usePlateInventory';
 import { useGymMachines } from '../hooks/useGymMachines';
+import { useExerciseEquipmentLinks } from '../hooks/useExerciseEquipmentLinks';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -521,6 +522,7 @@ const WorkoutFormExerciseList = forwardRef<
       currentType: set.setType ?? 'normal',
       equipment: owner.exerciseEquipment ?? null,
       machine: owner.machine ?? null,
+      exerciseId: owner.exerciseId,
       // The draft holds the weight as typed, in the display unit.
       weightText: set.weight,
     };
@@ -530,9 +532,11 @@ const WorkoutFormExerciseList = forwardRef<
     targetWeight: number | null;
     equipment: readonly string[] | null;
     machine: PresetExerciseMachine | null;
+    exerciseId: string | null;
   } | null>(null);
-  // Plate-loaded machines an exercise can name in its equipment.
+  // The plate-loaded machines and bars the person linked to exercises.
   const { machines: savedMachines } = useGymMachines();
+  const { links: equipmentLinks } = useExerciseEquipmentLinks();
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
   // Existing-session drafts carry a full snapshot; freshly-added ones are
@@ -736,7 +740,8 @@ const WorkoutFormExerciseList = forwardRef<
               card,
               weightUnit,
               warmupPreferences,
-              plateInventory
+              plateInventory,
+              target.exerciseId ? equipmentLinks.get(target.exerciseId) : null
             )
           : [];
       if (warmups.length > 0) {
@@ -804,6 +809,7 @@ const WorkoutFormExerciseList = forwardRef<
     weightUnit,
     warmupPreferences,
     plateInventory,
+    equipmentLinks,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,
@@ -965,8 +971,10 @@ const WorkoutFormExerciseList = forwardRef<
           usesPlates(
             setTypeTarget.equipment,
             setTypeTarget.machine,
-            savedMachines,
-            plateInventory.bars
+            setTypeTarget.exerciseId
+              ? equipmentLinks.get(setTypeTarget.exerciseId)
+              : null,
+            savedMachines
           )
             ? () => {
                 const typed = Number(
@@ -981,6 +989,7 @@ const WorkoutFormExerciseList = forwardRef<
                       : null,
                   equipment: setTypeTarget.equipment,
                   machine: setTypeTarget.machine,
+                  exerciseId: setTypeTarget.exerciseId,
                 });
                 setSetTypeMenu(null);
               }
@@ -1000,6 +1009,7 @@ const WorkoutFormExerciseList = forwardRef<
           weightUnit={weightUnit}
           equipment={plateCalc?.equipment}
           machine={plateCalc?.machine}
+          exerciseId={plateCalc?.exerciseId}
         />
       )}
     </Animated.View>

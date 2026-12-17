@@ -2,8 +2,6 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  equipmentNameClash,
-  hasBarNameIssue,
   inventoryConfigToBody,
   presetInventory,
   savePlateInventoryBodySchema,
@@ -80,8 +78,6 @@ interface PlateInventoryDialogProps {
   ) => Promise<unknown>;
   onReset: () => void;
   isSaving: boolean;
-  /** The plate-loaded machines' names, which no bar may take. */
-  machineNames?: readonly string[];
 }
 
 const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
@@ -91,7 +87,6 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
   onSubmit,
   onReset,
   isSaving,
-  machineNames,
 }) => {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<DraftState>(() => toDraft(initial));
@@ -135,28 +130,9 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
     });
     if (!parsed.success) {
       setError(
-        hasBarNameIssue(parsed.error)
-          ? t(
-              'plates.barNameInvalid',
-              'Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.'
-            )
-          : t(
-              'plates.invalid',
-              'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.'
-            )
-      );
-      return;
-    }
-    const machineName = equipmentNameClash(
-      parsed.data.bars.map((bar) => bar.name),
-      machineNames ?? []
-    );
-    if (machineName) {
-      setError(
         t(
-          'plates.barNameIsMachine',
-          'One of your plate-loaded machines is already called {{name}}. Give the bar its own name.',
-          { name: machineName }
+          'plates.invalid',
+          'Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.'
         )
       );
       return;
@@ -276,12 +252,6 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
         <h4 className="text-sm font-semibold">
           {t('plates.barsHeading', 'Bars ({{unit}})', { unit: draft.unit })}
         </h4>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'plates.barNameHint',
-            "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises."
-          )}
-        </p>
         {draft.bars.map((bar) => (
           <div key={bar.id} className="flex flex-wrap items-end gap-2">
             <div className="min-w-32 flex-1 space-y-1">

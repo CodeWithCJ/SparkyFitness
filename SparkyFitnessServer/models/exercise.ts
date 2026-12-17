@@ -1,5 +1,5 @@
 import {
-  barNameKey,
+  linkMatchesForEquipment,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
   deriveExerciseModality,
   type HealthActivityType,
@@ -28,37 +28,40 @@ import {
 } from '../utils/exerciseJsonFields.js';
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
 
-/**
- * A run of what JavaScript's `\s` matches, as a Postgres regex: Postgres's own
- * `\s` follows the database locale and misses a no-break space (U+00A0).
- */
-const JS_WHITESPACE_RUN =
-  '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+';
+/** A value the exercise list queries pass to `pg`. */
+type QueryParam = string | number | boolean | string[] | null | undefined;
 
 /**
  * The exercise list equipment filter: an exercise matches when one of its
- * tags equals one of `values` ignoring case and repeated spaces (shared
- * `barNameKey`), as bar and machine names are matched everywhere else, so a
- * tag typed "safety squat bar" still counts as the bar "Safety squat bar".
+ * tags is one of `values`, or when the person linked it to a bar or
+ * plate-loaded machine that counts as one of them (an exercise linked to a
+ * safety squat bar is found under Barbell). Links are read for `userId` and
+ * are owner-only under RLS, so someone acting for the account matches by tags
+ * alone. Which bar kinds count comes from the shared
+ * `linkMatchesForEquipment`, passed in as parameters.
  */
 function equipmentFilterSql(
   values: readonly string[],
+  userId: string | null | undefined,
   firstParam: number
-): { clause: string; params: string[] } {
-  const params = values.map(barNameKey);
-  const placeholders = params.map((_, i) => `$${firstParam + i}`).join(',');
+): { clause: string; params: QueryParam[] } {
+  const placeholders = values.map((_, i) => `$${firstParam + i}`).join(',');
+  const { barKinds, machine } = linkMatchesForEquipment(values);
+  const kindsParam = firstParam + values.length;
+  const machineParam = kindsParam + 1;
+  const userParam = machineParam + 1;
   return {
-    clause: `EXISTS (
-      SELECT 1 FROM jsonb_array_elements_text(
-        CASE jsonb_typeof(equipment::jsonb)
-          WHEN 'array' THEN equipment::jsonb
-          WHEN 'string' THEN jsonb_build_array(equipment::jsonb)
-          ELSE '[]'::jsonb
-        END
-      ) AS tag
-      WHERE lower(btrim(regexp_replace(tag, '${JS_WHITESPACE_RUN}', ' ', 'g'))) = ANY(ARRAY[${placeholders}])
-    )`,
-    params,
+    clause: `(equipment::jsonb ?| ARRAY[${placeholders}]
+      OR EXISTS (
+        SELECT 1 FROM exercise_equipment_links l
+        LEFT JOIN plate_bars b ON b.user_id = l.user_id AND b.id = l.bar_id
+        LEFT JOIN gym_machines m ON m.id = l.gym_machine_id
+        WHERE l.exercise_id = exercises.id
+          AND l.user_id = $${userParam}::uuid
+          AND (b.kind = ANY($${kindsParam}::text[])
+               OR ($${machineParam}::boolean AND m.plate_loaded))
+      ))`,
+    params: [...values, barKinds, machine, userId ?? null],
   };
 }
 
@@ -218,9 +221,7 @@ async function getExercisesWithPagination(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
 
     if (categoryFilter && categoryFilter !== 'all') {
@@ -247,10 +248,14 @@ async function getExercisesWithPagination(
       whereClauses.push('user_id IS NULL');
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      const equipment = equipmentFilterSql(
+        equipmentFilter,
+        targetUserId,
+        paramIndex
+      );
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
-      paramIndex += equipmentFilter.length;
+      paramIndex += equipment.params.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -318,9 +323,7 @@ async function countExercises(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (categoryFilter && categoryFilter !== 'all') {
       whereClauses.push(
@@ -346,10 +349,14 @@ async function countExercises(
       whereClauses.push('user_id IS NULL');
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      const equipment = equipmentFilterSql(
+        equipmentFilter,
+        targetUserId,
+        paramIndex
+      );
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
-      paramIndex += equipmentFilter.length;
+      paramIndex += equipment.params.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -456,13 +463,13 @@ async function searchExercises(
       nextParamIndex,
     } = buildSqlSearch('name', name, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: any[] = [...searchParams];
+    const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      const equipment = equipmentFilterSql(equipmentFilter, userId, paramIndex);
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
-      paramIndex += equipmentFilter.length;
+      paramIndex += equipment.params.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter
@@ -552,13 +559,13 @@ async function searchExercisesPaginated(
       nextParamIndex,
     } = buildSqlSearch('name', name, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: any[] = [...searchParams];
+    const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      const equipment = equipmentFilterSql(equipmentFilter, userId, paramIndex);
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
-      paramIndex += equipmentFilter.length;
+      paramIndex += equipment.params.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter

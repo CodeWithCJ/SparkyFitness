@@ -18,6 +18,12 @@ import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import Icon from '../components/Icon';
 import { TagInput } from '../components/TagInput';
+import i18n from '../localization/i18n';
+import ExerciseEquipmentLinkPicker from '../components/ExerciseEquipmentLinkPicker';
+import {
+  useExerciseEquipmentLinkChoice,
+  type EquipmentLinkChoice,
+} from '../hooks/useExerciseEquipmentLinks';
 import { useCreateExercise, useUpdateExercise } from '../hooks';
 import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import Switch from '../components/ui/Switch';
@@ -37,7 +43,9 @@ import {
   type ExerciseLoadConvention,
   type ExerciseModality,
   CANONICAL_MUSCLES,
+  CANONICAL_EQUIPMENT,
   resolveCanonicalOrCustomMuscle,
+  resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
 import { localizeHealthActivityType } from '../localization/healthActivityTypes';
@@ -51,7 +59,6 @@ import type {
   UpdateExercisePayload,
 } from '../services/api/exerciseApi';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import { useBarEquipmentTags } from '../hooks/usePlateInventory';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
@@ -186,6 +193,11 @@ interface ExerciseFormBodyProps {
   state: ExerciseFormState;
   setState: React.Dispatch<React.SetStateAction<ExerciseFormState>>;
   showCategory: boolean;
+  /** The "Bar or machine" choice; left out, the field is not shown. */
+  equipmentLink?: {
+    choice: EquipmentLinkChoice;
+    setChoice: (choice: EquipmentLinkChoice) => void;
+  };
 }
 
 const hasAdvancedContent = (state: ExerciseFormState): boolean =>
@@ -215,14 +227,23 @@ const labelForOption = (
   return match?.label ?? value;
 };
 
+/** The exercise is saved; only its bar or machine could not be. */
+const showLinkSaveError = () =>
+  Toast.show({
+    type: 'error',
+    text1: i18n.t('plates.failedToSaveLink', {
+      defaultValue: 'Failed to save the bar or machine for this exercise.',
+    }),
+  });
+
 const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
   state,
   setState,
   showCategory,
+  equipmentLink,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
-  const barEquipment = useBarEquipmentTags();
   // The form keeps kcal per hour; the field shows and takes the account's unit.
   const caloriesPerHourInput = useEnergyInputText(
     state.caloriesPerHourText,
@@ -664,8 +685,8 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
               onChange={(equipment) =>
                 setState((prev) => ({ ...prev, equipment }))
               }
-              suggestions={barEquipment.suggestions}
-              resolveValue={barEquipment.resolveValue}
+              suggestions={CANONICAL_EQUIPMENT}
+              resolveValue={resolveCanonicalOrCustomEquipment}
               getLabel={(eq) =>
                 localizeExerciseTaxonomyValue(t, 'equipment', eq)
               }
@@ -674,6 +695,13 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
               })}
             />
           </View>
+
+          {equipmentLink && (
+            <ExerciseEquipmentLinkPicker
+              value={equipmentLink.choice}
+              onChange={equipmentLink.setChoice}
+            />
+          )}
 
           <View className="gap-1.5">
             <Text className="text-text-secondary text-sm font-medium">
@@ -829,6 +857,11 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
         }
   );
   const { createExerciseAsync, isPending } = useCreateExercise();
+  // The bar or plate-loaded machine (a copy starts from the original's).
+  const equipmentLink = useExerciseEquipmentLinkChoice(
+    duplicateOf?.id,
+    showLinkSaveError
+  );
   // Sharing (#2435): starts from the account's default and follows it until the
   // person touches the switch.
   const { shareExercisesPublic } = useFoodLoggingPreferences();
@@ -860,6 +893,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
 
     try {
       const created = await createExerciseAsync(payload);
+      await equipmentLink.copyTo(created.id);
       Toast.show({
         type: 'success',
         text1: t('workout.exerciseCreated', {
@@ -889,7 +923,12 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
       }}
       onCancel={() => navigation.goBack()}
     >
-      <ExerciseFormBody state={state} setState={setState} showCategory />
+      <ExerciseFormBody
+        state={state}
+        setState={setState}
+        showCategory
+        equipmentLink={equipmentLink}
+      />
       <View className="bg-surface rounded-xl p-4 shadow-sm mt-3">
         <View className="flex-row items-center justify-between">
           <Text className="text-text-primary text-base flex-shrink">
@@ -1040,6 +1079,10 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
     formStateFromExercise(exercise)
   );
   const { updateExerciseAsync, isPending } = useUpdateExercise();
+  const equipmentLink = useExerciseEquipmentLinkChoice(
+    exercise.id,
+    showLinkSaveError
+  );
 
   const handleSave = async () => {
     const trimmedName = state.name.trim();
@@ -1060,12 +1103,15 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
     const payload = buildEditPayload(exercise, state, calories.value);
 
     if (Object.keys(payload).length === 0) {
+      // Only the bar or machine may have changed.
+      await equipmentLink.save(exercise.id);
       navigation.goBack();
       return;
     }
 
     try {
       const updated = await updateExerciseAsync({ id: exercise.id, payload });
+      await equipmentLink.save(exercise.id);
       Toast.show({
         type: 'success',
         text1: t('workout.exerciseUpdated', {
@@ -1093,7 +1139,12 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
       }}
       onCancel={() => navigation.goBack()}
     >
-      <ExerciseFormBody state={state} setState={setState} showCategory />
+      <ExerciseFormBody
+        state={state}
+        setState={setState}
+        showCategory
+        equipmentLink={equipmentLink}
+      />
     </FormScreenChrome>
   );
 };

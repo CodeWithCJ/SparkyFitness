@@ -92,42 +92,6 @@ describe('PlateInventoryDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('blocks two bars with the same name and says why', async () => {
-    const { onSubmit } = renderDialog();
-    const names = screen.getAllByLabelText('Name');
-    fireEvent.change(names[0]!, { target: { value: 'Gym bar' } });
-    fireEvent.change(names[1]!, { target: { value: 'gym  BAR' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Two bars cannot share a name'
-    );
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('blocks a bar named after built-in equipment', async () => {
-    const { onSubmit } = renderDialog();
-    fireEvent.change(screen.getAllByLabelText('Name')[0]!, {
-      target: { value: 'EZ bar' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'another built-in equipment name'
-    );
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('blocks a bar named like a plate-loaded machine', async () => {
-    const { onSubmit } = renderDialog({ machineNames: ['Leg press'] });
-    fireEvent.change(screen.getAllByLabelText('Name')[0]!, {
-      target: { value: 'LEG PRESS' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'plate-loaded machines is already called LEG PRESS'
-    );
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
   it('removes a bar but keeps at least one', () => {
     renderDialog({
       initial: {

@@ -13,13 +13,16 @@ const row = {
   id: 'inv-1',
   user_id: 'user-1',
   weight_unit: 'kg',
-  bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
   plates: [{ weight: 20, pairs: 2 }],
   collars_enabled: false,
   collar_weight: '2.500',
   created_at: '2026-10-24T00:00:00Z',
   updated_at: '2026-10-24T00:00:00Z',
 };
+const barRows = [
+  { id: 'b1', name: null, kind: 'barbell', weight: '20.000' },
+  { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: '30.000' },
+];
 type QueryResult = { rows: Record<string, unknown>[]; rowCount: number };
 const query = vi.fn(
   async (_sql: string, _params?: unknown[]): Promise<QueryResult> => ({
@@ -28,6 +31,26 @@ const query = vi.fn(
   })
 );
 const release = vi.fn();
+
+/** Inventory queries answer the inventory row, bar reads the bar rows. */
+function answerRowsAndBars() {
+  query.mockImplementation(async (sql: string) =>
+    sql.includes('FROM plate_bars') && sql.trim().startsWith('SELECT')
+      ? { rows: barRows, rowCount: barRows.length }
+      : { rows: [row], rowCount: 1 }
+  );
+}
+
+const body = {
+  weight_unit: 'kg' as const,
+  bars: [
+    { id: 'b1', name: null, kind: 'barbell' as const, weight: 20 },
+    { id: 'ssb', name: 'Safety squat bar', kind: 'other' as const, weight: 30 },
+  ],
+  plates: [{ weight: 20, pairs: 2 }],
+  collars_enabled: false,
+  collar_weight: 2.5,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,11 +62,20 @@ beforeEach(() => {
 });
 
 describe('plateInventoryRepository', () => {
-  it('reads through an RLS-scoped client and maps numeric columns', async () => {
+  it('reads through an RLS-scoped client, with the bars in their order', async () => {
+    answerRowsAndBars();
     const inventory = await getPlateInventory('user-1', 'auth-1');
     expect(getClient).toHaveBeenCalledWith('user-1', 'auth-1');
     expect(inventory?.collar_weight).toBe(2.5);
     expect(inventory?.created_at).toBe('2026-10-24T00:00:00.000Z');
+    expect(inventory?.bars).toEqual([
+      { id: 'b1', name: null, kind: 'barbell', weight: 20 },
+      { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
+    ]);
+    const barRead = query.mock.calls.find(([sql]) =>
+      sql.includes('FROM plate_bars')
+    );
+    expect(barRead?.[0]).toContain('ORDER BY position');
     expect(release).toHaveBeenCalledOnce();
   });
 
@@ -52,166 +84,48 @@ describe('plateInventoryRepository', () => {
     expect(await getPlateInventory('user-1')).toBeNull();
   });
 
-  it('upserts on the user and records who made the change', async () => {
-    await savePlateInventory(
-      'user-1',
-      {
-        weight_unit: 'kg',
-        bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
-        plates: [{ weight: 20, pairs: 2 }],
-        collars_enabled: false,
-        collar_weight: 2.5,
-      },
-      'delegate-1'
-    );
+  it('saves the inventory, still writing the JSON list, and records who made the change', async () => {
+    answerRowsAndBars();
+    await savePlateInventory('user-1', body, 'delegate-1');
     const upsert = query.mock.calls.find(([sql]) =>
       sql.includes('ON CONFLICT (user_id) DO UPDATE')
     );
-    expect(upsert).toBeDefined();
     const [, params] = upsert!;
     expect(params?.[0]).toBe('user-1');
-    expect(params?.[2]).toBe(
-      JSON.stringify([{ id: 'b1', name: null, kind: 'barbell', weight: 20 }])
-    );
+    // An older server after a rollback reads the same bars.
+    expect(params?.[2]).toBe(JSON.stringify(body.bars));
     expect(params?.[6]).toBe('delegate-1');
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it("renames a renamed bar in the person's exercise tags in the same transaction", async () => {
-    const calls: string[] = [];
-    query.mockImplementation(async (sql: string) => {
-      calls.push(sql.trim().split(/\s+/).slice(0, 2).join(' '));
-      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
-        return {
-          rows: [
-            { bars: [{ id: 'b1', name: 'SSB', kind: 'other', weight: 30 }] },
-          ],
-          rowCount: 1,
-        };
-      }
-      if (sql.includes('SELECT id, equipment FROM exercises')) {
-        return {
-          rows: [
-            { id: 'e1', equipment: '["ssb","barbell"]' },
-            { id: 'e2', equipment: '["dumbbell"]' },
-            { id: 'e3', equipment: '"SSB"' },
-          ],
-          rowCount: 3,
-        };
-      }
-      if (sql.includes('UPDATE exercises')) return { rows: [], rowCount: 2 };
-      return { rows: [row], rowCount: 1 };
-    });
-
-    const saved = await savePlateInventory('user-1', {
-      weight_unit: 'kg',
-      bars: [{ id: 'b1', name: 'Safety squat bar', kind: 'other', weight: 30 }],
-      plates: [{ weight: 20, pairs: 2 }],
-      collars_enabled: false,
-      collar_weight: 2.5,
-    });
-
-    expect(saved.exercises_renamed).toBe(2);
-    // The exercises are locked as they are read, so an edit made meanwhile
-    // is not overwritten.
-    const read = query.mock.calls.find(([sql]) =>
-      sql.includes('SELECT id, equipment FROM exercises')
+  it('keeps bars by id: deletes the ones left out and upserts the rest in order', async () => {
+    answerRowsAndBars();
+    await savePlateInventory('user-1', body);
+    const sqls = query.mock.calls.map(([sql]) => sql.trim());
+    const deleteAt = sqls.findIndex((sql) =>
+      sql.startsWith('DELETE FROM plate_bars')
     );
-    expect(read?.[0]).toContain('FOR NO KEY UPDATE');
-    const update = query.mock.calls.find(([sql]) =>
-      sql.includes('UPDATE exercises')
+    const insertAt = sqls.findIndex((sql) =>
+      sql.startsWith('INSERT INTO plate_bars')
     );
-    expect(update?.[1]).toEqual([
-      ['e1', 'e3'],
-      [
-        JSON.stringify(['Safety squat bar', 'barbell']),
-        JSON.stringify(['Safety squat bar']),
-      ],
+    expect(deleteAt).toBeGreaterThan(-1);
+    expect(insertAt).toBeGreaterThan(deleteAt);
+    expect(query.mock.calls[deleteAt]?.[1]).toEqual(['user-1', ['b1', 'ssb']]);
+    const [insertSql, insertParams] = query.mock.calls[insertAt]!;
+    expect(insertSql).toContain('WITH ORDINALITY');
+    expect(insertSql).toContain('ON CONFLICT (user_id, id) DO UPDATE');
+    expect(insertParams).toEqual([
+      'user-1',
+      JSON.stringify(body.bars),
       'user-1',
     ]);
-    expect(calls[0]).toBe('BEGIN');
-    expect(calls.at(-1)).toBe('COMMIT');
-    expect(release).toHaveBeenCalledOnce();
+    expect(sqls[0]).toBe('BEGIN');
+    expect(sqls.at(-1)).toBe('COMMIT');
   });
 
-  it('rolls back when the rename reaches fewer exercises than it read', async () => {
-    query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
-        return {
-          rows: [
-            { bars: [{ id: 'b1', name: 'SSB', kind: 'other', weight: 30 }] },
-          ],
-          rowCount: 1,
-        };
-      }
-      if (sql.includes('SELECT id, equipment FROM exercises')) {
-        return {
-          rows: [
-            { id: 'e1', equipment: '["ssb"]' },
-            { id: 'e2', equipment: '["SSB"]' },
-          ],
-          rowCount: 2,
-        };
-      }
-      if (sql.includes('UPDATE exercises')) return { rows: [], rowCount: 1 };
-      return { rows: [row], rowCount: 1 };
-    });
-
-    await expect(
-      savePlateInventory('user-1', {
-        weight_unit: 'kg',
-        bars: [
-          { id: 'b1', name: 'Safety squat bar', kind: 'other', weight: 30 },
-        ],
-        plates: [],
-        collars_enabled: false,
-        collar_weight: 0,
-      })
-    ).rejects.toThrow('1 of 2');
-    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
-    expect(
-      query.mock.calls.some(([sql]) => String(sql).trim() === 'COMMIT')
-    ).toBe(false);
-    expect(release).toHaveBeenCalledOnce();
-  });
-
-  it('refuses a bar named like a plate-loaded machine and rolls back', async () => {
-    query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM gym_machines')) {
-        return { rows: [{ name: 'Leg press' }], rowCount: 1 };
-      }
-      return { rows: [], rowCount: 0 };
-    });
-    await expect(
-      savePlateInventory('user-1', {
-        weight_unit: 'kg',
-        bars: [{ id: 'b1', name: 'LEG PRESS', kind: 'other', weight: 30 }],
-        plates: [],
-        collars_enabled: false,
-        collar_weight: 0,
-      })
-    ).rejects.toThrow('plate-loaded machines');
-    // Only plate-loaded machines' names are equipment tags.
-    const read = query.mock.calls.find(([sql]) =>
-      String(sql).includes('FROM gym_machines')
-    );
-    expect(read?.[0]).toContain('plate_loaded');
-    expect(
-      query.mock.calls.some(([sql]) => String(sql).includes('ON CONFLICT'))
-    ).toBe(false);
-    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
-    expect(release).toHaveBeenCalledOnce();
-  });
-
-  it('touches no exercise when no bar was renamed', async () => {
-    const saved = await savePlateInventory('user-1', {
-      weight_unit: 'kg',
-      bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
-      plates: [],
-      collars_enabled: false,
-      collar_weight: 0,
-    });
-    expect(saved.exercises_renamed).toBe(0);
+  it('touches no exercise', async () => {
+    answerRowsAndBars();
+    await savePlateInventory('user-1', body);
     expect(query.mock.calls.some(([sql]) => sql.includes('exercises'))).toBe(
       false
     );
@@ -219,18 +133,10 @@ describe('plateInventoryRepository', () => {
 
   it('rolls back and releases the client when the save fails', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('ON CONFLICT')) throw new Error('boom');
-      return { rows: [], rowCount: 0 };
+      if (sql.includes('INSERT INTO plate_bars')) throw new Error('boom');
+      return { rows: [row], rowCount: 1 };
     });
-    await expect(
-      savePlateInventory('user-1', {
-        weight_unit: 'kg',
-        bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 20 }],
-        plates: [],
-        collars_enabled: false,
-        collar_weight: 0,
-      })
-    ).rejects.toThrow('boom');
+    await expect(savePlateInventory('user-1', body)).rejects.toThrow('boom');
     expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
     expect(release).toHaveBeenCalledOnce();
   });

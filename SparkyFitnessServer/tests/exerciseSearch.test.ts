@@ -136,8 +136,8 @@ describe('exercise model search query builder', () => {
     ]);
   });
 
-  it('matches equipment tags ignoring case and repeated spaces in every query', async () => {
-    const equipment = ['Barbell', 'Safety  Squat Bar '];
+  it("matches equipment tags or the account's own links in every query", async () => {
+    const equipment = ['barbell', 'machine'];
     await exerciseDb.getExercisesWithPagination(
       'user-1',
       null,
@@ -159,17 +159,23 @@ describe('exercise model search query builder', () => {
       0
     );
     // Rows and count for the list, one search, and count plus rows for the
-    // paginated search: every one must use the normalized match.
+    // paginated search: every one must use the same match.
     const calls = mockClient.query.mock.calls;
     expect(calls).toHaveLength(5);
     for (const [sql, params] of calls) {
-      expect(sql).not.toContain('equipment::jsonb ?|');
-      // JavaScript's \s, so a no-break space matches as barNameKey reads it.
-      expect(sql).toContain(
-        "lower(btrim(regexp_replace(tag, '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+', ' ', 'g')))"
-      );
+      expect(sql).toContain('equipment::jsonb ?| ARRAY[');
+      expect(sql).toContain('FROM exercise_equipment_links l');
+      expect(sql).toContain('l.exercise_id = exercises.id');
+      // Tags exactly as given, then the bar kinds and machine flag that count
+      // as them, then whose links.
       expect(params).toEqual(
-        expect.arrayContaining(['barbell', 'safety squat bar'])
+        expect.arrayContaining([
+          'barbell',
+          'machine',
+          ['barbell', 'womens', 'trap', 'other'],
+          true,
+          'user-1',
+        ])
       );
     }
   });

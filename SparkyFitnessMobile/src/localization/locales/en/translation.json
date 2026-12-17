@@ -8778,12 +8778,8 @@
     "baseWeightHint": "What the sled or arms weigh with no plates on. Leave it blank to log plates only.",
     "baseWeightInvalid": "Enter a weight of 0 or more.",
     "weightHorns": "Weight horns you load",
-    "nameBuiltIn": "A plate-loaded machine cannot be called Smith machine or another built-in equipment name. Add its number or brand, for example Smith machine R12.",
-    "nameIsBar": "One of your bars is already called this. Give the machine its own name, for example with its number or brand.",
     "fewerHorns": "Fewer horns",
     "moreHorns": "More horns",
-    "exercisesRenamed_one": "Updated the machine name in {{count}} exercise.",
-    "exercisesRenamed_other": "Updated the machine name in {{count}} exercises.",
     "stack": {
       "title": "Weight stack",
       "span": "Stack {{lightest}}–{{heaviest}} {{unit}}",
@@ -11452,11 +11448,8 @@
     "machineBreakdown_other": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.",
     "graphicLabelMachine": "{{perSide}} {{unit}} per horn on {{base}} {{unit}} starting weight",
     "graphicBelowBase": "Plates: lighter than the starting weight",
-    "barNameInvalid": "Give each bar its own name, up to 60 characters. Two bars cannot share a name, and a bar cannot be called Barbell, EZ bar or another built-in equipment name.",
-    "barNameIsMachine": "One of your plate-loaded machines is already called {{name}}. Give the bar its own name.",
-    "barNameHint": "A named bar can be picked as an exercise's equipment, and that exercise then uses it. Renaming a bar renames it in your exercises.",
-    "exercisesRenamed_one": "Updated the bar name in {{count}} exercise.",
-    "exercisesRenamed_other": "Updated the bar name in {{count}} exercises."
+    "rememberForExercise": "Remember for this exercise",
+    "failedToSaveLink": "Failed to save the bar or machine for this exercise."
   },
   "trainingCalendar": {
     "load": {
@@ -13025,6 +13018,13 @@
       "invalid": "This is not a SparkyFitness workout file.",
       "readFailed": "Could not open the file",
       "fromFile": "Import from file"
+    }
+  },
+  "exerciseForm": {
+    "equipmentLink": {
+      "label": "Bar or machine",
+      "automatic": "Automatic",
+      "hint": "The plate calculator loads this for the exercise. Automatic picks a bar from the equipment."
     }
   }
 }

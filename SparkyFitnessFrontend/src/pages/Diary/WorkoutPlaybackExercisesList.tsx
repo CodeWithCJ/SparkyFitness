@@ -21,10 +21,8 @@ import AdaptiveSuggestionNotice from './AdaptiveSuggestionNotice';
 import ImageLightbox from '@/components/ImageLightbox';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
-import {
-  usePlateInventory,
-  usePlateMachines,
-} from '@/hooks/PlateInventory/usePlateInventory';
+import { usePlateMachines } from '@/hooks/PlateInventory/usePlateInventory';
+import { useExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import {
   filterValidExerciseImages,
   resolveExerciseImageSrc,
@@ -73,9 +71,9 @@ const WorkoutPlaybackExercisesList = ({
   weightUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
-  // A tag naming one of the person's bars makes it a bar lift too.
-  const { data: plateInventory } = usePlateInventory();
+  // A bar or plate-loaded machine linked to the exercise gets the calculator.
   const plateMachines = usePlateMachines();
+  const { data: equipmentLinks } = useExerciseEquipmentLinks();
   const [expandedCompletedExercises, setExpandedCompletedExercises] = useState<
     Record<string, boolean>
   >({});
@@ -347,8 +345,10 @@ const WorkoutPlaybackExercisesList = ({
                         canCalculatePlates={usesPlates(
                           exercise.equipment,
                           exercise.machine,
-                          plateMachines,
-                          plateInventory?.bars
+                          exercise.exercise_id
+                            ? equipmentLinks?.get(exercise.exercise_id)
+                            : null,
+                          plateMachines
                         )}
                         onOpenPlateCalculator={setPlateTarget}
                       />
@@ -406,6 +406,7 @@ const WorkoutPlaybackExercisesList = ({
           weightUnit={weightUnit}
           equipment={plateExercise?.equipment}
           machine={plateExercise?.machine}
+          exerciseId={plateExercise?.exercise_id}
         />
       )}
       <ImageLightbox

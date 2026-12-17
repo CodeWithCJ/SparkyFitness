@@ -55,7 +55,6 @@ import {
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
-import { withOwnEquipmentNames } from './equipmentAliasService.js';
 import { ValidationError } from '../utils/errors.js';
 import {
   EXERCISE_IMPORT_MAX_IMAGES,
@@ -141,19 +140,13 @@ async function getExercisesWithPagination(
   try {
     const limit = Number.parseInt(itemsPerPage ?? '', 10) || 10;
     const offset = ((Number.parseInt(currentPage ?? '', 10) || 1) - 1) * limit;
-    // The person's own bar and machine names count as their equipment.
-    const equipment = await withOwnEquipmentNames(
-      targetUserId,
-      authenticatedUserId,
-      equipmentFilter
-    );
     const [exercises, totalCount] = await Promise.all([
       exerciseDb.getExercisesWithPagination(
         targetUserId,
         searchTerm,
         categoryFilter,
         ownershipFilter,
-        equipment,
+        equipmentFilter,
         muscleGroupFilter,
         limit,
         offset
@@ -163,7 +156,7 @@ async function getExercisesWithPagination(
         searchTerm,
         categoryFilter,
         ownershipFilter,
-        equipment,
+        equipmentFilter,
         muscleGroupFilter
       ),
     ]);
@@ -193,11 +186,7 @@ async function searchExercises(
     const exercises = await exerciseDb.searchExercises(
       name,
       targetUserId,
-      await withOwnEquipmentNames(
-        targetUserId,
-        authenticatedUserId,
-        equipmentFilter
-      ),
+      equipmentFilter,
       muscleGroupFilter
     );
     // The repository returns its rows untyped.
@@ -228,11 +217,7 @@ async function searchExercisesPaginated(
     const { exercises, totalCount } = await exerciseDb.searchExercisesPaginated(
       name,
       targetUserId,
-      await withOwnEquipmentNames(
-        targetUserId,
-        authenticatedUserId,
-        equipmentFilter
-      ),
+      equipmentFilter,
       muscleGroupFilter,
       limit,
       offset

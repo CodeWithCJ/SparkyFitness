@@ -15,8 +15,7 @@ import {
 } from '@/api/GymMachines/gymMachineService';
 import { gymMachineKeys } from '@/api/keys/gymMachines';
 import { presetKeys } from '@/api/keys/exercises';
-import { toast } from '@/hooks/use-toast';
-import { useExerciseInvalidation } from '@/hooks/useInvalidateKeys';
+import { useInvalidateExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 
 export const useGymMachines = (options?: { enabled?: boolean }) =>
   useQuery({
@@ -42,13 +41,10 @@ export const useCancelGymMachineListReads = () => {
 
 export const useCreateGymMachineMutation = () => {
   const queryClient = useQueryClient();
-  const invalidateExercises = useExerciseInvalidation();
   return useMutation({
     mutationFn: (data: CreateGymMachineBody) => createGymMachine(data),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
-      // A plate-loaded machine's name counts as equipment for exercises.
-      if (saved.plate_loaded) invalidateExercises();
     },
     meta: {
       successMessage: i18n.t('machines.added', 'Machine added.'),
@@ -59,30 +55,16 @@ export const useCreateGymMachineMutation = () => {
 
 export const useUpdateGymMachineMutation = () => {
   const queryClient = useQueryClient();
-  const invalidateExercises = useExerciseInvalidation();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
       // Presets carry the machine's name and settings.
       queryClient.invalidateQueries({ queryKey: presetKeys.all });
-      // A plate-loaded machine's name counts as equipment for exercises (the
-      // switch may have just changed), and a renamed one was renamed in
-      // exercise equipment too.
-      invalidateExercises();
-      const renamed = saved.exercises_renamed ?? 0;
-      if (renamed > 0) {
-        toast({
-          description: i18n.t('machines.exercisesRenamed', {
-            count: renamed,
-            defaultValue: 'Updated the machine name in {{count}} exercises.',
-            defaultValue_one: 'Updated the machine name in {{count}} exercise.',
-            defaultValue_other:
-              'Updated the machine name in {{count}} exercises.',
-          }),
-        });
-      }
+      // Switching plate loading changes whether linked exercises count it.
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('machines.updated', 'Machine updated.'),
@@ -93,14 +75,14 @@ export const useUpdateGymMachineMutation = () => {
 
 export const useDeleteGymMachineMutation = () => {
   const queryClient = useQueryClient();
-  const invalidateExercises = useExerciseInvalidation();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: (id: string) => deleteGymMachine(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
-      // Linked preset exercises lose the link, and a plate-loaded machine's
-      // name no longer counts as equipment (this also refreshes presets).
-      invalidateExercises();
+      // Linked preset exercises and exercise links lose the machine.
+      queryClient.invalidateQueries({ queryKey: presetKeys.all });
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('machines.deleted', 'Machine deleted.'),
