@@ -1,6 +1,7 @@
 import { getClient } from '../db/poolManager.js';
 import {
   JOURNAL_LIST_MAX_LIMIT,
+  isDayString,
   type CreateJournalEntryRequest,
   type JournalCategory,
   type JournalEntriesQuery,
@@ -9,7 +10,8 @@ import {
 } from '@workspace/shared';
 
 const JOURNAL_ENTRY_COLUMNS = `id, user_id, entry_date::text AS entry_date, category, entry_text,
-  created_at, updated_at`;
+  created_at, updated_at,
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_cursor`;
 
 interface JournalEntryRow {
   id: string;
@@ -18,6 +20,7 @@ interface JournalEntryRow {
   category: string;
   entry_text: string;
   created_at: string | Date;
+  created_at_cursor?: string;
   updated_at: string | Date;
 }
 
@@ -53,10 +56,22 @@ interface JournalCursor {
   id: string;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CURSOR_TIMESTAMP_REGEX =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$/;
+
+function isValidCursorTimestamp(value: string): boolean {
+  if (!CURSOR_TIMESTAMP_REGEX.test(value) || !isDayString(value.slice(0, 10))) {
+    return false;
+  }
+  return Number.isFinite(Date.parse(value.replace(' ', 'T')));
+}
+
 function encodeCursor(row: JournalEntryRow): string {
   const cursor: JournalCursor = {
     entry_date: toDayString(row.entry_date),
-    created_at: toIsoString(row.created_at),
+    created_at: row.created_at_cursor ?? toIsoString(row.created_at),
     id: row.id,
   };
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
@@ -67,19 +82,18 @@ function decodeCursor(cursor: string): JournalCursor {
     const decoded = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8')
     ) as Partial<JournalCursor> | null;
+    const { entry_date, created_at, id } = decoded ?? {};
     if (
-      !decoded ||
-      typeof decoded.entry_date !== 'string' ||
-      typeof decoded.created_at !== 'string' ||
-      typeof decoded.id !== 'string'
+      typeof entry_date !== 'string' ||
+      typeof created_at !== 'string' ||
+      typeof id !== 'string' ||
+      !isDayString(entry_date) ||
+      !isValidCursorTimestamp(created_at) ||
+      !UUID_REGEX.test(id)
     ) {
       throw new Error('shape');
     }
-    return {
-      entry_date: decoded.entry_date,
-      created_at: decoded.created_at,
-      id: decoded.id,
-    };
+    return { entry_date, created_at, id };
   } catch {
     throw Object.assign(new Error('Invalid pagination cursor.'), {
       status: 400,
@@ -92,6 +106,7 @@ async function listJournalEntries(
   authenticatedUserId: string | undefined,
   filters: JournalEntriesQuery
 ): Promise<{ entries: JournalEntryResponse[]; nextCursor: string | null }> {
+  const cursor = filters.cursor ? decodeCursor(filters.cursor) : null;
   const client = await getClient(userId, authenticatedUserId);
   try {
     const conditions: string[] = ['user_id = $1'];
@@ -113,8 +128,7 @@ async function listJournalEntries(
       params.push(`%${escapeLikePattern(search)}%`);
       conditions.push(`entry_text ILIKE $${params.length} ESCAPE '!'`);
     }
-    if (filters.cursor) {
-      const cursor = decodeCursor(filters.cursor);
+    if (cursor) {
       const dateParam = `$${params.length + 1}::date`;
       const createdParam = `$${params.length + 2}::timestamptz`;
       const idParam = `$${params.length + 3}::uuid`;

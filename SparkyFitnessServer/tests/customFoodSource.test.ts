@@ -606,6 +606,27 @@ describe('custom food source admin config', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
+  it('rejects a stale save after the config was deleted', async () => {
+    const saved = await customFoodSourceService.saveCustomFoodSourceConfig(
+      baseConfig(),
+      'admin-1'
+    );
+    await customFoodSourceService.deleteCustomFoodSourceConfig();
+    vi.mocked(
+      customFoodSourceRepository.saveConfigWithGlobalProvider
+    ).mockClear();
+
+    await expect(
+      customFoodSourceService.saveCustomFoodSourceConfig(
+        baseConfig({ baseUpdatedAt: saved.updatedAt ?? undefined }),
+        'admin-1'
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      customFoodSourceRepository.saveConfigWithGlobalProvider
+    ).not.toHaveBeenCalled();
+  });
+
   it('refuses a masked header value when no saved value exists', async () => {
     await expect(
       customFoodSourceService.saveCustomFoodSourceConfig(

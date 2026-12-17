@@ -4,6 +4,8 @@ import { format, parse } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { useImportExerciseHistoryMutation } from '@/hooks/Exercises/useExercises';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { HttpApiError } from '@/api/api';
 import type {
   CsvRow,
   HistoryGroupedExerciseEntry,
@@ -131,6 +133,7 @@ export function useExerciseHistoryImport(
 ) {
   const { t } = useTranslation();
   const { dateFormat, weightUnit, distanceUnit } = usePreferences();
+  const { activeUserId } = useActiveUser();
   const { mutateAsync: importAsCsv } = useImportExerciseHistoryMutation();
 
   const [loading, setLoading] = useState(false);
@@ -566,6 +569,7 @@ export function useExerciseHistoryImport(
     }
 
     setLoading(true);
+    const importOwnerUserId = activeUserId;
     const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
       ...entry,
       entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
@@ -575,7 +579,28 @@ export function useExerciseHistoryImport(
     let completedBatches = 0;
     try {
       for (const batch of batches) {
-        await importAsCsv(batch);
+        let attempt = 0;
+        for (;;) {
+          try {
+            await importAsCsv({
+              entries: batch,
+              ownerUserId: importOwnerUserId,
+            });
+            break;
+          } catch (error: unknown) {
+            if (
+              error instanceof HttpApiError &&
+              error.status === 429 &&
+              attempt < 2
+            ) {
+              attempt += 1;
+              const retryAfterMs = Math.max(1, error.retryAfter ?? 1) * 1000;
+              await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+              continue;
+            }
+            throw error;
+          }
+        }
         completedEntries += batch.length;
         completedBatches += 1;
       }
@@ -594,7 +619,11 @@ export function useExerciseHistoryImport(
         errorMessage = error.message;
       }
       if (completedBatches > 0) {
-        errorMessage += ` ${completedEntries} of ${entries.length} entries were already imported from earlier batches.`;
+        errorMessage += ` ${t(
+          'exercise.importHistoryCSV.partialBatchesImported',
+          '{{completed}} of {{total}} entries were already imported from earlier batches.',
+          { completed: completedEntries, total: entries.length }
+        )}`;
       }
 
       toast({

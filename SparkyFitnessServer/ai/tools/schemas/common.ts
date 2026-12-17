@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDayString } from '@workspace/shared';
 import { VALID_PROVIDER_TYPES } from '../../../constants/foodProviders.js';
 
 // Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
@@ -172,21 +173,20 @@ export function toolDateRangeSpanDays(
 }
 
 /** Returns a validation message when a date range is invalid or too wide. */
-const CANONICAL_DAY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
 export function toolDateRangeError(
   startDate: string,
   endDate: string,
-  maxDays: number = MAX_TOOL_DATE_RANGE_DAYS
+  maxDays: number = MAX_TOOL_DATE_RANGE_DAYS,
+  options: { allowDeferred?: boolean } = {}
 ): string | null {
+  const { allowDeferred = true } = options;
   // Keywords and timestamps are normalized against the user's timezone in
   // execute(); leave their bounds for the handler instead of rejecting a
-  // valid request at the published-schema layer.
-  if (
-    !CANONICAL_DAY_REGEX.test(startDate) ||
-    !CANONICAL_DAY_REGEX.test(endDate)
-  ) {
-    return null;
+  // valid request at the published-schema layer. Execution-time validation
+  // passes allowDeferred: false so any non-canonical value left after
+  // normalization is rejected before a service sees it.
+  if (!isDayString(startDate) || !isDayString(endDate)) {
+    return allowDeferred ? null : 'Dates must be in YYYY-MM-DD format.';
   }
   if (startDate > endDate) {
     return 'start_date must be on or before end_date.';

@@ -1174,6 +1174,20 @@ describe('ranged tool date limits', () => {
       }).success
     ).toBe(true);
     expect(toolDateRangeError('2026-01-01', 'yesterday')).toBeNull();
+    expect(toolDateRangeError('2026-01-01', '2026-01-01t00:00:00')).toBeNull();
+  });
+
+  it('requires canonical dates once normalization has run', () => {
+    expect(
+      toolDateRangeError('2026-01-01', 'yesterday', undefined, {
+        allowDeferred: false,
+      })
+    ).toContain('YYYY-MM-DD');
+    expect(
+      toolDateRangeError('2026-01-01', '2026-01-01', undefined, {
+        allowDeferred: false,
+      })
+    ).toBeNull();
   });
 });
 

@@ -240,6 +240,18 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(variantInserts[0]!.params[5]).toBe(8);
   });
 
+  it('preserves the selected default serving across duplicate rows', async () => {
+    const calls = await runCreateImport([
+      { serving_size: 100, serving_unit: 'g', is_default: true },
+      { serving_size: 100, serving_unit: 'g', is_default: false },
+    ]);
+    const variantInserts = calls.filter((c) =>
+      c.sql.includes('INSERT INTO food_variants')
+    );
+    expect(variantInserts).toHaveLength(1);
+    expect(variantInserts[0]!.params[3]).toBe(true);
+  });
+
   it('rejects added sugars that overflow to Infinity', async () => {
     await expect(
       runCreateImport([

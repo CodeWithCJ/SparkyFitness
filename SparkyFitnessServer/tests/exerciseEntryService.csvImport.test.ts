@@ -33,6 +33,7 @@ vi.mock('../models/activityDetailsRepository', () => ({
   default: {
     createActivityDetail: vi.fn(),
     createActivityDetails: vi.fn(),
+    replaceActivityDetailsForEntry: vi.fn(),
   },
 }));
 vi.mock('../models/preferenceRepository', () => ({
@@ -173,7 +174,7 @@ describe('importExerciseEntriesFromCsv set durations', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('batches activity details through createActivityDetails', async () => {
+  it('replaces CSV custom activity details for each imported entry', async () => {
     await importExerciseEntriesFromCsv(userId, userId, [
       {
         entry_date: '2026-07-01',
@@ -184,8 +185,8 @@ describe('importExerciseEntriesFromCsv set durations', () => {
     ]);
 
     expect(
-      activityDetailsRepository.createActivityDetails
-    ).toHaveBeenCalledWith(userId, [
+      activityDetailsRepository.replaceActivityDetailsForEntry
+    ).toHaveBeenCalledWith(userId, 'entry-1', 'CSV_Import_Custom', [
       expect.objectContaining({
         exercise_entry_id: 'entry-1',
         provider_name: 'CSV_Import_Custom',

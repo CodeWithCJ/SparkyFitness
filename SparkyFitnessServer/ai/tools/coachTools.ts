@@ -631,7 +631,9 @@ export function buildCoachTools(userId: string, tz: string) {
         }
         const rangeError = toolDateRangeError(
           parsed.data.start_date!,
-          parsed.data.end_date || parsed.data.start_date!
+          parsed.data.end_date || parsed.data.start_date!,
+          undefined,
+          { allowDeferred: false }
         );
         if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {

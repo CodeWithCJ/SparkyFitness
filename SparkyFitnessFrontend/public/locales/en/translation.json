@@ -1780,7 +1780,8 @@
       "validationError": "Row {{rowNum}}: Missing required 'entry_date' or 'exercise_name'. Skipping row.",
       "copiedToClipboard": "'{{value}}' copied to clipboard.",
       "importError": "Failed to import exercise history. Please try again.",
-      "partialImportError": "Some entries could not be imported: {{details}}"
+      "partialImportError": "Some entries could not be imported: {{details}}",
+      "partialBatchesImported": "{{completed}} of {{total}} entries were already imported from earlier batches."
     },
     "exerciseSearch": {
       "add": "Add",

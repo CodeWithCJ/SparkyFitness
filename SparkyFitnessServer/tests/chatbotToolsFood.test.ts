@@ -7016,6 +7016,26 @@ describe('get_water_history', () => {
     ).toHaveBeenCalledWith('user-1', start, today);
   });
 
+  it('normalizes a lowercase ISO timestamp to its calendar day', async () => {
+    vi.mocked(
+      measurementRepository.getWaterTotalsByDateRange
+    ).mockResolvedValue([]);
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'get_water_history',
+        start_date: '2020-01-01t00:00:00',
+        end_date: '2020-01-01',
+      },
+      opts
+    );
+
+    expect(result).toContain('No results found.');
+    expect(
+      measurementRepository.getWaterTotalsByDateRange
+    ).toHaveBeenCalledWith('user-1', '2020-01-01', '2020-01-01');
+  });
+
   it('converts totals to oz when the user prefers it', async () => {
     vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
       water_display_unit: 'oz',

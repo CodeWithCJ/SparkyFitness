@@ -316,8 +316,10 @@ async function importExerciseEntriesFromCsvUnlocked(
         Array.isArray(entryGroup.activity_details) &&
         entryGroup.activity_details.length > 0
       ) {
-        await activityDetailsRepository.createActivityDetails(
+        await activityDetailsRepository.replaceActivityDetailsForEntry(
           authenticatedUserId,
+          newEntry.id,
+          'CSV_Import_Custom',
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           entryGroup.activity_details.map((detail: any) => ({
             exercise_entry_id: newEntry.id,

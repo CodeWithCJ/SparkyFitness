@@ -408,7 +408,9 @@ function foodDateRange(
   const date = query.date || undefined;
   const startDate = date || query.start_date || today;
   const endDate = date || query.end_date || startDate;
-  const error = toolDateRangeError(startDate, endDate);
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
   return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
@@ -422,7 +424,9 @@ function waterHistoryDateRange(
   const endDate = query.end_date || today;
   const startDate =
     query.start_date || addDays(endDate, -(MAX_TOOL_DATE_RANGE_DAYS - 1));
-  const error = toolDateRangeError(startDate, endDate);
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
   return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 

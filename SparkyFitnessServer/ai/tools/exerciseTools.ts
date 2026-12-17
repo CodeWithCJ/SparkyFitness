@@ -981,7 +981,9 @@ function exerciseDateRange(
   const date = query.date || undefined;
   const startDate = date || query.start_date || today;
   const endDate = date || query.end_date || startDate;
-  const error = toolDateRangeError(startDate, endDate);
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
   return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
@@ -1003,7 +1005,9 @@ function exerciseProgressDateRange(
     date ||
     query.start_date ||
     addDays(endDate, -(MAX_TOOL_DATE_RANGE_DAYS - 1));
-  const error = toolDateRangeError(startDate, endDate);
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
   return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 

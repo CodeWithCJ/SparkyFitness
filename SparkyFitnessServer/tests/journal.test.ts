@@ -215,6 +215,52 @@ describe('journal repository and service', () => {
     ]);
   });
 
+  it('keeps microsecond precision in continuation cursors', async () => {
+    const preciseCreatedAt = '2026-12-15T08:30:00.123456Z';
+    query.mockResolvedValueOnce({
+      rows: [
+        entryRow({ created_at_cursor: preciseCreatedAt }),
+        entryRow({ id: uuidv4(), entry_date: '2026-12-14' }),
+      ],
+    });
+    const first = await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      limit: 1,
+    });
+    const cursor = JSON.parse(
+      Buffer.from(first.nextCursor!, 'base64url').toString('utf8')
+    );
+    expect(cursor.created_at).toBe(preciseCreatedAt);
+
+    query.mockResolvedValueOnce({ rows: [] });
+    await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
+    expect(query.mock.calls[1]?.[1]).toContain(preciseCreatedAt);
+  });
+
+  it('rejects a malformed cursor before querying', async () => {
+    const encode = (value: unknown) =>
+      Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+    const cursors = [
+      encode({ entry_date: 'bad', created_at: 'bad', id: 'bad' }),
+      encode({ entry_date: '2026-02-30', created_at: CREATED, id: ENTRY_ID }),
+      encode({ entry_date: '2026-12-15', created_at: 'bad', id: ENTRY_ID }),
+      encode({ entry_date: '2026-12-15', created_at: CREATED, id: 'bad' }),
+    ];
+    for (const cursor of cursors) {
+      const res = await request(app).get(
+        `/api/v2/journal?startDate=2026-12-01&endDate=2026-12-15&cursor=${cursor}`
+      );
+      expect(res.statusCode).toBe(400);
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it('rejects missing, reversed and overly wide date ranges', async () => {
     await expect(
       getJournalEntries('user-1', 'user-1', {})

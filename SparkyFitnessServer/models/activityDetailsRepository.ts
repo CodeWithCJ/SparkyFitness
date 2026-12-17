@@ -120,6 +120,54 @@ async function createActivityDetails(userId: any, details: any[]) {
     client.release();
   }
 }
+/**
+ * Replaces the CSV-imported detail rows for an entry. A failed import can be
+ * retried, and createExerciseEntry may update the same entry in place, so
+ * deleting each incoming detail type before inserting keeps retries from
+ * stacking duplicate rows. The delete and inserts share one transaction.
+ */
+async function replaceActivityDetailsForEntry(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  userId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entryId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  providerName: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  details: any[]
+) {
+  if (details.length === 0) return [];
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `activity-details:${entryId}:${providerName}`,
+    ]);
+    const detailTypes = Array.from(
+      new Set(details.map((detail) => detail.detail_type))
+    );
+    for (const detailType of detailTypes) {
+      await _deleteActivityDetailsByEntryIdAndProviderWithClient(
+        client,
+        userId,
+        entryId,
+        providerName,
+        detailType
+      );
+    }
+    const rows = [];
+    for (const detail of details) {
+      rows.push(await _createActivityDetailWithClient(client, detail));
+    }
+    await client.query('COMMIT');
+    return rows;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 /** One provider detail of a synced workout entry, as a sync writes it. */
 interface SyncedActivityDetail {
   exercise_entry_id: string;
@@ -463,6 +511,7 @@ async function deleteActivityDetailsByEntryIdAndProvider(
 }
 export { createActivityDetail };
 export { createActivityDetails };
+export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
@@ -474,6 +523,7 @@ export { _deleteActivityDetailsByEntryIdAndProviderWithClient };
 export default {
   createActivityDetail,
   createActivityDetails,
+  replaceActivityDetailsForEntry,
   replaceActivityDetail,
   _createActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,

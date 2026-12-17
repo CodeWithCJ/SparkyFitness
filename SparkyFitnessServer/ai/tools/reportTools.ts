@@ -224,7 +224,12 @@ export function buildReportTools(userId: string, tz: string) {
           return formatZodError(parsed.error);
         }
         const range = reportDateRange(parsed.data, tz);
-        const rangeError = toolDateRangeError(range.startDate, range.endDate);
+        const rangeError = toolDateRangeError(
+          range.startDate,
+          range.endDate,
+          undefined,
+          { allowDeferred: false }
+        );
         if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {
           const data = await getDailyReport(userId, tz, parsed.data);

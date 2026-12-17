@@ -532,7 +532,10 @@ export async function saveCustomFoodSourceConfig(
   const currentVersion = existing
     ? new Date(existing.updated_at).toISOString()
     : undefined;
-  if (existing && validated.baseUpdatedAt !== currentVersion) {
+  if (
+    (existing && validated.baseUpdatedAt !== currentVersion) ||
+    (!existing && validated.baseUpdatedAt !== undefined)
+  ) {
     throw new CustomFoodSourceError(
       'Custom food source configuration changed. Reload it and try again.',
       409

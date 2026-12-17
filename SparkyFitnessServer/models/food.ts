@@ -1839,7 +1839,7 @@ async function createFoodsInBulk(
       if (existingIndex !== undefined) {
         const existing = pendingVariantInserts[existingIndex]!;
         existing.variant = mergePendingVariant(existing.variant, variant);
-        existing.isDefault = isDefault;
+        existing.isDefault = existing.isDefault || isDefault;
         return;
       }
       pendingVariantIndexByKey.set(key, pendingVariantInserts.length);

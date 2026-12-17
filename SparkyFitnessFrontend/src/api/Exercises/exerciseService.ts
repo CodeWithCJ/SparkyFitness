@@ -330,11 +330,16 @@ export const importExercisesFromJson = async (
   return lastResult;
 };
 export const importExerciseHistory = async (
-  entries: HistoryImportEntry[]
+  entries: HistoryImportEntry[],
+  ownerUserId?: string | null
 ): Promise<unknown> => {
   return apiCall('/exercise-entries/import-history-csv', {
     method: 'POST',
     body: { entries },
+    headers: ownerUserId
+      ? { 'x-on-behalf-of-user-id': ownerUserId }
+      : undefined,
+    suppressErrorToast: true,
   });
 };
 
