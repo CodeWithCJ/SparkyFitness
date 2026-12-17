@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GarminLoginRequest(BaseModel):
@@ -55,4 +55,5 @@ class PushCourseRequest(BaseModel):
     tokens: str
     name: str
     activity: str = "run"
-    points: list[CoursePoint]
+    # Matches the cap on a stored route; refused before login or thinning.
+    points: list[CoursePoint] = Field(max_length=2000)
