@@ -198,7 +198,10 @@ describe('gymMachineRepository', () => {
   it('renames a plate-loaded machine in the exercise tags', async () => {
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
-        return { rows: [{ name: 'Leg press' }], rowCount: 1 };
+        return {
+          rows: [{ name: 'Leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
       }
       if (sql.includes('FROM gym_machines gm')) {
         return {
@@ -227,6 +230,63 @@ describe('gymMachineRepository', () => {
       [JSON.stringify(['Linear leg press', 'machine'])],
       'user-1',
     ]);
+  });
+
+  it('does not retag when a machine is switched to plate loaded and renamed in one save', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
+        return {
+          rows: [{ name: 'Leg press', plate_loaded: false }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('FROM gym_machines gm')) {
+        return {
+          rows: [{ ...row, name: 'Sled R2', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    const saved = await updateGymMachine('user-1', 'machine-1', {
+      name: 'Sled R2',
+      plate_loaded: true,
+    });
+    expect(saved?.exercises_renamed).toBe(0);
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes('FROM exercises'))
+    ).toBe(false);
+  });
+
+  it('refuses a delegate renaming a plate-loaded machine and rolls back', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
+        return {
+          rows: [{ name: 'Leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('FROM gym_machines gm')) {
+        return {
+          rows: [{ ...row, name: 'Linear leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('id <> $2')) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    });
+    await expect(
+      updateGymMachine(
+        'user-1',
+        'machine-1',
+        { name: 'Linear leg press' },
+        'delegate-1'
+      )
+    ).rejects.toThrow('Only the owner can rename');
+    expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes('FROM exercises'))
+    ).toBe(false);
   });
 
   it('refuses a plate-loaded machine named after built-in equipment and rolls back', async () => {

@@ -1,4 +1,5 @@
 import {
+  barNameKey,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
   deriveExerciseModality,
   type HealthActivityType,
@@ -26,6 +27,41 @@ import {
   normalizeToStringArray,
 } from '../utils/exerciseJsonFields.js';
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
+
+/**
+ * A run of what JavaScript's `\s` matches, as a Postgres regex: Postgres's own
+ * `\s` follows the database locale and misses a no-break space (U+00A0).
+ */
+const JS_WHITESPACE_RUN =
+  '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+';
+
+/**
+ * The exercise list equipment filter: an exercise matches when one of its
+ * tags equals one of `values` ignoring case and repeated spaces (shared
+ * `barNameKey`), as bar and machine names are matched everywhere else, so a
+ * tag typed "safety squat bar" still counts as the bar "Safety squat bar".
+ */
+function equipmentFilterSql(
+  values: readonly string[],
+  firstParam: number
+): { clause: string; params: string[] } {
+  const params = values.map(barNameKey);
+  const placeholders = params.map((_, i) => `$${firstParam + i}`).join(',');
+  return {
+    clause: `EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(
+        CASE jsonb_typeof(equipment::jsonb)
+          WHEN 'array' THEN equipment::jsonb
+          WHEN 'string' THEN jsonb_build_array(equipment::jsonb)
+          ELSE '[]'::jsonb
+        END
+      ) AS tag
+      WHERE lower(btrim(regexp_replace(tag, '${JS_WHITESPACE_RUN}', ' ', 'g'))) = ANY(ARRAY[${placeholders}])
+    )`,
+    params,
+  };
+}
+
 /**
  * How a request's `health_activity_type` (#1750) is written. Omitted keeps the
  * stored value; null, '' or 'automatic' clears it back to Automatic; a known
@@ -211,10 +247,9 @@ async function getExercisesWithPagination(
       whereClauses.push('user_id IS NULL');
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
+      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      whereClauses.push(equipment.clause);
+      queryParams.push(...equipment.params);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
@@ -311,10 +346,9 @@ async function countExercises(
       whereClauses.push('user_id IS NULL');
     }
     if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
+      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      whereClauses.push(equipment.clause);
+      queryParams.push(...equipment.params);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
@@ -425,11 +459,9 @@ async function searchExercises(
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
+      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      whereClauses.push(equipment.clause);
+      queryParams.push(...equipment.params);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
@@ -523,11 +555,9 @@ async function searchExercisesPaginated(
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
+      const equipment = equipmentFilterSql(equipmentFilter, paramIndex);
+      whereClauses.push(equipment.clause);
+      queryParams.push(...equipment.params);
       paramIndex += equipmentFilter.length;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {

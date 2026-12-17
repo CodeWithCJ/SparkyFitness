@@ -136,6 +136,44 @@ describe('exercise model search query builder', () => {
     ]);
   });
 
+  it('matches equipment tags ignoring case and repeated spaces in every query', async () => {
+    const equipment = ['Barbell', 'Safety  Squat Bar '];
+    await exerciseDb.getExercisesWithPagination(
+      'user-1',
+      null,
+      null,
+      null,
+      equipment,
+      [],
+      10,
+      0
+    );
+    await exerciseDb.countExercises('user-1', null, null, null, equipment, []);
+    await exerciseDb.searchExercises(null, 'user-1', equipment, []);
+    await exerciseDb.searchExercisesPaginated(
+      null,
+      'user-1',
+      equipment,
+      [],
+      10,
+      0
+    );
+    const filterCalls = mockClient.query.mock.calls.filter(([sql]: [string]) =>
+      sql.includes('jsonb_array_elements_text')
+    );
+    expect(filterCalls.length).toBeGreaterThanOrEqual(4);
+    for (const [sql, params] of filterCalls) {
+      expect(sql).not.toContain('equipment::jsonb ?|');
+      // JavaScript's \s, so a no-break space matches as barNameKey reads it.
+      expect(sql).toContain(
+        "lower(btrim(regexp_replace(tag, '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+', ' ', 'g')))"
+      );
+      expect(params).toEqual(
+        expect.arrayContaining(['barbell', 'safety squat bar'])
+      );
+    }
+  });
+
   describe('countExercises', () => {
     it('uses split terms but does not push exact match parameter for counting', async () => {
       await exerciseDb.countExercises(

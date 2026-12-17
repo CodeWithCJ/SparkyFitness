@@ -186,7 +186,7 @@ export async function updateGymMachine(
   try {
     await client.query('BEGIN');
     const before = await client.query(
-      'SELECT name FROM gym_machines WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      'SELECT name, plate_loaded FROM gym_machines WHERE id = $1 AND user_id = $2 FOR UPDATE',
       [machineId, userId]
     );
     if (before.rowCount === 0) {
@@ -194,6 +194,9 @@ export async function updateGymMachine(
       return null;
     }
     const oldName = String(before.rows[0].name);
+    // Exercise tags named this machine only while it was plate loaded; before
+    // that, its old name may be a bar's, so switching on never retags.
+    const wasPlateLoaded = Boolean(before.rows[0].plate_loaded);
     await client.query(
       `UPDATE gym_machines SET
          name = CASE WHEN $3::boolean THEN $4 ELSE name END,
@@ -247,7 +250,7 @@ export async function updateGymMachine(
       await assertNoBarNameClash(client, userId, machine.name);
     }
     let exercisesRenamed = 0;
-    if (machine && data.name !== undefined) {
+    if (machine && wasPlateLoaded && data.name !== undefined) {
       const others = await client.query(
         `SELECT name, plate_loaded FROM gym_machines
           WHERE user_id = $1 AND id <> $2`,
@@ -263,6 +266,13 @@ export async function updateGymMachine(
         }))
       );
       if (renames) {
+        // Exercises are the owner's to write, so a delegate's rename could
+        // not move the tags and would leave them on the old name.
+        if ((authenticatedUserId ?? userId) !== userId) {
+          throw new ValidationError(
+            'Only the owner can rename a plate-loaded machine, because the rename also updates their exercises'
+          );
+        }
         exercisesRenamed = await renameEquipmentTagsOnExercises(
           client,
           userId,

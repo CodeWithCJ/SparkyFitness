@@ -479,7 +479,9 @@ export function barNameKey(name: string): string {
 /**
  * The bar an exercise names in its equipment: the first bar, in the person's
  * order, whose typed name equals one of the tags. Bars without a typed name
- * never match (the built-in kinds are found by `suggestBar`'s rules).
+ * never match (the built-in kinds are found by `suggestBar`'s rules), and
+ * neither does one saved earlier under a built-in name ("Barbell"), so a
+ * generic tag stays generic.
  */
 export function barNamedInEquipment<T extends NamedBar>(
   equipment: EquipmentTags,
@@ -490,8 +492,12 @@ export function barNamedInEquipment<T extends NamedBar>(
   tags.delete('');
   if (tags.size === 0) return null;
   return (
-    bars.find((bar) => bar.name != null && tags.has(barNameKey(bar.name))) ??
-    null
+    bars.find(
+      (bar) =>
+        bar.name != null &&
+        tags.has(barNameKey(bar.name)) &&
+        !isBuiltInEquipmentName(bar.name)
+    ) ?? null
   );
 }
 
@@ -505,7 +511,7 @@ export function usesBarbell(
 ): boolean {
   const list = equipmentItems(equipment);
   const generic = list.some((item) => {
-    const name = item.toLowerCase();
+    const name = barNameKey(item);
     return name.includes('barbell') || EZ_BAR.test(name) || TRAP_BAR.test(name);
   });
   return generic || barNamedInEquipment(list, bars) != null;
@@ -523,7 +529,7 @@ export function suggestBar<T extends { kind: BarKind; name?: string | null }>(
   if (bars.length === 0) return null;
   const named = barNamedInEquipment(equipment, bars);
   if (named) return named;
-  const list = equipmentItems(equipment).map((e) => e.toLowerCase());
+  const list = equipmentItems(equipment).map(barNameKey);
   const wants: BarKind = list.some((e) => TRAP_BAR.test(e))
     ? 'trap'
     : list.some((e) => EZ_BAR.test(e))

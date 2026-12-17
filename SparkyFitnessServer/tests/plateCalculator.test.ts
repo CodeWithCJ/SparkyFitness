@@ -329,6 +329,26 @@ describe('bars named in equipment', () => {
     expect(barNamedInEquipment(['Rogue Ohio'], null)).toBeNull();
   });
 
+  it('keeps a generic tag generic for a bar saved earlier under a built-in name', () => {
+    const legacy: PlateBar[] = [
+      { id: 'old', name: 'Barbell', kind: 'other', weight: 15 },
+      ...bars,
+    ];
+    expect(barNamedInEquipment(['Barbell'], legacy)).toBeNull();
+    expect(suggestBar(['Barbell'], legacy)?.id).toBe('b1');
+  });
+
+  it('reads generic EZ and trap tags ignoring repeated spaces', () => {
+    const legacy: PlateBar[] = [
+      { id: 'old-ez', name: 'EZ Bar', kind: 'ez', weight: 8 },
+      ...bars,
+    ];
+    expect(usesBarbell(['EZ  Bar'], legacy)).toBe(true);
+    expect(usesBarbell([' Trap   bar '], bars)).toBe(true);
+    expect(suggestBar(['EZ  Bar'], bars)?.id).toBe('b3');
+    expect(suggestBar(['trap  bar'], bars)?.id).toBe('b2');
+  });
+
   it('puts a named bar ahead of the trap, EZ and barbell rules', () => {
     expect(suggestBar(['Trap bar', 'Safety squat bar'], bars)?.id).toBe('ssb');
     expect(
