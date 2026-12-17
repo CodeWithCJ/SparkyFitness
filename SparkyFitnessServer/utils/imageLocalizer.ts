@@ -125,13 +125,17 @@ async function localizeImages(
           return;
         }
         try {
-          localized[index] = await downloadImage(image, entityId, domain, {
-            deadlineAt: options.deadlineAt,
-            maxBytes: options.budget?.remainingBytes,
-            onBytes: (bytes) => {
-              if (options.budget) options.budget.remainingBytes -= bytes;
-            },
-          });
+          const hasOptions =
+            options.deadlineAt !== undefined || options.budget !== undefined;
+          localized[index] = hasOptions
+            ? await downloadImage(image, entityId, domain, {
+                deadlineAt: options.deadlineAt,
+                maxBytes: options.budget?.remainingBytes,
+                onBytes: (bytes) => {
+                  if (options.budget) options.budget.remainingBytes -= bytes;
+                },
+              })
+            : await downloadImage(image, entityId, domain);
           changed = true;
         } catch (error) {
           const message =
