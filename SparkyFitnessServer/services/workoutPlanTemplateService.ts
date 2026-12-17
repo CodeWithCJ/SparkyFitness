@@ -17,6 +17,7 @@ import {
   addDays,
   compareDays,
   dayOfWeek,
+  isDayString,
   EXERCISE_ENTRY_MAX_SETS,
   MAX_PLAN_ASSIGNMENTS,
   WORKOUT_PLAN_MAX_GENERATED_SETS,
@@ -71,10 +72,20 @@ export interface UpdateWorkoutPlanTemplateInput {
 }
 
 function toDayString(value: string | Date | null | undefined): string | null {
-  if (!value) return null;
-  return value instanceof Date
-    ? value.toISOString().slice(0, 10)
-    : String(value).slice(0, 10);
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    const day = value.toISOString().slice(0, 10);
+    return isDayString(day) ? day : null;
+  }
+  const day = String(value).trim();
+  return isDayString(day) ? day : null;
+}
+
+function invalidWorkoutPlanDateError(field: 'start_date' | 'end_date'): Error {
+  return Object.assign(new Error(`${field} must be a YYYY-MM-DD date.`), {
+    status: 400,
+  });
 }
 
 function assertWorkoutPlanDateRange(
@@ -82,11 +93,27 @@ function assertWorkoutPlanDateRange(
   endDate: string | Date | null | undefined,
   today: string
 ): void {
+  const hasStart =
+    startDate !== null &&
+    startDate !== undefined &&
+    !(typeof startDate === 'string' && startDate.trim() === '');
+  const hasEnd =
+    endDate !== null &&
+    endDate !== undefined &&
+    !(typeof endDate === 'string' && endDate.trim() === '');
+  let start = today;
+  if (hasStart) {
+    const parsedStart = toDayString(startDate);
+    if (!parsedStart) throw invalidWorkoutPlanDateError('start_date');
+    start = parsedStart;
+  }
+  if (!hasEnd) return;
   const end = toDayString(endDate);
-  if (!end) return;
-  const start = toDayString(startDate) ?? today;
+  if (!end) throw invalidWorkoutPlanDateError('end_date');
   const rangeError = toolDateRangeError(start, end);
-  if (rangeError) throw new Error(rangeError);
+  if (rangeError) {
+    throw Object.assign(new Error(rangeError), { status: 400 });
+  }
 }
 
 function countPresetSets(
@@ -250,6 +277,7 @@ function assertGeneratedSetBudget(params: {
     const weight = params.weights.get(assignment) ?? 0;
     setsByWeekday.set(dow, (setsByWeekday.get(dow) ?? 0) + weight);
   }
+  if (setsByWeekday.size === 0) return;
   let plannedSets = 0;
   for (
     let day = windowStart;

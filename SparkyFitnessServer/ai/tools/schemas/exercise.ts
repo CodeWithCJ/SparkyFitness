@@ -114,7 +114,13 @@ const searchExercisesSchema = z
         "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
       ),
     equipment: z
-      .union([z.string(), z.array(z.string())])
+      .preprocess(
+        splitNameList,
+        z.union([
+          z.string().trim().min(1).max(100),
+          z.array(z.string().trim().min(1).max(100)).max(20),
+        ])
+      )
       .optional()
       .describe(
         "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
@@ -1345,7 +1351,10 @@ export const manageExerciseInput = z.object({
     .optional()
     .describe("Muscle group filter (e.g., 'Chest')"),
   equipment: z
-    .union([z.string(), z.array(z.string())])
+    .union([
+      z.string().trim().max(500),
+      z.array(z.string().trim().min(1).max(100)).max(20),
+    ])
     .optional()
     .describe(
       "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"

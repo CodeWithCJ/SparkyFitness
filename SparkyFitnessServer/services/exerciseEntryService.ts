@@ -44,37 +44,16 @@ import {
   type HrSample,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
-const IMPORT_MAX_CONCURRENT_GLOBAL = 2;
-const IMPORT_MAX_CONCURRENT_PER_USER = 1;
-let activeImportCount = 0;
-const activeImportsByUser = new Map<string, number>();
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
+const exerciseImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another exercise import is already running. Please try again shortly.',
+});
 
-async function withImportSlot<T>(
-  userId: string,
-  run: () => Promise<T>
-): Promise<T> {
-  const userCount = activeImportsByUser.get(userId) ?? 0;
-  if (
-    activeImportCount >= IMPORT_MAX_CONCURRENT_GLOBAL ||
-    userCount >= IMPORT_MAX_CONCURRENT_PER_USER
-  ) {
-    const error = new Error(
-      'Another exercise import is already running. Please try again shortly.'
-    );
-    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
-    error.status = 429;
-    throw error;
-  }
-  activeImportCount++;
-  activeImportsByUser.set(userId, userCount + 1);
-  try {
-    return await run();
-  } finally {
-    activeImportCount--;
-    const next = (activeImportsByUser.get(userId) ?? 1) - 1;
-    if (next <= 0) activeImportsByUser.delete(userId);
-    else activeImportsByUser.set(userId, next);
-  }
+function withImportSlot<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  return exerciseImportSlots.run(userId, () => run());
 }
 
 async function importExerciseEntriesFromCsvUnlocked(

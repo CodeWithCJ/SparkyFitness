@@ -186,6 +186,30 @@ describe('exercise model search query builder', () => {
   });
 
   describe('searchExercisesPaginated', () => {
+    it('passes equipment filters as one bounded text[] parameter', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({ rows: [] });
+      const huge = Array.from({ length: 500 }, (_, index) => `eq-${index}`);
+
+      await exerciseDb.searchExercisesPaginated(
+        null,
+        'user-1',
+        huge,
+        undefined,
+        10,
+        0
+      );
+
+      const [countSql, countParams] = mockClient.query.mock.calls[0];
+      expect(countSql).toContain('equipment::jsonb ?| $1::text[]');
+      expect(countParams).toEqual([huge.slice(0, 20)]);
+
+      const [selectSql, selectParams] = mockClient.query.mock.calls[1];
+      expect(selectSql).toContain('equipment::jsonb ?| $1::text[]');
+      expect(selectParams).toEqual([huge.slice(0, 20), 10, 0]);
+    });
+
     it('combines split search, counting, and paginated queries correctly', async () => {
       // Mock first query (COUNT) and second query (SELECT)
       mockClient.query

@@ -627,6 +627,36 @@ describe('workoutPlanTemplateService', () => {
     });
   });
 
+  describe('workout-plan date validation', () => {
+    it('rejects a non-canonical end date instead of looping over a huge range', async () => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateOwnerId
+      ).mockResolvedValue(USER_ID);
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateById
+      ).mockResolvedValue({
+        id: TEMPLATE_ID,
+        user_id: USER_ID,
+        plan_name: 'Existing Plan',
+        is_active: true,
+        schedule_type: 'weekly',
+        entry_mode: 'prefill',
+        start_date: '2026-09-10',
+        end_date: null,
+        assignments: [],
+      });
+
+      await expect(
+        workoutPlanTemplateService.updateWorkoutPlanTemplate(
+          USER_ID,
+          TEMPLATE_ID,
+          { end_date: '9999-1-1' }
+        )
+      ).rejects.toThrow('end_date must be a YYYY-MM-DD date.');
+      expect(updateWorkoutPlanTemplateWithClient).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateWorkoutPlanTemplate - generated budget preflight', () => {
     it('rejects an over-budget prefill update before deleting or updating the plan', async () => {
       vi.mocked(

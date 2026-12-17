@@ -102,8 +102,47 @@ describe('localizeImages', () => {
     expect(mockDownloadImage).toHaveBeenCalledWith(
       'https://cdn.example.com/b.png',
       'food-1',
+      'foods',
+      expect.objectContaining({
+        deadlineAt: expect.any(Number),
+        maxBytes: 10 * 1024 * 1024,
+        onBytes: expect.any(Function),
+      })
+    );
+  });
+
+  it('applies a default deadline and byte budget when no options are passed', async () => {
+    const seen: number[] = [];
+    mockDownloadImage.mockImplementation(
+      async (
+        _url: string,
+        _entityId: string,
+        _domain?: string,
+        options?: { maxBytes?: number; onBytes?: (bytes: number) => void }
+      ) => {
+        seen.push(options?.maxBytes ?? 0);
+        options?.onBytes?.(10 * 1024 * 1024);
+        return '/uploads/foods/food-1/x.png';
+      }
+    );
+
+    const result = await localizeImages(
+      Array.from(
+        { length: 6 },
+        (_, index) => `https://cdn.example.com/${index}.png`
+      ),
+      'food-1',
       'foods'
     );
+
+    expect(result).toHaveLength(6);
+    expect(seen).toEqual([
+      10 * 1024 * 1024,
+      10 * 1024 * 1024,
+      10 * 1024 * 1024,
+      10 * 1024 * 1024,
+      10 * 1024 * 1024,
+    ]);
   });
 
   it('keeps the remote URL when the download is rejected', async () => {

@@ -202,6 +202,19 @@ describe('sparky_manage_exercise validation', () => {
 });
 
 describe('search_exercises', () => {
+  it('rejects an equipment filter array longer than 20 items', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'search_exercises',
+        searchTerm: 'row',
+        equipment: Array.from({ length: 21 }, (_, index) => `eq-${index}`),
+      },
+      opts
+    );
+    expect(String(result)).toMatch(/equipment/);
+    expect(exerciseService.searchExercisesPaginated).not.toHaveBeenCalled();
+  });
+
   it('passes each listed equipment name as a filter of its own', async () => {
     vi.mocked(exerciseService.searchExercisesPaginated).mockResolvedValue({
       exercises: [],

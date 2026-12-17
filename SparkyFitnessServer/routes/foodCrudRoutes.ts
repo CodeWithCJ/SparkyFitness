@@ -47,7 +47,22 @@ import {
 const router = express.Router();
 const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
+const foodCreateRateLimiter = createUserRateLimiter(60, 60_000);
 const foodImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+
+const enforceFoodCreateRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = foodCreateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many food creations. Please try again shortly.' });
+    return;
+  }
+  next();
+};
 
 const enforceFoodUpdateRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = foodUpdateRateLimiter.hit(
@@ -251,57 +266,64 @@ router.get('/', authenticate, async (req, res, next) => {
  *       403:
  *         description: User does not have permission to create a food.
  */
-router.post('/', authenticate, uploadImages, async (req, res, next) => {
-  try {
-    const body = parseFoodBody(req);
-    // A name is required by the foods table; reject here so the caller gets a
-    // 400 rather than a constraint violation from the insert.
-    if (typeof body.name !== 'string' || body.name.trim() === '') {
-      return res.status(400).json({ error: 'Food name is required.' });
-    }
-    // Replay key from the mobile offline queue; a repeat creates nothing new.
-    if (body.client_id !== undefined && body.client_id !== null) {
-      if (!clientRequestIdSchema.safeParse(body.client_id).success) {
-        return res.status(400).json({ error: 'client_id must be a uuid.' });
+// codeql[js/missing-rate-limiting] enforceFoodCreateRateLimit (createUserRateLimiter) bounds per-user creations; CodeQL only recognizes express-rate-limit.
+router.post(
+  '/',
+  authenticate,
+  enforceFoodCreateRateLimit,
+  uploadImages,
+  async (req, res, next) => {
+    try {
+      const body = parseFoodBody(req);
+      // A name is required by the foods table; reject here so the caller gets a
+      // 400 rather than a constraint violation from the insert.
+      if (typeof body.name !== 'string' || body.name.trim() === '') {
+        return res.status(400).json({ error: 'Food name is required.' });
       }
-    }
-    const foodData = {
-      ...body,
-      name: body.name,
-      user_id: req.userId, // Ensure user_id is set for the food
-    };
+      // Replay key from the mobile offline queue; a repeat creates nothing new.
+      if (body.client_id !== undefined && body.client_id !== null) {
+        if (!clientRequestIdSchema.safeParse(body.client_id).success) {
+          return res.status(400).json({ error: 'client_id must be a uuid.' });
+        }
+      }
+      const foodData = {
+        ...body,
+        name: body.name,
+        user_id: req.userId, // Ensure user_id is set for the food
+      };
 
-    const newFood = await foodService.createFood(req.userId, foodData);
+      const newFood = await foodService.createFood(req.userId, foodData);
 
-    // Files were staged before the food had an id; move them in now and
-    // persist the resulting web paths alongside any images already set.
-    const uploadedPaths = await finalizeUploadedImages(
-      stagedFilesFrom(req),
-      'foods',
-      newFood.id
-    );
-    if (uploadedPaths.length > 0) {
-      // The client's `images` array carries __new__<n> placeholders marking
-      // where each upload belongs, so a reordered list keeps its order.
-      const merged = applyImageOrder(newFood.images, uploadedPaths);
-      const updated = await foodService.updateFood(req.userId, newFood.id, {
-        images: merged,
-      });
-      newFood.images = updated?.images ?? merged;
-    }
+      // Files were staged before the food had an id; move them in now and
+      // persist the resulting web paths alongside any images already set.
+      const uploadedPaths = await finalizeUploadedImages(
+        stagedFilesFrom(req),
+        'foods',
+        newFood.id
+      );
+      if (uploadedPaths.length > 0) {
+        // The client's `images` array carries __new__<n> placeholders marking
+        // where each upload belongs, so a reordered list keeps its order.
+        const merged = applyImageOrder(newFood.images, uploadedPaths);
+        const updated = await foodService.updateFood(req.userId, newFood.id, {
+          images: merged,
+        });
+        newFood.images = updated?.images ?? merged;
+      }
 
-    res.status(201).json(newFood);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+      res.status(201).json(newFood);
+    } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    } finally {
+      await cleanupStagedImages(req);
     }
-    next(error);
-  } finally {
-    await cleanupStagedImages(req);
   }
-});
+);
 /**
  * @swagger
  * /foods/foods-paginated:

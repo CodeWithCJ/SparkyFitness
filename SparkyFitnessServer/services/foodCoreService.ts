@@ -35,6 +35,7 @@ import {
   removeEntityImageDir,
 } from '../middleware/imageUpload.js';
 import { resolveImageInput, toImageArray } from '../utils/imageLocalizer.js';
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
 import {
   alcoholGramsForServing,
@@ -1203,10 +1204,12 @@ async function getFoodDeletionImpact(
     throw error;
   }
 }
-const FOOD_IMPORT_MAX_CONCURRENT_GLOBAL = 2;
-const FOOD_IMPORT_MAX_CONCURRENT_PER_USER = 1;
-let activeFoodImportCount = 0;
-const activeFoodImportsByUser = new Map<string, number>();
+const foodImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another food import is already running. Please try again shortly.',
+});
 
 function foodImportError(message: string, status: number): Error {
   const error = new Error(message) as Error & { status?: number };
@@ -1214,36 +1217,11 @@ function foodImportError(message: string, status: number): Error {
   return error;
 }
 
-async function withFoodImportSlot<T>(
+function withFoodImportSlot<T>(
   userId: string,
   run: (release: () => void) => Promise<T>
 ): Promise<T> {
-  const userCount = activeFoodImportsByUser.get(userId) ?? 0;
-  if (
-    activeFoodImportCount >= FOOD_IMPORT_MAX_CONCURRENT_GLOBAL ||
-    userCount >= FOOD_IMPORT_MAX_CONCURRENT_PER_USER
-  ) {
-    throw foodImportError(
-      'Another food import is already running. Please try again shortly.',
-      429
-    );
-  }
-  activeFoodImportCount++;
-  activeFoodImportsByUser.set(userId, userCount + 1);
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    activeFoodImportCount--;
-    const next = (activeFoodImportsByUser.get(userId) ?? 1) - 1;
-    if (next <= 0) activeFoodImportsByUser.delete(userId);
-    else activeFoodImportsByUser.set(userId, next);
-  };
-  try {
-    return await run(release);
-  } finally {
-    release();
-  }
+  return foodImportSlots.run(userId, run);
 }
 
 async function importFoodsInBulkUnlocked(
