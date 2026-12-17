@@ -90,13 +90,13 @@ class StrengthExercise(BaseModel):
 class PushStrengthWorkoutRequest(BaseModel):
     user_id: str
     tokens: str
-    name: str
+    name: str = Field(max_length=255)
     date: str  # YYYY-MM-DD, the day to schedule it on
     exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
 
 
 class StrengthPlanItem(BaseModel):
-    name: str
+    name: str = Field(max_length=255)
     dates: list[str] = Field(max_length=120)  # YYYY-MM-DD, every day to schedule it on
     exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
 
