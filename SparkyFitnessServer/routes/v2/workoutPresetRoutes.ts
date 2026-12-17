@@ -8,6 +8,7 @@ import { authenticate } from '../../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import {
   SuggestedTargetsPresetNotFoundError,
+  SuggestedTargetsPresetTooLargeError,
   getSuggestedSetTargets,
 } from '../../services/suggestedSetTargetsService.js';
 import { log } from '../../config/logging.js';
@@ -32,8 +33,13 @@ router.use(authenticate);
  *
  *       Weights are kg in `weight_kg` and in the account's unit (`weight_unit`) in `weight`; durations are
  *       seconds and distances km. Each exercise carries the progression engine's `status`, the adaptive
- *       adjustment that was applied, the kg step added (`increment_kg`) and the deload factor, as ids and
- *       numbers for the client to word.
+ *       adjustment that was applied, the nominal kg step (`increment_kg`) and the deload factor, as ids and
+ *       numbers for the client to word. `increment_kg` is the step before the weight is put on a loadable
+ *       value: on a machine stack the set goes up to the next position, so the actual increase can be larger
+ *       (40 kg with a 2.5 kg step on a 5 kg stack becomes 45 kg); the sets carry the resolved weights.
+ *
+ *       A preset with more than 100 different exercises, or more than 5,000 sets once Tabata/EMOM rounds are
+ *       added, is refused with 400.
  *
  *       The mobile app keeps two settings on the phone ("Use planned values as placeholders" and the warm-up
  *       rounding), so the server uses their defaults; `settings` says which values were used.
@@ -58,7 +64,7 @@ router.use(authenticate);
  *       200:
  *         description: The preset's suggested targets, one item per preset exercise in preset order.
  *       400:
- *         description: Invalid id or excludePresetEntryId.
+ *         description: Invalid id or excludePresetEntryId, or a preset too large to work out.
  *       401:
  *         description: Unauthenticated.
  *       403:
@@ -96,6 +102,10 @@ const suggestedTargetsHandler: RequestHandler = async (req, res, next) => {
   } catch (error: unknown) {
     if (error instanceof SuggestedTargetsPresetNotFoundError) {
       res.status(404).json({ error: error.message });
+      return;
+    }
+    if (error instanceof SuggestedTargetsPresetTooLargeError) {
+      res.status(400).json({ error: error.message });
       return;
     }
     if (error instanceof Error && error.name === 'ZodError') {

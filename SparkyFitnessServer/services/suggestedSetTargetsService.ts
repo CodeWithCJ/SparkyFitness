@@ -1,6 +1,7 @@
 import {
   DEFAULT_WARMUP_DUMBBELL_ROUNDING,
   DEFAULT_WARMUP_PLATE_ROUNDING,
+  EXERCISE_STATS_BATCH_MAX_ITEMS,
   buildPresetStartExercises,
   earlierSessionSetsOf,
   expandTimedFormatSets,
@@ -72,6 +73,57 @@ export class SuggestedTargetsPresetNotFoundError extends Error {
 }
 
 /**
+ * The most distinct exercises one request reads history for (three queries
+ * each), the same bound as the stats batch.
+ */
+export const SUGGESTED_TARGETS_MAX_EXERCISES = EXERCISE_STATS_BATCH_MAX_ITEMS;
+/**
+ * The most sets one request builds once Tabata/EMOM rounds are added. Real
+ * presets have a few dozen; a four-hour EMOM of twenty exercises still fits.
+ */
+export const SUGGESTED_TARGETS_MAX_SETS = 5000;
+
+export class SuggestedTargetsPresetTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SuggestedTargetsPresetTooLargeError';
+  }
+}
+
+/**
+ * Refuses a preset too large to work out, before anything is built: too many
+ * distinct exercises, or more sets than the limit once expanded. The set count
+ * is an upper bound (each exercise counted at its sets, at least one, or at
+ * its Tabata/EMOM rounds), so a stored time cap of any size is caught.
+ */
+function assertPresetSize(preset: WorkoutPresetResponse): void {
+  const distinctExercises = new Set(
+    preset.exercises.map((exercise) => exercise.exercise_id)
+  ).size;
+  if (distinctExercises > SUGGESTED_TARGETS_MAX_EXERCISES) {
+    throw new SuggestedTargetsPresetTooLargeError(
+      `Suggested targets support at most ${SUGGESTED_TARGETS_MAX_EXERCISES} different exercises per preset.`
+    );
+  }
+  const rounds =
+    preset.workout_format === 'tabata'
+      ? 8
+      : preset.workout_format === 'emom' &&
+          typeof preset.time_cap_seconds === 'number'
+        ? Math.floor(preset.time_cap_seconds / 60)
+        : 0;
+  let sets = 0;
+  for (const exercise of preset.exercises) {
+    sets += Math.max(exercise.sets.length, 1, rounds);
+    if (sets > SUGGESTED_TARGETS_MAX_SETS) {
+      throw new SuggestedTargetsPresetTooLargeError(
+        `Suggested targets support at most ${SUGGESTED_TARGETS_MAX_SETS} sets per preset, Tabata and EMOM rounds included.`
+      );
+    }
+  }
+}
+
+/**
  * The suggested weight and reps of every set of a preset (#4172), worked out
  * the way the mobile app's live start does: the same sets
  * (`buildPresetStartExercises`, Tabata/EMOM rounds included), the preset's
@@ -102,6 +154,7 @@ export async function getSuggestedSetTargets(
     }
     throw error;
   }
+  assertPresetSize(preset);
 
   const [preferences, storedPlates] = await Promise.all([
     getUserPreferences(authenticatedUserId, userId),

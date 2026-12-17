@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SuggestedTargetsPresetNotFoundError,
+  SuggestedTargetsPresetTooLargeError,
   getSuggestedSetTargets,
 } from '../services/suggestedSetTargetsService.js';
 import { getWorkoutPresetById } from '../services/workoutPresetService.js';
@@ -528,6 +529,51 @@ describe('getSuggestedSetTargets', () => {
     );
     expect(getUserPreferences).toHaveBeenCalledWith('owner-1', 'member-1');
     expect(getPlateInventory).toHaveBeenCalledWith('member-1', 'owner-1');
+  });
+
+  it('refuses an EMOM preset whose rounds would exceed the set limit, before building anything', async () => {
+    mockPreset([presetExercise(1, BENCH, [presetSet(22, 1, 20, 10)])], {
+      workout_format: 'emom',
+      time_cap_seconds: 2147483647,
+    });
+
+    await expect(
+      getSuggestedSetTargets('owner-1', 'owner-1', 7, null)
+    ).rejects.toBeInstanceOf(SuggestedTargetsPresetTooLargeError);
+    expect(getExerciseStats).not.toHaveBeenCalled();
+    expect(getWorkoutCoachingSignals).not.toHaveBeenCalled();
+  });
+
+  it('still works out a long EMOM inside the limit', async () => {
+    // Four hours of rounds for twenty exercises: 4800 sets.
+    const ids = Array.from(
+      { length: 20 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+    );
+    mockPreset(
+      ids.map((id, i) => presetExercise(i + 1, id, [presetSet(i, 1, 20, 10)])),
+      { workout_format: 'emom', time_cap_seconds: 4 * 60 * 60 }
+    );
+
+    const result = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    expect(result.exercises).toHaveLength(20);
+    expect(result.exercises[0]!.sets).toHaveLength(240);
+  });
+
+  it('refuses a preset with more than 100 different exercises', async () => {
+    const ids = Array.from(
+      { length: 101 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+    );
+    mockPreset(
+      ids.map((id, i) => presetExercise(i + 1, id, [presetSet(i, 1, 20, 10)]))
+    );
+
+    await expect(
+      getSuggestedSetTargets('owner-1', 'owner-1', 7, null)
+    ).rejects.toBeInstanceOf(SuggestedTargetsPresetTooLargeError);
+    expect(getExerciseStats).not.toHaveBeenCalled();
   });
 
   it('turns a preset the reader cannot see into a not-found error', async () => {

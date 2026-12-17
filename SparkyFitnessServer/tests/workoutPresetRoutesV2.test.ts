@@ -5,6 +5,7 @@ import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import {
   SuggestedTargetsPresetNotFoundError,
+  SuggestedTargetsPresetTooLargeError,
   getSuggestedSetTargets,
 } from '../services/suggestedSetTargetsService.js';
 import workoutPresetRoutes from '../routes/v2/workoutPresetRoutes.js';
@@ -15,8 +16,10 @@ vi.mock('../services/suggestedSetTargetsService.js', () => {
       super('Workout preset not found.');
     }
   }
+  class SuggestedTargetsPresetTooLargeError extends Error {}
   return {
     SuggestedTargetsPresetNotFoundError,
+    SuggestedTargetsPresetTooLargeError,
     getSuggestedSetTargets: vi.fn(),
   };
 });
@@ -154,6 +157,19 @@ describe('GET /v2/workout-presets/:id/suggested-targets', () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'Workout preset not found.' });
+  });
+
+  it('answers 400 for a preset too large to work out', async () => {
+    vi.mocked(getSuggestedSetTargets).mockRejectedValue(
+      new SuggestedTargetsPresetTooLargeError('Too many sets.')
+    );
+
+    const res = await request(app).get(
+      '/v2/workout-presets/7/suggested-targets'
+    );
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Too many sets.' });
   });
 
   it('answers 500 rather than an answer outside the contract', async () => {

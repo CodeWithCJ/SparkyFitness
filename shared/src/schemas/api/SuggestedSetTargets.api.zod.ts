@@ -73,7 +73,13 @@ export const suggestedExerciseTargetsSchema = z
         load_factor: z.number(),
       })
       .strict(),
-    /** Kg added to each working set's last weight; null when none was. */
+    /**
+     * The nominal kg step added to each working set's last weight; null when
+     * none was. It is the step before the weight is put on a loadable value:
+     * on a machine stack the set goes up to the next position, so the actual
+     * increase in `sets` can be larger (40 kg + 2.5 kg on a 5 kg stack is
+     * 45 kg).
+     */
     increment_kg: z.number().nullable(),
     /** The deload multiplier applied to the working sets; null without one. */
     deload_factor: z.number().nullable(),
