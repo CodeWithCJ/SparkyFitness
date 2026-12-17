@@ -6,6 +6,7 @@ import type { PoolClient } from 'pg';
 import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
   parseMachineWeightStack,
   type WorkoutPresetCreateRequest,
   type WorkoutPresetSetRequest,
@@ -55,6 +56,7 @@ function assertPresetExerciseBounds(exercises: unknown): void {
       `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
     );
   }
+  let totalSets = 0;
   exercises.forEach((exercise: unknown, index: number) => {
     if (!exercise || typeof exercise !== 'object') return;
     const sets = (exercise as { sets?: unknown }).sets;
@@ -66,7 +68,13 @@ function assertPresetExerciseBounds(exercises: unknown): void {
         `Exercise ${index + 1}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
       );
     }
+    totalSets += Array.isArray(sets) ? sets.length : 0;
   });
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    throw new ValidationError(
+      `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+    );
+  }
 }
 
 async function assertPresetExerciseSetWeights(
@@ -750,6 +758,22 @@ async function addExerciseToWorkoutPreset(
     }
 
     if (sets && sets.length > 0) {
+      const totalSetsResult = await client.query<{ count: string }>(
+        `SELECT COUNT(*)
+         FROM workout_preset_exercise_sets wpes
+         JOIN workout_preset_exercises wpe
+           ON wpe.id = wpes.workout_preset_exercise_id
+         WHERE wpe.workout_preset_id = $1`,
+        [workoutPresetId]
+      );
+      if (
+        parseInt(totalSetsResult.rows[0]?.count ?? '0', 10) + sets.length >
+        WORKOUT_PRESET_MAX_TOTAL_SETS
+      ) {
+        throw new ValidationError(
+          `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+        );
+      }
       await assertPresetExerciseSetWeights(client, exerciseId, sets);
       const setsValues = sets.map((set) => [
         exercisePresetId,

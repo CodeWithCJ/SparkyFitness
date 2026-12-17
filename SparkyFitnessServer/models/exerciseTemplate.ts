@@ -8,6 +8,7 @@ import {
   dayOfWeek,
   localDateToDay,
   setsDurationMinutes,
+  WORKOUT_PLAN_MAX_GENERATED_SETS,
 } from '@workspace/shared';
 import { toolDateRangeError } from '../ai/tools/schemas/common.js';
 
@@ -133,6 +134,56 @@ async function createExerciseEntriesFromTemplate(
           `${row.workout_plan_assignment_id}|${row.entry_date}`
       )
     );
+    const assignmentIds = template.assignments.map((a: { id: number }) => a.id);
+    const setCountsResult = await client.query(
+      `SELECT wpta.id AS assignment_id,
+              CASE WHEN wpta.workout_preset_id IS NOT NULL THEN
+                COALESCE((
+                  SELECT COUNT(*)
+                  FROM workout_preset_exercise_sets wpes
+                  JOIN workout_preset_exercises wpe
+                    ON wpe.id = wpes.workout_preset_exercise_id
+                  WHERE wpe.workout_preset_id = wpta.workout_preset_id
+                ), 0)
+              ELSE
+                COALESCE((
+                  SELECT COUNT(*)
+                  FROM workout_plan_assignment_sets wpas
+                  WHERE wpas.assignment_id = wpta.id
+                ), 0)
+              END AS set_count
+       FROM workout_plan_template_assignments wpta
+       WHERE wpta.id = ANY($1::int[])`,
+      [assignmentIds]
+    );
+    const setCountByAssignment = new Map<number, number>(
+      setCountsResult.rows.map(
+        (row: { assignment_id: number; set_count: string | number }) => [
+          Number(row.assignment_id),
+          Number(row.set_count) || 0,
+        ]
+      )
+    );
+    let plannedSets = 0;
+    let preflightDay = currentDay;
+    while (compareDays(preflightDay, endDay) <= 0) {
+      const preflightDayOfWeek = dayOfWeek(preflightDay);
+      for (const assignment of template.assignments) {
+        if (
+          assignment.day_of_week === preflightDayOfWeek &&
+          !alreadyLogged.has(`${assignment.id}|${preflightDay}`)
+        ) {
+          plannedSets += setCountByAssignment.get(Number(assignment.id)) ?? 0;
+          if (plannedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
+            throw new Error(
+              `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
+            );
+          }
+        }
+      }
+      preflightDay = addDays(preflightDay, 1);
+    }
+    let generatedSets = 0;
     while (compareDays(currentDay, endDay) <= 0) {
       const entryDate = currentDay;
       const currentDayOfWeek = dayOfWeek(entryDate);
@@ -145,6 +196,12 @@ async function createExerciseEntriesFromTemplate(
           continue;
         }
         if (assignment.day_of_week === currentDayOfWeek) {
+          generatedSets += setCountByAssignment.get(Number(assignment.id)) ?? 0;
+          if (generatedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
+            throw new Error(
+              `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
+            );
+          }
           const processExercise = async (
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             exerciseId: any,

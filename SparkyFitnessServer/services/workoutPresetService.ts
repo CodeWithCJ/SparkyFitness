@@ -6,6 +6,7 @@ import { ValidationError } from '../utils/errors.js';
 import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
 } from '@workspace/shared';
 
 function assertPresetExerciseBounds(exercises: unknown): void {
@@ -17,6 +18,7 @@ function assertPresetExerciseBounds(exercises: unknown): void {
       `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
     );
   }
+  let totalSets = 0;
   exercises.forEach((exercise: unknown, index: number) => {
     if (!exercise || typeof exercise !== 'object') return;
     const sets = (exercise as { sets?: unknown }).sets;
@@ -28,7 +30,13 @@ function assertPresetExerciseBounds(exercises: unknown): void {
         `Exercise ${index + 1}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
       );
     }
+    totalSets += Array.isArray(sets) ? sets.length : 0;
   });
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    throw new ValidationError(
+      `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+    );
+  }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

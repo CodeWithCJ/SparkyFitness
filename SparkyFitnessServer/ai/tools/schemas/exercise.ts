@@ -6,6 +6,7 @@ import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_MODALITIES,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
   HEALTH_ACTIVITY_TYPES,
   type HealthActivityType,
   WORKOUT_FEEDBACK_DIFFICULTIES,
@@ -636,11 +637,24 @@ export const presetExerciseSchema = z
     }
   });
 
+export const presetExerciseArraySchema = z
+  .array(presetExerciseSchema)
+  .max(EXERCISE_SESSION_MAX_EXERCISES)
+  .superRefine((exercises, ctx) => {
+    const totalSets = exercises.reduce(
+      (total, exercise) => total + (exercise.sets?.length ?? 0),
+      0
+    );
+    if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`,
+      });
+    }
+  });
+
 const presetExercisesInputSchema = z
-  .union([
-    z.array(presetExerciseSchema).max(EXERCISE_SESSION_MAX_EXERCISES),
-    z.string(),
-  ])
+  .union([presetExerciseArraySchema, z.string()])
   .describe(
     'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
   );

@@ -85,6 +85,16 @@ function assertWorkoutPlanDateRange(
   if (rangeError) throw new Error(rangeError);
 }
 
+function countPresetSets(
+  preset: { exercises?: { sets?: unknown[] }[] } | null | undefined
+): number {
+  return (preset?.exercises ?? []).reduce(
+    (total, exercise) =>
+      total + (Array.isArray(exercise.sets) ? exercise.sets.length : 0),
+    0
+  );
+}
+
 function assertWorkoutPlanAssignmentBounds(
   assignments: WorkoutPlanAssignmentInput[]
 ): void {
@@ -118,6 +128,7 @@ async function validateAndNormalizeAssignments(
   scheduleType: 'weekly' | 'sequential',
   userId: string
 ): Promise<void> {
+  let totalSets = 0;
   for (const assignment of assignments) {
     if (scheduleType === 'weekly') {
       if (
@@ -133,6 +144,7 @@ async function validateAndNormalizeAssignments(
     } else if (scheduleType === 'sequential') {
       assignment.day_of_week = null;
     }
+    totalSets += Array.isArray(assignment.sets) ? assignment.sets.length : 0;
     if (assignment.workout_preset_id) {
       const preset = await workoutPresetRepository.getWorkoutPresetById(
         assignment.workout_preset_id,
@@ -143,6 +155,12 @@ async function validateAndNormalizeAssignments(
           `Workout Preset with ID ${assignment.workout_preset_id} not found.`
         );
       }
+      totalSets += countPresetSets(preset);
+    }
+    if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
+      throw new Error(
+        `Workout plan may contain at most ${WORKOUT_PLAN_MAX_TOTAL_SETS} sets in all.`
+      );
     }
     if (assignment.exercise_id) {
       const exercise = await exerciseRepository.getExerciseById(

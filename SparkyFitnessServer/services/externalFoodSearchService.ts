@@ -88,10 +88,12 @@ export async function resolveProviderCredentials(
   providerId: string | undefined,
   providerType: ProviderType
 ): Promise<ProviderCredentials> {
-  if (
-    (isPublicFoodProvider(providerType) || providerType === 'custom') &&
-    !providerId
-  ) {
+  if (providerType === 'custom' && !providerId) {
+    await externalProviderService.assertActiveGlobalCustomProvider();
+    return {};
+  }
+
+  if (isPublicFoodProvider(providerType) && !providerId) {
     return {};
   }
 
@@ -107,6 +109,11 @@ export async function resolveProviderCredentials(
   );
 
   if (!details || !details.is_active) {
+    throw Object.assign(new Error('Provider not found or is inactive'), {
+      status: 400,
+    });
+  }
+  if (providerType === 'custom' && details.provider_type !== 'custom') {
     throw Object.assign(new Error('Provider not found or is inactive'), {
       status: 400,
     });

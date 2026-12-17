@@ -189,6 +189,39 @@ describe('createExerciseEntriesFromTemplate', () => {
     );
   });
 
+  it('rejects a plan whose preset expansion exceeds the generated set budget', async () => {
+    const start = '2026-01-01';
+    const end = '2026-12-31';
+    mockClient([
+      {
+        rows: [
+          {
+            id: TEMPLATE_ID,
+            user_id: USER_ID,
+            start_date: start,
+            end_date: end,
+            is_active: true,
+            assignments: [
+              {
+                id: 8,
+                day_of_week: 4,
+                workout_preset_id: 11,
+                exercise_id: null,
+              },
+            ],
+          },
+        ],
+      },
+      { rows: [] },
+      { rows: [{ assignment_id: 8, set_count: 2000 }] },
+    ]);
+
+    await expect(
+      createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, start)
+    ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
+    expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
+  });
+
   it('does not generate a second row for a day that already has one for the assignment', async () => {
     // A workout the user logged (or a generated row they edited) survives the
     // cleanup; regenerating that day would duplicate it.

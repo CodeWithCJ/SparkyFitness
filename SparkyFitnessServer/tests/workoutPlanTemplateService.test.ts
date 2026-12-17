@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import workoutPlanTemplateService from '../services/workoutPlanTemplateService.js';
 import workoutPlanTemplateRepository from '../models/workoutPlanTemplateRepository.js';
+import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import exerciseRepository from '../models/exerciseRepository.js';
 import {
   createExerciseEntriesFromTemplate,
@@ -327,6 +328,36 @@ describe('workoutPlanTemplateService', () => {
           end_date: '2026-12-31',
         })
       ).rejects.toThrow('Date range too large');
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).not.toHaveBeenCalled();
+    });
+
+    it('counts a referenced preset sets toward the plan total set budget', async () => {
+      const preset = {
+        id: 11,
+        exercises: [
+          {
+            sets: Array.from({ length: 200 }, () => ({ set_number: 1 })),
+          },
+          {
+            sets: Array.from({ length: 200 }, () => ({ set_number: 1 })),
+          },
+        ],
+      };
+      vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockResolvedValue(
+        preset
+      );
+
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Preset Heavy Plan',
+          assignments: Array.from({ length: 6 }, () => ({
+            day_of_week: 1,
+            workout_preset_id: 11,
+          })),
+        })
+      ).rejects.toThrow('Workout plan may contain at most 2000 sets in all.');
       expect(
         workoutPlanTemplateRepository.createWorkoutPlanTemplate
       ).not.toHaveBeenCalled();

@@ -856,6 +856,19 @@ async function getAutomaticOpenFoodFactsProvider(
   return getAvailableOpenFoodFactsProvider(authenticatedUserId);
 }
 
+// The custom food source is usable only while its global provider row exists
+// and is active. Admin deactivation must stop searches before any outbound
+// request uses the stored config and headers.
+async function assertActiveGlobalCustomProvider() {
+  const provider = await externalProviderRepository.getGlobalCustomProvider();
+  if (!provider || !provider.is_active) {
+    throw Object.assign(new Error('Provider not found or is inactive'), {
+      status: 400,
+    });
+  }
+  return provider;
+}
+
 // A type nobody but an admin can add stays off every other list, including the
 // one chat reads out.
 async function getExternalProviderTypes({ includeAdminOnly = false } = {}) {
@@ -881,6 +894,7 @@ export { redactProviderDetailsForNonOwner };
 export { redactGlobalProviderForBrowser };
 export { deleteExternalDataProvider };
 export { getExternalProviderTypes };
+export { assertActiveGlobalCustomProvider };
 export { getAvailableOpenFoodFactsProvider };
 export { getAutomaticOpenFoodFactsProvider };
 export { validateFoodProviderBaseUrl };
@@ -898,6 +912,7 @@ export default {
   getAvailableOpenFoodFactsProvider,
   getAutomaticOpenFoodFactsProvider,
   getExternalProviderTypes,
+  assertActiveGlobalCustomProvider,
   validateFoodProviderBaseUrl,
   resolveGlobalProviderOptions,
 };

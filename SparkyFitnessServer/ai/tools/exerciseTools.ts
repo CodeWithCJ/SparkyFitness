@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   RIR_MAX,
   EXERCISE_ENTRY_MAX_SETS,
-  EXERCISE_SESSION_MAX_EXERCISES,
   entryOneRepMaxKg,
   isPlannedEntryRow,
   isWarmupSetType,
@@ -78,6 +77,7 @@ import {
   type PresetExerciseInput,
   type WodScoreInput,
   wodScoreInputSchema,
+  presetExerciseArraySchema,
   presetExerciseSchema,
   presetSetSchema,
   workoutExerciseSchema,
@@ -944,10 +944,7 @@ function parsePresetExercises(
       error: ERRORS.VALIDATION('exercises must be a JSON array'),
     };
   }
-  const result = z
-    .array(presetExerciseSchema)
-    .max(EXERCISE_SESSION_MAX_EXERCISES)
-    .safeParse(dropLogOnlyKeys(parsed));
+  const result = presetExerciseArraySchema.safeParse(dropLogOnlyKeys(parsed));
   if (!result.success) {
     return { ok: false, error: formatZodError(result.error) };
   }

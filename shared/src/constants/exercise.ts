@@ -28,6 +28,10 @@ export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
 export const EXERCISE_SESSION_MAX_EXERCISES = 100;
 /** Planned sets one workout-plan request may carry in all. */
 export const WORKOUT_PLAN_MAX_TOTAL_SETS = 2000;
+/** Planned sets one workout-preset request may carry in all. */
+export const WORKOUT_PRESET_MAX_TOTAL_SETS = 2000;
+/** Sets a prefill workout plan may generate across its date range. */
+export const WORKOUT_PLAN_MAX_GENERATED_SETS = 20000;
 
 export const EXERCISE_MODALITIES = [
   'weight_reps',
