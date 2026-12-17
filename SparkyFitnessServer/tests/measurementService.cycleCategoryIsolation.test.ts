@@ -169,6 +169,15 @@ describe('measurementService custom category isolation for delegates', () => {
       name: 'menstruation_flow',
       display_name: 'Cycle Flow',
     });
+
+    await expect(
+      measurementService.updateCustomCategory(
+        OWNER_ID,
+        'cat-glp1',
+        { name: 'menstruation_flow' },
+        DELEGATE_ID
+      )
+    ).rejects.toThrow(/Forbidden/);
   });
 
   it('fails closed for unresolved category IDs when a delegate reads latest manual entries', async () => {

@@ -1615,8 +1615,10 @@ async function updateCustomCategory(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   id: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  updateData: any,
+  actingUserId?: string
 ) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1632,6 +1634,14 @@ async function updateCustomCategory(
       );
     }
     if (updateData?.name !== undefined && typeof updateData.name === 'string') {
+      if (
+        isDelegatedActor(actorUserId, authenticatedUserId) &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(updateData.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to rename a category to a reserved reproductive name.'
+        );
+      }
       const categories =
         await measurementRepository.getCustomCategories(authenticatedUserId);
       const existing = categories.find(
@@ -1647,11 +1657,10 @@ async function updateCustomCategory(
         );
       }
     }
-    // Ensure `authenticatedUserId` is passed as `updatedByUserId` to the repository
     const updatedCategory = await measurementRepository.updateCustomCategory(
       id,
       authenticatedUserId,
-      authenticatedUserId,
+      actorUserId,
       updateData
     );
     if (!updatedCategory) {

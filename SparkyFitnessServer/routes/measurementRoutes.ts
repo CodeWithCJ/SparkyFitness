@@ -1291,7 +1291,8 @@ router.put(
       const updatedCategory = await measurementService.updateCustomCategory(
         req.userId,
         id,
-        updateData
+        updateData,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(updatedCategory);
     } catch (error) {
