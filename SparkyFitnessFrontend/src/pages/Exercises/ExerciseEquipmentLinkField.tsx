@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { inventoryConfigFrom } from '@workspace/shared';
+import { gymMachineTitle, inventoryConfigFrom } from '@workspace/shared';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -81,7 +81,7 @@ export const ExerciseEquipmentLinkField = ({
             ))}
             {plateMachines.map((machine) => (
               <SelectItem key={machine.id} value={`machine:${machine.id}`}>
-                {machine.name}
+                {gymMachineTitle(machine)}
               </SelectItem>
             ))}
           </SelectContent>

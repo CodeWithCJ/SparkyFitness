@@ -94,6 +94,7 @@ export function useExerciseEquipmentLinkChoice(
   onError?: (error: unknown) => void
 ) {
   const saved = choiceFromLink(useExerciseEquipmentLink(exerciseId));
+  const queryClient = useQueryClient();
   const { mutateAsync } = useSetExerciseEquipmentLinkMutation();
   const [picked, setPicked] = useState<EquipmentLinkChoice | null>(null);
   const choice = picked ?? saved;
@@ -113,14 +114,27 @@ export function useExerciseEquipmentLinkChoice(
   /** Saves the choice for a copy of the exercise (or a new one). */
   const copyTo = useCallback(
     async (id: string) => {
-      if (choice === 'automatic') return;
       try {
-        await mutateAsync({ exerciseId: id, link: linkFromChoice(choice) });
+        let next = picked;
+        if (next == null) {
+          // Nothing picked: a copy keeps the original's link, which may not
+          // have loaded yet when it is saved, so read it first.
+          if (!exerciseId) return;
+          const data = await queryClient.ensureQueryData({
+            queryKey: exerciseEquipmentLinksQueryKey,
+            queryFn: fetchExerciseEquipmentLinks,
+          });
+          next = choiceFromLink(
+            data.links.find((link) => link.exercise_id === exerciseId)
+          );
+        }
+        if (next === 'automatic') return;
+        await mutateAsync({ exerciseId: id, link: linkFromChoice(next) });
       } catch (error) {
         onError?.(error);
       }
     },
-    [choice, mutateAsync, onError]
+    [picked, exerciseId, queryClient, mutateAsync, onError]
   );
 
   return { choice, setChoice: setPicked, save, copyTo };

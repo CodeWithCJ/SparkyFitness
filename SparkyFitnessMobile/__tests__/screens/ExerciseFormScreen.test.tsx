@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -535,6 +535,31 @@ describe('ExerciseFormScreen — create mode', () => {
           expect.objectContaining({ shared_with_public: false })
         );
       });
+    });
+
+    it('ignores another Save while the bar or machine is still saving', async () => {
+      let finishLink!: () => void;
+      mockLinkCopyTo.mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            finishLink = () => resolve(undefined);
+          })
+      );
+      const createExerciseAsync = jest.fn().mockResolvedValue(baseExercise);
+      const screen = renderCreate(createExerciseAsync);
+      const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      try {
+        pressAction(screen, navigation, 'Save');
+        await waitFor(() => expect(mockLinkCopyTo).toHaveBeenCalled());
+        // Well past the double-tap window: the exercise is saved, its link
+        // not yet, and a second press must not create another exercise.
+        now.mockReturnValue(1_010_000);
+        pressAction(screen, navigation, 'Save');
+        expect(createExerciseAsync).toHaveBeenCalledTimes(1);
+        await act(async () => finishLink());
+      } finally {
+        now.mockRestore();
+      }
     });
 
     it('locks the switch while the exercise is being saved', () => {

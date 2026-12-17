@@ -62,8 +62,11 @@ beforeEach(() => {
 });
 
 describe('plateInventoryRepository', () => {
-  it('reads through an RLS-scoped client, with the bars in their order', async () => {
-    answerRowsAndBars();
+  it('reads the inventory and its bars in one statement, bars in their order', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ ...row, bar_rows: barRows }],
+      rowCount: 1,
+    });
     const inventory = await getPlateInventory('user-1', 'auth-1');
     expect(getClient).toHaveBeenCalledWith('user-1', 'auth-1');
     expect(inventory?.collar_weight).toBe(2.5);
@@ -72,10 +75,9 @@ describe('plateInventoryRepository', () => {
       { id: 'b1', name: null, kind: 'barbell', weight: 20 },
       { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
     ]);
-    const barRead = query.mock.calls.find(([sql]) =>
-      sql.includes('FROM plate_bars')
-    );
-    expect(barRead?.[0]).toContain('ORDER BY position');
+    // One query, so a save committing in between cannot mix two inventories.
+    expect(query).toHaveBeenCalledOnce();
+    expect(query.mock.calls[0]?.[0]).toContain('ORDER BY b.position');
     expect(release).toHaveBeenCalledOnce();
   });
 

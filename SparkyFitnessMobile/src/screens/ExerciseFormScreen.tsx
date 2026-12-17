@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -226,6 +226,28 @@ const labelForOption = (
   const match = options.find((opt) => opt.value === value);
   return match?.label ?? value;
 };
+
+/**
+ * Keeps Save busy, and ignores more presses, until the whole save settles:
+ * the exercise and then its bar or machine, which the mutation's own pending
+ * state does not cover.
+ */
+function useSaveInFlight() {
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (save: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await save();
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }, []);
+  return { busy, run };
+}
 
 /** The exercise is saved; only its bar or machine could not be. */
 const showLinkSaveError = () =>
@@ -857,6 +879,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
         }
   );
   const { createExerciseAsync, isPending } = useCreateExercise();
+  const saveFlight = useSaveInFlight();
   // The bar or plate-loaded machine (a copy starts from the original's).
   const equipmentLink = useExerciseEquipmentLinkChoice(
     duplicateOf?.id,
@@ -917,9 +940,9 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
       }
       saveLabel={t('common.save', { defaultValue: 'Save' })}
       savingLabel={t('common.saving', { defaultValue: 'Saving…' })}
-      isSaving={isPending}
+      isSaving={isPending || saveFlight.busy}
       onSave={() => {
-        void handleSave();
+        void saveFlight.run(handleSave);
       }}
       onCancel={() => navigation.goBack()}
     >
@@ -1079,6 +1102,7 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
     formStateFromExercise(exercise)
   );
   const { updateExerciseAsync, isPending } = useUpdateExercise();
+  const saveFlight = useSaveInFlight();
   const equipmentLink = useExerciseEquipmentLinkChoice(
     exercise.id,
     showLinkSaveError
@@ -1133,9 +1157,9 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
       title={t('screens.editExercise', { defaultValue: 'Edit Exercise' })}
       saveLabel={t('common.save', { defaultValue: 'Save' })}
       savingLabel={t('common.saving', { defaultValue: 'Saving…' })}
-      isSaving={isPending}
+      isSaving={isPending || saveFlight.busy}
       onSave={() => {
-        void handleSave();
+        void saveFlight.run(handleSave);
       }}
       onCancel={() => navigation.goBack()}
     >

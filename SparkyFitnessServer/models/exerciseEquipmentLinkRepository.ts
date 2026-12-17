@@ -10,7 +10,7 @@ import {
   type ExerciseEquipmentLink,
   type SetExerciseEquipmentLinkBody,
 } from '@workspace/shared';
-import { savePlateInventoryWithClient } from './plateInventoryRepository.js';
+import { createPlateInventoryIfAbsentWithClient } from './plateInventoryRepository.js';
 import { ValidationError } from '../utils/errors.js';
 
 function mapLink(row: {
@@ -48,7 +48,9 @@ export async function getExerciseEquipmentLinks(
 /**
  * Makes sure the bar exists as a row. A standard bar (`preset-<kind>`) the
  * person never saved lives only in the app's default inventory, so the first
- * link to one saves that default inventory in the person's weight unit.
+ * link to one saves that default inventory in the person's weight unit, but
+ * only when they have no inventory: one that exists, or that another save
+ * commits first, is never replaced, and the bar must then be in it.
  */
 async function ensureBar(
   client: PoolClient,
@@ -56,16 +58,8 @@ async function ensureBar(
   barId: string,
   actor: string
 ): Promise<void> {
-  const bar = await client.query(
-    'SELECT 1 FROM plate_bars WHERE user_id = $1 AND id = $2',
-    [userId, barId]
-  );
-  if ((bar.rowCount ?? 0) > 0) return;
-  const inventory = await client.query(
-    'SELECT 1 FROM plate_inventories WHERE user_id = $1',
-    [userId]
-  );
-  if ((inventory.rowCount ?? 0) === 0 && barId.startsWith('preset-')) {
+  if (await barExists(client, userId, barId)) return;
+  if (barId.startsWith('preset-')) {
     const preference = await client.query<{ default_weight_unit: string }>(
       'SELECT default_weight_unit FROM user_preferences WHERE user_id = $1',
       [userId]
@@ -73,16 +67,28 @@ async function ensureBar(
     const unit = workoutWeightUnit(preference.rows[0]?.default_weight_unit);
     const preset = presetInventory(unit);
     if (preset.bars.some((presetBar) => presetBar.id === barId)) {
-      await savePlateInventoryWithClient(
+      const created = await createPlateInventoryIfAbsentWithClient(
         client,
         userId,
         inventoryConfigToBody(preset),
         actor
       );
-      return;
+      if (created || (await barExists(client, userId, barId))) return;
     }
   }
   throw new ValidationError('That bar is not in your plate inventory');
+}
+
+async function barExists(
+  client: PoolClient,
+  userId: string,
+  barId: string
+): Promise<boolean> {
+  const bar = await client.query(
+    'SELECT 1 FROM plate_bars WHERE user_id = $1 AND id = $2',
+    [userId, barId]
+  );
+  return (bar.rowCount ?? 0) > 0;
 }
 
 /**

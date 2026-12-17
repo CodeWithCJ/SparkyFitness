@@ -166,6 +166,31 @@ describe('PlateCalculatorSheet', () => {
       );
     });
 
+    it('keeps the bar on screen after turning off, once the link is gone', () => {
+      mockLink = { bar_id: 'preset-trap', gym_machine_id: null };
+      const view = renderSheet({ targetWeight: 82.5, exerciseId: 'e1' });
+      fireEvent(
+        screen.getByLabelText('Remember for this exercise'),
+        'valueChange',
+        false
+      );
+      // The cleared link arrives; the calculation stays on the trap bar.
+      mockLink = null;
+      view.rerender(
+        <PlateCalculatorSheet
+          visible
+          onClose={jest.fn()}
+          targetWeight={82.5}
+          weightUnit="kg"
+          equipment={['barbell']}
+          exerciseId="e1"
+        />
+      );
+      expect(
+        screen.getByText(/25 kg bar \+ 57\.5 kg of plates\./)
+      ).toBeTruthy();
+    });
+
     it('saves the bar or machine picked from the chips', () => {
       mockPlateMachines = [
         { id: 'm1', name: 'Hack squat', plate_loaded: true },

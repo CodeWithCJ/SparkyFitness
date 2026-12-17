@@ -73,6 +73,41 @@ describe('useExerciseEquipmentLinkChoice', () => {
     });
   });
 
+  it("copies the original's link even when the copy is saved before the links load", async () => {
+    let resolveLinks!: (value: unknown) => void;
+    (fetchExerciseEquipmentLinks as jest.Mock).mockReturnValue(
+      new Promise((resolve) => {
+        resolveLinks = resolve;
+      })
+    );
+    const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {
+      wrapper,
+    });
+    act(() => result.current.edit('e1'));
+    expect(result.current.choice).toBe('automatic');
+    const copying = result.current.copyTo('copy-1');
+    resolveLinks({
+      links: [{ exercise_id: 'e1', bar_id: 'ssb', gym_machine_id: null }],
+    });
+    await act(() => copying);
+    expect(setExerciseEquipmentLink).toHaveBeenCalledWith('copy-1', {
+      bar_id: 'ssb',
+    });
+  });
+
+  it('copies nothing for an original with no link', async () => {
+    (fetchExerciseEquipmentLinks as jest.Mock).mockResolvedValue({
+      links: [],
+    });
+    const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {
+      wrapper,
+    });
+    act(() => result.current.edit('e1'));
+    await act(() => result.current.copyTo('copy-1'));
+    expect(setExerciseEquipmentLink).not.toHaveBeenCalled();
+    expect(clearExerciseEquipmentLink).not.toHaveBeenCalled();
+  });
+
   it('reads no links while acting for someone', () => {
     mockActingOnBehalf = true;
     const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {

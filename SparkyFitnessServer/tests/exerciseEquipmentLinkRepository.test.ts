@@ -137,6 +137,47 @@ describe('exerciseEquipmentLinkRepository', () => {
     expect(sqls().at(-1)).toBe('COMMIT');
   });
 
+  it('never replaces an inventory that already exists for a standard bar', async () => {
+    // The insert finds an inventory (saved earlier, or by a save that
+    // committed first) that has no such bar.
+    answer(exerciseVisible);
+    await expect(
+      setExerciseEquipmentLink('user-1', EXERCISE, { bar_id: 'preset-trap' })
+    ).rejects.toThrow('not in your plate inventory');
+    const inventoryWrite = query.mock.calls.find(([sql]) =>
+      sql.includes('INSERT INTO plate_inventories')
+    );
+    expect(inventoryWrite?.[0]).toContain('DO NOTHING');
+    expect(sqls().some((sql) => sql.includes('DO UPDATE'))).toBe(false);
+    expect(sqls().some((sql) => sql.startsWith('DELETE'))).toBe(false);
+    expect(sqls().some((sql) => sql.includes('INSERT INTO plate_bars'))).toBe(
+      false
+    );
+    expect(sqls().at(-1)).toBe('ROLLBACK');
+  });
+
+  it('links a standard bar that a save committed first holds', async () => {
+    let barReads = 0;
+    answer(
+      exerciseVisible,
+      (sql) => {
+        if (!sql.includes('FROM plate_bars')) return undefined;
+        barReads += 1;
+        // Absent at first, present once the other save has committed.
+        return barReads === 1 ? { rows: [], rowCount: 0 } : found();
+      },
+      savedLink
+    );
+    const link = await setExerciseEquipmentLink('user-1', EXERCISE, {
+      bar_id: 'preset-trap',
+    });
+    expect(link?.bar_id).toBe('preset-trap');
+    expect(sqls().some((sql) => sql.includes('INSERT INTO plate_bars'))).toBe(
+      false
+    );
+    expect(sqls().at(-1)).toBe('COMMIT');
+  });
+
   it('only creates the standard inventory for a standard bar id', async () => {
     answer(exerciseVisible);
     await expect(

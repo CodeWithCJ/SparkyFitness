@@ -193,7 +193,7 @@ const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
 
 /**
  * Reads the gym machines and the exercise equipment links into the cache when
- * it has none yet, so the watch plan (`watchPlateFields`) and the warm-up bar
+ * it has none yet or they were marked stale, so the watch plan (`watchPlateFields`) and the warm-up bar
  * find the bar or plate-loaded machine linked to an exercise on a cold start
  * too. The wait is bounded, so a slow or unreachable server never holds the
  * start up: the reads go on, and `useWatchPlanSync` sends the plan again when
@@ -202,12 +202,14 @@ const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
 async function loadPlateEquipmentForStart(): Promise<void> {
   try {
     await withTimeout(
+      // fetchQuery, not ensureQueryData: an edit marks these stale while no
+      // screen watches them, and the start must not use the old link.
       Promise.all([
-        queryClient.ensureQueryData({
+        queryClient.fetchQuery({
           queryKey: [...gymMachinesQueryKey],
           queryFn: fetchGymMachines,
         }),
-        queryClient.ensureQueryData({
+        queryClient.fetchQuery({
           queryKey: [...exerciseEquipmentLinksQueryKey],
           queryFn: fetchExerciseEquipmentLinks,
         }),

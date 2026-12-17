@@ -30,27 +30,61 @@ function mapRow(
   };
 }
 
-/** The person's bars, in their order. */
-async function readBars(
-  client: PoolClient,
-  userId: string
-): Promise<PlateBar[]> {
-  const result = await client.query<{
-    id: string;
-    name: string | null;
-    kind: PlateBar['kind'];
-    weight: string;
-  }>(
-    `SELECT id, name, kind, weight FROM plate_bars
-      WHERE user_id = $1 ORDER BY position, id`,
-    [userId]
-  );
-  return result.rows.map((row) => ({
+interface BarRow {
+  id: string;
+  name: string | null;
+  kind: PlateBar['kind'];
+  weight: string | number;
+}
+
+function toBars(rows: BarRow[]): PlateBar[] {
+  return rows.map((row) => ({
     id: row.id,
     name: row.name,
     kind: row.kind,
     weight: Number(row.weight),
   }));
+}
+
+/** The person's bars, in their order. */
+async function readBars(
+  client: PoolClient,
+  userId: string
+): Promise<PlateBar[]> {
+  const result = await client.query<BarRow>(
+    `SELECT id, name, kind, weight FROM plate_bars
+      WHERE user_id = $1 ORDER BY position, id`,
+    [userId]
+  );
+  return toBars(result.rows);
+}
+
+/** Inserts the bars in their order, or updates the ones already stored. */
+async function upsertBars(
+  client: PoolClient,
+  userId: string,
+  bars: SavePlateInventoryBody['bars'],
+  actor: string
+): Promise<void> {
+  await client.query(
+    `INSERT INTO plate_bars (
+       user_id, id, name, kind, weight, position,
+       created_by_user_id, updated_by_user_id
+     )
+     SELECT $1, b.id, b.name, b.kind, b.weight, (b.ord - 1)::smallint, $3, $3
+       FROM ROWS FROM (
+         jsonb_to_recordset($2::jsonb)
+           AS (id text, name text, kind text, weight numeric)
+       ) WITH ORDINALITY AS b(id, name, kind, weight, ord)
+     ON CONFLICT (user_id, id) DO UPDATE SET
+       name = EXCLUDED.name,
+       kind = EXCLUDED.kind,
+       weight = EXCLUDED.weight,
+       position = EXCLUDED.position,
+       updated_by_user_id = EXCLUDED.updated_by_user_id,
+       updated_at = NOW()`,
+    [userId, JSON.stringify(bars), actor]
+  );
 }
 
 export async function getPlateInventory(
@@ -59,12 +93,29 @@ export async function getPlateInventory(
 ): Promise<PlateInventoryResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    // One statement, so the inventory and its bars come from the same
+    // snapshot even while a save commits between them.
     const result = await client.query(
-      `SELECT ${COLUMNS} FROM plate_inventories WHERE user_id = $1`,
+      `SELECT ${COLUMNS},
+              COALESCE(
+                (SELECT json_agg(
+                          json_build_object(
+                            'id', b.id, 'name', b.name,
+                            'kind', b.kind, 'weight', b.weight
+                          )
+                          ORDER BY b.position, b.id
+                        )
+                   FROM plate_bars b
+                  WHERE b.user_id = plate_inventories.user_id),
+                '[]'::json
+              ) AS bar_rows
+         FROM plate_inventories
+        WHERE user_id = $1`,
       [userId]
     );
-    if (!result.rows[0]) return null;
-    return mapRow(result.rows[0], await readBars(client, userId));
+    const row = result.rows[0];
+    if (!row) return null;
+    return mapRow(row, toBars(row.bar_rows as BarRow[]));
   } finally {
     client.release();
   }
@@ -76,7 +127,7 @@ export async function getPlateInventory(
  * the list is deleted, which also removes the exercise links to it. The JSON
  * `bars` column is still written so an older server reads the same bars.
  */
-export async function savePlateInventoryWithClient(
+async function savePlateInventoryWithClient(
   client: PoolClient,
   userId: string,
   data: SavePlateInventoryBody,
@@ -111,26 +162,41 @@ export async function savePlateInventoryWithClient(
       WHERE user_id = $1 AND NOT (id = ANY($2::text[]))`,
     [userId, data.bars.map((bar) => bar.id)]
   );
-  await client.query(
-    `INSERT INTO plate_bars (
-       user_id, id, name, kind, weight, position,
-       created_by_user_id, updated_by_user_id
-     )
-     SELECT $1, b.id, b.name, b.kind, b.weight, (b.ord - 1)::smallint, $3, $3
-       FROM ROWS FROM (
-         jsonb_to_recordset($2::jsonb)
-           AS (id text, name text, kind text, weight numeric)
-       ) WITH ORDINALITY AS b(id, name, kind, weight, ord)
-     ON CONFLICT (user_id, id) DO UPDATE SET
-       name = EXCLUDED.name,
-       kind = EXCLUDED.kind,
-       weight = EXCLUDED.weight,
-       position = EXCLUDED.position,
-       updated_by_user_id = EXCLUDED.updated_by_user_id,
-       updated_at = NOW()`,
-    [userId, JSON.stringify(data.bars), actor]
-  );
+  await upsertBars(client, userId, data.bars, actor);
   return mapRow(result.rows[0], await readBars(client, userId));
+}
+
+/**
+ * Saves `data` as the person's inventory only when they have none, on a
+ * client inside a transaction; true when it was saved. An inventory that
+ * exists, or one another save commits first, is left exactly as it is.
+ */
+export async function createPlateInventoryIfAbsentWithClient(
+  client: PoolClient,
+  userId: string,
+  data: SavePlateInventoryBody,
+  actor: string
+): Promise<boolean> {
+  const result = await client.query(
+    `INSERT INTO plate_inventories (
+       user_id, weight_unit, bars, plates, collars_enabled, collar_weight,
+       created_by_user_id, updated_by_user_id
+     ) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $7)
+     ON CONFLICT (user_id) DO NOTHING
+     RETURNING id`,
+    [
+      userId,
+      data.weight_unit,
+      JSON.stringify(data.bars),
+      JSON.stringify(data.plates),
+      data.collars_enabled,
+      data.collar_weight,
+      actor,
+    ]
+  );
+  if ((result.rowCount ?? 0) === 0) return false;
+  await upsertBars(client, userId, data.bars, actor);
+  return true;
 }
 
 /** Creates the person's inventory or replaces the one they have. */

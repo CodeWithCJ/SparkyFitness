@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import {
+  gymMachineTitle,
   barForExercise,
   calculatePlateLoad,
   machineBaseWeightIn,
@@ -156,6 +157,8 @@ export default function PlateCalculatorSheet({
   });
   const setRemembered = (on: boolean) => {
     if (!exerciseId) return;
+    // Keep this bar or machine on screen; only the next opening changes.
+    if (!on) setChosenKey(shownKey);
     const linkBody = !on
       ? null
       : pickedMachine
@@ -373,7 +376,7 @@ export default function PlateCalculatorSheet({
                 <Text
                   className={`text-[14px] font-bold ${selected ? 'text-white' : 'text-text-primary'}`}
                 >
-                  {option.name}
+                  {gymMachineTitle(option)}
                 </Text>
               </Pressable>
             );

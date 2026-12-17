@@ -105,6 +105,8 @@ const linkFromChoice = (
  * link save is reported by the mutation and never undoes the exercise save.
  */
 export const useExerciseEquipmentLinkChoice = () => {
+  const queryClient = useQueryClient();
+  const { isActingOnBehalf } = useActiveUser();
   const { data: links } = useExerciseEquipmentLinks();
   const { mutateAsync } = useSetExerciseEquipmentLinkMutation();
   const [editing, setEditing] = useState<string | null>(null);
@@ -138,10 +140,27 @@ export const useExerciseEquipmentLinkChoice = () => {
 
   const copyTo = useCallback(
     async (exerciseId: string) => {
-      if (choice === 'automatic') return;
-      await write(exerciseId, choice);
+      let next = picked;
+      if (next == null) {
+        // Nothing picked: the copy keeps the original's link, which may not
+        // have loaded yet when the copy is saved, so read it first.
+        if (!editing || isActingOnBehalf) return;
+        try {
+          const data = await queryClient.ensureQueryData({
+            queryKey: exerciseEquipmentLinkKeys.all,
+            queryFn: fetchExerciseEquipmentLinks,
+          });
+          next = choiceFromLink(
+            data.links.find((link) => link.exercise_id === editing)
+          );
+        } catch {
+          return;
+        }
+      }
+      if (next === 'automatic') return;
+      await write(exerciseId, next);
     },
-    [choice, write]
+    [picked, editing, isActingOnBehalf, queryClient, write]
   );
 
   return { choice, setChoice: setPicked, edit, save, copyTo };

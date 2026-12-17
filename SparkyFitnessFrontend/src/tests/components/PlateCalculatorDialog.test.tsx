@@ -242,6 +242,35 @@ describe('PlateCalculatorDialog', () => {
       });
     });
 
+    it('keeps the bar on screen after unticking, once the link is gone', () => {
+      twoBars();
+      mockLinks = new Map([
+        [
+          EXERCISE,
+          { exercise_id: EXERCISE, bar_id: 'ssb', gym_machine_id: null },
+        ],
+      ]);
+      const view = renderDialog({ weightKg: 70, exerciseId: EXERCISE });
+      fireEvent.click(
+        screen.getByRole('checkbox', { name: 'Remember for this exercise' })
+      );
+      // The cleared link arrives; the calculation stays on the same bar.
+      mockLinks = new Map();
+      view.rerender(
+        <PlateCalculatorDialog
+          open
+          onOpenChange={jest.fn()}
+          weightKg={70}
+          weightUnit="kg"
+          equipment={['barbell']}
+          exerciseId={EXERCISE}
+        />
+      );
+      expect(screen.getByRole('combobox').textContent).toContain(
+        'Safety squat bar'
+      );
+    });
+
     it('saves the bar shown when ticked', () => {
       twoBars();
       renderDialog({ weightKg: 60, exerciseId: EXERCISE });

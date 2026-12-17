@@ -5,6 +5,7 @@ import {
   calculatePlateLoad,
   convertPlateWeight,
   getPrecision,
+  gymMachineTitle,
   inventoryConfigFrom,
   machineBaseWeightIn,
   plateCalcInputFor,
@@ -201,6 +202,8 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
   const setRemembered = (on: boolean) => {
     if (!exerciseId) return;
     if (!on) {
+      // Keep this bar or machine on screen; only the next opening changes.
+      setChosenKey(shownKey);
       saveLink.mutate({ exerciseId, link: null });
       return;
     }
@@ -293,7 +296,7 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                     ))}
                     {plateMachines.map((m) => (
                       <SelectItem key={m.id} value={machineKey(m.id)}>
-                        {m.name}
+                        {gymMachineTitle(m)}
                       </SelectItem>
                     ))}
                   </SelectContent>

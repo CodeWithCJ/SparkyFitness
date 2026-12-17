@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import { workoutWeightUnit } from '@workspace/shared';
+import { gymMachineTitle, workoutWeightUnit } from '@workspace/shared';
 import BottomSheetPicker from './BottomSheetPicker';
 import Icon from './Icon';
 import { usePreferences } from '../hooks/usePreferences';
@@ -44,7 +44,7 @@ export default function ExerciseEquipmentLinkPicker({
     ...machines
       .filter((machine) => machine.plate_loaded)
       .map((machine) => ({
-        label: machine.name,
+        label: gymMachineTitle(machine),
         value: `machine:${machine.id}` as const,
       })),
   ];

@@ -30,6 +30,7 @@ import {
 import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
 import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
 import { fetchGymMachines } from '../../src/services/api/gymMachinesApi';
+import { fetchExerciseEquipmentLinks } from '../../src/services/api/exerciseEquipmentLinkApi';
 import { fetchPreferences } from '../../src/services/api/preferencesApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
@@ -575,6 +576,59 @@ describe('useStartLiveWorkout', () => {
     // The machines are read too, so the watch plan can tell a plate-loaded
     // machine named in the equipment from a bar.
     expect(fetchGymMachines).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a link an edit made stale instead of using the cached one', async () => {
+    jest.mocked(fetchPlateInventory).mockResolvedValueOnce({
+      inventory: {
+        id: 'inv-1',
+        user_id: 'user-1',
+        weight_unit: 'kg',
+        bars: [
+          { id: 'b1', name: null, kind: 'barbell', weight: 15 },
+          { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
+        ],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        created_at: '2026-11-01T00:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+      },
+    });
+    // The cache still names the old bar; an edit then marked it stale while
+    // no screen watched it.
+    appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+      links: [{ exercise_id: 'ex-1', bar_id: 'b1', gym_machine_id: null }],
+    });
+    await appQueryClient.invalidateQueries({
+      queryKey: ['exerciseEquipmentLinks'],
+    });
+    jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValueOnce({
+      links: [{ exercise_id: 'ex-1', bar_id: 'ssb', gym_machine_id: null }],
+    });
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    try {
+      await act(async () => {
+        await result.current.startLiveWorkout({
+          exercises: EXERCISES,
+          exerciseConfigs: [{}],
+        });
+      });
+
+      expect(fetchExerciseEquipmentLinks).toHaveBeenCalledTimes(1);
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 30 });
+    } finally {
+      appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+    }
   });
 
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
