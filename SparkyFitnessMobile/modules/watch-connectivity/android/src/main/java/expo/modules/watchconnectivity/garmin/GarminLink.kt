@@ -658,16 +658,25 @@ internal object GarminLink {
    * Part of an account change (`clearGarminAccount`, `clearServerCredentials`,
    * and an owner change in `setTelemetryOwner`):
    * forget the cached snapshot, answer waiting sends `failed` and empty every
-   * connected watch. [onDone] runs on the main thread once that is queued.
+   * connected watch. The delete is written at once (`commit`), as the Wear OS
+   * credentials are on an account change, so the previous account's snapshot
+   * cannot come back from disk when the process ends right after. [onDone]
+   * runs on the main thread once that is queued, with what went wrong when
+   * the delete could not be written; the watches are emptied either way.
    */
-  fun clearAccount(context: Context, onDone: () -> Unit = {}) {
+  fun clearAccount(context: Context, onDone: (Throwable?) -> Unit = {}) {
     val appCtx = context.applicationContext
     worker.execute {
-      try {
-        prefs(appCtx).edit().remove(GARMIN_SNAPSHOT_CACHE_KEY).remove(GARMIN_SNAPSHOT_INSTALL_KEY).apply()
+      val failure = try {
+        val written = prefs(appCtx).edit()
+          .remove(GARMIN_SNAPSHOT_CACHE_KEY)
+          .remove(GARMIN_SNAPSHOT_INSTALL_KEY)
+          .commit()
+        if (written) null else IllegalStateException("The stored Garmin snapshot could not be deleted")
       } catch (e: Throwable) {
-        Log.w(TAG, "Failed to delete the Garmin snapshot: ${e.message}")
+        e
       }
+      if (failure != null) Log.w(TAG, "Failed to delete the Garmin snapshot: ${failure.message}")
       main.post {
         cached = null
         cacheUnreadable = false
@@ -680,7 +689,7 @@ internal object GarminLink {
           }
         }
         pump()
-        onDone()
+        onDone(failure)
       }
     }
   }

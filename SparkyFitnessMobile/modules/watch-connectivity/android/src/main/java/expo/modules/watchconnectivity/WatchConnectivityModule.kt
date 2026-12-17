@@ -12589,14 +12589,21 @@ class WatchConnectivityModule : Module() {
     // The Garmin half of clearServerCredentials, for a sign-out or server
     // switch that keeps the Wear OS credentials: deletes the cached snapshot,
     // answers queued sends failed and sends accountCleared to every connected
-    // watch.
+    // watch. Rejects when the stored snapshot could not be deleted; the
+    // watches are emptied all the same.
     AsyncFunction("clearGarminAccount") { promise: Promise ->
       val ctx = appContext.reactContext
       if (ctx == null) {
         promise.resolve()
         return@AsyncFunction
       }
-      GarminLink.clearAccount(ctx) { promise.resolve() }
+      GarminLink.clearAccount(ctx) { failure ->
+        if (failure == null) {
+          promise.resolve()
+        } else {
+          promise.reject("ERR_GARMIN_CACHE", failure.message, failure)
+        }
+      }
     }
 
     // The cached snapshot message as stored, or null when nothing is stored.

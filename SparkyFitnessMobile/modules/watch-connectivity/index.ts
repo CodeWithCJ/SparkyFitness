@@ -1789,7 +1789,8 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
   /**
    * The Garmin side of an account change: deletes the native snapshot cache,
    * answers every queued send `failed`, and sends `accountCleared` to every
-   * connected watch so it drops the figures it shows.
+   * connected watch so it drops the figures it shows. Rejects when the stored
+   * snapshot could not be deleted; the watches are emptied all the same.
    */
   clearGarminAccount?(): Promise<void>;
   /**
