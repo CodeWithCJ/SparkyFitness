@@ -244,7 +244,8 @@ describe('importWorkoutSplit', () => {
       // The focus exercise was added to the library like any other.
       expect(addExercise).toHaveBeenCalledWith(
         USER_ID,
-        'Cable_Seated_Lateral_Raise'
+        'Cable_Seated_Lateral_Raise',
+        expect.any(Function)
       );
       expect(push.exercises.at(-1).exercise_id).toBe(
         libraryIdFor('Cable_Seated_Lateral_Raise')
