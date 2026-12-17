@@ -136,8 +136,7 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
     const [low, high] = axisPlan.domain;
     if (!(high > low)) return bounds.bottom;
     const y =
-      bounds.bottom -
-      ((0 - low) / (high - low)) * (bounds.bottom - bounds.top);
+      bounds.bottom - ((0 - low) / (high - low)) * (bounds.bottom - bounds.top);
     return Math.min(bounds.bottom, Math.max(bounds.top, y));
   };
 
