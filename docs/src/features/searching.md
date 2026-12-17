@@ -36,7 +36,7 @@ A search reads two places: your own library with what family shares, and the pro
 
 ## Barcode and label
 
-Point the camera at the product. On a computer without a camera, press **Upload barcode image**, drop a file on the window, or paste a screenshot with Ctrl+V (Cmd+V on a Mac). The picture is read in your browser and is not uploaded. EAN-13, EAN-8, UPC-A and UPC-E are recognized.
+Point the camera at the product. On a computer without a camera, press **Upload barcode image**, drop a file on the window, or paste a screenshot with Ctrl+V (Cmd+V on a Mac). The picture is read in your browser and is not uploaded. EAN-13, EAN-8, UPC-A, UPC-E, Code 128 and Code 39 are recognized. Store labels with letters, such as an Amazon FNSKU (`X00157JH7R`), are found only among your own foods: link one once by saving a food with that code, and the next scan finds it. A Code 128 label made of 8 to 14 digits counts as a product barcode and goes to the providers like any other.
 
 The lookup uses the **Default Barcode Provider**. With none set, the first provider that reads barcodes is used.
 

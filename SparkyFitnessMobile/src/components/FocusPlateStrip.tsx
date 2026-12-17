@@ -19,6 +19,8 @@ interface Props {
   /** The set's weight in the person's weight unit, as shown. */
   targetWeight: number | null;
   weightUnit: PlateUnit;
+  /** The account's unit, when this exercise was switched to another. */
+  preferredWeightUnit?: PlateUnit;
   equipment?: readonly string[] | null;
   /** The workout preset's machine; a plate-loaded one replaces the bar. */
   machine?: PlateLoadedMachineFields | null;
@@ -36,6 +38,7 @@ interface Props {
 function FocusPlateStrip({
   targetWeight,
   weightUnit,
+  preferredWeightUnit,
   equipment,
   machine,
   exerciseId,
@@ -47,7 +50,8 @@ function FocusPlateStrip({
     weightUnit,
     equipment,
     machine,
-    exerciseId
+    exerciseId,
+    preferredWeightUnit
   );
   if (!load) return null;
   const { result, unit: plateUnit, isMachine } = load;
@@ -84,11 +88,13 @@ function FocusPlateStrip({
             {platesText(result.load)}
           </Text>{' '}
           {isMachine
-            ? t('activeWorkout.focus.plates.perHornLower', {
-                defaultValue: 'per horn',
+            ? t('activeWorkout.focus.plates.perHornUnitLower', {
+                defaultValue: '{{unit}} per horn',
+                unit,
               })
-            : t('activeWorkout.focus.plates.perSideLower', {
-                defaultValue: 'per side',
+            : t('activeWorkout.focus.plates.perSideUnitLower', {
+                defaultValue: '{{unit}} per side',
+                unit,
               })}
         </Text>
       </>

@@ -149,7 +149,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `sleep_entry_stages` | Sleep stage breakdowns (REM, Deep, Light) |
 | `sleep_need_calculations` | AI sleep need calculations |
 | `daily_sleep_need` | Sleep goals calculated for the day |
-| `health_metric_samples` | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature. One JSONB-bucketed row per user/metric/day/provider (not one row per sample) |
+| `health_metric_samples` | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature, blood glucose, steps per interval. One JSONB-bucketed row per user/metric/day/provider (not one row per sample) |
 | `vitals_entries` | Blood pressure, blood glucose, temperature, and pulse logs |
 | `daily_health_metrics` | Daily automated wearable summary, scores, and source-timed total calories |
 

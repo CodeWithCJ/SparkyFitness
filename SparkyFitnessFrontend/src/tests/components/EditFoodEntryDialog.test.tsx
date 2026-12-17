@@ -10,6 +10,13 @@ const mockCreateVariant = jest.fn();
 let mockVariantsData: unknown[] = [];
 let mockFoodData: unknown;
 
+jest.mock('@/components/UnitCombobox', () =>
+  jest.requireActual('@/tests/mocks/unitCombobox')
+);
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
+}));
+
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     loggingLevel: 'DEBUG',

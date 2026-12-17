@@ -608,7 +608,7 @@ describe('WorkoutPresetDetailScreen', () => {
     const screen = renderScreen(preset);
 
     // 100kg → ~220.5 lbs
-    expect(screen.getByText('lbs')).toBeTruthy();
+    expect(screen.getByText('lb')).toBeTruthy();
     expect(screen.getByText('220.5')).toBeTruthy();
   });
 

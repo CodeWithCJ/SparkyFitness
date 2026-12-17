@@ -521,7 +521,11 @@ const router = createBrowserRouter([
           },
           {
             path: 'symptoms',
-            Component: Symptoms,
+            element: (
+              <FeatureRoute feature="symptoms">
+                <Symptoms />
+              </FeatureRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {

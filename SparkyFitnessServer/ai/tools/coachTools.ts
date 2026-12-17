@@ -750,10 +750,17 @@ export function buildCoachTools(userId: string, tz: string) {
               userId
             ),
           ]);
-          return formatCalorieTargetReview(
+          const text = formatCalorieTargetReview(
             review,
             prefs.default_weight_unit === 'lbs' ? 'lbs' : 'kg'
           );
+          const breastfeeding =
+            'breastfeeding_mode' in prefs &&
+            prefs.breastfeeding_mode !== undefined &&
+            prefs.breastfeeding_mode !== 'off';
+          return breastfeeding
+            ? `${text}\nBreastfeeding is on: the saved target does not include the extra breastfeeding calories, which the diary adds on top unless the day's goal rests on measured expenditure.`
+            : text;
         } catch (error) {
           log('error', '[Coach Tool] reviewCalorieTarget error:', error);
           return ERRORS.DB_ERROR(error);

@@ -5,6 +5,7 @@ import exerciseService from '../services/exerciseService.js';
 import workoutPresetService from '../services/workoutPresetService.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import externalProviderRepository from '../models/externalProviderRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { getResolvedExerciseCaloriesRange } from '../services/exerciseCalorieRangeService.js';
 import { getExerciseAlternatives } from '../services/exerciseAlternativesService.js';
@@ -35,6 +36,7 @@ vi.mock('../services/exerciseService', () => ({
     getExerciseById: vi.fn(),
     updateExercise: vi.fn(),
     getExerciseProgressData: vi.fn(),
+    searchExternalExercises: vi.fn(),
     logWorkoutPresetGrouped: vi.fn(),
     createGroupedWorkoutSession: vi.fn(),
     deleteExercise: vi.fn(),
@@ -69,6 +71,11 @@ vi.mock('../models/exerciseEntry', () => ({
 vi.mock('../models/workoutPresetRepository', () => ({
   default: {
     getWorkoutPresetByName: vi.fn(),
+  },
+}));
+vi.mock('../models/externalProviderRepository', () => ({
+  default: {
+    getActiveProvidersByTypes: vi.fn(),
   },
 }));
 vi.mock('../models/exerciseMerge', () => {
@@ -4840,6 +4847,193 @@ describe('update_exercise', () => {
     );
     expect(result).toContain('Error [FORBIDDEN]');
     expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+  });
+
+  it('changes force, level, mechanic, instructions, images and sharing', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue({
+      ...ownRow,
+      force: 'push',
+      level: 'beginner',
+      mechanic: 'compound',
+    });
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        force: 'push',
+        level: 'beginner',
+        mechanic: 'compound',
+        instructions: ['Set up', 'Press'],
+        images: ['https://example.test/bench.png'],
+        shared_with_public: true,
+      },
+      opts
+    );
+
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      {
+        force: 'push',
+        level: 'beginner',
+        mechanic: 'compound',
+        instructions: ['Set up', 'Press'],
+        images: ['https://example.test/bench.png'],
+        shared_with_public: true,
+      }
+    );
+    expect(result).toContain('Exercise "Chin Up" updated');
+    // These say nothing about muscles, so logged entries are left alone.
+    expect(fillEmptyEntryMusclesForUser).not.toHaveBeenCalled();
+  });
+
+  it('clears instructions and images with an empty list, and keeps shared false', async () => {
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue(ownRow);
+    vi.mocked(exerciseService.updateExercise).mockResolvedValue(ownRow);
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_exercise',
+        exercise_id: EXERCISE_ID,
+        instructions: [],
+        images: [],
+        shared_with_public: false,
+      },
+      opts
+    );
+
+    expect(exerciseService.updateExercise).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      { instructions: [], images: [], shared_with_public: false }
+    );
+  });
+});
+
+describe('search_free_exercise_db', () => {
+  const provider = { id: 'provider-1', provider_type: 'free-exercise-db' };
+  /** A page of the catalog, named by the offset each item sits at. */
+  const pageOf = (from: number, count: number) => ({
+    items: Array.from({ length: count }, (_, i) => ({
+      id: `at-${from + i}`,
+      name: `at-${from + i}`,
+      category: 'strength',
+    })),
+    pagination: { page: 1, pageSize: count, totalCount: 100, hasMore: true },
+  });
+
+  beforeEach(() => {
+    vi.mocked(
+      externalProviderRepository.getActiveProvidersByTypes
+    ).mockResolvedValue([provider] as never);
+  });
+
+  it('reads one page when the offset is a page boundary', async () => {
+    // limit 2, offset 4: page 3 covers offsets 4 and 5, nothing to slice.
+    vi.mocked(exerciseService.searchExternalExercises).mockResolvedValueOnce(
+      pageOf(4, 2) as never
+    );
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'search_free_exercise_db',
+        searchTerm: 'press',
+        limit: 2,
+        offset: 4,
+      },
+      opts
+    );
+
+    expect(exerciseService.searchExternalExercises).toHaveBeenCalledTimes(1);
+    expect(exerciseService.searchExternalExercises).toHaveBeenCalledWith(
+      'user-1',
+      'press',
+      'provider-1',
+      'free-exercise-db',
+      [],
+      [],
+      'en',
+      3,
+      2
+    );
+    expect(result).toContain('at-4');
+    expect(result).toContain('at-5');
+    expect(result).not.toContain('at-6');
+  });
+
+  it('honours an offset that is not a page boundary', async () => {
+    // limit 3, offset 4: page 2 holds offsets 3-5, so offset 4 starts one item
+    // in and the window has to continue onto page 3 to fill the 3 asked for.
+    vi.mocked(exerciseService.searchExternalExercises)
+      .mockResolvedValueOnce(pageOf(3, 3) as never)
+      .mockResolvedValueOnce(pageOf(6, 3) as never);
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'search_free_exercise_db',
+        searchTerm: 'press',
+        limit: 3,
+        offset: 4,
+      },
+      opts
+    );
+
+    expect(exerciseService.searchExternalExercises).toHaveBeenCalledTimes(2);
+    expect(exerciseService.searchExternalExercises).toHaveBeenNthCalledWith(
+      1,
+      'user-1',
+      'press',
+      'provider-1',
+      'free-exercise-db',
+      [],
+      [],
+      'en',
+      2,
+      3
+    );
+    expect(exerciseService.searchExternalExercises).toHaveBeenNthCalledWith(
+      2,
+      'user-1',
+      'press',
+      'provider-1',
+      'free-exercise-db',
+      [],
+      [],
+      'en',
+      3,
+      3
+    );
+    // Offsets 4, 5, 6 exactly: the item before the offset is skipped and the
+    // one past the window is dropped.
+    expect(result).toContain('at-4');
+    expect(result).toContain('at-6');
+    expect(result).not.toContain('at-3');
+    expect(result).not.toContain('at-7');
+  });
+
+  it('says there is nothing more once the last page is shown', async () => {
+    const last = {
+      items: [{ id: 'at-98', name: 'at-98', category: 'strength' }],
+      pagination: { page: 50, pageSize: 2, totalCount: 99, hasMore: false },
+    };
+    vi.mocked(exerciseService.searchExternalExercises).mockResolvedValueOnce(
+      last as never
+    );
+
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'search_free_exercise_db',
+        searchTerm: 'press',
+        limit: 2,
+        offset: 98,
+      },
+      opts
+    );
+
+    expect(result).toContain('at-98');
+    expect(result).not.toContain('Use offset=');
   });
 });
 

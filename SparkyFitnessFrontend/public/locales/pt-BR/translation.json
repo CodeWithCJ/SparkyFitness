@@ -1856,7 +1856,10 @@
       "healthActivityTypeCommon": "Comuns",
       "healthActivityTypeAll": "Todas as atividades",
       "healthActivityTypeSearch": "Buscar atividades",
-      "healthActivityTypeNoMatches": "Nenhum resultado"
+      "healthActivityTypeNoMatches": "Nenhum resultado",
+      "loadConventionLabel": "Cálculo do volume",
+      "importTooManyImagesDescription": "{{name}} lista {{count}} imagens. Cada exercício pode ter no máximo {{max}}. Nada foi importado.",
+      "categoryMobility": "Mobilidade"
     },
     "addWorkoutPresetDialog": {
       "searchPlaceholder": "Pesquise seus treinos predefinidos...",
@@ -2322,6 +2325,14 @@
       "include": "Usar na estimativa de VO₂ máx.",
       "hint": "Desligue para uma prova, uma corrida de trilha ou uma corrida com leitura ruim de frequência cardíaca. Ela continua contando como corrida em todo o resto.",
       "saveError": "Falha ao atualizar a estimativa de VO2 máx."
+    },
+    "loadConvention": {
+      "total": "Carga total",
+      "perHand": "Peso por mão",
+      "perSide": "Repetições por lado",
+      "totalHint": "O peso registrado é a carga total.",
+      "perHandHint": "O peso registrado é o de um halter, então o volume conta em dobro.",
+      "perSideHint": "As repetições são de cada lado. Uma série sem lado indicado conta os dois lados."
     }
   },
   "workoutPresetForm": {
@@ -3208,6 +3219,10 @@
         "fading": "Voltando aos poucos para a fórmula",
         "fallback": "Estimativa pela fórmula (não medida)"
       }
+    },
+    "firstMeasurementDayError": "Não foi possível encontrar sua primeira medição.",
+    "medicationMarks": {
+      "toggle": "Marcar mudanças de dose dos medicamentos"
     }
   },
   "logExerciseEntryDialog": {
@@ -5117,7 +5132,27 @@
       "resetMfaSuccess": "MFA de {{userName}} redefinido com sucesso.",
       "resetPassword": "Redefinir senha",
       "resetMfaConfirm": "Redefinir o MFA de {{userName}}?",
-      "emailMFA": "Autenticação por e-mail"
+      "emailMFA": "Autenticação por e-mail",
+      "seedSampleData": "Redefinir dados de exemplo",
+      "seedSampleDataConfirm": "Redefinir os dados de exemplo da conta de {{userName}}? Isso exclui os registros de alimentos, água, treinos, sono, peso, medicamentos, ciclo e jejum da conta e depois cria um novo conjunto de três semanas. A conta e o login são mantidos. A configuração do ciclo e as opções de exibição voltam ao padrão.",
+      "seedSampleDataSuccess": "Dados de exemplo de {{userName}} redefinidos.",
+      "removeSampleData": "Remover dados de exemplo",
+      "removeSampleDataConfirm": "Excluir todos os registros de alimentos, água, treinos, sono, peso, medicamentos, ciclo e jejum da conta de {{userName}}? Essa ação não pode ser desfeita. A conta e o login são mantidos. A configuração do ciclo e as opções de exibição voltam ao padrão.",
+      "removeSampleDataSuccess": "Dados de exemplo removidos da conta de {{userName}}.",
+      "selectedCount": "{{count}} selecionado(s)",
+      "selectAll": "Selecionar todos",
+      "selectUser": "Selecionar usuário",
+      "clearSelection": "Limpar",
+      "bulkSeedConfirm": "Redefinir os dados de exemplo de {{count}} contas? Isso exclui os registros de alimentos, água, treinos, sono, peso, medicamentos, ciclo e jejum delas e depois cria um novo conjunto de três semanas. As contas e os logins são mantidos. A configuração do ciclo e as opções de exibição voltam ao padrão.",
+      "bulkRemoveConfirm": "Excluir todos os registros de diário e de saúde de {{count}} contas? Essa ação não pode ser desfeita. As contas e os logins são mantidos. A configuração do ciclo e as opções de exibição voltam ao padrão.",
+      "bulkResetPasswordConfirm": "Enviar um e-mail de redefinição de senha para {{count}} usuários?",
+      "bulkResetMfaConfirm": "Redefinir a MFA de {{count}} usuários? No próximo acesso, cada um entrará só com a senha.",
+      "bulkDisableConfirm": "Desativar {{count}} usuários? Eles não poderão entrar enquanto estiverem desativados.",
+      "bulkEnableConfirm": "Ativar {{count}} usuários?",
+      "bulkDeleteConfirm": "Excluir {{count}} usuários e todos os dados deles? Essa ação não pode ser desfeita. Sua própria conta não será incluída.",
+      "disable": "Desativar",
+      "enable": "Ativar",
+      "unknownUser": "Usuário"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Provedores de dados globais",
@@ -5679,7 +5714,9 @@
       "reset": "Resetar",
       "custom": "Personalizado",
       "clear": "Limpar",
-      "inactive": "Inativo"
+      "inactive": "Inativo",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Importado do Apple Health. As alterações feitas aqui não atualizam o Apple Health."
     },
     "today": {
       "noIntake": "Nenhuma tomada registrada hoje.",
@@ -6729,7 +6766,13 @@
     "rir": "RIR",
     "startTimer": "Iniciar cronômetro",
     "stopTimer": "Parar cronômetro",
-    "distance2": "Distância ({{distanceUnit}})"
+    "distance2": "Distância ({{distanceUnit}})",
+    "side": {
+      "label": "Lado (esquerdo / direito / ambos)",
+      "leftShort": "E",
+      "rightShort": "D",
+      "bothShort": "ED"
+    }
   },
   "syncRangeDialog": {
     "timeoutWarning": "Para grandes intervalos de data, o navegador pode sair, mas o servidor continuará sincronizando em segundo plano.",
@@ -9093,7 +9136,8 @@
       "strength": "Força e resistência",
       "strengthShort": "Força",
       "cardio": "Cardio e GPS",
-      "cardioShort": "Cardio"
+      "cardioShort": "Cardio",
+      "mobility": "Mobilidade"
     },
     "interval": "Agrupar por:",
     "moreAnalysis": "Mais análises",
@@ -9109,7 +9153,13 @@
       "strength": "Histórico de treinos de força",
       "cardio": "Mapas das atividades de cardio e GPS",
       "all": "Histórico de treinos e mapas"
-    }
+    },
+    "mobility": {
+      "noSessions": "Nenhuma sessão de mobilidade neste período.",
+      "duration": "{{value}} min",
+      "totalDuration": "Duração total"
+    },
+    "sessionLoadError": "Não foi possível carregar as sessões."
   },
   "exerciseDisplayNames": {
     "mixedCardio": "Cardio misto",
@@ -10192,7 +10242,8 @@
     "foodResultCard": {
       "gi": "IG: {{glycemic_index}}",
       "tapForFullNutrition": "Toque para ver a informação nutricional completa",
-      "tapForNutrition": "Toque para ver a informação nutricional"
+      "tapForNutrition": "Toque para ver a informação nutricional",
+      "otherUnits": "Outras unidades: {{units}}"
     },
     "searchingBarcode": "Buscando código de barras",
     "lookingUp": "Consultando: {{barcode}}...",
@@ -10411,7 +10462,8 @@
       "n1Year": "1 ano",
       "n2Years": "2 anos",
       "n3Years": "3 anos",
-      "n5Years": "5 anos"
+      "n5Years": "5 anos",
+      "allTime": "Todo o período"
     },
     "dialog": {
       "closeWindow": "Fechar janela",
@@ -12956,5 +13008,147 @@
     "failedToSave": "Falha ao salvar a bicicleta.",
     "failedToDelete": "Falha ao excluir a bicicleta.",
     "failedToAssign": "Falha ao atualizar a bicicleta desta pedalada."
+  },
+  "workoutSplits": {
+    "card": {
+      "add": "Adicionar aos meus treinos",
+      "hideSessions": "Ocultar sessões",
+      "showSessions": "Mostrar sessões",
+      "summary": "{{days}} dias por semana, {{sessions}} sessões em rodízio"
+    },
+    "entry": {
+      "description": "Começando na musculação? Escolha uma divisão de treino, como corpo inteiro, superiores/inferiores ou empurrar/puxar/pernas, e adicione-a aos seus treinos predefinidos e planos de uma só vez.",
+      "open": "Ver programas",
+      "title": "Programas de treino prontos"
+    },
+    "filters": {
+      "any": "Qualquer",
+      "days": "Dias por semana",
+      "goal": "Meta",
+      "level": "Nível",
+      "venue": "Onde eu treino"
+    },
+    "goal": {
+      "muscle": "Ganhar massa muscular",
+      "strength": "Ganhar força"
+    },
+    "import": {
+      "activate": "Tornar meu plano ativo",
+      "add": "Adicionar programa",
+      "adding": "Adicionando...",
+      "disclaimer": "Entendo que devo consultar um médico ou profissional de saúde antes de começar um novo programa de treino, principalmente se eu tiver algum problema de saúde ou lesão. Um programa não substitui a orientação médica, e sou responsável pela minha própria saúde.",
+      "message": "Isso adiciona os exercícios do programa à sua biblioteca, um treino predefinido para cada sessão e um plano que segue as sessões em ordem. Você define as cargas iniciais ao registrar o primeiro treino.",
+      "planName": "Nome do plano",
+      "success": "Programa adicionado. Os treinos estão nos seus treinos predefinidos e planos.",
+      "title": "Adicionar {{name}}"
+    },
+    "level": {
+      "beginner": "Iniciante",
+      "intermediate": "Intermediário"
+    },
+    "page": {
+      "back": "Exercícios",
+      "intro": "Divisões de treino de força prontas para quem está começando. Cada exercício tem uma faixa de repetições: ao atingir o máximo em todas as séries, a próxima sessão sugere um pouco mais de carga. Adicione uma e depois mude o que quiser.",
+      "none": "Nenhum programa corresponde a esses filtros. Tente outra combinação.",
+      "ownOnly": "Adicionar um programa altera a sua própria biblioteca e os seus planos. Volte para a sua conta para adicionar um.",
+      "title": "Programas de treino"
+    },
+    "sessions": {
+      "arms": "Braços",
+      "back": "Costas",
+      "chest": "Peito",
+      "full_body_a": "Corpo inteiro A",
+      "full_body_b": "Corpo inteiro B",
+      "legs": "Pernas",
+      "legs_a": "Pernas A",
+      "legs_b": "Pernas B",
+      "lower_a": "Inferiores A",
+      "lower_b": "Inferiores B",
+      "pull_a": "Puxar A",
+      "pull_b": "Puxar B",
+      "push_a": "Empurrar A",
+      "push_b": "Empurrar B",
+      "shoulders": "Ombros",
+      "upper_a": "Superiores A",
+      "upper_b": "Superiores B",
+      "workout_a": "Treino A",
+      "workout_b": "Treino B"
+    },
+    "splits": {
+      "body_part_5": {
+        "description": "Um dia para cada grupo: peito, costas, ombros, braços e pernas, cinco dias por semana, com mais séries para cada músculo no seu dia.",
+        "name": "Divisão por grupo muscular, 5 dias"
+      },
+      "full_body_3": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões. Volume leve com halteres, polias e alguns exercícios com barra, uma boa forma de aprender os movimentos.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "full_body_3_garage": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões com barra. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "full_body_3_home": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões. Requer halteres, banco e barra fixa.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "linear_5x5": {
+        "description": "Duas sessões que se alternam em três dias por semana: agachamento, supino ou desenvolvimento, e remada ou levantamento terra, em cinco séries de cinco, aumentando a carga a cada sessão. Requer barra, rack e banco.",
+        "name": "5x5 linear"
+      },
+      "push_pull_legs_3": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Usa barras, halteres, máquinas e polias.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_3_garage": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_3_home": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Requer halteres, banco e barra fixa.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_6": {
+        "description": "Empurrar, puxar e pernas duas vezes por semana, com uma variação diferente a cada vez, seis dias por semana. Para quem já tem alguma experiência de treino.",
+        "name": "Empurrar / puxar / pernas, 6 dias"
+      },
+      "upper_lower_4": {
+        "description": "Superiores, inferiores e depois ambos de novo com exercícios diferentes, quatro dias por semana. Usa barras, halteres, máquinas e polias.",
+        "name": "Superiores / inferiores, 4 dias"
+      },
+      "upper_lower_4_garage": {
+        "description": "Superiores e inferiores, quatro dias por semana, com base nos exercícios com barra. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Superiores / inferiores, 4 dias"
+      },
+      "upper_lower_4_home": {
+        "description": "Superiores e inferiores, quatro dias por semana. Requer halteres, banco e barra fixa.",
+        "name": "Superiores / inferiores, 4 dias"
+      }
+    },
+    "target": {
+      "hold": "{{sets}} x {{seconds}} s",
+      "reps": "{{sets}} x {{reps}}"
+    },
+    "venue": {
+      "garage": "Academia na garagem",
+      "gym": "Academia",
+      "home": "Em casa"
+    }
+  },
+  "workoutPrograms": {
+    "export": {
+      "action": "Compartilhar como arquivo",
+      "success": "Salvo como arquivo. Envie para qualquer pessoa que use o SparkyFitness para ela adicionar aos próprios treinos."
+    },
+    "import": {
+      "open": "Adicionar de um arquivo",
+      "title": "Adicionar treinos de um arquivo",
+      "message": "Escolha um arquivo de treino que alguém compartilhou com você. Os exercícios são adicionados à sua biblioteca, e os treinos viram seus próprios treinos predefinidos e seu plano, que você pode alterar depois.",
+      "file": "Arquivo de treino",
+      "invalid": "Este não é um arquivo de treino do SparkyFitness.",
+      "presetLine": "{{name}} ({{count}} exercícios)",
+      "add": "Adicionar treinos",
+      "success": "Treinos adicionados. Eles estão nos seus treinos predefinidos e planos.",
+      "fromFile": "Importar de arquivo"
+    }
   }
 }

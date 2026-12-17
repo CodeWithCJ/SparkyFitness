@@ -1,10 +1,10 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
-import { percentMaxFloors } from '@workspace/shared';
+import { addDays, percentMaxFloors } from '@workspace/shared';
 
 const m = vi.hoisted(() => ({
   buildFitnessFatigue: vi.fn(),
   getTrainingLoadSessions: vi.fn(),
-  getDayWorkoutClocks: vi.fn(),
+  getWorkoutClocks: vi.fn(),
   resolveZonesForUser: vi.fn(),
   getSleepEntries: vi.fn(),
   explainSleepScore: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../services/reportService.js', () => ({
 vi.mock('../models/reportRepository.js', () => ({
   default: {
     getTrainingLoadSessions: m.getTrainingLoadSessions,
-    getDayWorkoutClocks: m.getDayWorkoutClocks,
+    getWorkoutClocks: m.getWorkoutClocks,
   },
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.buildFitnessFatigue.mockResolvedValue(readiness(72));
   m.getTrainingLoadSessions.mockResolvedValue([]);
-  m.getDayWorkoutClocks.mockResolvedValue([]);
+  m.getWorkoutClocks.mockResolvedValue([]);
   m.resolveZonesForUser.mockResolvedValue({ floors: percentMaxFloors(190) });
   m.getHealthMetricSamples.mockResolvedValue([]);
   m.getSleepEntries.mockResolvedValue([]);
@@ -102,7 +102,7 @@ describe('getDailyScores', () => {
         samples: [0, 5, 10, 15, 20].map((minute) => at(minute, 125)),
       },
     ]);
-    m.getDayWorkoutClocks.mockResolvedValue([
+    m.getWorkoutClocks.mockResolvedValue([
       {
         entry_date: DAY,
         entry_time: '09:59:00',
@@ -113,9 +113,69 @@ describe('getDailyScores', () => {
     const { strain } = await getDailyScores('u1', DAY);
     expect(strain.components.allDay).toBe(0);
 
-    m.getDayWorkoutClocks.mockResolvedValue([]);
+    m.getWorkoutClocks.mockResolvedValue([]);
     const outside = await getDailyScores('u1', DAY);
     expect(outside.strain.components.allDay).toBeGreaterThan(0);
+  });
+
+  it('credits brisk walking from steps, taking the provider with the most steps', async () => {
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 10, 2, 12, minute)).toISOString();
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps'
+          ? [
+              {
+                metric: 'steps',
+                entry_date: DAY,
+                source_provider: 'garmin',
+                samples: [{ t: at(0), steps: 1650, seconds: 900 }],
+              },
+              {
+                metric: 'steps',
+                entry_date: DAY,
+                source_provider: 'SparkyFitness Mobile',
+                samples: Array.from({ length: 20 }, (_, minute) => ({
+                  t: at(minute),
+                  steps: 115,
+                  seconds: 60,
+                })),
+              },
+            ]
+          : []
+    );
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.briskWalkingMinutes).toBe(20);
+    // 20 minutes x zone 2 = 40; walking is not capped.
+    expect(strain.components.allDay).toBe(40);
+    expect(strain.level).not.toBe('noData');
+    expect(strain.score).toBeGreaterThan(0);
+  });
+
+  it('counts past walking days toward the hardest-day reference', async () => {
+    // 30 past days of 300 minutes at 120 steps a minute (600 points a day).
+    const walkingDay = (day: string) => ({
+      metric: 'steps',
+      entry_date: day,
+      source_provider: 'garmin',
+      samples: Array.from({ length: 20 }, (_, block) => ({
+        t: `${day}T${String(8 + Math.floor(block / 4)).padStart(2, '0')}:${String((block % 4) * 15).padStart(2, '0')}:00.000Z`,
+        steps: 1800,
+        seconds: 900,
+      })),
+    });
+    const past = Array.from({ length: 30 }, (_, i) =>
+      walkingDay(addDays(DAY, -(i + 1)))
+    );
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps' ? [...past, walkingDay(DAY)] : []
+    );
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.anchor).toBe(600);
+    expect(strain.components.allDay).toBe(600);
+    expect(strain.score).toBe(100);
+    expect(strain.status).toBe('ok');
   });
 
   it("headlines the device's own sleep score and keeps Sparky's beside it", async () => {

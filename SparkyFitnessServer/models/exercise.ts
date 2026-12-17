@@ -1052,7 +1052,9 @@ async function getExerciseBySourceAndSourceId(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any
 ) {
-  const client = await getSystemClient();
+  // The user's own client: the row is theirs, and a system client would read
+  // it with row-level security switched off for no reason.
+  const client = await getClient(userId);
   try {
     const result = await client.query(
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,

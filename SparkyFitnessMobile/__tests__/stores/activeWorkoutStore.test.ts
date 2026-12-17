@@ -21,6 +21,7 @@ import {
   fireSuccessHaptic,
 } from '../../src/services/haptics';
 import { newUuid } from '../../src/utils/ids';
+import { exerciseWeightUnit } from '../../src/utils/exerciseUnits';
 import {
   buildSessionExercisesPayload,
   exerciseOffersSides,
@@ -3121,6 +3122,94 @@ describe('activeWorkoutStore', () => {
         useActiveWorkoutStore.getState().replaceExercise('nope', replacement);
         expect(useActiveWorkoutStore.getState().sessionRevision).toBe(0);
       });
+    });
+
+    describe('workout-wide unit switch (#4049)', () => {
+      const state = () => useActiveWorkoutStore.getState();
+      const W = '__workout__';
+      const unitOf = (id: string) =>
+        exerciseWeightUnit(state().exerciseUnits, id, state().weightUnit);
+
+      it('switches every exercise from one tap and keeps the preference', () => {
+        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
+        expect(unitOf('ex-uuid-1')).toBe('lbs');
+        expect(unitOf('ex-uuid-2')).toBe('lbs');
+        expect(state().weightUnit).toBe('kg');
+      });
+
+      it('tapping on another exercise switches everything back', () => {
+        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+        state().switchExerciseUnit('ex-uuid-2', 'weight', 'km');
+        expect(state().exerciseUnits).toEqual({});
+        expect(unitOf('ex-uuid-1')).toBe('kg');
+      });
+
+      it('a replaced and a newly added exercise follow the workout', () => {
+        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+        state().replaceExercise('ex-uuid-1', {
+          id: 'ex-9',
+          name: 'Overhead Press',
+          category: 'Strength',
+          equipment: ['barbell'],
+          primary_muscles: ['shoulders'],
+          secondary_muscles: [],
+          calories_per_hour: 300,
+          source: 'system',
+          images: [],
+          tags: [],
+        });
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
+        // An entry id that did not exist when the switch was made.
+        expect(unitOf('added-later')).toBe('lbs');
+        state().removeExercise('ex-uuid-2');
+        expect(state().exerciseUnits).toEqual({ [W]: { weight: 'lbs' } });
+      });
+
+      it('flips both kinds for a carry', () => {
+        const session = makeSession();
+        session.exercises[0] = {
+          ...session.exercises[0],
+          exercise_snapshot: {
+            ...session.exercises[0].exercise_snapshot,
+            modality: 'weight_distance',
+          } as never,
+        };
+        state().startWorkout(session);
+        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+        expect(state().exerciseUnits).toEqual({
+          [W]: { weight: 'lbs', distance: 'miles' },
+        });
+      });
+
+      it('ignores an unknown exercise', () => {
+        state().switchExerciseUnit('nope', 'weight', 'km');
+        expect(state().exerciseUnits).toEqual({});
+      });
+
+      it('is written to storage so a restart keeps it', async () => {
+        state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+        await expect(persistActiveWorkoutStoreNow()).resolves.toBe(true);
+        const raw = await AsyncStorage.getItem('@SparkyFitness/active-workout');
+        expect(JSON.parse(raw ?? '{}').state.exerciseUnits).toEqual({
+          [W]: { weight: 'lbs' },
+        });
+      });
+
+      it.each([
+        ['finished', undefined],
+        ['discarded', { discarded: true }],
+      ] as const)(
+        'is cleared when the workout is %s and the preference stays',
+        (_label, options) => {
+          state().setWeightUnit('lbs');
+          state().switchExerciseUnit('ex-uuid-1', 'weight', 'km');
+          expect(state().exerciseUnits).toEqual({ [W]: { weight: 'kg' } });
+          state().clearWorkout(options);
+          expect(state().exerciseUnits).toEqual({});
+          expect(state().weightUnit).toBe('lbs');
+        }
+      );
     });
 
     describe('clearExerciseCompletions', () => {

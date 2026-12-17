@@ -128,6 +128,39 @@ describe('update_existing_entries through the published food schema', () => {
   );
 });
 
+describe('added_sugars in the food schemas', () => {
+  const FOOD_ID = '00000000-0000-4000-8000-000000000001';
+  const addedSugarsOf = (value: unknown) => {
+    const result = manageFoodSchema.safeParse({
+      action: 'update_food_variant',
+      food_id: FOOD_ID,
+      added_sugars: value,
+    });
+    return result.success && 'added_sugars' in result.data
+      ? result.data.added_sugars
+      : 'refused';
+  };
+
+  it.each([null, '', '  '])('reads %j as unknown, not 0 g', (value) => {
+    expect(addedSugarsOf(value)).toBeUndefined();
+    expect(
+      manageFoodInput.safeParse({ action: 'create_food', added_sugars: value })
+        .data?.added_sugars
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [0, 0],
+    ['4.5', 4.5],
+  ])('keeps %j as %j', (value, expected) => {
+    expect(addedSugarsOf(value)).toBe(expected);
+  });
+
+  it.each([true, [3], -1])('refuses %j', (value) => {
+    expect(addedSugarsOf(value)).toBe('refused');
+  });
+});
+
 describe('published (flat) chatbot tool schemas', () => {
   const flatCases: Array<{
     name: string;
@@ -187,6 +220,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'iron',
         'caffeine_mg',
         'alcohol_g',
+        'added_sugars',
         'water_ml',
         'gi',
         'entry_id',
@@ -233,6 +267,7 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'exercise_id',
+        'free_exercise_db_id',
         'exercise_name',
         'exercises',
         'name',
@@ -256,6 +291,12 @@ describe('published (flat) chatbot tool schemas', () => {
         'description',
         'modality',
         'health_activity_type',
+        'force',
+        'level',
+        'mechanic',
+        'instructions',
+        'images',
+        'shared_with_public',
         'entry_date',
         'entry_time',
         'duration_minutes',
@@ -300,6 +341,8 @@ describe('published (flat) chatbot tool schemas', () => {
         'suggest_alternatives',
         'rate_workout',
         'get_workout_coaching',
+        'search_free_exercise_db',
+        'import_free_exercise_db',
       ],
     },
     {
@@ -429,6 +472,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'iron',
         'caffeine_mg',
         'alcohol_g',
+        'added_sugars',
         'custom_nutrients',
       ],
       actions: ['get_goals', 'set_goals', 'list_goal_timeline'],

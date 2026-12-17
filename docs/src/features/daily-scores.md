@@ -37,7 +37,7 @@ High is 70 and above, moderate 45 to 69, low below 45. HRV above your usual, or 
 
 Your day against your own hardest day. The anchor is the 95th-percentile day of the last 90 days, never below 100. With fewer than 14 days of load a default of 250 is used and the ring says it is still learning.
 
-**Load** is minutes in a zone times the zone number. **Lifting** counts from the sets when that gives more: session effort × minutes × 0.5. **All-day heart rate** counts only in zone 2 and above, and adds at most 15% of the anchor. A watch workout and a lifting session for the same time count once.
+**Load** is minutes in a zone times the zone number. **Lifting** counts from the sets when that gives more: session effort × minutes × 0.5. **All-day heart rate** counts only in zone 2 and above, and adds at most 15% of the anchor. **Brisk walking** also counts outside workouts, from steps per minute: 100 or more a minute counts as zone 2 (CADENCE-Adults, Tudor-Locke et al., 2019), and slower walking counts like zone 1: below 40 steps a minute adds nothing, and from 40 to 99 steps a minute adds one point per 100 steps rather than a full point a minute. Each minute counts once, at the higher of its heart rate and walking credit. Walking is not capped; it joins the 90-day history behind the anchor. A watch workout and a lifting session for the same time count once.
 
 The bands describe the day; they never set a target. Under 10 is rest, 10 to 39 light, 40 to 69 moderate, 70 to 89 hard, 90 and above very hard.
 
@@ -57,7 +57,7 @@ A part with no data drops out and the rest are rescaled, so a source without sle
 ## The formula
 
 ```
-raw load = workout load + all-day heart rate load
+raw load = workout load + all-day load (heart rate or walking)
 strain   = 100 × ln(1 + 4 × raw load / anchor) / ln(1 + 4), at most 100
 ```
 

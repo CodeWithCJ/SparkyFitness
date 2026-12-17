@@ -760,7 +760,6 @@
     "workoutText": {
       "set": "세트 {{number}}",
       "warmup": "워밍업",
-      "reps_one": "{{count}} rep",
       "reps_other": "{{count}}회"
     },
     "exerciseTotal2": "운동 종목 합계:",
@@ -2295,7 +2294,6 @@
       "appIdLabel": "앱 ID:",
       "appKeyLabel": "앱 키:",
       "syncLabel": "동기화:",
-      "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "채팅에서 도구 {{count}}개를 사용할 수 있어요",
       "mcpServerSendsUserId": "채팅하는 사용자를 서버에 알려줘요"
     },
@@ -2356,9 +2354,7 @@
       "urlCleared": "URL이 변경되어 선택한 도구가 해제되었어요. 도구를 다시 불러와서 선택하세요.",
       "limit": "허용되는 최대 개수({{max}}개)의 도구를 선택했어요. 다른 도구를 추가하려면 하나를 선택 해제하세요.",
       "noneTicked": "아직 선택한 도구가 없어서 Sparky가 이 서버를 사용할 수 없어요.",
-      "changedSummary_one": "{{count}} tool changed since you saved and was unticked. Review it below.",
       "changedSummary_other": "저장한 이후 도구 {{count}}개가 변경되어 선택이 해제되었어요. 아래에서 확인하세요.",
-      "goneSummary_one": "{{count}} tool is no longer on the server.",
       "goneSummary_other": "도구 {{count}}개가 더 이상 서버에 없어요.",
       "detailsFor": "{{name}} 상세 정보",
       "problem": "채팅에서 이 도구를 사용할 수 없어요: {{reason}}",
@@ -3700,7 +3696,6 @@
       "compareTitle": "진행 사진 비교",
       "compareDescription": "아무 두 날짜를 골라 이 각도의 변화를 확인하세요.",
       "compareEmpty": "비교하려면 이 각도의 사진을 이틀 이상 추가하세요.",
-      "daysApart_one": "{{count}} day apart",
       "daysApart_other": "{{count}}일 간격",
       "timelapseTitle": "진행 타임랩스",
       "timelapseDescription": "한 각도의 변화를 시간 순서대로 보세요. 방향키로 한 장씩 넘길 수 있어요.",
@@ -3768,7 +3763,6 @@
     "noCheckins": "이 날의 체크인이 아직 없어요.",
     "dayAverage": "일 평균",
     "checkinNeedsContent": "저장하려면 기분, 에너지, 집중력, 태그 또는 일기 중 하나를 추가하세요.",
-    "checkinCount_one": "{{count}} check-in",
     "checkinCount_other": "체크인 {{count}}개",
     "energyOutOfFive": "에너지 {{value}}/5",
     "focusOutOfFive": "집중력 {{value}}/5",
@@ -5059,7 +5053,6 @@
     "bmr": "BMR",
     "failedToLoadComparisonData": "비교 데이터를 불러오지 못했어요.",
     "heatmapRangeHint": "최근 12개월이에요. 윤곽선이 있는 날이 선택한 기간에 해당해요.",
-    "workoutCount_one": "{{count}} workout",
     "workoutCount_other": "운동 {{count}}회",
     "personalRecordsTitle": "개인 기록",
     "prProgressionTitle": "PR 추이",
@@ -6495,7 +6488,6 @@
       "eGRetatrutideCompoundSemaglutide": "예: 레타트루타이드, 컴파운드 세마글루타이드",
       "weekly": "매주",
       "daily": "매일",
-      "rateStars_one": "Rate {{count}} star",
       "rateStars_other": "별 {{count}}개로 평가"
     },
     "glp1InventoryManager": {
@@ -8148,7 +8140,6 @@
     "errorLoadingHeight": "가장 최근 키를 불러오지 못했어요.",
     "errorLoadingWeight": "가장 최근 체중을 불러오지 못했어요.",
     "rawSeries": "데이터 계열",
-    "rawSeriesReadings_one": "Data series, {{count}} reading",
     "rawSeriesReadings_other": "데이터 계열, 측정값 {{count}}개"
   },
   "mfaChallenge": {
@@ -8887,9 +8878,7 @@
         "title": "최고 기록 구간",
         "subtitle": "모든 러닝에서 찾은 거리별 가장 빠른 구간이에요.",
         "empty": "최고 기록 구간을 보려면 1 km 이상의 GPS 경로가 있는 러닝을 기록하거나 동기화하세요.",
-        "hint_one": "Searched {{count}} run with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.",
         "hint_other": "경로가 있는 러닝 {{count}}개를 검색했어요. 구간은 일시 정지나 30초보다 긴 기록 공백을 가로지르지 않아요.",
-        "truncated_one": "Searched your {{count}} most recent run with a route.",
         "truncated_other": "경로가 있는 최근 러닝 {{count}}개를 검색했어요.",
         "d1k": "1 km",
         "d1mi": "1마일",
@@ -9014,11 +9003,9 @@
     "columnMatched": "일치한 음식 및 양",
     "confirmAllSuggested": "추천 항목 모두 확인",
     "hideAlternatives": "다른 일치 항목 숨기기",
-    "ingredientCount_one": "{{count}} ingredient",
     "ingredientCount_other": "재료 {{count}}개",
     "matchingProgress": "일치 항목 찾는 중 {{done}}/{{total}}…",
     "noFoodMatchedYet": "아직 일치한 음식이 없어요. 검색하거나 추천을 실행해 보세요.",
-    "otherMatches_one": "{{count}} other match",
     "otherMatches_other": "다른 일치 항목 {{count}}개",
     "perServingPreview": "1회 제공량당",
     "suggestingProgress": "추천하는 중 {{done}}/{{total}}…",
@@ -9167,7 +9154,6 @@
       "incompatible_unit": "선택한 음식 단위로 수량을 검토하세요. 부피는 절대 질량으로 취급되지 않아요."
     },
     "reviewIngredients": "재료 검토",
-    "recipeYield_one": "Recipe makes {{servings}} serving",
     "recipeYield_other": "이 레시피는 {{servings}}회 제공량이에요",
     "noDeclaredNutrition": "명시된 영양 정보 없음",
     "missingNutritionHint": "이 레시피에는 명시된 영양 정보가 없어요. 일치한 재료로 계산하세요.",
@@ -9202,7 +9188,6 @@
     "stats": {
       "totalMinutes": "오늘의 마음챙김 시간(분)",
       "sessionCount": "세션",
-      "recorded_one": "session recorded",
       "recorded_other": "기록된 세션"
     },
     "pacer": {
@@ -9353,13 +9338,10 @@
   "guidedWorkout": {
     "cue": {
       "getReady": "준비하세요. {{name}}을(를) 시작해요.",
-      "setStartReps_one": "{{name}}. {{count}} rep.",
       "setStartReps_other": "{{name}}. {{count}}회.",
-      "setStartSeconds_one": "{{name}}. {{count}} second.",
       "setStartSeconds_other": "{{name}}. {{count}}초.",
       "setStartOpen": "{{name}}.",
       "halfway": "절반 왔어요.",
-      "rest_one": "Rest. {{count}} second.",
       "rest_other": "휴식. {{count}}초.",
       "intervalRest": "휴식.",
       "nextUp": "다음: {{name}}.",
@@ -9371,9 +9353,7 @@
       "setOfTotal": "{{total}}세트 중 {{current}}세트",
       "rest": "휴식",
       "nextUp": "다음 순서",
-      "targetReps_one": "{{count}} rep",
       "targetReps_other": "{{count}}회",
-      "targetSeconds_one": "{{count}} second",
       "targetSeconds_other": "{{count}}초",
       "doneWeb": "모든 세트를 마쳤어요. 운동을 종료해 저장하세요.",
       "paused": "일시정지됨",
@@ -9383,7 +9363,6 @@
       "unmute": "음성 켜기",
       "replay": "안내 다시 듣기",
       "doneNext": "완료 — 다음",
-      "doneHintReps_one": "Tap when you've done {{count}} rep",
       "doneHintReps_other": "{{count}}회를 마치면 탭하세요",
       "doneHint": "마치면 탭하세요"
     },
@@ -9399,7 +9378,6 @@
       "rateValue": "{{rate}}배속",
       "countdown": "준비 카운트다운",
       "countdownSubtitle": "첫 운동 종목 전과 각 시간제 세트 전에 실행돼요.",
-      "countdownValue_one": "{{count}} s",
       "countdownValue_other": "{{count}}초",
       "sample": "가이드 운동의 음성은 이렇게 들려요.",
       "test": "음성 테스트"
@@ -9878,11 +9856,8 @@
     "longest": "최장",
     "thisWeek": "이번 주",
     "lastWeek": "지난주",
-    "weeks_one": "{{count}} week",
     "weeks_other": "{{count}}주",
-    "days_one": "{{count}} day",
     "days_other": "{{count}}일",
-    "daysPerWeek_one": "Workout days per week, last {{count}} week",
     "daysPerWeek_other": "주당 운동일, 최근 {{count}}주",
     "chartLabel": "주당 운동일",
     "setsTitle": "근육별 세트 수",
@@ -10801,7 +10776,6 @@
       "shortTagline": "힘든 밤이었어요. 가능하면 무리하지 마세요.",
       "noDataTagline": "어젯밤 기록된 수면이 없어요."
     },
-    "loadPoints_one": "{{count}} load point",
     "loadPoints_other": "부하 점수 {{count}}점",
     "openBreakdown": "{{title}} 상세 보기",
     "sleepDifferent": "기기마다 자체 방식으로 점수를 계산하므로 두 점수는 다를 수 있어요. 아래 항목은 Sparky 점수를 설명해요.",
@@ -10824,10 +10798,8 @@
     "subtitle": "페이스, 심박수, 체중, 오르막을 바탕으로 한 추정치예요. 측정값이 아니므로 몇 퍼센트 정도 차이가 날 수 있어요.",
     "loadFailed": "달리기 추정치를 불러오지 못했어요.",
     "vo2Unit": "VO₂ max (ml/kg/min)",
-    "vo2Basis_one": "From {{count}} run in the last 6 weeks",
     "vo2Basis_other": "최근 6주간 달리기 {{count}}회 기준",
     "powerUnit": "러닝 파워 ({{perKg}} W/kg)",
-    "powerBasis_one": "Average of {{count}} run in the last 4 weeks",
     "powerBasis_other": "최근 4주간 달리기 {{count}}회 평균"
   },
   "vo2MaxTrend": {
@@ -10871,7 +10843,6 @@
     "wornOut": "수명 다함",
     "mileage": "주행 거리",
     "ofLimit": "{{limit}} {{unit}} 중",
-    "runCount_one": "{{count}} run",
     "runCount_other": "달리기 {{count}}회",
     "lastUsed": "마지막 사용 {{date}}",
     "retire": "은퇴",
@@ -10906,12 +10877,9 @@
     "reactivate": "다시 사용",
     "retired": "은퇴함",
     "retiredSection": "은퇴함",
-    "rideCount_one": "{{count}} ride",
     "rideCount_other": "라이딩 {{count}}회",
     "lastUsed": "마지막 사용 {{date}}",
-    "componentsDueNow_one": "{{count}} part due now",
     "componentsDueNow_other": "지금 교체할 부품 {{count}}개",
-    "componentsDueSoon_one": "{{count}} part due soon",
     "componentsDueSoon_other": "곧 교체할 부품 {{count}}개",
     "empty": "아직 자전거가 없어요. 자전거를 추가한 뒤 라이딩에서 선택하면 주행 거리가 집계돼요.",
     "deleteTitle": "이 자전거를 삭제할까요?",
@@ -10981,21 +10949,13 @@
       "title": "일정",
       "today": "오늘",
       "upcoming": "다가오는 일정",
-      "fitsBefore_one": "On track: you finish on {{date}}, {{count}} day before your goal date.",
       "fitsBefore_other": "순조로워요: {{date}}에 끝나며, 목표일보다 {{count}}일 일찍 마쳐요.",
-      "fitsAfter_one": "At this pace you finish on {{date}}, {{count}} day after your goal date. Add a workout day or move the date.",
       "fitsAfter_other": "이 속도라면 {{date}}에 끝나며, 목표일보다 {{count}}일 늦어요. 운동일을 추가하거나 날짜를 옮기세요.",
-      "noDays_one": "{{count}} workout left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.",
       "noDays_other": "남은 운동 {{count}}개. 달리기 요일을 선택하면 각 운동이 언제인지 볼 수 있어요. 그전까지는 일지에 매일 다음 운동이 표시돼요.",
-      "catchUp_one": "Skip the next {{count}} workout to finish on {{date}}, in time for your goal. The last workout is never skipped.",
       "catchUp_other": "다음 운동 {{count}}개를 건너뛰면 목표에 맞춰 {{date}}에 끝나요. 마지막 운동은 건너뛰지 않아요.",
-      "catchUpButton_one": "Skip {{count}} workout",
       "catchUpButton_other": "운동 {{count}}개 건너뛰기",
-      "tooFar_one": "You are too far behind to catch up by skipping: {{count}} workout will not fit. Add run days or move your goal date.",
       "tooFar_other": "너무 많이 밀려서 건너뛰어도 따라잡을 수 없어요. 운동 {{count}}개가 들어가지 않아요. 달리기 요일을 추가하거나 목표일을 옮기세요.",
-      "cutOff_one": "{{count}} workout does not fit before your goal date.",
       "cutOff_other": "운동 {{count}}개가 목표일 전에 들어가지 않아요.",
-      "showAll_one": "Show {{count}}",
       "showAll_other": "{{count}}개 모두 보기"
     },
     "card": {
@@ -11037,7 +10997,6 @@
     "custom": {
       "intro": "직접 작성했거나 모바일 앱에서 만든 계획이에요. 다른 프로그램처럼 시작해서 따라 해 보세요.",
       "title": "내 계획",
-      "workoutCount_one": "{{count}} workout",
       "workoutCount_other": "운동 {{count}}회"
     },
     "entry": {
@@ -11064,7 +11023,6 @@
       "runsPerWeekHint": "네 번째 달리기는 가벼운 짧은 달리기를 추가해서, 긴 달리기가 주간 운동에서 차지하는 비중을 줄여 줘요.",
       "start": "프로그램 시작",
       "weeksRuns": "{{weeks}}주, 주 {{runs}}회 운동",
-      "runsPerWeekOption_one": "{{count}} run a week",
       "runsPerWeekOption_other": "주 {{count}}회 달리기"
     },
     "programs": {
@@ -11278,9 +11236,7 @@
     },
     "verdict": {
       "question": "{{a}}와(과) {{timing}} {{b}}은(는) 관련이 있을까요?",
-      "days_one": "{{count}} day",
       "days_other": "{{count}}일",
-      "weeks_one": "{{count}} week",
       "weeks_other": "{{count}}주",
       "strength": {
         "weak": "약한",
@@ -11303,9 +11259,7 @@
       "tooFewHeadline": "아직 일수가 부족해요",
       "tooFewHeadlineWeeks": "아직 주 수가 부족해요",
       "tooFewDetail": "현재 {{n}}이에요. 결과를 보려면 {{needed}}이 필요해요.",
-      "logDays_one": "Log {{weaker}} on {{count}} more day, or pick a longer span.",
       "logDays_other": "{{weaker}}을(를) {{count}}일 더 기록하거나 더 긴 기간을 선택하세요.",
-      "logWeeks_one": "Log {{weaker}} for {{count}} more week, or pick a longer span.",
       "logWeeks_other": "{{weaker}}을(를) {{count}}주 더 기록하거나 더 긴 기간을 선택하세요.",
       "needsHistory": "각 날은 이전 2주와 비교하기 때문에, 먼저 일주일 치 기록이 필요해요.",
       "fewYesHeadline": "아직 {{yes}} 날이 부족해요",
@@ -11341,9 +11295,7 @@
       "pCommonChange": "실제 변화가 없어도 이 정도 차이는 흔해요 ({{p}})",
       "daysUsed": "사용한 일수",
       "weeksUsed": "사용한 주 수",
-      "separateDays_one": "{{n}} (count as about {{count}} separate day, because neighbouring days resemble each other)",
       "separateDays_other": "{{n}} (인접한 날끼리 서로 비슷하기 때문에 약 {{count}}일로 계산)",
-      "separateWeeks_one": "{{n}} (count as about {{count}} separate week, because neighbouring weeks resemble each other)",
       "separateWeeks_other": "{{n}} (인접한 주끼리 서로 비슷하기 때문에 약 {{count}}주로 계산)"
     },
     "since": {
@@ -11363,7 +11315,6 @@
       "shortBeforeDetail": "내 {{outcome}} 기록은 그 시점 {{days}} 전부터 시작돼요. 결과를 보려면 {{needed}}이 필요해요.",
       "noStartHeadline": "시작한 날을 선택하세요",
       "noStartDetail": "그러면 그날 이전과 이후의 내 {{outcome}}을(를) 비교해요.",
-      "regularity_one": "You kept it up in {{weeksKept}} of {{count}} week since.",
       "regularity_other": "이후 {{count}}주 중 {{weeksKept}}주 동안 꾸준히 했어요.",
       "alreadyRising": "⚠ 시작하기 전에도 {{metric}}은(는) 이미 상승하고 있었어요.",
       "alreadyFalling": "⚠ 시작하기 전에도 {{metric}}은(는) 이미 하락하고 있었어요.",
@@ -11440,9 +11391,7 @@
       "noDays": "{{yesNoun}} 안 한 날",
       "otherDays": "그 외의 날",
       "otherNights": "그 외의 밤",
-      "meanAndDays_one": "{{mean}} · {{count}} day",
       "meanAndDays_other": "{{mean}} · {{count}}일",
-      "meanAndNights_one": "{{mean}} · {{count}} night",
       "meanAndNights_other": "{{mean}} · {{count}}박"
     },
     "checks": {
@@ -11503,7 +11452,6 @@
       "vsUsual": "평소 대비 {{metric}}",
       "yes": "예",
       "no": "아니요",
-      "count_one": "{{count}} day",
       "count_other": "{{count}}일",
       "daysDeviation": "{{amount}}일",
       "minutesDeviation": "{{amount}}분",
@@ -11671,10 +11619,8 @@
       "readFailed": "파일을 열 수 없어요.",
       "reading": "기록을 읽는 중...",
       "reviewHint": "기록과 백신 목록이 맞는지 확인하세요. 같은 날 이미 기록된 백신은 선택이 해제된 상태로 표시돼요.",
-      "save_one": "Save {{count}} immunization",
       "save_other": "예방접종 {{count}}건 저장",
       "saveFailed": "기록을 저장할 수 없어요. 아무것도 저장되지 않았어요.",
-      "saved_one": "Saved {{count}} immunization",
       "saved_other": "예방접종 {{count}}건 저장됨",
       "scanFailed": "해당 기록을 읽지 못했어요.",
       "tooLarge": "파일이 너무 커서 읽을 수 없어요 (최대 14 MB)."
@@ -11699,7 +11645,6 @@
     "add": "검사 결과 추가",
     "changeMarker": "변경",
     "chartEmpty": "아직 결과가 없어요",
-    "chartOtherUnits_one": "{{count}} result in another unit is not plotted.",
     "chartOtherUnits_other": "다른 단위의 결과 {{count}}개는 그래프에 표시되지 않아요.",
     "createCustom": "\"{{name}}\"을(를) 새 항목으로 추가",
     "date": "검사일",
@@ -11832,15 +11777,12 @@
       "includeRow": "{{name}} 포함",
       "newMarker": "새 지표",
       "reading": "보고서를 읽는 중...",
-      "saveCount_one": "Save {{count}} result",
       "saveCount_other": "결과 {{count}}개 저장",
-      "saved_one": "Saved {{count}} result",
       "saved_other": "결과 {{count}}개를 저장했어요",
       "scanFailed": "보고서를 읽을 수 없어요.",
       "valueFor": "{{name}} 결과",
       "deleteTitle": "가져온 결과 삭제",
       "deleteMessage": "보고서에서 가져온 모든 결과와, 비어 있게 된 직접 만든 지표를 삭제할까요? 직접 입력한 결과는 유지돼요.",
-      "deleted_one": "Deleted {{count}} imported result",
       "deleted_other": "가져온 결과 {{count}}개를 삭제했어요",
       "deleteFailed": "가져온 결과를 삭제할 수 없어요",
       "saveFailed": "보고서를 저장할 수 없어요. 아무것도 저장되지 않았어요.",
@@ -12072,15 +12014,12 @@
     "title": "챌린지",
     "dates": "{{start}}부터 {{end}}까지",
     "datesOpen": "{{start}}부터",
-    "memberCount_one": "{{count}} member",
     "memberCount_other": "멤버 {{count}}명",
     "state": {
       "active": "진행 중",
       "startsTomorrow": "내일 시작",
-      "startsIn_one": "Starts in {{count}} day",
       "startsIn_other": "{{count}}일 후 시작",
       "lastDay": "마지막 날",
-      "daysLeft_one": "{{count}} day left",
       "daysLeft_other": "{{count}}일 남음"
     },
     "host": "호스트",
@@ -12123,7 +12062,6 @@
       "leaderboard": "총점이 가장 높은 사람이 우승해요.",
       "days": "집계되는 요일: {{days}}.",
       "window": "{{start}}부터 {{end}} 사이에 시작한 운동만 집계돼요.",
-      "bestDays_one": "Only your best day of each week counts.",
       "bestDays_other": "매주 가장 좋은 {{count}}일만 집계돼요.",
       "dailyCap": "하루에 최대 {{cap}}까지 더해져요.",
       "zoneFrom": "내 심박수 구간 기준으로 {{zone}}구간 이상에서 보낸 시간이 집계돼요.",
@@ -12396,7 +12334,6 @@
       "minutes": "{{value}}분",
       "miles": "{{value}} mi",
       "km": "{{value}} km",
-      "days_one": "{{count}} day",
       "days_other": "{{count}}일",
       "metres": "{{value}} m",
       "feet": "{{value}} ft"
@@ -12796,7 +12733,6 @@
       "last": "마지막 확인: {{when}}.",
       "never": "아직 실행된 확인이 없어요. 설정한 확인 시간에 실행돼요.",
       "where": "메시지는 Sparky 채팅 버튼에서 메시지를 보낸 코치별로 표시돼요.",
-      "sent_one": "{{count}} new message. Open the chat to read it.",
       "sent_other": "새 메시지 {{count}}개. 채팅을 열어서 읽어 보세요.",
       "reason": {
         "paused": "코치가 일시 중지되었어요.",

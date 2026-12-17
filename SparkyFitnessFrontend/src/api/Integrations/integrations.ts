@@ -1,4 +1,6 @@
 import { apiCall } from '@/api/api';
+import type { ZeppBridgeSyncResult } from '@workspace/shared';
+import { postManualSync } from '@/api/manualSyncRequest';
 
 interface IntegrationPayload {
   code: string;
@@ -72,9 +74,11 @@ export const syncHevyData = async (
   endDate?: string,
   mock?: { saveMockData?: boolean; dataSource?: string }
 ): Promise<void> => {
-  return apiCall(`/integrations/hevy/sync${fullSync ? '?fullSync=true' : ''}`, {
-    method: 'POST',
-    body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
+  await postManualSync('hevy', providerId, {
+    fullSync,
+    startDate,
+    endDate,
+    mock,
   });
 };
 
@@ -91,13 +95,11 @@ export const syncLiftosaurData = async (
   startDate?: string,
   endDate?: string
 ): Promise<LiftosaurSyncResult> => {
-  return apiCall(
-    `/integrations/liftosaur/sync${fullSync ? '?fullSync=true' : ''}`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ providerId, startDate, endDate }),
-    }
-  );
+  return postManualSync<LiftosaurSyncResult>('liftosaur', providerId, {
+    fullSync,
+    startDate,
+    endDate,
+  });
 };
 export interface IntervalsSyncResult {
   activitiesImported: number;
@@ -112,20 +114,13 @@ export const syncIntervalsData = async (
   endDate?: string,
   mock?: { saveMockData?: boolean; dataSource?: string }
 ): Promise<IntervalsSyncResult> => {
-  return apiCall('/integrations/intervals/sync', {
-    method: 'POST',
-    body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
+  return postManualSync<IntervalsSyncResult>('intervals', providerId, {
+    startDate,
+    endDate,
+    mock,
   });
 };
-export interface ZeppBridgeSyncResult {
-  sleepImported: number;
-  workoutsImported: number;
-  workoutDetailsImported: number;
-  workoutDetailsFailed: number;
-  failed: number;
-  metricDays: number;
-  recordsSkipped: number;
-}
+export type { ZeppBridgeSyncResult };
 
 export interface ZeppBridgeTestResult {
   success: boolean;
@@ -138,9 +133,9 @@ export const syncZeppBridgeData = async (
   startDate?: string,
   endDate?: string
 ): Promise<ZeppBridgeSyncResult> => {
-  return apiCall('/integrations/zeppbridge/sync', {
-    method: 'POST',
-    body: JSON.stringify({ providerId, startDate, endDate }),
+  return postManualSync<ZeppBridgeSyncResult>('zeppbridge', providerId, {
+    startDate,
+    endDate,
   });
 };
 

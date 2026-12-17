@@ -519,3 +519,34 @@ describe('processGarminHealthAndWellnessData - derived mood', () => {
     );
   });
 });
+
+describe('processGarminHealthAndWellnessData - intraday steps', () => {
+  it('stores each 15-minute block as a steps sample with its length', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      {
+        steps_intraday: [
+          {
+            date: '2026-08-01',
+            Steps: [
+              { time: '2026-08-01T10:00:00+00:00', seconds: 900, steps: 1650 },
+              { time: '2026-08-01T10:15:00+00:00', seconds: 900, steps: 0 },
+              { time: 'not a time', seconds: 900, steps: 100 },
+            ],
+          },
+        ],
+      },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(samplesForMetric('steps')).toEqual([
+      expect.objectContaining({
+        t: '2026-08-01T10:00:00.000Z',
+        steps: 1650,
+        seconds: 900,
+      }),
+    ]);
+  });
+});

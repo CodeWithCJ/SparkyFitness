@@ -1517,6 +1517,71 @@ export const getAggregatedStepsByDate = (
     (result) => result.records
   );
 
+/** Steps of one minute that starts at `t` (ISO instant). */
+export interface MinuteSteps {
+  t: string;
+  steps: number;
+}
+
+/** One aggregate call covers at most a day, so a call holds at most 1,440 buckets. */
+const STEPS_PER_MINUTE_CHUNK_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Steps per minute over [startDate, endDate), from Health Connect's own
+ * aggregation in one-minute slices, a day per call. The aggregate applies the
+ * same source priority as the Health Connect app, so a phone and a watch
+ * walking together are counted once. Minutes with no steps are left out.
+ *
+ * A failed day stops the read and comes back as `{ records, error }`, so the
+ * caller does not send a window with a hole in it.
+ */
+export const getStepsPerMinuteDetailed = async (
+  startDate: Date,
+  endDate: Date
+): Promise<{ records: MinuteSteps[]; error?: string }> => {
+  type MinuteBucket = { result: unknown; startTime: string };
+  const end = Math.min(endDate.getTime(), Date.now());
+  const records: MinuteSteps[] = [];
+  for (
+    let from = startDate.getTime();
+    from < end;
+    from += STEPS_PER_MINUTE_CHUNK_MS
+  ) {
+    const to = Math.min(from + STEPS_PER_MINUTE_CHUNK_MS, end);
+    try {
+      const buckets = (await withClientRecovery(() =>
+        aggregateGroupByDuration({
+          recordType: 'Steps',
+          timeRangeFilter: {
+            operator: 'between',
+            startTime: new Date(from).toISOString(),
+            endTime: new Date(to).toISOString(),
+          },
+          timeRangeSlicer: { duration: 'MINUTES', length: 1 },
+        })
+      )) as unknown as MinuteBucket[];
+      for (const bucket of buckets) {
+        const steps =
+          (bucket.result as { COUNT_TOTAL?: number } | null)?.COUNT_TOTAL ?? 0;
+        const ms = Date.parse(bucket.startTime);
+        if (!Number.isFinite(ms) || !(steps > 0)) continue;
+        records.push({
+          t: new Date(ms).toISOString(),
+          steps: Math.round(steps),
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      addLog(
+        `[HealthConnectService] Steps per minute aggregation failed: ${message}`,
+        'WARNING'
+      );
+      return { records, error: message };
+    }
+  }
+  return { records };
+};
+
 const getNativeActiveCaloriesByDateDetailed = (
   startDate: Date,
   endDate: Date

@@ -15,6 +15,7 @@ import {
   type AttachExerciseEntryLapsRequest,
   type AttachExerciseEntryDistanceSeriesRequest,
   type HeartRateSampleRequest,
+  type HeartRateSource,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
   type SetExerciseEntryVo2EstimateRequest,
@@ -288,7 +289,8 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch'
+  seriesSource = 'SparkyFitness Watch',
+  hrSource?: HeartRateSource
 ): Promise<void> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
@@ -317,6 +319,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))

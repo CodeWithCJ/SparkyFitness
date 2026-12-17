@@ -7623,7 +7623,6 @@
       "caloriesLabel": "Calorías",
       "route": "Ruta",
       "routeA11y": "Ruta de este entrenamiento, desde el punto verde hasta el círculo rojo",
-      "noRoute": "No hay ruta GPS guardada. Los entrenamientos en interiores no tienen ruta. Una caminata al aire libre solo tiene ruta si Apple Health la compartió al sincronizar el entrenamiento.",
       "heartRate": "Frecuencia cardíaca",
       "average": "Media {{value}}",
       "peak": "Máx. {{value}}",

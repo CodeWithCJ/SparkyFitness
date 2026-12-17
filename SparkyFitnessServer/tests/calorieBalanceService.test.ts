@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ExerciseSessionResponse } from '@workspace/shared';
 import {
   computeCalorieBalance,
+  computeExerciseMacroCredit,
   extractExerciseStats,
   resolveDeviceProjectionSnapshot,
   resolveDayFraction,
@@ -455,6 +456,40 @@ describe('dayFraction / tdee projection', () => {
     );
 
     expect(balance.tdeeProjection?.projectedBurn).toBe(BMR + 500);
+  });
+
+  test('keeps the breastfeeding extra on the projected target (#1929)', () => {
+    const projected = (extraGoalKcal: number) =>
+      computeCalorieBalance(
+        inputs({
+          adjustedGoalCalories: 2000 + extraGoalKcal,
+          deviceTotalCalories: 2400,
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          dayFraction: 1,
+          extraGoalKcal,
+        })
+      ).goal;
+
+    expect(projected(500)).toBe(projected(0) + 500);
+  });
+
+  test('leaves the exercise macro credit unchanged with the extra', () => {
+    const credit = (extraGoalKcal: number) =>
+      computeExerciseMacroCredit(
+        inputs({
+          adjustedGoalCalories: 2000 + extraGoalKcal,
+          exercise: {
+            activeCalories: 500,
+            otherCalories: 0,
+            activitySteps: 0,
+          },
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          dayFraction: 1,
+          extraGoalKcal,
+        })
+      );
+
+    expect(credit(500)).toBe(credit(0));
   });
 
   test('a half-elapsed day projects to end of day', () => {

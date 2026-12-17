@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  exerciseWeightUnit,
+  inventoryForExerciseUnit,
+} from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -168,6 +172,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
+  const exerciseUnits = useActiveWorkoutStore((s) => s.exerciseUnits);
   // Only the rest state's transitions reach the screen; the countdown itself
   // ticks inside the rest bar.
   const restState = useActiveWorkoutStore((s) => s.rest.state);
@@ -185,6 +190,11 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
+  // One exercise's unit: the preference unless the lifter switched it (#4049).
+  const unitFor = useCallback(
+    (entryId: string) => exerciseWeightUnit(exerciseUnits, entryId, weightUnit),
+    [exerciseUnits, weightUnit]
+  );
   const { getImageSource } = useExerciseImageSource();
 
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
@@ -372,6 +382,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return false;
       const ex = session?.exercises.find((e) => e.id === entryId);
+      const unit = unitFor(entryId);
       // A warm-up already logged means the ramp is under way.
       if (
         ex?.sets.some(
@@ -387,12 +398,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       return (
         calculateWarmupSets(
           weightKg,
-          weightUnit,
+          unit,
           resolveWarmupOptions(
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
-            weightUnit,
+            unit,
             ex?.exercise_snapshot?.equipment,
-            plateInventory,
+            inventoryForExerciseUnit(plateInventory, unit, weightUnit),
             exerciseConfigs[entryId]?.machine?.weight_stack,
             ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
@@ -405,6 +416,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       session,
       completedSetIds,
       weightUnit,
+      unitFor,
       warmupMethod,
       warmupPlateRounding,
       warmupDumbbellRounding,
@@ -418,17 +430,18 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return;
       const ex = session?.exercises.find((e) => e.id === entryId);
+      const unit = unitFor(entryId);
       useActiveWorkoutStore
         .getState()
         .addWarmupSetsToExercise(
           entryId,
           weightKg,
-          weightUnit,
+          unit,
           resolveWarmupOptions(
             useAppPreferencesStore.getState(),
-            weightUnit,
+            unit,
             ex?.exercise_snapshot?.equipment,
-            plateInventory,
+            inventoryForExerciseUnit(plateInventory, unit, weightUnit),
             exerciseConfigs[entryId]?.machine?.weight_stack,
             ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
@@ -437,6 +450,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     [
       warmupWeightKg,
       weightUnit,
+      unitFor,
       session,
       plateInventory,
       exerciseConfigs,
@@ -672,6 +686,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // The set the plate calculator is open for (its weight is kg, as stored).
   const [plateCalc, setPlateCalc] = useState<{
     setId: string;
+    entryId: string;
     weightKg: number | null;
     equipment: readonly string[] | null;
     machine: PresetExerciseMachine | null;
@@ -714,6 +729,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       );
       return {
         setId,
+        entryId: ex.id,
         weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : null,
         equipment,
         machine,
@@ -1173,6 +1189,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     plannedSetValues,
     exerciseConfigs,
     weightUnit,
+    exerciseUnits,
     workoutFormat,
     coachingSignals,
     declinedAdaptive,
@@ -1180,7 +1197,11 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const restNextSetText =
     activeSetDescription == null
       ? null
-      : formatSetLoad(activeSetDescription, weightUnit, t);
+      : formatSetLoad(
+          activeSetDescription,
+          unitFor(activeSetDescription.entryId),
+          t
+        );
 
   // The last logged set, which the Exercises sheet's Undo reverts.
   const lastLoggedSetId = Object.entries(completedSetIds).reduce<string | null>(
@@ -1191,7 +1212,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const undoDescription = describeActiveSet(session, lastLoggedSetId);
   const undoLoad =
     undoDescription != null
-      ? formatSetLoad(undoDescription, weightUnit, t)
+      ? formatSetLoad(undoDescription, unitFor(undoDescription.entryId), t)
       : null;
   const exercisesUndo =
     lastLoggedSetId != null && undoDescription != null
@@ -1264,7 +1285,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     return () => {
       useActiveWorkoutStore
         .getState()
-        .addDropSetsToExercise(ex.id, weightKg, weightUnit);
+        .addDropSetsToExercise(ex.id, weightKg, unitFor(ex.id));
       setSetTypeMenu(null);
     };
   })();
@@ -1293,6 +1314,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     postSetModality != null &&
     (isDurationModality(postSetModality) ||
       isWeightDurationModality(postSetModality));
+  // The exercise just logged is shown in its own unit, switched or not.
+  const postSetUnit =
+    postSetTarget != null ? unitFor(postSetTarget.exercise.id) : weightUnit;
   const postSetSummary =
     postSetTarget != null && postSetModality != null
       ? formatSetLoad(
@@ -1303,7 +1327,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
               ? effectiveSetDurationSec(postSetTarget.set, postSetModality)
               : null,
           },
-          weightUnit,
+          postSetUnit,
           t
         )
       : null;
@@ -1330,7 +1354,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const gainKg = set.weight - baseline.weight;
     if (gainKg <= 0) return null;
     const fmt = (kg: number) =>
-      `${formatLocalizedNumber(weightFromKg(kg, weightUnit), { maximumFractionDigits: 2 })} ${weightUnit}`;
+      `${formatLocalizedNumber(weightFromKg(kg, postSetUnit), { maximumFractionDigits: 2 })} ${postSetUnit}`;
     return { gain: `+${fmt(gainKg)}`, previous: fmt(baseline.weight) };
   })();
   const prLoad =
@@ -1341,7 +1365,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             reps: postSetTarget.set.reps ?? null,
             durationSec: null,
           },
-          weightUnit,
+          postSetUnit,
           t
         ) ?? '')
       : '';
@@ -1712,10 +1736,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           onClose={() => setPlateCalc(null)}
           targetWeight={
             plateCalc?.weightKg != null
-              ? storedWeightInUnit(plateCalc.weightKg, weightUnit)
+              ? storedWeightInUnit(
+                  plateCalc.weightKg,
+                  unitFor(plateCalc.entryId)
+                )
               : null
           }
-          weightUnit={weightUnit}
+          weightUnit={unitFor(plateCalc.entryId)}
+          preferredWeightUnit={weightUnit}
           equipment={plateCalc?.equipment}
           machine={plateCalc?.machine}
           exerciseId={plateCalc?.exerciseId}
@@ -1731,7 +1759,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             );
             if (currentId != null) {
               handleCommitField(currentId, {
-                weight: quantizeSetWeightKg(weightToKg(weight, weightUnit)),
+                weight: quantizeSetWeightKg(
+                  weightToKg(weight, unitFor(plateCalc.entryId))
+                ),
               });
             }
             setPlateCalc(null);

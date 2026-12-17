@@ -42,6 +42,7 @@
     "syncIron": "Iron",
     "syncCaffeine": "Caffeine",
     "syncAlcohol": "Alcohol",
+    "syncAddedSugars": "Added sugars",
     "syncWater": "Water",
     "syncSavedValues": "These are saved ingredient values. To include a library correction, replace the affected ingredient using its corrected food variant, check the values, then save the meal.",
     "syncSavedAt": "Last saved: {{date}}",
@@ -168,6 +169,7 @@
     "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g"
   },
   "barcodeLookup": {
+    "codeNotLinked": "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
     "title": "Barcode results",
     "yourFoods": "Your foods",
     "fallback": "Fallback",
@@ -403,6 +405,7 @@
     "actions": "Actions",
     "booleanTrue": "True",
     "booleanFalse": "False",
+    "categoryUnset": "Not set",
     "deleteRow": "Delete Row",
     "overrideLabel": "Override existing food details",
     "overrideDescription": "If a food with the same name and brand already exists, update its nutrition instead of failing the import. Leave unchecked to skip and error on duplicates.",
@@ -435,6 +438,18 @@
   "foods": {
     "providerVerified": "Verified food",
     "removeNutrient": "Remove {{nutrient}}",
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score {{grade}} (from Open Food Facts)",
+      "nutriScoreComputed": "Nutri-Score {{grade}} (calculated from nutrients)",
+      "warnings": {
+        "calories": "High in calories",
+        "sugars": "High in sugars",
+        "added_sugars": "High in added sugar",
+        "saturated_fat": "High in saturated fat",
+        "trans_fat": "High in trans fat",
+        "sodium": "High in sodium"
+      }
+    },
     "aliasChipInput": {
       "remove": "Remove {{alias}}"
     },
@@ -612,6 +627,7 @@
     "reports": {
       "logTableTitle": "Medication Log Table",
       "logTableDesc": "Per-day dose counts and times for {{start}}–{{end}}, including same-day symptoms.",
+      "logTableDescNoSymptoms": "Per-day dose counts and times for {{start}}–{{end}}.",
       "logTableEmpty": "No medication doses logged in this date range.",
       "dosesLogged": "{{count}} doses logged",
       "dosesTaken": "Doses taken",
@@ -631,6 +647,7 @@
       "customize": "Customize Charts",
       "downloadCSV": "Download CSV Data",
       "exportDesc": "Download a coherent report including medication details, logs, schedules, symptoms, and weight data for your doctor.",
+      "exportDescNoSymptoms": "Download a coherent report including medication details, logs, schedules, and weight data for your doctor.",
       "exportTitle": "Prescriber-Ready Data Export",
       "failedToLoadPrefs": "Failed to load medication display preferences.",
       "glp1CheckinTrends": "GLP-1 Daily Check-In Trends",
@@ -645,6 +662,7 @@
       "nauseaVsDoseDesc": "Tracks max nausea severity (bars) relative to injection dose timings (line).",
       "printPDF": "Print / Save PDF Report",
       "subtitle": "Analyze dose correlations, side effects, and adherence trends.",
+      "subtitleNoSymptoms": "Analyze doses and adherence trends.",
       "title": "Medications Report",
       "weightVsGoalDesc": "Visualizes daily weight measurements compared to your overall target weight.",
       "weightVsGoal": "Weight Trend vs. Target Weight ({{weightUnit}})",
@@ -1204,6 +1222,7 @@
     "caffeine": "Caffeine",
     "waterContent": "Water Content",
     "alcohol": "Alcohol",
+    "addedSugars": "Added Sugars",
     "abv": "ABV (%)",
     "autoCalculate": "Auto-calculate",
     "autoCalculateTooltip": "Auto-calculate using {{algorithm}}",
@@ -1250,10 +1269,53 @@
     "selectEnergyUnitPlaceholder": "Select energy unit",
     "useExternalBmr": "Use measured BMR from check-ins and synced devices",
     "useExternalBmrHint": "Off by default — your chosen formula is always used until you turn this on. When enabled, a BMR recorded on a check-in or synced from a smart scale or health provider replaces the formula for that day, provided it is physiologically plausible for you. Some devices report BMR as a running daily total rather than a rate, which is why this is opt-in.",
-    "adjustMacrosWithExercise": "Adjust percentage macro goals with exercise calories",
-    "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "adjustMacrosWithExercise": "Adjust macro goals with exercise calories",
+    "adjustMacrosWithExerciseHint": "Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.",
     "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
-    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting."
+    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "exerciseMacroSplitTitle": "Split extra calories",
+    "exerciseMacroSplitModeGoal": "Same as my goals",
+    "exerciseMacroSplitModeGoalSame": "Same proportions as my goals",
+    "exerciseMacroSplitModeGoalSameHint": "Percentage goals grow in the same proportions. Gram goals stay fixed. Use Custom split to grow them.",
+    "exerciseMacroSplitHowTitle": "How this works",
+    "exerciseMacroSplitHowStep1": "1. The Calorie goal card above decides whether a workout raises your calorie goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.",
+    "exerciseMacroSplitHowStep2": "2. \"Adjust macro goals with exercise calories\" decides whether your macro goals may grow when the calorie goal grows. Off means they never change.",
+    "exerciseMacroSplitHowStep3": "3. \"Same proportions as my goals\" or \"Custom split\" decides where the extra goes. Percentage goals grow in the same proportions; gram goals only grow with Custom split.",
+    "exerciseMacroSplitHowExample": "Example: a workout adds 200 kcal. All carbs gives +50 g carbs. A 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat. Carbs have 4 kcal per gram and fat has 9.",
+    "exerciseMacroSplitModeCustom": "Custom split",
+    "exerciseMacroSplitPresetAllCarbs": "All carbs",
+    "exerciseMacroSplitPresetCarbsFat": "Carbs + fat",
+    "exerciseMacroSplitProtein": "Protein (% of extra calories)",
+    "exerciseMacroSplitCarbs": "Carbs (% of extra calories)",
+    "exerciseMacroSplitFat": "Fat (% of extra calories)",
+    "exerciseMacroSplitTotal": "Total: {{total}}%",
+    "exerciseMacroSplitTotalInvalid": "Total: {{total}}%. Use whole numbers that add up to 100.",
+    "exerciseMacroSplitExample": "{{energy}} kcal from exercise adds {{parts}}.",
+    "exerciseMacroSplitGramsNote": "Percentages are shares of the extra calories, so equal shares give different grams (protein and carbs 4 kcal per gram, fat 9).",
+    "exerciseMacroSplitHint": "Added on top of your macro goals, in grams too. Your goals never go down.",
+    "exerciseMacroSplitStatusActive": "Active: exercise calories added to your goal are split as set below.",
+    "exerciseMacroSplitStatusAdaptiveActivityNotSeparate": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Turn on \"Count activity calories separately\" (Adaptive), or choose another goal calculation method.",
+    "exerciseMacroSplitStatusAdaptiveNeedsDynamic": "Exercise isn't added to your calorie goal right now, so there is nothing to split. An Adaptive goal already includes activity. Switch the mode to Dynamic and turn on \"Count activity calories separately\", or choose another goal calculation method.",
+    "exerciseMacroSplitStatusEarnBackZero": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Your exercise earn-back is 0%. Set it above 0%.",
+    "exerciseMacroSplitStatusNoEarnBack": "Exercise isn't added to your calorie goal right now, so there is nothing to split. Fixed and Adaptive goals don't add exercise calories. Switch the goal mode to Dynamic or Percentage.",
+    "breastfeeding": {
+      "title": "Breastfeeding",
+      "switch": "Add calories while breastfeeding",
+      "babyBirthDate": "Baby's date of birth",
+      "birthDateInvalid": "Pick a date in the last 3 years, not in the future.",
+      "feedingExclusive": "Only breast milk",
+      "feedingPartial": "Breast milk and other food or formula",
+      "extraCalories": "Extra calories: +{{energy}}/day",
+      "includedInMeasured": "Already included in your measured expenditure",
+      "needsBirthDate": "Enter your baby's date of birth to work out the extra calories.",
+      "ended": "No extra calories are worked out from 12 months. Use your own number if you still need one.",
+      "howTitle": "How this is worked out",
+      "howText": "Milk takes about 500 kcal a day in the first 6 months and about 400 from 6 to 12 months; half that with other food or formula. Weight loss is not subtracted, because your weight goal already covers it. When your goal comes from measured expenditure, milk is already counted.",
+      "override": "Use my own number ({{unit}} per day)",
+      "overrideHint": "Leave empty to use the worked-out value. Up to 1500 kcal.",
+      "overridePlaceholder": "Use the calculated amount",
+      "notMedicalAdvice": "An estimate, not medical advice. Ask your midwife or doctor."
+    }
   },
   "aboutDialog": {
     "title": "About SparkyFitness",
@@ -2025,6 +2087,10 @@
     "effort": "Effort",
     "effortOutOf": "{{rating}}/10",
     "effortValue": "Effort {{rating}}/10",
+    "heartRateSource": {
+      "watch": "Watch",
+      "headphones": "Headphones"
+    },
     "sessionStatus": {
       "planned": "Planned",
       "in_progress": "In Progress",
@@ -2106,6 +2172,8 @@
     "syncAll": "Sync all active providers",
     "syncingAll": "Syncing all providers...",
     "noActiveProviders": "No active providers found to sync.",
+    "alreadyRunning": "{{provider}} is already syncing.",
+    "stillRunning": "{{provider}} may still be running on the server. Check back in a few minutes.",
     "syncCompleted_one": "Successfully synchronized {{count}} provider.",
     "syncCompleted_other": "Successfully synchronized {{count}} providers.",
     "syncFailed_one": "Failed to synchronize {{count}} provider.",
@@ -2306,7 +2374,12 @@
       "wednesday": "Wednesday",
       "thursday": "Thursday",
       "friday": "Friday",
-      "saturday": "Saturday"
+      "saturday": "Saturday",
+      "frontOfPackRegion": "Front-of-pack warnings",
+      "frontOfPackRegionNone": "None",
+      "frontOfPackRegionBrazil": "Brazil (ANVISA)",
+      "frontOfPackRegionChile": "Chile",
+      "frontOfPackRegionMexico": "Mexico"
     },
     "waterTracking": {
       "title": "Water Tracking",
@@ -3741,6 +3814,7 @@
       "description": "Eat more on training days and less on rest days. Your weekly total stays the same: your daily target x 7.",
       "unavailable": "Not available while exercise calories are added back to your goal: your target already rises on the days you log a workout. Choose Adaptive or Fixed, or use full-day adaptive targets, to cycle calories.",
       "pausedByWeeklyPlan": "A weekly goal plan is active, so calorie cycling is paused on the days the plan sets.",
+      "pausedByEarnBackNote": "Cycling follows your goal setting, not your workouts. It works with Fixed and Adaptive goals, and with Dynamic or Percentage only when your Adaptive goal already includes activity. With any other Dynamic, Percentage or Device projection goal it is paused on every day, whether or not you log a workout.",
       "modeOff": "Off: the same target every day",
       "modeTrainingRest": "Training vs rest: more on the days you train",
       "modeCustom": "Custom: a percentage for each day",
@@ -3822,6 +3896,9 @@
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "symptoms": {
+        "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
+      },
       "fasting": {
         "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
       },
@@ -3830,6 +3907,10 @@
       },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "nutriScore": {
+        "title": "Nutri-Score",
+        "description": "Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default."
       },
       "bloodPressure": {
         "description": "Log blood pressure readings and follow the trend in Check-In."
@@ -4301,6 +4382,8 @@
     }
   },
   "common": {
+    "servingUnit_one": "serving",
+    "servingUnit_other": "servings",
     "today": "Today",
     "yesterday": "Yesterday",
     "tomorrow": "Tomorrow",
@@ -4857,7 +4940,13 @@
     "nutrientBreakdown": "Daily Nutrient Breakdown",
     "nutrientBreakdownDescription": "Progress across all macros and micronutrients for {{date}}. Click any nutrient to see contributing foods.",
     "setTimeForEntries": "Set time for entries",
-    "setTimeForEntriesDescription": "Choose which entries in this meal to update and set their time."
+    "setTimeForEntriesDescription": "Choose which entries in this meal to update and set their time.",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} breastfeeding",
+      "included": "Breastfeeding: included in measured expenditure",
+      "stepLabel": "Breastfeeding:"
+    },
+    "fromExercise": "+{{grams}} g from exercise"
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -4968,7 +5057,9 @@
       "customAmount": "Custom amount",
       "customAmountTitle": "Log Custom Water Amount",
       "customAmountDescription": "Enter a one-off amount in {{unit}} without changing your containers.",
-      "logAmount": "Log"
+      "logAmount": "Log",
+      "linkedMealRemovedTitle": "Meal Removed",
+      "linkedMealRemoved": "The linked meal was also removed from your food diary."
     },
     "copyFoodEntryDialog": {
       "title": "Copy Food Entries",
@@ -6058,7 +6149,8 @@
       "iron": "Iron (mg)",
       "caffeine": "Caffeine (mg)",
       "waterContent": "Water Content (ml)",
-      "alcohol": "Alcohol (g)"
+      "alcohol": "Alcohol (g)",
+      "addedSugars": "Added Sugars (g)"
     },
     "exerciseEntriesExportHeaders": {
       "date": "Date",
@@ -6971,6 +7063,7 @@
       "forceScanResult": "Force scan result:"
     },
     "manualInput": {
+      "placeholderCode": "Barcode or label code",
       "title": "Enter Barcode Manually",
       "placeholder": "Enter barcode",
       "submitButton": "Submit Barcode"
@@ -7035,6 +7128,10 @@
     "portions": "Named portions",
     "portionNutritionCalculated": "Nutrition is calculated from the reference unit. Edit that unit to change nutrition.",
     "addPortion": "Add portion",
+    "portionAdded": "Added \"{{label}}\"",
+    "portionAddedHint": "It is in the Named portions section. Save the food to keep it.",
+    "unitAdded": "Added \"{{name}}\" as a new unit",
+    "unitAddedHint": "It is a new row below. Type its nutrients for 1 of it, then save the food to keep it.",
     "portionsHelp": "Define a package, slice, or other portion by its known weight or volume. Nutrition is calculated from this food; you can still log any gram or milliliter quantity.",
     "portionsNeedReference": "Add a weight or volume unit first to calculate portions.",
     "portionName": "Portion name",
@@ -7095,6 +7192,7 @@
     "barcodePlaceholder": "e.g. 012345678905",
     "scan": "Scan",
     "barcodeHelp": "Standard barcodes are 8 to 14 digits.",
+    "barcodeHelpLabels": "Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.",
     "dataSource": "Data source",
     "refreshFromSource": "Refresh from source",
     "unitVariants": "Unit Variants",
@@ -7110,7 +7208,21 @@
     "notesLabel": "Notes",
     "notesHelp": "Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.",
     "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans",
-    "sharePublicLabel": "Share this food publicly"
+    "nutriScoreCategoryLabel": "Nutri-Score category",
+    "nutriScoreCategoryGeneral": "General",
+    "nutriScoreCategoryBeverage": "Beverage",
+    "nutriScoreCategoryFatOilNut": "Fat, oil & nut",
+    "nutriScoreCategoryCheese": "Cheese",
+    "nutriScoreCategoryRedMeat": "Red meat",
+    "fruitVegLegumePercentLabel": "Fruit, vegetables & legumes (%)",
+    "unknown": "Unknown",
+    "healthScoreHelp": "Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.",
+    "sharePublicLabel": "Share this food publicly",
+    "portionErrors": {
+      "long": "Use {{max}} characters or fewer.",
+      "duplicate": "This food already has that unit.",
+      "chars": "Don't use parentheses."
+    }
   },
   "customMeasurements": {
     "title": "Custom Measurements - {{date}}",
@@ -8938,7 +9050,7 @@
     "volumePlaceholder": "e.g., 500",
     "servings": "Servings per Container",
     "servingsPlaceholder": "e.g., 4",
-    "modeLinked": "One press logs the food below into your diary and credits its water.",
+    "modeLinked": "One press logs the food or meal below into your diary and credits its water.",
     "modePlain": "One press credits this volume of plain water.",
     "unit": "Unit",
     "liter": "liter",
@@ -8949,10 +9061,7 @@
     "servingsCount_other": "{{count}} servings",
     "deleted": "Water container deleted.",
     "primaryUpdated": "Primary container updated.",
-    "linkFood": "Link to Food Item",
-    "linkedFood": "Linked Food",
     "unlinkFood": "Unlink",
-    "searchFood": "Search Food to Link",
     "selectMealType": "Meal Category",
     "selectMealTypePlaceholder": "Select meal category (optional)",
     "hydrationFactor": "Hydration Factor",
@@ -8964,9 +9073,9 @@
     "updated": "Water container updated.",
     "quantity": "Quantity",
     "tabWater": "Water",
-    "tabDrink": "Drink (linked food)",
-    "linkFoodRequired": "Link a food first",
-    "linkFoodRequiredHint": "A drink container logs a food, so pick the one this container holds.",
+    "tabDrink": "Drink (linked food or meal)",
+    "linkFoodRequired": "Link a food or meal first",
+    "linkFoodRequiredHint": "A drink container logs a food or a meal, so pick the one this container holds.",
     "perPress": "One press logs",
     "changeQuantity": "Change quantity/unit",
     "hydrationFactorExample": "At {{factor}}, one press adds {{credited}} {{unit}} to your water ring out of the drink’s {{total}} {{unit}}. Calories, caffeine and alcohol always count in full.",
@@ -8978,7 +9087,19 @@
     "linkedFoodServingMeal": "Linked Food: {{food}} ({{serving}}) • {{meal}}",
     "linkedFoodServing": "Linked Food: {{food}} ({{serving}})",
     "linkedFoodMeal": "Linked Food: {{food}} • {{meal}}",
-    "linkedFoodOnly": "Linked Food: {{food}}"
+    "linkedFoodOnly": "Linked Food: {{food}}",
+    "linkFoodOrMeal": "Link to food or meal",
+    "searchFoodOrMeal": "Search a food or meal to link",
+    "linkedItem": "Linked food or meal",
+    "mealBadge": "Meal",
+    "glassVolume": "Glass volume",
+    "mealQuantityTitle": "Link {{name}}",
+    "mealQuantityHint": "How much of this meal one press logs.",
+    "linkMeal": "Link meal",
+    "mealUnavailable": "Meal unavailable",
+    "linkedMealServingMeal": "Linked meal: {{meal}} ({{serving}}) • {{mealType}}",
+    "linkedMealServing": "Linked meal: {{meal}} ({{serving}})",
+    "mealNeedsVolume": "Enter the glass volume for a meal drink."
   },
   "homeFasting": {
     "startNew": "Start a New Fast",
@@ -9013,9 +9134,6 @@
     "now": "Now",
     "setMealDefault": "Set to meal default ({{time}})",
     "default": "Default",
-    "customUnit": "Custom unit...",
-    "unitName": "Unit name",
-    "unitNamePlaceholder": "e.g. slice, bar, scoop",
     "numberPlaceholder": "e.g. 1",
     "manualConversion": "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
     "aiEstimateConfidence": "AI estimate ({{confidence}} confidence)",
@@ -9039,7 +9157,6 @@
     "loadingUnits": "Loading units...",
     "quantity": "Quantity",
     "unit": "Unit",
-    "customUnit": "Custom unit...",
     "meal": "Meal",
     "selectMeal": "Select meal",
     "timeOptional": "Time (optional)",
@@ -9049,8 +9166,6 @@
     "now": "Now",
     "setMealDefault": "Set to meal default ({{time}})",
     "default": "Default",
-    "unitName": "Unit name",
-    "unitNamePlaceholder": "e.g. slice, bar, scoop",
     "numberPlaceholder": "e.g. 1",
     "manualConversion": "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
     "aiEstimateConfidence": "AI estimate ({{confidence}} confidence)",
@@ -10145,7 +10260,8 @@
       "pleaseCorrectTheErrorsIn": "Please correct the errors in the unit variants.",
       "atLeastOneVariantMust": "At least one variant must be marked as the default unit.",
       "onlyOneVariantCanBe": "Only one variant can be marked as the default unit.",
-      "barcodeMustBe814": "Barcode must be 8-14 digits."
+      "barcodeMustBe814": "Barcode must be 8-14 digits.",
+      "barcodeFormat": "Use 8 to 14 digits, or 4 to 48 letters and digits."
     },
     "useFoodVariants": {
       "failedToCreateFoodVariant": "Failed to create food variant.",
@@ -10496,6 +10612,7 @@
     "bodyweightPercentageHelp": "Percentage of your bodyweight lifted for this exercise (default 100%)."
   },
   "foodSearch": {
+    "codeNotLinked": "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
     "barcodeScanner": {
       "engine": "Engine",
       "camera": "Camera",
@@ -10942,7 +11059,7 @@
       "sleepContribution": "How much you slept over the last 7 days compared with the sleep you need. Full at your need, lower the further short you fall.",
       "cardio": "Minutes in each heart rate zone from your workouts, weighted by zone: zone 1 counts 1, zone 5 counts 5.",
       "lifting": "The average effort of your working sets (RPE, or 10 minus reps in reserve) times minutes times 0.5. Sets with no effort logged count as RPE 8.",
-      "outside": "Heart rate in zone 2 and up outside your workouts. It adds at most 15% of your hardest day.",
+      "outside": "Heart rate in zone 2 and up, or walking, outside your workouts. Brisk walking (100 or more steps a minute) counts as zone 2 and slower walking like zone 1. Your walking days count toward your hardest day, so a big walking day is judged against your own. Heart rate beyond walking adds at most 15% of your hardest day.",
       "duration": "Time asleep against the sleep you need. Full at your need, zero at half of it. Sleeping longer never costs points.",
       "regularity": "How steady the middle of your sleep is over the last week. Full within 30 minutes, zero at 90 minutes or more.",
       "interruptions": "Time awake after falling asleep and how often you woke. If your source does not report those, sleep efficiency is used instead.",
@@ -12865,7 +12982,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days."
+        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days.",
+        "weekly_no_target": "No daily calorie target is set, so there is nothing to compare your {{days_logged}} logged days with. Set one to see how closely you follow it."
       },
       "training": {
         "weekly_plan_review": "A weekly look at your training plan.",
@@ -13238,5 +13356,18 @@
     "otherColumns": "Other columns. Ticked ones are kept in each day's note.",
     "ambiguousDates": "These dates could also be {{format}}. Check the preview.",
     "tooLarge": "This file is too large to import in one go (at most 10,000 days and 50,000 symptoms). Split it and import the parts."
+  },
+  "unitCombobox": {
+    "placeholder": "Pick or type a unit",
+    "useTyped": "Use \"{{name}}\"",
+    "noMatches": "No matches"
+  },
+  "foodUnitAmount": {
+    "title": "How much is 1 {{name}}?",
+    "description": "The size of the new unit.",
+    "amount": "Amount ({{unit}})",
+    "save": "Save",
+    "skip": "Skip",
+    "saveFailed": "Couldn't save the unit"
   }
 }

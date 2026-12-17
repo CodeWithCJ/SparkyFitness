@@ -2,7 +2,9 @@ import React from 'react';
 import { Alert, Dimensions } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
+import { requestAiUnitConversion } from '../../src/services/api/aiConversionApi';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
+import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
 
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
@@ -10,6 +12,7 @@ let mockUnitSelectionPayload: any;
 let mockUserAiConfigAllowed = false;
 let mockActiveAiServiceSetting: any = null;
 let mockUserPreferences: any = undefined;
+let mockNutriScoreOn = true;
 
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const React = require('react');
@@ -60,6 +63,9 @@ jest.mock('../../src/components/Icon', () => {
 // FoodForm queries server connection + custom nutrient defs + AI service
 // settings via react-query. Mock all of them as inert so the form renders
 // cleanly in unit-test isolation without a QueryClientProvider.
+jest.mock('../../src/services/api/aiConversionApi', () => ({
+  requestAiUnitConversion: jest.fn(),
+}));
 jest.mock('../../src/hooks', () => ({
   useServerConnection: () => ({ isConnected: true, isLoading: false }),
 }));
@@ -81,6 +87,11 @@ jest.mock('../../src/hooks/useUserAiConfigAllowed', () => ({
   useUserAiConfigAllowed: () => ({
     data: mockUserAiConfigAllowed,
     isLoading: false,
+  }),
+}));
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key === 'nutriScore' && mockNutriScoreOn,
   }),
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
@@ -1142,6 +1153,111 @@ describe('FoodForm', () => {
     });
   });
 
+  describe('AI unit conversion and added sugars', () => {
+    const renderAiConversion = (
+      anchorAddedSugars: number | null,
+      onSubmit: jest.Mock = jest.fn()
+    ) => {
+      mockUserAiConfigAllowed = true;
+      mockActiveAiServiceSetting = { provider: 'openai' };
+      mockUserPreferences = { ai_assisted_conversions: true };
+      mockUnitSelectionPayload = {
+        kind: 'draft',
+        variant: {
+          serving_size: 1,
+          serving_unit: 'cup',
+          calories: 100,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+        },
+        requiresNutritionUpdate: true,
+      };
+      const anchor = {
+        id: 'variant-g',
+        food_id: 'food-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        is_default: true,
+        calories: 100,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        added_sugars: anchorAddedSugars,
+      };
+      (requestAiUnitConversion as jest.Mock).mockResolvedValue({
+        estimatedAmount: 240,
+        confidence: 'medium',
+      });
+
+      const screen = render(
+        <FoodForm
+          showAutoScaleNutrition
+          initialAutoScaleNutritionEnabled
+          initialValues={{
+            name: 'Oats',
+            servingSize: '100',
+            servingUnit: 'g',
+            calories: '100',
+            protein: '0',
+            carbs: '0',
+            fat: '0',
+          }}
+          unitSelector={{
+            variants: [anchor],
+            selectedSelection: { kind: 'existing', variant: anchor },
+            onUnitSelectionChange: jest.fn(),
+          }}
+          onSubmit={onSubmit}
+        />
+      );
+      fireEvent.press(screen.getByText('Show more nutrients ▾'));
+      // Added Sugars is the last numeric input; the selected variant seeds it.
+      const numericInputs = screen.getAllByPlaceholderText('0');
+      fireEvent.changeText(numericInputs[numericInputs.length - 1], '7');
+      return screen;
+    };
+
+    const addedSugarsInput = (screen: ReturnType<typeof render>) => {
+      const inputs = screen.getAllByPlaceholderText('0');
+      return inputs[inputs.length - 1];
+    };
+
+    const convertWithAi = async (screen: ReturnType<typeof render>) => {
+      fireEvent.press(screen.getByText('Use Converted Unit'));
+      fireEvent.press(await screen.findByText('Convert with AI'));
+      await waitFor(() => expect(requestAiUnitConversion).toHaveBeenCalled());
+    };
+
+    it('clears added sugars when the trusted anchor does not know them', async () => {
+      const screen = renderAiConversion(null);
+      expect(screen.getByDisplayValue('7')).toBeTruthy();
+
+      await convertWithAi(screen);
+
+      await waitFor(() => {
+        expect(screen.getByDisplayValue('240')).toBeTruthy();
+        expect(screen.queryByDisplayValue('7')).toBeNull();
+      });
+    });
+
+    it('scales a known zero added sugars instead of clearing it', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(0, onSubmit);
+
+      await convertWithAi(screen);
+
+      await waitFor(() => {
+        expect(screen.getByDisplayValue('240')).toBeTruthy();
+        expect(addedSugarsInput(screen).props.value).toBe('0');
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ addedSugars: '0' })
+      );
+    });
+  });
+
   it('confirms before submit when the manual-update banner is showing', () => {
     const onSubmit = jest.fn();
     const screen = render(
@@ -1426,6 +1542,57 @@ describe('FoodForm', () => {
         carbs: '8.23',
         fat: '4',
       })
+    );
+  });
+
+  it('does not submit a previous added sugars value when the selected variant has none', () => {
+    const onSubmit = jest.fn();
+    const known: FoodUnitVariant = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 8,
+      fat: 4,
+      added_sugars: 7.25,
+    };
+    const unknown: FoodUnitVariant = {
+      ...known,
+      id: 'variant-oz',
+      serving_size: 1,
+      serving_unit: 'oz',
+      added_sugars: null,
+    };
+    const initialValues = {
+      name: 'Greek Yogurt',
+      servingSize: '100',
+      servingUnit: 'g',
+      calories: '120',
+      protein: '10',
+      carbs: '8',
+      fat: '4',
+      addedSugars: '7.25',
+    };
+    const renderWith = (variant: FoodUnitVariant) => (
+      <FoodForm
+        initialValues={initialValues}
+        unitSelector={{
+          variants: [known, unknown],
+          selectedSelection: { kind: 'existing', variant },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+
+    const screen = render(renderWith(known));
+    screen.rerender(renderWith(unknown));
+    fireEvent.press(screen.getByText('Add Food'));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ addedSugars: '' })
     );
   });
 
@@ -1969,7 +2136,7 @@ describe('FoodForm energy unit', () => {
 });
 
 describe('FoodForm calculate from macros (#2365)', () => {
-  const values = {
+  const values: FoodFormProps['initialValues'] = {
     name: 'Oatcakes',
     servingSize: '100',
     servingUnit: 'g',
@@ -1979,11 +2146,11 @@ describe('FoodForm calculate from macros (#2365)', () => {
     fat: '5',
   };
   const renderForm = (
-    initialValues: Partial<typeof values> & object = values
+    initialValues: FoodFormProps['initialValues'] = values
   ) => {
     const onSubmit = jest.fn();
     const screen = render(
-      <FoodForm initialValues={initialValues as any} onSubmit={onSubmit} />
+      <FoodForm initialValues={initialValues} onSubmit={onSubmit} />
     );
     return { screen, onSubmit };
   };
@@ -2025,7 +2192,7 @@ describe('FoodForm calculate from macros (#2365)', () => {
       carbs: '',
       fat: '',
       alcoholG: '10',
-    } as any);
+    });
     fireEvent.press(screen.getByText('Calculate from macros'));
     expect(screen.getByDisplayValue('70')).toBeTruthy();
   });
@@ -2048,5 +2215,143 @@ describe('FoodForm calculate from macros (#2365)', () => {
     fireEvent.press(screen.getByText('Add Food'));
     const submitted = onSubmit.mock.calls.at(-1)![0];
     expect(Number(submitted.calories)).toBeCloseTo(165, 0);
+  });
+
+  it('makes the serving one typed unit with empty nutrients on Skip (#1940)', () => {
+    const onSubmit = jest.fn();
+    mockBottomSheetPicker.mockClear();
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Juice',
+          servingSize: '100',
+          servingUnit: 'ml',
+          calories: '40',
+          protein: '1',
+          carbs: '9',
+          fat: '0',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const picker = () =>
+      mockBottomSheetPicker.mock.calls
+        .map(([props]) => props)
+        .filter((props) => props.createOption)
+        .at(-1);
+    const option = picker().createOption('My bottle');
+    expect(option.label).toBe('Use "My bottle"');
+    act(() => picker().onSelect(option.value));
+    expect(screen.getByText('How much is 1 My bottle?')).toBeTruthy();
+    act(() => {
+      fireEvent.press(screen.getByText('Skip'));
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        servingSize: '1',
+        servingUnit: 'My bottle',
+        calories: '',
+        protein: '',
+      })
+    );
+  });
+
+  it('saves a skipped typed unit without the conversion warning (#1940)', () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    const onSubmit = jest.fn();
+    mockFoodUnitSelectorSheet.mockClear();
+    const variant = {
+      id: 'grams',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 70,
+      protein: 2,
+      carbs: 4,
+      fat: 6,
+    };
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Smoothie',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '70',
+        }}
+        unitSelector={{
+          variants: [variant],
+          selectedSelection: { kind: 'existing', variant },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    act(() =>
+      mockFoodUnitSelectorSheet.mock.lastCall[0].onCreateUnit('My bottle')
+    );
+    act(() => {
+      fireEvent.press(screen.getByText('Skip'));
+    });
+    fireEvent.press(screen.getByText('Add Food'));
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ servingSize: '1', servingUnit: 'My bottle' })
+    );
+    alert.mockRestore();
+  });
+});
+
+describe('FoodForm Nutri-Score category', () => {
+  const CATEGORY_TITLE = 'Nutri-Score category';
+
+  const categoryPicker = () =>
+    mockBottomSheetPicker.mock.calls
+      .filter(([props]) => props.title === CATEGORY_TITLE)
+      .at(-1)?.[0];
+
+  beforeEach(() => {
+    mockBottomSheetPicker.mockClear();
+    mockNutriScoreOn = true;
+  });
+
+  it('keeps an unset category unset until one is picked', () => {
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm
+        initialValues={{ name: 'Soup' }}
+        onSubmit={onSubmit}
+        showNotes
+      />
+    );
+
+    expect(categoryPicker().value).toBe('');
+    expect(categoryPicker().options[0]).toEqual({
+      value: '',
+      label: 'Not set',
+    });
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit.mock.calls.at(-1)![0].nutriScoreCategory).toBe('');
+
+    act(() => categoryPicker().onSelect('beverage'));
+    act(() => categoryPicker().onSelect(''));
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit.mock.calls.at(-1)![0].nutriScoreCategory).toBe('');
+  });
+
+  it('hides the category while the Nutri-Score feature is off', () => {
+    mockNutriScoreOn = false;
+
+    const screen = render(
+      <FoodForm
+        initialValues={{ name: 'Soup' }}
+        onSubmit={jest.fn()}
+        showNotes
+      />
+    );
+
+    expect(categoryPicker()).toBeUndefined();
+    expect(screen.queryByText(CATEGORY_TITLE)).toBeNull();
   });
 });

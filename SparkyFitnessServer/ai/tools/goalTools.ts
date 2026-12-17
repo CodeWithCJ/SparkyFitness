@@ -1,6 +1,10 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { todayInZone, type CalorieCyclingDay } from '@workspace/shared';
+import {
+  todayInZone,
+  type CalorieCyclingDay,
+  type LactationEnergy,
+} from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import goalService from '../../services/goalService.js';
 import goalRepository from '../../models/goalRepository.js';
@@ -54,6 +58,7 @@ const GOAL_SNAPSHOT_FIELDS = [
   'iron',
   'caffeine_mg',
   'alcohol_g',
+  'added_sugars',
 ] as const;
 
 const isMissing = (value: unknown) => value === null || value === undefined;
@@ -78,6 +83,23 @@ const MICRONUTRIENT_GOALS = [
 // Adjusted goals come from the goal-mode calculation and can carry float noise
 // (e.g. 88.30000000000001). Round to 1 decimal for chat display — integers stay
 // integers, so raw stored goals render exactly as before.
+/** One line saying what breastfeeding (#1929) added to the day's calorie goal. */
+function describeBreastfeeding(value: unknown): string {
+  const breastfeeding = value as LactationEnergy | undefined;
+  switch (breastfeeding?.status) {
+    case 'added':
+      return `- **Breastfeeding:** includes +${breastfeeding.addedKcal} kcal\n`;
+    case 'included_in_measured':
+      return '- **Breastfeeding:** already included in the measured expenditure\n';
+    case 'ended':
+      return '- **Breastfeeding:** no extra calories from 12 months\n';
+    case 'needs_birth_date':
+      return '- **Breastfeeding:** on, but the birth date is missing, so nothing is added\n';
+    default:
+      return '';
+  }
+}
+
 /** One line saying how calorie cycling (#2327) changed the day's calorie goal. */
 function describeCalorieCycling(value: unknown): string {
   const cycling = value as CalorieCyclingDay | undefined;
@@ -118,7 +140,7 @@ This tool takes a FLAT object with an "action" field. Do NOT nest fields under t
 
 Actions:
 - action: 'get_goals' (fields: target_date?) — returns the goals active on a date (default today): calories, macros, water, caffeine, alcohol, plus steps, micronutrient and custom nutrient goals when set (a micronutrient or steps goal of 0 counts as not set). For goal directions (minimum/maximum) use sparky_get_goal_snapshot
-- action: 'set_goals' (fields: start_date, calories?, protein?, carbs?, fat?, water_goal_ml?, weight?, weight_unit?, caffeine_mg?, alcohol_g?, ...) — sets new goals from a start date. For a start_date of today or later, it replaces goals already scheduled in the six months from start_date. For a start_date before today (in the user's timezone), only that date is written. Fields left out take the values active on start_date. If protein/carbs/fat are stored as percentages and none of them is given, their grams follow the new calories; giving any of them clears the stored percentages. weight is the target body weight. It has no start date and replaces the current one. A call with only weight (and weight_unit) saves just the target weight, adds no goal entry and ignores start_date. weight_unit is kg or lbs; pass it unless the user has a weight unit set in their preferences. Only the account owner can set the target weight: on another account, a call with weight is refused entirely
+- action: 'set_goals' (fields: start_date, calories?, protein?, carbs?, fat?, water_goal_ml?, weight?, weight_unit?, caffeine_mg?, alcohol_g?, added_sugars?, ...) — sets new goals from a start date. For a start_date of today or later, it replaces goals already scheduled in the six months from start_date. For a start_date before today (in the user's timezone), only that date is written. Fields left out take the values active on start_date. If protein/carbs/fat are stored as percentages and none of them is given, their grams follow the new calories; giving any of them clears the stored percentages. weight is the target body weight. It has no start date and replaces the current one. A call with only weight (and weight_unit) saves just the target weight, adds no goal entry and ignores start_date. weight_unit is kg or lbs; pass it unless the user has a weight unit set in their preferences. Only the account owner can set the target weight: on another account, a call with weight is refused entirely
 - action: 'list_goal_timeline' — lists the dated goal changes (calories, macros, water), newest first, then the default goals used when no dated goal applies`,
       inputSchema: manageGoalsInput,
       execute: async (rawArgs) => {
@@ -136,7 +158,8 @@ Actions:
               args.weight !== undefined ||
               args.start_date !== undefined ||
               args.caffeine_mg !== undefined ||
-              args.alcohol_g !== undefined
+              args.alcohol_g !== undefined ||
+              args.added_sugars !== undefined
             ) {
               return 'set_goals';
             }
@@ -175,6 +198,7 @@ Actions:
                 'water_goal_ml',
                 'caffeine_mg',
                 'alcohol_g',
+                'added_sugars',
               ] as const;
               for (const field of DISPLAY_FIELDS) {
                 if (goals[field] !== null && goals[field] !== undefined) {
@@ -207,6 +231,10 @@ Actions:
                       break;
                     case 'alcohol_g':
                       label = 'Alcohol';
+                      unit = ' g';
+                      break;
+                    case 'added_sugars':
+                      label = 'Added sugars';
                       unit = ' g';
                       break;
                     default:
@@ -242,6 +270,7 @@ Actions:
                 }
               }
               text += describeCalorieCycling(goals.calorie_cycling);
+              text += describeBreastfeeding(goals.breastfeeding);
               return text;
             }
 
@@ -368,6 +397,7 @@ Actions:
                 p_iron: args.iron ?? existingGoals.iron,
                 p_caffeine_mg: args.caffeine_mg ?? existingGoals.caffeine_mg,
                 p_alcohol_g: args.alcohol_g ?? existingGoals.alcohol_g,
+                p_added_sugars: args.added_sugars ?? existingGoals.added_sugars,
                 // Preserve custom nutrients if not provided
                 custom_nutrients:
                   args.custom_nutrients ?? existingGoals.custom_nutrients,
@@ -508,6 +538,14 @@ Actions:
               base_calories: cycling.baseTarget,
               change_kcal: cycling.delta,
               held_at_safety_floor: cycling.clampedToFloor,
+            };
+          }
+          const breastfeeding = goals.breastfeeding as
+            LactationEnergy | undefined;
+          if (breastfeeding) {
+            data['breastfeeding'] = {
+              status: breastfeeding.status,
+              added_kcal: breastfeeding.addedKcal,
             };
           }
           data['goal_directions'] = effectiveGoalTypes;

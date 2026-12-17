@@ -17,6 +17,7 @@ import {
 } from '../utils/workoutSession';
 import { formatWeightDisplay } from '../utils/unitConversions';
 import { createConcurrencyLimiter } from '../utils/concurrency';
+import { exerciseWeightUnit } from '../utils/exerciseUnits';
 import { addLog } from './LogService';
 import { copyLiveActivityIcon } from './liveActivityAppIcon';
 import {
@@ -180,6 +181,7 @@ export function computeWorkoutLiveActivityProps(
     | 'coachingSignals'
     | 'declinedAdaptive'
     | 'weightUnit'
+    | 'exerciseUnits'
     | 'workoutFormat'
   >,
   locale: WorkoutLiveActivityLocale = resolveWorkoutLiveActivityLocale(
@@ -235,7 +237,11 @@ export function computeWorkoutLiveActivityProps(
     ? `${desc.exerciseName ?? labels.exercise} · ${setProgress}`
     : null;
   const targetLine = desc
-    ? formatSetTarget(desc, state.weightUnit, locale)
+    ? formatSetTarget(
+        desc,
+        exerciseWeightUnit(state.exerciseUnits, desc.entryId, state.weightUnit),
+        locale
+      )
     : null;
   const setDetails = {
     exerciseName: desc ? (desc.exerciseName ?? labels.exercise) : null,
@@ -453,6 +459,7 @@ export async function initWorkoutLiveActivity(): Promise<void> {
       state.rest === prevState.rest &&
       state.completedSetIds === prevState.completedSetIds &&
       state.weightUnit === prevState.weightUnit &&
+      state.exerciseUnits === prevState.exerciseUnits &&
       state.previousSessionSets === prevState.previousSessionSets &&
       state.plannedSetValues === prevState.plannedSetValues &&
       // The target line goes through the same progression, adaptive and

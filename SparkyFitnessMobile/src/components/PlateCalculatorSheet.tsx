@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -33,6 +34,8 @@ interface PlateCalculatorSheetProps {
   /** The set's weight in the person's weight unit, as shown; null if blank. */
   targetWeight: number | null;
   weightUnit: PlateUnit;
+  /** The account's unit, when this exercise was switched to another (#4049). */
+  preferredWeightUnit?: PlateUnit;
   equipment?: readonly string[] | null;
   /**
    * The machine the exercise's workout preset links. A plate-loaded one is
@@ -66,6 +69,7 @@ export default function PlateCalculatorSheet({
   onClose,
   targetWeight,
   weightUnit,
+  preferredWeightUnit,
   equipment,
   machine: presetMachine,
   exerciseId,
@@ -75,10 +79,21 @@ export default function PlateCalculatorSheet({
 }: PlateCalculatorSheetProps) {
   const { t } = useTranslation();
   const {
-    inventory,
+    inventory: savedInventory,
     isLoading: inventoryLoading,
     link,
   } = usePlateSetup(weightUnit, presetMachine, exerciseId);
+  // A switched exercise (#4049) loads from the standard plates of its own unit
+  // when the saved plates are in the other one.
+  const inventory = useMemo(
+    () =>
+      inventoryForExerciseUnit(
+        savedInventory,
+        weightUnit,
+        preferredWeightUnit ?? weightUnit
+      ),
+    [savedInventory, weightUnit, preferredWeightUnit]
+  );
   const { machines } = useGymMachines();
   const saveLink = useSetExerciseEquipmentLinkMutation();
   const plateMachines = machines.filter((m) => m.plate_loaded);

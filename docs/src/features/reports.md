@@ -145,7 +145,7 @@ When data is available you get:
 - **Sleep charts:** sleep stage breakdown (hypnogram), heart rate during sleep, respiration rate, blood oxygen (SpO2), and HRV across the range.
 - **Sleep History & Analytics:** a table of every night in the range, with bedtime, wake time, duration, time asleep, sleep score, efficiency, sleep debt, awake periods, data source, and a plain-language insight for the night (**Good Sleep**, **Needs Improvement**, or **High Debt**).
 - **Sleep without stages is shown as Asleep (unspecified).** When a source says you slept but not in which stage (a phone's sleep estimate, an older band, Health Connect's "sleeping" or Apple Health's unspecified sleep), that time counts toward time asleep and appears as **Asleep (unspecified)** in a grey row of the hypnogram, never as light sleep. Nights recorded before this change keep the stages they were saved with.
-- **The same night from two sources counts once.** If two sources record one night (for example Google Health and Health Connect both carrying a Fitbit night, or two watches), the report, the charts and sleep debt use the more detailed record: the one with sleep stages, then the one with more measures such as HRV or resting heart rate. A record that covers only part of the night never replaces the whole night, and in the report a nap from another source that doesn't overlap the night still adds to the day.
+- **The same night from two sources counts once.** If two sources record one night (for example Google Health and Health Connect both carrying a Fitbit night, or two watches), the report, the charts, sleep debt, Compare, custom reports, the coaches, the sleep score and the mobile app's sleep screens use the more detailed record: the one with sleep stages, then the one with more measures such as HRV or resting heart rate. A record that covers only part of the night never replaces the whole night, and in the report a nap from another source that doesn't overlap the night still adds to the day.
 - **Export to CSV:** a button next to the table downloads the full history for your own analysis.
 
 - - -
@@ -186,6 +186,8 @@ The **Medications** tab (*Medications Report* — "Analyze dose correlations, si
 
 While Medications is turned off on the website (**Settings → Features**), the **Medications** button leaves Reports, and a link to this report shows a notice that offers to turn Medications back on instead. Your **Customize Charts** choices are kept. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
+The parts built from your symptom logs (**Reported Side-Effects**, the nausea chart, the symptom & side-effect correlations, the severity columns of the CSV, the *Symptoms* column of the *Medication Log* and the symptoms in the printed report) leave this report once you have turned Symptoms off on the website (**Settings → Features**); your **Customize Charts** choices for them are kept. Someone viewing your reports from their own account still sees them, as their permissions allow.
+
 - - -
 
 ### Symptoms
@@ -203,6 +205,8 @@ The **Symptoms** tab reads the episodes you logged in [Symptom Tracking](/featur
 | **Export CSV**, **Print for a doctor** | The rows as a file, or a clean page to hand to a clinician |
 
 The menstrual-phase row leaves the list while cycle tracking is off in **Settings → Features**.
+
+While Symptoms is turned off on the website (**Settings → Features**), the **Symptoms** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
 ### Oral care
 
@@ -225,6 +229,8 @@ The **Custom** tab (web only) lets you build your own chart instead of waiting f
   - estimated **expenditure** and raw scale **weight**,
   - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
   - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+
+  Metrics of a feature turned off in **Settings → Features** (fasting hours, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
 
   Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
 - **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, a 7-point average or an exponential average; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.

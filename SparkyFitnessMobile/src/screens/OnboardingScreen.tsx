@@ -39,6 +39,7 @@ import {
   loginWithPasskey,
   setPendingProxyHeaders,
   clearPendingProxyHeaders,
+  notifyIdentityChanged,
   type MfaFactors,
   type AuthSettings,
   type OidcProvider,
@@ -67,6 +68,7 @@ import {
 import { markCurrentVersionSeen } from '../services/whatsNewBanner';
 import { queryClient, serverConnectionQueryKey } from '../hooks';
 import type { RootStackScreenProps } from '../types/navigation';
+import ForgotPasswordLink from '../components/ForgotPasswordLink';
 
 type AuthTab = 'signIn' | 'apiKey';
 
@@ -308,6 +310,11 @@ export default function OnboardingScreen({ navigation }: Props) {
       proxyHeaders: cleanedHeaders(),
       ...overrides,
     });
+    // saveServerConfig makes it the active server, as in ServerConfigModal.
+    // Onboarding also opens when the active server could not be read, so
+    // what the phone kept for an earlier account (reminders, symptom nudges,
+    // saved copies) is dropped here too.
+    await notifyIdentityChanged();
   };
 
   const handleSignIn = async () => {
@@ -920,6 +927,13 @@ export default function OnboardingScreen({ navigation }: Props) {
                     autoComplete="password"
                   />
                 </View>
+                {authSettings?.email.enabled === true && (
+                  <ForgotPasswordLink
+                    serverUrl={serverUrl}
+                    initialEmail={email}
+                    proxyHeaders={proxyHeadersToRecord(cleanedHeaders())}
+                  />
+                )}
               </>
             )}
 

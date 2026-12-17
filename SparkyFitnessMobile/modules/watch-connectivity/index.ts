@@ -667,6 +667,11 @@ export interface WatchWorkoutStartPayload {
    */
   fromPreset?: boolean;
   /**
+   * When the phone interval workout is already paused at arm time, ISO 8601,
+   * so Wear OS starts the workout and sensors in the paused state.
+   */
+  pausedAt?: string;
+  /**
    * This phone honors a client-minted `exerciseEntryId` carried on watch
    * `addExercise` edits, allowing strict entry-UUID correlation on the watch.
    */
@@ -1404,7 +1409,7 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     state: WatchRecordingStatePayload,
     durable: boolean
   ): Promise<void>;
-  startWorkout(plan: WatchWorkoutStartPayload): Promise<void>;
+  startWorkout(plan: WatchWorkoutStartPayload): Promise<boolean | void>;
   /**
    * Transfers one exercise demo picture (a local JPEG, already scaled down) to
    * the watch as a live message with durable queued fallback. `index` 0 is the
@@ -1456,7 +1461,7 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     sessionId: string,
     stoppedAt: string,
     discarded: boolean
-  ): Promise<void>;
+  ): Promise<boolean | void>;
   /**
    * Absolute pause snapshot for the live session. `revision` only increases.
    * `excludedPauseMs` is time already resumed, so a late pause cannot undo it.

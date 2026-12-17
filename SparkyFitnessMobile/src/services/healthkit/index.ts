@@ -812,6 +812,58 @@ export const getAggregatedStepsByDate = (startDate: Date, endDate: Date) =>
     (result) => result.records
   );
 
+/** Steps of one minute that starts at `t` (ISO instant). */
+export interface MinuteSteps {
+  t: string;
+  steps: number;
+}
+
+/**
+ * Steps per minute over [startDate, endDate), from one statistics-collection
+ * query with one-minute buckets. HealthKit totals each bucket across sources
+ * the way the Health app does, so an iPhone and an Apple Watch walking
+ * together are counted once. Minutes with no steps are left out.
+ *
+ * Throws nothing: a failed query comes back as `{ records: [], error }`.
+ */
+export const getStepsPerMinuteDetailed = async (
+  startDate: Date,
+  endDate: Date
+): Promise<HealthKitReadResult<MinuteSteps>> => {
+  if (!isHealthKitAvailable) return { records: [] };
+  const now = new Date();
+  const filterEnd = endDate.getTime() < now.getTime() ? endDate : now;
+  if (filterEnd.getTime() <= startDate.getTime()) return { records: [] };
+  const anchor = new Date(Math.floor(startDate.getTime() / 60_000) * 60_000);
+  try {
+    const buckets = await queryStatisticsCollectionForQuantity(
+      'HKQuantityTypeIdentifierStepCount',
+      ['cumulativeSum'],
+      anchor,
+      { minute: 1 },
+      {
+        filter: { date: { startDate, endDate: filterEnd } },
+        unit: 'count',
+      }
+    );
+    const records: MinuteSteps[] = [];
+    for (const bucket of buckets) {
+      const steps = bucket.sumQuantity?.quantity ?? 0;
+      if (bucket.startDate == null || !(steps > 0)) continue;
+      records.push({
+        t: new Date(bucket.startDate as Date).toISOString(),
+        steps: Math.round(steps),
+      });
+    }
+    return { records };
+  } catch (error) {
+    return {
+      records: [],
+      error: recordReadError(error, 'Steps per minute query'),
+    };
+  }
+};
+
 /**
  * Move ring active energy per local day, the figure the Fitness app shows. A day
  * without a ring is left out: HealthKit answers a denied or not-yet-requested read

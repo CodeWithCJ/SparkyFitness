@@ -17,7 +17,7 @@ It works in an active workout and while you edit a preset, a new workout or a lo
 | 2 | 60% | 5 |
 | 3 | 80% | 3 |
 
-Weights round to a loadable step in your unit. A step that does not climb above the one before it, or that reaches the working weight, is left out, so a light lift gets a shorter ramp.
+Weights round to a loadable step in your unit, or in the unit you [switched an exercise to](/features/exercises/switching-units-in-a-workout). A step that does not climb above the one before it, or that reaches the working weight, is left out, so a light lift gets a shorter ramp.
 
 On a barbell, EZ bar or trap bar exercise, no warm-up is lighter than the empty bar, from your bars under **Equipment** (20 kg or 45 lb until you save your own). Steps that would be lighter become the bar, once. A 35 kg bench gives 20 kg × 5, then 27.5 kg × 3, not 15 kg.
 

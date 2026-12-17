@@ -29,6 +29,8 @@ The standard kg set is 25, 20, 15, 10, 5, 2.5, 1.25 and 0.5 kg with a 20 kg bar.
 
 A name is optional: the standard bars start without one. Renaming a bar changes nothing else, and the standard bars keep their own fixed ids whatever you call them. Deleting a bar, or resetting Plates & bars, removes it from any exercise it was remembered for.
 
+On an exercise you [switched to the other unit](/features/exercises/switching-units-in-a-workout) while logging, plates saved in a different unit are not converted: the calculator uses the standard plate set of that unit.
+
 Plates are measured in the unit you pick for the inventory. If the app uses another unit, the calculator converts the target exactly and shows the result in the inventory's unit.
 
 ## Use it on a set

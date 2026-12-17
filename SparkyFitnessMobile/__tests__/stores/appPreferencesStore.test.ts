@@ -100,6 +100,56 @@ describe('appPreferencesStore', () => {
     });
   });
 
+  describe('opt-in sync items in the add menu (#3621)', () => {
+    it('starts with none turned on', () => {
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('turns a sync item on and off through the same switch the rows use', () => {
+      const { setAddMenuItemHidden } = useAppPreferencesStore.getState();
+      setAddMenuItemHidden('sync:garmin', false);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:garmin',
+      ]);
+      // The hidden list is for the items that show by default.
+      expect(useAppPreferencesStore.getState().hiddenAddMenuItems).toEqual([]);
+
+      setAddMenuItemHidden('sync:garmin', true);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('still hides an ordinary item through the hidden list', () => {
+      useAppPreferencesStore.getState().setAddMenuItemHidden('mood', true);
+      expect(useAppPreferencesStore.getState().hiddenAddMenuItems).toEqual([
+        'mood',
+      ]);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('turns on a sync item given a card, and a card slot is never filled with one', () => {
+      useAppPreferencesStore
+        .getState()
+        .setAddMenuCards(['sync:hevy', 'food', 'exercise', 'measurements']);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:hevy',
+      ]);
+    });
+
+    it('is cleared by resetting the menu', () => {
+      useAppPreferencesStore.getState().setAddMenuItemHidden('syncAll', false);
+      useAppPreferencesStore.getState().resetAddMenu();
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+  });
+
   describe('health trend preferences', () => {
     it('defaults to the full registry order with nothing hidden', () => {
       const state = useAppPreferencesStore.getState();

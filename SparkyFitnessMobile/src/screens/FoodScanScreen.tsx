@@ -22,6 +22,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { isGtinBarcode, parseBarcode } from '@workspace/shared';
 import { CommonActions, useIsFocused } from '@react-navigation/native';
 import UIButton from '../components/ui/Button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -84,8 +85,12 @@ type CapturedLabelPhoto =
 
 const SCAN_SEGMENTS: ScanMode[] = ['barcode', 'label', 'photo'];
 const BARCODE_SCANNER_SETTINGS: BarcodeSettings = {
-  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
+  // Code 128 / Code 39 carry store labels such as Amazon FNSKU codes.
+  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39'],
 };
+
+// A Code 128 / Code 39 read must repeat within this long to be used.
+const OTHER_READ_CONFIRM_MS = 1500;
 
 const GUIDE_WIDTH = 280;
 const GUIDE_HEIGHT = 160;
@@ -143,6 +148,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const barcodeAbortController = useRef<AbortController | null>(null);
   const lookupPending = useRef(false);
   const scanLock = useRef(false);
+  const lastOtherRead = useRef<{ value: string; at: number } | null>(null);
   const pickerLock = useRef(false);
   const labelRequestLock = useRef(false);
   const labelScanActive = useRef(true);
@@ -444,19 +450,47 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !data.trim()
     )
       return;
+    const parsed = parseBarcode(data);
+    // Noise from a longer label or a partial read is ignored without locking.
+    if (!parsed) return;
+    if (parsed.kind === 'other') {
+      // Code 39 has no mandatory checksum and partial reads happen: a label
+      // code is used only when the same value is read twice in a row.
+      const now = Date.now();
+      const last = lastOtherRead.current;
+      lastOtherRead.current = { value: parsed.value, at: now };
+      if (
+        !last ||
+        last.value !== parsed.value ||
+        now - last.at > OTHER_READ_CONFIRM_MS
+      )
+        return;
+    }
+    const scannedCode = parsed.kind === 'gtin' ? data.trim() : parsed.value;
     scanLock.current = true;
     setScanned(true);
     if (isCaptureBarcodeMode) {
       fireSuccessHaptic();
-      dispatchCapturedBarcode(data);
+      dispatchCapturedBarcode(scannedCode);
       return;
     }
-    await performBarcodeLookup(data, { shouldFireSuccessHaptic: true });
+    await performBarcodeLookup(scannedCode, { shouldFireSuccessHaptic: true });
   };
 
   const handleManualSubmit = async () => {
-    const barcode = manualBarcode.trim();
-    if (!barcode || lookupPending.current) return;
+    const typed = manualBarcode.trim();
+    if (!typed || lookupPending.current) return;
+    const parsed = parseBarcode(typed);
+    if (!parsed) {
+      Toast.show({
+        type: 'error',
+        text1: t('barcode.formatInvalid', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
+        }),
+      });
+      return;
+    }
+    const barcode = parsed.kind === 'gtin' ? typed : parsed.value;
     if (
       !isCaptureBarcodeMode &&
       (!appActiveRef.current ||
@@ -1251,10 +1285,15 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             <Text className="text-text-secondary text-sm text-center">
               {lookupError
                 ? lookupError.message
-                : t('foodScan.lookup.nextSteps', {
-                    defaultValue:
-                      'Try scanning again, scan the nutrition label, or enter the food manually.',
-                  })}
+                : !isGtinBarcode(notFoundBarcode ?? '')
+                  ? t('foodScan.lookup.codeNotLinked', {
+                      defaultValue:
+                        "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
+                    })
+                  : t('foodScan.lookup.nextSteps', {
+                      defaultValue:
+                        'Try scanning again, scan the nutrition label, or enter the food manually.',
+                    })}
             </Text>
             <Text
               className="text-text-primary text-base font-semibold"
@@ -1612,10 +1651,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                 {t('foodScan.manual.title', { defaultValue: 'Enter Barcode' })}
               </Text>
               <FormInput
-                placeholder={t('foodScan.manual.placeholder', {
-                  defaultValue: 'Barcode number',
+                placeholder={t('foodScan.manual.placeholderCode', {
+                  defaultValue: 'Barcode or label code',
                 })}
-                keyboardType="number-pad"
+                autoCapitalize="characters"
+                autoCorrect={false}
                 autoFocus
                 value={manualBarcode}
                 onChangeText={setManualBarcode}

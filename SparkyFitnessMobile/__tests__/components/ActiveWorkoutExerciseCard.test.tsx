@@ -147,8 +147,12 @@ jest.mock('../../src/hooks/useExerciseStats', () => ({
 const mockUseLiveHeartRate = jest.fn(
   (_entryId: string | null): number | null => null
 );
+const mockLiveReadingSource = jest.fn((): 'phone' | undefined => undefined);
 jest.mock('../../src/stores/liveHeartRateStore', () => ({
   useLiveHeartRate: (entryId: string | null) => mockUseLiveHeartRate(entryId),
+  useLiveHeartRateStore: (
+    select: (state: { reading: { source?: 'phone' } | null }) => unknown
+  ) => select({ reading: { source: mockLiveReadingSource() } }),
 }));
 const mockUseHeartRateZoneColor = jest.fn(
   (_bpm: number | null): string | null => null
@@ -287,6 +291,57 @@ describe('ActiveWorkoutExerciseCard', () => {
     mockUseExerciseStats.mockClear();
     mockUseExerciseStats.mockReturnValue({ data: null });
     mockCapturePrBaseline.mockClear();
+  });
+
+  describe('unit switch chip (#4049)', () => {
+    it('shows a tappable weight chip in edit mode that asks to switch', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onSwitchUnit,
+        unitSwitched: { weight: false, distance: false },
+      });
+      fireEvent.press(
+        getByLabelText('Weight unit: kg. Double-tap to use lb for this workout')
+      );
+      expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+    });
+
+    it('reads in lb when the form passes the switched unit and marks the chip', () => {
+      const { getByLabelText, getByText } = renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+        unitSwitched: { weight: true, distance: false },
+      });
+      expect(
+        getByLabelText('Weight unit: lb. Double-tap to use kg for this workout')
+      ).toBeTruthy();
+      expect(getByText('lb')).toBeTruthy();
+    });
+
+    it('renders no chip in view mode or without a switch handler', () => {
+      const view = renderCard(true, {
+        mode: 'view',
+        onSwitchUnit: jest.fn(),
+      });
+      expect(view.queryByLabelText(/Weight unit:/)).toBeNull();
+      view.unmount();
+      const plain = renderCard(true, { mode: 'edit' });
+      expect(plain.queryByLabelText(/Weight unit:/)).toBeNull();
+    });
+
+    it('does not write the weight preference to the live store from an edit card', () => {
+      const store = jest.requireMock('../../src/stores/activeWorkoutStore')
+        .__storeState as { setWeightUnit: jest.Mock };
+      store.setWeightUnit.mockClear();
+      renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+      });
+      expect(store.setWeightUnit).not.toHaveBeenCalled();
+    });
   });
 
   describe('column header per modality', () => {
@@ -697,7 +752,7 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       try {
         const live = renderCard(true, { mode: 'live' });
-        expect(live.getByText('137 bpm')).toBeTruthy();
+        expect(live.getByText('137 bpm · Watch')).toBeTruthy();
         expect(
           live.getByLabelText('Current heart rate for Bench Press')
         ).toBeTruthy();
@@ -711,6 +766,48 @@ describe('ActiveWorkoutExerciseCard', () => {
       }
     });
 
+    it('labels a live reading the phone measured as coming from headphones', () => {
+      mockUseLiveHeartRate.mockImplementation((entryId) =>
+        entryId === 'ex-uuid-1' ? 118 : null
+      );
+      mockLiveReadingSource.mockReturnValue('phone');
+      try {
+        const live = renderCard(true, { mode: 'live' });
+        expect(live.getByText('118 bpm · Headphones')).toBeTruthy();
+      } finally {
+        mockUseLiveHeartRate.mockImplementation(() => null);
+        mockLiveReadingSource.mockReturnValue(undefined);
+      }
+    });
+
+    it('says where a saved heart rate came from, and says nothing when unknown', () => {
+      const watch = renderCard(true, {
+        mode: 'view',
+        exercise: makeExercise({
+          avg_heart_rate: 140,
+          max_heart_rate: 140,
+          hr_source: 'watch',
+        }),
+      });
+      expect(watch.getByText('140 bpm · Watch')).toBeTruthy();
+
+      const headphones = renderCard(true, {
+        mode: 'view',
+        exercise: makeExercise({
+          avg_heart_rate: 131,
+          max_heart_rate: 131,
+          hr_source: 'headphones',
+        }),
+      });
+      expect(headphones.getByText('131 bpm · Headphones')).toBeTruthy();
+
+      const unknown = renderCard(true, {
+        mode: 'view',
+        exercise: makeExercise({ avg_heart_rate: 120, max_heart_rate: 120 }),
+      });
+      expect(unknown.getByText('120 bpm')).toBeTruthy();
+    });
+
     it('colors the live reading by the heart rate zone, never the saved average', () => {
       mockUseLiveHeartRate.mockImplementation((entryId) =>
         entryId === 'ex-uuid-1' ? 137 : null
@@ -720,7 +817,7 @@ describe('ActiveWorkoutExerciseCard', () => {
       );
       try {
         const live = renderCard(true, { mode: 'live' });
-        const text = live.getByText('137 bpm');
+        const text = live.getByText('137 bpm · Watch');
         expect(StyleSheet.flatten(text.props.style).color).toBe('#22c55e');
 
         const view = renderCard(true, {

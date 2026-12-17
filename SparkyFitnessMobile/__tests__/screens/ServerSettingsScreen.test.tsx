@@ -270,6 +270,42 @@ describe('ServerSettingsScreen', () => {
     expect(mockNotifyNoConfigs).toHaveBeenCalled();
   });
 
+  test('shows Change password for a session sign-in and opens its screen', () => {
+    const active: ServerConfig = {
+      ...buildConfig('a', 'https://a.example.com'),
+      authType: 'session',
+      sessionToken: 'session-a',
+    };
+    mockUseServerConfigs.mockReturnValue({
+      allConfigs: [active],
+      activeConfig: active,
+      refetch: jest.fn(),
+      isLoading: false,
+    });
+
+    const { getByText } = renderScreen();
+
+    fireEvent.press(getByText('Change password'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ChangePassword');
+  });
+
+  test('hides Change password for an API key connection, which the server refuses', () => {
+    const active: ServerConfig = {
+      ...buildConfig('a', 'https://a.example.com'),
+      authType: 'apiKey',
+    };
+    mockUseServerConfigs.mockReturnValue({
+      allConfigs: [active],
+      activeConfig: active,
+      refetch: jest.fn(),
+      isLoading: false,
+    });
+
+    const { queryByText } = renderScreen();
+
+    expect(queryByText('Change password')).toBeNull();
+  });
+
   test('Test Connection toasts success on connected refetch', async () => {
     const active = buildConfig('a', 'https://a.example.com');
     mockUseServerConfigs.mockReturnValue({

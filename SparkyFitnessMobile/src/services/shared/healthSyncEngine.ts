@@ -34,8 +34,13 @@ import { createSerialQueue } from '../../utils/serialQueue';
 import {
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
+  dailyScoresRootQueryKey,
 } from '../../hooks/queryKeys';
-import { syncAllDayHeartRate, syncAllDayGlucose } from './heartRateSamplesSync';
+import {
+  syncAllDayHeartRate,
+  syncAllDayGlucose,
+  syncAllDaySteps,
+} from './heartRateSamplesSync';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
@@ -88,6 +93,12 @@ export interface HealthReadProvider {
     telemetry?: TelemetryRunContext,
     runId?: number
   ): Promise<ReadResult>;
+  /** Steps per minute, totalled across sources by the platform (Strain's
+   *  brisk walking credit). Failures are `{ error }`, never a throw. */
+  readStepsPerMinute?(
+    startDate: Date,
+    endDate: Date
+  ): Promise<ReadResult<{ t: string; steps: number }>>;
   /** Earliest stored sample for the metric across all history (history-import
    *  floor probe). No data = { records: [] }; failures = { error }, never null. */
   readEarliestRecord?(
@@ -723,7 +734,10 @@ export const runForegroundSync = async (
       const glucoseEnabled = metricsToSync.some(
         (metric) => metric.recordType === 'BloodGlucose'
       );
-      if (!heartRateEnabled && !glucoseEnabled) {
+      const stepsEnabled =
+        typeof provider.readStepsPerMinute === 'function' &&
+        metricsToSync.some((metric) => metric.recordType === 'Steps');
+      if (!heartRateEnabled && !glucoseEnabled && !stepsEnabled) {
         return;
       }
       if (!account) return;
@@ -770,6 +784,27 @@ export const runForegroundSync = async (
               `${opts.logTag} Uploaded ${heartRate.samplesUploaded} all-day heart rate readings`,
               'INFO'
             );
+          }
+          if (stepsEnabled) {
+            const steps = await syncAllDaySteps(
+              provider,
+              account,
+              windows.aggregatedStart,
+              windows.end,
+              telemetry,
+              opts.logTag
+            );
+            if (steps.samplesUploaded > 0) {
+              addLog(
+                `${opts.logTag} Uploaded ${steps.samplesUploaded} minutes of steps`,
+                'INFO'
+              );
+            }
+            // Strain counts these steps, and an emptied window clears stored ones
+            // with no samples sent, so refresh whatever the upload count says.
+            void queryClient.invalidateQueries({
+              queryKey: dailyScoresRootQueryKey,
+            });
           }
         } catch (error) {
           const message =
