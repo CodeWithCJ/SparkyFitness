@@ -68,8 +68,10 @@ export function selectPinnedCustomReports(
   reports: readonly CustomReportResponse[],
   pinnedIds: readonly string[]
 ): CustomReportResponse[] {
-  return pinnedIds.flatMap((id) => {
-    const report = reports.find((item) => item.id === id);
-    return report ? [report] : [];
-  });
+  return pinnedIds
+    .flatMap((id) => {
+      const report = reports.find((item) => item.id === id);
+      return report ? [report] : [];
+    })
+    .slice(0, MAX_PINNED_CUSTOM_REPORTS);
 }

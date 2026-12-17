@@ -46,12 +46,18 @@ export function parseCustomReports(raw: unknown): CustomReportResponse[] {
   return reports;
 }
 
+/** Counts saves and deletes, so an older list request cannot overwrite what they stored. */
+let savedListEpoch = 0;
+
 /**
- * The person's saved reports, which are built on the web. With no connection the copy
- * the phone kept from the last answer is used (#1983).
+ * The person's saved reports. With no connection the copy the phone kept from the last
+ * answer is used (#1983).
  */
-export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
-  withOfflineFallback<CustomReportResponse[]>({
+export const fetchCustomReports = (): Promise<CustomReportResponse[]> => {
+  // A list request that started before a save or delete must not overwrite the saved
+  // copy that save or delete just updated.
+  const startedAt = savedListEpoch;
+  return withOfflineFallback<CustomReportResponse[]>({
     fetch: async () =>
       parseCustomReports(
         await apiFetch<unknown>({
@@ -60,10 +66,12 @@ export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
           operation: 'fetch custom reports',
         })
       ),
-    store: (db, serverConfigId, reports) =>
-      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customReports, [
+    store: async (db, serverConfigId, reports) => {
+      if (savedListEpoch !== startedAt) return;
+      await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customReports, [
         { key: SINGLE_DOCUMENT_KEY, payload: reports },
-      ]),
+      ]);
+    },
     read: (db, serverConfigId) =>
       readSavedSingle<CustomReportResponse[]>(
         db,
@@ -71,6 +79,7 @@ export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
         CACHE_COLLECTIONS.customReports
       ),
   });
+};
 
 /**
  * Updates the copy the phone keeps of the saved list after a save or delete the server
@@ -81,6 +90,7 @@ async function updateSavedReports(
   generation: number,
   change: (reports: CustomReportResponse[]) => CustomReportResponse[]
 ): Promise<void> {
+  savedListEpoch += 1;
   try {
     // The request was made by an earlier account, or a clean-up of the saved copy
     // is pending: that copy is not this request's to change.

@@ -191,11 +191,28 @@ describe('CustomReportsScreen', () => {
   });
 
   it('will not pin a fourth report', () => {
+    mockList = {
+      ...mockList,
+      reports: [
+        report('a', 'Weekly steps'),
+        report('b', 'Mood vs sleep'),
+        report('c', 'Calories'),
+        report('d', 'Water'),
+      ],
+    };
+    useAppPreferencesStore.setState({
+      pinnedCustomReportIds: ['b', 'c', 'd'],
+    });
+    const { getByTestId } = render(<CustomReportsScreen {...props} />);
+    expect(getByTestId('custom-report-pin').props.disabled).toBe(true);
+  });
+
+  it('does not count pins of reports that no longer exist', () => {
     useAppPreferencesStore.setState({
       pinnedCustomReportIds: ['x', 'y', 'z'],
     });
     const { getByTestId } = render(<CustomReportsScreen {...props} />);
-    expect(getByTestId('custom-report-pin').props.disabled).toBe(true);
+    expect(getByTestId('custom-report-pin').props.disabled).toBe(false);
   });
 
   it('opens the editor for the shown report', () => {
