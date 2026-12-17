@@ -1587,6 +1587,10 @@ async function getBestEfforts(
       (a, b) => BEST_EFFORT_METERS[a.id] - BEST_EFFORT_METERS[b.id]
     );
     return { efforts, runsAnalyzed, truncated };
+  } finally {
+    client.release();
+  }
+}
 
 /**
  * Best average power for each power-curve duration, over the person's rides
