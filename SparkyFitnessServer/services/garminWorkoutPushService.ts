@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  programActivity,
   addDays,
   compareDays,
   dayOfWeek,
@@ -71,9 +72,11 @@ export function garminWorkoutName(
   programName: string | null,
   week: number,
   day: number,
-  title: string | null
+  title: string | null,
+  programId?: string | null
 ): string {
-  const base = programName?.trim() || 'Sparky run';
+  const base =
+    programName?.trim() || (programId ? `Sparky ${programId}` : 'Sparky run');
   const where = `W${week + 1}D${day + 1}`;
   return title ? `${base} ${where}: ${title}` : `${base} ${where}`;
 }
@@ -97,13 +100,14 @@ export async function pushNextRunWorkoutToGarmin(
     program.name,
     due.week,
     due.day,
-    due.title ?? null
+    due.title ?? null,
+    program.program_id
   );
   const steps = toGarminRunSteps(due.plan.steps);
   const workoutId = await garminConnectService.pushRunWorkout(userId, {
     name,
     date: day,
-    activity: program.activity ?? 'run',
+    activity: program.activity ?? programActivity(program.program_id),
     indoor,
     steps,
   });
@@ -176,10 +180,11 @@ export async function pushRunProgramWeekToGarmin(
           program.name,
           due.week,
           due.day,
-          due.title ?? null
+          due.title ?? null,
+          program.program_id
         ),
         date: run.day,
-        activity: program.activity ?? 'run',
+        activity: program.activity ?? programActivity(program.program_id),
         indoor,
         steps: toGarminRunSteps(due.plan.steps),
       },
@@ -208,6 +213,7 @@ const presetForGarminSchema = z.object({
     .array(
       z.object({
         exercise_name: z.string().max(200),
+        modality: z.string().nullish(),
         sets: z
           .array(
             z.object({
@@ -222,6 +228,11 @@ const presetForGarminSchema = z.object({
     )
     .max(60),
 });
+
+/** Distance-based sets (weighted carries) have no rep or time Garmin can show. */
+function hasDistanceSets(exercises: PresetExercises): boolean {
+  return exercises.some((exercise) => exercise.modality === 'weight_distance');
+}
 
 type PresetExercises = z.infer<typeof presetForGarminSchema>['exercises'];
 
@@ -246,6 +257,7 @@ function toGarminStrengthExercises(
 
 export type PushStrengthWorkoutResult =
   | { status: 'not_found' }
+  | { status: 'unsupported' }
   | { status: 'empty' }
   | {
       status: 'pushed';
@@ -264,9 +276,11 @@ export async function pushPresetToGarmin(
 ): Promise<PushStrengthWorkoutResult> {
   const row: unknown = await getWorkoutPresetById(presetId, userId);
   const parsed = presetForGarminSchema.safeParse(row);
-  if (!parsed.success) return { status: 'not_found' };
+  // A saved workout that is there but over the size limits is not "missing".
+  if (!parsed.success) return { status: row ? 'unsupported' : 'not_found' };
   const preset = parsed.data;
   if (preset.exercises.length === 0) return { status: 'empty' };
+  if (hasDistanceSets(preset.exercises)) return { status: 'unsupported' };
 
   const day = date ?? todayInZone(await loadUserTimezone(userId));
   const { workoutId, unmatched } =
@@ -316,6 +330,7 @@ const PLAN_BATCH_DAYS = 120;
 /** One push may cover this many workouts and days, however many batches that takes. */
 const PLAN_MAX_WORKOUTS = 40;
 const PLAN_MAX_DAYS = 300;
+const PLAN_MAX_SETS = 1500;
 
 /** A stored date as YYYY-MM-DD, whether the driver gave text or a Date. */
 function planDay(value: string | Date | null | undefined): string | null {
@@ -393,12 +408,16 @@ export async function pushWorkoutPlanToGarmin(
   const skipped: string[] = [];
   for (const [presetId, days] of daysByPreset) {
     if (days.size === 0) continue;
-    const parsed = presetForGarminSchema.safeParse(
-      await getWorkoutPresetById(presetId, userId)
-    );
-    if (!parsed.success) continue;
+    const row: unknown = await getWorkoutPresetById(presetId, userId);
+    const parsed = presetForGarminSchema.safeParse(row);
+    if (!parsed.success) {
+      // Over the size limits: say so instead of dropping it silently.
+      const name = (row as { name?: unknown } | null)?.name;
+      if (typeof name === 'string') skipped.push(name);
+      continue;
+    }
     const preset = parsed.data;
-    if (preset.exercises.length === 0) {
+    if (preset.exercises.length === 0 || hasDistanceSets(preset.exercises)) {
       skipped.push(preset.name);
       continue;
     }
@@ -410,7 +429,16 @@ export async function pushWorkoutPlanToGarmin(
   }
   if (items.length === 0) return { status: 'no_workout' };
   const totalDays = items.reduce((sum, item) => sum + item.dates.length, 0);
-  if (items.length > PLAN_MAX_WORKOUTS || totalDays > PLAN_MAX_DAYS) {
+  const totalSets = items.reduce(
+    (sum, item) =>
+      sum + item.exercises.reduce((n, ex) => n + ex.sets.length, 0),
+    0
+  );
+  if (
+    items.length > PLAN_MAX_WORKOUTS ||
+    totalDays > PLAN_MAX_DAYS ||
+    totalSets > PLAN_MAX_SETS
+  ) {
     return { status: 'too_large' };
   }
 

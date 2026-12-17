@@ -2036,6 +2036,7 @@ async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
 
 MAX_PLAN_WORKOUTS = 20
 MAX_PLAN_DATES = 120
+MAX_PLAN_SETS = 1500
 
 
 @router.post("/workouts/push_strength_plan")
@@ -2057,6 +2058,14 @@ async def push_strength_plan(request_data: PushStrengthPlanRequest):
         raise HTTPException(
             status_code=400,
             detail=f"At most {MAX_PLAN_DATES} scheduled days at a time.",
+        )
+    total_sets = sum(
+        len(exercise.sets) for item in request_data.workouts for exercise in item.exercises
+    )
+    if total_sets > MAX_PLAN_SETS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PLAN_SETS} sets at a time.",
         )
     try:
         built = []

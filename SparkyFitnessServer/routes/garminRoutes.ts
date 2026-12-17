@@ -763,7 +763,7 @@ router.post(
           req.userId,
           'garmin'
         );
-      if (!provider) {
+      if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
@@ -825,7 +825,7 @@ router.post(
           req.userId,
           'garmin'
         );
-      if (!provider) {
+      if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
@@ -895,7 +895,7 @@ router.post(
           req.userId,
           'garmin'
         );
-      if (!provider) {
+      if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
@@ -908,6 +908,12 @@ router.post(
         return res
           .status(400)
           .json({ error: 'The workout has no exercises to send.' });
+      }
+      if (result.status === 'unsupported') {
+        return res.status(400).json({
+          error:
+            'This workout cannot be sent: it has distance-based sets or is too large for Garmin.',
+        });
       }
       res.status(200).json(result);
     } catch (error) {
@@ -974,7 +980,7 @@ router.post(
           req.userId,
           'garmin'
         );
-      if (!provider) {
+      if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
