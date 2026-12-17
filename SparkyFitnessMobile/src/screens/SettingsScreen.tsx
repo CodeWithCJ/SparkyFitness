@@ -478,6 +478,14 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
                 onPress={() => navigation.navigate('About')}
                 iconColor={hydration}
               />
+              <SettingsRow
+                icon="scale"
+                title={t('settings.rows.kitchenScale', {
+                  defaultValue: 'Kitchen scale',
+                })}
+                onPress={() => navigation.navigate('KitchenScaleSettings')}
+                iconColor={catBlue}
+              />
             </SettingsRowGroup>
 
             <SettingsRow

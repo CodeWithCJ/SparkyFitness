@@ -859,6 +859,36 @@ if (!testI18n.isInitialized) {
   });
 }
 
+jest.mock('react-native-ble-plx', () => {
+  const manager = {
+    state: jest.fn(async () => 'PoweredOn'),
+    onStateChange: jest.fn((listener) => {
+      listener('PoweredOn');
+      return { remove: jest.fn() };
+    }),
+    startDeviceScan: jest.fn(async () => undefined),
+    stopDeviceScan: jest.fn(async () => undefined),
+    connectToDevice: jest.fn(),
+    cancelDeviceConnection: jest.fn(async () => undefined),
+    writeCharacteristicWithResponseForDevice: jest.fn(async () => undefined),
+    monitorCharacteristicForDevice: jest.fn(() => ({ remove: jest.fn() })),
+    onDeviceDisconnected: jest.fn(() => ({ remove: jest.fn() })),
+  };
+  return {
+    BleManager: jest.fn(() => manager),
+    BleErrorCode: { OperationCancelled: 2, DeviceDisconnected: 201 },
+    State: {
+      Unknown: 'Unknown',
+      Resetting: 'Resetting',
+      Unsupported: 'Unsupported',
+      Unauthorized: 'Unauthorized',
+      PoweredOff: 'PoweredOff',
+      PoweredOn: 'PoweredOn',
+    },
+    __manager: manager,
+  };
+});
+
 // Jest's expo-crypto stand-in has no AES implementation. Mock the module
 // instead of loading the native AES build, which pulls in ExpoModulesCore
 // and breaks other suites.

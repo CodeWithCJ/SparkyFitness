@@ -122,6 +122,7 @@
     "react": "19.3.0",
     "react-i18next": "18.0.3",
     "react-native": "0.88.1",
+    "react-native-ble-plx": "^3.5.1",
     "react-native-bottom-tabs": "^1.5.0",
     "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~3.5.0",

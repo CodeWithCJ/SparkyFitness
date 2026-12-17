@@ -607,6 +607,7 @@ export type RootStackParamList = {
   ChangePassword: undefined;
   AppSettings: undefined;
   NotificationSettings: undefined;
+  KitchenScaleSettings: undefined;
   About: undefined;
   WhatsNew: undefined;
   MedicationsList: undefined;
