@@ -363,6 +363,33 @@ describe('workoutPlanTemplateService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('charges an empty preset at least one set in the generated plan budget', async () => {
+      vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockResolvedValue(
+        {
+          id: 11,
+          exercises: [],
+        }
+      );
+
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Empty Preset Plan',
+          start_date: '2026-09-10',
+          end_date: '2027-09-09',
+          is_active: true,
+          schedule_type: 'weekly',
+          entry_mode: 'prefill',
+          assignments: Array.from({ length: 500 }, () => ({
+            day_of_week: 1,
+            workout_preset_id: 11,
+          })),
+        })
+      ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).not.toHaveBeenCalled();
+    });
+
     it('creates active weekly plan with entry_mode prefill and materializes entries', async () => {
       const mockCreated = {
         id: TEMPLATE_ID,

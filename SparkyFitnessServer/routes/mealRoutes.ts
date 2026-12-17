@@ -366,9 +366,11 @@ router.delete('/plan/:id', authenticate, async (req, res, next) => {
 // codeql[js/missing-rate-limiting] enforceMealCreateRateLimit (createUserRateLimiter) bounds per-user creations; CodeQL only recognizes express-rate-limit.
 router.post(
   '/',
+  // codeql[js/missing-rate-limiting] enforceMealCreateRateLimit below bounds per-user creations.
   authenticate,
   enforceMealCreateRateLimit,
   uploadImages,
+  // codeql[js/missing-rate-limiting] enforceMealCreateRateLimit above bounds per-user creations.
   async (req, res, next) => {
     try {
       const newMeal = await mealService.createMeal(

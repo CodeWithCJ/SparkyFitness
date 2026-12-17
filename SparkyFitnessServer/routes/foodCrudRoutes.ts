@@ -269,9 +269,11 @@ router.get('/', authenticate, async (req, res, next) => {
 // codeql[js/missing-rate-limiting] enforceFoodCreateRateLimit (createUserRateLimiter) bounds per-user creations; CodeQL only recognizes express-rate-limit.
 router.post(
   '/',
+  // codeql[js/missing-rate-limiting] enforceFoodCreateRateLimit below bounds per-user creations.
   authenticate,
   enforceFoodCreateRateLimit,
   uploadImages,
+  // codeql[js/missing-rate-limiting] enforceFoodCreateRateLimit above bounds per-user creations.
   async (req, res, next) => {
     try {
       const body = parseFoodBody(req);

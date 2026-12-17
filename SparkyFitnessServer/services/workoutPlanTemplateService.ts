@@ -119,7 +119,9 @@ function assertWorkoutPlanDateRange(
 function countPresetSets(
   preset: { exercises?: { sets?: unknown[] }[] } | null | undefined
 ): number {
-  return (preset?.exercises ?? []).reduce(
+  const exercises = preset?.exercises ?? [];
+  if (exercises.length === 0) return 1;
+  return exercises.reduce(
     (total, exercise) =>
       total +
       Math.max(Array.isArray(exercise.sets) ? exercise.sets.length : 0, 1),

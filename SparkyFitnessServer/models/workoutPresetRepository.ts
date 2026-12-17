@@ -532,6 +532,11 @@ async function updateWorkoutPreset(
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
+    // Serialize full-preset saves with prefill expansion, which holds this
+    // lock while it recounts and reads a preset for one assignment-day.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `workout_preset:${presetId}`,
+    ]);
     const result = await client.query(
       `UPDATE workout_presets SET
         name = COALESCE($1, name),

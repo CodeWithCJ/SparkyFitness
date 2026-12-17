@@ -19,6 +19,32 @@ import { toolDateRangeError } from '../ai/tools/schemas/common.js';
 export const WORKOUT_PLAN_ENTRY_SOURCE = 'Workout Plan';
 
 /**
+ * Holds the preset mutation lock while an assignment-day is expanded. Prefill
+ * recounts the live preset and calls logWorkoutPresetGrouped inside this lock,
+ * so a concurrent preset edit cannot slip between the two and bypass the set
+ * budget. Using BEGIN/COMMIT on the existing client releases the transaction
+ * lock after the day's expansion finishes.
+ */
+async function withPresetReadLock<T>(
+  client: PoolClient,
+  workoutPresetId: number | string,
+  run: () => Promise<T>
+): Promise<T> {
+  await client.query('BEGIN');
+  try {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `workout_preset:${workoutPresetId}`,
+    ]);
+    const result = await run();
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
  * Generates the diary rows of a prefill plan from `today` (or the plan's start
  * date, if later) to its end date, one per matching weekday assignment. Every
  * row is stamped with WORKOUT_PLAN_ENTRY_SOURCE. An assignment and date that
@@ -138,7 +164,7 @@ async function createExerciseEntriesFromTemplate(
     const setCountsResult = await client.query(
       `SELECT wpta.id AS assignment_id,
               CASE WHEN wpta.workout_preset_id IS NOT NULL THEN
-                COALESCE((
+                GREATEST(COALESCE((
                   SELECT SUM(GREATEST(preset_sets.set_count, 1))
                   FROM (
                     SELECT wpe.id, COUNT(wpes.id) AS set_count
@@ -148,7 +174,7 @@ async function createExerciseEntriesFromTemplate(
                     WHERE wpe.workout_preset_id = wpta.workout_preset_id
                     GROUP BY wpe.id
                   ) preset_sets
-                ), 0)
+                ), 0), 1)
               ELSE
                 GREATEST(COALESCE((
                   SELECT COUNT(*)
@@ -200,12 +226,6 @@ async function createExerciseEntriesFromTemplate(
           continue;
         }
         if (assignment.day_of_week === currentDayOfWeek) {
-          generatedSets += setCountByAssignment.get(Number(assignment.id)) ?? 0;
-          if (generatedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
-            throw new Error(
-              `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
-            );
-          }
           const processExercise = async (
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             exerciseId: any,
@@ -253,6 +273,13 @@ async function createExerciseEntriesFromTemplate(
             created += 1;
           };
           if (assignment.exercise_id) {
+            generatedSets +=
+              setCountByAssignment.get(Number(assignment.id)) ?? 0;
+            if (generatedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
+              throw new Error(
+                `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
+              );
+            }
             const setsResult = await client.query(
               'SELECT * FROM workout_plan_assignment_sets WHERE assignment_id = $1',
               [assignment.id]
@@ -264,14 +291,42 @@ async function createExerciseEntriesFromTemplate(
               'info',
               `createExerciseEntriesFromTemplate - Found workout_preset_id ${assignment.workout_preset_id} for date ${entryDate}. Grouping in diary.`
             );
-            await exerciseService.logWorkoutPresetGrouped(
-              userId,
-              userId,
+            await withPresetReadLock(
+              client,
               assignment.workout_preset_id,
-              entryDate,
-              {
-                source: WORKOUT_PLAN_ENTRY_SOURCE,
-                workoutPlanAssignmentId: assignment.id,
+              async () => {
+                const liveSetsResult = await client.query(
+                  `SELECT GREATEST(COALESCE(SUM(GREATEST(preset_sets.set_count, 1)), 0), 1) AS set_count
+                   FROM (
+                     SELECT wpe.id, COUNT(wpes.id) AS set_count
+                     FROM workout_preset_exercises wpe
+                     LEFT JOIN workout_preset_exercise_sets wpes
+                       ON wpes.workout_preset_exercise_id = wpe.id
+                     WHERE wpe.workout_preset_id = $1
+                     GROUP BY wpe.id
+                   ) preset_sets`,
+                  [assignment.workout_preset_id]
+                );
+                const liveSets = Math.max(
+                  Number(liveSetsResult.rows[0]?.set_count) || 0,
+                  1
+                );
+                generatedSets += liveSets;
+                if (generatedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
+                  throw new Error(
+                    `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
+                  );
+                }
+                await exerciseService.logWorkoutPresetGrouped(
+                  userId,
+                  userId,
+                  assignment.workout_preset_id,
+                  entryDate,
+                  {
+                    source: WORKOUT_PLAN_ENTRY_SOURCE,
+                    workoutPlanAssignmentId: assignment.id,
+                  }
+                );
               }
             );
             created += 1;

@@ -222,6 +222,45 @@ describe('createExerciseEntriesFromTemplate', () => {
     expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
   });
 
+  it('rejects a preset that grew after the snapshot and rolls back its expansion lock', async () => {
+    const client = mockClient([
+      {
+        rows: [
+          {
+            id: TEMPLATE_ID,
+            user_id: USER_ID,
+            start_date: TODAY,
+            end_date: TODAY,
+            is_active: true,
+            assignments: [
+              {
+                id: 8,
+                day_of_week: 3,
+                workout_preset_id: 11,
+                exercise_id: null,
+              },
+            ],
+          },
+        ],
+      },
+      { rows: [] },
+      { rows: [{ assignment_id: 8, set_count: 0 }] },
+      {}, // BEGIN
+      {}, // advisory lock
+      { rows: [{ set_count: '20001' }] },
+    ]);
+
+    await expect(
+      createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY)
+    ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
+    expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
+    const sqls = client.query.mock.calls.map((call) =>
+      normalize(String((call as unknown as QueryCall)[0]))
+    );
+    expect(sqls).toContain('SELECT pg_advisory_xact_lock(hashtext($1))');
+    expect(sqls).toContain('ROLLBACK');
+  });
+
   it('does not generate a second row for a day that already has one for the assignment', async () => {
     // A workout the user logged (or a generated row they edited) survives the
     // cleanup; regenerating that day would duplicate it.
