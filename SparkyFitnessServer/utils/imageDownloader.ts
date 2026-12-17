@@ -48,11 +48,35 @@ const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
 ]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-async function fetchImageResponse(imageUrl: string): Promise<Response> {
+async function fetchImageResponse(
+  imageUrl: string,
+  deadlineAt?: number
+): Promise<Response> {
   let currentUrl = imageUrl;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    const response = await guardedFetch(currentUrl);
+    let signal: AbortSignal | undefined;
+    if (deadlineAt !== undefined) {
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 0) {
+        throw new Error('[imageDownloader] Image download deadline exceeded');
+      }
+      signal = AbortSignal.timeout(remainingMs);
+    }
+    let response: Response;
+    try {
+      response = await guardedFetch(
+        currentUrl,
+        signal ? { signal } : undefined
+      );
+    } catch (error) {
+      if (signal?.aborted) {
+        throw new Error('[imageDownloader] Image download deadline exceeded', {
+          cause: error,
+        });
+      }
+      throw error;
+    }
     if (!REDIRECT_STATUSES.has(response.status)) {
       return response;
     }
@@ -159,7 +183,7 @@ async function downloadImage(
   await ensureUploadsDir(domain);
 
   try {
-    const response = await fetchImageResponse(imageUrl);
+    const response = await fetchImageResponse(imageUrl, options.deadlineAt);
     if (!response.ok) {
       throw new Error(
         `[imageDownloader] Upstream returned status ${response.status}`
