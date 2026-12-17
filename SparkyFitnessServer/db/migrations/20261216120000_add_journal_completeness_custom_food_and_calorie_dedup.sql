@@ -183,3 +183,27 @@ CREATE TRIGGER record_calorie_rule_change_on_insert
     FOR EACH ROW
     EXECUTE FUNCTION public.record_calorie_rule_change();
 
+-- #2503: Explicit daily completeness confirmations. Unconfirmed days are derived
+-- from the diary tables at read time and have no row here.
+CREATE TABLE IF NOT EXISTS public.daily_completeness_status (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
+  entry_date DATE NOT NULL,
+  category TEXT NOT NULL,
+  status TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT daily_completeness_status_category_check
+    CHECK (category IN ('food', 'drinks', 'medication', 'supplements')),
+  CONSTRAINT daily_completeness_status_status_check
+    CHECK (status IN ('complete', 'complete_none', 'partial')),
+  CONSTRAINT daily_completeness_status_user_date_category_key
+    UNIQUE (user_id, entry_date, category)
+);
+
+DROP TRIGGER IF EXISTS update_daily_completeness_status_updated_at
+  ON public.daily_completeness_status;
+CREATE TRIGGER update_daily_completeness_status_updated_at
+  BEFORE UPDATE ON public.daily_completeness_status
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+

@@ -8,6 +8,7 @@ import {
 import {
   bloodAlcoholKeys,
   caffeineKeys,
+  dailyCompletenessKeys,
   dailyProgressKeys,
   diaryReportKeys,
   foodEntryKeys,
@@ -48,6 +49,7 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+    queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });

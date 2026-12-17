@@ -4490,6 +4490,29 @@
     "apply": "Apply"
   },
   "diary": {
+    "completeness": {
+      "title": "Day completeness",
+      "loadError": "Failed to load daily completeness.",
+      "saveError": "Failed to update daily completeness.",
+      "clearError": "Failed to clear daily completeness.",
+      "categories": {
+        "food": "Food",
+        "drinks": "Drinks",
+        "medication": "Medication",
+        "supplements": "Supplements"
+      },
+      "statuses": {
+        "complete": "Complete",
+        "completeNone": "None today",
+        "partial": "Partial"
+      },
+      "unconfirmedLogged": "Unconfirmed — entries logged",
+      "unconfirmedEmpty": "Unconfirmed — nothing logged",
+      "clear": "Clear",
+      "pillAria": "{{category}}: {{current}}. Click to set {{next}}.",
+      "shortNone": "None",
+      "shortPartial": "Partial"
+    },
     "nutritionSummary": "Nutrition Summary",
     "dailyEnergyGoal": "Daily Energy Goal",
     "waterIntake": "Water Intake",

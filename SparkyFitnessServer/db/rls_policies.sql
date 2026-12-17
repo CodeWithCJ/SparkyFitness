@@ -102,6 +102,7 @@ BEGIN
     'user_water_containers',
     'water_intake',
     'water_intake_entries',
+    'daily_completeness_status',
     'weekly_goal_plans',
     'workout_plan_assignment_sets',
     'workout_plan_template_assignments',
@@ -885,6 +886,9 @@ SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');
 SELECT create_diary_policy('water_intake_entries');
+-- Daily completeness markers and journal notes (#2503, #4033) follow diary access.
+SELECT create_diary_policy('daily_completeness_status');
+
 
 -- Library access tables
 SELECT create_library_policy('exercises', 'shared_with_public', ARRAY['can_view_exercise_library', 'can_manage_diary']);
