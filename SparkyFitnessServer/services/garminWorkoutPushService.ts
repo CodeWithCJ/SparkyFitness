@@ -331,6 +331,8 @@ const PLAN_BATCH_DAYS = 120;
 const PLAN_MAX_WORKOUTS = 40;
 const PLAN_MAX_DAYS = 300;
 const PLAN_MAX_SETS = 1500;
+/** Stored assignments a plan push will read before refusing the plan. */
+const PLAN_MAX_ASSIGNMENTS = 500;
 
 /** A stored date as YYYY-MM-DD, whether the driver gave text or a Date. */
 function planDay(value: string | Date | null | undefined): string | null {
@@ -375,6 +377,13 @@ export async function pushWorkoutPlanToGarmin(
     );
   }
 
+  if (
+    plans.reduce((sum, plan) => sum + (plan.assignments?.length ?? 0), 0) >
+    PLAN_MAX_ASSIGNMENTS
+  ) {
+    return { status: 'too_large' };
+  }
+
   // preset id -> the days it is scheduled on
   const daysByPreset = new Map<string, Set<string>>();
   for (const plan of plans) {
@@ -382,6 +391,17 @@ export async function pushWorkoutPlanToGarmin(
     const first = start && compareDays(start, today) > 0 ? start : today;
     const end = planDay(plan.end_date);
     const last = end && compareDays(end, horizon) < 0 ? end : horizon;
+    // The plan's days for each weekday, worked out once however many
+    // assignments use that weekday.
+    const daysOfWeek = new Map<number, string[]>();
+    for (
+      let day = first;
+      compareDays(day, last) <= 0;
+      day = addDays(day, 1)
+    ) {
+      const weekday = dayOfWeek(day);
+      daysOfWeek.set(weekday, [...(daysOfWeek.get(weekday) ?? []), day]);
+    }
     for (const a of plan.assignments ?? []) {
       if (
         a.workout_preset_id === null ||
@@ -393,13 +413,7 @@ export async function pushWorkoutPlanToGarmin(
       }
       const key = String(a.workout_preset_id);
       const days = daysByPreset.get(key) ?? new Set<string>();
-      for (
-        let day = first;
-        compareDays(day, last) <= 0;
-        day = addDays(day, 1)
-      ) {
-        if (dayOfWeek(day) === a.day_of_week) days.add(day);
-      }
+      for (const day of daysOfWeek.get(a.day_of_week) ?? []) days.add(day);
       daysByPreset.set(key, days);
     }
   }

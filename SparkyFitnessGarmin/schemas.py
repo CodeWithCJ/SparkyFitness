@@ -61,7 +61,7 @@ class RunWorkoutItem(BaseModel):
     date: str  # YYYY-MM-DD
     activity: str = "run"
     indoor: bool = False
-    steps: list[RunWorkoutStep] = Field(max_length=60)
+    steps: list[RunWorkoutStep] = Field(max_length=200)
 
 
 class PushRunWeekRequest(BaseModel):
