@@ -490,8 +490,9 @@ export async function pushWorkoutPlanToGarmin(
   >['workouts'] = [];
   for (const group of batches) {
     const results = await garminConnectService.pushStrengthPlan(userId, group);
-    for (const result of results) {
-      const sent = group.find((item) => item.name === result.name);
+    // The service answers in the order it was given, one result per workout.
+    for (const [index, result] of results.entries()) {
+      const sent = group[index];
       workouts.push({
         name: result.name,
         workoutId: result.workoutId,
