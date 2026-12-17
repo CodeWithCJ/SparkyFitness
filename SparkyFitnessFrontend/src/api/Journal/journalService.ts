@@ -20,11 +20,15 @@ export const getJournalEntries = (
   });
 
 export const createJournalEntry = (
-  input: CreateJournalEntryRequest
+  input: CreateJournalEntryRequest,
+  ownerUserId?: string | null
 ): Promise<JournalEntryResponse> =>
   apiCall('/v2/journal', {
     method: 'POST',
     body: input,
+    headers: ownerUserId
+      ? { 'x-on-behalf-of-user-id': ownerUserId }
+      : undefined,
   });
 
 export const updateJournalEntry = (

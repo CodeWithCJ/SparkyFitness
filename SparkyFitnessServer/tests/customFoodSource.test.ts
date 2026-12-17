@@ -41,10 +41,8 @@ vi.mock('../models/globalSettingsRepository.js', () => ({
 vi.mock('../models/customFoodSourceRepository.js', () => ({
   default: {
     getConfigRow: vi.fn(),
-    upsertConfigRow: vi.fn(),
-    deleteConfigRow: vi.fn(),
-    upsertGlobalProvider: vi.fn(),
-    deleteGlobalCustomProvider: vi.fn(),
+    saveConfigWithGlobalProvider: vi.fn(),
+    deleteConfigWithGlobalProvider: vi.fn(),
   },
 }));
 
@@ -77,33 +75,33 @@ beforeEach(() => {
   vi.mocked(customFoodSourceRepository.getConfigRow).mockImplementation(
     async () => storedRow
   );
-  vi.mocked(customFoodSourceRepository.upsertConfigRow).mockImplementation(
-    async (input) => {
-      storedRow = {
-        id: 1,
-        name: input.name,
-        search_url_template: input.searchUrlTemplate,
-        method: input.method,
-        headers_ciphertext: input.headersCiphertext,
-        headers_iv: input.headersIv,
-        headers_auth_tag: input.headersAuthTag,
-        body_template: input.bodyTemplate,
-        results_path: input.resultsPath,
-        field_map: input.fieldMap,
-        nutrition_basis: input.nutritionBasis,
-        updated_by_user_id: input.updatedByUserId,
-        updated_at: new Date('2026-12-16T12:00:00.000Z'),
-      };
-      return storedRow;
-    }
-  );
-  vi.mocked(customFoodSourceRepository.upsertGlobalProvider).mockResolvedValue({
-    id: 'provider-1',
-  });
-  vi.mocked(customFoodSourceRepository.deleteConfigRow).mockResolvedValue(true);
   vi.mocked(
-    customFoodSourceRepository.deleteGlobalCustomProvider
-  ).mockResolvedValue(true);
+    customFoodSourceRepository.saveConfigWithGlobalProvider
+  ).mockImplementation(async (input) => {
+    storedRow = {
+      id: 1,
+      name: input.name,
+      search_url_template: input.searchUrlTemplate,
+      method: input.method,
+      headers_ciphertext: input.headersCiphertext,
+      headers_iv: input.headersIv,
+      headers_auth_tag: input.headersAuthTag,
+      body_template: input.bodyTemplate,
+      results_path: input.resultsPath,
+      field_map: input.fieldMap,
+      nutrition_basis: input.nutritionBasis,
+      updated_by_user_id: input.updatedByUserId,
+      updated_at: new Date('2026-12-16T12:00:00.000Z'),
+    };
+    return storedRow;
+  });
+  vi.mocked(
+    customFoodSourceRepository.deleteConfigWithGlobalProvider
+  ).mockImplementation(async () => {
+    const hadRow = storedRow !== null;
+    storedRow = null;
+    return hadRow;
+  });
 });
 
 describe('custom food source mapping', () => {
@@ -254,6 +252,66 @@ describe('custom food source mapping', () => {
     });
   });
 
+  it('scales per100g values by mass serving units and keeps 100 g for unknown units', () => {
+    const config = baseConfig({ nutritionBasis: 'per100g' });
+    const result = mapCustomFoodItems(
+      [
+        {
+          id: 'oz-food',
+          name: 'Oats',
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 100,
+          protein: 10,
+          carbs: 20,
+          fat: 5,
+        },
+        {
+          id: 'slice-food',
+          name: 'Bread',
+          serving_size: 2,
+          serving_unit: 'slices',
+          calories: 250,
+          protein: 8,
+          carbs: 48,
+          fat: 2,
+        },
+      ],
+      config
+    );
+    expect(result.foods[0].default_variant).toMatchObject({
+      serving_size: 1,
+      serving_unit: 'oz',
+      calories: 28,
+      protein: 2.8,
+      carbs: 5.7,
+      fat: 1.4,
+    });
+    expect(result.foods[1].default_variant).toMatchObject({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 250,
+      protein: 8,
+      carbs: 48,
+      fat: 2,
+    });
+  });
+
+  it('gives distinct stable ids to id-less foods with non-Latin names', () => {
+    const config = baseConfig();
+    const items = [
+      { name: 'りんご', calories: 52 },
+      { name: 'みかん', calories: 53 },
+      { name: 'りんご', calories: 52 },
+    ];
+    const result = mapCustomFoodItems(items, config);
+    const ids = result.foods.map((food) => food.provider_external_id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids[0]).toBe(ids[2]);
+    expect(ids[0]).not.toBe('food');
+    expect(ids[0]).toContain('りんご');
+  });
+
   it('skips items without a name or calories and records warnings', () => {
     const result = mapCustomFoodItems(
       [
@@ -341,6 +399,61 @@ describe('custom food source requests', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it('rejects a query placeholder in the URL authority before saving or sending headers', async () => {
+    await expect(
+      validateCustomFoodSourceUrlTemplate(
+        'https://{{query}}.com/search?q={{query}}'
+      )
+    ).rejects.toMatchObject({ status: 400 });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      searchCustomFoodSource(
+        baseConfig({
+          searchUrlTemplate: 'https://{{query}}.com/search?q={{query}}',
+          headers: { Authorization: 'Bearer secret' },
+        }),
+        'attacker'
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('requires HTTPS when configured headers are sent, but allows plain HTTP without them', async () => {
+    await expect(
+      validateCustomFoodSourceUrlTemplate(
+        'http://93.184.216.34/api/foods?q={{query}}',
+        { hasHeaders: true }
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      searchCustomFoodSource(
+        baseConfig({
+          searchUrlTemplate: 'http://93.184.216.34/api/foods?q={{query}}',
+          headers: { Authorization: 'Bearer secret' },
+        }),
+        'apple'
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify([{ id: '1', name: 'Apple', calories: 52 }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    await expect(
+      searchCustomFoodSource(
+        baseConfig({
+          searchUrlTemplate: 'http://93.184.216.34/api/foods?q={{query}}',
+        }),
+        'apple'
+      )
+    ).resolves.toMatchObject({ rawItemCount: 1 });
+  });
+
   it('maps timeout aborts to status 504', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
       Object.assign(new Error('The operation was aborted due to timeout'), {
@@ -426,8 +539,11 @@ describe('custom food source admin config', () => {
     expect(saved.config?.headers?.Authorization).not.toContain('top-secret');
     expect(storedRow?.headers_ciphertext).not.toContain('top-secret');
     expect(
-      customFoodSourceRepository.upsertGlobalProvider
-    ).toHaveBeenCalledWith({ name: 'My Food DB', adminUserId: 'admin-1' });
+      customFoodSourceRepository.saveConfigWithGlobalProvider
+    ).toHaveBeenCalledWith(expect.objectContaining({ name: 'My Food DB' }), {
+      name: 'My Food DB',
+      adminUserId: 'admin-1',
+    });
 
     const full = await customFoodSourceService.getFullConfig();
     expect(full?.headers).toEqual({ Authorization: 'Bearer top-secret' });
@@ -435,6 +551,7 @@ describe('custom food source admin config', () => {
     await customFoodSourceService.saveCustomFoodSourceConfig(
       baseConfig({
         name: 'Renamed DB',
+        baseUpdatedAt: saved.updatedAt ?? undefined,
         headers: { Authorization: CUSTOM_FOOD_SOURCE_MASKED_SECRET },
       }),
       'admin-1'
@@ -442,6 +559,51 @@ describe('custom food source admin config', () => {
     const stillFull = await customFoodSourceService.getFullConfig();
     expect(stillFull?.headers).toEqual({ Authorization: 'Bearer top-secret' });
     expect(stillFull?.name).toBe('Renamed DB');
+  });
+
+  it('rejects stale saves and masked header reuse when the endpoint changes', async () => {
+    const saved = await customFoodSourceService.saveCustomFoodSourceConfig(
+      baseConfig({ headers: { Authorization: 'Bearer top-secret' } }),
+      'admin-1'
+    );
+    await expect(
+      customFoodSourceService.saveCustomFoodSourceConfig(
+        baseConfig({
+          name: 'Stale rename',
+          baseUpdatedAt: '2020-01-01T00:00:00.000Z',
+        }),
+        'admin-1'
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      customFoodSourceService.saveCustomFoodSourceConfig(
+        baseConfig({
+          searchUrlTemplate: 'https://93.184.216.34/other?q={{query}}',
+          baseUpdatedAt: saved.updatedAt ?? undefined,
+          headers: { Authorization: CUSTOM_FOOD_SOURCE_MASKED_SECRET },
+        }),
+        'admin-1'
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      customFoodSourceService.testCustomFoodSource({
+        sampleQuery: 'apple',
+        config: baseConfig({
+          baseUpdatedAt: '2020-01-01T00:00:00.000Z',
+          headers: { Authorization: CUSTOM_FOOD_SOURCE_MASKED_SECRET },
+        }),
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      customFoodSourceService.testCustomFoodSource({
+        sampleQuery: 'apple',
+        config: baseConfig({
+          searchUrlTemplate: 'https://93.184.216.34/other?q={{query}}',
+          baseUpdatedAt: saved.updatedAt ?? undefined,
+          headers: { Authorization: CUSTOM_FOOD_SOURCE_MASKED_SECRET },
+        }),
+      })
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it('refuses a masked header value when no saved value exists', async () => {
@@ -453,7 +615,9 @@ describe('custom food source admin config', () => {
         'admin-1'
       )
     ).rejects.toMatchObject({ status: 400 });
-    expect(customFoodSourceRepository.upsertConfigRow).not.toHaveBeenCalled();
+    expect(
+      customFoodSourceRepository.saveConfigWithGlobalProvider
+    ).not.toHaveBeenCalled();
   });
 
   it('refuses to save a private URL template', async () => {
@@ -465,7 +629,9 @@ describe('custom food source admin config', () => {
         'admin-1'
       )
     ).rejects.toMatchObject({ status: 403 });
-    expect(customFoodSourceRepository.upsertConfigRow).not.toHaveBeenCalled();
+    expect(
+      customFoodSourceRepository.saveConfigWithGlobalProvider
+    ).not.toHaveBeenCalled();
   });
 
   it('deletes the config and the global custom provider row', async () => {
@@ -476,9 +642,8 @@ describe('custom food source admin config', () => {
       config: null,
       updatedAt: null,
     });
-    expect(customFoodSourceRepository.deleteConfigRow).toHaveBeenCalled();
     expect(
-      customFoodSourceRepository.deleteGlobalCustomProvider
+      customFoodSourceRepository.deleteConfigWithGlobalProvider
     ).toHaveBeenCalled();
   });
 

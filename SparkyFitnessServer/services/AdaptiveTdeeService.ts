@@ -5,10 +5,12 @@ import reportRepository from '../models/reportRepository.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import bmrService from './bmrService.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
-import { resolveCalorieBurnDedupMode } from './calorieBalanceService.js';
 import {
   normalizeAdaptiveTdeeBaseline,
   stabilizeAdaptiveTdee,
@@ -334,7 +336,7 @@ async function calculateAdaptiveTdee(
       preferenceRepository.getUserPreferences(userId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
         userId,
-        endDateStr,
+        startDateStr,
         endDateStr
       ),
       measurementRepository.getCheckInMeasurementsByDateRange(
@@ -368,9 +370,12 @@ async function calculateAdaptiveTdee(
               endDateStr,
               checkInMeasurements || [],
               true,
-              resolveCalorieBurnDedupMode(
-                currentPreferences?.calorie_burn_dedup_mode
-              )
+              (day) =>
+                calorieBurnDedupModeOnDay(
+                  currentPreferences,
+                  calorieRuleHistory,
+                  day
+                )
             )
           : undefined,
       },
@@ -456,7 +461,7 @@ async function calculateAdaptiveTdeeRange(
       preferenceRepository.getUserPreferences(userId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
         userId,
-        startDateStr,
+        fetchStartDateStr,
         endDateStr
       ),
       measurementRepository.getCheckInMeasurementsByDateRange(
@@ -491,7 +496,8 @@ async function calculateAdaptiveTdeeRange(
           endDateStr,
           checkInMeasurements || [],
           true,
-          resolveCalorieBurnDedupMode(userPreferences?.calorie_burn_dedup_mode)
+          (day) =>
+            calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
         )
       : undefined;
 

@@ -1,8 +1,7 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { JournalEntryResponse } from '@workspace/shared';
 import JournalFeed from '@/components/journal/JournalFeed';
-import { journalRangeFor } from '@/components/journal/journalDateRange';
 
 const mockUpdateMutate = jest.fn();
 const mockDeleteMutate = jest.fn();
@@ -66,23 +65,6 @@ beforeEach(() => {
   };
 });
 
-describe('journalRangeFor', () => {
-  it('computes today, calendar week (Monday-Sunday) and 30-day ranges', () => {
-    expect(journalRangeFor('today', '2026-12-16')).toEqual({
-      startDate: '2026-12-16',
-      endDate: '2026-12-16',
-    });
-    expect(journalRangeFor('week', '2026-12-16')).toEqual({
-      startDate: '2026-12-14',
-      endDate: '2026-12-20',
-    });
-    expect(journalRangeFor('30d', '2026-12-16')).toEqual({
-      startDate: '2026-11-17',
-      endDate: '2026-12-16',
-    });
-  });
-});
-
 describe('JournalFeed', () => {
   it('groups notes by date and shows category badges', () => {
     render(<JournalFeed date="2026-12-15" />);
@@ -114,6 +96,7 @@ describe('JournalFeed', () => {
     };
     rerender(<JournalFeed date="2026-12-15" />);
     expect(screen.getByText('No journal notes yet.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Search notes')).not.toBeInTheDocument();
 
     const refetch = jest.fn();
     mockQueryResult = {
@@ -130,23 +113,27 @@ describe('JournalFeed', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  it('updates category and date-range filters', () => {
+  it('uses the selected diary date and removes separate date-range controls', () => {
     render(<JournalFeed date="2026-12-16" />);
+    expect(
+      screen.queryByRole('button', { name: 'Today' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'This Week' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Last 30 Days' })
+    ).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'Exercise' }));
     expect(mockLastFilters).toEqual({
       startDate: '2026-12-16',
       endDate: '2026-12-16',
       category: 'exercise',
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Last 30 Days' }));
-    expect(mockLastFilters).toEqual({
-      startDate: '2026-11-17',
-      endDate: '2026-12-16',
-      category: 'exercise',
-    });
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(mockLastFilters).toEqual({
-      startDate: '2026-11-17',
+      startDate: '2026-12-16',
       endDate: '2026-12-16',
     });
   });
@@ -195,6 +182,22 @@ describe('JournalFeed', () => {
     expect(
       screen.queryByLabelText('Edit journal note')
     ).not.toBeInTheDocument();
+  });
+
+  it('disables edit controls while the update is pending', () => {
+    mockUpdatePending = true;
+    render(<JournalFeed date="2026-12-15" />);
+    fireEvent.click(screen.getAllByLabelText('Edit note')[0]!);
+
+    expect(screen.getByLabelText('Edit journal note')).toBeDisabled();
+    expect(
+      within(screen.getByRole('group', { name: 'Note category' })).getByRole(
+        'button',
+        { name: 'Exercise' }
+      )
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('asks for inline confirmation before deleting', () => {

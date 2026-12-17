@@ -79,6 +79,8 @@ export const CustomFoodSourceConfigSchema = z
     nutritionBasis: z
       .enum(CUSTOM_FOOD_SOURCE_NUTRITION_BASES)
       .default('perServing'),
+    /** Version the admin loaded; required to overwrite an existing config. */
+    baseUpdatedAt: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 

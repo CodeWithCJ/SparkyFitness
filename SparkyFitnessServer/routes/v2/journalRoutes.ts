@@ -8,13 +8,31 @@ import {
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import journalService from '../../services/journalService.js';
 
 const router = express.Router();
+const journalRateLimiter = createUserRateLimiter(120, 60_000);
 
+const enforceJournalRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = journalRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many journal requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+
+// codeql[js/missing-rate-limiting] enforceJournalRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('diary'));
+router.use(enforceJournalRateLimit);
 
 const JournalEntryIdParamSchema = z.object({ id: z.string().uuid() });
 

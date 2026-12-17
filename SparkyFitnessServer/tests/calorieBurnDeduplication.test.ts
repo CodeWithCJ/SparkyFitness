@@ -171,6 +171,120 @@ describe('deduplicateExerciseCalorieBurn', () => {
     expect(result.totalBurnedCalories).toBe(400);
   });
 
+  test('sweep picks the earliest overlapping preferred entry and ignores non-overlapping ones', () => {
+    const result = deduplicateExerciseCalorieBurn(
+      [
+        entry({
+          id: 'garmin-early',
+          startTime: '08:00',
+          durationMinutes: 20,
+          caloriesBurned: 100,
+          source: 'garmin',
+        }),
+        entry({
+          id: 'garmin-main',
+          startTime: '10:00',
+          durationMinutes: 30,
+          caloriesBurned: 200,
+          source: 'garmin',
+        }),
+        entry({
+          id: 'garmin-later',
+          startTime: '10:05',
+          durationMinutes: 30,
+          caloriesBurned: 300,
+          source: 'garmin',
+        }),
+        entry({
+          id: 'manual-overlap',
+          startTime: '10:10',
+          durationMinutes: 30,
+          caloriesBurned: 400,
+          source: 'manual',
+        }),
+        entry({
+          id: 'manual-evening',
+          startTime: '19:00',
+          durationMinutes: 30,
+          caloriesBurned: 500,
+          source: 'manual',
+        }),
+      ],
+      { mode: 'prefer_wearable' }
+    );
+
+    expect(result.totalBurnedCalories).toBe(1100);
+    const manualOverlap = result.entriesWithStatus.find(
+      (status) => status.entry.id === 'manual-overlap'
+    );
+    expect(manualOverlap).toMatchObject({
+      calorieCounted: false,
+      deduplicatedBy: 'garmin-main',
+    });
+    const manualEvening = result.entriesWithStatus.find(
+      (status) => status.entry.id === 'manual-evening'
+    );
+    expect(manualEvening).toMatchObject({ calorieCounted: true });
+  });
+
+  test('falls back to activity and duration when only one entry has a clock time', () => {
+    const pair = () => [
+      entry({
+        id: 'sparky',
+        startTime: '10:00',
+        durationMinutes: 30,
+        caloriesBurned: 200,
+        source: 'manual',
+      }),
+      entry({
+        id: 'garmin',
+        startTime: null,
+        durationMinutes: 32,
+        caloriesBurned: 240,
+        source: 'garmin',
+      }),
+    ];
+
+    const wearableWins = deduplicateExerciseCalorieBurn(pair(), {
+      mode: 'prefer_wearable',
+    });
+    expect(wearableWins.totalBurnedCalories).toBe(240);
+    expect(wearableWins.entriesWithStatus[0]).toMatchObject({
+      calorieCounted: false,
+      deduplicatedBy: 'garmin',
+    });
+
+    const sparkyWins = deduplicateExerciseCalorieBurn(pair(), {
+      mode: 'prefer_sparky',
+    });
+    expect(sparkyWins.totalBurnedCalories).toBe(200);
+    expect(sparkyWins.entriesWithStatus[1]).toMatchObject({
+      calorieCounted: false,
+      deduplicatedBy: 'sparky',
+    });
+  });
+
+  test('handles thousands of same-day entries without pairwise scans', () => {
+    const large = Array.from({ length: 12000 }, (_, index) =>
+      entry({
+        id: `entry-${index}`,
+        startTime: index % 2 === 0 ? '10:00' : '10:05',
+        durationMinutes: 30,
+        caloriesBurned: 100,
+        source: index % 2 === 0 ? 'garmin' : 'manual',
+      })
+    );
+
+    const result = deduplicateExerciseCalorieBurn(large, {
+      mode: 'prefer_wearable',
+    });
+
+    expect(result.totalBurnedCalories).toBe(6000 * 100);
+    expect(
+      result.entriesWithStatus.filter((status) => !status.calorieCounted)
+    ).toHaveLength(6000);
+  });
+
   test('uses calories_applied from a manual link as the effective value', () => {
     const result = deduplicateExerciseCalorieBurn(
       [

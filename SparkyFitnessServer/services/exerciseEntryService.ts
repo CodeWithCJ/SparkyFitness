@@ -9,6 +9,7 @@ import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { parseISO, isValid } from 'date-fns';
 import {
+  EXERCISE_IMPORT_MAX_ROWS,
   instantToDay,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
@@ -48,6 +49,22 @@ async function importExerciseEntriesFromCsv(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entries: any
 ) {
+  if (!Array.isArray(entries)) {
+    const error = new Error(
+      'Invalid data format. Expected an array of entries.'
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+    const error = new Error(
+      `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
   let createdCount = 0;
   const updatedCount = 0;
   let failedCount = 0;

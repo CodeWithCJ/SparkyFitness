@@ -1,6 +1,8 @@
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type { MenstruationStatus } from '@workspace/shared';
+import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
+import { isAccountBanned } from '../utils/accountBan.js';
 
 async function createUser(
   userId: string,
@@ -96,16 +98,7 @@ async function findAuthIdentityById(userId: string) {
       [userId]
     );
     const user = result.rows[0];
-    if (!user) return null;
-    const banExpiresAt = user.ban_expires
-      ? new Date(user.ban_expires).getTime()
-      : null;
-    if (
-      user.banned === true &&
-      (banExpiresAt === null || banExpiresAt > Date.now())
-    ) {
-      return null;
-    }
+    if (!user || isAccountBanned(user)) return null;
     return user;
   } finally {
     client.release();
@@ -502,11 +495,25 @@ async function updateUserStatus(userId: string, isActive: boolean) {
   const client = await getSystemClient(); // System client for updating user status (admin operation)
   try {
     const banned = !isActive;
+    await client.query('BEGIN');
     const result = await client.query(
       'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
       [banned, userId]
     );
+    if (result.rowCount > 0 && banned) {
+      // Deactivation must cut off live credentials immediately: delete
+      // sessions and Better Auth API keys (keyed by reference_id = user id).
+      await client.query('DELETE FROM "session" WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM public.api_key WHERE reference_id = $1', [
+        userId,
+      ]);
+    }
+    await client.query('COMMIT');
+    if (result.rowCount > 0) clearApiKeySessionCache();
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

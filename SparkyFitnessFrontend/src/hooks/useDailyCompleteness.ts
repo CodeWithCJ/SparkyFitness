@@ -11,6 +11,7 @@ import {
   setDailyCompleteness,
 } from '@/api/Diary/dailyCompletenessService';
 import { dailyCompletenessKeys } from '@/api/keys/diary';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 
 export const useDailyCompleteness = (date: string) => {
   const { t } = useTranslation();
@@ -34,12 +35,13 @@ export const useDailyCompleteness = (date: string) => {
 export const useSetDailyCompletenessMutation = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
+  const { activeUserId } = useActiveUser();
   return useMutation({
     mutationFn: (input: {
       entryDate: string;
       category: CompletenessCategory;
       status: CompletenessStatus;
-    }) => setDailyCompleteness(input),
+    }) => setDailyCompleteness(input, activeUserId),
     onSuccess: (state, variables) => {
       queryClient.setQueryData<DailyCompletenessCategoryState[]>(
         dailyCompletenessKeys.day(variables.entryDate),
@@ -68,11 +70,12 @@ export const useSetDailyCompletenessMutation = () => {
 export const useClearDailyCompletenessMutation = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
+  const { activeUserId } = useActiveUser();
   return useMutation({
     mutationFn: (input: {
       entryDate: string;
       category: CompletenessCategory;
-    }) => clearDailyCompleteness(input),
+    }) => clearDailyCompleteness(input, activeUserId),
     onSuccess: (_result, variables) => {
       queryClient.setQueryData<DailyCompletenessCategoryState[]>(
         dailyCompletenessKeys.day(variables.entryDate),

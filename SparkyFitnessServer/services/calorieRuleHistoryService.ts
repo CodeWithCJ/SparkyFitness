@@ -1,4 +1,8 @@
-import { withCalorieRuleDefaults } from '@workspace/shared';
+import {
+  resolveCalorieBurnDedupMode,
+  withCalorieRuleDefaults,
+  type CalorieBurnDedupMode,
+} from '@workspace/shared';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import type { CalorieRuleHistoryRow } from '../models/calorieRuleHistoryRepository.js';
 
@@ -25,6 +29,21 @@ export function calorieRulesOnDay(
     }
   }
   return found;
+}
+
+/**
+ * The calorie-burn deduplication mode in force on `day` from the dated rule
+ * history, falling back to the current preference only before any history.
+ */
+export function calorieBurnDedupModeOnDay(
+  preferences: { calorie_burn_dedup_mode?: unknown } | null | undefined,
+  history: readonly CalorieRuleHistoryRow[],
+  day: string
+): CalorieBurnDedupMode {
+  const rules = calorieRulesOnDay(history, day);
+  return resolveCalorieBurnDedupMode(
+    rules?.calorie_burn_dedup_mode ?? preferences?.calorie_burn_dedup_mode
+  );
 }
 
 /**

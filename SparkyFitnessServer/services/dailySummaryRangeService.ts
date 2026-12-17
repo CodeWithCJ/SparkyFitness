@@ -5,13 +5,15 @@ import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitServ
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
   projectionExtraKcal,
-  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
   type CalorieBalanceMeasurements,
 } from './calorieBalanceService.js';
@@ -171,14 +173,11 @@ export async function getDailySummaryRange({
       : [],
   ]);
 
-  const dedupMode = resolveCalorieBurnDedupMode(
-    userPreferences?.calorie_burn_dedup_mode
-  );
   const exerciseSplits = await getDedupedDailyExerciseCalorieSplits(
     targetUserId,
     startDate,
     endDate,
-    dedupMode
+    (day) => calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
   );
 
   const eatenByDate = new Map<string, number>();

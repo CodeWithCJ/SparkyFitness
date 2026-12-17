@@ -22,36 +22,14 @@ import {
   JOURNAL_COMPOSER_CATEGORIES,
   journalCategoryPillClass,
 } from './journalMeta';
-import {
-  journalRangeFor,
-  type JournalDateRangeOption,
-} from './journalDateRange';
 import { cn } from '@/lib/utils';
 
 interface JournalFeedProps {
-  /** Diary day the filter ranges are anchored to (YYYY-MM-DD). */
+  /** Diary day the notes belong to (YYYY-MM-DD). */
   date: string;
   /** Hide edit/delete controls when the active profile is read-only. */
   readOnly?: boolean;
 }
-
-const RANGE_OPTIONS: Array<{
-  value: JournalDateRangeOption;
-  key: string;
-  fallback: string;
-}> = [
-  { value: 'today', key: 'diary.journal.ranges.today', fallback: 'Today' },
-  {
-    value: 'week',
-    key: 'diary.journal.ranges.week',
-    fallback: 'This Week',
-  },
-  {
-    value: '30d',
-    key: 'diary.journal.ranges.last30Days',
-    fallback: 'Last 30 Days',
-  },
-];
 
 function utcDay(date: string): Date {
   return new Date(`${date}T00:00:00.000Z`);
@@ -78,7 +56,6 @@ function formatTime(iso: string): string {
 
 const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
   const { t } = useTranslation();
-  const [range, setRange] = useState<JournalDateRangeOption>('today');
   const [categoryFilter, setCategoryFilter] = useState<'all' | JournalCategory>(
     'all'
   );
@@ -97,15 +74,14 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
   }, [searchInput]);
 
   const filters = useMemo<JournalFilters>(() => {
-    const { startDate, endDate } = journalRangeFor(range, date);
     const search = debouncedSearch.trim();
     return {
-      startDate,
-      endDate,
+      startDate: date,
+      endDate: date,
       ...(categoryFilter !== 'all' ? { category: categoryFilter } : {}),
       ...(search ? { search } : {}),
     };
-  }, [date, range, categoryFilter, debouncedSearch]);
+  }, [date, categoryFilter, debouncedSearch]);
 
   const { data, isLoading, isError, refetch } = useJournalEntries(filters);
   const updateMutation = useUpdateJournalEntryMutation();
@@ -123,7 +99,10 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
   }, [entries]);
 
   const hasActiveFilters =
-    categoryFilter !== 'all' || debouncedSearch.trim().length > 0;
+    categoryFilter !== 'all' ||
+    debouncedSearch.trim().length > 0 ||
+    searchInput.trim().length > 0;
+  const showFilters = entries.length > 0 || hasActiveFilters;
 
   const startEditing = (entry: JournalEntryResponse) => {
     if (readOnly) return;
@@ -159,74 +138,58 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
     );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="flex flex-wrap items-center gap-1"
-          role="group"
-          aria-label={t(
-            'diary.journal.filterLabel',
-            'Filter notes by category'
-          )}
-        >
-          <button
-            type="button"
-            aria-pressed={categoryFilter === 'all'}
-            onClick={() => setCategoryFilter('all')}
-            className={cn(
-              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-              journalCategoryPillClass(categoryFilter === 'all')
+    <div className="space-y-2.5">
+      {showFilters && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label={t(
+              'diary.journal.filterLabel',
+              'Filter notes by category'
             )}
           >
-            {t('diary.journal.filters.all', 'All')}
-          </button>
-          {JOURNAL_CATEGORIES.map((cat) => (
             <button
-              key={cat}
               type="button"
-              aria-pressed={categoryFilter === cat}
-              onClick={() => setCategoryFilter(cat)}
+              aria-pressed={categoryFilter === 'all'}
+              onClick={() => setCategoryFilter('all')}
               className={cn(
-                'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                journalCategoryPillClass(categoryFilter === cat)
+                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                journalCategoryPillClass(categoryFilter === 'all')
               )}
             >
-              {categoryLabel(cat)}
+              {t('diary.journal.filters.all', 'All')}
             </button>
-          ))}
-        </div>
-        <div
-          className="flex items-center gap-1"
-          role="group"
-          aria-label={t('diary.journal.rangeLabel', 'Date range')}
-        >
-          {RANGE_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={range === option.value}
-              onClick={() => setRange(option.value)}
-              className={cn(
-                'rounded-md border px-2 py-1 text-xs font-medium transition-colors',
-                journalCategoryPillClass(range === option.value)
+            {JOURNAL_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={categoryFilter === cat}
+                onClick={() => setCategoryFilter(cat)}
+                className={cn(
+                  'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                  journalCategoryPillClass(categoryFilter === cat)
+                )}
+              >
+                {categoryLabel(cat)}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-[7rem] flex-1 sm:max-w-[11rem]">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              aria-label={t('diary.journal.searchLabel', 'Search notes')}
+              placeholder={t(
+                'diary.journal.searchPlaceholder',
+                'Search notes…'
               )}
-            >
-              {t(option.key, option.fallback)}
-            </button>
-          ))}
+              className="h-7 pl-7 text-xs"
+            />
+          </div>
         </div>
-      </div>
-
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          aria-label={t('diary.journal.searchLabel', 'Search notes')}
-          placeholder={t('diary.journal.searchPlaceholder', 'Search notes…')}
-          className="h-8 pl-8 text-sm"
-        />
-      </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
@@ -260,21 +223,24 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
             : t('diary.journal.empty', 'No journal notes yet.')}
         </p>
       ) : (
-        <div className="max-h-[420px] space-y-4 overflow-y-auto pr-1">
+        <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
           {groupedEntries.map(([day, dayEntries]) => (
             <div key={day} className="space-y-2">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {formatDayHeading(day)}
-              </h4>
+              {groupedEntries.length > 1 && (
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {formatDayHeading(day)}
+                </h4>
+              )}
               {dayEntries.map((entry) => {
                 const isEditing = !readOnly && editingId === entry.id;
+                const editPending = isEditing && updateMutation.isPending;
                 const isDeleting =
                   deleteMutation.isPending &&
                   deleteMutation.variables === entry.id;
                 return (
                   <div
                     key={entry.id}
-                    className="space-y-2 rounded-lg border bg-card p-3"
+                    className="space-y-2 rounded-md border bg-card/60 p-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -357,11 +323,12 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
                           value={editText}
                           onChange={(event) => setEditText(event.target.value)}
                           rows={2}
+                          disabled={editPending}
                           aria-label={t(
                             'diary.journal.editLabel',
                             'Edit journal note'
                           )}
-                          className="min-h-[60px] resize-none"
+                          className="min-h-[52px] resize-none text-sm"
                         />
                         <div
                           className="flex flex-wrap items-center gap-1"
@@ -376,9 +343,10 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
                               key={cat}
                               type="button"
                               aria-pressed={editCategory === cat}
+                              disabled={editPending}
                               onClick={() => setEditCategory(cat)}
                               className={cn(
-                                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
                                 journalCategoryPillClass(editCategory === cat)
                               )}
                             >
@@ -391,6 +359,7 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
                             type="button"
                             variant="ghost"
                             size="sm"
+                            disabled={editPending}
                             onClick={() => setEditingId(null)}
                           >
                             {t('diary.journal.cancel', 'Cancel')}

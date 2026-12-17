@@ -15,6 +15,7 @@ import {
   setCachedSession,
 } from '../utils/apiKeySessionCache.js';
 import { bridgeBearerAuthHeader } from '../utils/bearerAuthBridge.js';
+import { isAccountBanned } from '../utils/accountBan.js';
 import {
   isApiKeyReadOnly,
   isRequestAllowedForReadOnlyKey,
@@ -45,6 +46,10 @@ async function finishAuthentication<P extends ParamsDictionary>(
   user: AuthenticatedUser,
   apiKeyReadOnly: boolean
 ) {
+  if (isAccountBanned(user)) {
+    log('warn', `Authentication: Refused deactivated account ${user.id}`);
+    return res.status(403).json({ error: 'Account is deactivated.' });
+  }
   if (
     apiKeyReadOnly &&
     !isRequestAllowedForReadOnlyKey(req.method, req.originalUrl ?? req.path)

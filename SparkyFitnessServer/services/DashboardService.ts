@@ -5,7 +5,10 @@ import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitServ
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { log } from '../config/logging.js';
@@ -13,7 +16,6 @@ import { resolveBackgroundStepCalories } from '@workspace/shared';
 import {
   computeCalorieBalance,
   projectionExtraKcal,
-  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
 
@@ -89,14 +91,12 @@ async function getDashboardStats(
         : [],
     ]);
 
-    const dedupMode = resolveCalorieBurnDedupMode(
-      userPreferences?.calorie_burn_dedup_mode
-    );
     const exerciseSplits = await getDedupedDailyExerciseCalorieSplits(
       userId,
       date,
       date,
-      dedupMode
+      (day) =>
+        calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day)
     );
     const split = exerciseSplits[0];
     const exercise = {

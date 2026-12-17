@@ -217,7 +217,10 @@ async function getUserGoalsForRange(
         endDate,
         allMeasurements,
         includeMacroCheckin,
-        resolveCalorieBurnDedupMode(userPreferences?.calorie_burn_dedup_mode)
+        (day) =>
+          resolveCalorieBurnDedupMode(
+            preferencesOn(day)?.calorie_burn_dedup_mode
+          )
       );
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =

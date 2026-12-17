@@ -1,14 +1,35 @@
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import preferenceRepository from '../models/preferenceRepository.js';
+import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   applyExerciseCalorieBurnDedup,
   buildDailyExerciseCalorieSplitRows,
   resolveCalorieBurnDedupMode,
 } from './calorieBalanceService.js';
-import type { ExerciseSessionResponse } from '@workspace/shared';
+import { calorieBurnDedupModeOnDay } from './calorieRuleHistoryService.js';
+import { addDays, type ExerciseSessionResponse } from '@workspace/shared';
 import type { CalorieBurnDedupMode } from '@workspace/shared';
 import type { DailyExerciseCalorieSplit } from '../models/exerciseEntry.js';
-import { log } from '../config/logging.js';
+
+export type CalorieBurnDedupModeResolver = (
+  day: string
+) => CalorieBurnDedupMode;
+
+async function loadCalorieBurnDedupModeResolver(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<CalorieBurnDedupModeResolver> {
+  const [preferences, history] = await Promise.all([
+    preferenceRepository.getUserPreferences(userId),
+    calorieRuleHistoryRepository.getCalorieRuleHistory(
+      userId,
+      startDate,
+      endDate
+    ),
+  ]);
+  return (day) => calorieBurnDedupModeOnDay(preferences, history, day);
+}
 
 /**
  * Shared entry points for applying the user's calorie-burn deduplication mode
@@ -18,34 +39,35 @@ import { log } from '../config/logging.js';
  * so behaviour and query shape stay exactly as they were before this feature.
  */
 
-export async function getUserCalorieBurnDedupMode(
-  userId: string
-): Promise<CalorieBurnDedupMode> {
-  try {
-    const preferences = await preferenceRepository.getUserPreferences(userId);
-    return resolveCalorieBurnDedupMode(preferences?.calorie_burn_dedup_mode);
-  } catch (error) {
-    log(
-      'warn',
-      `Could not load calorie burn deduplication mode for user ${userId}, using off:`,
-      error
-    );
-    return 'off';
-  }
-}
-
 /**
  * Per-day active / logged / step splits for an inclusive date range, deduping
  * overlapping logged workouts when the user opted in.
  */
+export async function getCalorieBurnDedupModeOnDay(
+  userId: string,
+  day: string
+): Promise<CalorieBurnDedupMode> {
+  const resolver = await loadCalorieBurnDedupModeResolver(userId, day, day);
+  return resolver(day);
+}
+
 export async function getDedupedDailyExerciseCalorieSplits(
   userId: string,
   startDate: string,
   endDate: string,
-  dedupMode?: CalorieBurnDedupMode
+  resolveMode?: CalorieBurnDedupModeResolver
 ): Promise<DailyExerciseCalorieSplit[]> {
-  const mode = dedupMode ?? (await getUserCalorieBurnDedupMode(userId));
-  if (mode === 'off') {
+  const modeOnDay =
+    resolveMode ??
+    (await loadCalorieBurnDedupModeResolver(userId, startDate, endDate));
+  let anyNonOffDay = false;
+  for (let day = startDate; day <= endDate; day = addDays(day, 1)) {
+    if (modeOnDay(day) !== 'off') {
+      anyNonOffDay = true;
+      break;
+    }
+  }
+  if (!anyNonOffDay) {
     return exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
       userId,
       startDate,
@@ -57,21 +79,26 @@ export async function getDedupedDailyExerciseCalorieSplits(
     startDate,
     endDate
   );
-  return buildDailyExerciseCalorieSplitRows(rows, mode);
+  return buildDailyExerciseCalorieSplitRows(rows, modeOnDay);
 }
 
 /** Annotates a day's sessions with `calorie_counted` / `deduplicated_by`. */
 export async function annotateUserExerciseSessions(
   userId: string,
-  sessions: readonly ExerciseSessionResponse[]
+  sessions: readonly ExerciseSessionResponse[],
+  date?: string
 ): Promise<ExerciseSessionResponse[]> {
-  const mode = await getUserCalorieBurnDedupMode(userId);
+  const day =
+    date ?? sessions.find((session) => session.entry_date)?.entry_date;
+  const mode = day
+    ? await getCalorieBurnDedupModeOnDay(userId, day)
+    : resolveCalorieBurnDedupMode(undefined);
   if (mode === 'off') return [...sessions];
   return applyExerciseCalorieBurnDedup(sessions, mode).sessions;
 }
 
 export default {
-  getUserCalorieBurnDedupMode,
+  getCalorieBurnDedupModeOnDay,
   getDedupedDailyExerciseCalorieSplits,
   annotateUserExerciseSessions,
 };

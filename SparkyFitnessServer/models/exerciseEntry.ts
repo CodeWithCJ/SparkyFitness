@@ -1,4 +1,5 @@
 import {
+  CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
@@ -2825,21 +2826,31 @@ async function getExerciseCalorieEntryRowsRange(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT id,
-              TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
-              entry_time::text AS entry_time,
-              duration_minutes::float8 AS duration_minutes,
-              COALESCE(calories_burned, 0)::float8 AS calories_burned,
-              calories_applied::float8 AS calories_applied,
-              source,
-              exercise_name,
-              category,
-              exercise_preset_entry_id,
-              COALESCE(steps, 0)::int AS steps
-       FROM exercise_entries
-       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-       ORDER BY entry_date ASC, created_at ASC, id ASC`,
-      [userId, startDate, endDate]
+      `WITH ranked AS (
+         SELECT id,
+                TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
+                entry_time::text AS entry_time,
+                duration_minutes::float8 AS duration_minutes,
+                COALESCE(calories_burned, 0)::float8 AS calories_burned,
+                calories_applied::float8 AS calories_applied,
+                source,
+                exercise_name,
+                category,
+                exercise_preset_entry_id,
+                COALESCE(steps, 0)::int AS steps,
+                ROW_NUMBER() OVER (
+                  PARTITION BY entry_date ORDER BY created_at ASC, id ASC
+                ) AS rn
+         FROM exercise_entries
+         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+       )
+       SELECT id, entry_date, entry_time, duration_minutes, calories_burned,
+              calories_applied, source, exercise_name, category,
+              exercise_preset_entry_id, steps
+       FROM ranked
+       WHERE rn <= $4
+       ORDER BY entry_date ASC, rn ASC`,
+      [userId, startDate, endDate, CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY]
     );
     return result.rows as ExerciseCalorieEntryRow[];
   } finally {

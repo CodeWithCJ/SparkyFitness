@@ -183,11 +183,13 @@ function toConfig(form: FormState): CustomFoodSourceConfig {
 
 interface CustomFoodSourceFormProps {
   initialConfig: CustomFoodSourceConfig | null;
+  initialUpdatedAt: string | null;
   configured: boolean;
 }
 
 const CustomFoodSourceForm = ({
   initialConfig,
+  initialUpdatedAt,
   configured,
 }: CustomFoodSourceFormProps) => {
   const { t } = useTranslation();
@@ -251,18 +253,23 @@ const CustomFoodSourceForm = ({
     }));
   };
 
+  const configForRequest = (): CustomFoodSourceConfig => ({
+    ...toConfig(form),
+    ...(initialUpdatedAt ? { baseUpdatedAt: initialUpdatedAt } : {}),
+  });
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (formInvalid || busy) return;
     setPreview(null);
-    saveMutation.mutate(toConfig(form));
+    saveMutation.mutate(configForRequest());
   };
 
   const handleTest = () => {
     if (formInvalid || busy) return;
     testMutation.mutate({
       sampleQuery: sampleQuery.trim() || 'apple',
-      config: toConfig(form),
+      config: configForRequest(),
     });
   };
 
@@ -740,6 +747,7 @@ export const CustomFoodSourceSettings = () => {
           <CustomFoodSourceForm
             key={formKey}
             initialConfig={data.config}
+            initialUpdatedAt={data.updatedAt}
             configured={data.configured}
           />
         )}

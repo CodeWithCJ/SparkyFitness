@@ -19,6 +19,9 @@ vi.mock('../models/measurementRepository.js', () => ({
 vi.mock('../models/preferenceRepository.js', () => ({
   default: { getUserPreferences: vi.fn() },
 }));
+vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
+  default: { getCalorieRuleHistory: vi.fn(async () => []) },
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 const USER = 'user-1';

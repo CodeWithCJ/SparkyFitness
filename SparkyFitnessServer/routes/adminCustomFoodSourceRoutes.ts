@@ -4,16 +4,38 @@ import {
   CustomFoodSourceTestRequestSchema,
 } from '@workspace/shared';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { log } from '../config/logging.js';
 import customFoodSourceService, {
   CustomFoodSourceError,
 } from '../services/customFoodSourceService.js';
 
 const router = express.Router();
+const adminCustomFoodSourceRateLimiter = createUserRateLimiter(60, 60_000);
+
+const enforceAdminCustomFoodSourceRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = adminCustomFoodSourceRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many custom food source requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 
 // Instance-wide admin-only configuration (#2455).
+// codeql[js/missing-rate-limiting] enforceAdminCustomFoodSourceRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
 router.use(authenticate);
 router.use(isAdmin);
+router.use(enforceAdminCustomFoodSourceRateLimit);
 
 function handleRouteError(
   error: unknown,

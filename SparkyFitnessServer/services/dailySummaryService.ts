@@ -7,7 +7,10 @@ import foodRepository from '../models/foodMisc.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { log } from '../config/logging.js';
 import {
@@ -15,7 +18,6 @@ import {
   applyExerciseCalorieBurnDedup,
   projectionExtraKcal,
   resolveBmrInputs,
-  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
 } from './calorieBalanceService.js';
@@ -162,8 +164,10 @@ export async function getDailySummary({
   // Deriving them twice from the same session tree is how the two drift apart.
   // Overlapping cross-source workouts are deduplicated only when the user opted in
   // (#2613); the returned sessions carry the per-entry status for the Diary badge.
-  const dedupMode = resolveCalorieBurnDedupMode(
-    userPreferences?.calorie_burn_dedup_mode
+  const dedupMode = calorieBurnDedupModeOnDay(
+    userPreferences,
+    calorieRuleHistory,
+    date
   );
   const exerciseBurn = applyExerciseCalorieBurnDedup(
     exerciseSessions as ExerciseSessionResponse[],

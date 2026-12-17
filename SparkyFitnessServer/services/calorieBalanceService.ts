@@ -22,9 +22,9 @@ import {
   MAX_HEALTH_TOTAL_CALORIES_PER_DAY,
   MIN_CALORIE_SAFETY_FLOOR,
   resolveCalorieSafetyFloor,
-  CALORIE_BURN_DEDUP_MODES,
   DEFAULT_CALORIE_BURN_DEDUP_MODE,
   deduplicateExerciseCalorieBurn,
+  resolveCalorieBurnDedupMode,
   type CalorieBurnDedupEntry,
   type CalorieBurnDedupMode,
   isAdaptiveEarnBackSuppressed,
@@ -285,15 +285,7 @@ interface ExerciseBurnEntrySource {
   } | null;
 }
 
-/** Reads a stored or requested preference value as one of the known modes. */
-export function resolveCalorieBurnDedupMode(
-  value: unknown
-): CalorieBurnDedupMode {
-  return typeof value === 'string' &&
-    (CALORIE_BURN_DEDUP_MODES as readonly string[]).includes(value)
-    ? (value as CalorieBurnDedupMode)
-    : DEFAULT_CALORIE_BURN_DEDUP_MODE;
-}
+export { resolveCalorieBurnDedupMode };
 
 function toCalorieBurnEntry(
   entry: ExerciseBurnEntrySource,
@@ -470,7 +462,9 @@ export interface DailyExerciseCalorieSplitRow {
  */
 export function buildDailyExerciseCalorieSplitRows(
   rows: readonly ExerciseCalorieEntryRow[],
-  mode: CalorieBurnDedupMode = DEFAULT_CALORIE_BURN_DEDUP_MODE
+  mode:
+    | CalorieBurnDedupMode
+    | ((date: string) => CalorieBurnDedupMode) = DEFAULT_CALORIE_BURN_DEDUP_MODE
 ): DailyExerciseCalorieSplitRow[] {
   const byDate = new Map<string, ExerciseCalorieEntryRow[]>();
   for (const row of rows) {
@@ -511,7 +505,10 @@ export function buildDailyExerciseCalorieSplitRows(
         category: row.category ?? null,
       });
     }
-    const dedup = deduplicateExerciseCalorieBurn(burnEntries, { mode });
+    const dayMode = typeof mode === 'function' ? mode(date) : mode;
+    const dedup = deduplicateExerciseCalorieBurn(burnEntries, {
+      mode: dayMode,
+    });
     return {
       entry_date: date,
       active_calories: activeCalories,

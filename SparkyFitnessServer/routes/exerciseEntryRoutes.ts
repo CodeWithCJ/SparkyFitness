@@ -33,6 +33,7 @@ import {
   setExerciseEntryEffortRequestSchema,
   setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
+  EXERCISE_IMPORT_MAX_ROWS,
   isEntryTimeString,
   isValidTimeZone,
 } from '@workspace/shared';
@@ -1932,6 +1933,11 @@ router.post('/import-history-csv', authenticate, async (req, res, next) => {
         .status(400)
         .json({ error: 'Invalid data format. Expected an array of entries.' });
     }
+    if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+      return res.status(400).json({
+        error: `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
+      });
+    }
     const result = await exerciseEntryService.importExerciseEntriesFromCsv(
       req.userId,
 
@@ -1940,6 +1946,13 @@ router.post('/import-history-csv', authenticate, async (req, res, next) => {
     );
     res.status(201).json(result);
   } catch (error) {
+    // @ts-expect-error TS(2571): Object is of type 'unknown'.
+    if (error.status === 400) {
+      return res.status(400).json({
+        error:
+          error instanceof Error ? error.message : 'Invalid import request.',
+      });
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.status === 409) {
       return (

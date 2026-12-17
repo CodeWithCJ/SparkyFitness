@@ -2,6 +2,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import preferenceRepository from '../models/preferenceRepository.js';
+import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
 import { importExerciseEntriesFromCsv } from '../services/exerciseEntryService.js';
 
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
@@ -51,6 +52,28 @@ describe('importExerciseEntriesFromCsv set durations', () => {
       default_distance_unit: 'km',
       default_weight_unit: 'kg',
     });
+  });
+
+  it('rejects more than EXERCISE_IMPORT_MAX_ROWS entries before writing', async () => {
+    const tooMany = Array.from(
+      { length: EXERCISE_IMPORT_MAX_ROWS + 1 },
+      (_, index) => ({
+        entry_date: '2026-07-01',
+        exercise_name: `Workout ${index}`,
+        sets: [],
+      })
+    );
+
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, tooMany)
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining(String(EXERCISE_IMPORT_MAX_ROWS)),
+    });
+    expect(
+      exerciseRepository.findExerciseByNameAndUserId
+    ).not.toHaveBeenCalled();
+    expect(exerciseEntryRepository.createExerciseEntry).not.toHaveBeenCalled();
   });
 
   it('converts fractional duration_min to integer seconds without losing precision (issue #1903)', async () => {

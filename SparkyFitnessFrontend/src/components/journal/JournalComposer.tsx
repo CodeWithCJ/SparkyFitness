@@ -15,22 +15,40 @@ import { cn } from '@/lib/utils';
 interface JournalComposerProps {
   /** Diary day the new note belongs to (YYYY-MM-DD). */
   date: string;
+  /** Profile shown when the draft started; binds the save to that owner. */
+  ownerUserId?: string | null;
 }
 
-const JournalComposer = ({ date }: JournalComposerProps) => {
+const JournalComposer = ({ date, ownerUserId }: JournalComposerProps) => {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [category, setCategory] = useState<JournalCategory>('general');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const mutation = useCreateJournalEntryMutation();
+  const [draftOwner, setDraftOwner] = useState<string | null | undefined>(
+    undefined
+  );
+  const effectiveOwner =
+    draftOwner === undefined ? (ownerUserId ?? null) : draftOwner;
+  const mutation = useCreateJournalEntryMutation(effectiveOwner);
   const isPending = mutation.isPending;
 
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     textarea.style.height = 'auto';
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 140)}px`;
   }, [text]);
+
+  const handleTextChange = (value: string) => {
+    if (value.trim().length > 0) {
+      if (draftOwner === undefined) {
+        setDraftOwner(ownerUserId ?? null);
+      }
+    } else {
+      setDraftOwner(undefined);
+    }
+    setText(value);
+  };
 
   const handleSubmit = () => {
     const entryText = text.trim();
@@ -39,6 +57,7 @@ const JournalComposer = ({ date }: JournalComposerProps) => {
       { entry_date: date, category, entry_text: entryText },
       {
         onSuccess: () => {
+          setDraftOwner(undefined);
           setText('');
           setCategory('general');
         },
@@ -47,24 +66,25 @@ const JournalComposer = ({ date }: JournalComposerProps) => {
   };
 
   return (
-    <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+    <div className="space-y-2 rounded-md border border-border/50 bg-muted/20 p-2.5">
       <Textarea
         ref={textareaRef}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => handleTextChange(event.target.value)}
         onKeyDown={(event) => {
           if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
             event.preventDefault();
             handleSubmit();
           }
         }}
-        rows={3}
+        rows={2}
+        disabled={isPending}
         aria-label={t('diary.journal.composerLabel', 'Journal note')}
         placeholder={t(
           'diary.journal.placeholder',
           'Write a note about your day…'
         )}
-        className="min-h-[76px] resize-none bg-background"
+        className="min-h-[48px] resize-none bg-background text-sm"
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -77,9 +97,10 @@ const JournalComposer = ({ date }: JournalComposerProps) => {
               key={cat}
               type="button"
               aria-pressed={category === cat}
+              disabled={isPending}
               onClick={() => setCategory(cat)}
               className={cn(
-                'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
                 journalCategoryPillClass(category === cat)
               )}
             >
@@ -90,13 +111,14 @@ const JournalComposer = ({ date }: JournalComposerProps) => {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-[11px] text-muted-foreground sm:inline">
+        <div className="flex items-center gap-1.5">
+          <span className="hidden text-[10px] text-muted-foreground sm:inline">
             {t('diary.journal.shortcutHint', 'Ctrl/⌘ + Enter')}
           </span>
           <Button
             type="button"
             size="sm"
+            className="h-8 px-2.5"
             onClick={handleSubmit}
             disabled={!text.trim() || isPending}
           >

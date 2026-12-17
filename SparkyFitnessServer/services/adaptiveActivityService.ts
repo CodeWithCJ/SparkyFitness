@@ -5,7 +5,10 @@ import {
   type CalorieBurnDedupMode,
 } from '@workspace/shared';
 import measurementRepository from '../models/measurementRepository.js';
-import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
+import {
+  getDedupedDailyExerciseCalorieSplits,
+  type CalorieBurnDedupModeResolver,
+} from './exerciseCalorieSplitService.js';
 
 interface ActivityCheckIn {
   entry_date: string | Date;
@@ -21,10 +24,21 @@ export async function getAdaptiveActivityCalories(
   endDate: string,
   measurements: readonly ActivityCheckIn[],
   includeCheckin = true,
-  dedupMode: CalorieBurnDedupMode = 'off'
+  dedupMode?: CalorieBurnDedupMode | CalorieBurnDedupModeResolver
 ): Promise<Map<string, number>> {
+  const resolveMode: CalorieBurnDedupModeResolver | undefined =
+    typeof dedupMode === 'function'
+      ? dedupMode
+      : dedupMode !== undefined
+        ? () => dedupMode
+        : undefined;
   const [splits, seed, fallback] = await Promise.all([
-    getDedupedDailyExerciseCalorieSplits(userId, startDate, endDate, dedupMode),
+    getDedupedDailyExerciseCalorieSplits(
+      userId,
+      startDate,
+      endDate,
+      resolveMode
+    ),
     includeCheckin
       ? measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(
           userId,

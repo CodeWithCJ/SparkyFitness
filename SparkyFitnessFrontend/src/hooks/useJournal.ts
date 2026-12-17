@@ -34,11 +34,12 @@ export const useJournalEntries = (filters: JournalFilters) => {
   });
 };
 
-export const useCreateJournalEntryMutation = () => {
+export const useCreateJournalEntryMutation = (ownerUserId?: string | null) => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
   return useMutation({
-    mutationFn: (input: CreateJournalEntryRequest) => createJournalEntry(input),
+    mutationFn: (input: CreateJournalEntryRequest) =>
+      createJournalEntry(input, ownerUserId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: journalKeys.all });
     },

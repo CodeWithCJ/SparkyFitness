@@ -212,6 +212,45 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     return arSession.raycast(query).first
   }
 
+  /// Centre crop that makes the captured ARKit image match the aspect-fill
+  /// preview the user sees in `arView`.
+  private func previewCropRect(
+    for imageExtent: CGRect,
+    orientation: UIImage.Orientation
+  ) -> CGRect {
+    guard
+      imageExtent.width > 0, imageExtent.height > 0,
+      bounds.width > 0, bounds.height > 0
+    else {
+      return imageExtent
+    }
+    let isPortraitOutput = orientation == .right || orientation == .left
+    let targetPixelAspect = isPortraitOutput
+      ? bounds.height / bounds.width
+      : bounds.width / bounds.height
+    let currentAspect = imageExtent.width / imageExtent.height
+    var crop = imageExtent
+    if currentAspect > targetPixelAspect {
+      let width = imageExtent.height * targetPixelAspect
+      crop = CGRect(
+        x: imageExtent.midX - width / 2,
+        y: imageExtent.minY,
+        width: width,
+        height: imageExtent.height
+      )
+    } else if currentAspect < targetPixelAspect {
+      let height = imageExtent.width / targetPixelAspect
+      crop = CGRect(
+        x: imageExtent.minX,
+        y: imageExtent.midY - height / 2,
+        width: imageExtent.width,
+        height: height
+      )
+    }
+    let clamped = crop.integral.intersection(imageExtent)
+    return clamped.isNull || clamped.isEmpty ? imageExtent : clamped
+  }
+
   private func currentImageOrientation() -> UIImage.Orientation {
     let interfaceOrientation = window?.windowScene?.interfaceOrientation ?? .portrait
     switch interfaceOrientation {
@@ -303,12 +342,22 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     let orientation = currentImageOrientation()
     let isPortrait = orientation == .right || orientation == .left
     if fx > 0, fy > 0, resolution.width > 0, resolution.height > 0 {
+      let crop = previewCropRect(
+        for: CGRect(origin: .zero, size: resolution),
+        orientation: orientation
+      )
+      let visibleWidthFraction = Double(crop.width) / Double(resolution.width)
+      let visibleHeightFraction = Double(crop.height) / Double(resolution.height)
       if widthCm == nil {
-        let sensorSpan = isPortrait ? Double(resolution.height) / fy : Double(resolution.width) / fx
+        let sensorSpan = isPortrait
+          ? (Double(resolution.height) / fy) * visibleHeightFraction
+          : (Double(resolution.width) / fx) * visibleWidthFraction
         widthCm = distanceMeters * sensorSpan * 100
       }
       if heightCm == nil {
-        let sensorSpan = isPortrait ? Double(resolution.width) / fx : Double(resolution.height) / fy
+        let sensorSpan = isPortrait
+          ? (Double(resolution.width) / fx) * visibleWidthFraction
+          : (Double(resolution.height) / fy) * visibleHeightFraction
         heightCm = distanceMeters * sensorSpan * 100
       }
     }
@@ -348,10 +397,11 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     let pixelBuffer = frame.capturedImage
     let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
     let context = CIContext(options: nil)
-    guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else {
+    let orientation = currentImageOrientation()
+    let cropRect = previewCropRect(for: ciImage.extent, orientation: orientation)
+    guard let cgImage = context.createCGImage(ciImage, from: cropRect) else {
       throw ArFoodCameraError.captureFailed
     }
-    let orientation = currentImageOrientation()
     let image = UIImage(cgImage: cgImage, scale: 1.0, orientation: orientation)
     guard let jpegData = image.jpegData(compressionQuality: 0.85) else {
       throw ArFoodCameraError.captureFailed

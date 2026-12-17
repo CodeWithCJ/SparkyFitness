@@ -8,6 +8,8 @@ import {
   type CustomFoodSourceTestRequest,
   type CustomFoodSourceTestResponse,
 } from '@workspace/shared';
+import { createHash } from 'node:crypto';
+import { getConversionFactor } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import customFoodSourceRepository, {
   type CustomFoodSourceConfigRow,
@@ -45,6 +47,40 @@ export class CustomFoodSourceError extends Error {
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function servingMassUnitGrams(unit: string): number | undefined {
+  const grams = getConversionFactor('g', unit);
+  return grams === null ? undefined : grams;
+}
+
+function fallbackExternalId(
+  name: string,
+  brand: string | null,
+  servingSize: number,
+  servingUnit: string
+): string {
+  const normalize = (value: string) =>
+    value
+      .normalize('NFKC')
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '');
+  const nameSlug = normalize(name) || 'food';
+  const brandSlug = brand ? normalize(brand) : '';
+  const identityHash = createHash('sha256')
+    .update(
+      JSON.stringify([
+        name.normalize('NFKC').toLowerCase(),
+        brand?.normalize('NFKC').toLowerCase() ?? null,
+        servingSize,
+        servingUnit.trim().toLowerCase(),
+      ])
+    )
+    .digest('hex')
+    .slice(0, 12);
+  return [nameSlug, brandSlug, identityHash].filter(Boolean).join('-');
 }
 
 export function getByDotPath(value: unknown, path: string): unknown {
@@ -185,7 +221,20 @@ function mapItemWithReason(
   const servingUnit = toText(fieldValue(item, 'servingUnit', fieldMap)) ?? 'g';
 
   const basis = config.nutritionBasis ?? 'perServing';
-  const factor = basis === 'per100g' ? servingSize / 100 : 1;
+  let variantServingSize = servingSize;
+  let variantServingUnit = servingUnit;
+  let factor = 1;
+  if (basis === 'per100g') {
+    const gramsPerUnit = servingMassUnitGrams(servingUnit);
+    if (gramsPerUnit === undefined) {
+      // Without a known mass per serving unit, keep a 100 g variant so the
+      // per-100-g values are not scaled by an arbitrary serving count.
+      variantServingSize = 100;
+      variantServingUnit = 'g';
+    } else {
+      factor = (servingSize * gramsPerUnit) / 100;
+    }
+  }
   const nonNegative = (value: number | undefined): number | undefined =>
     value === undefined ? undefined : Math.max(0, value);
 
@@ -203,17 +252,11 @@ function mapItemWithReason(
   const brand = toText(fieldValue(item, 'brand', fieldMap)) ?? null;
   const rawId = toText(fieldValue(item, 'id', fieldMap));
   const externalId =
-    rawId ??
-    `${
-      name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'food'
-    }${brand ? `-${brand.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}`;
+    rawId ?? fallbackExternalId(name, brand, servingSize, servingUnit);
 
   const variant: MappedVariant = {
-    serving_size: servingSize,
-    serving_unit: servingUnit,
+    serving_size: variantServingSize,
+    serving_unit: variantServingUnit,
     calories: Math.round(rawCalories * factor),
     protein: roundOneDecimal(protein),
     carbs: roundOneDecimal(carbs),
@@ -299,15 +342,46 @@ async function resolveNetworkPolicy(): Promise<AiNetworkPolicy> {
   return resolveFoodProviderNetworkPolicy(false);
 }
 
+function assertQueryPlaceholderOutsideAuthority(template: string): void {
+  const schemeMatch = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.exec(template);
+  const authorityStart = schemeMatch ? schemeMatch[0].length : 0;
+  const rest = template.slice(authorityStart);
+  const delimiter = rest.search(/[/?#]/);
+  const authority = delimiter === -1 ? rest : rest.slice(0, delimiter);
+  if (authority.includes('{{query}}')) {
+    throw new CustomFoodSourceError(
+      'Custom food source URL must not use {{query}} in the scheme, host, or port.',
+      400
+    );
+  }
+}
+
+function hasConfiguredHeaders(config: Pick<CustomFoodSourceConfig, 'headers'>) {
+  return Object.keys(config.headers ?? {}).length > 0;
+}
+
 export async function validateCustomFoodSourceUrlTemplate(
-  searchUrlTemplate: string
+  searchUrlTemplate: string,
+  options?: { hasHeaders?: boolean }
 ): Promise<void> {
+  assertQueryPlaceholderOutsideAuthority(searchUrlTemplate);
   const policy = await resolveNetworkPolicy();
   const sampleUrl = searchUrlTemplate
     .split('{{query}}')
     .join(encodeURIComponent('apple'));
+  let parsed: URL;
   try {
-    const parsed = assertOutboundUrlShapeAndLiteralAllowed(sampleUrl, policy);
+    parsed = assertOutboundUrlShapeAndLiteralAllowed(sampleUrl, policy);
+  } catch (error) {
+    throw mapPolicyError(error);
+  }
+  if (options?.hasHeaders && parsed.protocol !== 'https:') {
+    throw new CustomFoodSourceError(
+      'Custom food source with configured headers must use HTTPS.',
+      400
+    );
+  }
+  try {
     await resolveHostnameForOutboundConnection(parsed.hostname, policy);
   } catch (error) {
     throw mapPolicyError(error);
@@ -327,7 +401,8 @@ function assertValidHeaders(headers: Record<string, string>): void {
 
 function resolveHeadersForSave(
   inputHeaders: Record<string, string> | undefined,
-  existingHeaders: Record<string, string>
+  existingHeaders: Record<string, string>,
+  options?: { destinationChanged?: boolean }
 ): Record<string, string> {
   const resolved: Record<string, string> = {};
   for (const [name, value] of Object.entries(inputHeaders ?? {})) {
@@ -335,6 +410,12 @@ function resolveHeadersForSave(
       if (existingHeaders[name] === undefined) {
         throw new CustomFoodSourceError(
           `Header "${name}" has no saved value to keep.`,
+          400
+        );
+      }
+      if (options?.destinationChanged) {
+        throw new CustomFoodSourceError(
+          `Header "${name}" must be re-entered when the search URL or method changes.`,
           400
         );
       }
@@ -447,14 +528,29 @@ export async function saveCustomFoodSourceConfig(
   adminUserId: string
 ): Promise<CustomFoodSourceConfigResponse> {
   const validated = CustomFoodSourceConfigSchema.parse(input);
-  await validateCustomFoodSourceUrlTemplate(validated.searchUrlTemplate);
-
   const existing = await customFoodSourceRepository.getConfigRow();
+  if (existing) {
+    const currentVersion = new Date(existing.updated_at).toISOString();
+    if (validated.baseUpdatedAt !== currentVersion) {
+      throw new CustomFoodSourceError(
+        'Custom food source configuration changed. Reload it and try again.',
+        409
+      );
+    }
+  }
   const existingHeaders = existing ? await decryptHeadersFromRow(existing) : {};
+  const destinationChanged =
+    !!existing &&
+    (validated.searchUrlTemplate !== existing.search_url_template ||
+      (validated.method ?? 'GET') !== existing.method);
   const resolvedHeaders = resolveHeadersForSave(
     validated.headers,
-    existingHeaders
+    existingHeaders,
+    { destinationChanged }
   );
+  await validateCustomFoodSourceUrlTemplate(validated.searchUrlTemplate, {
+    hasHeaders: Object.keys(resolvedHeaders).length > 0,
+  });
 
   let headersCiphertext: string | null = null;
   let headersIv: string | null = null;
@@ -469,33 +565,30 @@ export async function saveCustomFoodSourceConfig(
     headersAuthTag = encrypted.tag;
   }
 
-  await customFoodSourceRepository.upsertConfigRow({
-    name: validated.name,
-    searchUrlTemplate: validated.searchUrlTemplate,
-    method: validated.method ?? 'GET',
-    headersCiphertext,
-    headersIv,
-    headersAuthTag,
-    bodyTemplate: validated.bodyTemplate?.trim()
-      ? validated.bodyTemplate
-      : null,
-    resultsPath: validated.resultsPath?.trim() ?? '',
-    fieldMap: { ...(validated.fieldMap ?? {}) },
-    nutritionBasis: validated.nutritionBasis ?? 'perServing',
-    updatedByUserId: adminUserId,
-  });
-
-  await customFoodSourceRepository.upsertGlobalProvider({
-    name: validated.name,
-    adminUserId,
-  });
+  await customFoodSourceRepository.saveConfigWithGlobalProvider(
+    {
+      name: validated.name,
+      searchUrlTemplate: validated.searchUrlTemplate,
+      method: validated.method ?? 'GET',
+      headersCiphertext,
+      headersIv,
+      headersAuthTag,
+      bodyTemplate: validated.bodyTemplate?.trim()
+        ? validated.bodyTemplate
+        : null,
+      resultsPath: validated.resultsPath?.trim() ?? '',
+      fieldMap: { ...(validated.fieldMap ?? {}) },
+      nutritionBasis: validated.nutritionBasis ?? 'perServing',
+      updatedByUserId: adminUserId,
+    },
+    { name: validated.name, adminUserId }
+  );
 
   return getAdminConfig();
 }
 
 export async function deleteCustomFoodSourceConfig(): Promise<CustomFoodSourceConfigResponse> {
-  await customFoodSourceRepository.deleteConfigRow();
-  await customFoodSourceRepository.deleteGlobalCustomProvider();
+  await customFoodSourceRepository.deleteConfigWithGlobalProvider();
   return { configured: false, config: null, updatedAt: null };
 }
 
@@ -508,12 +601,30 @@ function buildRequest(
   headers: Record<string, string>;
   body?: string;
 } {
+  assertQueryPlaceholderOutsideAuthority(config.searchUrlTemplate);
   const encodedQuery = encodeURIComponent(query);
   const method = config.method === 'POST' ? 'POST' : 'GET';
+  const configuredUrl = parseOutboundHttpUrl(
+    config.searchUrlTemplate
+      .split('{{query}}')
+      .join(encodeURIComponent('apple'))
+  );
   const targetUrl = config.searchUrlTemplate
     .split('{{query}}')
     .join(encodedQuery);
   const url = parseOutboundHttpUrl(targetUrl);
+  if (url.origin !== configuredUrl.origin) {
+    throw new CustomFoodSourceError(
+      'Custom food source URL must resolve to the configured origin.',
+      400
+    );
+  }
+  if (hasConfiguredHeaders(config) && url.protocol !== 'https:') {
+    throw new CustomFoodSourceError(
+      'Custom food source with configured headers must use HTTPS.',
+      400
+    );
+  }
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -698,15 +809,49 @@ export async function testCustomFoodSource(
   request: CustomFoodSourceTestRequest
 ): Promise<CustomFoodSourceTestResponse> {
   const query = request.sampleQuery || 'apple';
-  const savedConfig = await getFullConfig();
+  const savedRow = await customFoodSourceRepository.getConfigRow();
+  const savedConfig = savedRow ? await decodeConfigRow(savedRow) : null;
 
   let config: CustomFoodSourceConfig;
   if (request.config) {
-    await validateCustomFoodSourceUrlTemplate(request.config.searchUrlTemplate);
+    if (savedRow) {
+      const currentVersion = new Date(savedRow.updated_at).toISOString();
+      if (
+        request.config.baseUpdatedAt !== undefined &&
+        request.config.baseUpdatedAt !== currentVersion
+      ) {
+        throw new CustomFoodSourceError(
+          'Custom food source configuration changed. Reload it and try again.',
+          409
+        );
+      }
+      if (
+        Object.values(request.config.headers ?? {}).includes(
+          CUSTOM_FOOD_SOURCE_MASKED_SECRET
+        ) &&
+        request.config.baseUpdatedAt !== currentVersion
+      ) {
+        throw new CustomFoodSourceError(
+          'Reload the saved configuration before reusing masked headers.',
+          409
+        );
+      }
+    }
     const savedHeaders = savedConfig?.headers ?? {};
+    const destinationChanged =
+      !!savedRow &&
+      (request.config.searchUrlTemplate !== savedRow.search_url_template ||
+        (request.config.method ?? 'GET') !== savedRow.method);
     const resolvedHeaders = resolveHeadersForSave(
       request.config.headers,
-      savedHeaders
+      savedHeaders,
+      { destinationChanged }
+    );
+    await validateCustomFoodSourceUrlTemplate(
+      request.config.searchUrlTemplate,
+      {
+        hasHeaders: Object.keys(resolvedHeaders).length > 0,
+      }
     );
     config = { ...request.config };
     if (Object.keys(resolvedHeaders).length > 0)

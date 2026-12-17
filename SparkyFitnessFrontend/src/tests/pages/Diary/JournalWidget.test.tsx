@@ -10,15 +10,27 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   }),
 }));
 
-jest.mock('@/components/journal/JournalComposer', () => () => (
-  <div data-testid="journal-composer" />
-));
+jest.mock('react-i18next', () =>
+  jest.requireActual('@/tests/mocks/reactI18next')
+);
+
+jest.mock(
+  '@/components/journal/JournalComposer',
+  () =>
+    ({ date }: { date: string }) => (
+      <div data-testid="journal-composer" data-date={date} />
+    )
+);
 
 jest.mock(
   '@/components/journal/JournalFeed',
   () =>
-    ({ readOnly }: { readOnly?: boolean }) => (
-      <div data-testid="journal-feed" data-readonly={String(!!readOnly)} />
+    ({ date, readOnly }: { date: string; readOnly?: boolean }) => (
+      <div
+        data-testid="journal-feed"
+        data-date={date}
+        data-readonly={String(!!readOnly)}
+      />
     )
 );
 
@@ -27,9 +39,17 @@ beforeEach(() => {
 });
 
 describe('JournalWidget', () => {
-  it('shows the composer and editable feed when the active profile can write', () => {
+  it('uses the Diary card layout and passes the selected date to both parts', () => {
     render(<JournalWidget date="2026-12-15" />);
-    expect(screen.getByTestId('journal-composer')).toBeInTheDocument();
+    expect(screen.getByText('Journal')).toBeInTheDocument();
+    expect(screen.getByTestId('journal-composer')).toHaveAttribute(
+      'data-date',
+      '2026-12-15'
+    );
+    expect(screen.getByTestId('journal-feed')).toHaveAttribute(
+      'data-date',
+      '2026-12-15'
+    );
     expect(screen.getByTestId('journal-feed')).toHaveAttribute(
       'data-readonly',
       'false'

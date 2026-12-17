@@ -9,14 +9,36 @@ import {
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import dailyCompletenessService from '../../services/dailyCompletenessService.js';
 
 const router = express.Router();
+const dailyCompletenessRateLimiter = createUserRateLimiter(120, 60_000);
 
+const enforceDailyCompletenessRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = dailyCompletenessRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many diary completeness requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+
+// codeql[js/missing-rate-limiting] enforceDailyCompletenessRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('diary'));
+router.use(enforceDailyCompletenessRateLimit);
 
 function errorStatus(error: unknown): number | undefined {
   if (typeof error === 'object' && error !== null && 'status' in error) {

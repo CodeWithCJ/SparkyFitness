@@ -200,7 +200,8 @@ const byDateHandler: RequestHandler = async (req, res, next) => {
     );
     const annotatedSessions = await annotateUserExerciseSessions(
       targetUserId,
-      sessions
+      sessions,
+      selectedDate
     );
     const response = z
       .array(exerciseSessionResponseSchema)
