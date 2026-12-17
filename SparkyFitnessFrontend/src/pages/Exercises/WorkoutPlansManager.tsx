@@ -65,7 +65,6 @@ const WorkoutPlansManager = () => {
   const { isActingOnBehalf } = useActiveUser();
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const { user } = useAuth();
-  const { isActingOnBehalf } = useActiveUser();
   const garminLinked = useGarminLinked(!isActingOnBehalf);
   const { mutate: pushPlanToGarmin, isPending: isPushingToGarmin } =
     usePushStrengthPlanToGarminMutation();
