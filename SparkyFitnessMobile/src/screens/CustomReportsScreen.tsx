@@ -25,6 +25,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   countLivePins,
   MAX_PINNED_CUSTOM_REPORTS,
+  selectPinnedCustomReports,
 } from '../utils/pinnedCustomReports';
 import { formatLocalizedNumber } from '../localization';
 import { customReportUnitsById } from '../utils/customReportUnits';
@@ -79,6 +80,13 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
     startDate: reportWindow.startDate,
     endDate: reportWindow.endDate,
   });
+
+  const pinnedButHidden =
+    report !== undefined &&
+    pinnedIds.includes(report.id) &&
+    !selectPinnedCustomReports(list.reports, pinnedIds).some(
+      (item) => item.id === report.id
+    );
 
   const unitById = useMemo(
     () => (report ? customReportUnitsById(report.config, data.units, t) : {}),
@@ -278,6 +286,18 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
                 max: MAX_PINNED_CUSTOM_REPORTS,
               })}
             </Text>
+            {pinnedButHidden ? (
+              <Text
+                testID="custom-report-pin-inactive"
+                className="text-icon-danger text-xs mt-0.5"
+              >
+                {t('customReports.pinInactive', {
+                  defaultValue:
+                    'Not shown: {{max}} other charts are already on the Dashboard.',
+                  max: MAX_PINNED_CUSTOM_REPORTS,
+                })}
+              </Text>
+            ) : null}
           </View>
           <Switch
             testID="custom-report-pin"

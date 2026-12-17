@@ -11313,6 +11313,7 @@
     "summary": "Summary",
     "pin": "Show on Dashboard",
     "pinHint": "Adds this chart to your Health Trends. Up to {{max}}.",
+    "pinInactive": "Not shown: {{max}} other charts are already on the Dashboard.",
     "new": "New report",
     "edit": {
       "chartLine": "Line",
