@@ -1,7 +1,12 @@
 import { getClient } from '../db/poolManager.js';
 import { DAILY_MOOD_VALUE_SQL } from './moodRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
-import { countedSessionsSql } from '../utils/exerciseLoadSql.js';
+import {
+  countedSessionHavingSql,
+  countedSessionsSql,
+  workoutEntryPredicateSql,
+  workoutSessionKeySql,
+} from '../utils/exerciseLoadSql.js';
 
 // Aggregate queries backing the chatbot coach tools (sparky_get_health_summary,
 // sparky_analyze_trends, sparky_get_30day_trends, sparky_detect_patterns,
@@ -354,9 +359,14 @@ async function getHeartVitalsInRange(
                AND resting_heart_rate > 0)
          )::numeric AS avg_resting_heart_rate,
          (SELECT AVG(avg_overnight_hrv) FROM main_sleep WHERE avg_overnight_hrv > 0)::numeric AS avg_hrv,
-         (SELECT AVG(avg_heart_rate) FROM exercise_entries
-           WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
-             AND avg_heart_rate > 0)::numeric AS avg_workout_heart_rate`,
+         (SELECT AVG(session_hr) FROM (
+            SELECT AVG(e.avg_heart_rate) FILTER (WHERE e.avg_heart_rate > 0) AS session_hr
+            FROM public.exercise_entries e
+            WHERE e.user_id = $1 AND e.entry_date >= $2 AND e.entry_date <= $3
+              AND ${workoutEntryPredicateSql('e')}
+            GROUP BY ${workoutSessionKeySql('e')}
+            HAVING ${countedSessionHavingSql('e')}
+          ) sessions)::numeric AS avg_workout_heart_rate`,
       [userId, startDate, endDate]
     );
     return result.rows[0];
