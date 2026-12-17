@@ -227,6 +227,38 @@ describe('importExerciseEntriesFromCsv set durations', () => {
     await first;
   });
 
+  it('shares one import slot across active profiles of the same caller', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // @ts-expect-error TS(2339): mock method not on typed function.
+    exerciseEntryRepository.createExerciseEntry.mockImplementationOnce(
+      async () => {
+        await gate;
+        return { id: 'entry-1' };
+      }
+    );
+
+    const first = importExerciseEntriesFromCsv('profile-a', 'caller-1', [
+      { entry_date: '2026-07-01', exercise_name: 'Run', sets: [] },
+    ]);
+    await vi.waitFor(() => {
+      expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenCalledTimes(
+        1
+      );
+    });
+
+    await expect(
+      importExerciseEntriesFromCsv('profile-b', 'caller-1', [
+        { entry_date: '2026-07-01', exercise_name: 'Run', sets: [] },
+      ])
+    ).rejects.toMatchObject({ status: 429 });
+
+    release();
+    await first;
+  });
+
   it('converts fractional duration_min to integer seconds without losing precision (issue #1903)', async () => {
     const result = await importExerciseEntriesFromCsv(userId, userId, [
       {

@@ -1055,7 +1055,7 @@ async function importExerciseEntriesFromCsv(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entries: any
 ) {
-  return withImportSlot(String(authenticatedUserId), () =>
+  return withImportSlot(String(actingUserId), () =>
     importExerciseEntriesFromCsvUnlocked(
       authenticatedUserId,
       actingUserId,

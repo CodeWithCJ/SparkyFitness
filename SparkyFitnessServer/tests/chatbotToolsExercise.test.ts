@@ -146,6 +146,35 @@ beforeEach(() => {
 });
 
 describe('sparky_manage_exercise validation', () => {
+  it('rejects oversized JSON-string sets on log_exercise', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_exercise',
+        exercise_id: EXERCISE_ID,
+        entry_date: '2026-06-01',
+        sets: JSON.stringify(Array.from({ length: 201 }, () => ({ reps: 10 }))),
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('rejects an oversized exercise list on log_workout', async () => {
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'log_workout',
+        entry_date: '2026-06-01',
+        exercises: Array.from({ length: 101 }, () => ({
+          exercise_id: EXERCISE_ID,
+        })),
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
   it('renders zod issues for a missing per-action field', async () => {
     const result = await tools.sparky_manage_exercise.execute!(
       { action: 'search_exercises' },
@@ -5176,8 +5205,65 @@ describe('get_exercise_progress (manage action)', () => {
     expect(exerciseService.getExerciseProgressData).toHaveBeenCalledWith(
       'user-1',
       EXERCISE_ID,
-      '1970-01-01',
-      '9999-12-31'
+      todayInZone('UTC'),
+      todayInZone('UTC')
+    );
+  });
+
+  it('rejects a wide date range before reading progress', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID, name: 'Bench Press' },
+    ]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'get_exercise_progress',
+        exercise_name: 'bench press',
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]: Date range too large');
+    expect(exerciseService.getExerciseProgressData).not.toHaveBeenCalled();
+  });
+
+  it('rejects a reversed date range before reading progress', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID, name: 'Bench Press' },
+    ]);
+    const result = await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'get_exercise_progress',
+        exercise_name: 'bench press',
+        start_date: '2026-06-10',
+        end_date: '2026-06-01',
+      },
+      opts
+    );
+    expect(result).toContain(
+      'Error [VALIDATION]: start_date must be on or before end_date.'
+    );
+    expect(exerciseService.getExerciseProgressData).not.toHaveBeenCalled();
+  });
+
+  it('bounds a partial range to the given start date', async () => {
+    vi.mocked(exerciseService.searchExercises).mockResolvedValue([
+      { id: EXERCISE_ID, name: 'Bench Press' },
+    ]);
+    vi.mocked(exerciseService.getExerciseProgressData).mockResolvedValue([]);
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'get_exercise_progress',
+        exercise_name: 'bench press',
+        start_date: '2026-06-01',
+      },
+      opts
+    );
+    expect(exerciseService.getExerciseProgressData).toHaveBeenCalledWith(
+      'user-1',
+      EXERCISE_ID,
+      '2026-06-01',
+      '2026-06-01'
     );
   });
 
@@ -5656,6 +5742,19 @@ describe('sparky_get_exercise_usage', () => {
 });
 
 describe('sparky_get_exercise_progress', () => {
+  it('rejects a wide date range', async () => {
+    const result = await tools.sparky_get_exercise_progress.execute!(
+      {
+        exercise_id: EXERCISE_ID,
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      },
+      opts
+    );
+    expect(result).toContain('Date range too large');
+    expect(exerciseService.getExerciseProgressData).not.toHaveBeenCalled();
+  });
+
   it('returns the aggregated days as JSON and forwards the date range', async () => {
     vi.mocked(exerciseService.getExerciseProgressData).mockResolvedValue([
       { entry_date: '2026-06-01', sets: [{ reps: 10, weight: 60 }] },

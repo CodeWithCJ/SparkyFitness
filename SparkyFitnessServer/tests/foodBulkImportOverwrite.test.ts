@@ -8,6 +8,10 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import * as poolManagerNamed from '../db/poolManager.js';
 import foodRepository from '../models/food.js';
+import {
+  FOOD_IMPORT_MAX_ROWS,
+  FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
+} from '@workspace/shared';
 
 const UID = 'user-1';
 
@@ -286,6 +290,41 @@ describe('createFoodsInBulk — health score inputs', () => {
  * that wrote the food first would hold the opposite pair and could deadlock
  * against that edit, so it must lock the servings before it touches the food.
  */
+describe('createFoodsInBulk — import bounds', () => {
+  it('rejects non-array and oversized imports before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(UID, 'nope' as never)
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    await expect(
+      foodRepository.createFoodsInBulk(
+        UID,
+        Array.from({ length: FOOD_IMPORT_MAX_ROWS + 1 }, (_, index) => ({
+          name: `Food ${index}`,
+        })) as never
+      )
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many variants for one food before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(
+        UID,
+        Array.from(
+          { length: FOOD_IMPORT_MAX_VARIANTS_PER_FOOD + 1 },
+          (_, index) => ({
+            name: 'Oats',
+            brand: 'Acme',
+            serving_size: index + 1,
+            serving_unit: 'g',
+          })
+        ) as never
+      )
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+});
+
 describe('createFoodsInBulk — overwrite lock order', () => {
   it('locks the servings, then the food, before writing either', async () => {
     const calls = await runOverwriteImport({

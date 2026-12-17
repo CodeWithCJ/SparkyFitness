@@ -2,6 +2,8 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import {
   RIR_MAX,
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
   entryOneRepMaxKg,
   isPlannedEntryRow,
   isWarmupSetType,
@@ -872,6 +874,54 @@ function keepPresetKeys(items: unknown[]): unknown[] {
   });
 }
 
+function parseSetsInput(
+  raw: unknown,
+  options: { ignoreInvalidJson?: boolean } = {}
+):
+  | { ok: true; sets: ExerciseSetInput[] | undefined }
+  | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, sets: undefined };
+  }
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      if (options.ignoreInvalidJson) return { ok: true, sets: undefined };
+      return {
+        ok: false,
+        error: ERRORS.VALIDATION('Invalid JSON format for sets'),
+      };
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION('sets must be a JSON array'),
+    };
+  }
+  if (parsed.length > EXERCISE_ENTRY_MAX_SETS) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION(
+        `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items`
+      ),
+    };
+  }
+  if (
+    parsed.some(
+      (item) => !item || typeof item !== 'object' || Array.isArray(item)
+    )
+  ) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION('sets must be an array of objects'),
+    };
+  }
+  return { ok: true, sets: parsed as ExerciseSetInput[] };
+}
+
 function parsePresetExercises(
   raw: unknown
 ):
@@ -896,6 +946,7 @@ function parsePresetExercises(
   }
   const result = z
     .array(presetExerciseSchema)
+    .max(EXERCISE_SESSION_MAX_EXERCISES)
     .safeParse(dropLogOnlyKeys(parsed));
   if (!result.success) {
     return { ok: false, error: formatZodError(result.error) };
@@ -1424,8 +1475,11 @@ async function getExerciseProgress(
     end_date?: string;
     limit?: number;
     offset?: number;
-  }
+  },
+  tz: string
 ): Promise<PaginatedResult<ProgressDay>> {
+  const range = exerciseDateRange(params, tz);
+  if (range.error) throw new ValidationError(range.error);
   let exerciseId = params.exercise_id;
   if (!exerciseId && params.exercise_name) {
     const exercise = await findExerciseByExactName(
@@ -1439,8 +1493,8 @@ async function getExerciseProgress(
   const entries = await exerciseService.getExerciseProgressData(
     userId,
     exerciseId,
-    params.start_date || '1970-01-01',
-    params.end_date || '9999-12-31'
+    range.startDate,
+    range.endDate
   );
 
   // Repository rows arrive in entry_date ASC order; the Map keeps it.
@@ -2288,16 +2342,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 args.exercise_name = 'General Exercise';
               }
               // Parse sets if it arrives as a JSON string (LLM serialisation quirk)
-              let parsedSets: ExerciseSetInput[] | undefined;
-              if (typeof args.sets === 'string') {
-                try {
-                  parsedSets = JSON.parse(args.sets);
-                } catch {
-                  parsedSets = undefined;
-                }
-              } else {
-                parsedSets = args.sets ?? undefined;
-              }
+              const parsedSetsResult = parseSetsInput(args.sets, {
+                ignoreInvalidJson: true,
+              });
+              if (!parsedSetsResult.ok) return parsedSetsResult.error;
+              const parsedSets = parsedSetsResult.sets;
               let exerciseId = args.exercise_id;
               // Set when this call creates the exercise, so a refused insert
               // doesn't leave it behind.
@@ -2795,16 +2844,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
 
             case 'update_exercise_entry': {
               // Parse sets if it arrives as a JSON string, matching log_exercise.
-              let parsedSets: ExerciseSetInput[] | undefined;
-              if (typeof args.sets === 'string') {
-                try {
-                  parsedSets = JSON.parse(args.sets);
-                } catch {
-                  return ERRORS.VALIDATION('Invalid JSON format for sets');
-                }
-              } else {
-                parsedSets = args.sets ?? undefined;
-              }
+              const parsedSetsResult = parseSetsInput(args.sets);
+              if (!parsedSetsResult.ok) return parsedSetsResult.error;
+              const parsedSets = parsedSetsResult.sets;
               try {
                 await exerciseService.updateExerciseEntry(
                   userId,
@@ -3029,14 +3071,26 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             }
 
             case 'get_exercise_progress': {
-              const progress = await getExerciseProgress(userId, {
-                exercise_id: args.exercise_id,
-                exercise_name: args.exercise_name,
-                start_date: args.start_date,
-                end_date: args.end_date,
-                limit: args.limit,
-                offset: args.offset,
-              });
+              const range = exerciseDateRange(
+                {
+                  start_date: args.start_date,
+                  end_date: args.end_date,
+                },
+                tz
+              );
+              if (range.error) return ERRORS.VALIDATION(range.error);
+              const progress = await getExerciseProgress(
+                userId,
+                {
+                  exercise_id: args.exercise_id,
+                  exercise_name: args.exercise_name,
+                  start_date: range.startDate,
+                  end_date: range.endDate,
+                  limit: args.limit,
+                  offset: args.offset,
+                },
+                tz
+              );
               return formatList(
                 progress.data,
                 `Exercise Progress: ${args.exercise_name || args.exercise_id}`,
@@ -3558,7 +3612,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const data = await getExerciseProgress(userId, parsed.data);
+          const data = await getExerciseProgress(userId, parsed.data, tz);
           return formatJsonResult(data);
         } catch (error) {
           log(
@@ -3566,6 +3620,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             '[Exercise Tool] sparky_get_exercise_progress error:',
             error
           );
+          if (error instanceof ValidationError) {
+            return ERRORS.VALIDATION(error.message);
+          }
           if (error instanceof Error && error.message.includes('not found')) {
             return ERRORS.NOT_FOUND(
               'Exercise',

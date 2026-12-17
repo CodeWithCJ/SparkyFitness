@@ -5,7 +5,7 @@ import { authenticate } from '../middleware/authMiddleware.js';
 import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import { log } from '../config/logging.js';
-import { clientRequestIdSchema } from '@workspace/shared';
+import { clientRequestIdSchema, FOOD_IMPORT_MAX_ROWS } from '@workspace/shared';
 import foodService from '../services/foodService.js';
 import foodRepository from '../models/foodRepository.js';
 import preferenceService from '../services/preferenceService.js';
@@ -47,6 +47,7 @@ import {
 const router = express.Router();
 const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
+const foodImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
 
 const enforceFoodUpdateRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = foodUpdateRateLimiter.hit(
@@ -1514,16 +1515,56 @@ router.post(
  *         description: Food data is required.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
+  const retryAfter = foodImportRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many food imports. Please try again shortly.' });
+  }
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
   const { foods, overwrite } = req.body ?? {};
-  if (!foods) {
-    return res.status(400).json({ error: 'Food data is required.' });
+  if (!Array.isArray(foods)) {
+    return res.status(400).json({ error: 'Food data must be an array.' });
+  }
+  if (foods.length > FOOD_IMPORT_MAX_ROWS) {
+    return res.status(400).json({
+      error: `Too many foods in one request (maximum ${FOOD_IMPORT_MAX_ROWS}).`,
+    });
+  }
+  if (
+    foods.some(
+      (food) => !food || typeof food !== 'object' || Array.isArray(food)
+    )
+  ) {
+    return res.status(400).json({ error: 'Each food must be an object.' });
   }
   try {
     await foodService.importFoodsInBulk(req.userId, foods, overwrite === true);
     res.status(200).json({ message: 'Food data imported successfully.' });
   } catch (error) {
+    const status =
+      error && typeof error === 'object' && 'status' in error
+        ? (error as { status?: number }).status
+        : undefined;
+    if (status === 429) {
+      res.set('Retry-After', '1');
+      return res.status(429).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Another food import is already running. Please try again shortly.',
+      });
+    }
+    if (
+      error instanceof Error &&
+      (error.name === 'ValidationError' || status === 400)
+    ) {
+      return res.status(400).json({ error: error.message });
+    }
     next(error);
   }
 });

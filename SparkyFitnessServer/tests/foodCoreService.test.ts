@@ -7,6 +7,7 @@ import {
   searchOpenFoodFactsByBarcodeFields,
 } from '../integrations/openfoodfacts/openFoodFactsService.js';
 import { dbContextStorage } from '../db/poolManager.js';
+import { FOOD_IMPORT_MAX_ROWS } from '@workspace/shared';
 import externalProviderService from '../services/externalProviderService.js';
 vi.mock('../models/foodRepository');
 vi.mock('../services/preferenceService.js', () => ({
@@ -1226,6 +1227,50 @@ describe('foodCoreService provenance trust boundary', () => {
 
     const [, rows] = vi.mocked(foodRepository.createFoodsInBulk).mock.calls[0];
     expect(rows[0]).not.toHaveProperty('provider_type');
+  });
+
+  it('rejects non-array and oversized bulk imports before writing', async () => {
+    await expect(
+      foodCoreService.importFoodsInBulk(TEST_USER_ID, 'nope' as never)
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      foodCoreService.importFoodsInBulk(
+        TEST_USER_ID,
+        Array.from({ length: FOOD_IMPORT_MAX_ROWS + 1 }, (_, index) => ({
+          name: `Food ${index}`,
+        })) as never
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    expect(foodRepository.createFoodsInBulk).not.toHaveBeenCalled();
+  });
+
+  it('rejects a concurrent bulk import for the same user', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(foodRepository.createFoodsInBulk).mockImplementationOnce(
+      async () => {
+        await gate;
+        return {} as never;
+      }
+    );
+
+    const first = foodCoreService.importFoodsInBulk(TEST_USER_ID, [
+      { name: 'First' } as never,
+    ]);
+    await vi.waitFor(() => {
+      expect(foodRepository.createFoodsInBulk).toHaveBeenCalledTimes(1);
+    });
+
+    await expect(
+      foodCoreService.importFoodsInBulk(TEST_USER_ID, [
+        { name: 'Second' } as never,
+      ])
+    ).rejects.toMatchObject({ status: 429 });
+
+    release();
+    await first;
   });
 });
 

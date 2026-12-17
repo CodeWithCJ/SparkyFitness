@@ -59,11 +59,58 @@ import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
 import { ValidationError } from '../utils/errors.js';
 import {
+  EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
+  EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_IMPORT_MAX_IMAGES,
   EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
   EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_SESSION_MAX_EXERCISES,
   exerciseImportImageUrls,
 } from '@workspace/shared';
+
+function assertExerciseWriteBounds(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any,
+  label = 'Exercise write'
+): void {
+  if (!data || typeof data !== 'object') return;
+  const checkSets = (sets: unknown, where: string) => {
+    if (sets === undefined) return;
+    if (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS) {
+      throw new ValidationError(
+        `${where}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
+  };
+  checkSets(data.sets, label);
+  if (
+    data.activity_details !== undefined &&
+    (!Array.isArray(data.activity_details) ||
+      data.activity_details.length > EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+  ) {
+    throw new ValidationError(
+      `${label}: activity_details must be an array of at most ${EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS} items.`
+    );
+  }
+  if (data.exercises !== undefined) {
+    if (
+      !Array.isArray(data.exercises) ||
+      data.exercises.length > EXERCISE_SESSION_MAX_EXERCISES
+    ) {
+      throw new ValidationError(
+        `${label}: exercises must be an array of at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+      );
+    }
+    data.exercises.forEach((exercise: unknown, index: number) => {
+      if (exercise && typeof exercise === 'object') {
+        checkSets(
+          (exercise as { sets?: unknown }).sets,
+          `${label} exercise ${index + 1}`
+        );
+      }
+    });
+  }
+}
 
 /**
  * Refuses an import whose rows list more images than one request may fetch,
@@ -508,6 +555,7 @@ async function createExerciseEntry(
   options: { skipDuplicateCheck?: boolean; entrySource?: string } = {}
 ) {
   try {
+    assertExerciseWriteBounds(entryData, 'Exercise entry');
     const { entrySource = 'Manual', ...createOptions } = options;
     const snapshotEntryData = await prepareExerciseEntryForCreate(
       authenticatedUserId,
@@ -618,6 +666,7 @@ async function updateExerciseEntry(
     Partial<Pick<PresetSessionExerciseRequest, 'sort_order' | 'superset_group'>>
 ) {
   try {
+    assertExerciseWriteBounds(updateData, 'Exercise entry update');
     const existingEntry = await exerciseEntryDb.getExerciseEntryById(
       id,
       authenticatedUserId
@@ -2144,6 +2193,7 @@ async function createOrReplayGroupedWorkoutSession(
   actingUserId: string,
   sessionData: CreatePresetSessionRequest
 ): Promise<{ session: PresetSessionResponse; replayed: boolean }> {
+  assertExerciseWriteBounds(sessionData, 'Workout session');
   const clientSessionId = sessionData.id ?? null;
   if (clientSessionId !== null) {
     const existing = await getGroupedExerciseSessionById(
@@ -2241,6 +2291,7 @@ async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sessionData: any
 ) {
+  assertExerciseWriteBounds(sessionData, 'Workout session');
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
@@ -2424,6 +2475,7 @@ async function updateGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   updateData: any
 ) {
+  assertExerciseWriteBounds(updateData, 'Workout session update');
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
