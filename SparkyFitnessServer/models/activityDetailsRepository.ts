@@ -2,6 +2,17 @@ import { getClient } from '../db/poolManager.js';
 import type { ExerciseEntryActivityDetails } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import type { PoolClient } from 'pg';
+function parseActivityDetailData(detail_data: unknown): unknown {
+  if (typeof detail_data === 'string') {
+    try {
+      return JSON.parse(detail_data);
+    } catch {
+      return JSON.stringify(detail_data);
+    }
+  }
+  return detail_data;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function _createActivityDetailWithClient(client: any, detail: any) {
   const {
@@ -13,16 +24,7 @@ async function _createActivityDetailWithClient(client: any, detail: any) {
     created_by_user_id,
     updated_by_user_id,
   } = detail;
-  let processedDetailData;
-  if (typeof detail_data === 'string') {
-    try {
-      processedDetailData = JSON.parse(detail_data);
-    } catch {
-      processedDetailData = JSON.stringify(detail_data);
-    }
-  } else {
-    processedDetailData = detail_data;
-  }
+  const processedDetailData = parseActivityDetailData(detail_data);
   const query = `
         INSERT INTO exercise_entry_activity_details (
             exercise_entry_id,
@@ -76,11 +78,42 @@ async function createActivityDetail(userId: any, detail: any) {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createActivityDetails(userId: any, details: any[]) {
+  if (details.length === 0) return [];
   const client = await getClient(userId);
   try {
     const rows = [];
-    for (const detail of details) {
-      rows.push(await _createActivityDetailWithClient(client, detail));
+    const batchSize = 500;
+    for (let offset = 0; offset < details.length; offset += batchSize) {
+      const batch = details.slice(offset, offset + batchSize);
+      const values: unknown[] = [];
+      const placeholders = batch.map((detail, index) => {
+        const base = index * 7;
+        values.push(
+          detail.exercise_entry_id ?? null,
+          detail.exercise_preset_entry_id ?? null,
+          detail.provider_name,
+          detail.detail_type,
+          parseActivityDetailData(detail.detail_data),
+          detail.created_by_user_id ?? null,
+          detail.updated_by_user_id ?? null
+        );
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`;
+      });
+      const result = await client.query(
+        `INSERT INTO exercise_entry_activity_details (
+            exercise_entry_id,
+            exercise_preset_entry_id,
+            provider_name,
+            detail_type,
+            detail_data,
+            created_by_user_id,
+            updated_by_user_id
+        )
+        VALUES ${placeholders.join(', ')}
+        RETURNING *`,
+        values
+      );
+      rows.push(...result.rows);
     }
     return rows;
   } finally {

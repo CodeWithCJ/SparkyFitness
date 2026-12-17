@@ -2,6 +2,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import preferenceRepository from '../models/preferenceRepository.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import {
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
@@ -170,6 +171,60 @@ describe('importExerciseEntriesFromCsv set durations', () => {
     expect(
       exerciseRepository.findExerciseByNameAndUserId
     ).not.toHaveBeenCalled();
+  });
+
+  it('batches activity details through createActivityDetails', async () => {
+    await importExerciseEntriesFromCsv(userId, userId, [
+      {
+        entry_date: '2026-07-01',
+        exercise_name: 'Run',
+        sets: [],
+        activity_details: [{ field_name: 'weather', value: 'sunny' }],
+      },
+    ]);
+
+    expect(
+      activityDetailsRepository.createActivityDetails
+    ).toHaveBeenCalledWith(userId, [
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        provider_name: 'CSV_Import_Custom',
+        detail_type: 'weather',
+        detail_data: 'sunny',
+      }),
+    ]);
+  });
+
+  it('rejects a concurrent import for the same user', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // @ts-expect-error TS(2339): mock method not on typed function.
+    exerciseEntryRepository.createExerciseEntry.mockImplementationOnce(
+      async () => {
+        await gate;
+        return { id: 'entry-1' };
+      }
+    );
+
+    const first = importExerciseEntriesFromCsv(userId, userId, [
+      { entry_date: '2026-07-01', exercise_name: 'Run', sets: [] },
+    ]);
+    await vi.waitFor(() => {
+      expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenCalledTimes(
+        1
+      );
+    });
+
+    await expect(
+      importExerciseEntriesFromCsv(userId, userId, [
+        { entry_date: '2026-07-01', exercise_name: 'Run', sets: [] },
+      ])
+    ).rejects.toMatchObject({ status: 429 });
+
+    release();
+    await first;
   });
 
   it('converts fractional duration_min to integer seconds without losing precision (issue #1903)', async () => {

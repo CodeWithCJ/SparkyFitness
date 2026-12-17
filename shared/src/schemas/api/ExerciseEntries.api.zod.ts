@@ -7,7 +7,12 @@ import {
 import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
 import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
-import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import {
+  EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_STATUSES,
+} from '../../constants/exercise.ts';
 import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
 import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
@@ -250,7 +255,10 @@ export const presetSessionExerciseRequestSchema = z
     increment_type: z.enum(['weight', 'reps']).nullable().optional(),
     increment_value: z.number().positive().nullable().optional(),
     equipment_brand: z.string().nullable().optional(),
-    sets: z.array(exerciseEntrySetRequestSchema).default([]),
+    sets: z
+      .array(exerciseEntrySetRequestSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
+      .default([]),
     entry_time: timeStringSchema.nullish(),
     workout_plan_assignment_id: z
       .union([z.string(), z.number()])
@@ -304,7 +312,10 @@ export const createPresetSessionRequestSchema = z
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
     source: z.string().default('manual'),
-    exercises: z.array(presetSessionExerciseRequestSchema).optional(),
+    exercises: z
+      .array(presetSessionExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
     workoutPlanAssignmentId: z
       .union([z.string(), z.number()])
       .nullable()
@@ -313,7 +324,10 @@ export const createPresetSessionRequestSchema = z
     // saves once at the end). Live starts omit it; explicit null is stored
     // as null.
     finished_at: z.iso.datetime().nullable().optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -352,8 +366,15 @@ export const updatePresetSessionRequestSchema = z
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
     entry_date: dateStringSchema.optional(),
-    exercises: z.array(presetSessionExerciseRequestSchema).min(1).optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    exercises: z
+      .array(presetSessionExerciseRequestSchema)
+      .min(1)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
     // Lifecycle write (#1995 phase 1), piggybacking on the existing save:
     //   timestamp -> the client ends the session (finish)
     //   null      -> the client reopens a partial session (resume)
@@ -510,7 +531,10 @@ export const createExerciseEntryRequestSchema = z
       )
       .nullish(),
     notes: z.string().nullable().optional(),
-    sets: z.array(exerciseEntrySetRequestSchema).optional(),
+    sets: z
+      .array(exerciseEntrySetRequestSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
+      .optional(),
     reps: z.coerce.number().nullable().optional(),
     weight: z.coerce.number().nullable().optional(),
     workout_plan_assignment_id: z.string().uuid().nullable().optional(),
@@ -567,7 +591,10 @@ export const createExerciseEntryRequestSchema = z
     ground_contact_time_ms: z.coerce.number().nullable().optional(),
     vertical_oscillation_mm: z.coerce.number().nullable().optional(),
     stride_length_cm: z.coerce.number().nullable().optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
   })
   .strict();
 

@@ -10,9 +10,15 @@ import {
   calorieBurnDedupModeOnDay,
   calorieRuleChangeDays,
 } from './calorieRuleHistoryService.js';
-import type { ExerciseSessionResponse } from '@workspace/shared';
-import type { CalorieBurnDedupMode } from '@workspace/shared';
+import {
+  addDays,
+  type ExerciseSessionResponse,
+  type CalorieBurnDedupMode,
+} from '@workspace/shared';
 import type { DailyExerciseCalorieSplit } from '../models/exerciseEntry.js';
+
+/** Largest day window one per-entry dedup query may load (at most 500 rows/day). */
+const CALORIE_BURN_DEDUP_CHUNK_DAYS = 31;
 
 export type CalorieBurnDedupModeResolver = (
   day: string
@@ -92,12 +98,22 @@ export async function getDedupedDailyExerciseCalorieSplits(
       endDate
     );
   }
-  const rows = await exerciseEntryRepository.getExerciseCalorieEntryRowsRange(
-    userId,
-    startDate,
-    endDate
-  );
-  return buildDailyExerciseCalorieSplitRows(rows, modeOnDay);
+  const splits: DailyExerciseCalorieSplit[] = [];
+  for (
+    let chunkStart = startDate;
+    chunkStart <= endDate;
+    chunkStart = addDays(chunkStart, CALORIE_BURN_DEDUP_CHUNK_DAYS)
+  ) {
+    const chunkEnd = addDays(chunkStart, CALORIE_BURN_DEDUP_CHUNK_DAYS - 1);
+    const last = chunkEnd > endDate ? endDate : chunkEnd;
+    const rows = await exerciseEntryRepository.getExerciseCalorieEntryRowsRange(
+      userId,
+      chunkStart,
+      last
+    );
+    splits.push(...buildDailyExerciseCalorieSplitRows(rows, modeOnDay));
+  }
+  return splits;
 }
 
 /** Annotates a day's sessions with `calorie_counted` / `deduplicated_by`. */

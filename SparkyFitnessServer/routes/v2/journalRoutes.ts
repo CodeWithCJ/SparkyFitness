@@ -28,7 +28,7 @@ const enforceJournalRateLimit: express.RequestHandler = (req, res, next) => {
   next();
 };
 
-// codeql[js/missing-rate-limiting] enforceJournalRateLimit (createUserRateLimiter) bounds per-user requests; CodeQL only recognizes express-rate-limit.
+// Per-user limiter below bounds requests; CodeQL only models express-rate-limit.
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('diary'));

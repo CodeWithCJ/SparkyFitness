@@ -20,6 +20,13 @@ import { isIgnoredEquipment, normalizeEquipment } from './exerciseTaxonomy.ts';
  *   entries with at most one set and fall back to a duration-style set
  *   table for multi-set entries
  */
+/** Sets one exercise entry request may carry. */
+export const EXERCISE_ENTRY_MAX_SETS = 200;
+/** Activity detail rows one exercise entry request may carry. */
+export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
+/** Exercises one grouped workout session request may carry. */
+export const EXERCISE_SESSION_MAX_EXERCISES = 100;
+
 export const EXERCISE_MODALITIES = [
   'weight_reps',
   'reps_only',
