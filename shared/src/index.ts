@@ -431,6 +431,7 @@ export * from './compare/chartData.ts';
 export * from './compare/sinceLine.ts';
 export * from './schemas/api/Compare.api.zod.ts';
 export * from './schemas/api/FoodLookup.api.zod.ts';
+export * from './schemas/api/CustomFoodSource.api.zod.ts';
 export * from './schemas/api/DailyCompleteness.api.zod.ts';
 export * from './schemas/api/Journal.api.zod.ts';
 export * from './schemas/api/BarcodeLookup.api.zod.ts';

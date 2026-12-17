@@ -116,6 +116,18 @@ function refuseMcpServerOnUserPath(
   }
 }
 
+// The custom food source is one instance-wide admin setting (#2455); users
+// cannot add or switch to their own row through the generic provider form.
+function refuseCustomFoodSourceOnUserPath(
+  ...providerTypes: (string | null | undefined)[]
+) {
+  if (providerTypes.includes('custom')) {
+    throw badRequest(
+      'The custom food source can only be configured in Admin settings.'
+    );
+  }
+}
+
 interface GlobalProviderOptionsInput {
   authenticatedUserId: string;
   providerType: string | undefined;
@@ -455,6 +467,7 @@ async function createExternalDataProvider(
 ) {
   try {
     refuseMcpServerOnUserPath(providerData.provider_type);
+    refuseCustomFoodSourceOnUserPath(providerData.provider_type);
     providerData.user_id = authenticatedUserId;
     providerData.is_public = false; // Regular users cannot create global public providers
     await validateFoodProviderBaseUrl(
@@ -527,6 +540,10 @@ async function updateExternalDataProvider(
     const existingProvider =
       await externalProviderRepository.getExternalDataProviderById(providerId);
     refuseMcpServerOnUserPath(
+      updateData.provider_type,
+      existingProvider?.provider_type
+    );
+    refuseCustomFoodSourceOnUserPath(
       updateData.provider_type,
       existingProvider?.provider_type
     );
@@ -843,9 +860,14 @@ async function getAutomaticOpenFoodFactsProvider(
 // one chat reads out.
 async function getExternalProviderTypes({ includeAdminOnly = false } = {}) {
   const types = await externalProviderRepository.getExternalProviderTypes();
+  // 'custom' is an instance-wide admin setting configured from its own Admin
+  // card, never through the per-user / generic global provider form.
+  const withoutCustom = types.filter(
+    (type: { id: string }) => type.id !== 'custom'
+  );
   return includeAdminOnly
-    ? types
-    : types.filter(
+    ? withoutCustom
+    : withoutCustom.filter(
         (type: { id: string }) => type.id !== MCP_SERVER_PROVIDER_TYPE
       );
 }

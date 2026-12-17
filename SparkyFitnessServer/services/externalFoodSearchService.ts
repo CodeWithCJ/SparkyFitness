@@ -88,7 +88,10 @@ export async function resolveProviderCredentials(
   providerId: string | undefined,
   providerType: ProviderType
 ): Promise<ProviderCredentials> {
-  if (isPublicFoodProvider(providerType) && !providerId) {
+  if (
+    (isPublicFoodProvider(providerType) || providerType === 'custom') &&
+    !providerId
+  ) {
     return {};
   }
 

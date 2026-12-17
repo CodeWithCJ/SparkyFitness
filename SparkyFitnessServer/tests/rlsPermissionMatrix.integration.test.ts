@@ -293,6 +293,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
     exercise_entry_gps_points: 'custom',
@@ -709,6 +710,12 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       // Admin / global / sharing-specific logic.
       {
         table: 'admin_activity_logs',
+        policy: 'admin_only_select',
+        col: 'qual',
+        mustContain: 'is_admin()',
+      },
+      {
+        table: 'custom_food_source_config',
         policy: 'admin_only_select',
         col: 'qual',
         mustContain: 'is_admin()',

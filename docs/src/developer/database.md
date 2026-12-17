@@ -249,6 +249,7 @@ Written only by the server (owner pool) after `services/challengeService.ts` has
 | Table | Purpose |
 |-------|---------|
 | `global_settings` | Application feature flags and config (including `enable_challenges`, the Challenges switch, on by default) |
+| `custom_food_source_config` | Singleton admin-configured HTTP/JSON food search source (URL template, method, encrypted headers, dot-path response mapping); secrets are masked in API responses |
 | `sso_provider` | Active Single Sign-On providers |
 | `oidc_providers` | OpenID Connect integration settings |
 | `external_provider_types` | Search provider configurations (FatSecret, USDA, Canadian Nutrient File, Livsmedelsverket) |

@@ -235,3 +235,51 @@ CREATE TRIGGER update_journal_entries_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 
+-- #2455: Instance-wide admin-only custom HTTP/JSON food source. Singleton row
+-- (id = 1). Header values are stored encrypted (AES-256-GCM, same helper as
+-- external provider credentials) and masked in API responses.
+CREATE TABLE IF NOT EXISTS public.custom_food_source_config (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  name TEXT NOT NULL,
+  search_url_template TEXT NOT NULL,
+  method TEXT NOT NULL DEFAULT 'GET',
+  headers_ciphertext TEXT,
+  headers_iv TEXT,
+  headers_auth_tag TEXT,
+  body_template TEXT,
+  results_path TEXT NOT NULL DEFAULT '',
+  field_map JSONB NOT NULL DEFAULT '{}'::JSONB,
+  nutrition_basis TEXT NOT NULL DEFAULT 'perServing',
+  updated_by_user_id UUID REFERENCES public."user"(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT custom_food_source_config_single_row CHECK (id = 1),
+  CONSTRAINT custom_food_source_config_method_check
+    CHECK (method IN ('GET', 'POST')),
+  CONSTRAINT custom_food_source_config_nutrition_basis_check
+    CHECK (nutrition_basis IN ('per100g', 'perServing'))
+);
+
+DROP TRIGGER IF EXISTS update_custom_food_source_config_updated_at
+  ON public.custom_food_source_config;
+CREATE TRIGGER update_custom_food_source_config_updated_at
+  BEFORE UPDATE ON public.custom_food_source_config
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+
+-- Register the 'custom' provider type for food search.
+INSERT INTO public.external_provider_types (id, display_name, description)
+VALUES (
+  'custom',
+  'Custom Food Source',
+  'Instance-wide HTTP/JSON food search source configured by an administrator.'
+)
+ON CONFLICT (id) DO UPDATE SET
+  display_name = EXCLUDED.display_name,
+  description = EXCLUDED.description;
+
+UPDATE public.external_provider_types
+SET categories = ARRAY['food'],
+    required_fields = ARRAY[]::VARCHAR[],
+    is_strictly_private = FALSE,
+    supports_barcode = FALSE
+WHERE id = 'custom';
