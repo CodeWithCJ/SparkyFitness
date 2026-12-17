@@ -37,7 +37,10 @@ const RunProgramPickerCard: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const versions = programVersions(basic.id);
-  const program = versions.find((v) => v.id === versionId) ?? basic;
+  const program =
+    versions.find((v) => v.id === versionId) ??
+    versions.find((v) => v.id === currentId) ??
+    basic;
   const full = findProgram(program.id) ?? program;
   const outline = programOutline(full);
   const isCurrent = currentId === program.id;
