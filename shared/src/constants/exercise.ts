@@ -26,6 +26,8 @@ export const EXERCISE_ENTRY_MAX_SETS = 200;
 export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
 /** Exercises one grouped workout session request may carry. */
 export const EXERCISE_SESSION_MAX_EXERCISES = 100;
+/** Sets one grouped workout session request may carry across all exercises. */
+export const WORKOUT_SESSION_MAX_TOTAL_SETS = 2000;
 /** Planned sets one workout-plan request may carry in all. */
 export const WORKOUT_PLAN_MAX_TOTAL_SETS = 2000;
 /** Planned sets one workout-preset request may carry in all. */

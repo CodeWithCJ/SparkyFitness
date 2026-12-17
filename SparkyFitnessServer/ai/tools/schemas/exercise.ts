@@ -6,6 +6,7 @@ import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_MODALITIES,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   WORKOUT_PRESET_MAX_TOTAL_SETS,
   HEALTH_ACTIVITY_TYPES,
   type HealthActivityType,
@@ -789,7 +790,17 @@ export type WorkoutExerciseInput = z.infer<typeof workoutExerciseSchema>;
 export const workoutExercisesSchema = z
   .array(workoutExerciseSchema)
   .min(1)
-  .max(LOG_WORKOUT_MAX_EXERCISES);
+  .max(LOG_WORKOUT_MAX_EXERCISES)
+  .refine(
+    (exercises) =>
+      exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      ) <= WORKOUT_SESSION_MAX_TOTAL_SETS,
+    {
+      message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+    }
+  );
 
 // True unless the value starts with a YYYY-MM-DD that is not a real day.
 function isCalendarDay(value: string): boolean {

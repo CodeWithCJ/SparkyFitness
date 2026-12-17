@@ -11,6 +11,7 @@ import {
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   WORKOUT_SESSION_STATUSES,
 } from '../../constants/exercise.ts';
 import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
@@ -335,6 +336,20 @@ export const createPresetSessionRequestSchema = z
       data.workout_preset_id !== undefined && data.workout_preset_id !== null;
     const hasExercises = data.exercises !== undefined;
 
+    if (data.exercises) {
+      const totalSets = data.exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      );
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+          path: ['exercises'],
+        });
+      }
+    }
+
     // Freeform workouts require a non-empty name
     if (!hasPresetId) {
       if (!data.name || data.name.trim().length === 0) {
@@ -386,6 +401,20 @@ export const updatePresetSessionRequestSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    if (data.exercises) {
+      const totalSets = data.exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      );
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+          path: ['exercises'],
+        });
+      }
+    }
+
     const hasAnyField =
       data.name !== undefined ||
       data.description !== undefined ||

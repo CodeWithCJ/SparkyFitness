@@ -65,6 +65,7 @@ import {
   EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   exerciseImportImageUrls,
 } from '@workspace/shared';
 
@@ -101,14 +102,19 @@ function assertExerciseWriteBounds(
         `${label}: exercises must be an array of at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
       );
     }
+    let totalSets = 0;
     data.exercises.forEach((exercise: unknown, index: number) => {
       if (exercise && typeof exercise === 'object') {
-        checkSets(
-          (exercise as { sets?: unknown }).sets,
-          `${label} exercise ${index + 1}`
-        );
+        const sets = (exercise as { sets?: unknown }).sets;
+        checkSets(sets, `${label} exercise ${index + 1}`);
+        if (Array.isArray(sets)) totalSets += sets.length;
       }
     });
+    if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+      throw new ValidationError(
+        `${label}: exercises may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`
+      );
+    }
   }
 }
 

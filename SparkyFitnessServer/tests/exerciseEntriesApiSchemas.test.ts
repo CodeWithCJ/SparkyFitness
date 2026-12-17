@@ -931,4 +931,30 @@ describe('Exercise entry API schemas', () => {
     });
     expect(tooManyExercises.success).toBe(false);
   });
+
+  it('rejects sessions whose exercises exceed the aggregate set budget', () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+    }));
+    const session = (exerciseCount: number) => ({
+      entry_date: '2026-03-12',
+      name: 'Set budget',
+      exercises: Array.from({ length: exerciseCount }, () => ({
+        exercise_id: exerciseId,
+        sets,
+      })),
+    });
+
+    expect(
+      runSchema('createPresetSessionRequestSchema', session(10)).success
+    ).toBe(true);
+    expect(
+      runSchema('createPresetSessionRequestSchema', session(11)).success
+    ).toBe(false);
+    expect(
+      runSchema('updatePresetSessionRequestSchema', {
+        exercises: session(11).exercises,
+      }).success
+    ).toBe(false);
+  });
 });

@@ -38,6 +38,7 @@ import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   isEntryTimeString,
   isValidTimeZone,
 } from '@workspace/shared';
@@ -61,6 +62,21 @@ const enforceExerciseImportRateLimit: express.RequestHandler = (
     res.set('Retry-After', String(retryAfter));
     res.status(429).json({
       error: 'Too many exercise import requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+const fromPlanRateLimiter = createUserRateLimiter(30, 60_000);
+const enforceFromPlanRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = fromPlanRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error:
+        'Too many workout plan logging requests. Please try again shortly.',
     });
     return;
   }
@@ -615,59 +631,73 @@ router.post(
  *       500:
  *         description: Failed to log workout from plan.
  */
-router.post('/from-plan', authenticate, async (req, res, next) => {
-  try {
-    const { workout_plan_assignment_id, entry_date, exercises } = req.body;
-    if (
-      !Array.isArray(exercises) ||
-      exercises.length === 0 ||
-      exercises.length > EXERCISE_SESSION_MAX_EXERCISES
-    ) {
-      return res.status(400).json({
-        error: `exercises must be an array of 1 to ${EXERCISE_SESSION_MAX_EXERCISES} items.`,
-      });
-    }
-    for (const exerciseData of exercises) {
+router.post(
+  '/from-plan',
+  authenticate,
+  enforceFromPlanRateLimit,
+  async (req, res, next) => {
+    try {
+      const { workout_plan_assignment_id, entry_date, exercises } = req.body;
       if (
-        !exerciseData ||
-        typeof exerciseData !== 'object' ||
-        Array.isArray(exerciseData)
+        !Array.isArray(exercises) ||
+        exercises.length === 0 ||
+        exercises.length > EXERCISE_SESSION_MAX_EXERCISES
       ) {
-        return res
-          .status(400)
-          .json({ error: 'Each plan exercise must be an object.' });
+        return res.status(400).json({
+          error: `exercises must be an array of 1 to ${EXERCISE_SESSION_MAX_EXERCISES} items.`,
+        });
       }
-      const nestedError = validateExerciseNestedArrays(
-        exerciseData,
-        'Plan exercise'
-      );
-      if (nestedError) return res.status(400).json({ error: nestedError });
-    }
-    const loggedEntries = [];
-    for (const exerciseData of exercises) {
-      const newEntry = await exerciseService.createExerciseEntry(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        {
-          exercise_id: exerciseData.exercise_id,
-          duration_minutes: exerciseData.duration_minutes,
-          calories_burned: exerciseData.calories_burned,
-          entry_date,
-          notes: exerciseData.notes,
-          sets: exerciseData.sets,
-          reps: exerciseData.reps,
-          weight: exerciseData.weight,
-          workout_plan_assignment_id,
+      let totalSets = 0;
+      for (const exerciseData of exercises) {
+        if (
+          !exerciseData ||
+          typeof exerciseData !== 'object' ||
+          Array.isArray(exerciseData)
+        ) {
+          return res
+            .status(400)
+            .json({ error: 'Each plan exercise must be an object.' });
         }
-      );
-      loggedEntries.push(newEntry);
+        const nestedError = validateExerciseNestedArrays(
+          exerciseData,
+          'Plan exercise'
+        );
+        if (nestedError) return res.status(400).json({ error: nestedError });
+        if (Array.isArray(exerciseData.sets)) {
+          totalSets += exerciseData.sets.length;
+        }
+      }
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        return res.status(400).json({
+          error: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+        });
+      }
+      const loggedEntries = [];
+      for (const exerciseData of exercises) {
+        const newEntry = await exerciseService.createExerciseEntry(
+          req.userId,
+
+          req.originalUserId || req.userId,
+          {
+            exercise_id: exerciseData.exercise_id,
+            duration_minutes: exerciseData.duration_minutes,
+            calories_burned: exerciseData.calories_burned,
+            entry_date,
+            notes: exerciseData.notes,
+            sets: exerciseData.sets,
+            reps: exerciseData.reps,
+            weight: exerciseData.weight,
+            workout_plan_assignment_id,
+          }
+        );
+        loggedEntries.push(newEntry);
+      }
+      res.status(201).json(loggedEntries);
+    } catch (error) {
+      next(error);
     }
-    res.status(201).json(loggedEntries);
-  } catch (error) {
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /exercise-entries/history/{exerciseId}:
