@@ -83,7 +83,7 @@ class StrengthSet(BaseModel):
 
 
 class StrengthExercise(BaseModel):
-    name: str
+    name: str = Field(max_length=200)
     sets: list[StrengthSet] = Field(default=[], max_length=MAX_SETS)
 
 

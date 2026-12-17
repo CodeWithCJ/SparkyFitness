@@ -993,6 +993,12 @@ router.post(
             'Only a weekly plan can be sent: a sequential plan has no weekdays.',
         });
       }
+      if (result.status === 'too_large') {
+        return res.status(400).json({
+          error:
+            'This plan has too many workouts or days to send at once. Send a shorter span or remove workouts.',
+        });
+      }
       res.status(200).json(result);
     } catch (error) {
       next(error);

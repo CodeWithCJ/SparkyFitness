@@ -202,12 +202,12 @@ const num = z.coerce.number().nullable();
 
 /** What the push reads of a saved workout; weights are kilograms. */
 const presetForGarminSchema = z.object({
-  name: z.string(),
+  name: z.string().max(255),
   // Capped so one oversized preset cannot tie up the shared Garmin service.
   exercises: z
     .array(
       z.object({
-        exercise_name: z.string(),
+        exercise_name: z.string().max(200),
         sets: z
           .array(
             z.object({
@@ -288,6 +288,7 @@ export async function pushPresetToGarmin(
 export type PushStrengthPlanResult =
   | { status: 'not_found' }
   | { status: 'unsupported' }
+  | { status: 'too_large' }
   | { status: 'no_workout' }
   | {
       status: 'pushed';
@@ -312,6 +313,9 @@ export const MAX_PLAN_WEEKS = 12;
 /** The Garmin service takes this many workouts and days per request. */
 const PLAN_BATCH_WORKOUTS = 20;
 const PLAN_BATCH_DAYS = 120;
+/** One push may cover this many workouts and days, however many batches that takes. */
+const PLAN_MAX_WORKOUTS = 40;
+const PLAN_MAX_DAYS = 300;
 
 /** A stored date as YYYY-MM-DD, whether the driver gave text or a Date. */
 function planDay(value: string | Date | null | undefined): string | null {
@@ -405,6 +409,10 @@ export async function pushWorkoutPlanToGarmin(
     });
   }
   if (items.length === 0) return { status: 'no_workout' };
+  const totalDays = items.reduce((sum, item) => sum + item.dates.length, 0);
+  if (items.length > PLAN_MAX_WORKOUTS || totalDays > PLAN_MAX_DAYS) {
+    return { status: 'too_large' };
+  }
 
   const batches: GarminStrengthPlanWorkout[][] = [];
   let batch: GarminStrengthPlanWorkout[] = [];
