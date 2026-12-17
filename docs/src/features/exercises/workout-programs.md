@@ -57,8 +57,8 @@ You get the three closest programs, best first, with a note when one differs fro
 
 Each program is fitted to your answers, and **Show sessions** shows it as it will be added:
 
-- **Workout length:** the programs are written for about 60 minutes. For 40 minutes, the last exercises lose sets and then drop out, but the first two lifts always stay. For 80 minutes the two main lifts get one more set. A linear 5x5 is never changed, because dropping a set would make it a different program. Each session shows about how long it will take.
-- **Muscle to focus on:** one extra exercise for that muscle is added to each session that trains it, such as a plank for core or a cable curl for arms, rotating through a few so the sessions are not identical.
+- **Workout length:** the programs are written for about 60 minutes. For 40 minutes, the last exercises lose sets and then drop out, but the first two lifts always stay. For 80 minutes the two main lifts get one more set. A linear 5x5 is never changed by workout length, because dropping a set would make it a different program. Each session shows about how long it will take.
+- **Muscle to focus on:** one extra exercise for that muscle is added to each session that trains it, such as a plank for core or a cable curl for arms, rotating through a few so the sessions are not identical. The extra exercise takes a few of the session's sets, so at 60 minutes a session that is already full can lose sets from its last exercises or drop them, while the first two lifts stay. A linear 5x5 gets the extra exercise too, but its own lifts are not shortened.
 
 Adding it works as below. Only your answers are sent, and the same program is rebuilt when it is added.
 

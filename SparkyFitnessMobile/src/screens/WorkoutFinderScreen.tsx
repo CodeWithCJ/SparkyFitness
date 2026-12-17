@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   applyTrainerOptions,
   recommendWorkoutSplits,
@@ -41,6 +42,7 @@ const LEVELS: readonly WorkoutSplitLevel[] = ['beginner', 'intermediate'];
 const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const [goal, setGoal] = useState<WorkoutSplitGoal>('muscle');
   const [level, setLevel] = useState<WorkoutSplitLevel>('beginner');
   const [days, setDays] = useState<number>(3);
@@ -187,7 +189,7 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
         className="flex-1 bg-background"
         contentContainerStyle={{
           padding: 16,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: insets.bottom + 24 + activeWorkoutBarPadding,
         }}
       >
         <Text className="text-text-secondary text-sm">

@@ -183,8 +183,23 @@ Adding needs confirmed=true after the user has agreed. Ask their goal, experienc
           }
           const program = trainer ? applyTrainerOptions(split, trainer) : split;
           if (args.confirmed !== true) {
+            const lengthChangesProgram =
+              trainer?.sessionMinutes !== undefined &&
+              JSON.stringify(applyTrainerOptions(split, trainer)) !==
+                JSON.stringify(
+                  applyTrainerOptions(split, {
+                    venue: trainer.venue,
+                    focus: trainer.focus,
+                  })
+                );
             const fitted = trainer
-              ? `, fitted to ${trainer.sessionMinutes ?? 60}-minute sessions${trainer.focus ? ` with extra ${trainer.focus} work` : ''}`
+              ? `${
+                  trainer.sessionMinutes === undefined
+                    ? ''
+                    : lengthChangesProgram
+                      ? `, fitted to ${trainer.sessionMinutes}-minute sessions`
+                      : ', with its sets left as written (a session length of that size changes nothing for this program)'
+                }${trainer.focus ? `, with extra ${trainer.focus} work` : ''}`
               : '';
             return confirmFirst(
               `This will add ${workoutSplitExerciseIds(program).length} exercises to the user's library (the ones they do not have yet), create ${program.sessions.length} workout presets and a sequential workout plan named "${planName}"${fitted}${activate ? ', and make it their active plan' : ', without making it their active plan'}. Remind the user to check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury.`
