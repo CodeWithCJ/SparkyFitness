@@ -244,15 +244,17 @@ describe('sanitizeCustomNutrients', () => {
   it.each([
     ['a negative value', -5],
     ['a value overflowing to Infinity', '1e999'],
+    ['the text NaN', 'NaN'],
+    ['the number NaN', NaN],
   ])('refuses %s and names the nutrient', (_label, value) => {
     expect(() => sanitizeCustomNutrients({ Magnesium: value })).toThrow(
       'Custom nutrient "Magnesium" must be finite and non-negative.'
     );
   });
 
-  it('keeps zero and drops blanks', () => {
-    expect(sanitizeCustomNutrients({ Zinc: 0, Iodine: ' ' })).toEqual({
-      Zinc: 0,
-    });
+  it('keeps zero and text, and drops blanks', () => {
+    expect(
+      sanitizeCustomNutrients({ Zinc: 0, Iodine: ' ', Selenium: 'trace' })
+    ).toEqual({ Zinc: 0, Selenium: 'trace' });
   });
 });

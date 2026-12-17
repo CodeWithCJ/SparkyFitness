@@ -120,8 +120,13 @@ function assertCustomNutrientAmounts(customNutrients: unknown) {
   if (!customNutrients || typeof customNutrients !== 'object') return;
   for (const [key, value] of Object.entries(customNutrients)) {
     if (value === null || value === undefined) continue;
-    const num = parseFloat(String(value).replace(/^["']|["']$/g, ''));
-    if (!isNaN(num) && !(Number.isFinite(num) && num >= 0)) {
+    const text = String(value).replace(/^["']|["']$/g, '');
+    const num = parseFloat(text);
+    // Text such as "trace" stays allowed; only an explicit NaN is refused.
+    const invalid = Number.isNaN(num)
+      ? /^\s*[+-]?NaN/.test(text)
+      : !(Number.isFinite(num) && num >= 0);
+    if (invalid) {
       throw new ValidationError(
         `Custom nutrient "${key}" must be finite and non-negative.`
       );

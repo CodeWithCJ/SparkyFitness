@@ -10,8 +10,10 @@
 -- `x >= 0 AND x < 'Infinity'` refuses -Infinity, negatives, Infinity and NaN,
 -- while NULL (unknown) passes. abv_percent keeps its own 0-100 range check.
 --
--- The runner holds every lock until this file commits. So all three tables
--- are cleaned first, under row locks only, and the checks are added last as
+-- The runner holds every lock until this file commits. The three checked
+-- tables are first locked in SHARE ROW EXCLUSIVE mode, which keeps reads going
+-- but makes other writers wait, so no bad row can land between the cleanup and
+-- the checks. Then they are cleaned, and the checks are added last as
 -- NOT VALID: their ACCESS EXCLUSIVE lock scans nothing and lasts only until
 -- the commit. VALIDATE CONSTRAINT is left out because it would scan under that
 -- lock; the cleanup already fixed the stored rows.
@@ -83,6 +85,9 @@ DECLARE
     END
   $sql$;
 BEGIN
+  LOCK TABLE public.food_variants, public.food_entries, public.meal_foods
+    IN SHARE ROW EXCLUSIVE MODE;
+
   FOR custom_table IN
     SELECT table_name FROM information_schema.columns
      WHERE table_schema = 'public'
