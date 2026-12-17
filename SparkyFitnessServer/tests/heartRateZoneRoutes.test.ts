@@ -179,7 +179,7 @@ describe('GET /api/v2/heart-rate-zones/garmin', () => {
     ).toBe(404);
   });
 
-  it('does not use another person\'s Garmin account', async () => {
+  it("does not use another person's Garmin account", async () => {
     link.mockResolvedValue({ id: 'p', user_id: 'other-user' } as never);
     const res = await request(app).get('/api/v2/heart-rate-zones/garmin');
     expect(res.status).toBe(400);
