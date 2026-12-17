@@ -197,6 +197,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     classifyActivitySport({
       exerciseName: session.exerciseName,
       category: session.category,
+      notes: session.notes,
     }).sport === 'cycling';
   const rideCurve = React.useMemo(
     () =>

@@ -93,11 +93,7 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
             labelColor: textMuted,
             formatXLabel: (value: number) => {
               const seconds = durations[Math.round(value)];
-              return seconds == null
-                ? ''
-                : seconds < 60
-                  ? `${seconds}s`
-                  : `${Math.round(seconds / 60)}m`;
+              return seconds == null ? '' : powerDurationLabel(t, seconds);
             },
           }}
           yAxis={[
@@ -113,13 +109,13 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
           {({ points }) => (
             <>
               <LineSeriesMark
-                points={points.other}
+                points={points.other.filter((p) => p.y != null)}
                 color={other.color}
                 strokeWidth={2}
                 curveType="linear"
               />
               <LineSeriesMark
-                points={points.main}
+                points={points.main.filter((p) => p.y != null)}
                 color={main.color}
                 strokeWidth={2}
                 curveType="linear"

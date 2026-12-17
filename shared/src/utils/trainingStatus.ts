@@ -118,7 +118,10 @@ export function computeTrainingStatus(
 
   const share =
     (today.fitness - before.fitness) / Math.max(before.fitness, MIN_FITNESS);
-  const percent = Math.round(share * 100);
+  // A baseline under MIN_FITNESS is clamped for the status rules, so the
+  // percentage would not match the real change; withhold it then.
+  const percent =
+    before.fitness >= MIN_FITNESS ? Math.round(share * 100) : null;
   const formShare = today.fitness > 0 ? today.form / today.fitness : 0;
 
   if (share <= DETRAINING_SHARE) return result('detraining', percent);

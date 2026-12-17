@@ -47,9 +47,11 @@ function secondRuns(track: readonly PowerSample[]): number[][] {
 
   const runs: number[][] = [];
   let run: number[] = [];
+  let carry = 0;
   const end = () => {
     if (run.length > 0) runs.push(run);
     run = [];
+    carry = 0;
   };
   for (let i = 0; i < samples.length; i++) {
     const sample = samples[i] as { t: number; watts: number | null };
@@ -58,14 +60,19 @@ function secondRuns(track: readonly PowerSample[]): number[][] {
       continue;
     }
     const next = samples[i + 1];
-    const gap = next ? Math.round((next.t - sample.t) / 1000) : 1;
+    const gap = next ? (next.t - sample.t) / 1000 : 1;
     if (gap <= 0) continue; // a repeated instant; the later one counts
     if (gap > MAX_HOLD_SECONDS) {
       run.push(sample.watts);
+      carry = 0;
       end();
       continue;
     }
-    for (let s = 0; s < gap; s++) run.push(sample.watts);
+    // Carry the rounding remainder to the next gap so the bins add up to the
+    // elapsed time instead of drifting with fractional timestamps.
+    const seconds = Math.round(gap + carry);
+    carry = gap + carry - seconds;
+    for (let s = 0; s < seconds; s++) run.push(sample.watts);
   }
   end();
   return runs;

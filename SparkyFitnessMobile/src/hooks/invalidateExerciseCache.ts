@@ -15,6 +15,7 @@ import {
   fitnessFatigueRootQueryKey,
   dailyScoresRootQueryKey,
   mobilitySessionsRootQueryKey,
+  powerCurveRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -76,6 +77,7 @@ export function invalidateExerciseCache(
     fitnessFatigueRootQueryKey,
     dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
+    powerCurveRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });
   }

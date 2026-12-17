@@ -320,23 +320,13 @@ router.get('/power-curve', authenticate, async (req, res, next) => {
       });
     }
     const { userId, days } = parsed.data;
-    const targetUserId = userId || req.userId;
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-    if (userId && userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        userId,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view the power curve for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId,
+      'Forbidden: You do not have permission to view the power curve for this user.'
+    );
+    if (!targetUserId) return;
     const curve = await exerciseStatsService.getPowerCurve(targetUserId, days);
     res.status(200).json(curve);
   } catch (error) {
