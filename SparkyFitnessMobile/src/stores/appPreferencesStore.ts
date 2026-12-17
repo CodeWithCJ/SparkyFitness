@@ -528,7 +528,11 @@ export interface AppPreferencesState extends AppPreferencesData {
   setHealthTrendOrder: (order: HealthTrendKey[]) => void;
   setHealthTrendHidden: (key: HealthTrendKey, isHidden: boolean) => void;
   /** Pins or unpins a saved custom report on the Dashboard (at most `MAX_PINNED_CUSTOM_REPORTS`). */
-  setCustomReportPinned: (id: string, pinned: boolean) => void;
+  setCustomReportPinned: (
+    id: string,
+    pinned: boolean,
+    knownIds?: readonly string[]
+  ) => void;
   /** Moves a pinned custom report one place earlier or later among the pinned pages. */
   moveCustomReportPin: (id: string, delta: -1 | 1) => void;
   setAddMenuCards: (cards: AddMenuItemKey[]) => void;
@@ -775,12 +779,13 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ guidedCountdownSec: clampGuidedCountdownSec(value) }),
       setLanguagePreference: (value) => set({ languagePreference: value }),
       setHealthTrendOrder: (order) => set({ healthTrendOrder: order }),
-      setCustomReportPinned: (id, pinned) =>
+      setCustomReportPinned: (id, pinned, knownIds) =>
         set((state) => ({
           pinnedCustomReportIds: withCustomReportPinned(
             state.pinnedCustomReportIds,
             id,
-            pinned
+            pinned,
+            knownIds
           ),
         })),
       moveCustomReportPin: (id, delta) =>

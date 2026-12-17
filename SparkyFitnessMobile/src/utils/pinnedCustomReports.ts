@@ -10,18 +10,35 @@ export const MAX_PINNED_CUSTOM_REPORTS = 3;
 export const customReportPageKey = (id: string): string => `custom:${id}`;
 
 /**
+ * How many pins count toward the limit. With `knownIds` (the saved reports), a pin whose
+ * report was deleted on the web no longer fills a slot, though it stays stored so a
+ * report only missing from an offline copy comes back by itself.
+ */
+export function countLivePins(
+  pinnedIds: readonly string[],
+  knownIds?: readonly string[]
+): number {
+  return knownIds
+    ? pinnedIds.filter((id) => knownIds.includes(id)).length
+    : pinnedIds.length;
+}
+
+/**
  * The pinned list after turning `id` on or off. Pinning past the limit, or a report
  * that is already pinned, changes nothing; a new pin goes last.
  */
 export function withCustomReportPinned(
   pinnedIds: readonly string[],
   id: string,
-  pinned: boolean
+  pinned: boolean,
+  knownIds?: readonly string[]
 ): string[] {
   const rest = pinnedIds.filter((existing) => existing !== id);
   if (!pinned) return rest;
   if (pinnedIds.includes(id)) return [...pinnedIds];
-  if (pinnedIds.length >= MAX_PINNED_CUSTOM_REPORTS) return [...pinnedIds];
+  if (countLivePins(pinnedIds, knownIds) >= MAX_PINNED_CUSTOM_REPORTS) {
+    return [...pinnedIds];
+  }
   return [...rest, id];
 }
 

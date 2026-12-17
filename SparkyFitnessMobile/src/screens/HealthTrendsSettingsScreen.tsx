@@ -21,7 +21,10 @@ import {
   resolveHealthTrendOrder,
   selectTrendsShownByFeature,
 } from '../utils/healthTrendPreferences';
-import { MAX_PINNED_CUSTOM_REPORTS } from '../utils/pinnedCustomReports';
+import {
+  countLivePins,
+  MAX_PINNED_CUSTOM_REPORTS,
+} from '../utils/pinnedCustomReports';
 import { mergeSubsetOrder } from '../utils/reorderUtils';
 
 type HealthTrendsSettingsScreenProps =
@@ -62,8 +65,13 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
   const { reports: customReports } = useCustomReportList({
     enabled: isConnected,
   });
+  const knownReportIds = useMemo(
+    () => customReports.map((report) => report.id),
+    [customReports]
+  );
   const pinLimitReached =
-    pinnedCustomReportIds.length >= MAX_PINNED_CUSTOM_REPORTS;
+    countLivePins(pinnedCustomReportIds, knownReportIds) >=
+    MAX_PINNED_CUSTOM_REPORTS;
 
   const orderedKeys = useMemo(
     () => resolveHealthTrendOrder(healthTrendOrder),
@@ -207,7 +215,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                         value={pinned}
                         disabled={!pinned && pinLimitReached}
                         onValueChange={(value) =>
-                          setCustomReportPinned(report.id, value)
+                          setCustomReportPinned(
+                            report.id,
+                            value,
+                            knownReportIds
+                          )
                         }
                       />
                     </View>

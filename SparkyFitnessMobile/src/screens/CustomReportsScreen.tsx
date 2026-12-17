@@ -22,7 +22,10 @@ import {
 } from '../hooks/useCustomReports';
 import { useReportCustomization } from '../hooks/useReportCustomization';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { MAX_PINNED_CUSTOM_REPORTS } from '../utils/pinnedCustomReports';
+import {
+  countLivePins,
+  MAX_PINNED_CUSTOM_REPORTS,
+} from '../utils/pinnedCustomReports';
 import { formatLocalizedNumber } from '../localization';
 import { customReportUnitsById } from '../utils/customReportUnits';
 import Button from '../components/ui/Button';
@@ -78,8 +81,8 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
   });
 
   const unitById = useMemo(
-    () => (report ? customReportUnitsById(report.config, data.units) : {}),
-    [report, data.units]
+    () => (report ? customReportUnitsById(report.config, data.units, t) : {}),
+    [report, data.units, t]
   );
 
   const summaryRows = useMemo<ReportSummaryRow[]>(() => {
@@ -284,9 +287,18 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
             value={pinnedIds.includes(report.id)}
             disabled={
               !pinnedIds.includes(report.id) &&
-              pinnedIds.length >= MAX_PINNED_CUSTOM_REPORTS
+              countLivePins(
+                pinnedIds,
+                list.reports.map((item) => item.id)
+              ) >= MAX_PINNED_CUSTOM_REPORTS
             }
-            onValueChange={(value) => setCustomReportPinned(report.id, value)}
+            onValueChange={(value) =>
+              setCustomReportPinned(
+                report.id,
+                value,
+                list.reports.map((item) => item.id)
+              )
+            }
           />
         </View>
 

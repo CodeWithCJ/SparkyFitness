@@ -34,8 +34,8 @@ const CustomReportTrendPage: React.FC<CustomReportTrendPageProps> = ({
   );
   const data = useCustomReportRows({ report, startDate, endDate });
   const unitById = useMemo(
-    () => customReportUnitsById(report.config, data.units),
-    [report.config, data.units]
+    () => customReportUnitsById(report.config, data.units, t),
+    [report.config, data.units, t]
   );
 
   const message = data.serverTooOld
