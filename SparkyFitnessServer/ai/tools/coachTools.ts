@@ -91,11 +91,18 @@ async function getHealthSummary(
     startDate,
     end
   );
-  const heart = await coachRepository.getHeartVitalsInRange(
-    userId,
-    startDate,
-    end
-  );
+  // A failure confined to the heart vitals read leaves those values null
+  // instead of withholding the rest of the summary.
+  const heart = await coachRepository
+    .getHeartVitalsInRange(userId, startDate, end)
+    .catch((error: unknown) => {
+      log('warn', '[Coach Tool] getHealthSummary heart vitals failed:', error);
+      return {
+        avg_resting_heart_rate: null,
+        avg_hrv: null,
+        avg_workout_heart_rate: null,
+      };
+    });
   // Resolved rather than summed: a device "Active Calories" row already contains the
   // logged workouts beside it, so SUM(calories_burned) overstates the period.
   const resolvedBurned = await getResolvedExerciseCaloriesTotal(
