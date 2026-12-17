@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -147,6 +148,24 @@ def _int(value: Any, default: int) -> int:
         return default
 
 
+def _rest_seconds(value: Any) -> int:
+    """Rest between sets: a missing value takes the default, an explicit 0 means no rest."""
+    if value is None:
+        return DEFAULT_REST_SECONDS
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return DEFAULT_REST_SECONDS
+
+
+def garmin_workout_name(name: str) -> str:
+    """Garmin's 80-character limit, keeping long names that start alike distinct."""
+    if len(name) <= 80:
+        return name
+    digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
+    return f"{name[:71].rstrip()}-{digest}"
+
+
 def _sets_signature(s: dict[str, Any]) -> tuple:
     return (s.get("reps"), s.get("weight_kg"), s.get("duration_seconds"), s.get("rest_seconds"))
 
@@ -181,7 +200,7 @@ def build_strength_workout(
                 run += 1
             current = sets[index]
             weight = current.get("weight_kg") or None
-            rest = _int(current.get("rest_seconds"), DEFAULT_REST_SECONDS)
+            rest = _rest_seconds(current.get("rest_seconds"))
             duration = current.get("duration_seconds")
             is_last_block = index + run >= len(sets) and exercise is exercises[-1]
 
@@ -194,7 +213,7 @@ def build_strength_workout(
                     )
                     order += 1
                     total_seconds += int(duration)
-                    if not (is_last_block and rep == run - 1):
+                    if rest > 0 and not (is_last_block and rep == run - 1):
                         steps.append(create_strength_rest_step(float(rest), order))
                         order += 1
                         total_seconds += rest
@@ -206,7 +225,7 @@ def build_strength_workout(
                 )
                 order += 1
                 total_seconds += 40
-                if not is_last_block:
+                if rest > 0 and not is_last_block:
                     steps.append(create_strength_rest_step(float(rest), order))
                     order += 1
                     total_seconds += rest
@@ -228,7 +247,7 @@ def build_strength_workout(
             index += run
 
     workout = StrengthWorkout(
-        workoutName=name[:80],
+        workoutName=garmin_workout_name(name),
         estimatedDurationInSecs=int(total_seconds),
         workoutSegments=[
             WorkoutSegment(segmentOrder=1, sportType=STRENGTH_SPORT_TYPE, workoutSteps=steps)

@@ -5,7 +5,7 @@ from pathlib import Path
 GARMIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GARMIN_DIR))
 
-from strength import build_strength_workout, match_garmin_exercise
+from strength import build_strength_workout, garmin_workout_name, match_garmin_exercise
 
 
 def steps_of(workout):
@@ -99,6 +99,23 @@ class BuildStrengthWorkoutTests(unittest.TestCase):
         self.assertEqual(steps[-1]["description"], "Zzz Madeup")
         orders = [s["stepOrder"] for s in steps]
         self.assertEqual(orders, sorted(set(orders)))
+
+    def test_long_names_that_start_alike_stay_distinct(self):
+        short = "Upper body"
+        a = "x" * 90 + "A"
+        b = "x" * 90 + "B"
+        self.assertEqual(garmin_workout_name(short), short)
+        self.assertLessEqual(len(garmin_workout_name(a)), 80)
+        self.assertNotEqual(garmin_workout_name(a), garmin_workout_name(b))
+        self.assertEqual(garmin_workout_name(a), garmin_workout_name(a))
+
+    def test_an_explicit_zero_rest_adds_no_rest_step(self):
+        sets = [{"reps": 8, "rest_seconds": 0}]
+        workout = build_strength_workout(
+            "x", [{"name": "Squat", "sets": sets}, {"name": "Deadlift", "sets": sets}]
+        )
+        keys = [s.get("stepType", {}).get("stepTypeKey") for s in steps_of(workout)]
+        self.assertNotIn("rest", keys)
 
     def test_rejects_an_empty_workout(self):
         with self.assertRaises(ValueError):

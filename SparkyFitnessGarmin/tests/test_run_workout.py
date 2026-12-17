@@ -65,6 +65,22 @@ class BuildRunningWorkoutTests(unittest.TestCase):
         self.assertEqual(step["targetType"]["workoutTargetTypeKey"], "heart.rate.zone")
         self.assertEqual((step["targetValueOne"], step["targetValueTwo"]), (130, 145))
 
+    def test_recovery_with_a_heart_rate_band_stays_a_recovery_step(self):
+        workout = build_running_workout(
+            "Easy",
+            [
+                {
+                    "kind": "recovery",
+                    "seconds": 90,
+                    "heart_rate_min_bpm": 110,
+                    "heart_rate_max_bpm": 125,
+                }
+            ],
+        )
+        step = steps_of(workout)[0]
+        self.assertEqual(step["stepType"]["stepTypeKey"], "recovery")
+        self.assertEqual(step["targetType"]["workoutTargetTypeKey"], "heart.rate.zone")
+
     def test_walk_goes_up_as_a_running_type_workout_and_says_so(self):
         workout = build_running_workout(
             "Brisk", [{"kind": "work", "seconds": 600}], activity="walk"

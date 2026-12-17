@@ -28,7 +28,10 @@ def find_workout_id(garmin: Any, name: str) -> int | str | None:
                 return workout["workoutId"]
         if not workouts or len(workouts) < PAGE:
             return None
-    return None
+    # Never report "not found" past the pages we read: that would upload a copy.
+    raise ValueError(
+        f"Could not tell whether the workout already exists: more than {MAX_PAGES * PAGE} workouts on Garmin Connect."
+    )
 
 
 def is_scheduled(garmin: Any, workout_id: int | str, day: str) -> bool:

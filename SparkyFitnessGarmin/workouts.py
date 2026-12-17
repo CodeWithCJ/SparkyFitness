@@ -77,25 +77,18 @@ def _build_step(step: dict[str, Any], order: int, indoor: bool = False):
             return create_distance_interval_step(float(meters), order, **target)
         return create_interval_step(seconds, order, **target)
     if kind == "warmup":
-        built = (
-            create_interval_step(seconds, order, **target)
-            if target
-            else create_warmup_step(seconds, order)
-        )
+        built = create_warmup_step(seconds, order)
     elif kind == "cooldown":
-        built = (
-            create_interval_step(seconds, order, **target)
-            if target
-            else create_cooldown_step(seconds, order)
-        )
+        built = create_cooldown_step(seconds, order)
     elif kind == "recovery":
-        built = (
-            create_interval_step(seconds, order, **target)
-            if target
-            else create_recovery_step(seconds, order)
-        )
+        built = create_recovery_step(seconds, order)
     else:
         raise ValueError(f"Unknown step kind: {kind}")
+    if target:
+        # Keep the step's own kind; only its target changes.
+        built.targetType = target["target_type"]
+        built.targetValueOne = target["target_value_one"]
+        built.targetValueTwo = target["target_value_two"]
     if meters:
         built.endCondition = dict(_DISTANCE_END)
         built.endConditionValue = float(meters)

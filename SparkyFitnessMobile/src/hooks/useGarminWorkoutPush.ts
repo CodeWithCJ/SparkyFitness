@@ -10,6 +10,8 @@ import {
 } from '../services/api/garminApi';
 import { addLog } from '../services/LogService';
 import { garminLinkedQueryKey } from './queryKeys';
+import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { formatDateWithYear } from '../utils/dayLabel';
 import { rememberProgramSentToGarmin } from './useGarminProgramSent';
 
 /**
@@ -24,6 +26,8 @@ export function useGarminLinked(): boolean {
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
+  // Linking Garmin elsewhere (the web) should show here when the person returns.
+  useRefetchOnFocus(query.refetch, true);
   return query.data === true;
 }
 
@@ -168,19 +172,23 @@ export function useSendStrengthPlanToGarmin() {
         text2:
           unmatched.length > 0
             ? t('garminPush.planSentUnmatched', {
-                days,
-                from: result.from,
-                to: result.to,
+                count: days,
+                from: formatDateWithYear(result.from),
+                to: formatDateWithYear(result.to),
                 exercises: unmatched.join(', '),
-                defaultValue:
-                  '{{days}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.',
+                defaultValue_one:
+                  '{{count}} workout from {{from}} to {{to}} is on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.',
+                defaultValue_other:
+                  '{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.',
               })
             : t('garminPush.planSentHint', {
-                days,
-                from: result.from,
-                to: result.to,
-                defaultValue:
-                  '{{days}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.',
+                count: days,
+                from: formatDateWithYear(result.from),
+                to: formatDateWithYear(result.to),
+                defaultValue_one:
+                  '{{count}} workout from {{from}} to {{to}} is on your Garmin calendar and will reach your watch with its next sync.',
+                defaultValue_other:
+                  '{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.',
               }),
       });
     },

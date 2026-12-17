@@ -230,7 +230,11 @@ function toGarminStrengthExercises(
       reps: set.reps && set.reps > 0 ? set.reps : null,
       weight_kg: set.weight && set.weight > 0 ? set.weight : null,
       duration_seconds: set.duration && set.duration > 0 ? set.duration : null,
-      rest_seconds: set.rest_time && set.rest_time > 0 ? set.rest_time : null,
+      // An explicit 0 means no rest; a blank (null) takes the builder's default.
+      rest_seconds:
+        typeof set.rest_time === 'number' && set.rest_time >= 0
+          ? set.rest_time
+          : null,
     })),
   }));
 }
@@ -355,7 +359,14 @@ export async function pushWorkoutPlanToGarmin(
     const end = planDay(plan.end_date);
     const last = end && compareDays(end, horizon) < 0 ? end : horizon;
     for (const a of plan.assignments ?? []) {
-      if (\n        a.workout_preset_id === null ||\n        a.workout_preset_id === undefined ||\n        a.day_of_week === null ||\n        a.day_of_week === undefined\n      ) {\n        continue;\n      }
+      if (
+        a.workout_preset_id === null ||
+        a.workout_preset_id === undefined ||
+        a.day_of_week === null ||
+        a.day_of_week === undefined
+      ) {
+        continue;
+      }
       const key = String(a.workout_preset_id);
       const days = daysByPreset.get(key) ?? new Set<string>();
       for (

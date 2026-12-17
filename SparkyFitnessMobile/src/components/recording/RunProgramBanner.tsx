@@ -98,6 +98,8 @@ const RunProgramBanner: React.FC<{
   // The server sends the program's next workout, so only offer it for that one.
   const offerSend =
     isToday && garminLinked && !alreadySent && run.index === status.done;
+  // A week needs run days; without them the server would send only today's.
+  const offerWeek = offerSend && schedule.days.length > 0;
   const logged = isToday
     ? findLoggedRun(exerciseEntries, minutes, status.program.activity)
     : null;
@@ -260,7 +262,7 @@ const RunProgramBanner: React.FC<{
           })}
         </Button>
       ) : null}
-      {offerSend ? (
+      {offerWeek ? (
         <Button
           variant="outline"
           className="mt-2"

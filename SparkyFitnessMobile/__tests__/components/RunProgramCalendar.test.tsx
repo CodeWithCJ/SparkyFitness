@@ -124,6 +124,20 @@ test('hides the send buttons when Garmin is not linked', () => {
   expect(screen.queryByTestId('run-program-send-all-to-garmin')).toBeNull();
 });
 
+test('leaves the send buttons out while the program is switched off', () => {
+  mockGarminLinked.mockReturnValue(true);
+  render(
+    <RunProgramCalendar
+      status={status}
+      schedule={days}
+      doneDay={null}
+      today={today}
+      enabled={false}
+    />
+  );
+  expect(screen.queryByTestId('run-program-send-all-to-garmin')).toBeNull();
+});
+
 test('says when the program was already sent to Garmin', () => {
   mockGarminLinked.mockReturnValue(true);
   mockSentThrough = '2026-11-20';

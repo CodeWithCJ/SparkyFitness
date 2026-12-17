@@ -39,9 +39,11 @@ const RunProgramCalendar: React.FC<{
   doneDay: string | null;
   /** Today, YYYY-MM-DD. */
   today: string;
+  /** False while the program is switched off: the server sends nothing then. */
+  enabled?: boolean;
   /** Moves the place in the program to this workout (a catch-up). */
   onCatchUp?: (next: number) => void;
-}> = ({ status, schedule, doneDay, today, onCatchUp }) => {
+}> = ({ status, schedule, doneDay, today, enabled = true, onCatchUp }) => {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const garminLinked = useGarminLinked();
@@ -179,7 +181,7 @@ const RunProgramCalendar: React.FC<{
                 'A workout you miss is not skipped: the dates after it move along.',
             })}
           </Text>
-          {garminLinked && schedule.days.length > 0 ? (
+          {garminLinked && enabled && schedule.days.length > 0 ? (
             <View className="mt-3">
               {sentThrough ? (
                 <Text

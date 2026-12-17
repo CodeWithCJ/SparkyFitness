@@ -8,6 +8,7 @@ import {
   completeRunProgramWorkoutBodySchema,
   instantToDay,
   ProgramAdjustError,
+  programActivity,
   ProgramRealignStaleError,
   rateRunProgramWorkoutBodySchema,
   realignInputFromProgram,
@@ -97,7 +98,7 @@ router.get('/next', async (req, res, next) => {
       workout: {
         program_id: program.program_id,
         program_name: program.name,
-        activity: program.activity ?? 'run',
+        activity: program.activity ?? programActivity(program.program_id),
         index: program.next_index,
         total: program.workouts.length,
         week: due.week,

@@ -71,6 +71,8 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
   // The server sends the program's next workout, so only offer it for that one.
   const offerSend =
     isToday && garminLinked && !alreadySent && run.index === status.done;
+  // A week needs run days; without them the server would send only today's.
+  const offerWeek = offerSend && schedule.days.length > 0;
   const minutes = planMinutes(workout.plan);
   const title = status.program.custom
     ? customWorkoutTitle(t, workout)
@@ -121,7 +123,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
           <Button
             size="sm"
             variant="outline"
-            disabled={pushToGarmin.isPending}
+            disabled={pushToGarmin.isPending || complete.isPending}
             onClick={() => pushToGarmin.mutate({ date: today })}
           >
             <Watch className="mr-1.5 h-3.5 w-3.5" />
@@ -132,7 +134,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
           <Button
             size="sm"
             variant="outline"
-            disabled={pushToGarmin.isPending}
+            disabled={pushToGarmin.isPending || complete.isPending}
             title={t(
               'trainingPrograms.banner.sendTreadmillHint',
               'Leaves pace targets off and keeps heart-rate targets. Indoors the watch estimates pace from its accelerometer, which is rough until it has calibrated on a few outdoor runs, and less accurate if you hold the handrails.'
@@ -145,11 +147,11 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
             )}
           </Button>
         ) : null}
-        {offerSend ? (
+        {offerWeek ? (
           <Button
             size="sm"
             variant="outline"
-            disabled={pushWeekToGarmin.isPending}
+            disabled={pushWeekToGarmin.isPending || complete.isPending}
             title={t(
               'trainingPrograms.banner.sendWeekHint',
               'Puts the workouts your program schedules in the next 7 days on your Garmin calendar. Sending again replaces them instead of adding copies.'
@@ -174,7 +176,11 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
           <Button
             size="sm"
             variant="outline"
-            disabled={complete.isPending}
+            disabled={
+              complete.isPending ||
+              pushToGarmin.isPending ||
+              pushWeekToGarmin.isPending
+            }
             onClick={() =>
               complete.mutate({
                 index: run.index,

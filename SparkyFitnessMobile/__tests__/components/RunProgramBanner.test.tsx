@@ -273,7 +273,10 @@ test('does not repeat the load offer right after the plan was changed', () => {
   expect(screen.queryByText(/jumped well above/)).toBeNull();
 });
 
+const everyDay = { days: [0, 1, 2, 3, 4, 5, 6], startDay: null, endDay: null };
+
 test('offers Send to Garmin only when Garmin is linked', () => {
+  mockedProgram.mockReturnValue(program({ schedule: everyDay }));
   const { rerender } = render(
     <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
   );
@@ -291,9 +294,19 @@ test('offers Send to Garmin only when Garmin is linked', () => {
   expect(mockSendWeekToGarmin).toHaveBeenCalledWith(false);
 });
 
+test('leaves the week button out when no run days are chosen', () => {
+  mockGarminLinked = true;
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  expect(screen.getByTestId('run-program-send-to-garmin')).toBeTruthy();
+  expect(screen.queryByTestId('run-program-send-week-to-garmin')).toBeNull();
+});
+
 test('hides the Garmin buttons once the whole program was sent', () => {
   mockGarminLinked = true;
   mockSentThrough = today;
+  mockedProgram.mockReturnValue(program({ schedule: everyDay }));
   render(
     <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
   );
