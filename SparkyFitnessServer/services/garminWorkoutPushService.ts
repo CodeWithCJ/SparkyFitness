@@ -333,6 +333,8 @@ const PLAN_MAX_DAYS = 300;
 const PLAN_MAX_SETS = 1500;
 /** Stored assignments a plan push will read before refusing the plan. */
 const PLAN_MAX_ASSIGNMENTS = 500;
+/** Active weekly plans a push will read before refusing. */
+const PLAN_MAX_PLANS = 20;
 
 /** A stored date as YYYY-MM-DD, whether the driver gave text or a Date. */
 function planDay(value: string | Date | null | undefined): string | null {
@@ -377,6 +379,8 @@ export async function pushWorkoutPlanToGarmin(
     );
   }
 
+  plans = plans.filter((plan) => (plan.assignments?.length ?? 0) > 0);
+  if (plans.length > PLAN_MAX_PLANS) return { status: 'too_large' };
   if (
     plans.reduce((sum, plan) => sum + (plan.assignments?.length ?? 0), 0) >
     PLAN_MAX_ASSIGNMENTS
