@@ -1872,11 +1872,18 @@ async function getExerciseHistory(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
+async function importExercisesFromCSV(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  authenticatedUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  filePath: any,
+  options: { signal?: AbortSignal } = {}
+) {
   let createdCount = 0;
   let updatedCount = 0;
   let failedCount = 0;
   const failedRows = [];
+  const imageDeadlineAt = Date.now() + 120_000;
   try {
     const fileContent = fs.readFileSync(filePath, 'utf8');
     // parseCsv (shared, not a raw papa.parse call) so delimiter detection
@@ -1915,6 +1922,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
       }
     }
     for (let i = 0; i < data.length; i++) {
+      if (options.signal?.aborted) break;
       if (warningRowIndices.has(i)) continue;
       const row = data[i];
       try {
@@ -1972,10 +1980,13 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
           const localImagePaths = [];
           const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
           for (const imageUrl of imageUrls) {
+            if (options.signal?.aborted || Date.now() >= imageDeadlineAt) break;
             try {
               const localPath = await downloadImage(
                 imageUrl,
-                exerciseFolderName
+                exerciseFolderName,
+                'exercises',
+                { deadlineAt: imageDeadlineAt, signal: options.signal }
               );
               localImagePaths.push(localPath);
             } catch (imgError) {
@@ -2964,15 +2975,18 @@ async function importExercisesFromJson(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  exercisesArray: any
+  exercisesArray: any,
+  options: { signal?: AbortSignal } = {}
 ) {
   let createdCount = 0;
   let updatedCount = 0;
   let failedCount = 0;
   const failedRows = [];
   const duplicates = [];
+  const imageDeadlineAt = Date.now() + 120_000;
   assertImportImageLimits(exercisesArray);
   for (const exerciseData of exercisesArray) {
+    if (options.signal?.aborted) break;
     try {
       const exerciseName = exerciseData.name ? exerciseData.name.trim() : null;
       if (!exerciseName) {
@@ -3037,8 +3051,14 @@ async function importExercisesFromJson(
         const localImagePaths = [];
         const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
         for (const imageUrl of imageUrls) {
+          if (options.signal?.aborted || Date.now() >= imageDeadlineAt) break;
           try {
-            const localPath = await downloadImage(imageUrl, exerciseFolderName);
+            const localPath = await downloadImage(
+              imageUrl,
+              exerciseFolderName,
+              'exercises',
+              { deadlineAt: imageDeadlineAt, signal: options.signal }
+            );
             localImagePaths.push(localPath);
           } catch (imgError) {
             log(

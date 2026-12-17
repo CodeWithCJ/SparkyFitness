@@ -3,6 +3,9 @@ import type { ProviderSearchResult } from '../../services/externalFoodSearchServ
 import customFoodSourceService, {
   CustomFoodSourceError,
 } from '../../services/customFoodSourceService.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
+
+export const customSearchRateLimiter = createUserRateLimiter(60, 60_000);
 
 async function searchCustom(
   ctx: Parameters<FoodProviderAdapter['search']>[0],
@@ -15,6 +18,14 @@ async function searchCustom(
       foods: [],
       pagination: { page, pageSize, totalCount: 0, hasMore: false },
     };
+  }
+
+  const retryAfter = customSearchRateLimiter.hit(ctx.credentialUserId);
+  if (retryAfter > 0) {
+    throw new CustomFoodSourceError(
+      'Too many custom food source searches. Please try again shortly.',
+      429
+    );
   }
 
   const config = await customFoodSourceService.getFullConfig();

@@ -360,11 +360,35 @@ function hasConfiguredHeaders(config: Pick<CustomFoodSourceConfig, 'headers'>) {
   return Object.keys(config.headers ?? {}).length > 0;
 }
 
+function assertTemplatePathHasNoDotSegments(template: string): void {
+  const schemeMatch = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.exec(template);
+  const authorityStart = schemeMatch ? schemeMatch[0].length : 0;
+  const rest = template.slice(authorityStart);
+  const delimiter = rest.search(/[/?#]/);
+  if (delimiter === -1) return;
+  const pathPart = rest.slice(delimiter).split(/[?#]/, 1)[0];
+  for (const segment of pathPart.replace(/\\/g, '/').split('/')) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      decoded = segment;
+    }
+    if (decoded === '.' || decoded === '..') {
+      throw new CustomFoodSourceError(
+        'Custom food source URL must not contain dot path segments.',
+        400
+      );
+    }
+  }
+}
+
 export async function validateCustomFoodSourceUrlTemplate(
   searchUrlTemplate: string,
   options?: { hasHeaders?: boolean }
 ): Promise<void> {
   assertQueryPlaceholderOutsideAuthority(searchUrlTemplate);
+  assertTemplatePathHasNoDotSegments(searchUrlTemplate);
   const policy = await resolveNetworkPolicy();
   const sampleUrl = searchUrlTemplate
     .split('{{query}}')
@@ -627,12 +651,12 @@ function buildRequest(
   body?: string;
 } {
   assertQueryPlaceholderOutsideAuthority(config.searchUrlTemplate);
+  assertTemplatePathHasNoDotSegments(config.searchUrlTemplate);
   const encodedQuery = encodeURIComponent(query);
   const method = config.method === 'POST' ? 'POST' : 'GET';
+  const pathQuerySentinel = '__SPARKY_QUERY_PLACEHOLDER__';
   const configuredUrl = parseOutboundHttpUrl(
-    config.searchUrlTemplate
-      .split('{{query}}')
-      .join(encodeURIComponent('apple'))
+    config.searchUrlTemplate.split('{{query}}').join(pathQuerySentinel)
   );
   const targetUrl = config.searchUrlTemplate
     .split('{{query}}')
@@ -643,6 +667,17 @@ function buildRequest(
       'Custom food source URL must resolve to the configured origin.',
       400
     );
+  }
+  if (configuredUrl.pathname.includes(pathQuerySentinel)) {
+    const expectedPath = configuredUrl.pathname
+      .split(pathQuerySentinel)
+      .join(encodedQuery);
+    if (url.pathname !== expectedPath) {
+      throw new CustomFoodSourceError(
+        'Custom food source query must not change the configured URL path.',
+        400
+      );
+    }
   }
   if (hasConfiguredHeaders(config) && url.protocol !== 'https:') {
     throw new CustomFoodSourceError(

@@ -16,6 +16,10 @@ import customFoodSourceService, {
   validateCustomFoodSourceUrlTemplate,
 } from '../services/customFoodSourceService.js';
 import adminCustomFoodSourceRoutes from '../routes/adminCustomFoodSourceRoutes.js';
+import {
+  customFoodSourceAdapter,
+  customSearchRateLimiter,
+} from '../integrations/foodProviders/customFoodSourceAdapter.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -419,6 +423,47 @@ describe('custom food source requests', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('rejects a query that would collapse the configured URL path', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    for (const query of ['..', '.']) {
+      await expect(
+        searchCustomFoodSource(
+          baseConfig({
+            searchUrlTemplate: 'https://93.184.216.34/api/foods/{{query}}',
+          }),
+          query
+        )
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('still interpolates a normal query into a path placeholder', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    await searchCustomFoodSource(
+      baseConfig({
+        searchUrlTemplate: 'https://93.184.216.34/api/foods/{{query}}',
+      }),
+      'apple pie'
+    );
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'https://93.184.216.34/api/foods/apple%20pie'
+    );
+  });
+
+  it('rejects a template with dot path segments at save validation', async () => {
+    await expect(
+      validateCustomFoodSourceUrlTemplate(
+        'https://93.184.216.34/api/../admin?q={{query}}'
+      )
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   it('requires HTTPS when configured headers are sent, but allows plain HTTP without them', async () => {
     await expect(
       validateCustomFoodSourceUrlTemplate(
@@ -745,6 +790,36 @@ describe('admin custom food source routes', () => {
       });
     expect(response.status).toBe(403);
     expect(response.body.error).toMatch(/not allowed/i);
+  });
+});
+
+describe('custom food source adapter rate limit', () => {
+  beforeEach(() => {
+    customSearchRateLimiter.reset();
+  });
+
+  it('limits searches per authenticated actor before loading config', async () => {
+    const now = Date.now();
+    for (let i = 0; i < 60; i++) {
+      customSearchRateLimiter.hit('actor-1', now);
+    }
+    const getFullConfigSpy = vi.spyOn(customFoodSourceService, 'getFullConfig');
+
+    await expect(
+      customFoodSourceAdapter.search(
+        {
+          userId: 'profile-1',
+          credentialUserId: 'actor-1',
+          credentials: {},
+          language: 'en',
+          autoScale: true,
+        },
+        'apple',
+        1,
+        20
+      )
+    ).rejects.toMatchObject({ status: 429 });
+    expect(getFullConfigSpy).not.toHaveBeenCalled();
   });
 });
 

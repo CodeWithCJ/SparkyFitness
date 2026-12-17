@@ -40,6 +40,7 @@ function domainUploadsDir(domain: ImageDomain): string {
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_REDIRECTS = 5;
+const DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS = 30_000;
 const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
   ['image/png', ['.png']],
   ['image/jpeg', ['.jpg', '.jpeg']],
@@ -50,27 +51,35 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 async function fetchImageResponse(
   imageUrl: string,
-  deadlineAt?: number
+  deadlineAt?: number,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
   let currentUrl = imageUrl;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    let signal: AbortSignal | undefined;
-    if (deadlineAt !== undefined) {
-      const remainingMs = deadlineAt - Date.now();
-      if (remainingMs <= 0) {
-        throw new Error('[imageDownloader] Image download deadline exceeded');
-      }
-      signal = AbortSignal.timeout(remainingMs);
+    const timeoutSignal = AbortSignal.timeout(
+      Math.max(
+        0,
+        (deadlineAt ?? Date.now() + DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS) -
+          Date.now()
+      )
+    );
+    const signal = externalSignal
+      ? AbortSignal.any([timeoutSignal, externalSignal])
+      : timeoutSignal;
+    if (deadlineAt !== undefined && deadlineAt - Date.now() <= 0) {
+      throw new Error('[imageDownloader] Image download deadline exceeded');
     }
     let response: Response;
     try {
-      response = await guardedFetch(
-        currentUrl,
-        signal ? { signal } : undefined
-      );
+      response = await guardedFetch(currentUrl, { signal });
     } catch (error) {
-      if (signal?.aborted) {
+      if (externalSignal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted', {
+          cause: error,
+        });
+      }
+      if (timeoutSignal.aborted) {
         throw new Error('[imageDownloader] Image download deadline exceeded', {
           cause: error,
         });
@@ -158,6 +167,7 @@ interface DownloadImageOptions {
   deadlineAt?: number;
   maxBytes?: number;
   onBytes?: (bytes: number) => void;
+  signal?: AbortSignal;
 }
 
 async function downloadImage(
@@ -166,7 +176,9 @@ async function downloadImage(
   domain: ImageDomain = 'exercises',
   options: DownloadImageOptions = {}
 ): Promise<string> {
-  if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt) {
+  const deadlineAt =
+    options.deadlineAt ?? Date.now() + DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS;
+  if (Date.now() >= deadlineAt) {
     throw new Error('[imageDownloader] Image download deadline exceeded');
   }
   const maxBytes = Math.min(
@@ -183,7 +195,11 @@ async function downloadImage(
   await ensureUploadsDir(domain);
 
   try {
-    const response = await fetchImageResponse(imageUrl, options.deadlineAt);
+    const response = await fetchImageResponse(
+      imageUrl,
+      deadlineAt,
+      options.signal
+    );
     if (!response.ok) {
       throw new Error(
         `[imageDownloader] Upstream returned status ${response.status}`
@@ -219,10 +235,10 @@ async function downloadImage(
     async function* enforceSizeLimit(chunks: AsyncIterable<Buffer>) {
       for await (const chunk of chunks) {
         options.onBytes?.(chunk.length);
-        if (
-          options.deadlineAt !== undefined &&
-          Date.now() >= options.deadlineAt
-        ) {
+        if (options.signal?.aborted) {
+          throw new Error('[imageDownloader] Image download aborted');
+        }
+        if (Date.now() >= deadlineAt) {
           throw new Error('[imageDownloader] Image download deadline exceeded');
         }
         downloaded += chunk.length;
