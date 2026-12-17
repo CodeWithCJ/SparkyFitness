@@ -110,7 +110,7 @@ const WheelPicker: React.FC<Props> = ({
       index++;
     }
 
-    const nextValue = options[index]?.value || 0;
+    const nextValue = options[index]?.value ?? 0;
     if (index !== selectedIndex && nextValue !== lastEmittedValueRef.current) {
       lastEmittedValueRef.current = nextValue;
       handledUserScroll.current = true;

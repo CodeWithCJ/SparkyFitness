@@ -44,7 +44,8 @@ import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
-import { dateTypeToDate } from './TimeSheet';
+import { dateToTimeString, dateTypeToDate } from './TimeSheet';
+import TimeWheel, { applyTimeToDate, mergeCalendarDate } from './TimeWheel';
 import { addLog } from '../services/LogService';
 import type { FastingLog } from '../types/fasting';
 
@@ -370,30 +371,30 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
       onChange: (payload: { date: DateType }) => void
     ) => (
       <View className="mt-2">
-        {/* Calendar for the date. `timePicker` keeps the time-of-day when a day
-            is tapped (otherwise the library zeroes it). */}
+        {/* Calendar for the date; preserve the selected time-of-day when tapping a day. */}
         <DateTimePicker
           mode="single"
           date={value}
-          timePicker
-          onChange={onChange}
+          onChange={({ date }) => {
+            const picked = dateTypeToDate(date);
+            if (picked && !Number.isNaN(picked.getTime())) {
+              onChange({ date: mergeCalendarDate(value, picked) });
+            }
+          }}
           components={pickerComponents}
           styles={pickerStyles}
         />
-        {/* Dedicated time wheel below the calendar, sharing the same value. */}
+        {/* Dedicated wrapping time wheel below the calendar, sharing the same value. */}
         <View className="border-t border-border-subtle mt-1 pt-2">
           <Text className="text-xs font-semibold uppercase text-text-muted tracking-wide mb-1 px-1">
             {t('fastingEdit.time', { defaultValue: 'Time' })}
           </Text>
-          <DateTimePicker
-            mode="single"
-            date={value}
-            timePicker
-            initialView="time"
-            hideHeader
+          <TimeWheel
+            value={dateToTimeString(value)}
             use12Hours={use12Hours}
-            onChange={onChange}
-            styles={pickerStyles}
+            onChange={(hhmm) =>
+              onChange({ date: applyTimeToDate(value, hhmm) })
+            }
           />
         </View>
       </View>
