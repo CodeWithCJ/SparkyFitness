@@ -602,7 +602,10 @@ export function extractGarminTelemetryFields(
     avg_power_watts: firstNum(activity, ['avgPower', 'averagePower', 'power']),
     max_power_watts: firstNum(activity, ['maxPower']),
     normalized_power_watts: firstNum(activity, ['normPower']),
-    training_load: firstNum(activity, ['activityTrainingLoad', 'training_load']),
+    training_load: firstNum(activity, [
+      'activityTrainingLoad',
+      'training_load',
+    ]),
     aerobic_training_effect: firstNum(activity, ['aerobicTrainingEffect']),
     anaerobic_training_effect: firstNum(activity, ['anaerobicTrainingEffect']),
     ground_contact_time_ms: firstNum(activity, ['avgGroundContactTime']),
