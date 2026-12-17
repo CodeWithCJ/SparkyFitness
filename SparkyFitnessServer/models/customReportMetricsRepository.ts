@@ -461,13 +461,31 @@ const SLEEP_EXPR_SQL: Record<SleepMetricExpr, string> = {
   lowestSpo2: 'lowest_spo2_value',
 };
 
+/**
+ * A night a source did not stage (#4126) has 0 deep, REM and light sleep. Its
+ * stage metrics are no data, not zero, as in the apps' stage averages.
+ */
+const STAGE_METRIC_GUARD: Partial<Record<SleepMetricExpr, string>> = {
+  deepSleepMinutes: 'deep_sleep_seconds',
+  remSleepMinutes: 'rem_sleep_seconds',
+  lightSleepMinutes: 'light_sleep_seconds',
+};
+const HAS_MEASURED_STAGES_SQL =
+  'COALESCE(deep_sleep_seconds, 0) + COALESCE(light_sleep_seconds, 0) + COALESCE(rem_sleep_seconds, 0) > 0';
+
 export async function getSleepMetricDays(
   userId: string,
   metric: SleepMetricExpr,
   from: string,
   to: string
 ): Promise<DaySeries> {
-  const expr = SLEEP_EXPR_SQL[metric];
+  const column = SLEEP_EXPR_SQL[metric];
+  // The day's main sleep is still chosen on the stored column, so an unstaged
+  // night reads as no data rather than handing the day to a staged nap.
+  const expr = STAGE_METRIC_GUARD[metric]
+    ? `CASE WHEN ${HAS_MEASURED_STAGES_SQL} THEN ${column} END`
+    : column;
+  const filter = STAGE_METRIC_GUARD[metric] ?? column;
   // lowestSpo2 takes the minimum across all sleep entries on that day; all other
   // sleep metrics read the day's main sleep entry via MAIN_SLEEP_ORDER_SQL.
   const sql =
@@ -475,7 +493,7 @@ export async function getSleepMetricDays(
       ? `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, MIN(${expr}) AS value
            FROM sleep_entries
           WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-            AND (${expr}) IS NOT NULL
+            AND (${filter}) IS NOT NULL
           GROUP BY entry_date
           ORDER BY entry_date ASC`
       : `SELECT DISTINCT ON (entry_date)
@@ -483,7 +501,7 @@ export async function getSleepMetricDays(
                 (${expr}) AS value
            FROM sleep_entries
           WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-            AND (${expr}) IS NOT NULL
+            AND (${filter}) IS NOT NULL
           ORDER BY ${MAIN_SLEEP_ORDER_SQL}`;
   const rows = await query<{ day: string; value: Numeric | null }>(
     userId,

@@ -42,6 +42,12 @@ import {
 } from '../utils/gpsRecording';
 import { intervalPosition, appleWorkoutZonesFromWire } from '@workspace/shared';
 import { usePreferences } from './usePreferences';
+import { useWatchConnectivity } from './useWatchConnectivity';
+import {
+  finiteNumberOr,
+  finiteNumberOrUndefined,
+  isWatchPairedForSend,
+} from '../utils/watchPayload';
 
 /** How often the watch's distance and pace are refreshed while recording. */
 const LIVE_STATS_INTERVAL_MS = 3000;
@@ -57,7 +63,14 @@ type WatchStatus = WatchRecordingStatePayload['status'];
  * Mounted headlessly (see `WatchWorkoutGate`), so controls from the wrist work
  * with the recording screen closed.
  */
-export function useWatchRecordingBridge(enabled: boolean): void {
+export function useWatchRecordingBridge(
+  enabled: boolean,
+  outboundEnabled: boolean = true
+): void {
+  const { isSupported, isPaired } = useWatchConnectivity(
+    enabled && outboundEnabled
+  );
+  const outboundActive = enabled && outboundEnabled && isSupported && isPaired;
   const { t } = useTranslation();
   const { preferences } = usePreferences();
   const unit: 'km' | 'mi' =
@@ -102,27 +115,33 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       status === 'recording'
         ? currentPaceSecondsPerUnit(points, unitMeters)
         : null;
-    const distanceMeters = summarizeRecording(points).distanceMeters;
+    const distanceMeters = finiteNumberOr(
+      summarizeRecording(points).distanceMeters,
+      0
+    );
     const state: WatchRecordingStatePayload = {
       sessionId: session.id,
       activity: session.activity,
       indoor: session.indoor === true,
       status,
-      startedAt: session.startedAt,
-      pausedMs: session.pausedMs,
+      startedAt: finiteNumberOr(session.startedAt, 0),
+      pausedMs: finiteNumberOr(session.pausedMs, 0),
       distanceMeters: Math.round(distanceMeters),
       distanceUnit: unitRef.current,
       lapCount: session.laps?.length ?? 0,
       sentAt: Date.now(),
     };
-    if (session.status === 'paused' && session.pausedAt != null) {
-      state.pausedAt = session.pausedAt;
+    const pausedAt = finiteNumberOrUndefined(session.pausedAt);
+    if (session.status === 'paused' && pausedAt !== undefined) {
+      state.pausedAt = pausedAt;
     }
     if (status === 'finished') {
       // Frozen clock: the watch computes elapsed from these two.
-      state.pausedAt = session.finishedAt ?? Date.now();
+      state.pausedAt = finiteNumberOr(session.finishedAt, Date.now());
     }
-    if (pace != null) state.paceSeconds = Math.round(pace);
+    if (pace != null && Number.isFinite(pace)) {
+      state.paceSeconds = Math.round(pace);
+    }
     if (session.intervals && status !== 'finished') {
       const position = intervalPosition(
         session.intervals.plan,
@@ -131,9 +150,10 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       );
       if (position) {
         const translate = tRef.current;
-        state.intervalIndex = position.done
-          ? session.intervals.plan.steps.length
-          : position.index;
+        const intervalIndex = finiteNumberOrUndefined(
+          position.done ? session.intervals.plan.steps.length : position.index
+        );
+        if (intervalIndex !== undefined) state.intervalIndex = intervalIndex;
         const name = position.done
           ? translate('recordActivity.intervals.complete', {
               defaultValue: 'Intervals complete',
@@ -151,7 +171,9 @@ export function useWatchRecordingBridge(enabled: boolean): void {
           position.remainingMeters !== null && !position.done
             ? `${name} · ${stepDistanceText(translate, position.remainingMeters, position.step.unit)}`
             : name;
-        state.intervalRemaining = Math.ceil(position.remaining);
+        if (Number.isFinite(position.remaining)) {
+          state.intervalRemaining = Math.ceil(position.remaining);
+        }
         if (position.next && !position.done) {
           state.intervalNext = `${intervalStepName(
             translate,
@@ -171,7 +193,7 @@ export function useWatchRecordingBridge(enabled: boolean): void {
   const status = snapshot.session?.status ?? null;
   const intervalStep = snapshot.session?.intervals?.cued ?? null;
   useEffect(() => {
-    if (!enabled || !WatchConnectivity) return;
+    if (!outboundActive || !WatchConnectivity) return;
     const snap = latest.current;
     if (snap.session) {
       const state = buildState(snap.session.status, snap);
@@ -201,24 +223,24 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       lastSent.current = null;
       lastSession.current = null;
     }
-  }, [enabled, sessionId, status]);
+  }, [outboundActive, sessionId, status]);
 
   // A new interval step goes out at once so its buzz is on time. Live only: a
   // durable send also relaunches the watch app, and the 3 s refresh covers a
   // watch that is out of reach for the moment.
   useEffect(() => {
-    if (!enabled || !WatchConnectivity || status !== 'recording') return;
+    if (!outboundActive || !WatchConnectivity || status !== 'recording') return;
     if (intervalStep === null || !WatchConnectivity.isReachable()) return;
     const state = buildState('recording', latest.current);
     if (!state) return;
     void WatchConnectivity.updateRecordingState(state, false).catch(
       (error: unknown) => logError('send interval step', error)
     );
-  }, [enabled, status, intervalStep]);
+  }, [outboundActive, status, intervalStep]);
 
   // Live distance and pace, only while recording and only to a reachable watch.
   useEffect(() => {
-    if (!enabled || !WatchConnectivity || status !== 'recording') return;
+    if (!outboundActive || !WatchConnectivity || status !== 'recording') return;
     const timer = setInterval(() => {
       const snap = latest.current;
       const state = buildState('recording', snap);
@@ -229,8 +251,11 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       }
     }, LIVE_STATS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [enabled, status, sessionId]);
+  }, [outboundActive, status, sessionId]);
 
+  // Inbound listeners stay attached on `enabled` (watchSupported) so a queued
+  // cold-start `onRecordingHeartRate` batch arriving during WCSession/Wear
+  // activation is never dropped before `isPaired` flips true.
   useEffect(() => {
     if (!enabled || !WatchConnectivity) return;
     const control = WatchConnectivity.addListener(
@@ -315,7 +340,8 @@ function endRecording(
   unit: 'km' | 'mi',
   discarded: boolean
 ): void {
-  void WatchConnectivity?.updateRecordingState(
+  if (!WatchConnectivity || !isWatchPairedForSend()) return;
+  void WatchConnectivity.updateRecordingState(
     {
       sessionId,
       activity: 'walk',

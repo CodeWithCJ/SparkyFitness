@@ -40,6 +40,8 @@ import {
   useMedicationEntries,
 } from '@/hooks/useMedications';
 import { useSymptomEntries } from '@/hooks/useSymptoms';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { FeatureRoute } from '@/components/FeatureRoute';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import type { MedicationDetail } from '@/types/medications';
 import Glp1Coach from './Glp1Coach';
@@ -55,6 +57,11 @@ import MedicationDisclaimer from './MedicationDisclaimer';
 
 export default function Medications() {
   const { t } = useTranslation();
+  // The Symptoms tab is an entry point to Symptoms (Settings > Features): it
+  // leaves while that is off for the owner, and stays while the choices load
+  // and for someone acting on the owner's behalf.
+  const { isShown } = useWebFeatures();
+  const showSymptomsTab = isShown('symptoms');
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
   const [activeTab, setActiveTab] = useState<'today' | 'cabinet' | 'symptoms'>(
     'today'
@@ -109,7 +116,9 @@ export default function Medications() {
   });
 
   // Also check if any symptom entries exist — either meds or symptoms means
-  // the user has already accepted the disclaimer.
+  // the user has already accepted the disclaimer. This counts them whatever
+  // the Symptoms switch says: it hides screens only, so turning it off must
+  // not bring the disclaimer back.
   const { data: anySymptoms = [], isLoading: loadingSymptoms } =
     useSymptomEntries();
 
@@ -247,21 +256,23 @@ export default function Medications() {
               {t('medications.tabs.cabinet', 'Cabinet')}
             </span>
           </Button>
-          <Button
-            variant={activeTab === 'symptoms' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('symptoms')}
-            className={`rounded-full px-4 h-9 gap-2 transition-all ${
-              activeTab === 'symptoms'
-                ? 'bg-slate-200/60 dark:bg-muted shadow-sm text-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-            }`}
-          >
-            <Activity className="w-4 h-4" />
-            <span className="text-xs font-semibold">
-              {t('medications.tabs.symptoms', 'Symptoms')}
-            </span>
-          </Button>
+          {showSymptomsTab && (
+            <Button
+              variant={activeTab === 'symptoms' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setActiveTab('symptoms')}
+              className={`rounded-full px-4 h-9 gap-2 transition-all ${
+                activeTab === 'symptoms'
+                  ? 'bg-slate-200/60 dark:bg-muted shadow-sm text-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+              <span className="text-xs font-semibold">
+                {t('medications.tabs.symptoms', 'Symptoms')}
+              </span>
+            </Button>
+          )}
           <span className="mx-2 text-muted-foreground/30 hidden sm:inline">
             |
           </span>
@@ -471,6 +482,18 @@ export default function Medications() {
                       </div>
                     </div>
 
+                    {med.source_id && (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 text-[10px]"
+                        title={t(
+                          'medications.common.appleHealthHint',
+                          'Imported from Apple Health. Changes here do not update Apple Health.'
+                        )}
+                      >
+                        {t('medications.common.appleHealth', 'Apple Health')}
+                      </Badge>
+                    )}
                     {!med.is_active && (
                       <Badge
                         variant="secondary"
@@ -723,13 +746,16 @@ export default function Medications() {
       )}
 
       {activeTab === 'symptoms' && (
-        <SymptomsHub
-          variant="medications"
-          selectedDate={selectedDate}
-          onDateChange={(d) => setSearchParams({ date: d })}
-          meds={meds as MedicationDetail[]}
-          recentMedicationEntries={recentEntries}
-        />
+        // Open when Symptoms was turned off, it says so instead of the hub.
+        <FeatureRoute feature="symptoms">
+          <SymptomsHub
+            variant="medications"
+            selectedDate={selectedDate}
+            onDateChange={(d) => setSearchParams({ date: d })}
+            meds={meds as MedicationDetail[]}
+            recentMedicationEntries={recentEntries}
+          />
+        </FeatureRoute>
       )}
     </div>
   );

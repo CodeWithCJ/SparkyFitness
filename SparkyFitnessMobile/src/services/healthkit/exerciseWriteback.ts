@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import {
   authorizationStatusFor,
   deleteObjects,
@@ -27,6 +26,7 @@ import {
 } from './dataTransformation';
 import { loadHealthPreference, saveHealthPreference } from './preferences';
 import { loadWatchRunEntryIds } from './watchRunEntries';
+import { iosMajorVersion } from '../../utils/iosVersion';
 
 // Exercise write-back to Apple Health (#1750). One HKWorkout per diary session,
 // with its active energy and distance attached as samples so the Fitness app
@@ -45,8 +45,7 @@ const ACTIVE_ENERGY_TYPE =
  */
 export const EXERCISE_FILTER_OWN_PREF = 'writebackExerciseFilterOwn';
 
-const IOS_MAJOR =
-  Platform.OS === 'ios' ? parseInt(String(Platform.Version), 10) || 0 : 0;
+const IOS_MAJOR = iosMajorVersion();
 
 /**
  * HealthKit distance quantity per activity. Rowing, paddle sports, skating and

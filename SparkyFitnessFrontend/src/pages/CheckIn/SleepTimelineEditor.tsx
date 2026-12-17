@@ -80,9 +80,10 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
 
     return [
       {
-        id: `initial-light-${Date.now()}`,
+        // Only times were typed, so the night is not staged (#4126).
+        id: `initial-asleep-${Date.now()}`,
         entry_id: '',
-        stage_type: 'light',
+        stage_type: 'asleep',
         start_time: bedtime,
         end_time: wakeTime,
         duration_in_seconds:
@@ -91,7 +92,7 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
     ];
   });
   const [selectedStageType, setSelectedStageType] = useState<
-    'awake' | 'rem' | 'light' | 'deep' | null
+    SleepStageEvent['stage_type'] | null
   >(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -446,34 +447,40 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
       </h4>
 
       {isEditing && ( // Conditionally render buttons for editing mode
-        <div className="flex space-x-2 mb-4">
-          {['awake', 'rem', 'light', 'deep'].map((stageType) => (
-            <Button
-              key={stageType}
-              type="button"
-              onClick={() =>
-                setSelectedStageType(
-                  stageType as 'awake' | 'rem' | 'light' | 'deep'
-                )
-              }
-              style={{
-                backgroundColor:
+        <div className="flex flex-wrap gap-2 mb-4">
+          {(['awake', 'rem', 'light', 'deep', 'asleep'] as const).map(
+            (stageType) => (
+              <Button
+                key={stageType}
+                type="button"
+                variant="outline"
+                onClick={() => setSelectedStageType(stageType)}
+                style={{
+                  backgroundColor:
+                    selectedStageType === stageType
+                      ? SLEEP_STAGE_COLORS[stageType]
+                      : undefined,
+                }}
+                // The stage colours are light, so the chosen button needs dark
+                // text in both themes; the others follow the theme.
+                className={
                   selectedStageType === stageType
-                    ? SLEEP_STAGE_COLORS[
-                        stageType as keyof typeof SLEEP_STAGE_COLORS
-                      ]
-                    : undefined,
-              }}
-              className="text-black"
-            >
-              {t(
-                `sleepTimelineEditor.${stageType}`,
-                stageType.charAt(0).toUpperCase() + stageType.slice(1)
-              )}
-            </Button>
-          ))}
+                    ? 'text-black hover:text-black'
+                    : undefined
+                }
+              >
+                {stageType === 'asleep'
+                  ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                  : t(
+                      `sleepTimelineEditor.${stageType}`,
+                      stageType.charAt(0).toUpperCase() + stageType.slice(1)
+                    )}
+              </Button>
+            )
+          )}
           <Button
             type="button"
+            variant="outline"
             onClick={() => {
               setStageEvents([]); // Clear all stage events
               setSelectedStageType(null); // Set to clear mode
@@ -481,7 +488,11 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
                 onStageEventsPreviewChange([]); // Notify parent of cleared events
               }
             }}
-            className={`${selectedStageType === null ? 'bg-gray-400' : 'bg-gray-200'} text-black`}
+            className={
+              selectedStageType === null
+                ? 'bg-gray-400 text-black hover:bg-gray-400 hover:text-black'
+                : undefined
+            }
           >
             {t('sleepTimelineEditor.clear', 'Clear')}
           </Button>
@@ -497,10 +508,12 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
               style={{ backgroundColor: color }}
             ></span>
             <span>
-              {t(
-                `sleepTimelineEditor.${stage}`,
-                stage.charAt(0).toUpperCase() + stage.slice(1)
-              )}
+              {stage === 'asleep'
+                ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                : t(
+                    `sleepTimelineEditor.${stage}`,
+                    stage.charAt(0).toUpperCase() + stage.slice(1)
+                  )}
             </span>
           </div>
         ))}
@@ -552,18 +565,21 @@ const SleepTimelineEditor: React.FC<SleepTimelineEditorProps> = ({
               }}
               title={t('sleepTimelineEditor.stageTimeRange', {
                 defaultValue: '{{stage}}: {{start}}–{{end}}',
-                stage: t(
-                  `sleepEntrySection.${
-                    event.stage_type === 'deep'
-                      ? 'deepSleep'
-                      : event.stage_type === 'light'
-                        ? 'lightSleep'
-                        : event.stage_type === 'rem'
-                          ? 'remSleep'
-                          : 'awake'
-                  }`,
-                  event.stage_type
-                ),
+                stage:
+                  event.stage_type === 'asleep'
+                    ? t('sleepAnalyticsCharts.asleep', 'Asleep (unspecified)')
+                    : t(
+                        `sleepEntrySection.${
+                          event.stage_type === 'deep'
+                            ? 'deepSleep'
+                            : event.stage_type === 'light'
+                              ? 'lightSleep'
+                              : event.stage_type === 'rem'
+                                ? 'remSleep'
+                                : 'awake'
+                        }`,
+                        event.stage_type
+                      ),
                 start: formatTimeWithPreference(
                   parseISO(event.start_time),
                   timeFormat

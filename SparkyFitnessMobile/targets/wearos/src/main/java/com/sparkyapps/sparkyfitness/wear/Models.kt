@@ -21,7 +21,11 @@ enum class WatchPage(val key: String, val label: String) {
    * `src/constants/watchPages.ts`). While the phone lists it in `offFeatures`, the page does not show.
    */
   val feature: String?
-    get() = if (this == MEDICATIONS) "medications" else null
+    get() = when (this) {
+      MEDICATIONS -> "medications"
+      FASTING -> "fasting"
+      else -> null
+    }
 
   companion object {
     val defaultOrder = listOf(
@@ -376,8 +380,9 @@ data class WatchContext(
   val pageOrder: List<String>? = null,
   val hiddenPages: List<String>? = null,
   /**
-   * Optional features turned off in the phone app (`offFeatures`, such as `medications`): their pages
-   * and tiles say so. Null, from an older phone or before the phone knows its choices, reads as none off.
+   * Optional features turned off in the phone app (`offFeatures`, such as `medications` or `fasting`):
+   * their pages leave and their tiles and complications say so. Null, from an older phone or before
+   * the phone knows its choices, reads as none off.
    */
   val offFeatures: List<String>? = null,
   val setInputStyle: String? = null,
@@ -499,12 +504,17 @@ data class PlannedSet(
   val timed: Boolean? = null,
   val carry: Boolean? = null,
   val targetDistanceKm: Double? = null,
-  val weighted: Boolean? = null
+  val weighted: Boolean? = null,
+  /** The other side of this set's pair, when this is the first side; see [RestRule]. */
+  val sideSwitchSetId: String? = null,
+  /** "left", "right" or null for both sides. */
+  val side: String? = null
 )
 
 data class PlannedExercise(
   val exerciseEntryId: String,
   val name: String,
+  val exerciseId: String? = null,
   val supersetRun: Int? = null,
   val bodyweight: Boolean? = null,
   val equipment: String? = null,
@@ -528,7 +538,9 @@ data class ActiveWorkoutPlan(
   val fromPreset: Boolean? = null,
   val pausedAtMs: Long? = null,
   val excludedPauseSeconds: Int = 0,
-  val prSetIds: Set<String> = emptySet()
+  val prSetIds: Set<String> = emptySet(),
+  val startedDirectOnWatch: Boolean = false,
+  val supportsWatchAddEntryId: Boolean = false
 ) {
   /** Maps each superset member's `exerciseEntryId` to its partner names. */
   fun supersetPartners(): Map<String, String> {
@@ -582,6 +594,8 @@ data class ActiveWorkoutPlan(
       targetDistanceKm = set.targetDistanceKm,
       restSeconds = set.restSeconds,
       restAfterSeconds = set.restAfterSeconds,
+      sideSwitchSetId = set.sideSwitchSetId,
+      side = set.side,
       equipment = ex.equipment,
       plates = ex.plates,
       imageKey = ex.imageKey,
@@ -712,6 +726,8 @@ data class WorkoutStep(
   val targetDistanceKm: Double?,
   val restSeconds: Int,
   val restAfterSeconds: Int? = null,
+  val sideSwitchSetId: String? = null,
+  val side: String? = null,
   val equipment: String? = null,
   val plates: WatchPlateConfig? = null,
   val imageKey: String? = null,
@@ -724,7 +740,9 @@ data class WorkoutStep(
     setNumber = setIndexInExercise,
     isDrop = setType.equals("drop", ignoreCase = true),
     ownRestSeconds = restAfterSeconds,
-    restBeforeSeconds = restSeconds
+    restBeforeSeconds = restSeconds,
+    setId = setId,
+    sideSwitchSetId = sideSwitchSetId
   )
 }
 
@@ -737,9 +755,27 @@ data class SetValues(
 )
 
 sealed class PhoneRest {
-  data class Resting(val endsAtMs: Long, val durationSeconds: Int) : PhoneRest()
+  data class Resting(
+    val endsAtMs: Long,
+    val durationSeconds: Int,
+    val setId: String? = null,
+    val exerciseEntryId: String? = null
+  ) : PhoneRest()
   data object Paused : PhoneRest()
   data object Ready : PhoneRest()
+
+  /**
+   * Compares only the countdown timer state (deadline & duration) without
+   * rest-attribution origin metadata (`setId`/`exerciseEntryId`) so remapping
+   * a temporary rest-trigger set ID never restarts an active wrist countdown.
+   */
+  fun hasSameTimerAs(other: PhoneRest?): Boolean = when {
+    this is Resting && other is Resting ->
+      endsAtMs == other.endsAtMs && durationSeconds == other.durationSeconds
+    this is Paused && other is Paused -> true
+    this is Ready && other is Ready -> true
+    else -> false
+  }
 }
 
 data class CompletedSet(
@@ -766,7 +802,12 @@ data class HeartRateBatch(
   val exerciseEntryId: String,
   val samples: List<HeartRateSample>,
   val activeEnergyKcal: Double? = null,
-  val durationMinutes: Double? = null
+  val durationMinutes: Double? = null,
+  val allowDetachedSync: Boolean = false,
+  val ownerId: String? = null,
+  val chunkGroupId: String? = null,
+  val chunkIndex: Int? = null,
+  val chunkCount: Int? = null
 )
 
 data class WorkoutSummary(
@@ -785,7 +826,10 @@ sealed class WorkoutEditAction {
   data class AddSet(val exerciseEntryId: String) : WorkoutEditAction()
   data class DeleteSet(val setId: String) : WorkoutEditAction()
   data class SetSetType(val setId: String, val type: String) : WorkoutEditAction()
-  data class AddExercise(val exerciseId: String) : WorkoutEditAction()
+  data class AddExercise(
+    val exerciseId: String,
+    val exerciseEntryId: String? = null
+  ) : WorkoutEditAction()
   data class DeleteExercise(val exerciseEntryId: String) : WorkoutEditAction()
   data class DoExerciseNow(val exerciseEntryId: String, val anchorEntryId: String) : WorkoutEditAction()
   data class SetValuesEdit(

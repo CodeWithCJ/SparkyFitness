@@ -9,7 +9,7 @@ import chatRepository, {
   markChatTurnFailed,
   settleFailedApprovalTurn,
 } from '../models/chatRepository.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { log } from '../config/logging.js';
@@ -702,7 +702,7 @@ async function prepareChatContext(
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
     const [customCategories, tz, profile] = await Promise.all([
-      measurementRepository.getCustomCategories(userId),
+      measurementService.getCustomCategories(authenticatedUserId, userId),
       loadUserTimezone(userId),
       switched ? userRepository.getUserProfile(userId) : null,
     ]);

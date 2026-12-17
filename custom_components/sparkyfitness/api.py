@@ -189,6 +189,78 @@ class SparkyFitnessClient:
             json={"entry_date": day, "water_ml": amount_ml},
         )
 
+    async def resolve_container_id(self, container: str | int) -> int:
+        """Accept a water container or drink preset id or its name.
+
+        Always checks the server's list, even for a numeric id, because the
+        water intake endpoint silently falls back to 250 mL for an unknown id.
+        """
+        if isinstance(container, bool):
+            raise SparkyFitnessError(f"No drink container named '{container}'")
+        raw = str(container).strip()
+        if not raw:
+            raise SparkyFitnessError("Drink container name or id is required")
+        containers = await self._request("GET", "/api/water-containers")
+        if not isinstance(containers, list):
+            raise SparkyFitnessError("Could not read drink containers")
+        wanted_name = raw.casefold()
+        wanted_id = (
+            container
+            if isinstance(container, int)
+            else (int(raw) if raw.isascii() and raw.isdigit() else None)
+        )
+        name_matches: list[int] = []
+        by_id: int | None = None
+        for item in containers:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("id")
+            if isinstance(cid, bool) or not isinstance(cid, int) or cid <= 0:
+                continue
+            name = item.get("name")
+            if (
+                not isinstance(container, int)
+                and isinstance(name, str)
+                and name.strip().casefold() == wanted_name
+            ):
+                name_matches.append(cid)
+            if wanted_id is not None and cid == wanted_id:
+                by_id = cid
+        if len(name_matches) == 1:
+            return name_matches[0]
+        if len(name_matches) > 1:
+            raise SparkyFitnessError(
+                f"Multiple drink containers match '{container}'; use the integer container id instead"
+            )
+        if by_id is not None:
+            return by_id
+        raise SparkyFitnessError(f"No drink container named '{container}'")
+
+    async def log_drink(
+        self, day: str, container_id: int, drinks: int = 1
+    ) -> None:
+        if (
+            isinstance(container_id, bool)
+            or not isinstance(container_id, int)
+            or container_id <= 0
+        ):
+            raise SparkyFitnessError("Drink container id must be a positive integer")
+        if (
+            isinstance(drinks, bool)
+            or not isinstance(drinks, int)
+            or not 1 <= drinks <= 20
+        ):
+            raise SparkyFitnessError("Drinks must be a whole number from 1 to 20")
+        await self._request(
+            "POST",
+            "/api/v2/measurements/water-intake",
+            json={
+                "entry_date": day,
+                "change_drinks": drinks,
+                "container_id": container_id,
+            },
+        )
+
     async def resolve_medication_id(self, medication: str) -> str:
         """Accept a medication id or its name."""
         if _UUID.match(medication):

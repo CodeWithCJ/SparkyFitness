@@ -153,6 +153,39 @@ enum ComplicationPublisher {
         let startedAt: Double?
         let targetEndAt: Double?
         let label: String?
+        /// Fasting is turned off in the phone app (`offFeatures`). Missing from
+        /// a snapshot an older build wrote, which reads as on.
+        let turnedOff: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case active, startedAt, targetEndAt, label, turnedOff
+        }
+
+        init(fast: WatchFast?, turnedOff: Bool) {
+            active = fast != nil
+            startedAt = fast.map { $0.startedAt.timeIntervalSince1970 * 1000 }
+            targetEndAt = fast?.targetEndAt.map { $0.timeIntervalSince1970 * 1000 }
+            label = fast?.label
+            self.turnedOff = turnedOff
+        }
+
+        /// The same fast with `turnedOff` replaced.
+        init(_ other: FastingSnapshotPayload, turnedOff: Bool) {
+            active = other.active
+            startedAt = other.startedAt
+            targetEndAt = other.targetEndAt
+            label = other.label
+            self.turnedOff = turnedOff
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            active = try container.decode(Bool.self, forKey: .active)
+            startedAt = try container.decodeIfPresent(Double.self, forKey: .startedAt)
+            targetEndAt = try container.decodeIfPresent(Double.self, forKey: .targetEndAt)
+            label = try container.decodeIfPresent(String.self, forKey: .label)
+            turnedOff = try container.decodeIfPresent(Bool.self, forKey: .turnedOff) ?? false
+        }
     }
 
     /// Field names here are decoded by `EnergyGoalComplication`.
@@ -310,19 +343,27 @@ enum ComplicationPublisher {
         WidgetCenter.shared.reloadTimelines(ofKind: Steps.kind)
     }
 
-    /// Publishes the running fast (or none) for the Fasting complication. Not
-    /// day-scoped: a fast spans midnight, and the widget counts from its start.
-    static func publish(fast: WatchFast?) {
-        write(
-            FastingSnapshotPayload(
-                active: fast != nil,
-                startedAt: fast.map { $0.startedAt.timeIntervalSince1970 * 1000 },
-                targetEndAt: fast?.targetEndAt.map { $0.timeIntervalSince1970 * 1000 },
-                label: fast?.label
-            ),
-            forKey: Fasting.key,
-            reloading: [Fasting.kind]
-        )
+    /// Publishes the running fast (or none) for the Fasting complication, and
+    /// whether Fasting is turned off in the phone app. Not day-scoped: a fast
+    /// spans midnight, and the widget counts from its start.
+    ///
+    /// Called on every context. `fastKnown` is false until the phone has said
+    /// anything about fasting: the stored fast is then kept and only
+    /// `turnedOff` changes. `write` reloads only when the snapshot moved.
+    static func publish(fast: WatchFast?, fastKnown: Bool, turnedOff: Bool) {
+        let snapshot: FastingSnapshotPayload
+        if fastKnown {
+            snapshot = FastingSnapshotPayload(fast: fast, turnedOff: turnedOff)
+        } else if let defaults = sharedDefaults(),
+                  let data = defaults.data(forKey: Fasting.key),
+                  let stored = try? JSONDecoder().decode(FastingSnapshotPayload.self, from: data) {
+            snapshot = FastingSnapshotPayload(stored, turnedOff: turnedOff)
+        } else if turnedOff {
+            snapshot = FastingSnapshotPayload(fast: nil, turnedOff: true)
+        } else {
+            return
+        }
+        write(snapshot, forKey: Fasting.key, reloading: [Fasting.kind])
     }
 
     /// Refuses to publish numbers describing a day other than today.

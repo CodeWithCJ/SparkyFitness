@@ -169,6 +169,30 @@ describe('exercise entry reads return shoe_id', () => {
     expect(shoeIdsOf(parsed)).toEqual([[SHOE_ID, null], SHOE_ID]);
   });
 
+  it('keeps bike_id on by-date entries', async () => {
+    const BIKE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const linked = { ...individualRow, bike_id: BIKE_ID };
+    const client = {
+      query: vi.fn((sql: string) => {
+        if (/FROM exercise_preset_entries/.test(sql)) {
+          return Promise.resolve({ rows: [] });
+        }
+        if (/FROM exercise_entries ee/.test(sql)) {
+          return Promise.resolve({ rows: [linked] });
+        }
+        return Promise.resolve({ rows: [] });
+      }),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValue(client as never);
+
+    const result = await getExerciseEntriesByDateV2(USER_ID, ENTRY_DATE);
+    const parsed = z.array(exerciseSessionResponseSchema).parse(result);
+
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].type === 'individual' && parsed[0].bike_id).toBe(BIKE_ID);
+  });
+
   it('keeps shoe_id on the exercises of a grouped session', async () => {
     const client = makeClient();
 

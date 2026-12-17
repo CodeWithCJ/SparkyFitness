@@ -17,6 +17,7 @@ import {
 } from '../hooks/useFasting';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
+import { FASTING_MEAL_DURATION_OPTIONS } from '@workspace/shared';
 import { FASTING_PRESETS } from '../constants/fasting';
 import type { FastingPreferences } from '../types/fasting';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -88,6 +89,33 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
   );
   const [eatingWindowAlert, setEatingWindowAlert] = useState(
     preferences.eating_window_alert ?? true
+  );
+  // A server from before #4046 does not send the field and has no setting to
+  // change, so the row is left out there.
+  const supportsMealDuration = preferences.meal_duration_minutes !== undefined;
+  const [mealDurationMinutes, setMealDurationMinutes] = useState<number>(
+    preferences.meal_duration_minutes ?? 0
+  );
+
+  const mealDurationOptions = useMemo(
+    () =>
+      // A value saved through the API may not be a preset.
+      [
+        ...new Set<number>([
+          ...FASTING_MEAL_DURATION_OPTIONS,
+          mealDurationMinutes,
+        ]),
+      ].map((minutes) => ({
+        label:
+          minutes === 0
+            ? t('fastingSettings.mealDurationOff', { defaultValue: 'Off' })
+            : t('fastingSettings.mealDurationMinutes', {
+                defaultValue: '{{minutes}} min',
+                minutes,
+              }),
+        value: minutes,
+      })),
+    [t, mealDurationMinutes]
   );
 
   const protocolOptions = useMemo(
@@ -164,6 +192,9 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
         pre_end_alert_minutes:
           parsed.preEnd ?? preferences.pre_end_alert_minutes,
         eating_window_alert: eatingWindowAlert,
+        ...(supportsMealDuration
+          ? { meal_duration_minutes: mealDurationMinutes }
+          : {}),
       },
       {
         onSuccess: () =>
@@ -322,6 +353,28 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
               max: maxThreshold,
             })
           )}
+
+        {autoCalculate && supportsMealDuration && (
+          <View className="mt-4">
+            <FieldLabel
+              title={t('fastingSettings.mealDuration', {
+                defaultValue: 'Meal duration',
+              })}
+              hint={t('fastingSettings.mealDurationHint', {
+                defaultValue:
+                  'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.',
+              })}
+            />
+            <BottomSheetPicker
+              value={mealDurationMinutes}
+              options={mealDurationOptions}
+              onSelect={setMealDurationMinutes}
+              title={t('fastingSettings.mealDuration', {
+                defaultValue: 'Meal duration',
+              })}
+            />
+          </View>
+        )}
 
         <View className="mt-4">
           <FieldLabel

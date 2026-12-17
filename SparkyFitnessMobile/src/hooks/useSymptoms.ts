@@ -44,6 +44,8 @@ import {
   cancelOngoingEpisodeNudge,
 } from '../services/symptomReminderService';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { serverOnScreen } from './serverOnScreen';
+import { accountGeneration } from '../offline/accountGeneration';
 import {
   symptomDefinitionsQueryKey,
   symptomEntriesDetailedQueryKey,
@@ -176,7 +178,7 @@ function useCycleHubSymptomsFilter() {
 export function useOngoingEpisodes(enabled = true) {
   const query = useQuery<SymptomEntryResponse[]>({
     queryKey: symptomOngoingQueryKey,
-    queryFn: fetchOngoingEpisodes,
+    queryFn: () => fetchOngoingEpisodes(),
     enabled,
     select: useCycleHubSymptomsFilter(),
   });
@@ -290,13 +292,29 @@ export function useSymptomActions() {
 
   const logEntry = useMutation({
     mutationFn: (body: CreateSymptomEntryBody) => logSymptomEntry(body),
-    onSuccess: (data) => {
+    // The account and the server the episode is logged under, taken when the
+    // save starts. An account change while it is on its way cancels every
+    // nudge and clears the cache, so its answer must not schedule one
+    // afterwards for the next account's server.
+    onMutate: () => ({
+      account: accountGeneration(),
+      serverId: serverOnScreen(queryClient)?.id,
+    }),
+    onSuccess: (data, _body, started) => {
       invalidateSymptomEntryCaches(queryClient);
-      if (data?.id && data.started_at && !data.ended_at) {
+      if (
+        data?.id &&
+        data.started_at &&
+        !data.ended_at &&
+        started?.account === accountGeneration()
+      ) {
+        // The nudge waits in the nudges' queue, so it takes the server the
+        // episode was logged on rather than whichever is active later.
         void scheduleOngoingEpisodeNudge(
           data.id,
           data.symptom_name_snapshot ?? 'Symptom',
-          data.started_at
+          data.started_at,
+          { serverId: started.serverId }
         );
       }
     },

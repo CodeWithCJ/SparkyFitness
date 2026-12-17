@@ -32,7 +32,8 @@ const router = express.Router();
 router.get(
   '/authorize',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  // Initiating OAuth is self-only, matching /callback and sibling Oura/Fitbit/Strava routes.
+  requireSelfActor,
   async (req, res, next) => {
     try {
       const userId = req.userId;

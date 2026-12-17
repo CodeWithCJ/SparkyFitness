@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import WhatsNewScreen from '../../src/screens/WhatsNewScreen';
 import { useGuidedCheckInStore } from '../../src/stores/guidedCheckInStore';
 import { getTodayDate } from '../../src/utils/dateUtils';
@@ -111,10 +112,16 @@ describe('WhatsNewScreen localization', () => {
     await i18n.changeLanguage('pl');
     render(<WhatsNewScreen navigation={navigation} route={route} />);
 
-    expect(screen.getByText('Co nowego')).toBeTruthy();
-    expect(screen.getByText('Monitoruj przyjmowanie leków')).toBeTruthy();
     expect(
-      screen.getByText('Co mogę zjeść na kolację, jeśli zostało mi 500 kcal?')
+      screen.getByText(catalogText('pl', 'whatsNewPage.title'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'whatsNewPage.features.medications.headline')
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'whatsNewPage.mockup.chatQuestion'))
     ).toBeTruthy();
     expect(screen.getByText('08:00')).toBeTruthy();
     expect(screen.getByText('1 515')).toBeTruthy();

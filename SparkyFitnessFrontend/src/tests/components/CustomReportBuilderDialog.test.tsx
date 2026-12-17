@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import type { CustomReportResponse } from '@workspace/shared';
+import type { CustomReportResponse, FeatureKey } from '@workspace/shared';
 import { HttpApiError } from '@/api/api';
 import { CustomReportBuilderDialog } from '@/pages/Reports/CustomReports/CustomReportBuilderDialog';
 import { renderWithClient } from '../test-utils';
@@ -11,8 +11,11 @@ jest.mock('react-i18next', () =>
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ weightUnit: 'kg' }),
 }));
+let mockOff = new Set<FeatureKey>();
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
-  useWebFeatures: () => ({ isShown: () => true }),
+  useWebFeatures: () => ({
+    isShown: (key: FeatureKey) => !mockOff.has(key),
+  }),
 }));
 const mutateAsync = jest.fn();
 jest.mock('@/hooks/Reports/useCustomReports', () => ({
@@ -61,6 +64,7 @@ const seriesRows = () => screen.getAllByTestId(/^custom-report-series-\d+$/);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockOff = new Set();
   mutateAsync.mockResolvedValue(saved);
 });
 
@@ -282,5 +286,38 @@ describe('CustomReportBuilderDialog', () => {
     expect(
       screen.getByRole('combobox', { name: 'Insert a metric' })
     ).toBeInTheDocument();
+  });
+
+  const symptomsPlacement = () =>
+    screen.queryByRole('checkbox', { name: 'Symptoms' });
+  // Typing a word into the formula lists the metrics whose names match it.
+  const suggestFor = (word: string) => {
+    pickTemplate(/Intake against estimated expenditure/);
+    fireEvent.change(screen.getByDisplayValue('calories - expenditure'), {
+      target: { value: `calories - ${word}` },
+    });
+  };
+  const symptomSeverityOption = () =>
+    screen.queryByRole('option', { name: /Symptom severity/ });
+
+  it('offers the Symptoms tab and the symptom metrics while symptoms is on', () => {
+    renderDialog();
+    expect(symptomsPlacement()).toBeInTheDocument();
+    suggestFor('symptom');
+    expect(symptomSeverityOption()).toBeInTheDocument();
+  });
+
+  it('leaves out the Symptoms tab and the symptom metrics while symptoms is off', () => {
+    mockOff = new Set<FeatureKey>(['symptoms']);
+    renderDialog();
+    expect(symptomsPlacement()).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Medications' })
+    ).toBeInTheDocument();
+    suggestFor('symptom');
+    expect(symptomSeverityOption()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: /symptom/i })
+    ).not.toBeInTheDocument();
   });
 });

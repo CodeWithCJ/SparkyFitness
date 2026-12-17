@@ -11,7 +11,9 @@ import ExerciseStatisticsScreen from '../../src/screens/ExerciseStatisticsScreen
 import { useExerciseDashboard } from '../../src/hooks/useExerciseDashboard';
 import { usePreferences } from '../../src/hooks/usePreferences';
 import { useCardioSessions } from '../../src/hooks/useCardioSessions';
+import { useMobilitySessions } from '../../src/hooks/useMobilitySessions';
 import { useRunningTrends } from '../../src/hooks/useRunningTrends';
+import { useBestEfforts } from '../../src/hooks/useBestEfforts';
 import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
@@ -93,9 +95,18 @@ jest.mock('../../src/hooks/useTrainingCalendar', () => ({
 jest.mock('../../src/hooks/useCardioSessions', () => ({
   useCardioSessions: jest.fn(),
 }));
+jest.mock('../../src/hooks/useMobilitySessions', () => ({
+  useMobilitySessions: jest.fn(),
+}));
+jest.mock('../../src/hooks/useDeviceClock', () => ({
+  useToday: () => '2026-09-27',
+}));
 
 jest.mock('../../src/hooks/useRunningTrends', () => ({
   useRunningTrends: jest.fn(),
+}));
+jest.mock('../../src/hooks/useBestEfforts', () => ({
+  useBestEfforts: jest.fn(),
 }));
 const mockUsePaceByZone = jest.fn();
 jest.mock('../../src/hooks/usePaceByZone', () => ({
@@ -147,8 +158,12 @@ const mockUseExerciseDashboard = useExerciseDashboard as jest.MockedFunction<
 const mockUseCardioSessions = useCardioSessions as jest.MockedFunction<
   typeof useCardioSessions
 >;
+const mockUseMobilitySessions = jest.mocked(useMobilitySessions);
 const mockUseRunningTrends = useRunningTrends as jest.MockedFunction<
   typeof useRunningTrends
+>;
+const mockUseBestEfforts = useBestEfforts as jest.MockedFunction<
+  typeof useBestEfforts
 >;
 const mockUsePreferences = usePreferences as jest.MockedFunction<
   typeof usePreferences
@@ -170,6 +185,7 @@ const DASHBOARD: ExerciseDashboardSummary = {
 
 type DashboardResult = ReturnType<typeof useExerciseDashboard>;
 type CardioResult = ReturnType<typeof useCardioSessions>;
+type MobilityResult = ReturnType<typeof useMobilitySessions>;
 
 const RUN = {
   id: 'run-1',
@@ -187,6 +203,31 @@ const BIKE = {
   caloriesBurned: 0,
   durationMinutes: 45,
 } as CardioResult['sessions'][number];
+const STRETCH: MobilityResult['sessions'][number] = {
+  ...BIKE,
+  id: 'stretch-1',
+  exerciseName: 'Rear shoulder stretch',
+  entryDate: '2026-09-20',
+  category: 'Mobility',
+  caloriesBurned: 4,
+  durationMinutes: 0.75,
+};
+
+function mobilityResult(
+  overrides: Partial<MobilityResult> = {}
+): MobilityResult {
+  return {
+    sessions: [STRETCH],
+    isLoading: false,
+    isError: false,
+    hasNextPage: false,
+    isFetchNextPageError: false,
+    isFetchingNextPage: false,
+    fetchNextPage: jest.fn(),
+    refetch: jest.fn(),
+    ...overrides,
+  };
+}
 
 function cardioResult(overrides: Partial<CardioResult> = {}): CardioResult {
   return {
@@ -237,6 +278,14 @@ describe('ExerciseStatisticsScreen', () => {
     navigation.navigate.mockReset();
     mockGender = null;
     mockUseCardioSessions.mockReturnValue(cardioResult());
+    mockUseMobilitySessions.mockReturnValue(mobilityResult());
+    mockUseBestEfforts.mockReturnValue({
+      efforts: [],
+      runsAnalyzed: 0,
+      truncated: false,
+      isLoading: false,
+      isError: false,
+    });
     mockUsePaceByZone.mockReturnValue({
       zones: null,
       isLoading: false,
@@ -409,6 +458,39 @@ describe('ExerciseStatisticsScreen', () => {
     expect(screen.getByText('Half marathon')).toBeTruthy();
   });
 
+  it('shows the best efforts board above the cardio list once a run has set one', () => {
+    mockUseBestEfforts.mockReturnValue({
+      efforts: [
+        {
+          id: '5k',
+          distanceMeters: 5000,
+          seconds: 1500,
+          activityId: 'run-1',
+          activityName: 'Morning Run',
+          achievedAt: '2026-09-26',
+          startMeters: 0,
+          endMeters: 5000,
+        },
+      ],
+      runsAnalyzed: 3,
+      truncated: false,
+      isLoading: false,
+      isError: false,
+    });
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByText('Cardio'));
+
+    expect(screen.getByText('Best efforts')).toBeTruthy();
+    expect(screen.getByText('25:00')).toBeTruthy();
+  });
+
+  it('leaves the best efforts out when no run has set one', () => {
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByText('Cardio'));
+
+    expect(screen.queryByText('Best efforts')).toBeNull();
+  });
+
   it('shows pace by heart rate zone when a zone has runs, and leaves it out otherwise', () => {
     mockUsePaceByZone.mockReturnValue({
       zones: buildPaceByZone(
@@ -518,6 +600,61 @@ describe('ExerciseStatisticsScreen', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     fireEvent.press(screen.getByText('Cardio'));
     expect(screen.getByText('No cardio workouts in this range')).toBeTruthy();
+  });
+
+  it('shows logged duration in Mobility and uses the selected date range', () => {
+    const fetchNextPage = jest.fn();
+    mockUseMobilitySessions.mockReturnValue(
+      mobilityResult({ hasNextPage: true, fetchNextPage })
+    );
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    expect(mockUseMobilitySessions).toHaveBeenLastCalledWith(
+      '30d',
+      false,
+      null
+    );
+
+    fireEvent.press(screen.getByRole('tab', { name: 'Mobility' }));
+    expect(screen.getByText('Rear shoulder stretch')).toBeTruthy();
+    expect(screen.getByText('0.75 min')).toBeTruthy();
+    expect(screen.queryByText('Indoor Bike')).toBeNull();
+    expect(screen.queryByText('Sets per Muscle')).toBeNull();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText('Custom'));
+    expect(mockUseMobilitySessions).toHaveBeenLastCalledWith('custom', true, {
+      startDate: '2026-09-01',
+      endDate: '2026-09-20',
+    });
+    fireEvent.press(screen.getByText('Older sessions'));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an empty state and lets an initial Mobility request be retried', () => {
+    mockUseMobilitySessions.mockReturnValue(mobilityResult({ sessions: [] }));
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByRole('tab', { name: 'Mobility' }));
+    expect(screen.getByText('No mobility sessions in this range')).toBeTruthy();
+
+    const refetch = jest.fn();
+    mockUseMobilitySessions.mockReturnValue(
+      mobilityResult({ sessions: [], isError: true, refetch })
+    );
+    screen.rerender(<ExerciseStatisticsScreen {...props} />);
+    expect(screen.getByText('Failed to load mobility sessions')).toBeTruthy();
+    fireEvent.press(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Mobility entries visible when no duration was logged', () => {
+    mockUseMobilitySessions.mockReturnValue(
+      mobilityResult({ sessions: [{ ...STRETCH, durationMinutes: 0 }] })
+    );
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByRole('tab', { name: 'Mobility' }));
+    expect(screen.getByText('Rear shoulder stretch')).toBeTruthy();
+    expect(screen.queryByText('0 min')).toBeNull();
+    expect(screen.queryByText('4 kcal')).toBeNull();
   });
 
   it('shows an empty state when the range has no workouts', () => {

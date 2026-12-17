@@ -120,7 +120,22 @@ interface MedicationReportsProps {
   symptomEntries: SymptomEntry[];
   injections: InjectionEntry[];
   titrationSteps: TitrationStep[];
+  /**
+   * False while Symptoms is turned off on purpose (Settings > Features): the
+   * parts built from symptom logs leave the report. The stored display
+   * choices are kept, so they come back as they were.
+   */
+  showSymptoms?: boolean;
 }
+
+/** The charts and cards built from symptom logs. */
+const SYMPTOM_ITEM_IDS: ReadonlySet<string> = new Set([
+  'nausea_vs_dose_chart',
+  'hydration_constipation_card',
+  'protein_nausea_card',
+  'sleep_fatigue_card',
+  'dose_nausea_card',
+]);
 
 const DEFAULT_VISIBLE_ITEMS = [
   'nausea_vs_dose_chart',
@@ -147,6 +162,7 @@ const MedicationReports = ({
   symptomEntries,
   injections,
   titrationSteps,
+  showSymptoms = true,
 }: MedicationReportsProps) => {
   const { t } = useTranslation();
   const {
@@ -156,6 +172,9 @@ const MedicationReports = ({
     timezone,
     dateFormat,
   } = usePreferences();
+  // Stones and pounds are charted in pounds, so every weight label here names
+  // the unit the values are in.
+  const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   const { activeUserId } = useActiveUser();
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
 
@@ -231,9 +250,9 @@ const MedicationReports = ({
     return convertWeight(
       Number(profile.target_weight),
       'kg',
-      weightUnit === 'st_lbs' ? 'lbs' : weightUnit
+      displayWeightUnit
     );
-  }, [profile, weightUnit, convertWeight]);
+  }, [profile, displayWeightUnit, convertWeight]);
 
   // --- KPI calculations ----------------------------------------------------
   const stats = useMemo(() => {
@@ -298,11 +317,7 @@ const MedicationReports = ({
       const dStr = m.entry_date.split('T')[0];
       if (dStr && datesMap[dStr]) {
         datesMap[dStr].weight = m.weight
-          ? convertWeight(
-              Number(m.weight),
-              'kg',
-              weightUnit === 'st_lbs' ? 'lbs' : weightUnit
-            )
+          ? convertWeight(Number(m.weight), 'kg', displayWeightUnit)
           : null;
       }
     });
@@ -399,7 +414,7 @@ const MedicationReports = ({
     measurementData,
     customCategories,
     customMeasurementsData,
-    weightUnit,
+    displayWeightUnit,
     convertWeight,
     timezone,
   ]);
@@ -459,10 +474,14 @@ const MedicationReports = ({
         'Medication Dose (mg)': d.glp1Dose || 0,
         'Adherence Rate (%)':
           d.adherencePercent !== null ? `${d.adherencePercent}%` : 'N/A',
-        'Nausea Severity (1-10)': d.nauseaSeverity || 0,
-        'Constipation Severity (1-10)': d.constipationSeverity || 0,
-        'Fatigue Severity (1-10)': d.fatigueSeverity || 0,
-        [`Weight (${weightUnit})`]:
+        ...(showSymptoms
+          ? {
+              'Nausea Severity (1-10)': d.nauseaSeverity || 0,
+              'Constipation Severity (1-10)': d.constipationSeverity || 0,
+              'Fatigue Severity (1-10)': d.fatigueSeverity || 0,
+            }
+          : {}),
+        [`Weight (${displayWeightUnit})`]:
           d.weight !== null ? d.weight.toFixed(1) : '',
         'Water Intake (mL)': waterLog?.water || 0,
         'Protein (g)': waterLog?.protein || 0,
@@ -498,10 +517,15 @@ const MedicationReports = ({
             {t('medications.reports.title', 'Medications Report')}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {t(
-              'medications.reports.subtitle',
-              'Analyze dose correlations, side effects, and adherence trends.'
-            )}
+            {showSymptoms
+              ? t(
+                  'medications.reports.subtitle',
+                  'Analyze dose correlations, side effects, and adherence trends.'
+                )
+              : t(
+                  'medications.reports.subtitleNoSymptoms',
+                  'Analyze doses and adherence trends.'
+                )}
           </p>
         </div>
         <Button
@@ -595,24 +619,28 @@ const MedicationReports = ({
                   'Dose size vs. Nausea Card'
                 ),
               },
-            ].map((item) => (
-              <div key={item.id} className="flex items-center space-x-2">
-                <Switch
-                  id={item.id}
-                  checked={isVisible(item.id)}
-                  onCheckedChange={() => toggleItem(item.id)}
-                />
-                <Label htmlFor={item.id} className="text-sm font-medium">
-                  {item.label}
-                </Label>
-              </div>
-            ))}
+            ]
+              .filter((item) => showSymptoms || !SYMPTOM_ITEM_IDS.has(item.id))
+              .map((item) => (
+                <div key={item.id} className="flex items-center space-x-2">
+                  <Switch
+                    id={item.id}
+                    checked={isVisible(item.id)}
+                    onCheckedChange={() => toggleItem(item.id)}
+                  />
+                  <Label htmlFor={item.id} className="text-sm font-medium">
+                    {item.label}
+                  </Label>
+                </div>
+              ))}
           </CardContent>
         </Card>
       )}
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div
+        className={`grid grid-cols-1 gap-4 ${showSymptoms ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}
+      >
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>
@@ -651,33 +679,35 @@ const MedicationReports = ({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>
-              {t(
-                'medications.reports.kpiSymptomCount',
-                'Reported Side-Effects'
-              )}
-            </CardDescription>
-            <CardTitle className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-              {stats.uniqueSymptomCount}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'medications.reports.kpiSymptomCountDetail',
-                'Number of unique built-in or custom symptoms logged.'
-              )}
-            </p>
-          </CardContent>
-        </Card>
+        {showSymptoms && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>
+                {t(
+                  'medications.reports.kpiSymptomCount',
+                  'Reported Side-Effects'
+                )}
+              </CardDescription>
+              <CardTitle className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+                {stats.uniqueSymptomCount}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'medications.reports.kpiSymptomCountDetail',
+                  'Number of unique built-in or custom symptoms logged.'
+                )}
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Charts Grid */}
       <div className="space-y-6">
         {/* Nausea vs Dose */}
-        {isVisible('nausea_vs_dose_chart') && (
+        {showSymptoms && isVisible('nausea_vs_dose_chart') && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center text-md">
@@ -776,8 +806,9 @@ const MedicationReports = ({
               <CardTitle className="flex items-center text-md">
                 <Scale className="w-4 h-4 mr-2 text-emerald-500" />
                 {t('medications.reports.weightVsGoal', {
-                  defaultValue: 'Weight Trend vs. Target Weight ({{unit}})',
-                  unit: weightUnit,
+                  defaultValue:
+                    'Weight Trend vs. Target Weight ({{weightUnit}})',
+                  weightUnit: displayWeightUnit,
                 })}
               </CardTitle>
               <CardDescription>
@@ -810,7 +841,7 @@ const MedicationReports = ({
                   <Line
                     type="monotone"
                     dataKey="weight"
-                    name={`${t('medications.reports.chartWeight', 'Weight')} (${weightUnit})`}
+                    name={`${t('medications.reports.chartWeight', 'Weight')} (${displayWeightUnit})`}
                     stroke="#10b981"
                     strokeWidth={2.5}
                     dot={{ r: 4 }}
@@ -819,7 +850,7 @@ const MedicationReports = ({
                     <Line
                       type="monotone"
                       dataKey={() => targetWeightConverted}
-                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${weightUnit})`}
+                      name={`${t('medications.reports.chartTargetWeight', 'Target Weight')} (${displayWeightUnit})`}
                       stroke="#94a3b8"
                       strokeDasharray="5 5"
                       strokeWidth={1.5}
@@ -839,6 +870,7 @@ const MedicationReports = ({
             medicationEntries={medicationEntries}
             injections={injections}
             symptomEntries={symptomEntries}
+            showSymptoms={showSymptoms}
             startDate={startDate}
             endDate={endDate}
           />
@@ -1021,25 +1053,29 @@ const MedicationReports = ({
         )}
       </div>
 
-      {/* Correlation Grid Section */}
+      {/* Correlation Grid Section: every card is built from symptom logs */}
       <div>
-        <h3 className="text-md font-bold mb-4 flex items-center">
-          <Info className="w-4 h-4 mr-2 text-indigo-500" />
-          {t(
-            'medications.reports.correlationsTitle',
-            'Informational Symptom & Side-Effect Correlations'
-          )}
-        </h3>
-        <p className="text-xs text-muted-foreground mb-6">
-          {t(
-            'medications.reports.correlationsDisclaimer',
-            'Note: Correlations are purely descriptive calculations over the chosen date range and do not imply clinical causality.'
-          )}
-        </p>
+        {showSymptoms && (
+          <>
+            <h3 className="text-md font-bold mb-4 flex items-center">
+              <Info className="w-4 h-4 mr-2 text-indigo-500" />
+              {t(
+                'medications.reports.correlationsTitle',
+                'Informational Symptom & Side-Effect Correlations'
+              )}
+            </h3>
+            <p className="text-xs text-muted-foreground mb-6">
+              {t(
+                'medications.reports.correlationsDisclaimer',
+                'Note: Correlations are purely descriptive calculations over the chosen date range and do not imply clinical causality.'
+              )}
+            </p>
+          </>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Hydration vs Constipation */}
-          {isVisible('hydration_constipation_card') && (
+          {showSymptoms && isVisible('hydration_constipation_card') && (
             <Card>
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
@@ -1120,7 +1156,7 @@ const MedicationReports = ({
           )}
 
           {/* Protein vs Nausea */}
-          {isVisible('protein_nausea_card') && (
+          {showSymptoms && isVisible('protein_nausea_card') && (
             <Card>
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
@@ -1201,7 +1237,7 @@ const MedicationReports = ({
           )}
 
           {/* Sleep vs Fatigue */}
-          {isVisible('sleep_fatigue_card') && (
+          {showSymptoms && isVisible('sleep_fatigue_card') && (
             <Card>
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
@@ -1282,7 +1318,7 @@ const MedicationReports = ({
           )}
 
           {/* Dose size vs Nausea */}
-          {isVisible('dose_nausea_card') && (
+          {showSymptoms && isVisible('dose_nausea_card') && (
             <Card>
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
@@ -1375,10 +1411,15 @@ const MedicationReports = ({
             )}
           </CardTitle>
           <CardDescription>
-            {t(
-              'medications.reports.exportDesc',
-              'Download a coherent report including medication details, logs, schedules, symptoms, and weight data for your doctor.'
-            )}
+            {showSymptoms
+              ? t(
+                  'medications.reports.exportDesc',
+                  'Download a coherent report including medication details, logs, schedules, symptoms, and weight data for your doctor.'
+                )
+              : t(
+                  'medications.reports.exportDescNoSymptoms',
+                  'Download a coherent report including medication details, logs, schedules, and weight data for your doctor.'
+                )}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-4">
@@ -1420,7 +1461,7 @@ const MedicationReports = ({
                 {t('medications.print.targetWeight', 'Target Weight:')}
               </strong>{' '}
               {targetWeightConverted
-                ? `${targetWeightConverted.toFixed(1)} ${weightUnit}`
+                ? `${targetWeightConverted.toFixed(1)} ${displayWeightUnit}`
                 : t('medications.print.notSet', 'Not set')}
             </p>
           </div>

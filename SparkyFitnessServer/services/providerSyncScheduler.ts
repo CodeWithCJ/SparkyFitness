@@ -38,6 +38,15 @@ export interface ProviderSyncConfig {
   cronExpression?: string;
   isDue?: (provider: ProviderSyncTarget) => Promise<boolean>;
   sync: (provider: ProviderSyncTarget) => Promise<void>;
+  /**
+   * What an on-demand sync runs instead of `sync`. Only needed where `sync`
+   * also decides whether the account is due.
+   */
+  syncNow?: (provider: ProviderSyncTarget) => Promise<void>;
+}
+
+async function syncHevyAccount(p: ProviderSyncTarget): Promise<void> {
+  await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
 }
 
 async function isHevySyncDue(p: ProviderSyncTarget): Promise<boolean> {
@@ -82,8 +91,15 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     name: 'Withings',
     types: ['withings'],
     sync: async (p) => {
-      await withingsServiceCentral.syncWithingsData(p.user_id, 'scheduled');
-      await externalProviderRepository.updateProviderLastSync(p.id, new Date());
+      const result = await withingsServiceCentral.syncWithingsData(
+        p.user_id,
+        'scheduled'
+      );
+      await updateLastSyncIfComplete(
+        'Withings',
+        p,
+        result.failedRequiredFetches
+      );
     },
   },
   {
@@ -196,8 +212,9 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         p.id
       );
       if (!current?.is_active || !(await isHevySyncDue(current))) return;
-      await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
+      await syncHevyAccount(p);
     },
+    syncNow: syncHevyAccount,
   },
   {
     name: 'Liftosaur',

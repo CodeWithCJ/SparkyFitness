@@ -115,6 +115,55 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(zones[0].zone_lower_bpm).toBe(133);
   });
 
+  it('stores what measured the heart rate, only with a series', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'headphones'
+    );
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      undefined,
+      120,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'headphones'
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls;
+    expect(calls[0][3]).toMatchObject({ hr_source: 'headphones' });
+    expect(calls[1][3]).not.toHaveProperty('hr_source');
+  });
+
+  it('clears the source when a series arrives without one', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(160)
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls;
+    expect(calls[calls.length - 1][3]).toHaveProperty('hr_source', null);
+  });
+
   it('writes measured calories with no series at all', async () => {
     await attachWatchTelemetryToExerciseEntry(
       userId,
@@ -310,6 +359,24 @@ describe('filterStaleWatchTelemetryFields', () => {
     );
     expect(skipHr).toBe(true);
     expect(fields).toEqual({});
+  });
+
+  it('does not let a snapshot that was not stored relabel the heart rate', async () => {
+    const { filterStaleWatchTelemetryFields } =
+      await import('../models/exerciseEntry.js');
+    const stale = filterStaleWatchTelemetryFields(
+      { max_heart_rate: 178 },
+      { avg_heart_rate: 150, max_heart_rate: 150, hr_source: 'headphones' }
+    );
+    expect(stale.skipHr).toBe(true);
+    expect(stale.fields).not.toHaveProperty('hr_source');
+
+    const kept = filterStaleWatchTelemetryFields(
+      { max_heart_rate: 140 },
+      { avg_heart_rate: 150, max_heart_rate: 178, hr_source: 'headphones' }
+    );
+    expect(kept.skipHr).toBe(false);
+    expect(kept.fields.hr_source).toBe('headphones');
   });
 
   it('keeps a newer max and measured calories', async () => {

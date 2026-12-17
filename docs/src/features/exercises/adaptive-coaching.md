@@ -1,9 +1,11 @@
 # Adaptive Coaching
 
-SparkyFitness can help during and after a workout, not just plan it:
+![The Exercises library](/screenshots/exercises/exercises.png)
+
+SparkyFitness helps during and after a workout, not only when you plan it. It does these things:
 
 - **Smart alternatives** when you need to swap an exercise (busy machine, missing equipment, an injury).
-- **How did it feel?** feedback after a workout: too easy, just right or too hard, plus pain or discomfort.
+- **How did it feel?** feedback after a workout: **Too easy**, the middle choice or **Too hard**, plus pain or discomfort.
 - **Adaptive suggestions** that use that feedback for the next session, and always say why.
 - **Variation hints** when an accessory exercise shows up in almost every workout.
 - **Plan weight changes** in the AI assistant: proposed changes to the planned weights of your workout plan, each with its reason, applied only when you agree.
@@ -52,9 +54,9 @@ After finishing a workout you're asked how it felt. Every answer saves as you ta
 
 | Question | Answers |
 | :--- | :--- |
-| How did it feel? | Too easy · Just right · Too hard |
+| How did it feel? | **Too easy** · the middle choice · **Too hard** |
 | Any pain or discomfort? | On/off, then optionally **which exercises** and a note |
-| Rate each exercise (optional) | Too easy · Just right · Too hard, per exercise |
+| Rate each exercise (optional) | **Too easy** · the middle choice · **Too hard**, for each exercise |
 
 Where you can give or change it:
 
@@ -104,6 +106,15 @@ It's one account setting, so turning it off on one device turns it off everywher
 ## Variation hints
 
 If an accessory exercise (anything that isn't a compound lift) appears in **6 or more** workouts within **28 days**, you'll see "You've done this in most recent workouts. Try a variation?" with a shortcut to its alternatives. Compound lifts such as squats and bench press are left alone on purpose: they are what progression is built around.
+
+Variation hints are **on by default**. If you run the same plan for months and don't want them, turn them off:
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | Settings → Guided workouts → **Variation suggestions** |
+| **Mobile** | Settings → Workout Settings → **Variation suggestions**, or **Don't show again** on the hint itself |
+
+It's one account setting with its own switch, and the AI assistant follows it too.
 
 ---
 
@@ -168,3 +179,7 @@ Warm-up sets, bodyweight exercises and preset-based sessions are never changed. 
 ## Effort on an exercise
 
 Each exercise's **History** tab starts with an **Effort** card once you have logged an RPE for it. It shows the average RPE of your last session and, as bars, of up to your last ten sessions, coloured from easy to max. For a plain weight and reps exercise it also shows an **estimated 1RM with effort**: the best set's Epley estimate counting the reps you had left, so 100 kg for 5 reps at RPE 8 counts as 7 reps. Next to it is the estimate from reps alone. Only sets with an RPE between 6 and 10 are adjusted, and warm-ups are ignored. Personal records and best sets are unchanged and still use reps alone.
+
+If it does not work, no suggestion appears. Then check that the workout was saved and that you answered **How did it feel?** on its summary: the suggestions come from that answer.
+
+Next step: [Training Programs](/features/exercises/training-programs) to carry on from here.

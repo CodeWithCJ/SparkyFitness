@@ -44,6 +44,7 @@ jest.mock('@/hooks/CheckIn/useCheckInPhotos', () => ({
 }));
 jest.mock('@/hooks/Fasting/useFasting', () => ({
   useUpdateFastMutation: () => ({ mutateAsync: jest.fn() }),
+  useAddManualFastMutation: () => ({ mutateAsync: jest.fn() }),
 }));
 
 // The page's sections, reduced to what this test looks for.
@@ -72,7 +73,8 @@ jest.mock('@/pages/Symptoms/SymptomsPanel', () => ({
   default: () => null,
 }));
 jest.mock('@/pages/Fasting/EditFastDialog', () => ({
-  EditFastDialog: () => <p>Edit fast dialog</p>,
+  EditFastDialog: ({ mode }: { mode?: string }) =>
+    mode === 'create' ? null : <p>Edit fast dialog</p>,
 }));
 jest.mock('@/pages/CheckIn/MindfulnessSection', () => ({
   MindfulnessSection: () => null,

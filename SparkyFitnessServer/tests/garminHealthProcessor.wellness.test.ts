@@ -277,6 +277,43 @@ describe('processGarminHealthAndWellnessData - respiration', () => {
   });
 });
 
+describe('processGarminHealthAndWellnessData - recovery time', () => {
+  it('converts Garmin recovery minutes to whole hours for daily_health_metrics', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      {
+        daily_summary: [{ date: '2026-08-01', total_calories: 2000 }],
+        recovery_time: [{ date: '2026-08-01', value: 1700 }],
+      },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(upsertDailyHealthMetrics).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ recovery_time_hours: 28 })
+    );
+  });
+
+  it('stores null when Garmin sends no recovery time', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      { daily_summary: [{ date: '2026-08-01', total_calories: 2000 }] },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(upsertDailyHealthMetrics).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ recovery_time_hours: null })
+    );
+  });
+});
+
 describe('processGarminHealthAndWellnessData - daily summary calories', () => {
   interface DailyMetricsPayload {
     entry_date: string;
@@ -480,5 +517,36 @@ describe('processGarminHealthAndWellnessData - derived mood', () => {
     expect(upsertDerivedMood.mock.calls[0]![2].entryTimestamp).toEqual(
       new Date('2026-08-01T17:00:00.000Z')
     );
+  });
+});
+
+describe('processGarminHealthAndWellnessData - intraday steps', () => {
+  it('stores each 15-minute block as a steps sample with its length', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      {
+        steps_intraday: [
+          {
+            date: '2026-08-01',
+            Steps: [
+              { time: '2026-08-01T10:00:00+00:00', seconds: 900, steps: 1650 },
+              { time: '2026-08-01T10:15:00+00:00', seconds: 900, steps: 0 },
+              { time: 'not a time', seconds: 900, steps: 100 },
+            ],
+          },
+        ],
+      },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(samplesForMetric('steps')).toEqual([
+      expect.objectContaining({
+        t: '2026-08-01T10:00:00.000Z',
+        steps: 1650,
+        seconds: 900,
+      }),
+    ]);
   });
 });

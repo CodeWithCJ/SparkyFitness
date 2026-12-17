@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Modal,
   Platform,
@@ -7,6 +7,7 @@ import {
   View,
   Text,
   useWindowDimensions,
+  ScrollView,
 } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -122,7 +123,19 @@ const AnchoredMenu: React.FC<Props> = ({
   minWidth = 200,
 }) => {
   const { t } = useTranslation();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  // The anchor was measured when the menu opened. After a rotation or any other
+  // size change it no longer points at its trigger, so the menu closes.
+  const openedSize = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible) {
+      openedSize.current = null;
+      return;
+    }
+    const size = `${screenWidth}x${screenHeight}`;
+    if (openedSize.current === null) openedSize.current = size;
+    else if (openedSize.current !== size) onClose();
+  }, [visible, screenWidth, screenHeight, onClose]);
   const insets = useSafeAreaInsets();
   const accentColor = String(useCSSVariable('--color-accent-primary'));
   const textPrimary = String(useCSSVariable('--color-text-primary'));
@@ -142,6 +155,7 @@ const AnchoredMenu: React.FC<Props> = ({
   const statusBarOffset =
     Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
   const top = anchor.y + anchor.height + 6 + statusBarOffset;
+  const maxMenuHeight = Math.max(120, screenHeight - top - insets.bottom - 12);
   const placement = getAnchoredMenuPlacement({
     anchor,
     screenWidth,
@@ -149,13 +163,26 @@ const AnchoredMenu: React.FC<Props> = ({
     minWidth,
   });
   const isLeftHalf = placement.anchorsLeft;
+  // The menu takes the width of its longest label, up to the screen edge
+  // on its open side, so a long label stays on one line and no row is cut.
   const menuStyle =
     'left' in placement
-      ? { top, left: placement.left, minWidth }
-      : { top, right: placement.right, minWidth };
+      ? {
+          top,
+          left: placement.left,
+          minWidth,
+          maxWidth: screenWidth - placement.left - insets.right - 8,
+        }
+      : {
+          top,
+          right: placement.right,
+          minWidth,
+          maxWidth: screenWidth - placement.right - insets.left - 8,
+        };
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       // No transition: a fade-out leaves the Modal mid-dismiss for ~300ms, and
@@ -186,56 +213,65 @@ const AnchoredMenu: React.FC<Props> = ({
             className="bg-surface rounded-xl border border-border-subtle shadow-lg py-1"
             style={{ transformOrigin: isLeftHalf ? 'top left' : 'top right' }}
           >
-            {items.map((item, index) =>
-              item.isGroupLabel ? (
-                <View
-                  key={item.key}
-                  className={`px-4 pt-2.5 pb-1 ${
-                    index > 0 ? 'border-t border-border-subtle' : ''
-                  }`}
-                >
-                  <Text
-                    className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: textMuted }}
+            {/* A long menu scrolls instead of running off a short window. */}
+            <ScrollView
+              style={{ maxHeight: maxMenuHeight }}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {items.map((item, index) =>
+                item.isGroupLabel ? (
+                  <View
+                    key={item.key}
+                    className={`px-4 pt-2.5 pb-1 ${
+                      index > 0 ? 'border-t border-border-subtle' : ''
+                    }`}
                   >
-                    {item.label}
-                  </Text>
-                </View>
-              ) : (
-                <Pressable
-                  key={item.key}
-                  onPress={() => {
-                    onClose();
-                    item.onPress?.();
-                  }}
-                  className={`flex-row items-center gap-3 px-4 py-3 ${
-                    index > 0 && !items[index - 1]?.isGroupLabel
-                      ? 'border-t border-border-subtle'
-                      : ''
-                  }`}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.label}
-                  accessibilityState={
-                    item.selected !== undefined
-                      ? { selected: item.selected }
-                      : undefined
-                  }
-                >
-                  {item.icon ? (
-                    <Icon name={item.icon} size={20} color={accentColor} />
-                  ) : null}
-                  <Text
-                    className="text-base font-medium flex-1"
-                    style={{ color: textPrimary }}
+                    <Text
+                      className="text-xs font-bold uppercase tracking-wider"
+                      style={{ color: textMuted }}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => {
+                      onClose();
+                      item.onPress?.();
+                    }}
+                    className={`flex-row items-center gap-3 px-4 py-3 ${
+                      index > 0 && !items[index - 1]?.isGroupLabel
+                        ? 'border-t border-border-subtle'
+                        : ''
+                    }`}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    accessibilityState={
+                      item.selected !== undefined
+                        ? { selected: item.selected }
+                        : undefined
+                    }
                   >
-                    {item.label}
-                  </Text>
-                  {item.selected ? (
-                    <Icon name="checkmark" size={18} color={accentColor} />
-                  ) : null}
-                </Pressable>
-              )
-            )}
+                    {item.icon ? (
+                      <Icon name={item.icon} size={20} color={accentColor} />
+                    ) : null}
+                    {/* grow + shrink, not flex-1: flex-1's zero basis
+                        sized the menu to minWidth and wrapped long labels. */}
+                    <Text
+                      className="text-base font-medium grow shrink"
+                      style={{ color: textPrimary }}
+                    >
+                      {item.label}
+                    </Text>
+                    {item.selected ? (
+                      <Icon name="checkmark" size={18} color={accentColor} />
+                    ) : null}
+                  </Pressable>
+                )
+              )}
+            </ScrollView>
           </Animated.View>
         </Animated.View>
       </Pressable>

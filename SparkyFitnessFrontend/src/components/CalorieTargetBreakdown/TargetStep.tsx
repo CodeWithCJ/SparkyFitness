@@ -25,6 +25,7 @@ interface TargetStepProps extends Pick<
   | 'adjustedManualGoal'
   | 'activityMultiplier'
   | 'calorieCycling'
+  | 'breastfeeding'
 > {
   isAdaptiveMethod: boolean;
   activitySeparated: boolean;
@@ -48,6 +49,7 @@ export const TargetStep = ({
   activitySeparated,
   displayBmrVal,
   calorieCycling,
+  breastfeeding,
   headless = false,
 }: TargetStepProps) => {
   const { t, i18n } = useTranslation();
@@ -90,7 +92,7 @@ export const TargetStep = ({
   const shownTarget =
     calorieCycling?.status === 'active'
       ? calorieCycling.target
-      : previewResult.finalTarget;
+      : previewResult.finalTarget + (breastfeeding?.addedKcal ?? 0);
 
   // A manual 0% is neither a deficit nor a surplus, so it gets no sign at all:
   // signing it renders "Deficit (-0%) = -0 kcal", which reads as an error.
@@ -381,6 +383,29 @@ export const TargetStep = ({
               </span>
             </div>
           )}
+        {breastfeeding?.status === 'added' && breastfeeding.addedKcal > 0 && (
+          <div
+            className="flex justify-between items-center gap-2"
+            data-testid="breastfeeding-step"
+          >
+            <span>{t('diary.breastfeeding.stepLabel', 'Breastfeeding:')}</span>
+            <span className="font-medium whitespace-nowrap">
+              +
+              {Math.round(
+                convertEnergy(breastfeeding.addedKcal, 'kcal', energyUnit)
+              )}{' '}
+              {getEnergyUnitString(energyUnit)}
+            </span>
+          </div>
+        )}
+        {breastfeeding?.status === 'included_in_measured' && (
+          <p className="text-muted-foreground" data-testid="breastfeeding-step">
+            {t(
+              'diary.breastfeeding.included',
+              'Breastfeeding: included in measured expenditure'
+            )}
+          </p>
+        )}
         {calorieCycling?.status === 'active' &&
           calorieCycling.dayType !== 'even' && (
             <div

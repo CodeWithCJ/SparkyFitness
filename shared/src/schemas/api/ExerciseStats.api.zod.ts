@@ -5,6 +5,7 @@ import {
   SPORT_CONFIDENCES,
 } from '../../utils/activitySport.ts';
 import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
 
 /** Canonical sport, named after the ANT+/FIT SDK `sport` enum. */
 export const activitySportSchema = z.enum(ACTIVITY_SPORTS);
@@ -27,6 +28,20 @@ export const exerciseStatsIntervalSchema = z.enum([
 
 export type ExerciseStatsInterval = z.infer<typeof exerciseStatsIntervalSchema>;
 
+const exerciseStatsActivityFilters = {
+  category: z.string().optional(),
+  /** A report group takes precedence over an exact category. */
+  activityGroup: z.enum(['cardio', 'mobility']).optional(),
+  /** Include older HealthKit and Health Connect imports for an exact Mobility category. */
+  includeSyncedMobility: z
+    .union([z.boolean(), z.stringbool({ truthy: ['true'], falsy: ['false'] })])
+    .optional(),
+};
+
+export type ExerciseStatsActivityGroup = NonNullable<
+  z.infer<(typeof exerciseStatsActivityFilters)['activityGroup']>
+>;
+
 /** Query params for GET /api/exercise-stats/summary */
 export const exerciseStatsSummaryQuerySchema = z.object({
   userId: z.string().uuid().optional(),
@@ -39,7 +54,7 @@ export const exerciseStatsSummaryQuerySchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format must be YYYY-MM-DD')
     .optional(),
-  category: z.string().optional(),
+  ...exerciseStatsActivityFilters,
   unitSystem: z.enum(['metric', 'imperial']).default('metric'),
 });
 
@@ -108,7 +123,7 @@ export type ExerciseStatsSummaryResponse = z.infer<
 /** Request schema for POST /api/exercise-stats/query (Activity Interrogation Engine) */
 export const exerciseActivityQueryRequestSchema = z.object({
   userId: z.string().uuid().optional(),
-  category: z.string().optional(), // e.g. 'running', 'cycling', 'swimming', 'walking'
+  ...exerciseStatsActivityFilters,
   distanceMinMeters: z.number().optional(),
   distanceMaxMeters: z.number().optional(),
   distanceStandard: z
@@ -162,6 +177,8 @@ export const exerciseActivityQueryItemSchema = z.object({
   formattedPace: z.string().nullable(), // e.g. "5:12 /km" or "8:22 /mi"
   caloriesBurned: z.number(),
   avgHeartRate: z.number().nullable(),
+  /** What measured the heart rate of a live workout; null when unknown. */
+  hrSource: heartRateSourceSchema.nullable().optional(),
   // Optional because a self-hosted deployment can pair a newer client with a
   // server that predates these fields: an older response simply lacks them.
   /** Floors (flights of stairs) climbed, e.g. on a stair stepper. */

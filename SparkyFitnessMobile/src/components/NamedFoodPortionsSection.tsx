@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { getFoodPortionUnit } from '@workspace/shared';
+import { checkFoodUnitName, getFoodPortionUnit } from '@workspace/shared';
 import type { EditableFoodPortion } from '../utils/namedFoodPortions';
 import { formatLocalizedNumber } from '../localization';
-import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
+import { parseDecimalInput } from '../utils/numericInput';
 import Button from './ui/Button';
-import FormInput from './FormInput';
+import NamedPortionFields, { foodUnitNameError } from './NamedPortionFields';
 
 interface Props {
   items: readonly EditableFoodPortion[];
   onChange: (items: EditableFoodPortion[]) => void;
   servingUnit: string;
+  /** The food's other units; a portion cannot take one of their names. */
+  otherUnits?: readonly string[];
   disabled?: boolean;
 }
 
@@ -19,6 +21,7 @@ export default function NamedFoodPortionsSection({
   items,
   onChange,
   servingUnit,
+  otherUnits = [],
   disabled = false,
 }: Props) {
   const { t } = useTranslation();
@@ -27,22 +30,15 @@ export default function NamedFoodPortionsSection({
   const [amount, setAmount] = useState('');
   const unit = getFoodPortionUnit(servingUnit);
   const parsedAmount = parseDecimalInput(amount);
-  const normalizedName = name.trim().replace(/\s+/g, ' ');
+  const check = checkFoodUnitName(name, [
+    ...items.map((item) => item.name),
+    ...otherUnits,
+  ]);
   const valid =
-    !!unit &&
-    !!normalizedName &&
-    normalizedName.length <= 80 &&
-    !/[()\r\n]/.test(name) &&
-    Number.isFinite(parsedAmount) &&
-    parsedAmount > 0 &&
-    !items.some(
-      (item) =>
-        item.name.trim().replace(/\s+/g, ' ').toLowerCase() ===
-        normalizedName.toLowerCase()
-    );
+    !!unit && check.ok && Number.isFinite(parsedAmount) && parsedAmount > 0;
   const add = () => {
-    if (!valid || !unit) return;
-    onChange([...items, { name: normalizedName, amount: parsedAmount, unit }]);
+    if (!valid || !unit || !check.ok) return;
+    onChange([...items, { name: check.name, amount: parsedAmount, unit }]);
     setName('');
     setAmount('');
     setAdding(false);
@@ -91,36 +87,18 @@ export default function NamedFoodPortionsSection({
         </Text>
       ) : adding ? (
         <View className="gap-2">
-          <FormInput
-            accessibilityLabel={t('foodForm.portions.name', {
-              defaultValue: 'Portion name',
+          <NamedPortionFields
+            name={name}
+            onNameChange={setName}
+            amount={amount}
+            onAmountChange={setAmount}
+            equalsLabel={t('foodForm.portions.equals', {
+              defaultValue: '1 portion =',
             })}
-            placeholder={t('foodForm.portions.namePlaceholder', {
-              defaultValue: 'e.g. packet',
-            })}
-            value={name}
-            onChangeText={setName}
-            editable={!disabled}
+            unitLabel={unit}
+            error={check.ok ? null : foodUnitNameError(check.reason, t)}
+            disabled={disabled}
           />
-          <View className="flex-row items-center gap-2">
-            <Text className="text-text-primary">
-              {t('foodForm.portions.equals', { defaultValue: '1 portion =' })}
-            </Text>
-            <FormInput
-              className="flex-1"
-              accessibilityLabel={t('foodForm.portions.amount', {
-                defaultValue: 'Portion amount',
-              })}
-              placeholder="0"
-              keyboardType="decimal-pad"
-              value={amount}
-              onChangeText={(value) => {
-                if (DECIMAL_INPUT_REGEX.test(value)) setAmount(value);
-              }}
-              editable={!disabled}
-            />
-            <Text className="text-text-primary">{unit}</Text>
-          </View>
           <View className="flex-row gap-2">
             <Button onPress={add} disabled={disabled || !valid}>
               {t('foodForm.portions.confirm', { defaultValue: 'Add portion' })}

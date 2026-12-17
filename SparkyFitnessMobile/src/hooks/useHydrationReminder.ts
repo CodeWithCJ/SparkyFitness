@@ -3,7 +3,10 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppLocale } from '../localization';
 import {
+  HYDRATION_REMINDER_CATEGORY,
+  HYDRATION_REMINDER_KIND,
   cancelScheduledNotification,
+  cancelScheduledNotificationsMatching,
   scheduleWaterReminderNotifications,
 } from '../services/notifications';
 import { addLog } from '../services/LogService';
@@ -105,6 +108,11 @@ export function reconcileWaterReminders(
     // first pass of a process schedules the chain again.
     if (stored?.signature === signature && !needsAlarmRearm('water')) return;
     if (stored) await clearStoredSchedule(stored);
+    await cancelScheduledNotificationsMatching(
+      (n) =>
+        n.content.data?.kind === HYDRATION_REMINDER_KIND ||
+        n.content.categoryIdentifier === HYDRATION_REMINDER_CATEGORY
+    );
 
     const times = computeReminderSchedule({
       lastLoggedAt: input.lastLoggedAt,
@@ -139,11 +147,16 @@ export function reconcileWaterReminders(
   });
 }
 
-/** Cancels and forgets any scheduled reminder chain. */
+/** Cancels and forgets any scheduled reminder chain (including snoozed copies). */
 export function cancelWaterReminders(): Promise<void> {
   return enqueue(async () => {
     const stored = await readStoredSchedule();
     if (stored) await clearStoredSchedule(stored);
+    await cancelScheduledNotificationsMatching(
+      (n) =>
+        n.content.data?.kind === HYDRATION_REMINDER_KIND ||
+        n.content.categoryIdentifier === HYDRATION_REMINDER_CATEGORY
+    );
   });
 }
 

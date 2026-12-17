@@ -185,6 +185,8 @@ router.post(
  *     responses:
  *       200:
  *         description: Login result.
+ *       409:
+ *         description: The Garmin connection was removed while signing in; start the sign-in again.
  *       429:
  *         description: Too many MFA codes tried in the last 5 minutes.
  */
@@ -224,7 +226,17 @@ router.post(
           'info',
           `Garmin resume login successful for user ${userId}. Handling tokens...`
         );
-        await garminConnectService.handleGarminTokens(userId, result.tokens);
+        const provider = await garminConnectService.handleGarminTokens(
+          userId,
+          result.tokens
+        );
+        if (!provider) {
+          return res.status(409).json({
+            error:
+              'The Garmin connection was removed while signing in. Please sign in to Garmin again.',
+          });
+        }
+        return res.status(200).json({ status: 'success', provider });
       }
       res.status(200).json(result);
     } catch (error) {
@@ -259,6 +271,8 @@ router.post(
   '/sync/health_and_wellness',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // Replaces the account's stored intraday steps, as the check-in routes do.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
@@ -484,6 +498,8 @@ router.post(
   '/sync',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // The full sync also replaces the account's stored intraday steps.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;

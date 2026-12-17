@@ -13,6 +13,8 @@ import FormInput from '../components/FormInput';
 import SegmentedControl from '../components/SegmentedControl';
 import WeeklyWeightGoalFields from '../components/WeeklyWeightGoalFields';
 import CalorieCyclingCard from '../components/CalorieCyclingCard';
+import BreastfeedingCard from '../components/BreastfeedingCard';
+import ExerciseMacroSplitFields from '../components/ExerciseMacroSplitFields';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
@@ -38,6 +40,8 @@ import {
   isAdaptiveActivitySeparated,
   todayInZone,
   CALORIE_CYCLING_DEFAULT_OFFSETS,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  exerciseMacroSplitStatus,
   isCalorieCyclingAvailable,
   parseCalorieCyclingOffsets,
   type CalorieSafetyFloorMode,
@@ -64,6 +68,13 @@ function normalizePreferences(prefs: UserPreferences | undefined) {
     adjustMacrosWithExercise: prefs?.adjust_macros_with_exercise ?? false,
     autoUpdateMacrosWithWeighIn:
       prefs?.auto_update_macros_with_weigh_in ?? false,
+    exerciseMacroSplitMode: prefs?.exercise_macro_split_mode ?? 'goal',
+    exerciseMacroSplit: prefs?.exercise_macro_split ?? [
+      ...DEFAULT_EXERCISE_MACRO_SPLIT,
+    ],
+    breastfeedingMode: prefs?.breastfeeding_mode ?? 'off',
+    breastfeedingBabyBirthDate: prefs?.breastfeeding_baby_birth_date ?? null,
+    breastfeedingKcalOverride: prefs?.breastfeeding_kcal_override ?? null,
     goalModeCustomPercentage: prefs?.goal_mode_custom_percentage ?? 0,
     goalModeWeeklyChangeKg: prefs?.goal_mode_weekly_change_kg ?? 0,
     calorieSafetyFloorMode: prefs?.calorie_safety_floor_mode ?? 'standard',
@@ -268,6 +279,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
     date: todayDay,
     enabled:
       adaptiveEarnBackConfigured ||
+      normalized.breastfeedingMode !== 'off' ||
       (calorieCyclingAvailable && normalized.calorieCyclingMode !== 'off'),
   });
 
@@ -764,8 +776,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             <View className="flex-row items-center justify-between gap-3">
               <Text className="flex-1 text-base font-semibold text-text-primary">
                 {t('calorieSettings.adjustMacrosWithExercise', {
-                  defaultValue:
-                    'Adjust percentage macro goals with exercise calories',
+                  defaultValue: 'Adjust macro goals with exercise calories',
                 })}
               </Text>
               <Switch
@@ -776,8 +787,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                 accessibilityLabel={t(
                   'calorieSettings.adjustMacrosWithExercise',
                   {
-                    defaultValue:
-                      'Adjust percentage macro goals with exercise calories',
+                    defaultValue: 'Adjust macro goals with exercise calories',
                   }
                 )}
               />
@@ -785,9 +795,30 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             <Text className="text-sm text-text-secondary mt-1">
               {t('calorieSettings.adjustMacrosWithExerciseHint', {
                 defaultValue:
-                  'Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.',
+                  'Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.',
               })}
             </Text>
+            {normalized.adjustMacrosWithExercise && (
+              <ExerciseMacroSplitFields
+                status={exerciseMacroSplitStatus({
+                  calorie_goal_adjustment_mode: normalized.mode,
+                  exercise_calorie_percentage:
+                    normalized.exerciseCaloriePercentage,
+                  goal_mode_calculation_method:
+                    normalized.goalModeCalculationMethod,
+                  adaptive_activity_separate:
+                    normalized.adaptiveActivitySeparate,
+                })}
+                mode={normalized.exerciseMacroSplitMode}
+                split={normalized.exerciseMacroSplit}
+                onSave={({ mode, split }) =>
+                  mutation.mutate({
+                    exercise_macro_split_mode: mode,
+                    ...(split ? { exercise_macro_split: [...split] } : {}),
+                  })
+                }
+              />
+            )}
           </View>
           <View className="mb-4">
             <View className="flex-row items-center justify-between gap-3">
@@ -1135,6 +1166,21 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             firstDayOfWeek={normalized.firstDayOfWeek}
             todayWeekday={todayWeekday}
             energyUnit={normalized.energyUnit}
+          />
+        </Animated.View>
+
+        <Animated.View
+          className="bg-surface rounded-xl p-4 mb-4 shadow-sm"
+          layout={optionsLayout}
+        >
+          <BreastfeedingCard
+            mode={normalized.breastfeedingMode}
+            birthDate={normalized.breastfeedingBabyBirthDate}
+            overrideKcal={normalized.breastfeedingKcalOverride}
+            today={summary?.breastfeeding}
+            todayDay={todayDay}
+            energyUnit={normalized.energyUnit}
+            onSave={(data) => mutation.mutate(data)}
           />
         </Animated.View>
 

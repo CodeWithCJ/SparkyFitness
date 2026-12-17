@@ -30,6 +30,7 @@ import { TimeoutError } from '../utils/concurrency';
 import { normalizeDate } from '../utils/dateUtils';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
+import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
 import {
@@ -43,7 +44,7 @@ import {
 // Library/catalog mutations don't have an `entryDate`, so they cannot reuse
 // `invalidateExerciseCache` (which is keyed to a date). Use this helper to
 // invalidate the library/search/recents/count/diary/preset caches after create/update/delete.
-function invalidateExerciseLibraryCaches(qc: QueryClient) {
+export function invalidateExerciseLibraryCaches(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: suggestedExercisesQueryKey });
   void qc.invalidateQueries({ queryKey: ['exercises', 'count'] });
   void qc.resetQueries({ queryKey: ['exercisesLibrary'] });
@@ -359,8 +360,11 @@ export function useUpdateExercise() {
       id: string;
       payload: UpdateExercisePayload;
     }) => updateExercise(id, payload),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       invalidateExerciseLibraryCaches(queryClient);
+      // A workout already running keeps the settings it copied when the
+      // exercise was added, so hand it the edit.
+      useActiveWorkoutStore.getState().refreshExerciseSettings(updated);
     },
     onError: (error) => {
       const message = isAuthzError(error)

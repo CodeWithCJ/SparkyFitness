@@ -214,6 +214,16 @@ class WorkoutDomainTest {
     ) = RestStepFacts(entry, run, set, drop, own, before)
 
     @Test
+    fun restRuleSkipsTheRestOnlyWhenTheNextSetIsTheOtherSide() {
+        val left = RestStepFacts("a", null, 1, false, 90, 90, "a-1", "a-2")
+        val right = RestStepFacts("a", null, 2, false, 90, 0, "a-2", null)
+        val nextLeft = RestStepFacts("a", null, 3, false, 90, 90, "a-3", "a-4")
+        assertEquals(0, RestRule.restAfter(left, right))
+        // The partner was already logged: the next set is the following round.
+        assertEquals(90, RestRule.restAfter(left, nextLeft))
+    }
+
+    @Test
     fun `rest rule covers plain sets, exercise transitions, warmups, supersets, drops, fallback, and nextIndex`() {
         assertEquals(90, RestRule.restAfter(facts("a", 1, 90, 90), facts("a", 2, 120, 90)))
         assertEquals(90, RestRule.restAfter(facts("dips", 3, 90, 90), facts("raise", 1, 60, 60)))

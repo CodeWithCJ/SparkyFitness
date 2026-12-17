@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ExerciseSessionResponse } from '@workspace/shared';
 import {
   computeCalorieBalance,
+  computeExerciseMacroCredit,
   extractExerciseStats,
   resolveDeviceProjectionSnapshot,
   resolveDayFraction,
@@ -190,7 +191,7 @@ describe('resolveExerciseCalories via computeCalorieBalance', () => {
    * 138 kcal of background steps. The correct credit is max(774, 641 + 138) = 779.
    * The Reports page used to sum them and credit 1415.
    */
-  test('takes the device summary over logged + steps, never their sum', () => {
+  test('caps background step fallback at the device active-calories summary (#3612)', () => {
     const balance = computeCalorieBalance(
       inputs({
         exercise: { activeCalories: 774, otherCalories: 641, activitySteps: 0 },
@@ -198,11 +199,21 @@ describe('resolveExerciseCalories via computeCalorieBalance', () => {
       })
     );
 
-    expect(balance.burned).toBe(779);
+    expect(balance.burned).toBe(774);
     expect(balance.burned).not.toBe(1415);
-    // 774 < 641 + 138, so the logged arm wins the max here — but the point is that the
-    // two arms are compared, not added.
-    expect(balance.exerciseSource).toBe('logged');
+    expect(balance.exerciseSource).toBe('active');
+  });
+
+  test('does not let step-calorie fallback exceed active calories when workouts omit steps (#3612)', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        exercise: { activeCalories: 634, otherCalories: 318, activitySteps: 0 },
+        backgroundStepCalories: 410,
+      })
+    );
+
+    expect(balance.burned).toBe(634);
+    expect(balance.exerciseSource).toBe('active');
   });
 
   /**
@@ -445,6 +456,40 @@ describe('dayFraction / tdee projection', () => {
     );
 
     expect(balance.tdeeProjection?.projectedBurn).toBe(BMR + 500);
+  });
+
+  test('keeps the breastfeeding extra on the projected target (#1929)', () => {
+    const projected = (extraGoalKcal: number) =>
+      computeCalorieBalance(
+        inputs({
+          adjustedGoalCalories: 2000 + extraGoalKcal,
+          deviceTotalCalories: 2400,
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          dayFraction: 1,
+          extraGoalKcal,
+        })
+      ).goal;
+
+    expect(projected(500)).toBe(projected(0) + 500);
+  });
+
+  test('leaves the exercise macro credit unchanged with the extra', () => {
+    const credit = (extraGoalKcal: number) =>
+      computeExerciseMacroCredit(
+        inputs({
+          adjustedGoalCalories: 2000 + extraGoalKcal,
+          exercise: {
+            activeCalories: 500,
+            otherCalories: 0,
+            activitySteps: 0,
+          },
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          dayFraction: 1,
+          extraGoalKcal,
+        })
+      );
+
+    expect(credit(500)).toBe(credit(0));
   });
 
   test('a half-elapsed day projects to end of day', () => {

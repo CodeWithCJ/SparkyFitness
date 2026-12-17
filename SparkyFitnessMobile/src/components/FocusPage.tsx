@@ -66,6 +66,7 @@ function FocusPage({
   if (variant === 'sheet') {
     return (
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={visible}
         animationType="slide"
         transparent
@@ -133,6 +134,7 @@ function FocusPage({
   }
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       statusBarTranslucent

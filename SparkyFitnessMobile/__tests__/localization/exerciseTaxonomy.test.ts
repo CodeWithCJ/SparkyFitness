@@ -1,5 +1,6 @@
 import { localizeExerciseTaxonomyValue } from '../../src/localization/exerciseTaxonomy';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 describe('localizeExerciseTaxonomyValue', () => {
   beforeAll(async () => {
@@ -38,33 +39,35 @@ describe('localizeExerciseTaxonomyValue', () => {
     );
     await i18n.changeLanguage('pl');
     expect(localizeExerciseTaxonomyValue(t, 'category', 'strength')).toBe(
-      'Siłowe'
+      catalogText('pl', 'workout.categoryStrength')
     );
     expect(localizeExerciseTaxonomyValue(t, 'modality', 'weight_reps')).toBe(
-      'Obciążenie i powtórzenia'
+      catalogText('pl', 'workout.modalityWeightReps')
     );
     expect(localizeExerciseTaxonomyValue(t, 'level', 'beginner')).toBe(
-      'Początkujący'
+      catalogText('pl', 'workout.levelBeginner')
     );
     expect(localizeExerciseTaxonomyValue(t, 'force', 'push')).toBe(
-      'Wypychanie'
+      catalogText('pl', 'workout.forcePush')
     );
     expect(localizeExerciseTaxonomyValue(t, 'mechanic', 'compound')).toBe(
-      'Złożone'
+      catalogText('pl', 'workout.mechanicCompound')
     );
     await i18n.changeLanguage('es');
     expect(localizeExerciseTaxonomyValue(t, 'category', 'strength')).toBe(
-      'Fuerza'
+      catalogText('es', 'workout.categoryStrength')
     );
     expect(localizeExerciseTaxonomyValue(t, 'modality', 'weight_reps')).toBe(
-      'Peso y reps'
+      catalogText('es', 'workout.modalityWeightReps')
     );
     expect(localizeExerciseTaxonomyValue(t, 'level', 'beginner')).toBe(
-      'Principiante'
+      catalogText('es', 'workout.levelBeginner')
     );
-    expect(localizeExerciseTaxonomyValue(t, 'force', 'push')).toBe('Empujar');
+    expect(localizeExerciseTaxonomyValue(t, 'force', 'push')).toBe(
+      catalogText('es', 'workout.forcePush')
+    );
     expect(localizeExerciseTaxonomyValue(t, 'mechanic', 'compound')).toBe(
-      'Compuesto'
+      catalogText('es', 'workout.mechanicCompound')
     );
     await i18n.changeLanguage('en');
     expect(localizeExerciseTaxonomyValue(t, 'category', 'strength')).toBe(

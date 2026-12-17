@@ -1,5 +1,7 @@
 # Progression & Per-Set Ramp
 
+![The Exercises library](/screenshots/exercises/exercises.png)
+
 Workout presets have two separate ways to move the weight for you. They sit side by side in the preset editor but answer different questions:
 
 |                                | Progression                                                                       | Add per set (ramp)             |
@@ -20,6 +22,16 @@ All weight increments are stored in kilograms and shown in the weight unit you p
 The ramp pre-fills each working set a little heavier than the one before, within a single workout. It saves typing a new weight for every set when you work up in steps.
 
 ### Setting it up
+
+1. Open **Exercises → Workout Presets**.
+2. Edit a preset and expand one exercise.
+3. Find **Add per set (this workout)**.
+4. Enter the step, such as 2.5, or a negative number to ramp down.
+5. Save the preset, then start the workout. Each working set is filled a step heavier than the one before.
+
+You see the weight filled in on every set when the workout starts.
+
+If it does not work, the weight does not move. Then check that the workout was started after you saved the preset: the ramp is applied at the start, not while you edit.
 
 | Where          | How                                                                                                                                                    |
 | :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -44,7 +56,7 @@ With **−10 lb** (back-off sets): 185 → 175 → 165.
 
 - **Warm-up and drop sets are skipped.** They are neither ramped nor used as the starting point. Failure sets ramp like working sets.
 - **Loadable weights.** Values are rounded to 0.25 kg or 2.5 lb, and a downward ramp stops at that smallest step instead of reaching zero.
-- **Today's lift doesn't move it.** If you lift 225 on set 1 instead of 185, sets 2 and 3 still show 195 and 205. The ramp follows the preset, not what you just lifted.
+- **Today's lift doesn't move it.** If you lift 225 on set 1 instead of 185, sets 2 and 3 still show 195 and 205. The ramp follows the preset, not what you lifted on set 1.
 - **Added sets continue the ramp.** Adding a set mid-workout pre-fills the next step (215 in the example).
 - **Standard workouts only.** Interval, Tabata, EMOM, AMRAP and For Time formats are clock-driven and ignore the ramp.
 - **On mobile** the ramped values are the grey placeholders; completing a set without typing logs what the row shows. **On the web** they are filled into the weight fields when the workout opens, and reopening a saved workout keeps whatever you've typed since.
@@ -68,11 +80,11 @@ When last session met the goal, the next workout is pre-filled with the increase
 - **Weight increase**: each working set starts from its own previous weight plus the increment, so pyramid sets keep their shape.
 - **Rep increase**: Fixed Target raises the target on every working set (8 → 9 reps). Total Rep Goal and Step-Load split the new total across the working sets, with earlier sets taking any remainder (26 reps over 3 sets → 9 / 9 / 8).
 
-Warm-up sets are never counted or changed. Drop sets don't count toward the goal either, in every preset: only working sets (including AMRAP / Failure sets) do. A session that reaches the goal only with its drop set holds the weight, so a Total Rep Goal of 30 done as 3 × 8 plus an 8-rep drop set counts 24 reps and does not go up. Drop sets keep their own reps when the reps go up.
+Warm-up sets are never counted. Warm-ups saved in the preset follow the first working set once progression has set it (see [Warm-Up Sets](./warm-up-sets.md#warm-ups-saved-in-a-preset)). Drop sets don't count toward the goal either, in every preset: only working sets (including AMRAP / Failure sets) do. A session that reaches the goal only with its drop set holds the weight, so a Total Rep Goal of 30 done as 3 × 8 plus an 8-rep drop set counts 24 reps and does not go up. Drop sets keep their own reps when the reps go up.
 
 ### Missed sessions and deloads
 
-By default, a session that misses the goal simply holds the weight, however many times in a row it happens. Linear programs such as StrongLifts 5×5 or GreySkull LP instead reset a stalled lift and build back up. Two optional settings, next to the increment, do this for weight progression (Total Rep Goal or Fixed Target with a weight increment):
+By default, a session that misses the goal holds the weight, however many times in a row it happens. Linear programs such as StrongLifts 5×5 or GreySkull LP instead reset a stalled lift and build back up. Two optional settings, next to the increment, do this for weight progression (Total Rep Goal or Fixed Target with a weight increment):
 
 | Setting                  | What it does                                                                                                                                                                                         |
 | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,3 +108,5 @@ When you finish a workout on mobile, the app offers to update the preset if what
 ## AI assistant & MCP
 
 The AI assistant can create and edit presets with these settings, including `failures_allowed`, `deload_percent`, `amrap_bonus_reps` and `amrap_bonus_multiplier`. `ramp_increment` and a weight `increment_value` are in kilograms; for example "+10 lb per set" is `ramp_increment: 4.54`. When the assistant updates a preset's exercise list, any setting it leaves out keeps its current value. See the [exercise tool reference](/developer/mcp/exercise).
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

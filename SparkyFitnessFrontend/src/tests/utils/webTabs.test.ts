@@ -155,6 +155,12 @@ describe('choiceFeatureLabel', () => {
       'checkIn.tabs.mindfulness'
     );
   });
+
+  it('names symptoms like its Check-In tab, as it has no module tab', () => {
+    expect(choiceFeatureLabel(t, 'symptoms')).toBe('Symptoms');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'symptoms')).toBe('checkIn.tabs.symptoms');
+  });
 });
 
 describe('cycleTabLabel', () => {

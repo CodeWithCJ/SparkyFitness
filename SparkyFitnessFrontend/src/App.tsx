@@ -58,6 +58,9 @@ const ForgotPassword = lazyWithChunkRecovery(
 const ResetPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ResetPassword')
 );
+const VerifyEmail = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/VerifyEmail')
+);
 const Index = lazyWithChunkRecovery(() => import('@/pages/Index'));
 const Diary = lazyWithChunkRecovery(() => import('@/pages/Diary/Diary'));
 const CheckIn = lazyWithChunkRecovery(() => import('./pages/CheckIn/CheckIn'));
@@ -89,6 +92,9 @@ const ExerciseDatabaseManager = lazyWithChunkRecovery(
 );
 const TrainingPrograms = lazyWithChunkRecovery(
   () => import('./pages/Exercises/TrainingPrograms/TrainingPrograms')
+);
+const WorkoutSplits = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/WorkoutSplits/WorkoutSplits')
 );
 const WorkoutPlaybackPage = lazyWithChunkRecovery(
   () => import('./pages/Diary/WorkoutPlaybackPage')
@@ -370,6 +376,11 @@ const router = createBrowserRouter([
         ErrorBoundary: RootErrorBoundary,
       },
       {
+        path: '/verify-email',
+        Component: VerifyEmail,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
         path: '/login/magic-link',
         Component: Auth,
         ErrorBoundary: RootErrorBoundary,
@@ -460,6 +471,11 @@ const router = createBrowserRouter([
             ErrorBoundary: RouteErrorBoundary,
           },
           {
+            path: 'exercises/workout-splits',
+            Component: WorkoutSplits,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
             path: 'workout-playback',
             Component: WorkoutPlaybackPage,
             ErrorBoundary: RouteErrorBoundary,
@@ -505,7 +521,11 @@ const router = createBrowserRouter([
           },
           {
             path: 'symptoms',
-            Component: Symptoms,
+            element: (
+              <FeatureRoute feature="symptoms">
+                <Symptoms />
+              </FeatureRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {

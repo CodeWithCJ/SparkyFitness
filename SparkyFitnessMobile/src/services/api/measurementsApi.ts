@@ -658,3 +658,22 @@ export const deleteWaterIntakeLogEntry = async (
     serverConfig,
   });
 };
+
+/**
+ * Updates the logged timestamp of one drink. The server also moves any linked
+ * food entry's `entry_time` inside the same transaction.
+ */
+export const updateWaterIntakeLogTime = async (
+  id: string,
+  loggedAt: string,
+  serverConfig?: ServerConfig
+): Promise<WaterIntakeLogEntry> => {
+  return apiFetch<WaterIntakeLogEntry>({
+    endpoint: `/api/v2/measurements/water-intake/log/${encodeURIComponent(id)}`,
+    serviceName: 'Measurements API',
+    operation: 'update water intake log time',
+    method: 'PATCH',
+    body: { loggedAt },
+    serverConfig,
+  });
+};

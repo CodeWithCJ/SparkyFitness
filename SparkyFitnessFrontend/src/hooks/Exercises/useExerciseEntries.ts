@@ -20,6 +20,7 @@ import {
 import { exerciseEntryKeys } from '@/api/keys/exercises';
 import { HttpApiError } from '@/api/api';
 import { dailyProgressKeys } from '@/api/keys/diary';
+import { bikeKeys } from '@/api/keys/bikes';
 import { goalKeys } from '@/api/keys/goals';
 import { challengeKeys } from '@/api/keys/challenges';
 import { reportKeys } from '@/api/keys/reports';
@@ -96,6 +97,7 @@ export const useUpdateExerciseEntryMutation = () => {
     onSuccess: () => {
       invalidate();
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: bikeKeys.all });
     },
     meta: {
       successMessage: t(
@@ -119,8 +121,10 @@ export const useDeleteExerciseEntryMutation = () => {
     mutationFn: deleteExerciseEntry,
     onSuccess: () => {
       invalidate();
-      // A linked run counts toward its shoe's mileage and run count.
+      // A linked run counts toward its shoe's mileage and run count, and a
+      // linked ride toward its bike's distance and component wear.
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: bikeKeys.all });
     },
     meta: {
       successMessage: t(

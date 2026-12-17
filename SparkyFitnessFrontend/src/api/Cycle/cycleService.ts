@@ -1,5 +1,7 @@
 import { apiCall } from '@/api/api';
 import type {
+  CycleImportRequest,
+  CycleImportResponse,
   SharedCycleSettings,
   SharedCycleDailyLog,
   SharedCycle,
@@ -167,3 +169,9 @@ export const putDisplayPreferences = (
     body,
     params: { platform },
   });
+
+/** Imports period history read from another app's export (#1819). */
+export const importCycleHistory = (
+  body: CycleImportRequest
+): Promise<CycleImportResponse> =>
+  apiCall('/v2/cycle/import', { method: 'POST', body });
