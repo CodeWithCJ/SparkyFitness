@@ -254,7 +254,15 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const dateFutureColor =
     (useCSSVariable('--color-date-future') as string) || '#0ea5e9';
 
-  const { isConnected, isLoading: isConnectionLoading } = useServerConnection();
+  const {
+    isConnected,
+    isLoading: isConnectionLoading,
+    status: connectionStatus,
+    refetch: recheckConnection,
+  } = useServerConnection();
+  // With the server away the Dashboard shows what the phone holds: the day's
+  // totals (the last copy plus what is waiting to upload) and the water card.
+  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
   const familySheetRef = useRef<ActionSheetRef>(null);
   const [viewingFamilyUserId, setViewingFamilyUserId] = useState<string | null>(
     null
@@ -378,15 +386,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dateColumnCollapsed,
   ]);
 
-  const {
-    isConnected,
-    isLoading: isConnectionLoading,
-    status: connectionStatus,
-    refetch: recheckConnection,
-  } = useServerConnection();
-  // With the server away the Dashboard shows what the phone holds: the day's
-  // totals (the last copy plus what is waiting to upload) and the water card.
-  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
   const { summary, isLoading, isError, refetch } = useDailySummary({
     date: selectedDate,
     enabled: isConnected || isOffline,
