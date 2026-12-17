@@ -12,6 +12,7 @@ import {
   X,
   MoreHorizontal,
   Repeat,
+  Watch,
   Share2,
   Upload,
 } from 'lucide-react';
@@ -25,6 +26,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  useGarminLinked,
+  usePushStrengthPlanToGarminMutation,
+} from '@/hooks/Integrations/useGarminWorkoutPush';
 import { useExportWorkoutProgramMutation } from '@/hooks/Exercises/useWorkoutPrograms';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import ImportWorkoutProgramDialog from './ImportWorkoutProgramDialog';
@@ -60,6 +65,9 @@ const WorkoutPlansManager = () => {
   const { isActingOnBehalf } = useActiveUser();
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const { user } = useAuth();
+  const garminLinked = useGarminLinked(!isActingOnBehalf);
+  const { mutate: pushPlanToGarmin, isPending: isPushingToGarmin } =
+    usePushStrengthPlanToGarminMutation();
   const { loggingLevel } = usePreferences();
   const isMobile = useIsMobile();
 
@@ -381,6 +389,20 @@ const WorkoutPlansManager = () => {
                     </>
                   )}
                 </DropdownMenuItem>
+                {garminLinked &&
+                  !isActingOnBehalf &&
+                  plan.schedule_type === 'weekly' && (
+                    <DropdownMenuItem
+                      disabled={isPushingToGarmin}
+                      onClick={() => pushPlanToGarmin({ planId: plan.id })}
+                    >
+                      <Watch className="mr-2 h-4 w-4" />
+                      {t(
+                        'workoutPlansManager.sendToGarmin',
+                        'Send next 4 weeks to Garmin'
+                      )}
+                    </DropdownMenuItem>
+                  )}
                 <DropdownMenuItem
                   disabled={isExporting}
                   onClick={() =>
@@ -408,7 +430,17 @@ const WorkoutPlansManager = () => {
         },
       },
     ],
-    [t, handleTogglePlanActive, handleDeletePlan, exportProgram, isExporting]
+    [
+      t,
+      handleTogglePlanActive,
+      handleDeletePlan,
+      exportProgram,
+      isExporting,
+      garminLinked,
+      isActingOnBehalf,
+      isPushingToGarmin,
+      pushPlanToGarmin,
+    ]
   );
 
   if (!plans) return null;
