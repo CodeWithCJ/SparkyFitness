@@ -218,6 +218,7 @@ describe('switched-context delegate reports permission enforcement', () => {
     ['get', '/exercise-stats/prs', undefined],
     ['get', '/exercise-stats/best-efforts', undefined],
     ['get', '/exercise-stats/matched-courses', undefined],
+    ['get', '/exercise-stats/power-curve', undefined],
   ] as const)(
     '%s %s returns 403 for a switched-context delegate lacking reports permission',
     async (method, path, body) => {
