@@ -420,6 +420,54 @@ describe('workoutPlanTemplateService', () => {
       ).toHaveBeenCalledWith(TEMPLATE_ID, USER_ID, '2026-09-10');
     });
 
+    it('holds preset session locks across validation and generation for preset plans', async () => {
+      vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockResolvedValue(
+        {
+          id: 11,
+          exercises: [{ sets: [{ set_number: 1 }] }],
+        }
+      );
+      const mockCreated = {
+        id: TEMPLATE_ID,
+        user_id: USER_ID,
+        plan_name: 'Preset Plan',
+        is_active: true,
+        schedule_type: 'weekly' as const,
+        entry_mode: 'prefill' as const,
+      };
+      vi.mocked(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).mockResolvedValue(mockCreated);
+
+      const result = await workoutPlanTemplateService.createWorkoutPlanTemplate(
+        USER_ID,
+        {
+          plan_name: 'Preset Plan',
+          start_date: '2026-09-10',
+          end_date: '2026-09-17',
+          is_active: true,
+          schedule_type: 'weekly',
+          entry_mode: 'prefill',
+          assignments: [{ day_of_week: 4, workout_preset_id: 11 }],
+        }
+      );
+
+      expect(result).toEqual(mockCreated);
+      expect(mockClient.query).toHaveBeenCalledWith(
+        'SELECT pg_advisory_lock(hashtext($1))',
+        ['workout_preset:11']
+      );
+      expect(mockClient.query).toHaveBeenCalledWith(
+        'SELECT pg_advisory_unlock(hashtext($1))',
+        ['workout_preset:11']
+      );
+      expect(
+        exerciseRepository.createExerciseEntriesFromTemplate
+      ).toHaveBeenCalledWith(TEMPLATE_ID, USER_ID, '2026-09-10', {
+        presetLocksHeld: true,
+      });
+    });
+
     it('creates active weekly plan with entry_mode prompt and does NOT materialize entries', async () => {
       const mockCreated = {
         id: TEMPLATE_ID,

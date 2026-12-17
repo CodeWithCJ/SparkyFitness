@@ -187,4 +187,27 @@ describe('workoutPresetRepository superset_group', () => {
     expect(params).toEqual([USER_ID, 'Push Day']);
     expect(getClient).toHaveBeenCalledWith(USER_ID);
   });
+
+  it('uses one canonical lock key for leading-zero preset IDs', async () => {
+    await workoutPresetRepository.updateWorkoutPreset('07', USER_ID, {
+      name: 'Push Day',
+    });
+    await workoutPresetRepository.addExerciseToWorkoutPreset(
+      USER_ID,
+      '07',
+      EXERCISE_ID,
+      null,
+      [],
+      0
+    );
+    await workoutPresetRepository.deleteWorkoutPreset('07', USER_ID);
+
+    const lockParams = client.query.mock.calls
+      .filter(([sql]) => /pg_advisory_xact_lock/.test(String(sql)))
+      .map(([, params]) => params);
+    expect(lockParams.length).toBeGreaterThanOrEqual(3);
+    for (const params of lockParams) {
+      expect(params).toEqual(['workout_preset:7']);
+    }
+  });
 });

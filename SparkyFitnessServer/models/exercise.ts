@@ -28,16 +28,16 @@ import {
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
 
 const MAX_EQUIPMENT_FILTER_VALUES = 20;
-const MAX_EQUIPMENT_FILTER_VALUE_LENGTH = 100;
 
 function normalizeEquipmentFilter(
   filter: string[] | null | undefined
 ): string[] {
   if (!Array.isArray(filter) || filter.length === 0) return [];
+  // Equipment names are stored verbatim on custom exercises; keep the bound
+  // values unchanged so filtering by the same name still matches them.
   return filter
     .slice(0, MAX_EQUIPMENT_FILTER_VALUES)
     .filter((value): value is string => typeof value === 'string')
-    .map((value) => value.trim().slice(0, MAX_EQUIPMENT_FILTER_VALUE_LENGTH))
     .filter((value) => value.length > 0);
 }
 /**

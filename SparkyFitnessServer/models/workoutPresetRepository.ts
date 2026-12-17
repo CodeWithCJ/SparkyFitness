@@ -3,6 +3,7 @@ import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-format'
 import format from 'pg-format';
 import type { PoolClient } from 'pg';
+import { workoutPresetLockKey } from '../utils/workoutPresetLocks.js';
 import {
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
@@ -535,7 +536,7 @@ async function updateWorkoutPreset(
     // Serialize full-preset saves with prefill expansion, which holds this
     // lock while it recounts and reads a preset for one assignment-day.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `workout_preset:${presetId}`,
+      workoutPresetLockKey(presetId),
     ]);
     const result = await client.query(
       `UPDATE workout_presets SET
@@ -656,6 +657,11 @@ async function deleteWorkoutPreset(presetId: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
+    // Serialize deletion with prefill expansion so a preset cannot disappear
+    // between its set-budget snapshot and the generated session writes.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      workoutPresetLockKey(presetId),
+    ]);
     const result = await client.query(
       'DELETE FROM workout_presets WHERE id = $1 RETURNING id',
       [presetId]
@@ -712,7 +718,7 @@ async function addExerciseToWorkoutPreset(
     // Serialize concurrent additions to the same preset so the exercise and
     // total-set limits cannot be exceeded by racing transactions.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `workout_preset:${workoutPresetId}`,
+      workoutPresetLockKey(workoutPresetId),
     ]);
     const existingExerciseResult = await client.query<{ id: number }>(
       `SELECT id

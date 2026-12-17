@@ -273,6 +273,9 @@ export const useImportExerciseHistoryMutation = () => {
       queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
+      // Batch retries are handled by the import loop; only its outer catch
+      // raising a terminal failure should toast.
+      silentError: true,
       successMessage: t(
         'exercise.importHistoryCSV.importSuccess',
         'Historical exercise entries imported successfully.'

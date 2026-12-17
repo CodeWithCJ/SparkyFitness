@@ -158,8 +158,11 @@ describe('createExerciseEntriesFromTemplate', () => {
           },
         ],
       },
+      {}, // advisory lock for preset 11
       { rows: [] }, // no surviving rows for these assignments
+      { rows: [] }, // set-count snapshot
       { rows: [] }, // sets of assignment 7
+      { rows: [{ set_count: 1 }] }, // live count for preset 11
     ]);
 
     await createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
@@ -212,6 +215,7 @@ describe('createExerciseEntriesFromTemplate', () => {
           },
         ],
       },
+      {}, // advisory lock for preset 11
       { rows: [] },
       { rows: [{ assignment_id: 8, set_count: 2000 }] },
     ]);
@@ -222,7 +226,54 @@ describe('createExerciseEntriesFromTemplate', () => {
     expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
   });
 
-  it('rejects a preset that grew after the snapshot and rolls back its expansion lock', async () => {
+  it('acquires the preset lock before the snapshot and rejects an over-budget preset without writing', async () => {
+    const client = mockClient([
+      {
+        rows: [
+          {
+            id: TEMPLATE_ID,
+            user_id: USER_ID,
+            start_date: TODAY,
+            end_date: TODAY,
+            is_active: true,
+            assignments: [
+              {
+                id: 8,
+                day_of_week: 3,
+                workout_preset_id: 11,
+                exercise_id: null,
+              },
+            ],
+          },
+        ],
+      },
+      {}, // advisory lock for preset 11
+      { rows: [] },
+      { rows: [{ assignment_id: 8, set_count: 20001 }] },
+    ]);
+
+    await expect(
+      createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY)
+    ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
+    expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
+    const sqls = client.query.mock.calls.map((call) =>
+      normalize(String((call as unknown as QueryCall)[0]))
+    );
+    const lockIndex = sqls.findIndex((sql) =>
+      sql.includes('SELECT pg_advisory_lock(hashtext($1))')
+    );
+    const snapshotIndex = sqls.findIndex((sql) =>
+      sql.includes('AS assignment_id')
+    );
+    expect(lockIndex).toBeGreaterThanOrEqual(0);
+    expect(snapshotIndex).toBeGreaterThan(lockIndex);
+    expect(sqls).toContain('SELECT pg_advisory_unlock(hashtext($1))');
+    expect(sqls).not.toContain('SELECT pg_advisory_xact_lock(hashtext($1))');
+    const lockCall = client.query.mock.calls[lockIndex] as unknown as QueryCall;
+    expect(lockCall[1]).toEqual(['workout_preset:11']);
+  });
+
+  it('does not acquire preset locks when the caller already holds them', async () => {
     const client = mockClient([
       {
         rows: [
@@ -244,21 +295,28 @@ describe('createExerciseEntriesFromTemplate', () => {
         ],
       },
       { rows: [] },
-      { rows: [{ assignment_id: 8, set_count: 0 }] },
-      {}, // BEGIN
-      {}, // advisory lock
-      { rows: [{ set_count: '20001' }] },
+      { rows: [{ assignment_id: 8, set_count: 1 }] },
     ]);
 
-    await expect(
-      createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY)
-    ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
-    expect(exerciseService.logWorkoutPresetGrouped).not.toHaveBeenCalled();
+    await createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY, {
+      presetLocksHeld: true,
+    });
+
     const sqls = client.query.mock.calls.map((call) =>
       normalize(String((call as unknown as QueryCall)[0]))
     );
-    expect(sqls).toContain('SELECT pg_advisory_xact_lock(hashtext($1))');
-    expect(sqls).toContain('ROLLBACK');
+    expect(sqls.some((sql) => sql.includes('pg_advisory_lock'))).toBe(false);
+    expect(sqls.some((sql) => sql.includes('pg_advisory_unlock'))).toBe(false);
+    expect(exerciseService.logWorkoutPresetGrouped).toHaveBeenCalledWith(
+      USER_ID,
+      USER_ID,
+      11,
+      TODAY,
+      {
+        source: WORKOUT_PLAN_ENTRY_SOURCE,
+        workoutPlanAssignmentId: 8,
+      }
+    );
   });
 
   it('does not generate a second row for a day that already has one for the assignment', async () => {
@@ -290,6 +348,7 @@ describe('createExerciseEntriesFromTemplate', () => {
           },
         ],
       },
+      {}, // advisory lock for preset 11
       {
         rows: [
           { workout_plan_assignment_id: 7, entry_date: TODAY },
@@ -301,7 +360,7 @@ describe('createExerciseEntriesFromTemplate', () => {
     await createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
 
     const [existingSql, existingParams] = client.query.mock
-      .calls[1] as unknown as QueryCall;
+      .calls[2] as unknown as QueryCall;
     expect(normalize(existingSql)).toContain(
       'AND workout_plan_assignment_id = ANY($3::int[])'
     );
