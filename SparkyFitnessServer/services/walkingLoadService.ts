@@ -19,8 +19,10 @@ import reportRepository, {
  * samples), for the training load and the fitness / fatigue curve.
  *
  * Never counted twice with a workout: the minutes of each interval inside a
- * logged workout's clock window are dropped by `dayWalkingLoad`, as for Strain
- * (the stored `ex` tag is not read; the current workout windows decide).
+ * logged workout's clock window are dropped by `dayWalkingLoad`, as for Strain.
+ * Samples a device tagged to a workout (`ex`) are also left out by the SQL
+ * reader (`getWalkingStepsByDay`), so a workout logged without a clock time is
+ * not counted as walking either; Strain does not read that tag.
  */
 
 /** Each local day's workout windows: those logged that day and the day before (a workout that crosses midnight). */
