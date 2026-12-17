@@ -906,10 +906,24 @@ export async function processGarminWorkoutSession(
   }
 }
 
+/** Whether a Garmin workout definition holds any named exercise step. */
+function hasNamedExerciseStep(workoutData: GarminWorkoutDefinitionDto) {
+  const named = (step: GarminWorkoutStepDto): boolean =>
+    step.type === 'RepeatGroupDTO'
+      ? (step.workoutSteps ?? []).some(named)
+      : step.type === 'ExecutableStepDTO' && Boolean(step.exerciseName);
+  return (workoutData.workoutSegments ?? []).some((segment) =>
+    (segment.workoutSteps ?? []).some(named)
+  );
+}
+
 export async function processGarminWorkoutDefinition(
   userId: string,
   workoutData: GarminWorkoutDefinitionDto
 ) {
+  // Runs and other interval workouts (including the ones Sparky sends to
+  // Garmin) have no named exercises, so importing them only left empty presets.
+  if (!hasNamedExerciseStep(workoutData)) return;
   const workoutName = workoutData.workoutName || 'Garmin Workout Definition';
   const description =
     workoutData.description || `Workout definition from Garmin: ${workoutName}`;

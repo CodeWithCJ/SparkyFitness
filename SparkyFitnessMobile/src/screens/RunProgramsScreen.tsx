@@ -417,6 +417,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           schedule={schedule}
           doneDay={doneDay}
           today={today}
+          enabled={enabled}
           onCatchUp={
             realignOffered
               ? undefined
