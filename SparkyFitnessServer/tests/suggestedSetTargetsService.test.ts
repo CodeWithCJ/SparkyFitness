@@ -140,8 +140,8 @@ beforeEach(() => {
 
 describe('getSuggestedSetTargets', () => {
   it('takes last time as it was in manual mode', async () => {
-    // The case checked on a phone for #4198 (a manual preset): 40x15 and
-    // 40x14 suggest 40x15 and 40x14 again.
+    // A manual preset (as the presets in use so far): last time's 40x15 and
+    // 40x14 come back as they were.
     mockPreset([
       presetExercise(
         1,
@@ -260,7 +260,138 @@ describe('getSuggestedSetTargets', () => {
       deload_factor: 0.9,
       increment_kg: null,
     });
-    expect(result.exercises[0]!.sets[0]!.weight_kg).toBeLessThan(40);
+    // 40 x 0.9 = 36, down to the 2.5 kg plate step.
+    expect(result.exercises[0]!.sets[0]!.weight_kg).toBe(35);
+  });
+
+  it('steps up to the next weight on the machine stack', async () => {
+    mockPreset([
+      presetExercise(1, LEG_EXTENSION, [presetSet(11, 1, 35, 12)], {
+        ...fixed15,
+        machine: {
+          id: 'machine-1',
+          name: 'Leg extension',
+          label: null,
+          brand: null,
+          notes: null,
+          weight_stack: {
+            unit: 'kg',
+            ranges: [{ from: 5, step: 5, to: 100 }],
+            add_ons: [],
+          },
+        },
+      }),
+    ]);
+    mockHistory({ [LEG_EXTENSION]: [session([[40, 15]])] });
+
+    const result = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    // +2.5 kg is not on a 5 kg stack: the next position is 45 kg.
+    expect(result.exercises[0]).toMatchObject({
+      progression: { status: 'PROGRESSION_WEIGHT_INCREASE' },
+      increment_kg: 2.5,
+    });
+    expect(result.exercises[0]!.sets[0]!.weight_kg).toBe(45);
+  });
+
+  it('applies an adaptive signal to its own exercise only', async () => {
+    mockPreset([
+      presetExercise(1, LEG_EXTENSION, [presetSet(11, 1, 35, 12)]),
+      presetExercise(2, BENCH, [presetSet(22, 1, 50, 8)]),
+    ]);
+    mockHistory({
+      [LEG_EXTENSION]: [session([[40, 12]])],
+      [BENCH]: [session([[50, 8]])],
+    });
+    vi.mocked(getWorkoutCoachingSignals).mockResolvedValue({
+      adaptive_suggestions: true,
+      signals: [
+        {
+          exercise_id: LEG_EXTENSION,
+          last_performed_date: '2026-12-15',
+          days_since_last_performed: 2,
+          last_difficulty: 'too_hard',
+          last_pain: null,
+          too_easy_streak: 0,
+          too_hard_streak: 2,
+          pain_streak: 0,
+          avg_rpe: null,
+          avg_rir: null,
+          sessions_in_variation_window: 2,
+        },
+      ],
+    });
+
+    const result = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    expect(result.exercises[0]!.adaptive).toMatchObject({
+      kind: 'reduce',
+      reason: 'too_hard_repeated',
+    });
+    expect(result.exercises[0]!.sets[0]!.weight_kg).toBe(35);
+    expect(result.exercises[1]!.adaptive.kind).toBe('none');
+    expect(result.exercises[1]!.sets[0]!.weight_kg).toBe(50);
+  });
+
+  it('keeps planned barbell warm-ups at or above the bar from the inventory', async () => {
+    mockPreset([
+      presetExercise(
+        1,
+        BENCH,
+        [presetSet(21, 1, 20, 10, 'warmup'), presetSet(22, 2, 60, 8)],
+        { equipment: ['barbell'] }
+      ),
+    ]);
+    // Today's working weight is 40 kg: the warm-up planned at a third of
+    // the working weight would be 13.3 kg, under any bar.
+    mockHistory({ [BENCH]: [session([[40, 8]])] });
+
+    const standard = await getSuggestedSetTargets(
+      'owner-1',
+      'owner-1',
+      7,
+      null
+    );
+    vi.mocked(getPlateInventory).mockResolvedValue({
+      id: 'inventory-1',
+      user_id: 'owner-1',
+      weight_unit: 'kg',
+      bars: [{ id: 'bar-1', name: null, kind: 'barbell', weight: 15 }],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    } as unknown as Awaited<ReturnType<typeof getPlateInventory>>);
+    const ownBar = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    expect(standard.exercises[0]!.sets[0]!.weight_kg).toBe(20);
+    expect(ownBar.exercises[0]!.sets[0]!.weight_kg).toBe(15);
+  });
+
+  it('reads at most five exercises’ history at a time', async () => {
+    const ids = Array.from(
+      { length: 12 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+    );
+    mockPreset(
+      ids.map((id, i) => presetExercise(i + 1, id, [presetSet(i, 1, 20, 10)]))
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+    vi.mocked(getExerciseStats).mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight -= 1;
+      return { bestSet: null, lastSet: null, recentSessions: [] };
+    });
+
+    const result = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    expect(getExerciseStats).toHaveBeenCalledTimes(12);
+    expect(maxInFlight).toBe(5);
+    expect(result.exercises).toHaveLength(12);
   });
 
   it('uses the plan when the preset has no history yet', async () => {
@@ -336,6 +467,34 @@ describe('getSuggestedSetTargets', () => {
     expect(result.workout_format).toBe('tabata');
     expect(result.exercises[0]!.sets.map((s) => s.set_number)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
+    // A round with no planned time works for Tabata's 20 seconds.
+    expect(result.exercises[0]!.sets.map((s) => s.duration)).toEqual(
+      Array(8).fill(20)
+    );
+  });
+
+  it('expands an EMOM preset to one round per minute of the time cap', async () => {
+    mockPreset(
+      [
+        presetExercise(1, BENCH, [
+          presetSet(22, 1, 16, 10),
+          presetSet(23, 2, 20, 8),
+        ]),
+      ],
+      { workout_format: 'emom', time_cap_seconds: 300 }
+    );
+
+    const result = await getSuggestedSetTargets('owner-1', 'owner-1', 7, null);
+
+    expect(
+      result.exercises[0]!.sets.map((s) => [s.set_number, s.weight_kg, s.reps])
+    ).toEqual([
+      [1, 16, 10],
+      [2, 20, 8],
+      [3, 16, 10],
+      [4, 20, 8],
+      [5, 16, 10],
     ]);
   });
 

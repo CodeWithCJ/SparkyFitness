@@ -39,6 +39,7 @@ router.use(authenticate);
  *       rounding), so the server uses their defaults; `settings` says which values were used.
  *     security:
  *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     parameters:
  *       - in: path
  *         name: id

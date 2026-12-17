@@ -16,6 +16,7 @@ import {
   workoutWeightUnit,
   type ExerciseCoachingSignal,
   type ExerciseRecentSessionSet,
+  type ExerciseStatsResponse,
   type LiveAssumeSources,
   type SetTargetExercise,
   type SuggestedSetTargetsResponse,
@@ -26,6 +27,42 @@ import { getUserPreferences } from './preferenceService.js';
 import { getExerciseStats } from './exerciseService.js';
 import { getWorkoutCoachingSignals } from './adaptiveWorkoutService.js';
 import { getPlateInventory } from '../models/plateInventoryRepository.js';
+
+/**
+ * How many exercises' history is read at a time: each read takes three
+ * queries, so a long preset doesn't hold a pool connection per query at once
+ * (as `getExerciseStatsBatch` does).
+ */
+const STATS_CONCURRENCY = 5;
+
+/** This preset's recent sessions of each exercise, a few exercises at a time. */
+async function statsForExercises(
+  userId: string,
+  exerciseIds: readonly string[],
+  excludePresetEntryId: string | null,
+  presetId: number
+): Promise<{ exerciseId: string; stats: ExerciseStatsResponse }[]> {
+  const results: { exerciseId: string; stats: ExerciseStatsResponse }[] = [];
+  for (let start = 0; start < exerciseIds.length; start += STATS_CONCURRENCY) {
+    const chunk = exerciseIds.slice(start, start + STATS_CONCURRENCY);
+    results.push(
+      ...(await Promise.all(
+        chunk.map(async (exerciseId) => ({
+          exerciseId,
+          stats: exerciseStatsResponseSchema.parse(
+            await getExerciseStats(
+              userId,
+              exerciseId,
+              excludePresetEntryId,
+              presetId
+            )
+          ),
+        }))
+      ))
+    );
+  }
+  return results;
+}
 
 export class SuggestedTargetsPresetNotFoundError extends Error {
   constructor() {
@@ -116,19 +153,7 @@ export async function getSuggestedSetTargets(
     ),
   ];
   const [statsList, coaching] = await Promise.all([
-    Promise.all(
-      exerciseIds.map(async (exerciseId) => ({
-        exerciseId,
-        stats: exerciseStatsResponseSchema.parse(
-          await getExerciseStats(
-            userId,
-            exerciseId,
-            excludePresetEntryId,
-            presetId
-          )
-        ),
-      }))
-    ),
+    statsForExercises(userId, exerciseIds, excludePresetEntryId, presetId),
     exerciseIds.length > 0
       ? getWorkoutCoachingSignals(
           userId,
