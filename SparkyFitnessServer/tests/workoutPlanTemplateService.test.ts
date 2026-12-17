@@ -184,11 +184,23 @@ describe('workoutPlanTemplateService', () => {
         USER_ID,
         '2026-09-10'
       );
+      expect(mockClient.query).toHaveBeenCalledWith(
+        'SELECT pg_advisory_lock(hashtext($1))',
+        ['workout_plan_template:template-uuid-9999']
+      );
       expect(updateWorkoutPlanTemplateWithClient).toHaveBeenCalledWith(
         mockClient,
         TEMPLATE_ID,
         USER_ID,
-        { plan_name: 'Updated Name' },
+        {
+          plan_name: 'Updated Name',
+          description: null,
+          start_date: '2026-09-10',
+          end_date: null,
+          is_active: false,
+          schedule_type: 'weekly',
+          entry_mode: 'prompt',
+        },
         false
       );
       expect(mockClient.release).toHaveBeenCalled();
@@ -415,6 +427,11 @@ describe('workoutPlanTemplateService', () => {
       );
 
       expect(result).toEqual(mockCreated);
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({ start_date: '2026-09-10' })
+      );
       expect(
         exerciseRepository.createExerciseEntriesFromTemplate
       ).toHaveBeenCalledWith(TEMPLATE_ID, USER_ID, '2026-09-10');
@@ -673,6 +690,9 @@ describe('workoutPlanTemplateService', () => {
         USER_ID,
         {
           plan_name: 'Switched to Sequential',
+          description: null,
+          start_date: '2026-09-10',
+          end_date: null,
           is_active: true,
           schedule_type: 'sequential',
           entry_mode: 'prompt',
@@ -893,9 +913,69 @@ describe('workoutPlanTemplateService', () => {
       expect(createExerciseEntriesFromTemplate).toHaveBeenCalledWith(
         TEMPLATE_ID,
         USER_ID,
-        '2026-09-10'
+        '2026-09-10',
+        { presetLockKeysHeld: [], client: mockClient }
       );
       expect(result.regenerated_entries).toEqual({ removed: 3, created: 4 });
+    });
+
+    it('preserves the stored end date when an update omits it', async () => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateById
+      ).mockResolvedValue({
+        ...storedPlan('prompt'),
+        start_date: '2026-09-10',
+        end_date: '2026-09-17',
+      });
+      vi.mocked(updateWorkoutPlanTemplateWithClient).mockResolvedValue({
+        ...storedPlan('prompt'),
+        plan_name: 'Renamed Plan',
+      });
+
+      await workoutPlanTemplateService.updateWorkoutPlanTemplate(
+        USER_ID,
+        TEMPLATE_ID,
+        { plan_name: 'Renamed Plan' }
+      );
+
+      expect(updateWorkoutPlanTemplateWithClient).toHaveBeenCalledWith(
+        mockClient,
+        TEMPLATE_ID,
+        USER_ID,
+        expect.objectContaining({
+          start_date: '2026-09-10',
+          end_date: '2026-09-17',
+        }),
+        false
+      );
+    });
+
+    it('deactivates a retained plan even when its stored preset is no longer accessible', async () => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateById
+      ).mockResolvedValue({
+        ...storedPlan('prompt'),
+        assignments: [{ id: 1, day_of_week: 1, workout_preset_id: 11 }],
+      });
+      vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockResolvedValue(
+        null
+      );
+      vi.mocked(updateWorkoutPlanTemplateWithClient).mockResolvedValue({
+        ...storedPlan('prompt'),
+        is_active: false,
+        assignments: [{ id: 1, day_of_week: 1, workout_preset_id: 11 }],
+      });
+
+      const result = await workoutPlanTemplateService.updateWorkoutPlanTemplate(
+        USER_ID,
+        TEMPLATE_ID,
+        { is_active: false }
+      );
+
+      expect(
+        workoutPresetRepository.getWorkoutPresetById
+      ).not.toHaveBeenCalled();
+      expect(result.is_active).toBe(false);
     });
 
     it('reports regeneration_failed when the post-commit regeneration errors', async () => {

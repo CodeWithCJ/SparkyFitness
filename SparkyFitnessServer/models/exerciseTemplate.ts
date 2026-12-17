@@ -13,6 +13,7 @@ import {
 import { toolDateRangeError } from '../ai/tools/schemas/common.js';
 import {
   getWorkoutPresetLockKeys,
+  markWorkoutPresetLockClientForDiscard,
   releaseWorkoutPresetLocks,
 } from '../utils/workoutPresetLocks.js';
 
@@ -351,6 +352,8 @@ async function createExerciseEntriesFromTemplate(
     }
     if (ownsClient) {
       client.release(lockReleaseFailed ? true : undefined);
+    } else if (lockReleaseFailed) {
+      markWorkoutPresetLockClientForDiscard(client);
     }
   }
 }

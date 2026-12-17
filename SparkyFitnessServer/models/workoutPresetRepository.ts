@@ -677,6 +677,24 @@ async function deleteWorkoutPreset(presetId: any, userId: any) {
   }
 }
 
+async function getAccessibleWorkoutPresetIds(
+  presetIds: ReadonlyArray<number | string>,
+  userId: string
+): Promise<string[]> {
+  const ids = [...new Set(presetIds.map((id) => String(id)))];
+  if (ids.length === 0) return [];
+  const client = await getClient(userId); // RLS scopes visibility to the caller
+  try {
+    const result = await client.query(
+      'SELECT id FROM workout_presets WHERE id = ANY($1::int[])',
+      [ids]
+    );
+    return result.rows.map((row: { id: number | string }) => String(row.id));
+  } finally {
+    client.release();
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getWorkoutPresetOwnerId(userId: any, presetId: any) {
   const client = await getClient(userId); // User-specific operation (RLS will handle access)
@@ -946,6 +964,7 @@ export { getWorkoutPresetById };
 export { updateWorkoutPreset };
 export { deleteWorkoutPreset };
 export { getWorkoutPresetOwnerId };
+export { getAccessibleWorkoutPresetIds };
 export { searchWorkoutPresets };
 export { getWorkoutPresetByName };
 export { addExerciseToWorkoutPreset };
@@ -956,6 +975,7 @@ export default {
   updateWorkoutPreset,
   deleteWorkoutPreset,
   getWorkoutPresetOwnerId,
+  getAccessibleWorkoutPresetIds,
   searchWorkoutPresets,
   getWorkoutPresetByName,
   addExerciseToWorkoutPreset,

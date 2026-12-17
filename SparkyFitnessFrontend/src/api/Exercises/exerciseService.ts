@@ -251,6 +251,20 @@ const isExerciseImportConflict = (
   (error as ExerciseImportConflict).status === 409 &&
   Array.isArray((error as ExerciseImportConflict).data?.duplicates);
 
+interface ExerciseImportRateLimit {
+  status?: number;
+  retryAfter?: number;
+}
+
+const isExerciseImportRateLimit = (
+  error: unknown
+): error is ExerciseImportRateLimit =>
+  !!error &&
+  typeof error === 'object' &&
+  (error as ExerciseImportRateLimit).status === 429;
+
+const MAX_IMPORT_RATE_LIMIT_RETRIES = 3;
+
 // Splits exercises into requests the server accepts: at most
 // EXERCISE_IMPORT_MAX_ROWS exercises and EXERCISE_IMPORT_MAX_IMAGES image URLs
 // each. One exercise over the per-exercise image limit is left for the server
@@ -311,15 +325,38 @@ export const importExercisesFromJson = async (
   const duplicates: { name: string }[] = [];
   let lastResult: unknown = null;
   for (const batch of exerciseImportBatches(exercises)) {
-    try {
-      lastResult = await apiCall('/exercises/import-json', {
-        method: 'POST',
-        body: { exercises: batch },
-      });
-    } catch (error) {
-      if (!isExerciseImportConflict(error)) throw error;
-      conflict ??= error;
-      duplicates.push(...(error.data?.duplicates ?? []));
+    let rateLimitRetries = 0;
+    while (true) {
+      try {
+        lastResult = await apiCall('/exercises/import-json', {
+          method: 'POST',
+          body: { exercises: batch },
+        });
+        break;
+      } catch (error) {
+        if (isExerciseImportConflict(error)) {
+          conflict ??= error;
+          duplicates.push(...(error.data?.duplicates ?? []));
+          break;
+        }
+        if (
+          isExerciseImportRateLimit(error) &&
+          rateLimitRetries < MAX_IMPORT_RATE_LIMIT_RETRIES
+        ) {
+          rateLimitRetries += 1;
+          const retryAfterSeconds =
+            typeof error.retryAfter === 'number' &&
+            Number.isFinite(error.retryAfter) &&
+            error.retryAfter > 0
+              ? error.retryAfter
+              : 1;
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, retryAfterSeconds * 1000)
+          );
+          continue;
+        }
+        throw error;
+      }
     }
   }
   if (conflict) {

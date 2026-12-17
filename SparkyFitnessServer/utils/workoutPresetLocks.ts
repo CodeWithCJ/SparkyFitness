@@ -18,6 +18,16 @@ let activeLockedPlanWrites = 0;
 const activeOrQueuedUsers = new Set<string>();
 const lockWaiters: Array<() => void> = [];
 
+// A client whose caller could not release an acquired advisory lock must be
+// destroyed instead of returned to the pool, or the session lock outlives it.
+const clientsToDiscard = new WeakSet<PoolClient>();
+
+export function markWorkoutPresetLockClientForDiscard(
+  client: PoolClient
+): void {
+  clientsToDiscard.add(client);
+}
+
 async function acquireLockedPlanSlot(userKey: string): Promise<() => void> {
   if (activeOrQueuedUsers.has(userKey)) {
     throw Object.assign(
@@ -49,20 +59,32 @@ async function acquireLockedPlanSlot(userKey: string): Promise<() => void> {
 }
 
 /**
+ * Canonical numeric form for integer preset input PostgreSQL accepts ("07",
+ * "+7", " 7 "). Returns null for non-integer input.
+ */
+export function canonicalWorkoutPresetId(
+  presetId: number | string
+): string | null {
+  const raw =
+    typeof presetId === 'number' ? String(presetId) : String(presetId).trim();
+  const match = /^([+-]?)(\d+)$/.exec(raw);
+  if (!match) return null;
+  const sign = match[1] === '-' ? '-' : '';
+  const digits = match[2].replace(/^0+(?=\d)/, '');
+  const negative = sign === '-' && digits !== '0' ? '-' : '';
+  return `${negative}${digits}`;
+}
+
+/**
  * The advisory lock key for one workout preset. Integer input PostgreSQL
  * accepts ("07", "+7", " 7 ") is canonicalised onto the numeric row ID so full
  * saves, incremental additions, deletions and plan expansion all serialize on
  * the same preset.
  */
 export function workoutPresetLockKey(presetId: number | string): string {
-  const raw =
-    typeof presetId === 'number' ? String(presetId) : String(presetId).trim();
-  const match = /^([+-]?)(\d+)$/.exec(raw);
-  if (match) {
-    const sign = match[1] === '-' ? '-' : '';
-    const digits = match[2].replace(/^0+(?=\d)/, '');
-    const negative = sign === '-' && digits !== '0' ? '-' : '';
-    return `workout_preset:${negative}${digits}`;
+  const canonical = canonicalWorkoutPresetId(presetId);
+  if (canonical !== null) {
+    return `workout_preset:${canonical}`;
   }
   return `workout_preset:${String(presetId)}`;
 }
@@ -85,6 +107,19 @@ export function getWorkoutPresetLockKeys(
   ].sort();
 }
 
+/** Serializes plan updates and regeneration for one plan template. */
+export function workoutPlanTemplateLockKey(
+  templateId: number | string
+): string {
+  const raw =
+    typeof templateId === 'number' ? String(templateId) : String(templateId);
+  const canonical =
+    typeof templateId === 'number'
+      ? String(templateId)
+      : canonicalWorkoutPresetId(raw);
+  return `workout_plan_template:${canonical ?? raw.trim()}`;
+}
+
 /** Releases session advisory locks in reverse acquisition order. */
 export async function releaseWorkoutPresetLocks(
   client: PoolClient,
@@ -102,19 +137,43 @@ export async function releaseWorkoutPresetLocks(
 }
 
 /**
- * Holds session advisory locks for every preset a plan references while `run`
- * validates the expansion snapshot, persists or deletes the plan, and generates
- * its entries. Preset edits use the same transaction-scoped keys, so they
- * cannot change the set count between validation and generation. The lock
- * client is passed to `run` so the work reuses it instead of pinning extra
- * pooled connections.
+ * Acquires sorted session advisory locks for preset IDs not already held on the
+ * client. Used after a template lock reveals assignments that differ from the
+ * caller's initial snapshot.
  */
-export async function withWorkoutPresetSessionLocks<T>(
-  userId: string | null | undefined,
+export async function acquireWorkoutPresetLocks(
+  client: PoolClient,
   presetIds: ReadonlyArray<number | string | null | undefined>,
+  alreadyHeldKeys: readonly string[] = []
+): Promise<string[]> {
+  const held = new Set(alreadyHeldKeys);
+  const keys = getWorkoutPresetLockKeys(presetIds).filter(
+    (key) => !held.has(key)
+  );
+  const acquired: string[] = [];
+  try {
+    for (const key of keys) {
+      await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
+      acquired.push(key);
+    }
+    return acquired;
+  } catch (error) {
+    if (acquired.length > 0) {
+      try {
+        await releaseWorkoutPresetLocks(client, acquired);
+      } catch {
+        clientsToDiscard.add(client);
+      }
+    }
+    throw error;
+  }
+}
+
+async function withAdvisorySessionLocks<T>(
+  userId: string | null | undefined,
+  keys: readonly string[],
   run: (context: WorkoutPresetSessionLockContext) => Promise<T>
 ): Promise<T> {
-  const keys = getWorkoutPresetLockKeys(presetIds);
   if (keys.length === 0) {
     return run({ client: null, heldLockKeys: [] });
   }
@@ -134,7 +193,8 @@ export async function withWorkoutPresetSessionLocks<T>(
       }
       return await run({ client: lockClient, heldLockKeys: acquired });
     } finally {
-      if (acquired.length > 0) {
+      const marked = clientsToDiscard.has(lockClient);
+      if (!marked && acquired.length > 0) {
         try {
           await releaseWorkoutPresetLocks(lockClient, acquired);
         } catch (error) {
@@ -146,7 +206,7 @@ export async function withWorkoutPresetSessionLocks<T>(
           );
         }
       }
-      if (releaseFailed) {
+      if (marked || releaseFailed) {
         lockClient.release(true);
         client = null;
       }
@@ -155,4 +215,41 @@ export async function withWorkoutPresetSessionLocks<T>(
     if (client) client.release();
     releaseSlot();
   }
+}
+
+/**
+ * Holds session advisory locks for every preset a plan references while `run`
+ * validates the expansion snapshot, persists or deletes the plan, and generates
+ * its entries. Preset edits use the same transaction-scoped keys, so they
+ * cannot change the set count between validation and generation. The lock
+ * client is passed to `run` so the work reuses it instead of pinning extra
+ * pooled connections.
+ */
+export async function withWorkoutPresetSessionLocks<T>(
+  userId: string | null | undefined,
+  presetIds: ReadonlyArray<number | string | null | undefined>,
+  run: (context: WorkoutPresetSessionLockContext) => Promise<T>
+): Promise<T> {
+  return withAdvisorySessionLocks(
+    userId,
+    getWorkoutPresetLockKeys(presetIds),
+    run
+  );
+}
+
+/**
+ * Serializes updates to one plan template from the stored-assignment read
+ * through persistence and regeneration, so a concurrent update cannot swap in
+ * an unlocked preset after validation.
+ */
+export async function withWorkoutPlanTemplateSessionLock<T>(
+  userId: string | null | undefined,
+  templateId: number | string,
+  run: (context: WorkoutPresetSessionLockContext) => Promise<T>
+): Promise<T> {
+  return withAdvisorySessionLocks(
+    userId,
+    [workoutPlanTemplateLockKey(templateId)],
+    run
+  );
 }

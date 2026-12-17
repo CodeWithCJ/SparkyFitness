@@ -251,14 +251,40 @@ async function downloadImage(
       }
     }
 
+    const remainingMs = Math.max(0, deadlineAt - Date.now());
+    const pipelineTimeoutSignal = AbortSignal.timeout(remainingMs);
+    const pipelineSignal = options.signal
+      ? AbortSignal.any([pipelineTimeoutSignal, options.signal])
+      : pipelineTimeoutSignal;
     try {
       await pipeline(
         source,
         enforceSizeLimit,
-        fs.createWriteStream(localImagePath)
+        fs.createWriteStream(localImagePath),
+        { signal: pipelineSignal }
       );
+      if (options.signal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted');
+      }
+      if (Date.now() >= deadlineAt) {
+        throw new Error('[imageDownloader] Image download deadline exceeded');
+      }
     } catch (streamError) {
       await fsp.unlink(localImagePath).catch(() => {});
+      if (options.signal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted', {
+          cause: streamError,
+        });
+      }
+      if (
+        pipelineTimeoutSignal.aborted ||
+        (streamError instanceof Error &&
+          (streamError.name === 'AbortError' || Date.now() >= deadlineAt))
+      ) {
+        throw new Error('[imageDownloader] Image download deadline exceeded', {
+          cause: streamError,
+        });
+      }
       throw streamError;
     }
 
