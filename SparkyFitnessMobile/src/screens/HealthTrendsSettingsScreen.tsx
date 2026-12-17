@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCSSVariable } from 'uniwind';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
@@ -31,6 +32,7 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
@@ -163,7 +165,7 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             style={{ opacity: pinnedIndex === 0 ? 0.3 : 1 }}
                             onPress={() => moveCustomReportPin(report.id, -1)}
                           >
-                            <Icon name="chevron-up" size={20} />
+                            <Icon name="chevron-up" size={20} color={textSecondary} />
                           </Pressable>
                           <Pressable
                             testID={`custom-report-down-${report.id}`}
@@ -187,7 +189,7 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             }}
                             onPress={() => moveCustomReportPin(report.id, 1)}
                           >
-                            <Icon name="chevron-down" size={20} />
+                            <Icon name="chevron-down" size={20} color={textSecondary} />
                           </Pressable>
                         </>
                       ) : null}
