@@ -2797,6 +2797,56 @@ async function getDailyExerciseCalorieSplitRange(
   }
 }
 
+/** One exercise entry row per logged workout, used to deduplicate ranged burns. */
+export interface ExerciseCalorieEntryRow {
+  id: string;
+  entry_date: string;
+  entry_time: string | null;
+  duration_minutes: number | null;
+  calories_burned: number;
+  calories_applied: number | null;
+  source: string | null;
+  exercise_name: string | null;
+  category: string | null;
+  exercise_preset_entry_id: string | null;
+  steps: number;
+}
+
+/**
+ * Raw rows behind `getDailyExerciseCalorieSplitRange`, for the opt-in
+ * calorie-burn deduplication modes (#2613). Kept separate so the default
+ * `off` path stays a single grouped query.
+ */
+async function getExerciseCalorieEntryRowsRange(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseCalorieEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT id,
+              TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
+              entry_time::text AS entry_time,
+              duration_minutes::float8 AS duration_minutes,
+              COALESCE(calories_burned, 0)::float8 AS calories_burned,
+              calories_applied::float8 AS calories_applied,
+              source,
+              exercise_name,
+              category,
+              exercise_preset_entry_id,
+              COALESCE(steps, 0)::int AS steps
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+       ORDER BY entry_date ASC, created_at ASC, id ASC`,
+      [userId, startDate, endDate]
+    );
+    return result.rows as ExerciseCalorieEntryRow[];
+  } finally {
+    client.release();
+  }
+}
+
 // Entry-level diary rows for a date range, plus all their sets, with catalog
 // name/category. Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryRange(
@@ -3048,6 +3098,7 @@ export { deleteExerciseEntriesByEntrySourceAndDateWithClient };
 export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
+export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
 export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
@@ -3057,6 +3108,7 @@ export { getWaterEstimatedSumForDateRange };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
+  getExerciseCalorieEntryRowsRange,
   upsertExerciseEntryData,
   _createExerciseEntryWithClient,
   _updateExerciseEntryWithClient,

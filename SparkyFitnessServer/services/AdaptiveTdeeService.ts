@@ -8,6 +8,7 @@ import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository
 import { preferencesOnDay } from './calorieRuleHistoryService.js';
 import bmrService from './bmrService.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
+import { resolveCalorieBurnDedupMode } from './calorieBalanceService.js';
 import {
   normalizeAdaptiveTdeeBaseline,
   stabilizeAdaptiveTdee,
@@ -365,7 +366,11 @@ async function calculateAdaptiveTdee(
               userId,
               startDateStr,
               endDateStr,
-              checkInMeasurements || []
+              checkInMeasurements || [],
+              true,
+              resolveCalorieBurnDedupMode(
+                currentPreferences?.calorie_burn_dedup_mode
+              )
             )
           : undefined,
       },
@@ -484,7 +489,9 @@ async function calculateAdaptiveTdeeRange(
           userId,
           fetchStartDateStr,
           endDateStr,
-          checkInMeasurements || []
+          checkInMeasurements || [],
+          true,
+          resolveCalorieBurnDedupMode(userPreferences?.calorie_burn_dedup_mode)
         )
       : undefined;
 

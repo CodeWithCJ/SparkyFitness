@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Edit, Trash2, Settings, Play, Link2 } from 'lucide-react';
+import { Edit, Trash2, Settings, Play, Link2, Info } from 'lucide-react';
 import { formatWeight } from '@/utils/numberFormatting';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -280,6 +280,33 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
               <span className="text-orange-600 dark:text-orange-400 font-medium">
                 {caloriesDisplay}
               </span>
+              {exerciseEntry.calorie_counted === false && (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-500 dark:text-gray-400 cursor-help"
+                        aria-label={t(
+                          'exerciseCard.calorieBurnExcluded.tooltip',
+                          'Excluded from daily burn (overlaps with wearable workout)'
+                        )}
+                      >
+                        <Info className="w-3 h-3" />
+                        {t(
+                          'exerciseCard.calorieBurnExcluded.badge',
+                          'Not counted'
+                        )}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {t(
+                        'exerciseCard.calorieBurnExcluded.tooltip',
+                        'Excluded from daily burn (overlaps with wearable workout)'
+                      )}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
               {hasSets && (
                 <>
                   <span className="text-gray-300 dark:text-gray-600">·</span>

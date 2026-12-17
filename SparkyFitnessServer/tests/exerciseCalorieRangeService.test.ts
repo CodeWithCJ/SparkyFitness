@@ -5,6 +5,7 @@ import {
 } from '../services/exerciseCalorieRangeService.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import preferenceRepository from '../models/preferenceRepository.js';
 
 vi.mock('../models/exerciseEntry.js', () => ({
   default: { getDailyExerciseCalorieSplitRange: vi.fn() },
@@ -15,12 +16,16 @@ vi.mock('../models/measurementRepository.js', () => ({
     getLatestWeightHeight: vi.fn(),
   },
 }));
+vi.mock('../models/preferenceRepository.js', () => ({
+  default: { getUserPreferences: vi.fn() },
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 const USER = 'user-1';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({});
   vi.mocked(measurementRepository.getLatestWeightHeight).mockResolvedValue({
     weightKg: 80,
     heightCm: 180,

@@ -1,7 +1,7 @@
 import goalService from './goalService.js';
 import reportRepository from '../models/reportRepository.js';
-import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
@@ -13,6 +13,7 @@ import { resolveBackgroundStepCalories } from '@workspace/shared';
 import {
   computeCalorieBalance,
   projectionExtraKcal,
+  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
 
@@ -36,7 +37,6 @@ async function getDashboardStats(
     const [
       goals,
       nutritionData,
-      exerciseSplits,
       userProfile,
       userPreferences,
       calorieRuleHistory,
@@ -57,14 +57,6 @@ async function getDashboardStats(
       // GET /daily-summary and GET /daily-summary/range, both of which pass true.
       goalService.getUserGoals(userId, date, undefined, true),
       reportRepository.getNutritionData(userId, date, date, []),
-      // Replaces a forEach over `reportRepository.getExerciseEntries`, whose SELECT omits
-      // `steps` — so the old `activitySteps` was always 0 and every step a logged workout
-      // already accounted for was charged a second time as "background".
-      exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
-        userId,
-        date,
-        date
-      ),
       userRepository.getUserProfile(userId),
       preferenceRepository.getUserPreferences(userId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(userId, date, date),
@@ -97,6 +89,15 @@ async function getDashboardStats(
         : [],
     ]);
 
+    const dedupMode = resolveCalorieBurnDedupMode(
+      userPreferences?.calorie_burn_dedup_mode
+    );
+    const exerciseSplits = await getDedupedDailyExerciseCalorieSplits(
+      userId,
+      date,
+      date,
+      dedupMode
+    );
     const split = exerciseSplits[0];
     const exercise = {
       activeCalories: Number(split?.active_calories) || 0,

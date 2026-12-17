@@ -645,6 +645,14 @@ export const exerciseEntryResponseSchema = z.object({
   bike_id: z.string().nullable().optional(),
   /** Calories the daily balance counts instead of `calories_burned`; null counts the estimate. */
   calories_applied: z.number().nullable().optional(),
+  /**
+   * False when this entry's calories are excluded from the daily burn because
+   * an overlapping workout from the preferred source is counted instead
+   * (#2613). Absent or true means the entry counts.
+   */
+  calorie_counted: z.boolean().optional(),
+  /** Id of the overlapping entry that is counted instead; null when counted. */
+  deduplicated_by: z.string().nullable().optional(),
   /** The person left this run out of the estimated VO2 max. */
   exclude_from_vo2_estimate: z.boolean().optional(),
   /**

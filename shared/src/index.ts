@@ -230,6 +230,7 @@ export * from './utils/exerciseMacroSplit.ts';
 export * from './utils/lactationEnergy.ts';
 export * from './utils/calorieCycling.ts';
 export * from './utils/exerciseCalorieLink.ts';
+export * from './utils/calorieBurnDeduplication.ts';
 export * from './utils/servingSizeConversions.ts';
 export * from './utils/cookedWeight.ts';
 export * from './utils/saltSodium.ts';

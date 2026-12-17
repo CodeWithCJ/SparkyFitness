@@ -1230,6 +1230,11 @@
     "autoCalculateApplySelected": "Auto-calculate Selected ({{count}})"
   },
   "calculationSettings": {
+    "calorieBurnDedupMode": "Calorie burn deduplication",
+    "calorieBurnDedupModeHint": "When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.",
+    "calorieBurnDedupModeOff": "Off",
+    "calorieBurnDedupModePreferSparky": "Prefer SparkyFitness logged workouts",
+    "calorieBurnDedupModePreferWearable": "Prefer wearable / synced workouts",
     "showNetCarbs": "Show net carbs (carbs minus fiber)",
     "showNetCarbsHint": "When enabled, carbohydrate summaries display total carbs minus dietary fiber.",
     "bmrAlgorithm": "BMR Algorithm",
@@ -1956,6 +1961,10 @@
     "currentOfTotal": "({{current}} of {{total}})"
   },
   "exerciseCard": {
+    "calorieBurnExcluded": {
+      "badge": "Not counted",
+      "tooltip": "Excluded from daily burn (overlaps with wearable workout)"
+    },
     "workoutLocation": "Gym / Location",
     "title": "Exercise",
     "addExercise": "Add Exercise",

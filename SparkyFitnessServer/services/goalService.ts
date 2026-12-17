@@ -52,6 +52,7 @@ import {
   attachProjectionExtraKcal,
   computeExerciseMacroCredit,
   projectionExtraKcal,
+  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
   type DeviceProjectionTotal,
 } from './calorieBalanceService.js';
@@ -215,7 +216,8 @@ async function getUserGoalsForRange(
         startDate,
         endDate,
         allMeasurements,
-        includeMacroCheckin
+        includeMacroCheckin,
+        resolveCalorieBurnDedupMode(userPreferences?.calorie_burn_dedup_mode)
       );
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =
