@@ -10,6 +10,8 @@ import { familyUsersQueryKey } from '../hooks/queryKeys';
 import { ApiError } from '../services/api/errors';
 import type { FamilyDiaryUser } from '../types/familyDiary';
 import { familyDiaryUserName } from '../utils/familyDiary';
+import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
+import { useVerticalBar } from '../hooks/useVerticalBar';
 
 interface FamilyDashboardViewProps {
   familyUser: FamilyDiaryUser;
@@ -30,6 +32,8 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const accentColor = useCSSVariable('--color-accent-primary') as string;
+  const usesNativeTabs = useNativeIOSTabsActive();
+  const verticalBar = useVerticalBar();
   const [refreshing, setRefreshing] = useState(false);
   const { data, error, isError, isLoading, refetch } = useFamilyDailySummary({
     familyUserId: familyUser.userId,
@@ -88,9 +92,13 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
       style={{ flex: 1 }}
       contentContainerStyle={{
         paddingHorizontal: 16,
+        // Room under the large title when a side bar is present.
+        paddingTop: usesNativeTabs && verticalBar ? 12 : 0,
         paddingBottom: bottomPadding,
       }}
       showsVerticalScrollIndicator={false}
+      contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
+      automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
