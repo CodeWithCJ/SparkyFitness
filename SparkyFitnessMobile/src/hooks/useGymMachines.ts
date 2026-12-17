@@ -14,6 +14,7 @@ import {
 import { gymMachinesQueryKey } from './queryKeys';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
 
 /** The person's gym machines (#3990). */
 export function useGymMachines(options?: { enabled?: boolean }) {
@@ -58,12 +59,20 @@ export function useGymMachineMutations() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: () => {
+      refreshMachinesAndPresets();
+      // Switching plate loading changes whether linked exercises count it.
+      invalidateEquipmentLinkCaches(queryClient);
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteGymMachine(id),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: () => {
+      refreshMachinesAndPresets();
+      // Exercise links to the machine are removed with it.
+      invalidateEquipmentLinkCaches(queryClient);
+    },
   });
 
   // Presets carry the machine's photo too, so both caches are refreshed.

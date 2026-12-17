@@ -5,9 +5,24 @@ import PlateBarGraphic from '../../src/components/PlateBarGraphic';
 import { usePlateInventory } from '../../src/hooks/usePlateInventory';
 import { initializeI18n } from '../../src/localization/i18n';
 
-jest.mock('../../src/hooks/usePlateInventory', () => ({
-  usePlateInventory: jest.fn(),
-}));
+// usePlateSetup reads the same mocked inventory; machines come from the
+// `machine` a test passes (no saved machine list here).
+let mockPlateMachines: { name: string; plate_loaded: boolean }[] = [];
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const usePlateInventory = jest.fn();
+  const { plateMachineFor } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory,
+    usePlateSetup: (
+      unit: 'kg' | 'lbs',
+      equipment: readonly string[] | null | undefined,
+      machine: unknown
+    ) => ({
+      ...usePlateInventory(unit),
+      machine: plateMachineFor(equipment, machine, mockPlateMachines),
+    }),
+  };
+});
 
 const mockInventory = (inventory = presetInventory('kg')) =>
   jest.mocked(usePlateInventory).mockReturnValue({

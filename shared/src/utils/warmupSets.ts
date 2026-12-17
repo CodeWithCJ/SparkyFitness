@@ -3,8 +3,9 @@ import {
   type DropSetWeightUnit,
 } from './dropSetCalculator.ts';
 import {
-  suggestBar,
+  barForExercise,
   usesBarbell,
+  type ExerciseEquipmentLinkRef,
   type PlateInventoryConfig,
 } from './plateCalculator.ts';
 import {
@@ -117,19 +118,21 @@ export interface WarmupOptions {
 }
 
 /**
- * The empty bar a barbell exercise's warm-ups start from, in kg: the bar from
- * the person's plate inventory that suits the equipment (`suggestBar`).
- * Undefined when the exercise is not a barbell lift, or also lists dumbbells
- * (it then rounds to the dumbbell step and is not floored), or when no bar is
- * known.
+ * The empty bar a barbell exercise's warm-ups start from, in kg: the bar the
+ * person linked to the exercise, else the bar from their plate inventory that
+ * suits the equipment (`barForExercise`). Undefined when the exercise is not
+ * a barbell lift, or also lists dumbbells (it then rounds to the dumbbell step
+ * and is not floored), or when no bar is known.
  */
 export function warmupBarWeightKg(
   equipment: readonly string[] | string | null | undefined,
-  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null | undefined
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null | undefined,
+  link?: ExerciseEquipmentLinkRef | null
 ): number | undefined {
   if (inventory == null) return undefined;
-  if (!usesBarbell(equipment) || usesDumbbells(equipment)) return undefined;
-  const bar = suggestBar(equipment, inventory.bars);
+  const onBar = usesBarbell(equipment) || Boolean(link?.bar_id);
+  if (!onBar || usesDumbbells(equipment)) return undefined;
+  const bar = barForExercise(equipment, link, inventory.bars);
   if (bar == null || !(bar.weight > 0)) return undefined;
   return inventory.unit === 'kg' ? bar.weight : bar.weight * KG_PER_LB;
 }

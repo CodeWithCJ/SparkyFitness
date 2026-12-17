@@ -29,6 +29,10 @@ import {
   type AlternativeCandidate,
 } from '../utils/exerciseAlternativesRanking.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import {
+  loadLinkedEquipment,
+  withLinkedEquipment,
+} from './exerciseEquipmentLinkService.js';
 
 /** How far back "recently performed" looks. */
 export const ALTERNATIVES_RECENCY_DAYS = 90;
@@ -175,12 +179,21 @@ export async function getExerciseAlternatives(
     exerciseId
   );
   if (!source) throw new ExerciseNotFoundError();
+  // A linked bar or plate-loaded machine counts as its equipment.
+  const linkedEquipment = await loadLinkedEquipment(
+    userId,
+    authenticatedUserId
+  );
 
   const sourceView = {
     modality: resolveExerciseModality(source.modality, source.category),
     primaryMuscles: source.primary_muscles,
     secondaryMuscles: source.secondary_muscles,
-    equipment: source.equipment,
+    equipment: withLinkedEquipment(
+      source.id,
+      source.equipment,
+      linkedEquipment
+    ),
     mechanic: source.mechanic,
     force: source.force,
   };
@@ -250,7 +263,12 @@ export async function getExerciseAlternatives(
     }
     if (takenNames.has(nameKey)) continue;
     takenNames.add(nameKey);
-    candidates.push(libraryCandidate(row, usageById.get(row.id)));
+    const candidate = libraryCandidate(row, usageById.get(row.id));
+    // Ranked with what its link counts as; the answer keeps its own tags.
+    candidates.push({
+      ...candidate,
+      equipment: withLinkedEquipment(row.id, row.equipment, linkedEquipment),
+    });
   }
 
   for (const exercise of catalog ?? []) {

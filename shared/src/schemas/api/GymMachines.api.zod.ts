@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  isValidPlateWeight,
+  LOADING_POINTS_MAX,
+} from '../../utils/plateCalculator.ts';
+import {
   isMachineStackRangeAligned,
   isValidMachineStackWeight,
   MACHINE_STACK_ADD_ONS_MAX,
@@ -18,6 +22,8 @@ export const GYM_MACHINE_NAME_MAX = 120;
 export const GYM_MACHINE_LABEL_MAX = 30;
 export const GYM_MACHINE_BRAND_MAX = 120;
 export const GYM_MACHINE_NOTES_MAX = 1000;
+/** gym_machines.base_weight_kg CHECK: 0 to 1000 kg. */
+export const GYM_MACHINE_BASE_WEIGHT_MAX_KG = 1000;
 
 /** Blank optional text is stored as null. */
 const optionalText = (max: number) =>
@@ -102,9 +108,22 @@ export const createGymMachineBodySchema = z.object({
   brand: optionalText(GYM_MACHINE_BRAND_MAX),
   /** The person's settings: seat height, pads, grip. */
   notes: optionalText(GYM_MACHINE_NOTES_MAX),
+  /** Loaded with plates: the plate calculator then uses this machine. */
+  plate_loaded: z.boolean().optional(),
+  /** Starting resistance (sled or carriage) in kg; null for none. */
+  base_weight_kg: z
+    .number()
+    .min(0)
+    .max(GYM_MACHINE_BASE_WEIGHT_MAX_KG)
+    .refine(isValidPlateWeight, { message: 'at most 3 decimals' })
+    .nullable()
+    .optional(),
+  /** Weight horns plates are loaded on (the ones used, not storage horns). */
+  weight_horns: z.number().int().min(1).max(LOADING_POINTS_MAX).optional(),
   /** The weight stack; null clears it. */
   weight_stack: machineWeightStackSchema.nullable().optional(),
 });
+
 /** What a client sends; the server stores the parsed (trimmed) form. */
 export type CreateGymMachineBody = z.input<typeof createGymMachineBodySchema>;
 
@@ -120,6 +139,9 @@ export const gymMachineResponseSchema = z.object({
   notes: z.string().nullable(),
   /** Web path of the machine's photo, or null when it has none. */
   image_url: z.string().nullable(),
+  plate_loaded: z.boolean(),
+  base_weight_kg: z.number().nullable(),
+  weight_horns: z.number(),
   /** The weight stack, or null when none is set. */
   weight_stack: machineWeightStackSchema.nullable(),
   /** Workout presets with at least one exercise linked to this machine. */
@@ -146,6 +168,10 @@ export const presetExerciseMachineSchema = z.object({
   notes: z.string().nullable(),
   /** Optional so a preset cached before photos existed still parses. */
   image_url: z.string().nullable().optional(),
+  /** Optional so a preset cached before plate-loaded machines still parses. */
+  plate_loaded: z.boolean().optional(),
+  base_weight_kg: z.number().nullable().optional(),
+  weight_horns: z.number().optional(),
   /** Optional so a preset cached before weight stacks existed still parses. */
   weight_stack: machineWeightStackSchema.nullable().optional(),
 });

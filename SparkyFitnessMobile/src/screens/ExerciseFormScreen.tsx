@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -18,6 +18,12 @@ import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import Icon from '../components/Icon';
 import { TagInput } from '../components/TagInput';
+import i18n from '../localization/i18n';
+import ExerciseEquipmentLinkPicker from '../components/ExerciseEquipmentLinkPicker';
+import {
+  useExerciseEquipmentLinkChoice,
+  type EquipmentLinkChoice,
+} from '../hooks/useExerciseEquipmentLinks';
 import { useCreateExercise, useUpdateExercise } from '../hooks';
 import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import Switch from '../components/ui/Switch';
@@ -187,6 +193,11 @@ interface ExerciseFormBodyProps {
   state: ExerciseFormState;
   setState: React.Dispatch<React.SetStateAction<ExerciseFormState>>;
   showCategory: boolean;
+  /** The "Bar or machine" choice; left out, the field is not shown. */
+  equipmentLink?: {
+    choice: EquipmentLinkChoice;
+    setChoice: (choice: EquipmentLinkChoice) => void;
+  };
 }
 
 const hasAdvancedContent = (state: ExerciseFormState): boolean =>
@@ -216,10 +227,42 @@ const labelForOption = (
   return match?.label ?? value;
 };
 
+/**
+ * Keeps Save busy, and ignores more presses, until the whole save settles:
+ * the exercise and then its bar or machine, which the mutation's own pending
+ * state does not cover.
+ */
+function useSaveInFlight() {
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (save: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await save();
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }, []);
+  return { busy, run };
+}
+
+/** The exercise is saved; only its bar or machine could not be. */
+const showLinkSaveError = () =>
+  Toast.show({
+    type: 'error',
+    text1: i18n.t('plates.failedToSaveLink', {
+      defaultValue: 'Failed to save the bar or machine for this exercise.',
+    }),
+  });
+
 const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
   state,
   setState,
   showCategory,
+  equipmentLink,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -675,6 +718,13 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
             />
           </View>
 
+          {equipmentLink && (
+            <ExerciseEquipmentLinkPicker
+              value={equipmentLink.choice}
+              onChange={equipmentLink.setChoice}
+            />
+          )}
+
           <View className="gap-1.5">
             <Text className="text-text-secondary text-sm font-medium">
               {t('workout.instructions', { defaultValue: 'Instructions' })}
@@ -829,6 +879,12 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
         }
   );
   const { createExerciseAsync, isPending } = useCreateExercise();
+  const saveFlight = useSaveInFlight();
+  // The bar or plate-loaded machine (a copy starts from the original's).
+  const equipmentLink = useExerciseEquipmentLinkChoice(
+    duplicateOf?.id,
+    showLinkSaveError
+  );
   // Sharing (#2435): starts from the account's default and follows it until the
   // person touches the switch.
   const { shareExercisesPublic } = useFoodLoggingPreferences();
@@ -860,6 +916,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
 
     try {
       const created = await createExerciseAsync(payload);
+      await equipmentLink.copyTo(created.id);
       Toast.show({
         type: 'success',
         text1: t('workout.exerciseCreated', {
@@ -883,13 +940,18 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
       }
       saveLabel={t('common.save', { defaultValue: 'Save' })}
       savingLabel={t('common.saving', { defaultValue: 'Saving…' })}
-      isSaving={isPending}
+      isSaving={isPending || saveFlight.busy}
       onSave={() => {
-        void handleSave();
+        void saveFlight.run(handleSave);
       }}
       onCancel={() => navigation.goBack()}
     >
-      <ExerciseFormBody state={state} setState={setState} showCategory />
+      <ExerciseFormBody
+        state={state}
+        setState={setState}
+        showCategory
+        equipmentLink={equipmentLink}
+      />
       <View className="bg-surface rounded-xl p-4 shadow-sm mt-3">
         <View className="flex-row items-center justify-between">
           <Text className="text-text-primary text-base flex-shrink">
@@ -1040,6 +1102,11 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
     formStateFromExercise(exercise)
   );
   const { updateExerciseAsync, isPending } = useUpdateExercise();
+  const saveFlight = useSaveInFlight();
+  const equipmentLink = useExerciseEquipmentLinkChoice(
+    exercise.id,
+    showLinkSaveError
+  );
 
   const handleSave = async () => {
     const trimmedName = state.name.trim();
@@ -1060,12 +1127,15 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
     const payload = buildEditPayload(exercise, state, calories.value);
 
     if (Object.keys(payload).length === 0) {
+      // Only the bar or machine may have changed.
+      await equipmentLink.save(exercise.id);
       navigation.goBack();
       return;
     }
 
     try {
       const updated = await updateExerciseAsync({ id: exercise.id, payload });
+      await equipmentLink.save(exercise.id);
       Toast.show({
         type: 'success',
         text1: t('workout.exerciseUpdated', {
@@ -1087,13 +1157,18 @@ const EditExerciseMode: React.FC<EditExerciseModeProps> = ({
       title={t('screens.editExercise', { defaultValue: 'Edit Exercise' })}
       saveLabel={t('common.save', { defaultValue: 'Save' })}
       savingLabel={t('common.saving', { defaultValue: 'Saving…' })}
-      isSaving={isPending}
+      isSaving={isPending || saveFlight.busy}
       onSave={() => {
-        void handleSave();
+        void saveFlight.run(handleSave);
       }}
       onCancel={() => navigation.goBack()}
     >
-      <ExerciseFormBody state={state} setState={setState} showCategory />
+      <ExerciseFormBody
+        state={state}
+        setState={setState}
+        showCategory
+        equipmentLink={equipmentLink}
+      />
     </FormScreenChrome>
   );
 };

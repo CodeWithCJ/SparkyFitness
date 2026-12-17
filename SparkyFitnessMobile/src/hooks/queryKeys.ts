@@ -129,6 +129,9 @@ export const shoesQueryKey = ['shoes'] as const;
 /** Root of every bike query (list and detail); invalidate it to refresh all. */
 export const bikesQueryKey = ['bikes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const exerciseEquipmentLinksQueryKey = [
+  'exerciseEquipmentLinks',
+] as const;
 export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 

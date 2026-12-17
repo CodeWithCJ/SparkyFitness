@@ -83,6 +83,9 @@ const machine = {
   brand: null,
   notes: 'Seat 4',
   image_url: null,
+  plate_loaded: false,
+  base_weight_kg: null,
+  weight_horns: 2,
   preset_count: 0,
 } as GymMachineResponse;
 
@@ -128,6 +131,9 @@ describe('MachineFormScreen (#3990)', () => {
         label: 'B02',
         brand: null,
         notes: null,
+        plate_loaded: false,
+        weight_horns: 2,
+        base_weight_kg: null,
         weight_stack: null,
       })
     );
@@ -155,10 +161,98 @@ describe('MachineFormScreen (#3990)', () => {
           label: 'R04',
           brand: null,
           notes: 'Seat 5',
+          plate_loaded: false,
+          weight_horns: 2,
+          base_weight_kg: null,
           weight_stack: null,
         },
       })
     );
+  });
+
+  it('saves a plate-loaded machine with its starting weight in kg', async () => {
+    mockPreferences = { default_weight_unit: 'lbs' };
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent(screen.getByLabelText('Plate loaded'), 'valueChange', true);
+    fireEvent.changeText(screen.getByLabelText('Starting weight (lb)'), '150');
+    fireEvent.press(screen.getByLabelText('Fewer horns'));
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plate_loaded: true,
+          weight_horns: 1,
+          // 150 lb, stored in kg to three decimals.
+          base_weight_kg: 68.039,
+        })
+      )
+    );
+    mockPreferences = { default_weight_unit: 'kg' };
+  });
+
+  it('keeps a stored starting weight that was not edited, in lb', async () => {
+    mockPreferences = { default_weight_unit: 'lbs' };
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, plate_loaded: true, base_weight_kg: 68 }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    renderScreen('machine-1');
+    // 68 kg shows as 149.91 lb; only the name changes.
+    expect(screen.getByDisplayValue('149.91')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
+        id: 'machine-1',
+        data: expect.objectContaining({
+          name: 'Leg press',
+          base_weight_kg: 68,
+        }),
+      })
+    );
+  });
+
+  it('shows a stored starting weight in the unit that arrives after opening', async () => {
+    mockPreferences = undefined;
+    jest.mocked(useGymMachines).mockReturnValue({
+      machines: [{ ...machine, plate_loaded: true, base_weight_kg: 68 }],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useGymMachines>);
+    const view = renderScreen('machine-1');
+    expect(screen.getByDisplayValue('68')).toBeTruthy();
+    mockPreferences = { default_weight_unit: 'lbs' };
+    view.rerender(
+      <MachineFormScreen
+        {...({
+          navigation: { goBack: mockGoBack },
+          route: { params: { machineId: 'machine-1' } },
+        } as unknown as RootStackScreenProps<'MachineForm'>)}
+      />
+    );
+    // Shown in pounds now, never read as 68 lb.
+    expect(screen.getByDisplayValue('149.91')).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
+        id: 'machine-1',
+        data: expect.objectContaining({ base_weight_kg: 68 }),
+      })
+    );
+  });
+
+  it('does not save a starting weight that is not a number', () => {
+    renderScreen();
+    fireEvent.changeText(screen.getByLabelText('Name'), 'Leg press');
+    fireEvent(screen.getByLabelText('Plate loaded'), 'valueChange', true);
+    fireEvent.changeText(screen.getByLabelText('Starting weight (kg)'), 'abc');
+    expect(screen.getByText('Enter a weight of 0 or more.')).toBeTruthy();
+    fireEvent.press(screen.getByText('Save'));
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it('leaves the screen once the machine is saved', async () => {

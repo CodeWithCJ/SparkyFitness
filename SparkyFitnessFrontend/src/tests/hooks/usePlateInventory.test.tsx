@@ -1,13 +1,24 @@
 import React from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { usePlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
-import { fetchPlateInventory } from '@/api/PlateInventory/plateInventoryService';
+import {
+  usePlateInventory,
+  useSavePlateInventoryMutation,
+} from '@/hooks/PlateInventory/usePlateInventory';
+import {
+  fetchPlateInventory,
+  savePlateInventory,
+} from '@/api/PlateInventory/plateInventoryService';
 
 jest.mock('@/api/PlateInventory/plateInventoryService', () => ({
   fetchPlateInventory: jest.fn(),
   savePlateInventory: jest.fn(),
   deletePlateInventory: jest.fn(),
+}));
+
+const mockInvalidateLinks = jest.fn();
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useInvalidateExerciseEquipmentLinks: () => mockInvalidateLinks,
 }));
 
 let mockActingOnBehalf = false;
@@ -39,5 +50,26 @@ describe('usePlateInventory', () => {
     const { result } = renderHook(() => usePlateInventory(), { wrapper });
     expect(result.current.fetchStatus).toBe('idle');
     expect(fetchPlateInventory).not.toHaveBeenCalled();
+  });
+});
+
+describe('useSavePlateInventoryMutation', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('refreshes the exercise links, which a removed bar loses', async () => {
+    (savePlateInventory as jest.Mock).mockResolvedValue({});
+    const { result } = renderHook(() => useSavePlateInventoryMutation(), {
+      wrapper,
+    });
+    await act(() =>
+      result.current.mutateAsync({
+        weight_unit: 'kg',
+        bars: [{ id: 'b', name: null, kind: 'barbell', weight: 20 }],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+      })
+    );
+    expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,7 +23,8 @@ import {
   calculateWarmupSets,
   findDropSetBaseIndex,
   findWarmupBaseIndex,
-  usesBarbell,
+  usesPlates,
+  type PresetExerciseMachine,
 } from '@workspace/shared';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -87,6 +88,8 @@ import { useActiveWorkoutAutosave } from '../hooks/useActiveWorkoutAutosave';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { usePlateInventory } from '../hooks/usePlateInventory';
+import { useGymMachines } from '../hooks/useGymMachines';
+import { useExerciseEquipmentLinks } from '../hooks/useExerciseEquipmentLinks';
 import { usePreferences } from '../hooks/usePreferences';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { getActiveServerConfig } from '../services/storage';
@@ -370,6 +373,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
   // The bar a barbell exercise's warm-ups never go under.
   const { inventory: plateInventory } = usePlateInventory(weightUnit);
+  // The plate-loaded machines and bars the person linked to exercises.
+  const { machines: gymMachines } = useGymMachines();
+  const { links: equipmentLinks } = useExerciseEquipmentLinks();
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
       if (!warmupCalculatorEnabled) return false;
@@ -398,7 +404,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             unit,
             ex?.exercise_snapshot?.equipment,
             inventoryForExerciseUnit(plateInventory, unit, weightUnit),
-            exerciseConfigs[entryId]?.machine?.weight_stack
+            exerciseConfigs[entryId]?.machine?.weight_stack,
+            ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
         ).length > 0
       );
@@ -415,6 +422,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupDumbbellRounding,
       plateInventory,
       exerciseConfigs,
+      equipmentLinks,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -434,7 +442,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             unit,
             ex?.exercise_snapshot?.equipment,
             inventoryForExerciseUnit(plateInventory, unit, weightUnit),
-            exerciseConfigs[entryId]?.machine?.weight_stack
+            exerciseConfigs[entryId]?.machine?.weight_stack,
+            ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
         );
     },
@@ -445,6 +454,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       session,
       plateInventory,
       exerciseConfigs,
+      equipmentLinks,
     ]
   );
 
@@ -679,10 +689,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     entryId: string;
     weightKg: number | null;
     equipment: readonly string[] | null;
+    machine: PresetExerciseMachine | null;
+    exerciseId: string | null;
     exerciseName?: string;
     setNumber?: number;
   } | null>(null);
-  // The plate calculator's target for a set: only a barbell exercise has one.
+  // The plate calculator's target for a set: only an exercise on a bar or a
+  // plate-loaded machine has one.
   // Reads the store so a weight committed a moment ago (a row flushing its
   // draft) is not missed by a stale render.
   const plateTargetFor = useCallback(
@@ -692,7 +705,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         e.sets.some((s) => String(s.id) === setId)
       );
       const equipment = ex?.exercise_snapshot?.equipment ?? null;
-      if (!ex || !usesBarbell(equipment)) return null;
+      const machine = ex
+        ? (useActiveWorkoutStore.getState().exerciseConfigs[String(ex.id)]
+            ?.machine ?? null)
+        : null;
+      const exerciseId = ex?.exercise_id ?? null;
+      if (
+        !ex ||
+        !usesPlates(
+          equipment,
+          machine,
+          exerciseId ? equipmentLinks.get(exerciseId) : null,
+          gymMachines
+        )
+      ) {
+        return null;
+      }
       const set = ex.sets.find((s) => String(s.id) === setId);
       // The focus strip passes the weight it shows (typed or assumed), so the
       // calculator opens on the same target.
@@ -704,11 +732,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         entryId: ex.id,
         weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : null,
         equipment,
+        machine,
+        exerciseId,
         exerciseName: ex.exercise_snapshot?.name,
         setNumber: set?.set_number,
       };
     },
-    [plannedSetValues]
+    [plannedSetValues, equipmentLinks, gymMachines]
   );
   const openPlateCalculator = useCallback(
     (setId: string, weightKg?: number | null) => {
@@ -772,7 +802,16 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const focusedSetCompleted = completedSetIds[focusedSetId] != null;
     const showCalculator =
       focusedField === 'weight' &&
-      usesBarbell(focusedExercise?.exercise_snapshot?.equipment);
+      usesPlates(
+        focusedExercise?.exercise_snapshot?.equipment,
+        focusedExercise
+          ? exerciseConfigs[String(focusedExercise.id)]?.machine
+          : null,
+        focusedExercise?.exercise_id
+          ? equipmentLinks.get(focusedExercise.exercise_id)
+          : null,
+        gymMachines
+      );
     return [
       ...(showCalculator
         ? [
@@ -838,6 +877,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     completedSetIds,
     metricColumn,
     openPlateCalculator,
+    equipmentLinks,
+    gymMachines,
+    exerciseConfigs,
     setFocusedSetKey,
     logLocked,
     t,
@@ -1703,6 +1745,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           weightUnit={unitFor(plateCalc.entryId)}
           preferredWeightUnit={weightUnit}
           equipment={plateCalc?.equipment}
+          machine={plateCalc?.machine}
+          exerciseId={plateCalc?.exerciseId}
           exerciseName={plateCalc?.exerciseName}
           setNumber={plateCalc?.setNumber}
           onUseWeight={(weight) => {

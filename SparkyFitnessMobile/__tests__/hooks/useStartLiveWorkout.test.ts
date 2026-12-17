@@ -22,12 +22,15 @@ import { ensureNotificationPermission } from '../../src/services/notifications';
 import { flushActiveWorkoutBeforeClear } from '../../src/hooks/useActiveWorkoutAutosave';
 import { getActiveServerConfig } from '../../src/services/storage';
 import {
+  gymMachinesQueryKey,
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
 } from '../../src/hooks/queryKeys';
 import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
 import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
+import { fetchGymMachines } from '../../src/services/api/gymMachinesApi';
+import { fetchExerciseEquipmentLinks } from '../../src/services/api/exerciseEquipmentLinkApi';
 import { fetchPreferences } from '../../src/services/api/preferencesApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
@@ -50,6 +53,14 @@ jest.mock('../../src/services/api/exerciseApi', () => ({
 
 jest.mock('../../src/services/api/plateInventoryApi', () => ({
   fetchPlateInventory: jest.fn(async () => ({ inventory: null })),
+}));
+
+jest.mock('../../src/services/api/gymMachinesApi', () => ({
+  fetchGymMachines: jest.fn(async () => []),
+}));
+
+jest.mock('../../src/services/api/exerciseEquipmentLinkApi', () => ({
+  fetchExerciseEquipmentLinks: jest.fn(async () => ({ links: [] })),
 }));
 
 jest.mock('../../src/services/api/preferencesApi', () => ({
@@ -219,6 +230,7 @@ describe('useStartLiveWorkout', () => {
     // The start reads the plate inventory through the app's query client.
     appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
     appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
+    appQueryClient.removeQueries({ queryKey: gymMachinesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
   });
@@ -561,6 +573,62 @@ describe('useStartLiveWorkout', () => {
     expect(
       useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
     ).toMatchObject({ warmup_bar_kg: 15 });
+    // The machines are read too, so the watch plan can tell a plate-loaded
+    // machine named in the equipment from a bar.
+    expect(fetchGymMachines).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a link an edit made stale instead of using the cached one', async () => {
+    jest.mocked(fetchPlateInventory).mockResolvedValueOnce({
+      inventory: {
+        id: 'inv-1',
+        user_id: 'user-1',
+        weight_unit: 'kg',
+        bars: [
+          { id: 'b1', name: null, kind: 'barbell', weight: 15 },
+          { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
+        ],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        created_at: '2026-11-01T00:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+      },
+    });
+    // The cache still names the old bar; an edit then marked it stale while
+    // no screen watched it.
+    appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+      links: [{ exercise_id: 'ex-1', bar_id: 'b1', gym_machine_id: null }],
+    });
+    await appQueryClient.invalidateQueries({
+      queryKey: ['exerciseEquipmentLinks'],
+    });
+    jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValueOnce({
+      links: [{ exercise_id: 'ex-1', bar_id: 'ssb', gym_machine_id: null }],
+    });
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    try {
+      await act(async () => {
+        await result.current.startLiveWorkout({
+          exercises: EXERCISES,
+          exerciseConfigs: [{}],
+        });
+      });
+
+      expect(fetchExerciseEquipmentLinks).toHaveBeenCalledTimes(1);
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 30 });
+    } finally {
+      appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+    }
   });
 
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
@@ -1491,5 +1559,44 @@ describe('useStartLiveWorkout', () => {
       paused: false,
       excludedPauseMs: 0,
     });
+  });
+
+  it('sends no plates for a plate-loaded machine, whose split the watch cannot show', () => {
+    const base = makeSession().exercises[0];
+    appQueryClient.setQueryData(
+      ['gymMachines'],
+      [{ id: 'm1', name: 'Leg press', plate_loaded: true, weight_horns: 2 }]
+    );
+    // The exercise is linked to the machine; its tags still say barbell.
+    appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+      links: [
+        { exercise_id: base.exercise_id, bar_id: null, gym_machine_id: 'm1' },
+      ],
+    });
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout({
+        ...makeSession(),
+        exercises: [
+          {
+            ...base,
+            id: 'press',
+            exercise_snapshot: {
+              ...base.exercise_snapshot,
+              equipment: ['barbell', 'Leg press'],
+            },
+          } as typeof base,
+        ],
+      });
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    const [press] = mockStartWorkout.mock.calls[0][0].exercises;
+    expect(press.plates).toBeUndefined();
+    appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
+    appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
   });
 });

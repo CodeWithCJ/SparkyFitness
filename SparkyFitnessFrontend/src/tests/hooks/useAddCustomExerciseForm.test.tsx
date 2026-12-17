@@ -21,8 +21,20 @@ jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
 }));
 
+const mockCreateExercise = jest.fn();
 jest.mock('@/hooks/Exercises/useExercises', () => ({
-  useCreateExerciseMutation: () => ({ mutateAsync: jest.fn() }),
+  useCreateExerciseMutation: () => ({ mutateAsync: mockCreateExercise }),
+}));
+
+const mockLinkSave = jest.fn();
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinkChoice: () => ({
+    choice: 'automatic',
+    setChoice: jest.fn(),
+    edit: jest.fn(),
+    save: mockLinkSave,
+    copyTo: jest.fn(),
+  }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -62,5 +74,18 @@ describe('useAddCustomExerciseForm modality', () => {
     });
 
     expect(result.current.newExerciseModality).toBe('reps_only');
+  });
+});
+
+describe('useAddCustomExerciseForm bar or machine', () => {
+  it('saves the choice for the exercise it just created', async () => {
+    mockCreateExercise.mockResolvedValueOnce({
+      id: 'new-1',
+      name: 'SSB squat',
+    });
+    const { result } = renderForm();
+    act(() => result.current.setNewExerciseName('SSB squat'));
+    await act(() => result.current.handleAddCustomExercise());
+    expect(mockLinkSave).toHaveBeenCalledWith('new-1');
   });
 });

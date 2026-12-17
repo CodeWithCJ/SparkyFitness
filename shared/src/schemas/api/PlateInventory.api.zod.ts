@@ -4,6 +4,7 @@ import {
   BAR_KINDS,
   BAR_WEIGHT_MAX,
   isValidPlateWeight,
+  misusesPresetBarId,
   PLATE_DENOMINATIONS_MAX,
   PLATE_PAIRS_MAX,
   PLATE_WEIGHT_DECIMALS,
@@ -76,6 +77,13 @@ export const savePlateInventoryBodySchema = z
         });
       }
       ids.add(bar.id);
+      if (misusesPresetBarId(bar)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bars', index, 'id'],
+          message: 'preset- ids belong to the standard bars',
+        });
+      }
     });
   });
 export type SavePlateInventoryBody = z.infer<

@@ -68,6 +68,18 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+// The saved machines, read for plate-loaded machines an exercise names.
+jest.mock('../../src/hooks/useGymMachines', () => ({
+  useGymMachines: () => ({ machines: [] }),
+}));
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
+  useExerciseEquipmentLink: () => null,
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({ preferences: null })),
 }));

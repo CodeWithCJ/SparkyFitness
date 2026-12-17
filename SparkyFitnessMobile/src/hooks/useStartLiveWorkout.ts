@@ -6,15 +6,22 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type {
-  CreatePresetSessionRequest,
-  GetPlateInventoryResponse,
-  PresetSessionExerciseRequest,
-  PresetSessionResponse,
-  WorkoutFormat,
+import {
+  plateMachineFor,
+  type CreatePresetSessionRequest,
+  type ExerciseEquipmentLink,
+  type GetExerciseEquipmentLinksResponse,
+  type GetPlateInventoryResponse,
+  type GymMachineResponse,
+  type PlateLoadedMachineFields,
+  type PresetSessionExerciseRequest,
+  type PresetSessionResponse,
+  type WorkoutFormat,
 } from '@workspace/shared';
 import { createWorkout } from '../services/api/exerciseApi';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchGymMachines } from '../services/api/gymMachinesApi';
+import { fetchExerciseEquipmentLinks } from '../services/api/exerciseEquipmentLinkApi';
 import { fetchPreferences } from '../services/api/preferencesApi';
 import { ApiError } from '../services/api/errors';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
@@ -26,8 +33,11 @@ import type {
 } from '../stores/activeWorkoutStore';
 import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
+import { withTimeout } from '../utils/concurrency';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
 import {
+  exerciseEquipmentLinksQueryKey,
+  gymMachinesQueryKey,
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
@@ -178,6 +188,55 @@ async function loadPlateInventoryForStart() {
   }
 }
 
+/** How long a start waits for the machines and links before going on. */
+const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
+
+/**
+ * Reads the gym machines and the exercise equipment links into the cache when
+ * it has none yet or they were marked stale, so the watch plan (`watchPlateFields`) and the warm-up bar
+ * find the bar or plate-loaded machine linked to an exercise on a cold start
+ * too. The wait is bounded, so a slow or unreachable server never holds the
+ * start up: the reads go on, and `useWatchPlanSync` sends the plan again when
+ * they land. A failure leaves the cache as it is.
+ */
+async function loadPlateEquipmentForStart(): Promise<void> {
+  try {
+    await withTimeout(
+      // fetchQuery, not ensureQueryData: an edit marks these stale while no
+      // screen watches them, and the start must not use the old link.
+      Promise.all([
+        queryClient.fetchQuery({
+          queryKey: [...gymMachinesQueryKey],
+          queryFn: fetchGymMachines,
+        }),
+        queryClient.fetchQuery({
+          queryKey: [...exerciseEquipmentLinksQueryKey],
+          queryFn: fetchExerciseEquipmentLinks,
+        }),
+      ]),
+      PLATE_EQUIPMENT_START_WAIT_MS,
+      'Plate equipment for start'
+    );
+  } catch {
+    // The preset's machine still applies; a linked bar or machine is missed
+    // until the reads arrive.
+  }
+}
+
+/** An exercise's equipment link from the query cache, or null. */
+function cachedEquipmentLink(
+  exerciseId: string | null | undefined
+): ExerciseEquipmentLink | null {
+  if (!exerciseId) return null;
+  return (
+    queryClient
+      .getQueryData<GetExerciseEquipmentLinksResponse>([
+        ...exerciseEquipmentLinksQueryKey,
+      ])
+      ?.links.find((link) => link.exercise_id === exerciseId) ?? null
+  );
+}
+
 /** The display unit for an account's `default_weight_unit` (kg until known). */
 function weightUnitOf(
   preferences: { default_weight_unit?: string | null } | null | undefined
@@ -231,11 +290,14 @@ function withWarmupScaling(
   const inventory = inventoryConfigFrom(stored, unit);
   const preferences = useAppPreferencesStore.getState();
   return configs.map((config, index) => {
+    const exercise = session.exercises[index];
     const options = resolveWarmupOptions(
       preferences,
       unit,
-      session.exercises[index]?.exercise_snapshot?.equipment,
-      inventory
+      exercise?.exercise_snapshot?.equipment,
+      inventory,
+      undefined,
+      cachedEquipmentLink(exercise?.exercise_id)
     );
     return {
       ...config,
@@ -251,13 +313,29 @@ function withWarmupScaling(
  * standard set when none is saved or loaded yet); `useWatchPlanSync` resends
  * the plan when it arrives.
  */
-function watchPlateFields(equipment: readonly string[] | null | undefined) {
+function watchPlateFields(
+  equipment: readonly string[] | null | undefined,
+  machine: PlateLoadedMachineFields | null | undefined,
+  exerciseId: string | null | undefined
+) {
   const label = watchEquipmentLabel(equipment);
-  const plates = buildWatchPlateConfig(
-    equipment,
-    cachedPlateInventory(),
-    cachedWeightUnit()
-  );
+  const link = cachedEquipmentLink(exerciseId);
+  // The watch's plate maths knows bars only, so a plate-loaded machine's
+  // exercise gets no plates there rather than a wrong split.
+  const onMachine =
+    plateMachineFor(
+      machine,
+      link,
+      queryClient.getQueryData<GymMachineResponse[]>([...gymMachinesQueryKey])
+    ) != null;
+  const plates = onMachine
+    ? undefined
+    : buildWatchPlateConfig(
+        equipment,
+        cachedPlateInventory(),
+        cachedWeightUnit(),
+        link
+      );
   return {
     ...(label ? { equipment: label } : {}),
     ...(plates ? { plates } : {}),
@@ -318,7 +396,11 @@ export function buildWatchWorkoutStartPayload(
       bodyweight: isBodyweightModality(
         resolveSnapshotModality(exercise.exercise_snapshot)
       ),
-      ...watchPlateFields(exercise.exercise_snapshot?.equipment),
+      ...watchPlateFields(
+        exercise.exercise_snapshot?.equipment,
+        state.exerciseConfigs[String(exercise.id)]?.machine,
+        exercise.exercise_id
+      ),
       ...watchDemoFields(exercise.exercise_snapshot),
       // Side controls are only useful on a one-sided exercise, or one that
       // already has a side set so it can still be changed.
@@ -1144,6 +1226,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       // built from them (warm-up bar floor and step, #3835).
       const plateInventoryLoad = loadPlateInventoryForStart();
       const weightUnitLoad = loadWeightUnitForStart();
+      const plateEquipmentLoad = loadPlateEquipmentForStart();
 
       const entryDate = getTodayDate();
       try {
@@ -1290,6 +1373,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         }
         const storedPlates = await plateInventoryLoad;
         const startWeightUnit = await weightUnitLoad;
+        await plateEquipmentLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>

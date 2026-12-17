@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
-import type { SavePlateInventoryBody } from '@workspace/shared';
+import type {
+  GymMachineResponse,
+  SavePlateInventoryBody,
+} from '@workspace/shared';
 import {
   deletePlateInventory,
   fetchPlateInventory,
@@ -9,6 +12,8 @@ import {
 } from '@/api/PlateInventory/plateInventoryService';
 import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { useInvalidateExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
 
 // The inventory is the signed-in person's own; the server refuses anyone acting
 // on their behalf, so skip the request (and its error toast) and let callers
@@ -28,6 +33,13 @@ export const usePlateInventory = () => {
     },
   });
 };
+
+/**
+ * The person's gym machines, for finding the plate-loaded machine an
+ * exercise is linked to. Undefined until loaded.
+ */
+export const usePlateMachines = (): readonly GymMachineResponse[] | undefined =>
+  useGymMachines().data;
 
 /**
  * Reads the inventory once, for code that runs outside render (the workout
@@ -53,10 +65,14 @@ export const useLoadPlateInventory = () => {
 
 export const useSavePlateInventoryMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+      // A removed bar loses its exercise links, and a bar's kind decides the
+      // equipment its linked exercises count as.
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('plates.saved', 'Plates and bars saved.'),
@@ -70,10 +86,13 @@ export const useSavePlateInventoryMutation = () => {
 
 export const useResetPlateInventoryMutation = () => {
   const queryClient = useQueryClient();
+  const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+      // The bars are gone, and so are the exercise links to them.
+      invalidateLinks();
     },
     meta: {
       successMessage: i18n.t('plates.reset', 'Plates and bars reset.'),

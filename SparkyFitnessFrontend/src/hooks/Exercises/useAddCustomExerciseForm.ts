@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useCreateExerciseMutation } from '@/hooks/Exercises/useExercises';
+import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import type { Exercise } from '@/types/exercises';
 import {
   deriveExerciseModality,
@@ -24,6 +25,8 @@ export function useAddCustomExerciseForm(
   const { t } = useTranslation();
   const { user } = useAuth();
   const { mutateAsync: createExercise } = useCreateExerciseMutation();
+  // The bar or plate-loaded machine the plate calculator loads for it.
+  const equipmentLink = useExerciseEquipmentLinkChoice();
 
   const [newExerciseName, setNewExerciseName] = useState('');
   const [newExerciseCategory, setNewExerciseCategory] = useState('general');
@@ -88,6 +91,7 @@ export function useAddCustomExerciseForm(
     setNewExerciseInstructions('');
     setNewExerciseImages([]);
     setNewExerciseImageUrls([]);
+    equipmentLink.edit(null);
   };
 
   // A new exercise starts shared or private by the person's default (#2435).
@@ -134,6 +138,7 @@ export function useAddCustomExerciseForm(
       newExerciseImages.forEach((file) => formData.append('images', file));
 
       const createdExercise = await createExercise(formData);
+      if (createdExercise?.id) await equipmentLink.save(createdExercise.id);
       toast({
         title: t('common.success', 'Success'),
         description: t(
@@ -245,6 +250,7 @@ export function useAddCustomExerciseForm(
     newExerciseInstructions,
     setNewExerciseInstructions,
     newExerciseImageUrls,
+    equipmentLink,
     handleAddCustomExercise,
     handleImageChange,
     handleRemoveImage,

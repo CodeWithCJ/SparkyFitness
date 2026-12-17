@@ -48,7 +48,8 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { buildWarmupDrafts, hasLoggedWarmup } from '../utils/warmupDrafts';
 import {
   WARMUP_REST_SEC,
-  usesBarbell,
+  usesPlates,
+  type PresetExerciseMachine,
   type GymMachineResponse,
 } from '@workspace/shared';
 import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
@@ -64,6 +65,8 @@ import type {
 import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { usePlateInventory } from '../hooks/usePlateInventory';
+import { useGymMachines } from '../hooks/useGymMachines';
+import { useExerciseEquipmentLinks } from '../hooks/useExerciseEquipmentLinks';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -530,6 +533,8 @@ const WorkoutFormExerciseList = forwardRef<
       setId: setTypeMenu.setId,
       currentType: set.setType ?? 'normal',
       equipment: owner.exerciseEquipment ?? null,
+      machine: owner.machine ?? null,
+      exerciseId: owner.exerciseId,
       // The draft holds the weight as typed, in the display unit.
       weightText: set.weight,
       weightUnit: owner.weightUnit ?? weightUnit,
@@ -539,8 +544,13 @@ const WorkoutFormExerciseList = forwardRef<
   const [plateCalc, setPlateCalc] = useState<{
     targetWeight: number | null;
     equipment: readonly string[] | null;
+    machine: PresetExerciseMachine | null;
+    exerciseId: string | null;
     weightUnit: 'kg' | 'lbs';
   } | null>(null);
+  // The plate-loaded machines and bars the person linked to exercises.
+  const { machines: savedMachines } = useGymMachines();
+  const { links: equipmentLinks } = useExerciseEquipmentLinks();
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
   // Existing-session drafts carry a full snapshot; freshly-added ones are
@@ -745,7 +755,8 @@ const WorkoutFormExerciseList = forwardRef<
               card,
               targetUnit,
               warmupPreferences,
-              inventoryForExerciseUnit(plateInventory, targetUnit, weightUnit)
+              inventoryForExerciseUnit(plateInventory, targetUnit, weightUnit),
+              target.exerciseId ? equipmentLinks.get(target.exerciseId) : null
             )
           : [];
       if (warmups.length > 0) {
@@ -813,6 +824,7 @@ const WorkoutFormExerciseList = forwardRef<
     weightUnit,
     warmupPreferences,
     plateInventory,
+    equipmentLinks,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,
@@ -988,7 +1000,15 @@ const WorkoutFormExerciseList = forwardRef<
           }
         }}
         onOpenPlateCalculator={
-          setTypeTarget != null && usesBarbell(setTypeTarget.equipment)
+          setTypeTarget != null &&
+          usesPlates(
+            setTypeTarget.equipment,
+            setTypeTarget.machine,
+            setTypeTarget.exerciseId
+              ? equipmentLinks.get(setTypeTarget.exerciseId)
+              : null,
+            savedMachines
+          )
             ? () => {
                 const typed = Number(
                   setTypeTarget.weightText.replace(',', '.').trim()
@@ -1001,6 +1021,8 @@ const WorkoutFormExerciseList = forwardRef<
                       ? typed
                       : null,
                   equipment: setTypeTarget.equipment,
+                  machine: setTypeTarget.machine,
+                  exerciseId: setTypeTarget.exerciseId,
                   weightUnit: setTypeTarget.weightUnit,
                 });
                 setSetTypeMenu(null);
@@ -1021,6 +1043,8 @@ const WorkoutFormExerciseList = forwardRef<
           weightUnit={plateCalc.weightUnit}
           preferredWeightUnit={weightUnit}
           equipment={plateCalc?.equipment}
+          machine={plateCalc?.machine}
+          exerciseId={plateCalc?.exerciseId}
         />
       )}
     </Animated.View>

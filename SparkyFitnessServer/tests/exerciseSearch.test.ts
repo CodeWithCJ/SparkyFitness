@@ -136,6 +136,50 @@ describe('exercise model search query builder', () => {
     ]);
   });
 
+  it("matches equipment tags or the account's own links in every query", async () => {
+    const equipment = ['barbell', 'machine'];
+    await exerciseDb.getExercisesWithPagination(
+      'user-1',
+      null,
+      null,
+      null,
+      equipment,
+      [],
+      10,
+      0
+    );
+    await exerciseDb.countExercises('user-1', null, null, null, equipment, []);
+    await exerciseDb.searchExercises(null, 'user-1', equipment, []);
+    await exerciseDb.searchExercisesPaginated(
+      null,
+      'user-1',
+      equipment,
+      [],
+      10,
+      0
+    );
+    // Rows and count for the list, one search, and count plus rows for the
+    // paginated search: every one must use the same match.
+    const calls = mockClient.query.mock.calls;
+    expect(calls).toHaveLength(5);
+    for (const [sql, params] of calls) {
+      expect(sql).toContain('equipment::jsonb ?| ARRAY[');
+      expect(sql).toContain('FROM exercise_equipment_links l');
+      expect(sql).toContain('l.exercise_id = exercises.id');
+      // Tags exactly as given, then the bar kinds and machine flag that count
+      // as them, then whose links.
+      expect(params).toEqual(
+        expect.arrayContaining([
+          'barbell',
+          'machine',
+          ['barbell', 'womens', 'trap', 'other'],
+          true,
+          'user-1',
+        ])
+      );
+    }
+  });
+
   describe('countExercises', () => {
     it('uses split terms but does not push exact match parameter for counting', async () => {
       await exerciseDb.countExercises(

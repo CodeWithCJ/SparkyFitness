@@ -5,6 +5,12 @@ import {
   armWatchForActiveSession,
 } from '../../src/hooks/useStartLiveWorkout';
 import { useWatchPlanSync } from '../../src/hooks/useWatchPlanSync';
+import { queryClient } from '../../src/hooks/queryClient';
+import {
+  exerciseEquipmentLinksQueryKey,
+  gymMachinesQueryKey,
+  plateInventoryQueryKey,
+} from '../../src/hooks/queryKeys';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -30,6 +36,17 @@ jest.mock('../../modules/watch-connectivity', () => ({
       };
     }),
   },
+}));
+
+// The reads never answer here; a test puts what they would load in the cache.
+jest.mock('../../src/services/api/plateInventoryApi', () => ({
+  fetchPlateInventory: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock('../../src/services/api/gymMachinesApi', () => ({
+  fetchGymMachines: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock('../../src/services/api/exerciseEquipmentLinkApi', () => ({
+  fetchExerciseEquipmentLinks: jest.fn(() => new Promise(() => {})),
 }));
 
 jest.mock('../../src/services/watchExerciseImages', () => ({
@@ -108,6 +125,60 @@ describe('useWatchPlanSync', () => {
     mockWatch.isSupported.mockReturnValue(true);
     mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
+    queryClient.removeQueries({ queryKey: [...gymMachinesQueryKey] });
+    queryClient.removeQueries({
+      queryKey: [...exerciseEquipmentLinksQueryKey],
+    });
+    queryClient.removeQueries({ queryKey: plateInventoryQueryKey });
+  });
+
+  it('drops the plates once the link shows the exercise is on a plate-loaded machine', () => {
+    const session = makeSession();
+    (
+      session.exercises[1]!.exercise_snapshot as { equipment?: string[] }
+    ).equipment = ['Barbell'];
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({ watchArmedAt: ARMED_AT });
+    });
+    renderHook(() => useWatchPlanSync(true));
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+
+    act(() => {
+      queryClient.setQueryData(
+        [...gymMachinesQueryKey],
+        [
+          {
+            id: 'machine-1',
+            name: 'Linear leg press',
+            plate_loaded: true,
+            base_weight_kg: 68,
+            weight_horns: 2,
+          },
+        ]
+      );
+    });
+    // The machine alone changes nothing: no exercise is linked to it yet.
+    expect(mockUpdateWorkoutPlan).not.toHaveBeenCalled();
+
+    act(() => {
+      queryClient.setQueryData([...exerciseEquipmentLinksQueryKey], {
+        links: [
+          {
+            exercise_id: session.exercises[1]!.exercise_id,
+            bar_id: null,
+            gym_machine_id: 'machine-1',
+          },
+        ],
+      });
+    });
+
+    expect(mockUpdateWorkoutPlan).toHaveBeenCalledTimes(1);
+    const plan = mockUpdateWorkoutPlan.mock.calls[0]![0] as {
+      exercises: { name: string; plates?: unknown }[];
+    };
+    const legPress = plan.exercises.find((e) => e.name === 'Leg Press');
+    expect(legPress?.plates).toBeUndefined();
   });
 
   it('sends nothing for the plan the watch was armed with', () => {

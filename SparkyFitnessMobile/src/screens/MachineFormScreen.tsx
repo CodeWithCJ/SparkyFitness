@@ -7,7 +7,10 @@ import {
   GYM_MACHINE_BRAND_MAX,
   GYM_MACHINE_LABEL_MAX,
   GYM_MACHINE_NAME_MAX,
+  GYM_MACHINE_BASE_WEIGHT_MAX_KG,
   GYM_MACHINE_NOTES_MAX,
+  LOADING_POINTS_MAX,
+  machineBaseWeightIn,
   machineStackFromDraft,
   machineStackToDraft,
   type CreateGymMachineBody,
@@ -16,12 +19,16 @@ import {
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
+import StepperInput, { useStepperDraft } from '../components/StepperInput';
+import Switch from '../components/ui/Switch';
+import { usePreferences } from '../hooks/usePreferences';
+import { parseDecimalInput } from '../utils/numericInput';
+import { weightToKg } from '../utils/unitConversions';
 import FoodImagePicker from '../components/FoodImagePicker';
 import MachineWeightStackEditor from '../components/MachineWeightStackEditor';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
-import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   useGymMachineMutations,
@@ -40,6 +47,21 @@ const FieldLabel: React.FC<{ title: string }> = ({ title }) => (
 );
 
 const optionalText = (value: string) => value.trim() || null;
+
+/**
+ * The typed starting weight in kg, rounded as stored; null when blank,
+ * undefined when it is not a valid weight.
+ */
+const baseWeightKgFrom = (
+  text: string,
+  unit: 'kg' | 'lbs'
+): number | null | undefined => {
+  if (text.trim() === '') return null;
+  const value = parseDecimalInput(text);
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  const kg = Number(weightToKg(value, unit).toFixed(3));
+  return kg <= GYM_MACHINE_BASE_WEIGHT_MAX_KG ? kg : undefined;
+};
 
 const MachineForm: React.FC<{
   machine: GymMachineResponse | null;
@@ -70,6 +92,39 @@ const MachineForm: React.FC<{
   const [label, setLabel] = useState(machine?.label ?? '');
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
+  const { preferences } = usePreferences();
+  const weightUnit: 'kg' | 'lbs' =
+    preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
+  // Plate loading: the calculator subtracts the starting weight and splits
+  // the plates evenly over the horns.
+  const [plateLoaded, setPlateLoaded] = useState(
+    machine?.plate_loaded ?? false
+  );
+  // The starting weight as typed, with the unit it was typed in; null while
+  // untouched, so the stored kg is kept exactly and preferences that arrive
+  // after the form opened never change what typed text means.
+  const [baseWeightDraft, setBaseWeightDraft] = useState<{
+    text: string;
+    unit: 'kg' | 'lbs';
+  } | null>(null);
+  const [horns, setHorns] = useState(machine?.weight_horns ?? 2);
+  const hornsDraft = useStepperDraft({
+    value: horns,
+    min: 1,
+    max: LOADING_POINTS_MAX,
+    onCommit: setHorns,
+  });
+  const baseWeightKg = baseWeightDraft
+    ? baseWeightKgFrom(baseWeightDraft.text, baseWeightDraft.unit)
+    : (machine?.base_weight_kg ?? null);
+  const baseWeightText =
+    baseWeightDraft &&
+    (baseWeightDraft.unit === weightUnit || baseWeightKg === undefined)
+      ? baseWeightDraft.text
+      : baseWeightKg == null
+        ? ''
+        : String(machineBaseWeightIn(baseWeightKg, weightUnit));
+  const baseWeightInvalid = plateLoaded && baseWeightKg === undefined;
   // One photo per machine; a picked photo is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
@@ -79,7 +134,6 @@ const MachineForm: React.FC<{
   // arrive after the form opened; once anything is typed or picked, the unit
   // stays as shown, so typed numbers never change meaning. A saved stack
   // keeps its own unit.
-  const { preferences } = usePreferences();
   const preferredUnit: MachineStackDraft['unit'] =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   const [typedStackDraft, setStackDraft] = useState<MachineStackDraft>(() =>
@@ -101,6 +155,7 @@ const MachineForm: React.FC<{
   } = machineStackFromDraft(stackDraft);
 
   const nameMissing = name.trim() === '';
+  const cannotSave = nameMissing || baseWeightInvalid || stackIssue != null;
   const isSaving =
     createMutation.isPending ||
     updateMutation.isPending ||
@@ -131,12 +186,15 @@ const MachineForm: React.FC<{
   };
 
   const handleSave = async () => {
-    if (nameMissing || stackIssue != null || isBusy) return;
+    if (cannotSave || isBusy) return;
     const data: CreateGymMachineBody = {
       name: name.trim(),
       label: optionalText(label),
       brand: optionalText(brand),
       notes: optionalText(notes),
+      plate_loaded: plateLoaded,
+      weight_horns: horns,
+      ...(baseWeightKg !== undefined ? { base_weight_kg: baseWeightKg } : {}),
       weight_stack: stack,
     };
     let savedId: string;
@@ -269,6 +327,88 @@ const MachineForm: React.FC<{
         </View>
       </View>
 
+      <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1 pr-3">
+            <Text className="text-base font-semibold text-text-primary">
+              {t('machines.plateLoaded', { defaultValue: 'Plate loaded' })}
+            </Text>
+            <Text className="text-xs text-text-muted mt-1">
+              {t('machines.plateLoadedHint', {
+                defaultValue:
+                  'The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.',
+              })}
+            </Text>
+          </View>
+          <Switch
+            value={plateLoaded}
+            onValueChange={setPlateLoaded}
+            disabled={isBusy}
+            accessibilityLabel={t('machines.plateLoaded', {
+              defaultValue: 'Plate loaded',
+            })}
+          />
+        </View>
+        {plateLoaded && (
+          <>
+            <View className="mt-4">
+              <FieldLabel
+                title={t('machines.baseWeight', {
+                  defaultValue: 'Starting weight ({{unit}})',
+                  unit: weightUnit === 'lbs' ? 'lb' : 'kg',
+                })}
+              />
+              <FormInput
+                value={baseWeightText}
+                onChangeText={(text) =>
+                  setBaseWeightDraft({ text, unit: weightUnit })
+                }
+                keyboardType="decimal-pad"
+                placeholder="0"
+                accessibilityLabel={t('machines.baseWeight', {
+                  defaultValue: 'Starting weight ({{unit}})',
+                  unit: weightUnit === 'lbs' ? 'lb' : 'kg',
+                })}
+              />
+              <Text className="text-xs text-text-muted mt-1">
+                {t('machines.baseWeightHint', {
+                  defaultValue:
+                    'What the sled or arms weigh with no plates on. Leave it blank to log plates only.',
+                })}
+              </Text>
+              {baseWeightInvalid && (
+                <Text className="text-sm text-icon-danger mt-1">
+                  {t('machines.baseWeightInvalid', {
+                    defaultValue: 'Enter a weight of 0 or more.',
+                  })}
+                </Text>
+              )}
+            </View>
+            <View className="mt-4">
+              <FieldLabel
+                title={t('machines.weightHorns', {
+                  defaultValue: 'Weight horns you load',
+                })}
+              />
+              <StepperInput
+                {...hornsDraft}
+                keyboardType="number-pad"
+                accessibilityLabels={{
+                  decrement: t('machines.fewerHorns', {
+                    defaultValue: 'Fewer horns',
+                  }),
+                  input: t('machines.weightHorns', {
+                    defaultValue: 'Weight horns you load',
+                  }),
+                  increment: t('machines.moreHorns', {
+                    defaultValue: 'More horns',
+                  }),
+                }}
+              />
+            </View>
+          </>
+        )}
+      </View>
       <MachineWeightStackEditor
         draft={stackDraft}
         onChange={handleStackChange}
@@ -282,7 +422,7 @@ const MachineForm: React.FC<{
         variant="primary"
         onPress={() => void handleSave()}
         loading={isSaving}
-        disabled={nameMissing || stackIssue != null || isBusy}
+        disabled={cannotSave || isBusy}
       >
         {t('common.save', { defaultValue: 'Save' })}
       </Button>

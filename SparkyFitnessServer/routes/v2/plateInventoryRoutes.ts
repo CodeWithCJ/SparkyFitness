@@ -55,6 +55,9 @@ router.get('/', async (req, res, next) => {
  * /v2/plate-inventory:
  *   put:
  *     summary: Save the bars and plates a person owns (creates or replaces)
+ *     description: >
+ *       Bars are kept by id: a bar left out of the list is deleted, and so are
+ *       the exercise links to it (`/v2/exercise-equipment-links`).
  *     tags: [Fitness & Workouts]
  *     security:
  *       - cookieAuth: []

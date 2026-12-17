@@ -490,7 +490,8 @@ describe('create_exercise', () => {
                 {
                   id: 'legacy-row',
                   name: 'Row (Plate Loaded) Legacy',
-                  primary_muscles: [null],
+                  // Stored data the row type does not allow.
+                  primary_muscles: [null] as unknown as string[],
                 },
               ]
             : []

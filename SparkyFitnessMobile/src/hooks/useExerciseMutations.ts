@@ -39,6 +39,8 @@ import {
   workoutPresetsQueryKey,
   exerciseHistoryQueryKey,
   exerciseStatsQueryKeyRoot,
+  exerciseAlternativesQueryKeyRoot,
+  exerciseEquipmentLinksQueryKey,
 } from './queryKeys';
 
 // Library/catalog mutations don't have an `entryDate`, so they cannot reuse
@@ -60,6 +62,18 @@ export function invalidateExerciseLibraryCaches(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
   void qc.invalidateQueries({ queryKey: exerciseHistoryQueryKey });
   void qc.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
+}
+
+/**
+ * After a change to the exercise equipment links or what they point at (a bar
+ * removed, a machine's plate loading switched): the server counts a linked
+ * bar or machine as equipment in the library filters and ranks exercise
+ * alternatives with it.
+ */
+export function invalidateEquipmentLinkCaches(qc: QueryClient) {
+  invalidateExerciseLibraryCaches(qc);
+  void qc.invalidateQueries({ queryKey: exerciseAlternativesQueryKeyRoot });
+  void qc.invalidateQueries({ queryKey: exerciseEquipmentLinksQueryKey });
 }
 
 function translateExerciseError(key: string, fallback: string): string {

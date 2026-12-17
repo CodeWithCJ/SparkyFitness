@@ -19,6 +19,9 @@ const row = {
   brand: null,
   notes: 'Seat 4',
   image_url: null as string | null,
+  plate_loaded: false,
+  base_weight_kg: null as string | null,
+  weight_horns: 2,
   weight_stack: null as unknown,
   preset_count: '2',
   created_at: '2026-12-01T00:00:00Z',
@@ -57,6 +60,9 @@ describe('gymMachineRepository', () => {
         brand: null,
         notes: 'Seat 4',
         image_url: null,
+        plate_loaded: false,
+        base_weight_kg: null,
+        weight_horns: 2,
         weight_stack: null,
         preset_count: 2,
         created_at: '2026-12-01T00:00:00.000Z',
@@ -80,6 +86,9 @@ describe('gymMachineRepository', () => {
       'R04',
       null,
       null,
+      false,
+      null,
+      2,
       null,
       'delegate-1',
     ]);
@@ -90,7 +99,10 @@ describe('gymMachineRepository', () => {
 
   it('changes only the fields given and lets null clear one', async () => {
     await updateGymMachine('user-1', 'machine-1', { label: null });
-    const params = query.mock.calls[0][1];
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE gym_machines SET')
+    )!;
+    const params = update[1];
     expect(params).toEqual([
       'machine-1',
       'user-1',
@@ -105,7 +117,25 @@ describe('gymMachineRepository', () => {
       false,
       null,
       'user-1',
+      false,
+      false,
+      false,
+      null,
+      false,
+      2,
     ]);
+  });
+
+  it('saves the plate-loading fields', async () => {
+    await updateGymMachine('user-1', 'machine-1', {
+      plate_loaded: true,
+      base_weight_kg: 68.039,
+      weight_horns: 1,
+    });
+    const update = query.mock.calls.find(([sql]) =>
+      sql.includes('UPDATE gym_machines SET')
+    )!;
+    expect(update[1]?.slice(13)).toEqual([true, true, true, 68.039, true, 1]);
   });
 
   it('stores a weight stack as JSON and reads it back', async () => {
@@ -125,16 +155,20 @@ describe('gymMachineRepository', () => {
       name: 'Lat pulldown',
       weight_stack: stack,
     });
-    expect(query.mock.calls[0][1]?.[5]).toBe(JSON.stringify(stack));
+    expect(query.mock.calls[0][1]?.[8]).toBe(JSON.stringify(stack));
     expect(created.weight_stack).toEqual(stack);
   });
 
   it('clears a weight stack with null and leaves it alone when not sent', async () => {
+    const updateParams = () =>
+      query.mock.calls.find(([sql]) =>
+        sql.includes('UPDATE gym_machines SET')
+      )?.[1];
     await updateGymMachine('user-1', 'machine-1', { weight_stack: null });
-    expect(query.mock.calls[0][1]?.slice(10, 12)).toEqual([true, null]);
+    expect(updateParams()?.slice(10, 12)).toEqual([true, null]);
     query.mockClear();
     await updateGymMachine('user-1', 'machine-1', { name: 'X' });
-    expect(query.mock.calls[0][1]?.slice(10, 12)).toEqual([false, null]);
+    expect(updateParams()?.slice(10, 12)).toEqual([false, null]);
   });
 
   it('reads a stored stack that no longer parses as no stack', async () => {
