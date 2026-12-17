@@ -1,4 +1,5 @@
 import { log } from '../config/logging.js';
+import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
@@ -573,10 +574,12 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
     dataType = 'numeric',
     measurementType = 'N/A'
   ) => {
+    const effectiveActorId =
+      dbContextStorage.getStore()?.authenticatedUserId || actingUserId;
     if (
-      actingUserId &&
+      effectiveActorId &&
       userId &&
-      actingUserId !== userId &&
+      effectiveActorId !== userId &&
       OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)
     ) {
       throw new Error(

@@ -22,6 +22,7 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 import measurementRepository from '../models/measurementRepository.js';
 import measurementService from '../services/measurementService.js';
 import { createCategoryResolver } from '../services/healthDataHandlers.js';
+import { dbContextStorage } from '../db/poolManager.js';
 
 const OWNER_ID = 'owner-111';
 const DELEGATE_ID = 'delegate-222';
@@ -201,6 +202,12 @@ describe('measurementService custom category isolation for delegates', () => {
     const resolveCategory = createCategoryResolver();
     await expect(
       resolveCategory(OWNER_ID, DELEGATE_ID, 'menstruation_flow')
+    ).rejects.toThrow(/Forbidden/);
+
+    await expect(
+      dbContextStorage.run({ authenticatedUserId: DELEGATE_ID }, () =>
+        resolveCategory(OWNER_ID, OWNER_ID, 'menstruation_flow')
+      )
     ).rejects.toThrow(/Forbidden/);
 
     const ownerCat = await resolveCategory(
