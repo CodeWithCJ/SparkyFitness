@@ -1,4 +1,5 @@
 import React from 'react';
+import { FlatList } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import TimeWheel, {
   HOUR12_MID_OFFSET,
@@ -12,6 +13,8 @@ import TimeWheel, {
   applyTimeToDate,
   mergeCalendarDate,
 } from '../../src/components/TimeWheel';
+import WheelPicker from '../../src/components/ui/wheel-picker';
+import i18n from '../../src/localization/i18n';
 
 function scrollWheel(
   list: { props: Record<string, any> },
@@ -225,5 +228,144 @@ describe('TimeWheel', () => {
     expect(merged.getHours()).toBe(10);
     expect(merged.getMinutes()).toBe(15);
     expect(merged.getSeconds()).toBe(0);
+  });
+
+  it('localizes AM/PM and digit labels via i18n/formatLocalizedNumber while emitting canonical HH:MM', async () => {
+    const prevLang = i18n.language;
+    i18n.addResourceBundle(
+      'pl',
+      'translation',
+      { time: { am: 'przed pol.', pm: 'po pol.' } },
+      true,
+      true
+    );
+    const origToLocaleString = Number.prototype.toLocaleString;
+    const toLocaleSpy = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (
+        this: number,
+        locale?: Intl.LocalesArgument,
+        opts?: Intl.NumberFormatOptions
+      ) {
+        if (
+          locale === 'pl-PL' &&
+          opts?.minimumIntegerDigits === 2 &&
+          opts?.useGrouping === false
+        ) {
+          return `L${String(this).padStart(2, '0')}`;
+        }
+        return origToLocaleString.call(this, locale, opts);
+      });
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('pl');
+      });
+
+      const onChange = jest.fn();
+      const { getByTestId } = render(
+        <TimeWheel value="09:05" onChange={onChange} use12Hours />
+      );
+
+      expect(toLocaleSpy).toHaveBeenCalledWith('pl-PL', {
+        minimumIntegerDigits: 2,
+        useGrouping: false,
+      });
+
+      const hoursList = getByTestId('time-wheel-hours-list');
+      const minutesList = getByTestId('time-wheel-minutes-list');
+      const periodList = getByTestId('time-wheel-period-list');
+
+      // Labels come from formatLocalizedNumber and t('time.am'/'time.pm').
+      expect(hoursList.props.data[HOUR12_MID_OFFSET + 9 + 2]?.text).toBe('L09');
+      expect(minutesList.props.data[MINUTE_MID_OFFSET + 5 + 2]?.text).toBe(
+        'L05'
+      );
+      expect(periodList.props.data.slice(2, 4)).toEqual([
+        { value: 'AM', text: 'przed pol.' },
+        { value: 'PM', text: 'po pol.' },
+      ]);
+
+      // Selecting localized PM still emits canonical 24-hour '21:05'.
+      scrollWheel(periodList, 1);
+      expect(onChange).toHaveBeenLastCalledWith('21:05');
+    } finally {
+      toLocaleSpy.mockRestore();
+      await act(async () => {
+        await i18n.changeLanguage(prevLang || 'en');
+      });
+    }
+  });
+});
+
+describe('WheelPicker scroll reconciliation', () => {
+  it('skips scrollToIndex when parent echoes the scrolled index, but scrolls when parent canonicalizes to another index', () => {
+    const scrollToIndexSpy = jest
+      .spyOn(FlatList.prototype, 'scrollToIndex')
+      .mockImplementation(() => {});
+
+    try {
+      const options = [
+        { value: 0, text: '00' },
+        { value: 1, text: '01' },
+        { value: 2, text: '02' },
+        { value: 3, text: '03' },
+      ];
+      const onChange = jest.fn();
+
+      const { getByTestId, rerender } = render(
+        <WheelPicker
+          value={1}
+          options={options}
+          onChange={onChange}
+          itemHeight={40}
+          flatListProps={{ testID: 'wheel-list' }}
+        />
+      );
+      scrollToIndexSpy.mockClear();
+
+      // Normal user scroll to index 2, parent echoes 2 -> no redundant scrollToIndex.
+      scrollWheel(getByTestId('wheel-list'), 2, 40);
+      expect(onChange).toHaveBeenLastCalledWith(2);
+      rerender(
+        <WheelPicker
+          value={2}
+          options={options}
+          onChange={onChange}
+          itemHeight={40}
+          flatListProps={{ testID: 'wheel-list' }}
+        />
+      );
+      expect(scrollToIndexSpy).not.toHaveBeenCalled();
+
+      // User scrolls to index 2 (e.g. skipped DST hour 02), parent canonicalizes to 3 -> must scroll to index 3.
+      rerender(
+        <WheelPicker
+          value={1}
+          options={options}
+          onChange={onChange}
+          itemHeight={40}
+          flatListProps={{ testID: 'wheel-list' }}
+        />
+      );
+      scrollToIndexSpy.mockClear();
+
+      scrollWheel(getByTestId('wheel-list'), 2, 40);
+      expect(onChange).toHaveBeenLastCalledWith(2);
+      rerender(
+        <WheelPicker
+          value={3}
+          options={options}
+          onChange={onChange}
+          itemHeight={40}
+          flatListProps={{ testID: 'wheel-list' }}
+        />
+      );
+      expect(scrollToIndexSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ index: 3 })
+      );
+    } finally {
+      scrollToIndexSpy.mockRestore();
+    }
   });
 });

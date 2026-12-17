@@ -69,8 +69,9 @@ const WheelPicker: React.FC<Props> = ({
   flatListProps = {},
 }) => {
   const momentumStarted = useRef(false);
-  // Track if we just handled a user scroll to avoid over-scrolling animation
-  const handledUserScroll = useRef(false);
+  // Track which index the user just scrolled to so normal echoes skip
+  // scrollToIndex, while parent canonicalization (e.g. DST gap) still scrolls.
+  const lastUserScrollIndex = useRef<number | null>(null);
   const lastEmittedValueRef = useRef<number | string>(value);
 
   const selectedIndex = options.findIndex((item) => item.value === value);
@@ -113,7 +114,7 @@ const WheelPicker: React.FC<Props> = ({
     const nextValue = options[index]?.value ?? 0;
     if (index !== selectedIndex && nextValue !== lastEmittedValueRef.current) {
       lastEmittedValueRef.current = nextValue;
-      handledUserScroll.current = true;
+      lastUserScrollIndex.current = index;
       onChange(nextValue);
     }
   };
@@ -195,8 +196,9 @@ const WheelPicker: React.FC<Props> = ({
    * especially when parent state canonicalizes values (e.g., looped seconds wheel).
    */
   useEffect(() => {
-    if (handledUserScroll.current) {
-      handledUserScroll.current = false;
+    const userScrollIndex = lastUserScrollIndex.current;
+    lastUserScrollIndex.current = null;
+    if (userScrollIndex !== null && userScrollIndex === selectedIndex) {
       return;
     }
 

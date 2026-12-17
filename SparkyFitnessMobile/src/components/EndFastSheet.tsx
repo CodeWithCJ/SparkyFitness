@@ -1,10 +1,11 @@
 import {
   forwardRef,
-  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import {
   Platform,
@@ -16,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import DateTimePicker from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
@@ -93,16 +94,6 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     }));
 
     const renderBackdrop = useSheetBackdrop();
-
-    const handleStartChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setStartDate(js);
-    }, []);
-
-    const handleEndChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setEndDate(js);
-    }, []);
 
     const isValid = startDate.getTime() < endDate.getTime();
     const durationLabel = useMemo(
@@ -218,7 +209,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
 
     const renderInlinePicker = (
       value: Date,
-      onChange: (payload: { date: DateType }) => void
+      setDate: Dispatch<SetStateAction<Date>>
     ) => (
       <View className="mt-2">
         {/* Calendar for the date; preserve the selected time-of-day when tapping a day. */}
@@ -228,7 +219,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           onChange={({ date }) => {
             const picked = dateTypeToDate(date);
             if (picked && !Number.isNaN(picked.getTime())) {
-              onChange({ date: mergeCalendarDate(value, picked) });
+              setDate((prev) => mergeCalendarDate(prev, picked));
             }
           }}
           components={pickerComponents}
@@ -242,9 +233,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           <TimeWheel
             value={dateToTimeString(value)}
             use12Hours={use12Hours}
-            onChange={(hhmm) =>
-              onChange({ date: applyTimeToDate(value, hhmm) })
-            }
+            onChange={(hhmm) => setDate((prev) => applyTimeToDate(prev, hhmm))}
           />
         </View>
       </View>
@@ -289,15 +278,14 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
                 'start'
               )}
               {openPicker === 'start' &&
-                renderInlinePicker(startDate, handleStartChange)}
+                renderInlinePicker(startDate, setStartDate)}
 
               {renderRow(
                 t('fastingEdit.ended', { defaultValue: 'Ended' }),
                 formatDateTime(endDate, preferences?.time_format),
                 'end'
               )}
-              {openPicker === 'end' &&
-                renderInlinePicker(endDate, handleEndChange)}
+              {openPicker === 'end' && renderInlinePicker(endDate, setEndDate)}
 
               <FastOutcomeSection
                 value={outcomeForm}

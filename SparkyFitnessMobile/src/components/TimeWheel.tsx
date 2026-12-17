@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { I18nManager, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import WheelPicker, {
   type PickerOption as WheelPickerOption,
 } from './ui/wheel-picker';
@@ -24,10 +26,10 @@ export const MINUTE_LOOP = 10;
 export const MINUTE_TOTAL = 60 * MINUTE_LOOP; // 600
 export const MINUTE_MID_OFFSET = Math.floor(MINUTE_LOOP / 2) * 60; // 300
 
-const PERIOD_OPTIONS: WheelPickerOption[] = [
-  { value: 'AM', text: 'AM' },
-  { value: 'PM', text: 'PM' },
-];
+const TWO_DIGIT_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
+  minimumIntegerDigits: 2,
+  useGrouping: false,
+};
 
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -87,6 +89,8 @@ const TimeWheel: FC<TimeWheelProps> = ({
   itemHeight = TIME_WHEEL_ITEM_HEIGHT,
   testID,
 }) => {
+  const { t } = useTranslation();
+  const appLocale = useAppLocale();
   const [textPrimary, borderSubtle] = useCSSVariable([
     '--color-text-primary',
     '--color-border-subtle',
@@ -97,28 +101,46 @@ const TimeWheel: FC<TimeWheelProps> = ({
   const hourSlot = use12Hours ? hour24 % 12 : hour24;
   const hourMidOffset = use12Hours ? HOUR12_MID_OFFSET : HOUR24_MID_OFFSET;
 
-  const hourOptions = useMemo<WheelPickerOption[]>(
-    () =>
-      use12Hours
-        ? Array.from({ length: HOUR12_TOTAL }, (_, i) => {
-            const h12 = i % 12 === 0 ? 12 : i % 12;
-            return { value: i, text: String(h12).padStart(2, '0') };
-          })
-        : Array.from({ length: HOUR24_TOTAL }, (_, i) => ({
-            value: i,
-            text: String(i % 24).padStart(2, '0'),
-          })),
-    [use12Hours]
+  const periodOptions = useMemo<WheelPickerOption[]>(
+    () => [
+      { value: 'AM', text: t('time.am', { defaultValue: 'AM' }) },
+      { value: 'PM', text: t('time.pm', { defaultValue: 'PM' }) },
+    ],
+    [t]
   );
 
-  const minuteOptions = useMemo<WheelPickerOption[]>(
-    () =>
-      Array.from({ length: MINUTE_TOTAL }, (_, i) => ({
+  const hourOptions = useMemo<WheelPickerOption[]>(() => {
+    const fmt = (n: number) =>
+      appLocale
+        ? formatLocalizedNumber(n, TWO_DIGIT_FORMAT_OPTIONS)
+        : String(n).padStart(2, '0');
+    if (use12Hours) {
+      const labels = Array.from({ length: 12 }, (_, slot) =>
+        fmt(slot === 0 ? 12 : slot)
+      );
+      return Array.from({ length: HOUR12_TOTAL }, (_, i) => ({
         value: i,
-        text: String(i % 60).padStart(2, '0'),
-      })),
-    []
-  );
+        text: labels[i % 12],
+      }));
+    }
+    const labels = Array.from({ length: 24 }, (_, h) => fmt(h));
+    return Array.from({ length: HOUR24_TOTAL }, (_, i) => ({
+      value: i,
+      text: labels[i % 24],
+    }));
+  }, [use12Hours, appLocale]);
+
+  const minuteOptions = useMemo<WheelPickerOption[]>(() => {
+    const fmt = (n: number) =>
+      appLocale
+        ? formatLocalizedNumber(n, TWO_DIGIT_FORMAT_OPTIONS)
+        : String(n).padStart(2, '0');
+    const labels = Array.from({ length: 60 }, (_, m) => fmt(m));
+    return Array.from({ length: MINUTE_TOTAL }, (_, i) => ({
+      value: i,
+      text: labels[i % 60],
+    }));
+  }, [appLocale]);
 
   // Keep raw looped indices in state rather than rebasing on every render so
   // scrolling across a repetition boundary (e.g. 59 → 00) never snaps back.
@@ -272,7 +294,7 @@ const TimeWheel: FC<TimeWheelProps> = ({
         <View style={{ width: 72, marginLeft: 10 }}>
           <WheelPicker
             value={isPM ? 'PM' : 'AM'}
-            options={PERIOD_OPTIONS}
+            options={periodOptions}
             onChange={handlePeriodChange}
             selectedIndicatorStyle={indicatorStyle}
             itemTextStyle={itemTextStyle}
