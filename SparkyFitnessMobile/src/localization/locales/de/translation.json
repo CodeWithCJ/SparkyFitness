@@ -365,7 +365,8 @@
       "notes": "Notizen",
       "delete": "Medikament löschen",
       "logged": "Eingetragen",
-      "today": "heute"
+      "today": "heute",
+      "importedFromAppleHealth": "Aus Apple Health importiert. Die Synchronisierung läuft nur in eine Richtung: Änderungen hier werden nicht in Apple Health übernommen."
     },
     "dose": {
       "log": "Erfassen",
@@ -393,7 +394,8 @@
       "title": "Medikamente",
       "viewAll": "Alle anzeigen",
       "viewAllA11y": "Alle Medikamente anzeigen",
-      "medicationA11y": "{{name}}{{summary}}"
+      "medicationA11y": "{{name}}{{summary}}",
+      "fromAppleHealth": "Apple Health"
     },
     "weekdays": {
       "title": "Wochentage",
@@ -861,7 +863,8 @@
     "overnightBodyTemperature": "Körpertemperatur über Nacht",
     "toothbrushing": "Zähneputzen",
     "exercise": "Übung",
-    "waistCircumference": "Taillenumfang"
+    "waistCircumference": "Taillenumfang",
+    "medications": "Medikamente"
   },
   "familyDiary": {
     "title": "Familientagebücher",
@@ -1584,7 +1587,9 @@
       "bloodPressure": "Blutdruck",
       "bloodPressureSubtitle": "Messwerte, Durchschnitte und Trend",
       "immunizations": "Impfungen",
-      "immunizationsSubtitle": "Erhaltene Impfungen und wann die nächste fällig ist"
+      "immunizationsSubtitle": "Erhaltene Impfungen und wann die nächste fällig ist",
+      "workoutSplitsSubtitle": "Fertige Splits wie Ganzkörper, Ober-/Unterkörper und Push/Pull/Beine",
+      "workoutSplits": "Trainingsprogramme"
     },
     "sleep": "Schlaf",
     "healthTrendsSettings": "Gesundheitstrends",
@@ -1653,7 +1658,8 @@
     "immunizationAdd": "Impfung hinzufügen",
     "immunizationEdit": "Impfung bearbeiten",
     "immunizationImport": "Nachweis importieren",
-    "dailyScores": "Tageswerte"
+    "dailyScores": "Tageswerte",
+    "workoutSplits": "Trainingsprogramme"
   },
   "healthCategories": {
     "Common": "Allgemein",
@@ -1669,7 +1675,8 @@
     "Apple": "Apple",
     "unknown": "Sonstiges",
     "Hygiene": "Hygiene",
-    "Exercise": "Übung"
+    "Exercise": "Übung",
+    "Medications": "Medikamente"
   },
   "healthSync": {
     "appleHealth": "Apple Health",
@@ -1702,7 +1709,8 @@
       "healthAppUnavailableMessage": "Bitte installiere die Apple-Health-App, um deine Gesundheitsdaten zu synchronisieren.",
       "permissionErrorTitle": "Berechtigungsfehler",
       "permissionErrorMessage": "Beim Anfordern der Gesundheitsberechtigungen ist ein unerwarteter Fehler aufgetreten: {{error}}"
-    }
+    },
+    "serverUpdateRequired": "Aktualisiere deinen Server"
   },
   "auth": {
     "frontendUrl": "Frontend-URL",
@@ -2811,7 +2819,8 @@
       "total": "Gesamtlast",
       "per_hand": "Gewicht pro Hand",
       "per_side": "Wdh. pro Seite"
-    }
+    },
+    "categoryMobility": "Beweglichkeit"
   },
   "cycleCard": {
     "mode": {
@@ -4710,7 +4719,8 @@
     },
     "foodResultCard": {
       "tapForFullNutrition": "Tippen für alle Nährwerte",
-      "tapForNutrition": "Tippen für Nährwerte"
+      "tapForNutrition": "Tippen für Nährwerte",
+      "otherUnits": "Weitere Einheiten: {{units}}"
     }
   },
   "editBarcode": {
@@ -7092,7 +7102,9 @@
     "records_other": "{{count}} Datensätze",
     "brushes_one": "{{count}} Putzvorgang",
     "brushes_other": "{{count}} Putzvorgänge",
-    "energy": "{{value}} {{unit}}"
+    "energy": "{{value}} {{unit}}",
+    "doses_one": "{{count}} Dosis",
+    "doses_other": "{{count}} Dosen"
   },
   "sleep": {
     "wakeUp": "Aufwachen",
@@ -7707,7 +7719,8 @@
     },
     "views": {
       "strength": "Kraft",
-      "cardio": "Cardio"
+      "cardio": "Cardio",
+      "mobility": "Beweglichkeit"
     },
     "cardio": {
       "hint": "Tippe auf ein Training, um Route und Herzfrequenz zu sehen.",
@@ -7799,7 +7812,8 @@
         "runTitle": "Schnellste Abschnitte in diesem Lauf",
         "fastest": "Schnellste {{distance}}",
         "bestEver": "Deine Bestleistung aller Zeiten"
-      }
+      },
+      "noRouteStored": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine, und ein aus einer anderen App synchronisiertes Training hat nur dann eine Route, wenn diese App sie geteilt hat."
     },
     "consistency": {
       "title": "Trainingskonstanz",
@@ -7967,6 +7981,11 @@
       "zone3Slower_other": "Zügiges Lauftempo wird langsamer ({{change}} in {{count}} Monaten)",
       "zone3Steady_one": "Zügiges Lauftempo seit {{count}} Monat stabil",
       "zone3Steady_other": "Zügiges Lauftempo seit {{count}} Monaten stabil"
+    },
+    "mobility": {
+      "duration": "{{value}} min",
+      "empty": "Keine Beweglichkeitseinheiten in diesem Zeitraum",
+      "loadFailed": "Beweglichkeitseinheiten konnten nicht geladen werden"
     }
   },
   "aiSettings": {
@@ -12789,6 +12808,147 @@
       "cables": "Züge",
       "barTape": "Lenkerband",
       "custom": "Sonstiges"
+    }
+  },
+  "workoutPrograms": {
+    "share": {
+      "action": "Als Datei teilen",
+      "error": "Das Training konnte nicht geteilt werden",
+      "named": "{{name}} als Datei teilen"
+    },
+    "import": {
+      "add": "Trainings hinzufügen",
+      "screenTitle": "Trainings hinzufügen",
+      "error": "Trainings konnten nicht hinzugefügt werden",
+      "fromFile": "Aus Datei importieren",
+      "invalid": "Das ist keine SparkyFitness-Trainingsdatei.",
+      "message": "Ihre Übungen werden zu deiner Bibliothek hinzugefügt und ihre Trainings werden zu deinen eigenen Vorlagen und deinem Plan, die du danach ändern kannst.",
+      "open": "Aus einer Datei hinzufügen",
+      "presetLine_one": "{{name}} ({{count}} Übung)",
+      "presetLine_other": "{{name}} ({{count}} Übungen)",
+      "readFailed": "Die Datei konnte nicht geöffnet werden",
+      "success": "Trainings hinzugefügt. Du findest sie unter deinen Vorlagen und Plänen."
+    }
+  },
+  "workoutSplits": {
+    "card": {
+      "add": "Zu meinen Trainings hinzufügen",
+      "hideSessions": "Einheiten ausblenden",
+      "showSessions": "Einheiten anzeigen",
+      "summary": "{{days}} Tage pro Woche, {{sessions}} Einheiten im Wechsel"
+    },
+    "filters": {
+      "any": "Beliebig",
+      "days": "Tage pro Woche",
+      "goal": "Ziel",
+      "level": "Level",
+      "venue": "Wo ich trainiere"
+    },
+    "goal": {
+      "muscle": "Muskelaufbau",
+      "strength": "Kraftaufbau"
+    },
+    "import": {
+      "activate": "Als aktiven Plan festlegen",
+      "add": "Programm hinzufügen",
+      "screenTitle": "Programm hinzufügen",
+      "disclaimer": "Mir ist bewusst, dass ich vor Beginn eines neuen Trainingsprogramms ärztlichen oder fachlichen Rat einholen sollte, besonders bei einer Erkrankung oder Verletzung. Ein Programm ersetzt keine medizinische Beratung, und ich bin für meine Gesundheit selbst verantwortlich.",
+      "disclaimerAccept": "Medizinischen Hinweis akzeptieren",
+      "error": "Das Programm konnte nicht hinzugefügt werden",
+      "errorHint": "Die Übungsdatenbank ist möglicherweise nicht erreichbar. Bitte versuch es erneut.",
+      "goBack": "Zurück",
+      "message": "Dabei werden die Übungen zu deiner Bibliothek hinzugefügt, für jede Einheit wird eine Vorlage angelegt und ein Plan erstellt, der sie der Reihe nach durchläuft. Deine Startgewichte legst du fest, wenn du dein erstes Training erfasst.",
+      "planName": "Planname",
+      "success": "Programm hinzugefügt. Du findest seine Trainings unter deinen Vorlagen und Plänen.",
+      "unknown": "Dieses Programm ist nicht verfügbar."
+    },
+    "level": {
+      "beginner": "Anfänger",
+      "intermediate": "Fortgeschritten"
+    },
+    "page": {
+      "intro": "Fertige Kraft-Splits für den Einstieg. Jede Übung hat einen Wiederholungsbereich: Erreichst du in jedem Satz die Obergrenze, schlägt dir die nächste Einheit etwas mehr Gewicht vor. Füge einen hinzu und ändere danach, was du möchtest.",
+      "none": "Kein Programm passt zu diesen Filtern. Versuch einen anderen."
+    },
+    "sessions": {
+      "arms": "Arme",
+      "back": "Rücken",
+      "chest": "Brust",
+      "full_body_a": "Ganzkörper A",
+      "full_body_b": "Ganzkörper B",
+      "legs": "Beine",
+      "legs_a": "Beine A",
+      "legs_b": "Beine B",
+      "lower_a": "Unterkörper A",
+      "lower_b": "Unterkörper B",
+      "pull_a": "Pull A",
+      "pull_b": "Pull B",
+      "push_a": "Push A",
+      "push_b": "Push B",
+      "shoulders": "Schultern",
+      "upper_a": "Oberkörper A",
+      "upper_b": "Oberkörper B",
+      "workout_a": "Training A",
+      "workout_b": "Training B"
+    },
+    "splits": {
+      "body_part_5": {
+        "description": "Je ein Tag für Brust, Rücken, Schultern, Arme und Beine, fünf Tage pro Woche, mit mehr Sätzen für jeden Muskel an seinem Tag.",
+        "name": "Körperteil-Split, 5 Tage"
+      },
+      "full_body_3": {
+        "description": "Drei Ganzkörpertage pro Woche mit zwei abwechselnden Einheiten. Moderates Volumen mit Kurzhanteln, Kabelzug und ein paar Langhantelübungen – gut, um die Bewegungen zu lernen.",
+        "name": "Ganzkörper, 3 Tage"
+      },
+      "full_body_3_garage": {
+        "name": "Ganzkörper, 3 Tage",
+        "description": "Drei Ganzkörpertage pro Woche mit zwei abwechselnden Langhantel-Einheiten. Benötigt Langhantel, Kniebeugenständer, Bank, Kurzhanteln und Klimmzugstange."
+      },
+      "full_body_3_home": {
+        "name": "Ganzkörper, 3 Tage",
+        "description": "Drei Ganzkörpertage pro Woche mit zwei abwechselnden Einheiten. Benötigt Kurzhanteln, Bank und Klimmzugstange."
+      },
+      "linear_5x5": {
+        "description": "Zwei Einheiten, die sich an drei Tagen pro Woche abwechseln: Kniebeugen, Bankdrücken oder Schulterdrücken und Rudern oder Kreuzheben, jeweils fünf Sätze à fünf Wiederholungen, mit mehr Gewicht in jeder Einheit. Benötigt Langhantel, Ständer und Bank.",
+        "name": "Linear 5x5"
+      },
+      "push_pull_legs_3": {
+        "description": "Push, Pull und Beine je einmal, drei Tage pro Woche. Mit Lang- und Kurzhanteln, Geräten und Kabelzug.",
+        "name": "Push/Pull/Beine, 3 Tage"
+      },
+      "push_pull_legs_3_garage": {
+        "name": "Push/Pull/Beine, 3 Tage",
+        "description": "Push, Pull und Beine je einmal, drei Tage pro Woche. Benötigt Langhantel, Kniebeugenständer, Bank, Kurzhanteln und Klimmzugstange."
+      },
+      "push_pull_legs_3_home": {
+        "name": "Push/Pull/Beine, 3 Tage",
+        "description": "Push, Pull und Beine je einmal, drei Tage pro Woche. Benötigt Kurzhanteln, Bank und Klimmzugstange."
+      },
+      "push_pull_legs_6": {
+        "description": "Push, Pull und Beine zweimal pro Woche mit jeweils anderer Variante, sechs Tage pro Woche. Für alle mit etwas Trainingserfahrung.",
+        "name": "Push/Pull/Beine, 6 Tage"
+      },
+      "upper_lower_4": {
+        "description": "Oberkörper, Unterkörper, dann beides noch einmal mit anderen Übungen, vier Tage pro Woche. Mit Lang- und Kurzhanteln, Geräten und Kabelzug.",
+        "name": "Ober-/Unterkörper, 4 Tage"
+      },
+      "upper_lower_4_garage": {
+        "name": "Ober-/Unterkörper, 4 Tage",
+        "description": "Oberkörper und Unterkörper, vier Tage pro Woche, aufgebaut auf den Langhantel-Grundübungen. Benötigt Langhantel, Kniebeugenständer, Bank, Kurzhanteln und Klimmzugstange."
+      },
+      "upper_lower_4_home": {
+        "name": "Ober-/Unterkörper, 4 Tage",
+        "description": "Oberkörper und Unterkörper, vier Tage pro Woche. Benötigt Kurzhanteln, Bank und Klimmzugstange."
+      }
+    },
+    "target": {
+      "hold": "{{sets}} x {{seconds}} s",
+      "reps": "{{sets}} x {{reps}}"
+    },
+    "venue": {
+      "garage": "Heimstudio",
+      "gym": "Fitnessstudio",
+      "home": "Zu Hause"
     }
   }
 }

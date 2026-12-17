@@ -113,7 +113,8 @@
       "healthActivityTypeSearch": "Szukaj aktywności",
       "healthActivityTypeNoMatches": "Brak wyników",
       "loadConventionLabel": "Sposób liczenia objętości",
-      "importTooManyImagesDescription": "{{name}} zawiera {{count}} obrazów. Ćwiczenie może mieć najwyżej {{max}}. Niczego nie zaimportowano."
+      "importTooManyImagesDescription": "{{name}} zawiera {{count}} obrazów. Ćwiczenie może mieć najwyżej {{max}}. Niczego nie zaimportowano.",
+      "categoryMobility": "Mobilność"
     },
     "addWorkoutPresetDialog": {
       "searchResultsTitle": "Wyniki wyszukiwania",
@@ -773,6 +774,10 @@
       "reps_other": "{{count}} reps",
       "reps_few": "{{count}} powtórzenia",
       "reps_many": "{{count}} powtórzeń"
+    },
+    "heartRateSource": {
+      "watch": "Zegarek",
+      "headphones": "Słuchawki"
     }
   },
   "reports": {
@@ -1436,6 +1441,14 @@
         "fading": "Powrót w stronę wzoru",
         "fallback": "Szacunek ze wzoru (bez pomiaru)"
       }
+    },
+    "firstMeasurementDayError": "Nie udało się znaleźć pierwszego pomiaru.",
+    "medicationMarks": {
+      "toggle": "Oznacz zmiany dawki leków"
+    },
+    "sourceMarkers": {
+      "legend": "Źródła:",
+      "tooltip": "Źródło: {{source}}"
     }
   },
   "exerciseReportsDashboard": {
@@ -2677,6 +2690,10 @@
         "vaccine": "Szczepienie",
         "dose": "Dawka",
         "futureSkipped": "{{count}} z datą w przyszłości"
+      },
+      "cycle": {
+        "title": "Historia miesiączki (Flo lub CSV)",
+        "description": "Przenieś historię miesiączek, objawów, nastrojów i testów z eksportu danych Flo lub pliku CSV."
       }
     },
     "developerResources": {
@@ -3581,7 +3598,29 @@
       "shareFoods": "Domyślnie udostępniaj nowe produkty publicznie",
       "shareFoodsHint": "Przełącznik nowego produktu będzie włączony. Nadal możesz go zmienić dla każdego produktu.",
       "shareExercises": "Domyślnie udostępniaj nowe ćwiczenia publicznie",
-      "shareExercisesHint": "Przełącznik nowego ćwiczenia będzie włączony. Nadal możesz go zmienić dla każdego ćwiczenia."
+      "shareExercisesHint": "Nowe ćwiczenia korzystają z tego zapisanego domyślnego ustawienia udostępniania. Udostępnianie każdego ćwiczenia możesz zmienić na liście ćwiczeń po jego utworzeniu.",
+      "carbBasisLabel": "Format węglowodanów na etykiecie",
+      "carbBasis": {
+        "total": "Węglowodany ogółem (USA)",
+        "excludingFiber": "Bez błonnika (UK / UE)"
+      },
+      "servingUnitLabel": "Domyślna jednostka porcji produktów",
+      "servingUnit": {
+        "metric": "Metryczne (g / ml)",
+        "imperial": "Imperialne (oz / fl oz)"
+      }
+    },
+    "webhooks": {
+      "title": "Webhooki",
+      "description": "Otrzymuj powiadomienia HTTP POST, gdy zapisujesz produkty, ćwiczenia, wodę lub wpisy dnia bądź kończysz posty.",
+      "name": "Nazwa",
+      "url": "Adres URL punktu końcowego",
+      "secret": "Sekret podpisu (opcjonalnie)",
+      "add": "Dodaj webhook",
+      "created": "Webhook utworzony pomyślnie.",
+      "test": "Testuj",
+      "testSuccess": "Test webhooka zakończony pomyślnie.",
+      "testFailed": "Test webhooka nie powiódł się."
     }
   },
   "admin": {
@@ -3743,7 +3782,8 @@
       "error": "Błąd",
       "logoUploadFailed": "Dostawcę utworzono, ale przesyłanie logo nie powiodło się.",
       "logo2": "logo {{display_name}}",
-      "loadFailed": "Nie udało się wczytać dostawców OIDC."
+      "loadFailed": "Nie udało się wczytać dostawców OIDC.",
+      "trustEmailVerified": "Ufaj wartości email_verified dostawcy"
     },
     "userManagement": {
       "title": "Zarządzanie użytkownikami",
@@ -3781,7 +3821,27 @@
       "resetMfaSuccess": "MFA zresetowano pomyślnie dla użytkownika {{userName}}.",
       "resetPassword": "Zresetuj hasło",
       "resetMfaConfirm": "Zresetować MFA dla użytkownika {{userName}}?",
-      "emailMFA": "MFA e-mail"
+      "emailMFA": "MFA e-mail",
+      "seedSampleData": "Zresetuj dane przykładowe",
+      "seedSampleDataConfirm": "Zresetować dane przykładowe na koncie {{userName}}? Spowoduje to usunięcie zapisów żywienia, nawodnienia, treningów, snu, masy ciała, leków, cyklu i postu, a następnie utworzenie nowego zestawu na trzy tygodnie. Konto i dane logowania zostają. Ustawienia cyklu i wyświetlania wracają do wartości domyślnych.",
+      "seedSampleDataSuccess": "Zresetowano dane przykładowe dla użytkownika {{userName}}.",
+      "removeSampleData": "Usuń dane przykładowe",
+      "removeSampleDataConfirm": "Usunąć wszystkie zapisy żywienia, nawodnienia, treningów, snu, masy ciała, leków, cyklu i postu na koncie {{userName}}? Tej operacji nie można cofnąć. Konto i dane logowania zostają. Ustawienia cyklu i wyświetlania wracają do wartości domyślnych.",
+      "removeSampleDataSuccess": "Dane przykładowe usunięto z konta {{userName}}.",
+      "selectedCount": "Zaznaczono: {{count}}",
+      "selectAll": "Zaznacz wszystkich",
+      "selectUser": "Zaznacz użytkownika",
+      "clearSelection": "Wyczyść",
+      "bulkSeedConfirm": "Zresetować dane przykładowe na {{count}} kontach? Spowoduje to usunięcie zapisów żywienia, nawodnienia, treningów, snu, masy ciała, leków, cyklu i postu, a następnie utworzenie nowego zestawu na trzy tygodnie. Konta i dane logowania zostają. Ustawienia cyklu i wyświetlania wracają do wartości domyślnych.",
+      "bulkRemoveConfirm": "Usunąć wszystkie zapisy dziennika i zdrowia na {{count}} kontach? Tej operacji nie można cofnąć. Konta i dane logowania zostają. Ustawienia cyklu i wyświetlania wracają do wartości domyślnych.",
+      "bulkResetPasswordConfirm": "Wysłać wiadomość e-mail z resetem hasła do {{count}} użytkowników?",
+      "bulkResetMfaConfirm": "Zresetować MFA dla {{count}} użytkowników? Każdy z nich przy następnym logowaniu użyje tylko hasła.",
+      "bulkDisableConfirm": "Wyłączyć {{count}} użytkowników? Nie będą mogli się zalogować, dopóki są wyłączeni.",
+      "bulkEnableConfirm": "Włączyć {{count}} użytkowników?",
+      "bulkDeleteConfirm": "Usunąć {{count}} użytkowników i wszystkie ich dane? Tej operacji nie można cofnąć. Twoje własne konto nie zostanie objęte.",
+      "disable": "Wyłącz",
+      "enable": "Włącz",
+      "unknownUser": "Użytkownik"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Globalni dostawcy danych",
@@ -5362,7 +5422,8 @@
     "total": "Łącznie",
     "showAll": "Pokaż wszystkie ({{count}})",
     "sleepDebtDisclaimerPersonalized": "*Dług snu jest obliczany na podstawie Twojego spersonalizowanego zapotrzebowania na sen wynoszącego {{time}}.",
-    "total2": "Suma:"
+    "total2": "Suma:",
+    "asleep": "Sen (nieokreślony)"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "Eksportuj do CSV",
@@ -5863,7 +5924,9 @@
       "reset": "Resetuj",
       "custom": "Niestandardowe",
       "clear": "Wyczyść",
-      "inactive": "Nieaktywny"
+      "inactive": "Nieaktywny",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Zaimportowano z Apple Health. Zmiany wprowadzone tutaj nie aktualizują Apple Health."
     },
     "today": {
       "noIntake": "Nie zarejestrowano jeszcze żadnych wpisów na dziś.",
@@ -7829,7 +7892,20 @@
       "unknownScopeDescription": "Poprosi o uprawnienie „{{scope}}”.",
       "unverifiedClient": "Niezweryfikowana aplikacja",
       "unverifiedClientDescription": "SparkyFitness nie zweryfikował tożsamości tej aplikacji. Jej nazwa i strona pochodzą od samej aplikacji."
-    }
+    },
+    "verifyEmailTitle": "Weryfikacja adresu e-mail",
+    "verifyingEmail": "Weryfikowanie adresu e-mail...",
+    "verifyEmailSuccess": "Twój adres e-mail został zweryfikowany!",
+    "verifyEmailFailed": "Weryfikacja adresu e-mail nie powiodła się. Link mógł wygasnąć.",
+    "verifyEmailMissingToken": "Brak tokenu weryfikacyjnego.",
+    "verificationEmailSent": "Wysłano e-mail weryfikacyjny! Sprawdź skrzynkę odbiorczą.",
+    "verificationEmailResent": "Ponownie wysłano e-mail weryfikacyjny!",
+    "resendVerificationEmail": "Wyślij ponownie e-mail weryfikacyjny",
+    "resendingVerification": "Wysyłanie...",
+    "resendVerificationFailed": "Nie udało się ponownie wysłać e-maila weryfikacyjnego.",
+    "checkInbox": "Konto utworzone! Sprawdź skrzynkę e-mail i kliknij link weryfikacyjny przed zalogowaniem się.",
+    "continueToApp": "Przejdź do aplikacji",
+    "backToLogin": "Wróć do logowania"
   },
   "pregnancy": {
     "vitals": {
@@ -8134,7 +8210,11 @@
       "errorLoading": "Nie udało się wczytać ustawień.",
       "retry": "Spróbuj ponownie",
       "calorieThresholdWithUnit": "Próg kalorii ({{unit}})",
-      "off": "Post jest wyłączony na tej stronie. Twoje ustawienia są zachowane: włącz go, aby zmienić je tutaj."
+      "off": "Post jest wyłączony na tej stronie. Twoje ustawienia są zachowane: włącz go, aby zmienić je tutaj.",
+      "mealDuration": "Czas trwania posiłku",
+      "mealDurationOff": "Wyłączone",
+      "mealDurationMinutes": "{{minutes}} min",
+      "mealDurationHint": "Ile zazwyczaj trwa Twój posiłek. Automatyczny post zaczyna się po tym czasie od ostatniego zapisanego produktu, a posiłek zachowuje własny czas."
     },
     "endFastDialog": {
       "fastCompleted": "Post zakończony! 🎉",
@@ -9112,7 +9192,8 @@
       "strength": "Siła i opór",
       "strengthShort": "Siła",
       "cardio": "Cardio i GPS",
-      "cardioShort": "Cardio"
+      "cardioShort": "Cardio",
+      "mobility": "Mobilność"
     },
     "interval": "Grupuj wg:",
     "moreAnalysis": "Więcej analiz",
@@ -9128,7 +9209,13 @@
       "strength": "Dzienniki treningów siłowych",
       "cardio": "Mapy aktywności cardio i GPS",
       "all": "Historia aktywności i mapy treningów"
-    }
+    },
+    "mobility": {
+      "noSessions": "Brak sesji mobilności w tym zakresie dat.",
+      "duration": "{{value}} min",
+      "totalDuration": "Łączny czas trwania"
+    },
+    "sessionLoadError": "Nie udało się wczytać sesji."
   },
   "exerciseDisplayNames": {
     "mixedCardio": "Cardio mieszane",
@@ -10216,7 +10303,9 @@
     },
     "level": "Poziom:",
     "force": "Rodzaj siły:",
-    "mechanic": "Mechanika:"
+    "mechanic": "Mechanika:",
+    "bodyweightPercentage": "Procent masy ciała",
+    "bodyweightPercentageHelp": "Odsetek masy ciała podnoszonej w tym ćwiczeniu (domyślnie 100%)."
   },
   "foodSearch": {
     "barcodeScanner": {
@@ -10234,7 +10323,8 @@
     "foodResultCard": {
       "gi": "IG: {{glycemic_index}}",
       "tapForFullNutrition": "Dotknij, aby zobaczyć pełne wartości odżywcze",
-      "tapForNutrition": "Dotknij, aby zobaczyć wartości odżywcze"
+      "tapForNutrition": "Dotknij, aby zobaczyć wartości odżywcze",
+      "otherUnits": "Inne jednostki: {{units}}"
     },
     "searchingBarcode": "Wyszukiwanie kodu kreskowego",
     "lookingUp": "Wyszukiwanie: {{barcode}}…",
@@ -10285,7 +10375,8 @@
       "vitC": "wit. C",
       "iron": "żelazo",
       "calcium": "wapń",
-      "gi": "IG"
+      "gi": "IG",
+      "netCarbs": "węglowodany netto"
     },
     "providerNutrientViewer": {
       "alreadyMapped": "Już mapowane",
@@ -10453,7 +10544,8 @@
       "n1Year": "1 rok",
       "n2Years": "2 lata",
       "n3Years": "3 lata",
-      "n5Years": "5 lat"
+      "n5Years": "5 lat",
+      "allTime": "Cały okres"
     },
     "dialog": {
       "closeWindow": "Zamknij okno",
@@ -12936,7 +13028,35 @@
     "photo": "Zdjęcie",
     "photoOf": "Zdjęcie: {{name}}",
     "photoHint": "Jedno zdjęcie na maszynę. Usuń je, aby wybrać inne.",
-    "failedToSavePhoto": "Nie udało się zapisać zdjęcia."
+    "failedToSavePhoto": "Nie udało się zapisać zdjęcia.",
+    "stack": {
+      "title": "Stos obciążników",
+      "span": "{{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "Ciężary podane na maszynie. Sugestie dla ćwiczeń powiązanych z tą maszyną będą używać wyłącznie tych wartości.",
+      "unitKg": "kg",
+      "unitLb": "lb",
+      "from": "Od",
+      "step": "Krok",
+      "to": "Do",
+      "rangeFieldLabel": "Zakres {{number}}: {{field}}",
+      "removeRange": "Usuń zakres {{number}}",
+      "addRange": "Dodaj zakres",
+      "addOns": "Dodatkowe obciążniki",
+      "addOnsHint": "Niewielkie obciążniki, które możesz dodać na dowolnej pozycji, np. talerz 2,5 kg.",
+      "addOnLabel": "Dodatkowy obciążnik {{number}}",
+      "removeAddOn": "Usuń dodatkowy obciążnik {{number}}",
+      "addAddOn": "Dodaj dodatkowy obciążnik",
+      "issueIncomplete": "Dla każdego zakresu wypełnij pola Od, Krok i Do (pojedyncza wartość nie wymaga kroku).",
+      "issueRangeOrder": "Zakres nie może kończyć się poniżej wartości początkowej.",
+      "issueRangeEnd": "Zakres {{number}} nie kończy się na swoim kroku. Zakończ go na {{below}} lub {{above}} {{unit}}. Dla większych obciążeń dodaj kolejny zakres.",
+      "issueRangeOverlap": "Zakresy {{first}} i {{second}} nachodzą na siebie. Każdy zakres musi zaczynać się powyżej końca poprzedniego.",
+      "issueTooMany": "To więcej pozycji, niż może mieć stos obciążników. Sprawdź krok.",
+      "issueInvalid": "Wpisz każdą wartość obciążenia jako liczbę większą od 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} obciążnik",
+      "preview_other": "{{weights}} {{unit}} · {{count}} weights",
+      "preview_few": "{{weights}} {{unit}} · {{count}} obciążniki",
+      "preview_many": "{{weights}} {{unit}} · {{count}} obciążników"
+    }
   },
   "bikes": {
     "title": "Rowery",
@@ -12979,5 +13099,206 @@
     "failedToSave": "Nie udało się zapisać roweru.",
     "failedToDelete": "Nie udało się usunąć roweru.",
     "failedToAssign": "Nie udało się zaktualizować roweru dla tego przejazdu."
+  },
+  "workoutSplits": {
+    "card": {
+      "add": "Dodaj do moich treningów",
+      "hideSessions": "Ukryj sesje",
+      "showSessions": "Pokaż sesje",
+      "summary": "{{days}} dni w tygodniu, {{sessions}} sesji w rotacji"
+    },
+    "entry": {
+      "description": "Dopiero zaczynasz trening siłowy? Wybierz podział treningowy, np. całe ciało, góra/dół lub push/pull/legs, i dodaj go do swoich szablonów i planów w jednym kroku.",
+      "open": "Przeglądaj programy",
+      "title": "Gotowe programy treningowe"
+    },
+    "filters": {
+      "any": "Wszystkie",
+      "days": "Dni w tygodniu",
+      "goal": "Cel",
+      "level": "Poziom",
+      "venue": "Gdzie trenuję"
+    },
+    "goal": {
+      "muscle": "Buduj mięśnie",
+      "strength": "Zyskaj siłę"
+    },
+    "import": {
+      "activate": "Ustaw jako mój aktywny plan",
+      "add": "Dodaj program",
+      "adding": "Dodawanie...",
+      "disclaimer": "Rozumiem, że przed rozpoczęciem nowego programu treningowego należy skonsultować się z lekarzem lub specjalistą ochrony zdrowia, zwłaszcza w przypadku choroby lub urazu. Program nie zastępuje porady medycznej, a odpowiedzialność za własne zdrowie spoczywa na mnie.",
+      "message": "Spowoduje to dodanie ćwiczeń do Twojej biblioteki, szablonu dla każdej sesji i planu, który ustawia je w kolejności. Początkowe ciężary ustawisz, zapisując pierwszy trening.",
+      "planName": "Nazwa planu",
+      "success": "Dodano program. Treningi znajdziesz w swoich szablonach i planach.",
+      "title": "Dodaj {{name}}"
+    },
+    "level": {
+      "beginner": "Początkujący",
+      "intermediate": "Średniozaawansowany"
+    },
+    "page": {
+      "back": "Ćwiczenia",
+      "intro": "Gotowe podziały siłowe na start. Każde ćwiczenie ma zakres powtórzeń: osiągnij górny zakres w każdej serii, a następna sesja zasugeruje nieco większy ciężar. Dodaj plan i zmień później wszystko, co chcesz.",
+      "none": "Żaden program nie pasuje do tych filtrów. Spróbuj innych.",
+      "ownOnly": "Dodanie programu zmienia Twoją bibliotekę i plany. Przełącz się z powrotem na swoje konto, aby go dodać.",
+      "title": "Programy treningowe"
+    },
+    "sessions": {
+      "arms": "Ramiona",
+      "back": "Plecy",
+      "chest": "Klatka piersiowa",
+      "full_body_a": "Całe ciało A",
+      "full_body_b": "Całe ciało B",
+      "legs": "Nogi",
+      "legs_a": "Nogi A",
+      "legs_b": "Nogi B",
+      "lower_a": "Dół A",
+      "lower_b": "Dół B",
+      "pull_a": "Pull A",
+      "pull_b": "Pull B",
+      "push_a": "Push A",
+      "push_b": "Push B",
+      "shoulders": "Barki",
+      "upper_a": "Góra A",
+      "upper_b": "Góra B",
+      "workout_a": "Trening A",
+      "workout_b": "Trening B"
+    },
+    "splits": {
+      "body_part_5": {
+        "description": "Po jednym dniu na klatkę piersiową, plecy, barki, ramiona i nogi, pięć dni w tygodniu, z większą liczbą serii na każdą partię mięśniową w jej dniu.",
+        "name": "Podział na partie mięśniowe, 5 dni"
+      },
+      "full_body_3": {
+        "description": "Trzy dni w tygodniu na całe ciało, naprzemiennie dwie sesje. Łagodna objętość z hantlami, linkami i kilkoma ćwiczeniami ze sztangą — dobry sposób, by nauczyć się ruchów.",
+        "name": "Całe ciało, 3 dni"
+      },
+      "full_body_3_garage": {
+        "description": "Trzy dni w tygodniu na całe ciało, naprzemiennie dwie sesje ze sztangą. Potrzebne są sztanga, stojak na przysiady, ławka, hantle i drążek do podciągania.",
+        "name": "Całe ciało, 3 dni"
+      },
+      "full_body_3_home": {
+        "description": "Trzy dni w tygodniu na całe ciało, naprzemiennie dwie sesje. Potrzebne są hantle, ławka i drążek do podciągania.",
+        "name": "Całe ciało, 3 dni"
+      },
+      "linear_5x5": {
+        "description": "Dwie sesje naprzemiennie przez trzy dni w tygodniu: przysiad, wyciskanie na ławce lub wyciskanie żołnierskie oraz wioślowanie lub martwy ciąg — pięć serii po pięć powtórzeń, z dodawaniem ciężaru na każdej sesji. Potrzebne są sztanga, stojak i ławka.",
+        "name": "Liniowy 5x5"
+      },
+      "push_pull_legs_3": {
+        "description": "Push, pull i legs po razie w tygodniu, trzy dni w tygodniu. Wykorzystuje sztangi, hantle, maszyny i linki.",
+        "name": "Push / pull / legs, 3 dni"
+      },
+      "push_pull_legs_3_garage": {
+        "description": "Push, pull i legs po razie w tygodniu, trzy dni w tygodniu. Potrzebne są sztanga, stojak na przysiady, ławka, hantle i drążek do podciągania.",
+        "name": "Push / pull / legs, 3 dni"
+      },
+      "push_pull_legs_3_home": {
+        "description": "Push, pull i legs po razie w tygodniu, trzy dni w tygodniu. Potrzebne są hantle, ławka i drążek do podciągania.",
+        "name": "Push / pull / legs, 3 dni"
+      },
+      "push_pull_legs_6": {
+        "description": "Push, pull i legs dwa razy w tygodniu, za każdym razem w innej wariacji, sześć dni w tygodniu. Dla trenujących z pewnym stażem.",
+        "name": "Push / pull / legs, 6 dni"
+      },
+      "upper_lower_4": {
+        "description": "Góra, dół, a potem oba ponownie z innymi ćwiczeniami, cztery dni w tygodniu. Wykorzystuje sztangi, hantle, maszyny i linki.",
+        "name": "Góra / dół, 4 dni"
+      },
+      "upper_lower_4_garage": {
+        "description": "Góra i dół, cztery dni w tygodniu, oparte na ćwiczeniach ze sztangą. Potrzebne są sztanga, stojak na przysiady, ławka, hantle i drążek do podciągania.",
+        "name": "Góra / dół, 4 dni"
+      },
+      "upper_lower_4_home": {
+        "description": "Góra i dół, cztery dni w tygodniu. Potrzebne są hantle, ławka i drążek do podciągania.",
+        "name": "Góra / dół, 4 dni"
+      }
+    },
+    "target": {
+      "hold": "{{sets}} x {{seconds}} s",
+      "reps": "{{sets}} x {{reps}}"
+    },
+    "venue": {
+      "garage": "Siłownia w garażu",
+      "gym": "Siłownia",
+      "home": "W domu"
+    }
+  },
+  "workoutPrograms": {
+    "export": {
+      "action": "Udostępnij jako plik",
+      "success": "Zapisano jako plik. Wyślij go każdemu, kto ma SparkyFitness, aby dodać treningi do swoich."
+    },
+    "import": {
+      "open": "Dodaj z pliku",
+      "title": "Dodaj treningi z pliku",
+      "message": "Wybierz plik z treningami, który ktoś Ci udostępnił. Jego ćwiczenia zostaną dodane do Twojej biblioteki, a treningi staną się Twoimi szablonami i planem, które możesz później zmienić.",
+      "file": "Plik z treningami",
+      "invalid": "To nie jest plik treningów SparkyFitness.",
+      "presetLine": "{{name}} (ćwiczenia: {{count}})",
+      "add": "Dodaj treningi",
+      "success": "Dodano treningi. Znajdziesz je w swoich szablonach i planach.",
+      "fromFile": "Importuj z pliku"
+    }
+  },
+  "cycleImport": {
+    "skip": {
+      "periodBadStart": "Miesiączki z nieczytelną datą początku",
+      "periodEndsBeforeStart": "Miesiączki kończące się przed rozpoczęciem",
+      "periodTooLong": "Miesiączki dłuższe niż 15 dni (importowanych jest tylko pierwszych 15 dni)",
+      "badDate": "Wpisy z nieczytelną datą",
+      "noCategory": "Wpisy bez typu",
+      "futureDate": "Dni w przyszłości"
+    },
+    "intro": "Przenieś historię miesiączek z innej aplikacji. Wybierz plik JSON, który Flo wysyła na prośbę o Twoje dane (najpierw go rozpakuj), lub plik CSV; możesz wskazać jego kolumny i format daty. Nic, co już zapisano, nie zostanie zmienione.",
+    "downloadTemplate": "Pobierz szablon CSV",
+    "chooseFile": "Plik (Flo .json lub .csv)",
+    "unreadable": "{{file}} nie jest eksportem Flo ani plikiem CSV bądź nie zawiera nic do zaimportowania.",
+    "previewFlo": "Eksport Flo",
+    "previewCsv": "Plik CSV",
+    "range_one": "{{count}} dzień, od {{from}} do {{to}}",
+    "range_other": "{{count}} days, {{from}} to {{to}}",
+    "range_few": "{{count}} dni, od {{from}} do {{to}}",
+    "range_many": "{{count}} dni, od {{from}} do {{to}}",
+    "periods": "Miesiączki: {{count}}",
+    "flowDays": "Dni z krwawieniem: {{count}}",
+    "symptoms": "Objawy: {{count}}",
+    "moods": "Dni z nastrojem: {{count}}",
+    "tests": "Testy owulacyjne i ciążowe: {{count}}",
+    "unmatchedTitle": "Zapisane w pliku, ale nieśledzone w SparkyFitness",
+    "unmatchedItem": "{{name}} × {{count}}",
+    "unmatchedMore": "i jeszcze {{count}}",
+    "keepUnmatched": "Zachowaj je w notatce każdego dnia",
+    "skippedTitle": "Pominięte",
+    "skippedItem": "{{reason}}: {{count}}",
+    "import_one": "Importuj {{count}} dzień",
+    "import_other": "Import {{count}} days",
+    "import_few": "Importuj {{count}} dni",
+    "import_many": "Importuj {{count}} dni",
+    "failed": "Import nie zakończył się. Sprawdź historię cyklu i spróbuj ponownie: ponowny import niczego nie doda.",
+    "done": "Import zakończony",
+    "doneSummary": "Dodano: {{flowDays}} dni z krwawieniem, {{symptoms}} objawów, {{moods}} nastrojów, {{tests}} testów, {{bodySigns}} wpisów o wydzielinie lub popędzie seksualnym oraz {{notes}} notatek.",
+    "keptExisting_one": "Już zapisano {{count}} wartość; zachowano ją bez zmian.",
+    "keptExisting_other": "{{count}} values were already logged and were kept as they were.",
+    "keptExisting_few": "Już zapisano {{count}} wartości; zachowano je bez zmian.",
+    "keptExisting_many": "Już zapisano {{count}} wartości; zachowano je bez zmian.",
+    "bodySigns": "Wydzielina i popęd seksualny: {{count}}",
+    "changeColumns": "Wybierz kolumny",
+    "noDays": "Nie udało się odczytać żadnych dni. Sprawdź format daty i kolumny.",
+    "needDateColumn": "Wybierz kolumnę z datą.",
+    "field": {
+      "date": "Wymagane. Dzień w wybranym powyżej formacie daty.",
+      "flow": "spotting, light, medium lub heavy. yes oznacza medium.",
+      "symptoms": "Nazwy, np. skurcze lub ból głowy, oddzielone znakiem ;",
+      "moods": "Nazwy, np. szczęście lub smutek, oddzielone znakiem ;",
+      "ovulation_test": "negative, low, high lub peak.",
+      "pregnancy_test": "negative, faint lub positive.",
+      "intercourse": "protected, unprotected lub yes.",
+      "notes": "Dowolny tekst."
+    },
+    "otherColumns": "Pozostałe kolumny. Zaznaczone zostaną zachowane w notatce każdego dnia.",
+    "ambiguousDates": "Te daty mogą również mieć format {{format}}. Sprawdź podgląd.",
+    "tooLarge": "Ten plik jest zbyt duży, aby zaimportować go za jednym razem (maksymalnie 10 000 dni i 50 000 objawów). Podziel go i zaimportuj części."
   }
 }
