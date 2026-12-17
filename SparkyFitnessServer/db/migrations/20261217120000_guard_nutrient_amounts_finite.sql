@@ -20,6 +20,13 @@
 -- 20260726000000_guard_serving_size_positive.sql, since NULL serving sizes are
 -- read inconsistently), and a bad quantity becomes 0, so the row adds nothing
 -- instead of an invented amount. Safe to run again.
+--
+-- custom_nutrients maps get no CHECK (that would need a subquery); the server
+-- refuses bad amounts there (assertCustomNutrientAmounts in
+-- utils/foodUtils.ts), and every key the server would now refuse is dropped
+-- here, or copying and logging such a row would answer 400. Clients read the
+-- map with parseFloat, so "1e999" is Infinity, "-5 mg" is -5, and a JSON
+-- number past the double range is Infinity too.
 
 DO $$
 DECLARE
@@ -38,7 +45,54 @@ DECLARE
   constraint_name text;
   add_constraints text[] := ARRAY[]::text[];
   add_constraint text;
+  custom_table text;
+  bad_amount CONSTANT text := $sql$
+    CASE jsonb_typeof(e.value)
+      WHEN 'number' THEN
+        e.value::numeric < 0 OR abs(e.value::numeric) > 1.7976931348623157e308
+      WHEN 'string' THEN COALESCE((
+        SELECT m[2] IS NOT NULL OR m[3] IS NOT NULL
+            OR (m[4]::numeric <> 0 AND (
+                  m[1] = '-'
+               OR CASE
+                    WHEN length(ltrim(COALESCE(m[5], '0'), '+-0')) > 4
+                      THEN COALESCE(m[5], '') NOT LIKE '-%'
+                    ELSE m[4]::numeric * power(10::numeric, COALESCE(m[5], '0')::int)
+                         > 1.7976931348623157e308
+                  END))
+          FROM regexp_match(
+                 regexp_replace(e.value #>> '{}', '^["'']|["'']$', '', 'g'),
+                 '^\s*([+-]?)(?:(Infinity)|(NaN)|(\d+\.?\d*|\.\d+)(?:[eE]([+-]?\d+))?)'
+               ) AS m
+      ), false)
+      ELSE false
+    END
+  $sql$;
 BEGIN
+  FOR custom_table IN
+    SELECT table_name FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND column_name = 'custom_nutrients'
+       AND data_type = 'jsonb'
+  LOOP
+    EXECUTE format(
+      $sql$
+        UPDATE public.%1$I t
+           SET custom_nutrients = (
+             SELECT COALESCE(jsonb_object_agg(e.key, e.value), '{}'::jsonb)
+               FROM jsonb_each(t.custom_nutrients) e
+              WHERE NOT (%2$s)
+           )
+         WHERE CASE WHEN jsonb_typeof(t.custom_nutrients) = 'object'
+                 THEN EXISTS (
+                   SELECT 1 FROM jsonb_each(t.custom_nutrients) e WHERE %2$s
+                 )
+               END
+      $sql$,
+      custom_table, bad_amount
+    );
+  END LOOP;
+
   FOR target IN
     SELECT * FROM (VALUES
       ('food_variants', nutrients),
