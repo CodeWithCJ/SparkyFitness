@@ -1,5 +1,6 @@
 import {
   CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
+  EXERCISE_ENTRY_MAX_SETS,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
@@ -27,6 +28,7 @@ import {
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import { ValidationError } from '../utils/errors.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
@@ -1327,6 +1329,15 @@ async function _createExerciseEntryWithClient(
   } = {}
 ) {
   try {
+    if (
+      entryData.sets !== undefined &&
+      (!Array.isArray(entryData.sets) ||
+        entryData.sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise entry sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
     // Check for existing entry
     // treat entries without a preset ID as unique if their exercise_id, entry_date, and source match.
     // For entries within a preset, we always allow duplicates (no uniqueness check).

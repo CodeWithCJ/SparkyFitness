@@ -9,11 +9,14 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
+  isRemoteImage,
   localizeImages,
   toImageArray,
   resolveImageInput,
 } from '../utils/imageLocalizer.js';
 import {
+  FOOD_IMPORT_MAX_IMAGES,
+  FOOD_IMPORT_MAX_IMAGES_PER_FOOD,
   FOOD_IMPORT_MAX_ROWS,
   FOOD_IMPORT_MAX_TOTAL_VARIANTS,
   FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
@@ -1615,7 +1618,8 @@ interface DuplicateFoodRow {
 async function createFoodsInBulk(
   userId: string,
   foodDataArray: BulkImportFoodData[],
-  overwrite = false
+  overwrite = false,
+  options: { onBeforeImageLocalization?: () => void } = {}
 ) {
   if (!Array.isArray(foodDataArray)) {
     throw new ValidationError('Food data must be an array.');
@@ -1690,6 +1694,7 @@ async function createFoodsInBulk(
     );
   }
   let totalVariantCount = 0;
+  let totalImageCount = 0;
   for (const food of foodsToCreate) {
     if (food.variants.length > FOOD_IMPORT_MAX_VARIANTS_PER_FOOD) {
       throw new ValidationError(
@@ -1697,10 +1702,22 @@ async function createFoodsInBulk(
       );
     }
     totalVariantCount += food.variants.length;
+    const imageCount = (food.images ?? []).filter(isRemoteImage).length;
+    if (imageCount > FOOD_IMPORT_MAX_IMAGES_PER_FOOD) {
+      throw new ValidationError(
+        `Food "${food.name}" lists too many images (maximum ${FOOD_IMPORT_MAX_IMAGES_PER_FOOD}).`
+      );
+    }
+    totalImageCount += imageCount;
   }
   if (totalVariantCount > FOOD_IMPORT_MAX_TOTAL_VARIANTS) {
     throw new ValidationError(
       `Too many food variants in one request (maximum ${FOOD_IMPORT_MAX_TOTAL_VARIANTS}).`
+    );
+  }
+  if (totalImageCount > FOOD_IMPORT_MAX_IMAGES) {
+    throw new ValidationError(
+      `Too many remote images in one request (maximum ${FOOD_IMPORT_MAX_IMAGES}).`
     );
   }
   // 2. Pre-flight Duplicate Check before starting the db transaction
@@ -2058,23 +2075,38 @@ async function createFoodsInBulk(
     await txClient.query('COMMIT');
     txClient.release();
     client = null;
+    options.onBeforeImageLocalization?.();
 
     // Pull provider-hosted images local, in small batches so a large import
     // doesn't open hundreds of simultaneous outbound connections. The
     // transaction client is already released, so network latency never holds
     // a pooled connection open.
     const IMAGE_BATCH_SIZE = 4;
+    const IMAGE_PHASE_DEADLINE_MS = 30_000;
+    const IMAGE_PHASE_MAX_BYTES = 50 * 1024 * 1024;
+    const deadlineAt = Date.now() + IMAGE_PHASE_DEADLINE_MS;
+    const imageBudget = { remainingBytes: IMAGE_PHASE_MAX_BYTES };
     const localizedUpdates: { foodId: string; images: unknown }[] = [];
     for (
       let i = 0;
       i < pendingImageLocalization.length;
       i += IMAGE_BATCH_SIZE
     ) {
+      if (Date.now() >= deadlineAt || imageBudget.remainingBytes <= 0) {
+        log(
+          'warn',
+          '[food] Bulk image localization stopped early: image phase budget reached.'
+        );
+        break;
+      }
       const batch = pendingImageLocalization.slice(i, i + IMAGE_BATCH_SIZE);
       await Promise.all(
         batch.map(async ({ foodId, images }) => {
           try {
-            const localized = await localizeImages(images, foodId, 'foods');
+            const localized = await localizeImages(images, foodId, 'foods', {
+              deadlineAt,
+              budget: imageBudget,
+            });
             if (localized) {
               localizedUpdates.push({ foodId, images: localized });
             }

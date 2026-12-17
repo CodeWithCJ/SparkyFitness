@@ -2348,6 +2348,10 @@ async function createGroupedWorkoutSession(
       // (source 'Workout Preset', not in EDITABLE_SOURCES).
       exerciseDefinitions =
         exercises !== undefined ? exercises : workoutPreset.exercises || [];
+      assertExerciseWriteBounds(
+        { exercises: exerciseDefinitions },
+        'Workout session'
+      );
 
       if (exercises === undefined) {
         childEntrySource = 'Workout Preset';

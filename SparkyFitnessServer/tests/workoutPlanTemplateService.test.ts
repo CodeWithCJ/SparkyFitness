@@ -305,6 +305,20 @@ describe('workoutPlanTemplateService', () => {
   });
 
   describe('createWorkoutPlanTemplate', () => {
+    it('rejects oversized assignment and set lists before touching the repository', async () => {
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Big Plan',
+          assignments: Array.from({ length: 501 }, () => ({
+            exercise_id: 'ex-1',
+          })),
+        })
+      ).rejects.toThrow('Workout plan may contain at most 500 assignments.');
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).not.toHaveBeenCalled();
+    });
+
     it('creates active weekly plan with entry_mode prefill and materializes entries', async () => {
       const mockCreated = {
         id: TEMPLATE_ID,

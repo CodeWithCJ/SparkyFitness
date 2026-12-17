@@ -4,6 +4,8 @@ import { log } from '../config/logging.js';
 import format from 'pg-format';
 import type { PoolClient } from 'pg';
 import {
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
   parseMachineWeightStack,
   type WorkoutPresetCreateRequest,
   type WorkoutPresetSetRequest,
@@ -42,6 +44,29 @@ function parsePresetExerciseEquipment<
     }
   }
   return row;
+}
+
+function assertPresetExerciseBounds(exercises: unknown): void {
+  if (!Array.isArray(exercises)) {
+    throw new ValidationError('exercises must be an array.');
+  }
+  if (exercises.length > EXERCISE_SESSION_MAX_EXERCISES) {
+    throw new ValidationError(
+      `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+    );
+  }
+  exercises.forEach((exercise: unknown, index: number) => {
+    if (!exercise || typeof exercise !== 'object') return;
+    const sets = (exercise as { sets?: unknown }).sets;
+    if (
+      sets !== undefined &&
+      (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise ${index + 1}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
+  });
 }
 
 async function assertPresetExerciseSetWeights(
@@ -143,6 +168,9 @@ async function createWorkoutPreset(
   presetData: CreateWorkoutPresetData,
   existingClient?: PoolClient
 ) {
+  if (presetData.exercises !== undefined) {
+    assertPresetExerciseBounds(presetData.exercises);
+  }
   const client: PoolClient =
     existingClient ?? (await getClient(presetData.user_id));
   try {
@@ -490,6 +518,9 @@ async function updateWorkoutPreset(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   updateData: any
 ) {
+  if (updateData.exercises !== undefined) {
+    assertPresetExerciseBounds(updateData.exercises);
+  }
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
@@ -655,6 +686,11 @@ async function addExerciseToWorkoutPreset(
   equipmentBrand: string | null = null,
   existingClient?: PoolClient
 ): Promise<number | string> {
+  if (sets.length > EXERCISE_ENTRY_MAX_SETS) {
+    throw new ValidationError(
+      `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+    );
+  }
   const client: PoolClient = existingClient ?? (await getClient(userId));
   try {
     await client.query(

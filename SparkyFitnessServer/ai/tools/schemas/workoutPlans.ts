@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+} from '@workspace/shared';
 import { dateSchema, setTypeEnum, uuidSchema, withDayNote } from './common.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
@@ -83,6 +87,7 @@ export const workoutPlanSessionItemSchema = z
       ),
     sets: z
       .array(workoutPlanSetSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
       .optional()
       .describe('Planned sets for an exercise assignment'),
     sort_order: z.coerce.number().int().min(0).optional(),
@@ -90,7 +95,10 @@ export const workoutPlanSessionItemSchema = z
   .strict();
 
 export const workoutPlanSessionsInputSchema = z
-  .union([z.array(workoutPlanSessionItemSchema), z.string()])
+  .union([
+    z.array(workoutPlanSessionItemSchema).max(MAX_PLAN_ASSIGNMENTS),
+    z.string(),
+  ])
   .describe(
     'Session assignments as array of objects or JSON string. Each item: { workout_preset_id? | preset_name? | exercise_id? | exercise_name?, session_name?, session_index?, day_of_week?, sets? }'
   );

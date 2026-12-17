@@ -13,6 +13,11 @@ import {
 } from '../models/workoutPlanTemplateRepository.js';
 import { log } from '../config/logging.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+  WORKOUT_PLAN_MAX_TOTAL_SETS,
+} from '@workspace/shared';
 
 export interface WorkoutPlanAssignmentSetInput {
   id?: number | string | null;
@@ -58,6 +63,34 @@ export interface UpdateWorkoutPlanTemplateInput {
   entry_mode?: 'prompt' | 'prefill';
   assignments?: WorkoutPlanAssignmentInput[] | null;
   currentClientDate?: string | null;
+}
+
+function assertWorkoutPlanAssignmentBounds(
+  assignments: WorkoutPlanAssignmentInput[]
+): void {
+  if (!Array.isArray(assignments)) {
+    throw new Error('Workout plan assignments must be an array.');
+  }
+  if (assignments.length > MAX_PLAN_ASSIGNMENTS) {
+    throw new Error(
+      `Workout plan may contain at most ${MAX_PLAN_ASSIGNMENTS} assignments.`
+    );
+  }
+  let totalSets = 0;
+  for (const assignment of assignments) {
+    const sets = assignment.sets ?? [];
+    if (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS) {
+      throw new Error(
+        `Each workout plan assignment may contain at most ${EXERCISE_ENTRY_MAX_SETS} sets.`
+      );
+    }
+    totalSets += sets.length;
+  }
+  if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
+    throw new Error(
+      `Workout plan may contain at most ${WORKOUT_PLAN_MAX_TOTAL_SETS} sets in all.`
+    );
+  }
 }
 
 async function validateAndNormalizeAssignments(
@@ -119,6 +152,7 @@ async function createWorkoutPlanTemplate(
   const entryMode =
     scheduleType === 'sequential' ? 'prompt' : planData.entry_mode || 'prompt';
   if (planData.assignments) {
+    assertWorkoutPlanAssignmentBounds(planData.assignments);
     await validateAndNormalizeAssignments(
       planData.assignments,
       scheduleType,
@@ -256,6 +290,7 @@ async function updateWorkoutPlanTemplate(
   }
   // Validate assignments if they are being updated
   if (updateData.assignments) {
+    assertWorkoutPlanAssignmentBounds(updateData.assignments);
     const scheduleType: 'weekly' | 'sequential' =
       updateData.schedule_type ||
       (existingTemplate?.schedule_type === 'sequential'

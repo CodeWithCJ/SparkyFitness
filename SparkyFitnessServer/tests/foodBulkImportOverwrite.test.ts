@@ -9,6 +9,7 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 import * as poolManagerNamed from '../db/poolManager.js';
 import foodRepository from '../models/food.js';
 import {
+  FOOD_IMPORT_MAX_IMAGES_PER_FOOD,
   FOOD_IMPORT_MAX_ROWS,
   FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
 } from '@workspace/shared';
@@ -320,6 +321,24 @@ describe('createFoodsInBulk — import bounds', () => {
           })
         ) as never
       )
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many remote images for one food before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(UID, [
+        {
+          name: 'Oats',
+          brand: 'Acme',
+          serving_size: 100,
+          serving_unit: 'g',
+          images: Array.from(
+            { length: FOOD_IMPORT_MAX_IMAGES_PER_FOOD + 1 },
+            (_, index) => `https://example.com/${index}.jpg`
+          ),
+        },
+      ] as never)
     ).rejects.toMatchObject({ name: 'ValidationError' });
     expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
   });

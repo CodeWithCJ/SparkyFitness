@@ -65,10 +65,16 @@ const DOWNLOAD_CONCURRENCY = 4;
  *
  * @returns the localized array, or null when nothing needed changing.
  */
+interface LocalizeImagesOptions {
+  deadlineAt?: number;
+  budget?: { remainingBytes: number };
+}
+
 async function localizeImages(
   images: unknown,
   entityId: string,
-  domain: ImageDomain
+  domain: ImageDomain,
+  options: LocalizeImagesOptions = {}
 ): Promise<string[] | null> {
   const source = toImageArray(images);
   if (source.length === 0 || !source.some(isRemoteImage)) {
@@ -92,11 +98,40 @@ async function localizeImages(
   }
 
   for (let i = 0; i < targets.length; i += DOWNLOAD_CONCURRENCY) {
+    if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt) {
+      log(
+        'warn',
+        `[imageLocalizer] ${domain}/${entityId} image deadline reached; remaining URLs kept as-is`
+      );
+      break;
+    }
+    if (options.budget && options.budget.remainingBytes <= 0) {
+      log(
+        'warn',
+        `[imageLocalizer] ${domain}/${entityId} image byte budget exhausted; remaining URLs kept as-is`
+      );
+      break;
+    }
     const batch = targets.slice(i, i + DOWNLOAD_CONCURRENCY);
     await Promise.all(
       batch.map(async ({ image, index }) => {
+        if (
+          options.deadlineAt !== undefined &&
+          Date.now() >= options.deadlineAt
+        ) {
+          return;
+        }
+        if (options.budget && options.budget.remainingBytes <= 0) {
+          return;
+        }
         try {
-          localized[index] = await downloadImage(image, entityId, domain);
+          localized[index] = await downloadImage(image, entityId, domain, {
+            deadlineAt: options.deadlineAt,
+            maxBytes: options.budget?.remainingBytes,
+            onBytes: (bytes) => {
+              if (options.budget) options.budget.remainingBytes -= bytes;
+            },
+          });
           changed = true;
         } catch (error) {
           const message =

@@ -6,6 +6,10 @@ export const FOOD_DIARY_IMPORT_MAX_ROWS = 5000;
 export const FOOD_IMPORT_MAX_ROWS = 2000;
 export const FOOD_IMPORT_MAX_VARIANTS_PER_FOOD = 100;
 export const FOOD_IMPORT_MAX_TOTAL_VARIANTS = 5000;
+/** Remote image URLs one imported food may list. */
+export const FOOD_IMPORT_MAX_IMAGES_PER_FOOD = 10;
+/** Remote image URLs one food import request may download in all. */
+export const FOOD_IMPORT_MAX_IMAGES = 200;
 export const EXERCISE_IMPORT_MAX_ROWS = 2000;
 /** Sets one imported exercise entry may carry. */
 export const EXERCISE_IMPORT_MAX_SETS_PER_ENTRY = 200;

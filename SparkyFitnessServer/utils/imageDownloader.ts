@@ -130,11 +130,28 @@ async function ensureUploadsDir(domain: ImageDomain) {
  * @param domain - Which uploads subdirectory the image belongs to.
  * @returns The web-accessible path to the downloaded image.
  */
+interface DownloadImageOptions {
+  deadlineAt?: number;
+  maxBytes?: number;
+  onBytes?: (bytes: number) => void;
+}
+
 async function downloadImage(
   imageUrl: string,
   entityId: string,
-  domain: ImageDomain = 'exercises'
+  domain: ImageDomain = 'exercises',
+  options: DownloadImageOptions = {}
 ): Promise<string> {
+  if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt) {
+    throw new Error('[imageDownloader] Image download deadline exceeded');
+  }
+  const maxBytes = Math.min(
+    MAX_IMAGE_BYTES,
+    options.maxBytes ?? MAX_IMAGE_BYTES
+  );
+  if (maxBytes <= 0) {
+    throw new Error('[imageDownloader] Image download byte budget exhausted');
+  }
   // The id becomes a folder name; refuse anything that could leave the domain.
   if (!isSafePathSegment(entityId)) {
     throw new Error('[imageDownloader] Invalid entity id for an image folder');
@@ -160,9 +177,9 @@ async function downloadImage(
     await fsp.mkdir(entityUploadDir, { recursive: true });
 
     const declaredLength = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
       throw new Error(
-        `[imageDownloader] Image exceeds maximum size of ${MAX_IMAGE_BYTES} bytes`
+        `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
       );
     }
 
@@ -177,10 +194,16 @@ async function downloadImage(
 
     async function* enforceSizeLimit(chunks: AsyncIterable<Buffer>) {
       for await (const chunk of chunks) {
+        if (
+          options.deadlineAt !== undefined &&
+          Date.now() >= options.deadlineAt
+        ) {
+          throw new Error('[imageDownloader] Image download deadline exceeded');
+        }
         downloaded += chunk.length;
-        if (downloaded > MAX_IMAGE_BYTES) {
+        if (downloaded > maxBytes) {
           throw new Error(
-            `[imageDownloader] Image exceeds maximum size of ${MAX_IMAGE_BYTES} bytes`
+            `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
           );
         }
         yield chunk;
@@ -198,6 +221,7 @@ async function downloadImage(
       throw streamError;
     }
 
+    options.onBytes?.(downloaded);
     return `/uploads/${domain}/${entityId}/${imageFileName}`; // Return web-accessible path
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

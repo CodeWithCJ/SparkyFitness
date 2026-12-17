@@ -1272,6 +1272,40 @@ describe('foodCoreService provenance trust boundary', () => {
     release();
     await first;
   });
+
+  it('shares one import slot across active profiles of the same caller', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(foodRepository.createFoodsInBulk).mockImplementationOnce(
+      async () => {
+        await gate;
+        return {} as never;
+      }
+    );
+
+    await dbContextStorage.run(
+      { authenticatedUserId: 'caller-1' },
+      async () => {
+        const first = foodCoreService.importFoodsInBulk('profile-a', [
+          { name: 'First' } as never,
+        ]);
+        await vi.waitFor(() => {
+          expect(foodRepository.createFoodsInBulk).toHaveBeenCalledTimes(1);
+        });
+
+        await expect(
+          foodCoreService.importFoodsInBulk('profile-b', [
+            { name: 'Second' } as never,
+          ])
+        ).rejects.toMatchObject({ status: 429 });
+
+        release();
+        await first;
+      }
+    );
+  });
 });
 
 describe('updateFoodVariant after a refresh from Open Food Facts', () => {
