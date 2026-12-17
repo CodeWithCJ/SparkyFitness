@@ -56,6 +56,8 @@ router = APIRouter()
 
 MAX_CONCURRENT_GARMIN_REQUESTS = int(os.getenv("GARMIN_MAX_CONCURRENCY", "4"))
 garmin_concurrency_semaphore = asyncio.Semaphore(MAX_CONCURRENT_GARMIN_REQUESTS)
+# Shorter than the phone's 30 s request timeout, so a queued send gives up first.
+COURSE_QUEUE_WAIT_SECONDS = 20
 
 
 def _metric_counts(data) -> dict:
@@ -194,11 +196,31 @@ async def push_course_route(request_data: PushCourseRequest):
             "activity": request_data.activity,
             "points": [point.model_dump() for point in request_data.points],
         }
-        course_id = await safe_garmin_call(push_course, garmin, route)
+        # Wait for a slot no longer than the caller will, and give up before
+        # starting: a send that starts after the caller has stopped waiting
+        # would create a course the person was told did not happen.
+        try:
+            await asyncio.wait_for(
+                garmin_concurrency_semaphore.acquire(), timeout=COURSE_QUEUE_WAIT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=503, detail="Garmin service is busy. Try again in a moment."
+            )
+        try:
+            course_id = await asyncio.to_thread(push_course, garmin, route)
+        finally:
+            garmin_concurrency_semaphore.release()
+        # The course exists now: never let refreshed-token handling turn the
+        # answer into an error.
+        try:
+            new_tokens = json.loads(garmin.client.dumps())
+        except Exception:
+            new_tokens = None
         return {
             "status": "success",
             "course_id": course_id,
-            "new_tokens": json.loads(garmin.client.dumps()),
+            "new_tokens": new_tokens,
         }
     except ValueError as error:
         raise HTTPException(status_code=502, detail=f"Garmin rejected the course: {error}")
