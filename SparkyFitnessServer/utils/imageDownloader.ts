@@ -218,6 +218,7 @@ async function downloadImage(
 
     async function* enforceSizeLimit(chunks: AsyncIterable<Buffer>) {
       for await (const chunk of chunks) {
+        options.onBytes?.(chunk.length);
         if (
           options.deadlineAt !== undefined &&
           Date.now() >= options.deadlineAt
@@ -245,7 +246,6 @@ async function downloadImage(
       throw streamError;
     }
 
-    options.onBytes?.(downloaded);
     return `/uploads/${domain}/${entityId}/${imageFileName}`; // Return web-accessible path
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

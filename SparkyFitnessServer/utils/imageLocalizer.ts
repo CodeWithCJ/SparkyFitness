@@ -136,6 +136,7 @@ async function localizeImages(
           );
           options.budget.remainingBytes -= reservation;
         }
+        let consumed = 0;
         try {
           const hasOptions =
             options.deadlineAt !== undefined || options.budget !== undefined;
@@ -144,23 +145,22 @@ async function localizeImages(
                 deadlineAt: options.deadlineAt,
                 maxBytes: reservation ?? MAX_IMAGE_BYTES,
                 onBytes: (bytes) => {
-                  if (options.budget && reservation !== undefined) {
-                    options.budget.remainingBytes += reservation - bytes;
-                  }
+                  consumed += bytes;
                 },
               })
             : await downloadImage(image, entityId, domain);
           changed = true;
         } catch (error) {
-          if (options.budget && reservation !== undefined) {
-            options.budget.remainingBytes += reservation;
-          }
           const message =
             error instanceof Error ? error.message : String(error);
           log(
             'warn',
             `[imageLocalizer] Keeping remote URL for ${domain}/${entityId}; download failed: ${message}`
           );
+        } finally {
+          if (options.budget && reservation !== undefined) {
+            options.budget.remainingBytes += reservation - consumed;
+          }
         }
       })
     );

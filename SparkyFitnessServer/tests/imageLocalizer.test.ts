@@ -172,7 +172,7 @@ describe('localizeImages', () => {
     expect(budget.remainingBytes).toBe(13 * 1024 * 1024);
   });
 
-  it('refunds a reservation when a download fails', async () => {
+  it('refunds a reservation when a download fails before streaming bytes', async () => {
     const budget = { remainingBytes: 5 * 1024 * 1024 };
     mockDownloadImage.mockRejectedValue(new Error('too large'));
 
@@ -184,5 +184,29 @@ describe('localizeImages', () => {
     );
 
     expect(budget.remainingBytes).toBe(5 * 1024 * 1024);
+  });
+
+  it('charges bytes already streamed when a download fails', async () => {
+    const budget = { remainingBytes: 5 * 1024 * 1024 };
+    mockDownloadImage.mockImplementation(
+      async (
+        _url: string,
+        _entityId: string,
+        _domain?: string,
+        options?: { onBytes?: (bytes: number) => void }
+      ) => {
+        options?.onBytes?.(1024 * 1024);
+        throw new Error('stream failed');
+      }
+    );
+
+    await localizeImages(
+      ['https://cdn.example.com/bad.png'],
+      'food-1',
+      'foods',
+      { budget }
+    );
+
+    expect(budget.remainingBytes).toBe(4 * 1024 * 1024);
   });
 });
