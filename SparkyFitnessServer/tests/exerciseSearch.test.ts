@@ -158,11 +158,11 @@ describe('exercise model search query builder', () => {
       10,
       0
     );
-    const filterCalls = mockClient.query.mock.calls.filter(([sql]: [string]) =>
-      sql.includes('jsonb_array_elements_text')
-    );
-    expect(filterCalls.length).toBeGreaterThanOrEqual(4);
-    for (const [sql, params] of filterCalls) {
+    // Rows and count for the list, one search, and count plus rows for the
+    // paginated search: every one must use the normalized match.
+    const calls = mockClient.query.mock.calls;
+    expect(calls).toHaveLength(5);
+    for (const [sql, params] of calls) {
       expect(sql).not.toContain('equipment::jsonb ?|');
       // JavaScript's \s, so a no-break space matches as barNameKey reads it.
       expect(sql).toContain(

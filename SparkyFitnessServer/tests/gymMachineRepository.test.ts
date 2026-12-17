@@ -340,6 +340,48 @@ describe('gymMachineRepository', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it('refuses a plate-loaded machine named like another plate-loaded machine', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('id IS DISTINCT FROM')
+        ? { rows: [{ name: 'Leg  PRESS' }], rowCount: 1 }
+        : { rows: [], rowCount: 0 }
+    );
+    await expect(
+      createGymMachine('user-1', { name: 'Leg press', plate_loaded: true })
+    ).rejects.toThrow('Another plate-loaded machine already has this name');
+    expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO'))).toBe(
+      false
+    );
+  });
+
+  it('leaves exercise tags alone when the old machine name is also a bar name', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FOR UPDATE') && !sql.includes('FROM exercises')) {
+        return {
+          rows: [{ name: 'Leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('FROM gym_machines gm')) {
+        return {
+          rows: [{ ...row, name: 'Linear leg press', plate_loaded: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('plate_inventory_bar_names')) {
+        return { rows: [{ name: 'leg press' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const saved = await updateGymMachine('user-1', 'machine-1', {
+      name: 'Linear leg press',
+    });
+    expect(saved?.exercises_renamed).toBe(0);
+    expect(
+      query.mock.calls.some(([sql]) => sql.includes('FROM exercises'))
+    ).toBe(false);
+  });
+
   it('lets a machine that is not plate loaded share a bar name', async () => {
     query.mockImplementation(async (sql: string) =>
       sql.includes('plate_inventory_bar_names')
