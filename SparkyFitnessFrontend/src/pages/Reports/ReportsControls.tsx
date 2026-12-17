@@ -104,6 +104,7 @@ const ReportsControls = ({
       id: 'symptoms-reports',
       label: t('reports.symptomsTab', 'Symptoms'),
       icon: HeartPulse,
+      feature: 'symptoms',
     },
     {
       id: 'table',

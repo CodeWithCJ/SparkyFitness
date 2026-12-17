@@ -3439,6 +3439,10 @@
     "immunizations": {
       "title": "Immunizations",
       "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+    },
+    "symptoms": {
+      "title": "Symptoms",
+      "description": "Log symptoms and episodes with their severity, triggers and what helped, and see them over time. While it is off, reminders about ongoing episodes stop and come back when you turn it on."
     }
   },
   "measurements": {

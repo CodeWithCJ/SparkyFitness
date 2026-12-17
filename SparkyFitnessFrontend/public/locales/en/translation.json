@@ -627,6 +627,7 @@
     "reports": {
       "logTableTitle": "Medication Log Table",
       "logTableDesc": "Per-day dose counts and times for {{start}}–{{end}}, including same-day symptoms.",
+      "logTableDescNoSymptoms": "Per-day dose counts and times for {{start}}–{{end}}.",
       "logTableEmpty": "No medication doses logged in this date range.",
       "dosesLogged": "{{count}} doses logged",
       "dosesTaken": "Doses taken",
@@ -646,6 +647,7 @@
       "customize": "Customize Charts",
       "downloadCSV": "Download CSV Data",
       "exportDesc": "Download a coherent report including medication details, logs, schedules, symptoms, and weight data for your doctor.",
+      "exportDescNoSymptoms": "Download a coherent report including medication details, logs, schedules, and weight data for your doctor.",
       "exportTitle": "Prescriber-Ready Data Export",
       "failedToLoadPrefs": "Failed to load medication display preferences.",
       "glp1CheckinTrends": "GLP-1 Daily Check-In Trends",
@@ -660,6 +662,7 @@
       "nauseaVsDoseDesc": "Tracks max nausea severity (bars) relative to injection dose timings (line).",
       "printPDF": "Print / Save PDF Report",
       "subtitle": "Analyze dose correlations, side effects, and adherence trends.",
+      "subtitleNoSymptoms": "Analyze doses and adherence trends.",
       "title": "Medications Report",
       "weightVsGoalDesc": "Visualizes daily weight measurements compared to your overall target weight.",
       "weightVsGoal": "Weight Trend vs. Target Weight ({{weightUnit}})",
@@ -3887,6 +3890,9 @@
       },
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
+      },
+      "symptoms": {
+        "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
       },
       "fasting": {
         "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."

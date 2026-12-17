@@ -39,6 +39,7 @@ import {
   loginWithPasskey,
   setPendingProxyHeaders,
   clearPendingProxyHeaders,
+  notifyIdentityChanged,
   type MfaFactors,
   type AuthSettings,
   type OidcProvider,
@@ -309,6 +310,11 @@ export default function OnboardingScreen({ navigation }: Props) {
       proxyHeaders: cleanedHeaders(),
       ...overrides,
     });
+    // saveServerConfig makes it the active server, as in ServerConfigModal.
+    // Onboarding also opens when the active server could not be read, so
+    // what the phone kept for an earlier account (reminders, symptom nudges,
+    // saved copies) is dropped here too.
+    await notifyIdentityChanged();
   };
 
   const handleSignIn = async () => {

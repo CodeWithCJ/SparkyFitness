@@ -18,6 +18,7 @@ import BottomSheetPicker, { type PickerOption } from '../BottomSheetPicker';
 import Icon from '../Icon';
 import { useMedicationEntries } from '../../hooks/useMedications';
 import { useSymptomEntries } from '../../hooks/useSymptoms';
+import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { usePreferences } from '../../hooks/usePreferences';
 import {
   formatMonthLabel,
@@ -122,10 +123,15 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
     medicationId: activeMedId,
   });
   // Symptoms are a separate permission; without it the query fails and the month simply
-  // shows no symptom dots.
+  // shows no symptom dots. The dots belong to Symptoms: they leave only while it is
+  // turned off on purpose (Settings → Features), never while the choices load or for
+  // someone who never chose. A disabled read still returns what was cached, so the
+  // tally gets an empty list then.
+  const symptomsOff = useMobileFeatures().isExplicitlyOff('symptoms');
   const { entries: symptoms } = useSymptomEntries({
     fromDate: grid.gridStart,
     toDate: grid.gridEnd,
+    enabled: !symptomsOff,
   });
 
   const include = useMemo(
@@ -138,8 +144,12 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
     [entries, activeMedId, include]
   );
   const symptomsByDay = useMemo(
-    () => tallySymptomsByDay(symptoms, { medicationId: activeMedId, include }),
-    [symptoms, activeMedId, include]
+    () =>
+      tallySymptomsByDay(symptomsOff ? [] : symptoms, {
+        medicationId: activeMedId,
+        include,
+      }),
+    [symptomsOff, symptoms, activeMedId, include]
   );
   const monthTotal = useMemo(
     () => monthDoseTotal(entriesByDay, month),
@@ -227,7 +237,8 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
       color: colors.generalSymptom,
       dot: true,
     },
-  ];
+    // The two symptom dots leave the legend with the dots themselves.
+  ].filter((item) => !symptomsOff || !item.dot);
 
   return (
     <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">

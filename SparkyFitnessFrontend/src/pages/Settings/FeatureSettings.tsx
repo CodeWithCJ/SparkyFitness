@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Apple,
   Gauge,
+  HeartPulse,
   Sparkles,
   Timer,
   ToggleRight,
@@ -261,6 +262,21 @@ function OralCareFeatureRow() {
   );
 }
 
+function SymptomsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="symptoms"
+      icon={HeartPulse}
+      label={choiceFeatureLabel(t, 'symptoms')}
+      description={t(
+        'settings.features.symptoms.description',
+        'Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports.'
+      )}
+    />
+  );
+}
+
 function FastingFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -337,6 +353,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'symptoms':
+      return <SymptomsFeatureRow />;
     case 'fasting':
       return <FastingFeatureRow />;
     case 'mindfulness':

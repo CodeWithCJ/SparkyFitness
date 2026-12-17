@@ -215,7 +215,11 @@ const Reports = () => {
   } = reportsData || {};
   // The reproductive Health categories leave the charts and tables while
   // cycle is turned off (Settings > Features); their data is kept.
-  const { hiddenCustomCategories } = useWebFeatures();
+  const { hiddenCustomCategories, isExplicitlyOff } = useWebFeatures();
+  // Symptom logs shown in the Medications report leave it only while Symptoms
+  // is turned off on purpose, never while the choices load or for someone
+  // acting on the owner's behalf; their data is kept.
+  const showSymptomData = !isExplicitlyOff('symptoms');
   const customCategories = useMemo(
     () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
     [allCustomCategories, hiddenCustomCategories]
@@ -632,7 +636,8 @@ const Reports = () => {
                   sleepAnalyticsData={sleepAnalyticsData}
                   medications={medications}
                   medicationEntries={medicationEntries}
-                  symptomEntries={symptomEntries}
+                  symptomEntries={showSymptomData ? symptomEntries : []}
+                  showSymptoms={showSymptomData}
                   injections={injections}
                   titrationSteps={titrationSteps}
                 />
@@ -642,13 +647,17 @@ const Reports = () => {
           </FeatureRoute>
         );
       case 'symptoms-reports':
+        // Reached by address while Symptoms is off, it says so instead of
+        // showing the report, as Medications does.
         return (
-          <div className="space-y-6">
-            <ChartErrorBoundary>
-              <SymptomsReport startDate={startDate} endDate={endDate} />
-            </ChartErrorBoundary>
-            {renderPinnedCustomReports('symptoms')}
-          </div>
+          <FeatureRoute feature="symptoms">
+            <div className="space-y-6">
+              <ChartErrorBoundary>
+                <SymptomsReport startDate={startDate} endDate={endDate} />
+              </ChartErrorBoundary>
+              {renderPinnedCustomReports('symptoms')}
+            </div>
+          </FeatureRoute>
         );
       default:
         return null;

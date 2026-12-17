@@ -24,6 +24,7 @@ import { clearBackgroundWater } from '../services/backgroundWater';
 import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import {
   cancelChallengeWeekNotifications,
@@ -115,6 +116,16 @@ export function useAuth() {
           addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
         }
       );
+      // The ongoing symptom episode nudges name the previous account's
+      // symptoms and carry only the server, so they go here too, with the
+      // lists the Symptoms switch held back, in their own queue before any
+      // await.
+      void cancelSymptomNudgesForAccountChange().catch((err: unknown) => {
+        addLog(
+          `Failed to cancel the symptom episode nudges: ${err}`,
+          'WARNING'
+        );
+      });
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and
       // stay with the account that made them.

@@ -143,4 +143,30 @@ describe('ReportsControls', () => {
     rerender(controls());
     expect(fastingPill()).toBeInTheDocument();
   });
+
+  const symptomsPill = () => screen.queryByRole('button', { name: 'Symptoms' });
+
+  it('shows the Symptoms pill only while symptoms is on (or its choice is loading)', () => {
+    const { rerender } = render(controls());
+    expect(symptomsPill()).toBeInTheDocument();
+
+    setWebFeatureChoices(undefined);
+    rerender(controls());
+    expect(symptomsPill()).toBeInTheDocument();
+
+    setWebFeatureChoices({ symptoms: false });
+    rerender(controls());
+    expect(symptomsPill()).not.toBeInTheDocument();
+    expect(medicationsPill()).toBeInTheDocument();
+  });
+
+  it("shows the Symptoms pill to someone acting for the owner, whatever the owner's choice", () => {
+    setWebFeatureChoices({ symptoms: false });
+    const { rerender } = render(controls());
+    expect(symptomsPill()).not.toBeInTheDocument();
+
+    mockActingOnBehalf = true;
+    rerender(controls());
+    expect(symptomsPill()).toBeInTheDocument();
+  });
 });

@@ -186,6 +186,8 @@ The **Medications** tab (*Medications Report* — "Analyze dose correlations, si
 
 While Medications is turned off on the website (**Settings → Features**), the **Medications** button leaves Reports, and a link to this report shows a notice that offers to turn Medications back on instead. Your **Customize Charts** choices are kept. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
+The parts built from your symptom logs (**Reported Side-Effects**, the nausea chart, the symptom & side-effect correlations, the severity columns of the CSV, the *Symptoms* column of the *Medication Log* and the symptoms in the printed report) leave this report once you have turned Symptoms off on the website (**Settings → Features**); your **Customize Charts** choices for them are kept. Someone viewing your reports from their own account still sees them, as their permissions allow.
+
 - - -
 
 ### Symptoms
@@ -203,6 +205,8 @@ The **Symptoms** tab reads the episodes you logged in [Symptom Tracking](/featur
 | **Export CSV**, **Print for a doctor** | The rows as a file, or a clean page to hand to a clinician |
 
 The menstrual-phase row leaves the list while cycle tracking is off in **Settings → Features**.
+
+While Symptoms is turned off on the website (**Settings → Features**), the **Symptoms** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
 ### Oral care
 
@@ -225,6 +229,8 @@ The **Custom** tab (web only) lets you build your own chart instead of waiting f
   - estimated **expenditure** and raw scale **weight**,
   - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
   - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+
+  Metrics of a feature turned off in **Settings → Features** (fasting hours, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
 
   Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
 - **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, a 7-point average or an exponential average; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
