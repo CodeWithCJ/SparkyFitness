@@ -1,7 +1,10 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
-import { normalizeBarcode } from '../utils/foodUtils.js';
+import {
+  assertCustomNutrientAmounts,
+  normalizeBarcode,
+} from '../utils/foodUtils.js';
 import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   buildSqlSearch,
@@ -184,6 +187,7 @@ function sanitizeNutrientFields(data: Record<string, NutrientValue>) {
       data[field] = sanitizeNumeric(data[field], field);
     }
   }
+  assertCustomNutrientAmounts(data.custom_nutrients);
 }
 const HEALTH_SCORE_INPUT_KEYS = [
   'fruit_veg_legume_percent',
@@ -1800,6 +1804,7 @@ async function createFoodsInBulk(
         totalFoodsCreated++;
       }
       for (const variant of food.variants) {
+        assertCustomNutrientAmounts(variant.custom_nutrients);
         const variantIsDefault = sanitizeBoolean(variant.is_default) ?? true;
         // When overwriting, reuse a variant with the same serving so existing
         // diary entries (which reference the variant id) keep their nutrition.
@@ -2123,6 +2128,7 @@ async function updateFoodVariantNutrition(
   userId: string,
   nutritionData: FoodVariantInput
 ) {
+  assertCustomNutrientAmounts(nutritionData.custom_nutrients);
   const client = await getClient(userId);
   try {
     // One transaction with the grade clear, as in updateFoodVariant.

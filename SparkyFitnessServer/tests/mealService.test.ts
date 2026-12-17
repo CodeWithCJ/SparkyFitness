@@ -496,6 +496,14 @@ describe('mealService validation', () => {
       ['a missing quantity', { quantity: undefined as unknown as number }],
       ['negative calories', { quantity: 1, calories: -100 }],
       ['infinite protein', { quantity: 1, protein: '1e999' }],
+      [
+        'a negative custom nutrient',
+        { quantity: 1, custom_nutrients: { Magnesium: -1 } },
+      ],
+      [
+        'an infinite custom nutrient',
+        { quantity: 1, custom_nutrients: { Magnesium: '1e999' } },
+      ],
     ])('rejects an ingredient with %s', async (_label, values) => {
       await expect(
         mealService.createMeal('user-1', {
