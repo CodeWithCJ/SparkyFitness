@@ -52,18 +52,32 @@ DECLARE
         e.value::numeric < 0 OR abs(e.value::numeric) > 1.7976931348623157e308
       WHEN 'string' THEN COALESCE((
         SELECT m[2] IS NOT NULL OR m[3] IS NOT NULL
-            OR (m[4]::numeric <> 0 AND (
+            OR (n.sig <> '' AND (
                   m[1] = '-'
                OR CASE
-                    WHEN length(ltrim(COALESCE(m[5], '0'), '+-0')) > 4
-                      THEN COALESCE(m[5], '') NOT LIKE '-%'
-                    ELSE m[4]::numeric * power(10::numeric, COALESCE(m[5], '0')::int)
-                         > 1.7976931348623157e308
+                    WHEN length(n.exp_digits) > 18 THEN NOT n.exp_negative
+                    ELSE k.position > 309 OR (k.position = 309
+                      AND ('0.' || left(n.sig, 25))::numeric > 0.17976931348623157)
                   END))
           FROM regexp_match(
                  regexp_replace(e.value #>> '{}', '^["'']|["'']$', '', 'g'),
-                 '^\s*([+-]?)(?:(Infinity)|(NaN)|(\d+\.?\d*|\.\d+)(?:[eE]([+-]?\d+))?)'
+                 '^\s*([+-]?)(?:(Infinity)|(NaN)|(?:(\d+)\.?(\d*)|\.(\d+))(?:[eE]([+-]?\d+))?)'
                ) AS m
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(m[4], '') AS int_part,
+                   ltrim(COALESCE(m[4], '') || COALESCE(m[5], m[6], ''), '0') AS sig,
+                   length(COALESCE(m[4], '') || COALESCE(m[5], m[6], '')) AS digit_count,
+                   ltrim(ltrim(COALESCE(m[7], ''), '+-'), '0') AS exp_digits,
+                   COALESCE(m[7], '') LIKE '-%' AS exp_negative
+          ) n
+          -- The value is 0.<sig> x 10^position; only short texts are cast.
+          CROSS JOIN LATERAL (
+            SELECT length(n.int_part) - (n.digit_count - length(n.sig))
+                   + CASE WHEN length(n.exp_digits) > 18 THEN 0
+                          ELSE COALESCE(NULLIF(n.exp_digits, ''), '0')::bigint
+                               * CASE WHEN n.exp_negative THEN -1 ELSE 1 END
+                     END AS position
+          ) k
       ), false)
       ELSE false
     END
