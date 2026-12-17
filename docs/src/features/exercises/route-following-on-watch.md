@@ -53,4 +53,3 @@ If your Garmin account is linked, open a saved route and press **Send to Garmin*
 - Garmin does not document its course format. If a send fails or the course looks wrong on the watch, tell us which watch you use.
 
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.
->>>>>>> 3406749da (docs: describe sending a route to Garmin)
