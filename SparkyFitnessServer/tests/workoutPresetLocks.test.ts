@@ -114,4 +114,23 @@ describe('workout preset lock keys', () => {
     await expect(first).resolves.toBe('first');
     expect(getClient).toHaveBeenCalledTimes(1);
   });
+
+  it('gates keyless plan writes through the same concurrency slot', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const first = withWorkoutPresetSessionLocks('user-2', [], async () => {
+      await gate;
+      return 'first';
+    });
+
+    await expect(
+      withWorkoutPresetSessionLocks('user-2', [], async () => 'second')
+    ).rejects.toMatchObject({ status: 429 });
+
+    finish();
+    await expect(first).resolves.toBe('first');
+    expect(getClient).not.toHaveBeenCalled();
+  });
 });

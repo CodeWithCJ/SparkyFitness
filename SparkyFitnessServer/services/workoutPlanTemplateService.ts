@@ -971,43 +971,45 @@ async function deleteWorkoutPlanTemplate(
     );
   }
   try {
-    // Delete future associated exercise entries, and decouple past ones via ON DELETE SET NULL
-    log(
-      'info',
-      `deleteWorkoutPlanTemplate service - Deleting future associated exercise entries for template ${templateId}`
-    );
-    const today = await resolveTemplateStartDay(userId);
-    // Removing the generated entries and the plan itself happens in one
-    // transaction so a failure cannot delete the diary rows and keep the plan.
-    const client = await getClient(userId); // User-specific operation
-    let deleted;
-    try {
-      await client.query('BEGIN');
-      await deleteExerciseEntriesByTemplateIdWithClient(
-        client,
-        templateId,
-        userId,
-        today
+    return await withWorkoutPresetSessionLocks(userId, [], async () => {
+      // Delete future associated exercise entries, and decouple past ones via ON DELETE SET NULL
+      log(
+        'info',
+        `deleteWorkoutPlanTemplate service - Deleting future associated exercise entries for template ${templateId}`
       );
-      deleted = await deleteWorkoutPlanTemplateWithClient(
-        client,
-        templateId,
-        userId
-      );
-      await client.query('COMMIT');
-    } catch (txError) {
-      await client.query('ROLLBACK');
-      throw txError;
-    } finally {
-      client.release();
-    }
-    if (!deleted) {
-      throw new Error(
-        'Workout plan template not found or could not be deleted.'
-      );
-    }
-    log('info', `Workout plan template ${templateId} deleted successfully.`);
-    return { message: 'Workout plan template deleted successfully.' };
+      const today = await resolveTemplateStartDay(userId);
+      // Removing the generated entries and the plan itself happens in one
+      // transaction so a failure cannot delete the diary rows and keep the plan.
+      const client = await getClient(userId); // User-specific operation
+      let deleted;
+      try {
+        await client.query('BEGIN');
+        await deleteExerciseEntriesByTemplateIdWithClient(
+          client,
+          templateId,
+          userId,
+          today
+        );
+        deleted = await deleteWorkoutPlanTemplateWithClient(
+          client,
+          templateId,
+          userId
+        );
+        await client.query('COMMIT');
+      } catch (txError) {
+        await client.query('ROLLBACK');
+        throw txError;
+      } finally {
+        client.release();
+      }
+      if (!deleted) {
+        throw new Error(
+          'Workout plan template not found or could not be deleted.'
+        );
+      }
+      log('info', `Workout plan template ${templateId} deleted successfully.`);
+      return { message: 'Workout plan template deleted successfully.' };
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log(

@@ -174,12 +174,18 @@ async function withAdvisorySessionLocks<T>(
   keys: readonly string[],
   run: (context: WorkoutPresetSessionLockContext) => Promise<T>
 ): Promise<T> {
-  if (keys.length === 0) {
-    return run({ client: null, heldLockKeys: [] });
-  }
+  // Every plan write takes a slot, including keyless creates, before any
+  // pooled connection is checked out.
   const releaseSlot = await acquireLockedPlanSlot(
     userId === null || userId === undefined ? 'anonymous' : String(userId)
   );
+  if (keys.length === 0) {
+    try {
+      return await run({ client: null, heldLockKeys: [] });
+    } finally {
+      releaseSlot();
+    }
+  }
   let client: PoolClient | null = null;
   try {
     const lockClient = await getClient(userId);
