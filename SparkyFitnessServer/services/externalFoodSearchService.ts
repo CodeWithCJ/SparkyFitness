@@ -88,8 +88,18 @@ export async function resolveProviderCredentials(
   providerId: string | undefined,
   providerType: ProviderType
 ): Promise<ProviderCredentials> {
-  if (providerType === 'custom' && !providerId) {
-    await externalProviderService.assertActiveGlobalCustomProvider();
+  if (providerType === 'custom') {
+    // The custom source is one global admin-owned provider. An explicit
+    // providerId must identify that active row; it can never select a
+    // personal or deactivated custom row.
+    const globalProvider =
+      await externalProviderService.assertActiveGlobalCustomProvider();
+    if (!providerId) return {};
+    if (!globalProvider || globalProvider.id !== providerId) {
+      throw Object.assign(new Error('Provider not found or is inactive'), {
+        status: 400,
+      });
+    }
     return {};
   }
 
@@ -109,11 +119,6 @@ export async function resolveProviderCredentials(
   );
 
   if (!details || !details.is_active) {
-    throw Object.assign(new Error('Provider not found or is inactive'), {
-      status: 400,
-    });
-  }
-  if (providerType === 'custom' && details.provider_type !== 'custom') {
     throw Object.assign(new Error('Provider not found or is inactive'), {
       status: 400,
     });

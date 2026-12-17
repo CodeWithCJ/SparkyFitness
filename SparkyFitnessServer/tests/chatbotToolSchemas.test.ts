@@ -1096,13 +1096,23 @@ describe('strict discriminated-union validation schemas', () => {
         end_date: '2026-12-31',
       }).success
     ).toBe(false);
+    // Partial bounds (omitted start or end) are validated by the
+    // timezone-aware service against the stored plan, not against UTC today.
     expect(
       manageWorkoutPlansSchema.safeParse({
         action: 'create_workout_plan',
         plan_name: 'Far Future',
         end_date: '2099-12-31',
       }).success
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(true);
   });
 });
 
@@ -1148,6 +1158,22 @@ describe('ranged tool date limits', () => {
     expect(toolDateRangeError('2026-12-31', '2026-01-01')).toContain(
       'on or before'
     );
+  });
+
+  it('defers range checks for keywords and timestamps normalized in execute', () => {
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: 'yesterday',
+      }).success
+    ).toBe(true);
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01T00:00:00Z',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-01-01', 'yesterday')).toBeNull();
   });
 });
 

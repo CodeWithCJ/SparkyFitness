@@ -1,4 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type {
   CreateJournalEntryRequest,
@@ -23,9 +27,12 @@ export interface JournalFilters {
 
 export const useJournalEntries = (filters: JournalFilters) => {
   const { t } = useTranslation();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: journalKeys.list(filters),
-    queryFn: () => getJournalEntries(filters),
+    queryFn: ({ pageParam }) =>
+      getJournalEntries({ ...filters, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     meta: {
       errorMessage: t(
         'diary.journal.loadError',

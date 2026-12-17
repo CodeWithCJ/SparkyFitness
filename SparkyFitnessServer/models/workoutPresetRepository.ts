@@ -704,6 +704,11 @@ async function addExerciseToWorkoutPreset(
     await client.query(
       existingClient ? 'SAVEPOINT add_preset_exercise' : 'BEGIN'
     );
+    // Serialize concurrent additions to the same preset so the exercise and
+    // total-set limits cannot be exceeded by racing transactions.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `workout_preset:${workoutPresetId}`,
+    ]);
     const existingExerciseResult = await client.query<{ id: number }>(
       `SELECT id
        FROM workout_preset_exercises
@@ -729,6 +734,18 @@ async function addExerciseToWorkoutPreset(
       }
       // If no sets, proceed to add them below
     } else {
+      const exerciseCountResult = await client.query<{ count: string }>(
+        'SELECT COUNT(*) FROM workout_preset_exercises WHERE workout_preset_id = $1',
+        [workoutPresetId]
+      );
+      if (
+        parseInt(exerciseCountResult.rows[0]?.count ?? '0', 10) >=
+        EXERCISE_SESSION_MAX_EXERCISES
+      ) {
+        throw new ValidationError(
+          `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+        );
+      }
       const exerciseResult = await client.query<{ id: number }>(
         `INSERT INTO workout_preset_exercises (
           workout_preset_id,

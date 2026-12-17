@@ -1,5 +1,5 @@
 import { vi, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
-import { entryOneRepMaxKg, todayInZone } from '@workspace/shared';
+import { addDays, entryOneRepMaxKg, todayInZone } from '@workspace/shared';
 import { buildExerciseTools } from '../ai/tools/exerciseTools.js';
 import exerciseService from '../services/exerciseService.js';
 import workoutPresetService from '../services/workoutPresetService.js';
@@ -5205,7 +5205,7 @@ describe('get_exercise_progress (manage action)', () => {
     expect(exerciseService.getExerciseProgressData).toHaveBeenCalledWith(
       'user-1',
       EXERCISE_ID,
-      todayInZone('UTC'),
+      addDays(todayInZone('UTC'), -365),
       todayInZone('UTC')
     );
   });

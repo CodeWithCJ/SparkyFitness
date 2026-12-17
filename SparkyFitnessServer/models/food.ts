@@ -1776,6 +1776,75 @@ async function createFoodsInBulk(
       variant: BulkImportFoodData;
       isDefault: boolean;
     }[] = [];
+    const pendingVariantIndexByKey = new Map<string, number>();
+    const OVERWRITE_NUTRIENT_FIELDS: (keyof BulkImportFoodData)[] = [
+      'calories',
+      'protein',
+      'carbs',
+      'fat',
+      'saturated_fat',
+      'polyunsaturated_fat',
+      'monounsaturated_fat',
+      'trans_fat',
+      'cholesterol',
+      'sodium',
+      'potassium',
+      'dietary_fiber',
+      'sugars',
+      'vitamin_a',
+      'vitamin_c',
+      'calcium',
+      'iron',
+      'caffeine_mg',
+      'water_ml',
+      'alcohol_g',
+      'abv_percent',
+    ];
+    const mergePendingVariant = (
+      target: BulkImportFoodData,
+      incoming: BulkImportFoodData
+    ): BulkImportFoodData => {
+      const merged: BulkImportFoodData = { ...target };
+      for (const field of OVERWRITE_NUTRIENT_FIELDS) {
+        if (sanitizeNumeric(incoming[field] as NumericInput) !== null) {
+          (merged as unknown as Record<string, unknown>)[field] =
+            incoming[field];
+        }
+      }
+      if (sanitizeGlycemicIndex(incoming.glycemic_index) !== null) {
+        merged.glycemic_index = incoming.glycemic_index;
+      }
+      if (
+        incoming.custom_nutrients !== undefined &&
+        incoming.custom_nutrients !== null
+      ) {
+        merged.custom_nutrients = incoming.custom_nutrients;
+      }
+      if (sanitizeAddedSugars(incoming.added_sugars) !== null) {
+        merged.added_sugars = incoming.added_sugars;
+      }
+      return merged;
+    };
+    const queuePendingVariant = ({
+      foodId,
+      variant,
+      isDefault,
+    }: {
+      foodId: string;
+      variant: BulkImportFoodData;
+      isDefault: boolean;
+    }) => {
+      const key = `${foodId}|${sanitizeNumeric(variant.serving_size) ?? ''}|${variant.serving_unit ?? ''}`;
+      const existingIndex = pendingVariantIndexByKey.get(key);
+      if (existingIndex !== undefined) {
+        const existing = pendingVariantInserts[existingIndex]!;
+        existing.variant = mergePendingVariant(existing.variant, variant);
+        existing.isDefault = isDefault;
+        return;
+      }
+      pendingVariantIndexByKey.set(key, pendingVariantInserts.length);
+      pendingVariantInserts.push({ foodId, variant, isDefault });
+    };
     const existingFoodsToUpdate = foodsToCreate.filter((food) =>
       existingFoodIdByKey.has(`${food.name}|${brandKey(food.brand)}`)
     );
@@ -1912,7 +1981,7 @@ async function createFoodsInBulk(
           );
           totalVariantsCreated++;
         } else {
-          pendingVariantInserts.push({
+          queuePendingVariant({
             foodId: existingFoodId,
             variant,
             isDefault: variantIsDefault,
@@ -1996,7 +2065,7 @@ async function createFoodsInBulk(
           -1
         );
         food.variants.forEach((variant, variantIndex) => {
-          pendingVariantInserts.push({
+          queuePendingVariant({
             foodId,
             variant,
             isDefault: variantIndex === lastDefaultIndex,
@@ -2084,7 +2153,11 @@ async function createFoodsInBulk(
     const IMAGE_PHASE_MAX_BYTES = 50 * 1024 * 1024;
     const deadlineAt = Date.now() + IMAGE_PHASE_DEADLINE_MS;
     const imageBudget = { remainingBytes: IMAGE_PHASE_MAX_BYTES };
-    const localizedUpdates: { foodId: string; images: unknown }[] = [];
+    const localizedUpdates: {
+      foodId: string;
+      originalImages: unknown;
+      images: string[];
+    }[] = [];
     for (
       let i = 0;
       i < pendingImageLocalization.length;
@@ -2106,7 +2179,11 @@ async function createFoodsInBulk(
               budget: imageBudget,
             });
             if (localized) {
-              localizedUpdates.push({ foodId, images: localized });
+              localizedUpdates.push({
+                foodId,
+                originalImages: images,
+                images: localized,
+              });
             }
           } catch (imageError) {
             const message =
@@ -2122,16 +2199,45 @@ async function createFoodsInBulk(
       );
     }
     if (localizedUpdates.length > 0) {
-      const imageClient = await getClient(userId);
+      let imageClient: PoolClient | null = null;
       try {
-        for (const { foodId, images } of localizedUpdates) {
-          await imageClient.query(
-            'UPDATE foods SET images = $1::jsonb WHERE id = $2',
-            [JSON.stringify(images), foodId]
-          );
+        const writeClient = await getClient(userId);
+        imageClient = writeClient;
+        for (const { foodId, originalImages, images } of localizedUpdates) {
+          try {
+            const write = await writeClient.query(
+              'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+              [
+                JSON.stringify(images),
+                foodId,
+                JSON.stringify(toImageArray(originalImages)),
+              ]
+            );
+            if (write.rowCount === 0) {
+              log(
+                'debug',
+                `[food] Images for ${foodId} changed before localization finished; keeping the newer value.`
+              );
+            }
+          } catch (writeError) {
+            const message =
+              writeError instanceof Error
+                ? writeError.message
+                : String(writeError);
+            log(
+              'warn',
+              `[food] Bulk image write-back failed for ${foodId}: ${message}`
+            );
+          }
         }
+      } catch (clientError) {
+        const message =
+          clientError instanceof Error
+            ? clientError.message
+            : String(clientError);
+        log('warn', `[food] Bulk image write-back skipped: ${message}`);
       } finally {
-        imageClient.release();
+        imageClient?.release();
       }
     }
 

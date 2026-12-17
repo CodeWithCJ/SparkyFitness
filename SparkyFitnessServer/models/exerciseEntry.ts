@@ -2852,19 +2852,36 @@ async function getExerciseCalorieEntryRowsRange(
                 COALESCE(steps, 0)::int AS steps,
                 ROW_NUMBER() OVER (
                   PARTITION BY entry_date ORDER BY created_at ASC, id ASC
-                ) AS rn
+                ) AS rn,
+                COUNT(*) OVER (PARTITION BY entry_date) AS day_entry_count
          FROM exercise_entries
          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
        )
        SELECT id, entry_date, entry_time, duration_minutes, calories_burned,
               calories_applied, source, exercise_name, category,
-              exercise_preset_entry_id, steps
+              exercise_preset_entry_id, steps, day_entry_count
        FROM ranked
        WHERE rn <= $4
        ORDER BY entry_date ASC, rn ASC`,
       [userId, startDate, endDate, CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY]
     );
-    return result.rows as ExerciseCalorieEntryRow[];
+    const rows = result.rows as Array<
+      ExerciseCalorieEntryRow & { day_entry_count?: number | string }
+    >;
+    const overflow = rows.find(
+      (row) =>
+        Number(row.day_entry_count ?? 0) >
+        CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY
+    );
+    if (overflow) {
+      throw Object.assign(
+        new Error(
+          `Calorie-burn deduplication supports at most ${CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY} exercise entries per day; ${overflow.entry_date} has ${overflow.day_entry_count}.`
+        ),
+        { status: 400 }
+      );
+    }
+    return rows.map(({ day_entry_count: _dayEntryCount, ...row }) => row);
   } finally {
     client.release();
   }

@@ -88,6 +88,57 @@ describe('customFoodSourceRepository transactions', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it('updates only when the expected updatedAt still matches', async () => {
+    const query = vi.fn(async (sql: string, _params?: unknown[]) => {
+      if (sql.startsWith('UPDATE custom_food_source_config')) {
+        return { rows: [{ id: 1, name: 'Food DB' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT id FROM external_data_providers')) {
+        return { rows: [{ id: 'provider-1' }] };
+      }
+      return { rows: [] };
+    });
+    const { release } = mockClient(query);
+
+    const row = await customFoodSourceRepository.saveConfigWithGlobalProvider(
+      CONFIG,
+      { name: 'Food DB', adminUserId: 'admin-1' },
+      { expectedUpdatedAt: '2026-12-16T12:00:00.123Z' }
+    );
+
+    expect(row).toMatchObject({ id: 1 });
+    const updateCall = query.mock.calls.find(([sql]) =>
+      String(sql).startsWith('UPDATE custom_food_source_config')
+    );
+    expect(updateCall?.[0]).toContain(
+      "date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $12::timestamptz)"
+    );
+    expect(updateCall?.[1]?.at(-1)).toBe('2026-12-16T12:00:00.123Z');
+    expect(query).toHaveBeenCalledWith('COMMIT');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('returns a 409 conflict and rolls back when the version changed during the write', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.startsWith('UPDATE custom_food_source_config')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [] };
+    });
+    const { release } = mockClient(query);
+
+    await expect(
+      customFoodSourceRepository.saveConfigWithGlobalProvider(
+        CONFIG,
+        { name: 'Food DB', adminUserId: 'admin-1' },
+        { expectedUpdatedAt: '2026-12-16T12:00:00.123Z' }
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    expect(query).toHaveBeenCalledWith('ROLLBACK');
+    expect(query).not.toHaveBeenCalledWith('COMMIT');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('deletes config and global provider in one committed transaction', async () => {
     const query = vi.fn(async (sql: string) => {
       if (sql.startsWith('DELETE FROM')) return { rowCount: 1 };

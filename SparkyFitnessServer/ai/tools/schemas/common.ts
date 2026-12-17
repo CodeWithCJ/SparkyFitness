@@ -172,11 +172,22 @@ export function toolDateRangeSpanDays(
 }
 
 /** Returns a validation message when a date range is invalid or too wide. */
+const CANONICAL_DAY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
 export function toolDateRangeError(
   startDate: string,
   endDate: string,
   maxDays: number = MAX_TOOL_DATE_RANGE_DAYS
 ): string | null {
+  // Keywords and timestamps are normalized against the user's timezone in
+  // execute(); leave their bounds for the handler instead of rejecting a
+  // valid request at the published-schema layer.
+  if (
+    !CANONICAL_DAY_REGEX.test(startDate) ||
+    !CANONICAL_DAY_REGEX.test(endDate)
+  ) {
+    return null;
+  }
   if (startDate > endDate) {
     return 'start_date must be on or before end_date.';
   }

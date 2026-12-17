@@ -69,9 +69,15 @@ const DOWNLOAD_CONCURRENCY = 4;
  *
  * @returns the localized array, or null when nothing needed changing.
  */
+interface LocalizeImagesBudget {
+  remainingBytes: number;
+  /** Settles when the download holding a reservation has refunded it. */
+  inFlight?: Set<Promise<void>>;
+}
+
 interface LocalizeImagesOptions {
   deadlineAt?: number;
-  budget?: { remainingBytes: number };
+  budget?: LocalizeImagesBudget;
 }
 
 async function localizeImages(
@@ -101,6 +107,10 @@ async function localizeImages(
     );
   }
 
+  const budget = options.budget;
+  if (budget && !budget.inFlight) budget.inFlight = new Set();
+  const inFlight = budget?.inFlight;
+
   for (let i = 0; i < targets.length; i += DOWNLOAD_CONCURRENCY) {
     if (options.deadlineAt !== undefined && Date.now() >= options.deadlineAt) {
       log(
@@ -109,58 +119,98 @@ async function localizeImages(
       );
       break;
     }
-    if (options.budget && options.budget.remainingBytes <= 0) {
-      log(
-        'warn',
-        `[imageLocalizer] ${domain}/${entityId} image byte budget exhausted; remaining URLs kept as-is`
-      );
-      break;
+    if (budget) {
+      // Another concurrent localizeImages call may be holding the remaining
+      // budget. Wait for its failed/partial download to refund before deciding
+      // the pool is exhausted.
+      while (budget.remainingBytes <= 0) {
+        if (
+          (options.deadlineAt !== undefined &&
+            Date.now() >= options.deadlineAt) ||
+          !inFlight ||
+          inFlight.size === 0
+        ) {
+          break;
+        }
+        await Promise.race(Array.from(inFlight));
+      }
+      if (
+        options.deadlineAt !== undefined &&
+        Date.now() >= options.deadlineAt
+      ) {
+        log(
+          'warn',
+          `[imageLocalizer] ${domain}/${entityId} image deadline reached; remaining URLs kept as-is`
+        );
+        break;
+      }
+      if (budget.remainingBytes <= 0) {
+        log(
+          'warn',
+          `[imageLocalizer] ${domain}/${entityId} image byte budget exhausted; remaining URLs kept as-is`
+        );
+        break;
+      }
     }
     const batch = targets.slice(i, i + DOWNLOAD_CONCURRENCY);
     await Promise.all(
       batch.map(async ({ image, index }) => {
-        if (
-          options.deadlineAt !== undefined &&
-          Date.now() >= options.deadlineAt
-        ) {
-          return;
-        }
-        let reservation: number | undefined;
-        if (options.budget) {
-          if (options.budget.remainingBytes <= 0) {
+        for (;;) {
+          if (
+            options.deadlineAt !== undefined &&
+            Date.now() >= options.deadlineAt
+          ) {
             return;
           }
-          reservation = Math.min(
-            options.budget.remainingBytes,
-            MAX_IMAGE_BYTES
-          );
-          options.budget.remainingBytes -= reservation;
-        }
-        let consumed = 0;
-        try {
-          const hasOptions =
-            options.deadlineAt !== undefined || options.budget !== undefined;
-          localized[index] = hasOptions
-            ? await downloadImage(image, entityId, domain, {
-                deadlineAt: options.deadlineAt,
-                maxBytes: reservation ?? MAX_IMAGE_BYTES,
-                onBytes: (bytes) => {
-                  consumed += bytes;
-                },
-              })
-            : await downloadImage(image, entityId, domain);
-          changed = true;
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          log(
-            'warn',
-            `[imageLocalizer] Keeping remote URL for ${domain}/${entityId}; download failed: ${message}`
-          );
-        } finally {
-          if (options.budget && reservation !== undefined) {
-            options.budget.remainingBytes += reservation - consumed;
+          let reservation: number | undefined;
+          if (budget) {
+            if (budget.remainingBytes <= 0) {
+              if (!inFlight || inFlight.size === 0) return;
+              await Promise.race(Array.from(inFlight));
+              continue;
+            }
+            reservation = Math.min(budget.remainingBytes, MAX_IMAGE_BYTES);
+            budget.remainingBytes -= reservation;
           }
+          let settle: (() => void) | undefined;
+          const slot =
+            budget && inFlight
+              ? new Promise<void>((resolve) => {
+                  settle = resolve;
+                })
+              : undefined;
+          if (slot && inFlight) inFlight.add(slot);
+          let consumed = 0;
+          try {
+            const hasOptions =
+              options.deadlineAt !== undefined || budget !== undefined;
+            localized[index] = hasOptions
+              ? await downloadImage(image, entityId, domain, {
+                  deadlineAt: options.deadlineAt,
+                  maxBytes: reservation ?? MAX_IMAGE_BYTES,
+                  onBytes: (bytes) => {
+                    consumed += bytes;
+                  },
+                })
+              : await downloadImage(image, entityId, domain);
+            changed = true;
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            log(
+              'warn',
+              `[imageLocalizer] Keeping remote URL for ${domain}/${entityId}; download failed: ${message}`
+            );
+          } finally {
+            if (budget && reservation !== undefined) {
+              budget.remainingBytes += reservation - consumed;
+            }
+            if (slot && inFlight) {
+              inFlight.delete(slot);
+              settle?.();
+            }
+          }
+          return;
         }
       })
     );

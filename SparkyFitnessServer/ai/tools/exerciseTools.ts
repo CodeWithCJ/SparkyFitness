@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import {
   RIR_MAX,
+  addDays,
   EXERCISE_ENTRY_MAX_SETS,
   entryOneRepMaxKg,
   isPlannedEntryRow,
@@ -984,6 +985,28 @@ function exerciseDateRange(
   return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
+// Progress defaults to a year of history instead of a single day: a new
+// chat otherwise reports no progress for any exercise despite stored workouts.
+function exerciseProgressDateRange(
+  query: {
+    date?: string;
+    start_date?: string;
+    end_date?: string;
+  },
+  tz: string
+): { startDate: string; endDate: string; error?: string } {
+  const today = todayInZone(tz);
+  const date = query.date || undefined;
+  const endDate =
+    date || query.end_date || (query.start_date ? query.start_date : today);
+  const startDate =
+    date ||
+    query.start_date ||
+    addDays(endDate, -(MAX_TOOL_DATE_RANGE_DAYS - 1));
+  const error = toolDateRangeError(startDate, endDate);
+  return error ? { startDate, endDate, error } : { startDate, endDate };
+}
+
 // Renders a row's bare-DATE entry_date as a calendar-day string for JSON
 // output. entry_date is nullable; NULL stays JSON null, not the string "null".
 function projectEntryDate<T extends { entry_date?: unknown }>(row: T) {
@@ -1475,7 +1498,7 @@ async function getExerciseProgress(
   },
   tz: string
 ): Promise<PaginatedResult<ProgressDay>> {
-  const range = exerciseDateRange(params, tz);
+  const range = exerciseProgressDateRange(params, tz);
   if (range.error) throw new ValidationError(range.error);
   let exerciseId = params.exercise_id;
   if (!exerciseId && params.exercise_name) {
@@ -3068,7 +3091,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             }
 
             case 'get_exercise_progress': {
-              const range = exerciseDateRange(
+              const range = exerciseProgressDateRange(
                 {
                   start_date: args.start_date,
                   end_date: args.end_date,

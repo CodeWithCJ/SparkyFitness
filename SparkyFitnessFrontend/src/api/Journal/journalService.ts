@@ -17,6 +17,7 @@ export const getJournalEntries = (
       category: filters.category,
       search: filters.search,
       limit: filters.limit,
+      cursor: filters.cursor,
     },
   });
 

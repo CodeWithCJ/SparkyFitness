@@ -30,9 +30,11 @@ function planDateRangeError(value: {
   start_date?: string;
   end_date?: string;
 }): string | null {
-  if (!value.end_date) return null;
-  const start = value.start_date ?? new Date().toISOString().slice(0, 10);
-  return toolDateRangeError(start, value.end_date);
+  // Omitted/partial bounds are resolved against the active profile's
+  // timezone and the stored plan in the service. Defer them instead of
+  // assuming UTC today or validating an update's end date against today.
+  if (!value.start_date || !value.end_date) return null;
+  return toolDateRangeError(value.start_date, value.end_date);
 }
 
 function refinePlanDateRange(

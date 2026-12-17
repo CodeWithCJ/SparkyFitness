@@ -33,12 +33,11 @@ async function getJournalEntries(
       `Date range cannot exceed ${JOURNAL_MAX_RANGE_DAYS} days.`
     );
   }
-  const entries = await journalRepository.listJournalEntries(
-    userId,
-    authenticatedUserId,
-    { ...filters, startDate, endDate }
-  );
-  return { entries };
+  return journalRepository.listJournalEntries(userId, authenticatedUserId, {
+    ...filters,
+    startDate,
+    endDate,
+  });
 }
 
 async function createJournalEntry(

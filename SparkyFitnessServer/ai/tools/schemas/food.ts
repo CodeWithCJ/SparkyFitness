@@ -3,6 +3,7 @@ import { NOTES_MAX_LENGTH, barcodeValueSchema } from '@workspace/shared';
 import {
   dateSchema,
   flagSchema,
+  toolDateRangeError,
   goalNumber,
   optionalDateSchema,
   optionalEntryTimeSchema,
@@ -851,7 +852,13 @@ const getNutritionalSummarySchema = z
       withDayNote('End date for the summary range')
     ),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 const getWaterHistorySchema = z
   .object({
@@ -863,7 +870,14 @@ const getWaterHistorySchema = z
       .optional()
       .describe(withDayNote('End date for the history range')),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.start_date || !value.end_date) return;
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 export const manageFoodSchema = z.discriminatedUnion('action', [
   searchFoodSchema,

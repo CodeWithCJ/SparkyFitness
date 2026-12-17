@@ -7001,8 +7001,10 @@ describe('get_water_history', () => {
       { entry_date: new Date(2026, 5, 11), total_ml: '1800' },
     ]);
 
+    const today = todayInZone('UTC');
+    const start = addDays(today, -7);
     const result = await tools.sparky_manage_food.execute!(
-      { action: 'get_water_history', start_date: '2026-06-10' },
+      { action: 'get_water_history', start_date: start },
       opts
     );
 
@@ -7011,7 +7013,7 @@ describe('get_water_history', () => {
     );
     expect(
       measurementRepository.getWaterTotalsByDateRange
-    ).toHaveBeenCalledWith('user-1', '2026-06-10', undefined);
+    ).toHaveBeenCalledWith('user-1', start, today);
   });
 
   it('converts totals to oz when the user prefers it', async () => {
@@ -7024,12 +7026,16 @@ describe('get_water_history', () => {
       { entry_date: new Date(2026, 5, 10), total_ml: '591' },
     ]);
 
+    const today = todayInZone('UTC');
     const result = await tools.sparky_manage_food.execute!(
       { action: 'get_water_history' },
       opts
     );
 
     expect(result).toBe('# Water Intake History\n\n**2026-06-10**: 20 oz');
+    expect(
+      measurementRepository.getWaterTotalsByDateRange
+    ).toHaveBeenCalledWith('user-1', addDays(today, -365), today);
   });
 });
 

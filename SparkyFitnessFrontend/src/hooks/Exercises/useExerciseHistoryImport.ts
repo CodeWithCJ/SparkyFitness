@@ -18,6 +18,8 @@ import {
   parseCsv,
   suggestHeaderMapping,
   MAX_CSV_FILE_SIZE_BYTES,
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   isDayString,
   type DecimalFormat,
   type CsvFormatOptions,
@@ -67,6 +69,40 @@ interface ImportError {
   details?: {
     failedEntries?: FailedEntry[];
   };
+}
+
+/** Splits entries so each request stays under the server's row and nested-item caps. */
+export function buildExerciseHistoryImportBatches(
+  entries: HistoryImportEntry[]
+): HistoryImportEntry[][] {
+  const batches: HistoryImportEntry[][] = [];
+  let current: HistoryImportEntry[] = [];
+  let nestedItems = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      batches.push(current);
+      current = [];
+      nestedItems = 0;
+    }
+  };
+  for (const entry of entries) {
+    const entryNested =
+      (Array.isArray(entry.sets) ? entry.sets.length : 0) +
+      (Array.isArray(entry.activity_details)
+        ? entry.activity_details.length
+        : 0);
+    if (
+      current.length >= EXERCISE_IMPORT_MAX_ROWS ||
+      (current.length > 0 &&
+        nestedItems + entryNested > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS)
+    ) {
+      flush();
+    }
+    current.push(entry);
+    nestedItems += entryNested;
+  }
+  flush();
+  return batches;
 }
 
 const dropdownFields = new Set([
@@ -530,12 +566,19 @@ export function useExerciseHistoryImport(
     }
 
     setLoading(true);
+    const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
+      ...entry,
+      entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
+    }));
+    const batches = buildExerciseHistoryImportBatches(entries);
+    let completedEntries = 0;
+    let completedBatches = 0;
     try {
-      const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
-        ...entry,
-        entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
-      }));
-      await importAsCsv(entries);
+      for (const batch of batches) {
+        await importAsCsv(batch);
+        completedEntries += batch.length;
+        completedBatches += 1;
+      }
       onImportComplete();
     } catch (error: unknown) {
       const importError = error as ImportError;
@@ -549,6 +592,9 @@ export function useExerciseHistoryImport(
         });
       } else if (error instanceof Error) {
         errorMessage = error.message;
+      }
+      if (completedBatches > 0) {
+        errorMessage += ` ${completedEntries} of ${entries.length} entries were already imported from earlier batches.`;
       }
 
       toast({

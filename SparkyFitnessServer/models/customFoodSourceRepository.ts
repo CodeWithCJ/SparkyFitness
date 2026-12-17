@@ -51,10 +51,58 @@ async function getConfigRow(): Promise<CustomFoodSourceConfigRow | null> {
   }
 }
 
+function versionConflictError(): Error {
+  return Object.assign(
+    new Error(
+      'Custom food source configuration changed. Reload it and try again.'
+    ),
+    { status: 409, code: 'CUSTOM_FOOD_SOURCE_VERSION_CONFLICT' }
+  );
+}
+
 async function upsertConfigWithClient(
   client: DbClient,
-  config: CustomFoodSourceConfigUpsert
+  config: CustomFoodSourceConfigUpsert,
+  expectedUpdatedAt?: string
 ): Promise<CustomFoodSourceConfigRow> {
+  const params = [
+    config.name,
+    config.searchUrlTemplate,
+    config.method,
+    config.headersCiphertext,
+    config.headersIv,
+    config.headersAuthTag,
+    config.bodyTemplate,
+    config.resultsPath,
+    JSON.stringify(config.fieldMap),
+    config.nutritionBasis,
+    config.updatedByUserId,
+  ];
+  if (expectedUpdatedAt !== undefined) {
+    const updated = await client.query(
+      `UPDATE custom_food_source_config SET
+         name = $1,
+         search_url_template = $2,
+         method = $3,
+         headers_ciphertext = $4,
+         headers_iv = $5,
+         headers_auth_tag = $6,
+         body_template = $7,
+         results_path = $8,
+         field_map = $9::jsonb,
+         nutrition_basis = $10,
+         updated_by_user_id = $11,
+         updated_at = now()
+       WHERE id = 1
+         AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $12::timestamptz)
+       RETURNING *`,
+      [...params, expectedUpdatedAt]
+    );
+    if ((updated.rowCount ?? 0) === 0) {
+      throw versionConflictError();
+    }
+    return updated.rows[0] as CustomFoodSourceConfigRow;
+  }
   const result = await client.query(
     `INSERT INTO custom_food_source_config (
        id, name, search_url_template, method,
@@ -78,19 +126,7 @@ async function upsertConfigWithClient(
        updated_by_user_id = EXCLUDED.updated_by_user_id,
        updated_at = now()
      RETURNING *`,
-    [
-      config.name,
-      config.searchUrlTemplate,
-      config.method,
-      config.headersCiphertext,
-      config.headersIv,
-      config.headersAuthTag,
-      config.bodyTemplate,
-      config.resultsPath,
-      JSON.stringify(config.fieldMap),
-      config.nutritionBasis,
-      config.updatedByUserId,
-    ]
+    params
   );
   return result.rows[0] as CustomFoodSourceConfigRow;
 }
@@ -153,12 +189,17 @@ async function deleteGlobalCustomProviderWithClient(
 /** Publishes the config and its global provider listing in one transaction. */
 async function saveConfigWithGlobalProvider(
   config: CustomFoodSourceConfigUpsert,
-  provider: { name: string; adminUserId: string }
+  provider: { name: string; adminUserId: string },
+  options?: { expectedUpdatedAt?: string }
 ): Promise<CustomFoodSourceConfigRow> {
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
-    const row = await upsertConfigWithClient(client, config);
+    const row = await upsertConfigWithClient(
+      client,
+      config,
+      options?.expectedUpdatedAt
+    );
     await upsertGlobalProviderWithClient(client, provider);
     await client.query('COMMIT');
     return row;

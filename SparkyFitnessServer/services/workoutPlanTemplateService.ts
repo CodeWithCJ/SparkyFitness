@@ -14,8 +14,12 @@ import {
 import { log } from '../config/logging.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
 import {
+  addDays,
+  compareDays,
+  dayOfWeek,
   EXERCISE_ENTRY_MAX_SETS,
   MAX_PLAN_ASSIGNMENTS,
+  WORKOUT_PLAN_MAX_GENERATED_SETS,
   WORKOUT_PLAN_MAX_TOTAL_SETS,
 } from '@workspace/shared';
 import { toolDateRangeError } from '../ai/tools/schemas/common.js';
@@ -90,7 +94,8 @@ function countPresetSets(
 ): number {
   return (preset?.exercises ?? []).reduce(
     (total, exercise) =>
-      total + (Array.isArray(exercise.sets) ? exercise.sets.length : 0),
+      total +
+      Math.max(Array.isArray(exercise.sets) ? exercise.sets.length : 0, 1),
     0
   );
 }
@@ -114,7 +119,12 @@ function assertWorkoutPlanAssignmentBounds(
         `Each workout plan assignment may contain at most ${EXERCISE_ENTRY_MAX_SETS} sets.`
       );
     }
-    totalSets += sets.length;
+    // A standalone exercise with no planned sets still counts as one item
+    // toward the budget; a preset assignment's exercises are counted once the
+    // preset is expanded below.
+    totalSets += assignment.workout_preset_id
+      ? sets.length
+      : Math.max(sets.length, 1);
   }
   if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
     throw new Error(
@@ -127,7 +137,8 @@ async function validateAndNormalizeAssignments(
   assignments: WorkoutPlanAssignmentInput[],
   scheduleType: 'weekly' | 'sequential',
   userId: string
-): Promise<void> {
+): Promise<Map<WorkoutPlanAssignmentInput, number>> {
+  const weights = new Map<WorkoutPlanAssignmentInput, number>();
   let totalSets = 0;
   for (const assignment of assignments) {
     if (scheduleType === 'weekly') {
@@ -144,7 +155,13 @@ async function validateAndNormalizeAssignments(
     } else if (scheduleType === 'sequential') {
       assignment.day_of_week = null;
     }
-    totalSets += Array.isArray(assignment.sets) ? assignment.sets.length : 0;
+    const assignmentSets = Array.isArray(assignment.sets)
+      ? assignment.sets.length
+      : 0;
+    let weightedSets = assignment.workout_preset_id
+      ? assignmentSets
+      : Math.max(assignmentSets, 1);
+    totalSets += weightedSets;
     if (assignment.workout_preset_id) {
       const preset = await workoutPresetRepository.getWorkoutPresetById(
         assignment.workout_preset_id,
@@ -155,8 +172,11 @@ async function validateAndNormalizeAssignments(
           `Workout Preset with ID ${assignment.workout_preset_id} not found.`
         );
       }
-      totalSets += countPresetSets(preset);
+      const presetSets = countPresetSets(preset);
+      totalSets += presetSets;
+      weightedSets += presetSets;
     }
+    weights.set(assignment, weightedSets);
     if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
       throw new Error(
         `Workout plan may contain at most ${WORKOUT_PLAN_MAX_TOTAL_SETS} sets in all.`
@@ -174,6 +194,75 @@ async function validateAndNormalizeAssignments(
       }
     }
   }
+  return weights;
+}
+
+async function getAssignmentSetWeights(
+  assignments: WorkoutPlanAssignmentInput[],
+  userId: string
+): Promise<Map<WorkoutPlanAssignmentInput, number>> {
+  const weights = new Map<WorkoutPlanAssignmentInput, number>();
+  for (const assignment of assignments) {
+    const assignmentSets = Array.isArray(assignment.sets)
+      ? assignment.sets.length
+      : 0;
+    let weightedSets = assignment.workout_preset_id
+      ? assignmentSets
+      : Math.max(assignmentSets, 1);
+    if (assignment.workout_preset_id) {
+      const preset = await workoutPresetRepository.getWorkoutPresetById(
+        assignment.workout_preset_id,
+        userId
+      );
+      weightedSets += countPresetSets(preset);
+    }
+    weights.set(assignment, weightedSets);
+  }
+  return weights;
+}
+
+function assertGeneratedSetBudget(params: {
+  assignments: WorkoutPlanAssignmentInput[];
+  weights: Map<WorkoutPlanAssignmentInput, number>;
+  isActive: boolean;
+  scheduleType: 'weekly' | 'sequential';
+  entryMode: 'prompt' | 'prefill';
+  startDate: string | Date | null | undefined;
+  endDate: string | Date | null | undefined;
+  today: string;
+}): void {
+  if (
+    !params.isActive ||
+    params.scheduleType === 'sequential' ||
+    params.entryMode !== 'prefill'
+  ) {
+    return;
+  }
+  const startDay = toDayString(params.startDate) ?? params.today;
+  const endDay = toDayString(params.endDate) ?? addDays(startDay, 365);
+  const windowStart =
+    compareDays(startDay, params.today) < 0 ? params.today : startDay;
+  if (compareDays(windowStart, endDay) > 0) return;
+  const setsByWeekday = new Map<number, number>();
+  for (const assignment of params.assignments) {
+    const dow = assignment.day_of_week;
+    if (dow === null || dow === undefined || dow < 0 || dow > 6) continue;
+    const weight = params.weights.get(assignment) ?? 0;
+    setsByWeekday.set(dow, (setsByWeekday.get(dow) ?? 0) + weight);
+  }
+  let plannedSets = 0;
+  for (
+    let day = windowStart;
+    compareDays(day, endDay) <= 0;
+    day = addDays(day, 1)
+  ) {
+    plannedSets += setsByWeekday.get(dayOfWeek(day)) ?? 0;
+    if (plannedSets > WORKOUT_PLAN_MAX_GENERATED_SETS) {
+      throw new Error(
+        `Workout plan may generate at most ${WORKOUT_PLAN_MAX_GENERATED_SETS} sets in all.`
+      );
+    }
+  }
 }
 
 async function createWorkoutPlanTemplate(
@@ -189,9 +278,10 @@ async function createWorkoutPlanTemplate(
   const scheduleType = planData.schedule_type || 'sequential';
   const entryMode =
     scheduleType === 'sequential' ? 'prompt' : planData.entry_mode || 'prompt';
+  let assignmentWeights = new Map<WorkoutPlanAssignmentInput, number>();
   if (planData.assignments) {
     assertWorkoutPlanAssignmentBounds(planData.assignments);
-    await validateAndNormalizeAssignments(
+    assignmentWeights = await validateAndNormalizeAssignments(
       planData.assignments,
       scheduleType,
       userId
@@ -202,6 +292,16 @@ async function createWorkoutPlanTemplate(
     planData.currentClientDate
   );
   assertWorkoutPlanDateRange(planData.start_date, planData.end_date, today);
+  assertGeneratedSetBudget({
+    assignments: planData.assignments ?? [],
+    weights: assignmentWeights,
+    isActive: Boolean(planData.is_active),
+    scheduleType,
+    entryMode,
+    startDate: planData.start_date,
+    endDate: planData.end_date,
+    today,
+  });
   try {
     const newPlan =
       await workoutPlanTemplateRepository.createWorkoutPlanTemplate({
@@ -327,17 +427,26 @@ async function updateWorkoutPlanTemplate(
       'Changing schedule_type requires providing updated assignments.'
     );
   }
-  // Validate assignments if they are being updated
+  const scheduleType: 'weekly' | 'sequential' =
+    updateData.schedule_type ||
+    (existingTemplate?.schedule_type === 'sequential'
+      ? 'sequential'
+      : 'weekly');
+  let effectiveAssignments: WorkoutPlanAssignmentInput[];
+  let assignmentWeights: Map<WorkoutPlanAssignmentInput, number>;
   if (updateData.assignments) {
     assertWorkoutPlanAssignmentBounds(updateData.assignments);
-    const scheduleType: 'weekly' | 'sequential' =
-      updateData.schedule_type ||
-      (existingTemplate?.schedule_type === 'sequential'
-        ? 'sequential'
-        : 'weekly');
-    await validateAndNormalizeAssignments(
+    assignmentWeights = await validateAndNormalizeAssignments(
       updateData.assignments,
       scheduleType,
+      userId
+    );
+    effectiveAssignments = updateData.assignments;
+  } else {
+    effectiveAssignments = (existingTemplate?.assignments ??
+      []) as WorkoutPlanAssignmentInput[];
+    assignmentWeights = await getAssignmentSetWeights(
+      effectiveAssignments,
       userId
     );
   }
@@ -345,11 +454,37 @@ async function updateWorkoutPlanTemplate(
     userId,
     updateData.currentClientDate
   );
-  assertWorkoutPlanDateRange(
-    updateData.start_date ?? existingTemplate?.start_date,
-    updateData.end_date ?? existingTemplate?.end_date,
-    today
-  );
+  const effectiveStartDate =
+    updateData.start_date !== undefined
+      ? updateData.start_date
+      : existingTemplate?.start_date;
+  const effectiveEndDate =
+    updateData.end_date !== undefined
+      ? updateData.end_date
+      : existingTemplate?.end_date;
+  assertWorkoutPlanDateRange(effectiveStartDate, effectiveEndDate, today);
+  const effectiveEntryMode: 'prompt' | 'prefill' =
+    scheduleType === 'sequential'
+      ? 'prompt'
+      : updateData.entry_mode !== undefined
+        ? updateData.entry_mode
+        : existingTemplate?.entry_mode === 'prefill'
+          ? 'prefill'
+          : 'prompt';
+  const effectiveIsActive =
+    updateData.is_active !== undefined
+      ? Boolean(updateData.is_active)
+      : Boolean(existingTemplate?.is_active);
+  assertGeneratedSetBudget({
+    assignments: effectiveAssignments,
+    weights: assignmentWeights,
+    isActive: effectiveIsActive,
+    scheduleType,
+    entryMode: effectiveEntryMode,
+    startDate: effectiveStartDate,
+    endDate: effectiveEndDate,
+    today,
+  });
   // When a prefill plan is updated, remove the entries it generated so they
   // can be regenerated. A prompt or sequential plan never generates entries;
   // every row linked to it was logged by the user, so there is nothing to

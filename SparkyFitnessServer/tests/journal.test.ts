@@ -142,13 +142,14 @@ describe('journal repository and service', () => {
     expect(sql).toContain('category = $4');
     expect(sql).toContain("entry_text ILIKE $5 ESCAPE '!'");
     expect(sql).toContain('ORDER BY entry_date DESC, created_at DESC, id DESC');
+    expect(result.nextCursor).toBeNull();
     expect(query.mock.calls[0]?.[1]).toEqual([
       'user-1',
       '2026-12-01',
       '2026-12-15',
       'diet',
       '%50!%!_!!%',
-      200,
+      201,
     ]);
     expect(sql).toContain('LIMIT $6');
   });
@@ -166,7 +167,51 @@ describe('journal repository and service', () => {
       'user-1',
       '2026-12-01',
       '2026-12-15',
-      50,
+      51,
+    ]);
+  });
+
+  it('returns a continuation cursor and pages past it with a keyset condition', async () => {
+    const secondId = uuidv4();
+    query.mockResolvedValueOnce({
+      rows: [
+        entryRow(),
+        entryRow({
+          id: secondId,
+          entry_date: '2026-12-14',
+          created_at: '2026-12-14T18:00:00.000Z',
+        }),
+      ],
+    });
+    const first = await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      limit: 1,
+    });
+    expect(first.entries).toHaveLength(1);
+    expect(first.nextCursor).toEqual(expect.any(String));
+
+    query.mockResolvedValueOnce({ rows: [] });
+    const second = await getJournalEntries('user-1', 'user-1', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
+    expect(second.entries).toEqual([]);
+    expect(second.nextCursor).toBeNull();
+    const sql = String(query.mock.calls[1]?.[0]);
+    expect(sql).toContain(
+      '(entry_date, created_at, id) < ($4::date, $5::timestamptz, $6::uuid)'
+    );
+    expect(query.mock.calls[1]?.[1]).toEqual([
+      'user-1',
+      '2026-12-01',
+      '2026-12-15',
+      '2026-12-15',
+      CREATED,
+      ENTRY_ID,
+      2,
     ]);
   });
 

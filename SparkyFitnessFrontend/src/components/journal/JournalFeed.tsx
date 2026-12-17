@@ -83,11 +83,22 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
     };
   }, [date, categoryFilter, debouncedSearch]);
 
-  const { data, isLoading, isError, refetch } = useJournalEntries(filters);
+  const {
+    data,
+    isLoading,
+    isError,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useJournalEntries(filters);
   const updateMutation = useUpdateJournalEntryMutation();
   const deleteMutation = useDeleteJournalEntryMutation();
 
-  const entries = useMemo(() => data?.entries ?? [], [data]);
+  const entries = useMemo(
+    () => data?.pages.flatMap((page) => page.entries) ?? [],
+    [data]
+  );
   const groupedEntries = useMemo(() => {
     const groups = new Map<string, JournalEntryResponse[]>();
     for (const entry of entries) {
@@ -223,173 +234,193 @@ const JournalFeed = ({ date, readOnly = false }: JournalFeedProps) => {
             : t('diary.journal.empty', 'No journal notes yet.')}
         </p>
       ) : (
-        <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-          {groupedEntries.map(([day, dayEntries]) => (
-            <div key={day} className="space-y-2">
-              {groupedEntries.length > 1 && (
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {formatDayHeading(day)}
-                </h4>
-              )}
-              {dayEntries.map((entry) => {
-                const isEditing = !readOnly && editingId === entry.id;
-                const editPending = isEditing && updateMutation.isPending;
-                const isDeleting =
-                  deleteMutation.isPending &&
-                  deleteMutation.variables === entry.id;
-                return (
-                  <div
-                    key={entry.id}
-                    className="space-y-2 rounded-md border bg-card/60 p-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'text-[11px]',
-                            JOURNAL_CATEGORY_BADGE_CLASSES[entry.category]
-                          )}
-                        >
-                          {categoryLabel(entry.category)}
-                        </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {formatTime(entry.created_at)}
-                        </span>
-                      </div>
-                      {!isEditing && !readOnly && (
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            aria-label={t('diary.journal.edit', 'Edit note')}
-                            title={t('diary.journal.edit', 'Edit note')}
-                            onClick={() => startEditing(entry)}
+        <div className="space-y-2">
+          <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+            {groupedEntries.map(([day, dayEntries]) => (
+              <div key={day} className="space-y-2">
+                {groupedEntries.length > 1 && (
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {formatDayHeading(day)}
+                  </h4>
+                )}
+                {dayEntries.map((entry) => {
+                  const isEditing = !readOnly && editingId === entry.id;
+                  const editPending = isEditing && updateMutation.isPending;
+                  const isDeleting =
+                    deleteMutation.isPending &&
+                    deleteMutation.variables === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="space-y-2 rounded-md border bg-card/60 p-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-[11px]',
+                              JOURNAL_CATEGORY_BADGE_CLASSES[entry.category]
+                            )}
                           >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          {confirmingDeleteId === entry.id ? (
-                            <div className="flex items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                className="h-7 px-2 text-xs"
-                                onClick={() => handleDelete(entry.id)}
-                                disabled={isDeleting}
-                              >
-                                {isDeleting ? (
-                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                ) : null}
-                                {t('diary.journal.confirmDelete', 'Delete')}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 px-2 text-xs"
-                                onClick={() => setConfirmingDeleteId(null)}
-                              >
-                                {t('diary.journal.cancel', 'Cancel')}
-                              </Button>
-                            </div>
-                          ) : (
+                            {categoryLabel(entry.category)}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {formatTime(entry.created_at)}
+                          </span>
+                        </div>
+                        {!isEditing && !readOnly && (
+                          <div className="flex items-center gap-1">
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                              aria-label={t(
-                                'diary.journal.delete',
-                                'Delete note'
-                              )}
-                              title={t('diary.journal.delete', 'Delete note')}
-                              onClick={() => {
-                                setEditingId(null);
-                                setConfirmingDeleteId(entry.id);
-                              }}
+                              className="h-7 w-7"
+                              aria-label={t('diary.journal.edit', 'Edit note')}
+                              title={t('diary.journal.edit', 'Edit note')}
+                              onClick={() => startEditing(entry)}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </Button>
-                          )}
+                            {confirmingDeleteId === entry.id ? (
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => handleDelete(entry.id)}
+                                  disabled={isDeleting}
+                                >
+                                  {isDeleting ? (
+                                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                  ) : null}
+                                  {t('diary.journal.confirmDelete', 'Delete')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setConfirmingDeleteId(null)}
+                                >
+                                  {t('diary.journal.cancel', 'Cancel')}
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                aria-label={t(
+                                  'diary.journal.delete',
+                                  'Delete note'
+                                )}
+                                title={t('diary.journal.delete', 'Delete note')}
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setConfirmingDeleteId(entry.id);
+                                }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <Textarea
+                            value={editText}
+                            onChange={(event) =>
+                              setEditText(event.target.value)
+                            }
+                            rows={2}
+                            disabled={editPending}
+                            aria-label={t(
+                              'diary.journal.editLabel',
+                              'Edit journal note'
+                            )}
+                            className="min-h-[52px] resize-none text-sm"
+                          />
+                          <div
+                            className="flex flex-wrap items-center gap-1"
+                            role="group"
+                            aria-label={t(
+                              'diary.journal.categoryLabel',
+                              'Note category'
+                            )}
+                          >
+                            {JOURNAL_COMPOSER_CATEGORIES.map((cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                aria-pressed={editCategory === cat}
+                                disabled={editPending}
+                                onClick={() => setEditCategory(cat)}
+                                className={cn(
+                                  'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
+                                  journalCategoryPillClass(editCategory === cat)
+                                )}
+                              >
+                                {categoryLabel(cat)}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={editPending}
+                              onClick={() => setEditingId(null)}
+                            >
+                              {t('diary.journal.cancel', 'Cancel')}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleSaveEdit(entry.id)}
+                              disabled={
+                                !editText.trim() || updateMutation.isPending
+                              }
+                            >
+                              {updateMutation.isPending &&
+                              editingId === entry.id ? (
+                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                              ) : null}
+                              {t('diary.journal.saveChanges', 'Save')}
+                            </Button>
+                          </div>
                         </div>
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                          {entry.entry_text}
+                        </p>
                       )}
                     </div>
-                    {isEditing ? (
-                      <div className="space-y-2">
-                        <Textarea
-                          value={editText}
-                          onChange={(event) => setEditText(event.target.value)}
-                          rows={2}
-                          disabled={editPending}
-                          aria-label={t(
-                            'diary.journal.editLabel',
-                            'Edit journal note'
-                          )}
-                          className="min-h-[52px] resize-none text-sm"
-                        />
-                        <div
-                          className="flex flex-wrap items-center gap-1"
-                          role="group"
-                          aria-label={t(
-                            'diary.journal.categoryLabel',
-                            'Note category'
-                          )}
-                        >
-                          {JOURNAL_COMPOSER_CATEGORIES.map((cat) => (
-                            <button
-                              key={cat}
-                              type="button"
-                              aria-pressed={editCategory === cat}
-                              disabled={editPending}
-                              onClick={() => setEditCategory(cat)}
-                              className={cn(
-                                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
-                                journalCategoryPillClass(editCategory === cat)
-                              )}
-                            >
-                              {categoryLabel(cat)}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={editPending}
-                            onClick={() => setEditingId(null)}
-                          >
-                            {t('diary.journal.cancel', 'Cancel')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => handleSaveEdit(entry.id)}
-                            disabled={
-                              !editText.trim() || updateMutation.isPending
-                            }
-                          >
-                            {updateMutation.isPending &&
-                            editingId === entry.id ? (
-                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                            ) : null}
-                            {t('diary.journal.saveChanges', 'Save')}
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-                        {entry.entry_text}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          {hasNextPage && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+              >
+                {isFetchingNextPage && (
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                )}
+                {t('diary.journal.loadMore', 'Load more')}
+              </Button>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>

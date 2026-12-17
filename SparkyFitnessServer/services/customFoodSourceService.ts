@@ -529,14 +529,14 @@ export async function saveCustomFoodSourceConfig(
 ): Promise<CustomFoodSourceConfigResponse> {
   const validated = CustomFoodSourceConfigSchema.parse(input);
   const existing = await customFoodSourceRepository.getConfigRow();
-  if (existing) {
-    const currentVersion = new Date(existing.updated_at).toISOString();
-    if (validated.baseUpdatedAt !== currentVersion) {
-      throw new CustomFoodSourceError(
-        'Custom food source configuration changed. Reload it and try again.',
-        409
-      );
-    }
+  const currentVersion = existing
+    ? new Date(existing.updated_at).toISOString()
+    : undefined;
+  if (existing && validated.baseUpdatedAt !== currentVersion) {
+    throw new CustomFoodSourceError(
+      'Custom food source configuration changed. Reload it and try again.',
+      409
+    );
   }
   const existingHeaders = existing ? await decryptHeadersFromRow(existing) : {};
   const destinationChanged =
@@ -565,24 +565,46 @@ export async function saveCustomFoodSourceConfig(
     headersAuthTag = encrypted.tag;
   }
 
-  await customFoodSourceRepository.saveConfigWithGlobalProvider(
-    {
-      name: validated.name,
-      searchUrlTemplate: validated.searchUrlTemplate,
-      method: validated.method ?? 'GET',
-      headersCiphertext,
-      headersIv,
-      headersAuthTag,
-      bodyTemplate: validated.bodyTemplate?.trim()
-        ? validated.bodyTemplate
-        : null,
-      resultsPath: validated.resultsPath?.trim() ?? '',
-      fieldMap: { ...(validated.fieldMap ?? {}) },
-      nutritionBasis: validated.nutritionBasis ?? 'perServing',
-      updatedByUserId: adminUserId,
-    },
-    { name: validated.name, adminUserId }
-  );
+  const configToSave = {
+    name: validated.name,
+    searchUrlTemplate: validated.searchUrlTemplate,
+    method: validated.method ?? ('GET' as const),
+    headersCiphertext,
+    headersIv,
+    headersAuthTag,
+    bodyTemplate: validated.bodyTemplate?.trim()
+      ? validated.bodyTemplate
+      : null,
+    resultsPath: validated.resultsPath?.trim() ?? '',
+    fieldMap: { ...(validated.fieldMap ?? {}) },
+    nutritionBasis: validated.nutritionBasis ?? ('perServing' as const),
+    updatedByUserId: adminUserId,
+  };
+  try {
+    if (currentVersion) {
+      await customFoodSourceRepository.saveConfigWithGlobalProvider(
+        configToSave,
+        { name: validated.name, adminUserId },
+        { expectedUpdatedAt: currentVersion }
+      );
+    } else {
+      await customFoodSourceRepository.saveConfigWithGlobalProvider(
+        configToSave,
+        { name: validated.name, adminUserId }
+      );
+    }
+  } catch (error) {
+    if (
+      (error as { code?: string } | null)?.code ===
+      'CUSTOM_FOOD_SOURCE_VERSION_CONFLICT'
+    ) {
+      throw new CustomFoodSourceError(
+        'Custom food source configuration changed. Reload it and try again.',
+        409
+      );
+    }
+    throw error;
+  }
 
   return getAdminConfig();
 }

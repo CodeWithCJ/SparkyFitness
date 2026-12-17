@@ -139,18 +139,22 @@ async function createExerciseEntriesFromTemplate(
       `SELECT wpta.id AS assignment_id,
               CASE WHEN wpta.workout_preset_id IS NOT NULL THEN
                 COALESCE((
-                  SELECT COUNT(*)
-                  FROM workout_preset_exercise_sets wpes
-                  JOIN workout_preset_exercises wpe
-                    ON wpe.id = wpes.workout_preset_exercise_id
-                  WHERE wpe.workout_preset_id = wpta.workout_preset_id
+                  SELECT SUM(GREATEST(preset_sets.set_count, 1))
+                  FROM (
+                    SELECT wpe.id, COUNT(wpes.id) AS set_count
+                    FROM workout_preset_exercises wpe
+                    LEFT JOIN workout_preset_exercise_sets wpes
+                      ON wpes.workout_preset_exercise_id = wpe.id
+                    WHERE wpe.workout_preset_id = wpta.workout_preset_id
+                    GROUP BY wpe.id
+                  ) preset_sets
                 ), 0)
               ELSE
-                COALESCE((
+                GREATEST(COALESCE((
                   SELECT COUNT(*)
                   FROM workout_plan_assignment_sets wpas
                   WHERE wpas.assignment_id = wpta.id
-                ), 0)
+                ), 0), 1)
               END AS set_count
        FROM workout_plan_template_assignments wpta
        WHERE wpta.id = ANY($1::int[])`,

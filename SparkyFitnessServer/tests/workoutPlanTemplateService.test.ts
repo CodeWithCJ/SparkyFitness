@@ -627,6 +627,49 @@ describe('workoutPlanTemplateService', () => {
     });
   });
 
+  describe('updateWorkoutPlanTemplate - generated budget preflight', () => {
+    it('rejects an over-budget prefill update before deleting or updating the plan', async () => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateOwnerId
+      ).mockResolvedValue(USER_ID);
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateById
+      ).mockResolvedValue({
+        id: TEMPLATE_ID,
+        user_id: USER_ID,
+        plan_name: 'Existing Plan',
+        is_active: true,
+        schedule_type: 'weekly',
+        entry_mode: 'prefill',
+        start_date: '2026-09-10',
+        end_date: '2027-09-09',
+        assignments: [],
+      });
+      vi.mocked(exerciseRepository.getExerciseById).mockResolvedValue({
+        id: 'ex-1',
+      } as never);
+      const assignments = Array.from({ length: 10 }, () => ({
+        day_of_week: 4,
+        exercise_id: 'ex-1',
+        sets: Array.from({ length: 200 }, (_, index) => ({
+          set_number: index + 1,
+        })),
+      }));
+
+      await expect(
+        workoutPlanTemplateService.updateWorkoutPlanTemplate(
+          USER_ID,
+          TEMPLATE_ID,
+          { assignments }
+        )
+      ).rejects.toThrow('Workout plan may generate at most 20000 sets in all.');
+      expect(
+        deleteExerciseEntriesByTemplateIdWithClient
+      ).not.toHaveBeenCalled();
+      expect(updateWorkoutPlanTemplateWithClient).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateWorkoutPlanTemplate - logged workouts (#2677)', () => {
     const storedPlan = (
       entry_mode: 'prompt' | 'prefill',

@@ -93,6 +93,19 @@ describe('externalFoodSearchService - livsmedelsverket', () => {
         resolveProviderCredentials('user-1', undefined, 'custom')
       ).rejects.toMatchObject({ status: 400 });
     });
+
+    it('requires an explicit custom providerId to identify the active global provider', async () => {
+      vi.mocked(
+        externalProviderService.assertActiveGlobalCustomProvider
+      ).mockResolvedValue({ id: 'global-custom' } as never);
+
+      await expect(
+        resolveProviderCredentials('user-1', 'personal-custom', 'custom')
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        resolveProviderCredentials('user-1', 'global-custom', 'custom')
+      ).resolves.toEqual({});
+    });
   });
 
   describe('searchProviderFoods', () => {

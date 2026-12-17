@@ -217,6 +217,29 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(blank.params.at(-1)).toBeNull();
   });
 
+  it('merges duplicate pending serving rows using overwrite COALESCE order', async () => {
+    const calls = await runCreateImport([
+      {
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 100,
+        protein: 5,
+      },
+      {
+        serving_size: 100,
+        serving_unit: 'g',
+        protein: 8,
+      },
+    ]);
+    const variantInserts = calls.filter((c) =>
+      c.sql.includes('INSERT INTO food_variants')
+    );
+    expect(variantInserts).toHaveLength(1);
+    // food_id, serving_size, serving_unit, is_default, calories, protein
+    expect(variantInserts[0]!.params[4]).toBe(100);
+    expect(variantInserts[0]!.params[5]).toBe(8);
+  });
+
   it('rejects added sugars that overflow to Infinity', async () => {
     await expect(
       runCreateImport([

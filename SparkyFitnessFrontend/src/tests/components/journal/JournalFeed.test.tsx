@@ -7,10 +7,20 @@ const mockUpdateMutate = jest.fn();
 const mockDeleteMutate = jest.fn();
 let mockLastFilters: unknown;
 let mockQueryResult: {
-  data: { entries: JournalEntryResponse[] } | undefined;
+  data:
+    | {
+        pages: {
+          entries: JournalEntryResponse[];
+          nextCursor?: string | null;
+        }[];
+      }
+    | undefined;
   isLoading: boolean;
   isError: boolean;
   refetch: jest.Mock;
+  fetchNextPage: jest.Mock;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
 };
 let mockUpdatePending = false;
 
@@ -58,10 +68,13 @@ beforeEach(() => {
   mockLastFilters = undefined;
   mockUpdatePending = false;
   mockQueryResult = {
-    data: { entries: ENTRIES },
+    data: { pages: [{ entries: ENTRIES, nextCursor: null }] },
     isLoading: false,
     isError: false,
     refetch: jest.fn(),
+    fetchNextPage: jest.fn(),
+    hasNextPage: false,
+    isFetchingNextPage: false,
   };
 });
 
@@ -84,15 +97,21 @@ describe('JournalFeed', () => {
       isLoading: true,
       isError: false,
       refetch: jest.fn(),
+      fetchNextPage: jest.fn(),
+      hasNextPage: false,
+      isFetchingNextPage: false,
     };
     const { rerender } = render(<JournalFeed date="2026-12-15" />);
     expect(screen.getByText('Loading notes…')).toBeInTheDocument();
 
     mockQueryResult = {
-      data: { entries: [] },
+      data: { pages: [{ entries: [], nextCursor: null }] },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
+      fetchNextPage: jest.fn(),
+      hasNextPage: false,
+      isFetchingNextPage: false,
     };
     rerender(<JournalFeed date="2026-12-15" />);
     expect(screen.getByText('No journal notes yet.')).toBeInTheDocument();
@@ -104,6 +123,9 @@ describe('JournalFeed', () => {
       isLoading: false,
       isError: true,
       refetch,
+      fetchNextPage: jest.fn(),
+      hasNextPage: false,
+      isFetchingNextPage: false,
     };
     rerender(<JournalFeed date="2026-12-15" />);
     expect(

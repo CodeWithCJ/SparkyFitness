@@ -58,6 +58,7 @@ export const JournalEntriesQuerySchema = z
       .min(1)
       .max(JOURNAL_LIST_MAX_LIMIT)
       .optional(),
+    cursor: z.string().trim().min(1).max(1000).optional(),
     // React Native's fetch appends a cache-busting query key when asked.
     _: z.string().optional(),
   })
@@ -78,6 +79,7 @@ export type JournalEntryResponse = z.infer<typeof JournalEntryResponseSchema>;
 
 export const JournalEntriesListResponseSchema = z.object({
   entries: z.array(JournalEntryResponseSchema),
+  nextCursor: z.string().nullable(),
 });
 
 export type JournalEntriesListResponse = z.infer<
