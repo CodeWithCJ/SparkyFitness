@@ -132,6 +132,7 @@ export async function getWalkingStepsByDay(
            AND jsonb_typeof(s->'steps') = 'number'
            AND jsonb_typeof(s->'seconds') = 'number'
            AND s->>'t' IS NOT NULL
+           AND s->>'ex' IS NULL
        ),
        best AS (
          SELECT DISTINCT ON (day) day, source_provider, SUM(steps) AS total
