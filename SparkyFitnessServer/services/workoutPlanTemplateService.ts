@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import workoutPlanTemplateRepository from '../models/workoutPlanTemplateRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import exerciseRepository from '../models/exerciseRepository.js';
@@ -166,7 +167,8 @@ function assertWorkoutPlanAssignmentBounds(
 async function validateAndNormalizeAssignments(
   assignments: WorkoutPlanAssignmentInput[],
   scheduleType: 'weekly' | 'sequential',
-  userId: string
+  userId: string,
+  existingClient?: PoolClient
 ): Promise<Map<WorkoutPlanAssignmentInput, number>> {
   const weights = new Map<WorkoutPlanAssignmentInput, number>();
   let totalSets = 0;
@@ -195,7 +197,8 @@ async function validateAndNormalizeAssignments(
     if (assignment.workout_preset_id) {
       const preset = await workoutPresetRepository.getWorkoutPresetById(
         assignment.workout_preset_id,
-        userId
+        userId,
+        existingClient
       );
       if (!preset) {
         throw new Error(
@@ -215,7 +218,8 @@ async function validateAndNormalizeAssignments(
     if (assignment.exercise_id) {
       const exercise = await exerciseRepository.getExerciseById(
         assignment.exercise_id,
-        userId
+        userId,
+        existingClient
       );
       if (!exercise) {
         throw new Error(
@@ -227,9 +231,28 @@ async function validateAndNormalizeAssignments(
   return weights;
 }
 
-async function getAssignmentSetWeights(
+async function assertReferencedPresetsAccessible(
   assignments: WorkoutPlanAssignmentInput[],
   userId: string
+): Promise<void> {
+  for (const assignment of assignments) {
+    if (!assignment.workout_preset_id) continue;
+    const preset = await workoutPresetRepository.getWorkoutPresetById(
+      assignment.workout_preset_id,
+      userId
+    );
+    if (!preset) {
+      throw new Error(
+        `Workout Preset with ID ${assignment.workout_preset_id} not found.`
+      );
+    }
+  }
+}
+
+async function getAssignmentSetWeights(
+  assignments: WorkoutPlanAssignmentInput[],
+  userId: string,
+  existingClient?: PoolClient
 ): Promise<Map<WorkoutPlanAssignmentInput, number>> {
   const weights = new Map<WorkoutPlanAssignmentInput, number>();
   for (const assignment of assignments) {
@@ -242,7 +265,8 @@ async function getAssignmentSetWeights(
     if (assignment.workout_preset_id) {
       const preset = await workoutPresetRepository.getWorkoutPresetById(
         assignment.workout_preset_id,
-        userId
+        userId,
+        existingClient
       );
       weightedSets += countPresetSets(preset);
     }
@@ -315,85 +339,98 @@ async function createWorkoutPlanTemplate(
   const presetIds = (planData.assignments ?? []).map(
     (assignment) => assignment.workout_preset_id
   );
-  return withWorkoutPresetSessionLocks(userId, presetIds, async (locksHeld) => {
-    let assignmentWeights = new Map<WorkoutPlanAssignmentInput, number>();
-    if (planData.assignments) {
-      assignmentWeights = await validateAndNormalizeAssignments(
-        planData.assignments,
-        scheduleType,
-        userId
-      );
-    }
-    const today = await resolveTemplateStartDay(
-      userId,
-      planData.currentClientDate
-    );
-    assertWorkoutPlanDateRange(planData.start_date, planData.end_date, today);
-    assertGeneratedSetBudget({
-      assignments: planData.assignments ?? [],
-      weights: assignmentWeights,
-      isActive: Boolean(planData.is_active),
-      scheduleType,
-      entryMode,
-      startDate: planData.start_date,
-      endDate: planData.end_date,
-      today,
-    });
-    try {
-      const newPlan =
-        await workoutPlanTemplateRepository.createWorkoutPlanTemplate({
-          ...planData,
-          schedule_type: scheduleType,
-          entry_mode: entryMode,
-          user_id: userId,
-        });
-      log(
-        'info',
-        'createWorkoutPlanTemplate service - newPlan created:',
-        newPlan
-      );
-      if (
-        newPlan.is_active &&
-        newPlan.schedule_type !== 'sequential' &&
-        newPlan.entry_mode === 'prefill'
-      ) {
-        log(
-          'info',
-          `createWorkoutPlanTemplate service - New plan is active, weekly, and prefill, creating exercise entries from template ${newPlan.id}`
-        );
-        if (locksHeld) {
-          await exerciseRepository.createExerciseEntriesFromTemplate(
-            newPlan.id,
-            userId,
-            today,
-            { presetLocksHeld: true }
-          );
-        } else {
-          await exerciseRepository.createExerciseEntriesFromTemplate(
-            newPlan.id,
-            userId,
-            today
-          );
-        }
-      } else {
-        log(
-          'info',
-          'createWorkoutPlanTemplate service - Skipping exercise entry creation (inactive, sequential, or prompt mode).'
+  // Authorise referenced presets before locking so a caller cannot hold another
+  // user's preset lock by naming an inaccessible id.
+  if (planData.assignments) {
+    await assertReferencedPresetsAccessible(planData.assignments, userId);
+  }
+  return withWorkoutPresetSessionLocks(
+    userId,
+    presetIds,
+    async ({ client: lockClient, heldLockKeys }) => {
+      let assignmentWeights = new Map<WorkoutPlanAssignmentInput, number>();
+      if (planData.assignments) {
+        assignmentWeights = await validateAndNormalizeAssignments(
+          planData.assignments,
+          scheduleType,
+          userId,
+          lockClient ?? undefined
         );
       }
-      return newPlan;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      log(
-        'error',
-        `Error creating workout plan template for user ${userId}: ${message}`,
-        error
+      const today = await resolveTemplateStartDay(
+        userId,
+        planData.currentClientDate
       );
-      throw new Error('Failed to create workout plan template.', {
-        cause: error,
+      assertWorkoutPlanDateRange(planData.start_date, planData.end_date, today);
+      assertGeneratedSetBudget({
+        assignments: planData.assignments ?? [],
+        weights: assignmentWeights,
+        isActive: Boolean(planData.is_active),
+        scheduleType,
+        entryMode,
+        startDate: planData.start_date,
+        endDate: planData.end_date,
+        today,
       });
+      try {
+        const newPlan =
+          await workoutPlanTemplateRepository.createWorkoutPlanTemplate({
+            ...planData,
+            schedule_type: scheduleType,
+            entry_mode: entryMode,
+            user_id: userId,
+          });
+        log(
+          'info',
+          'createWorkoutPlanTemplate service - newPlan created:',
+          newPlan
+        );
+        if (
+          newPlan.is_active &&
+          newPlan.schedule_type !== 'sequential' &&
+          newPlan.entry_mode === 'prefill'
+        ) {
+          log(
+            'info',
+            `createWorkoutPlanTemplate service - New plan is active, weekly, and prefill, creating exercise entries from template ${newPlan.id}`
+          );
+          if (heldLockKeys.length > 0) {
+            await exerciseRepository.createExerciseEntriesFromTemplate(
+              newPlan.id,
+              userId,
+              today,
+              {
+                presetLockKeysHeld: heldLockKeys,
+                ...(lockClient ? { client: lockClient } : {}),
+              }
+            );
+          } else {
+            await exerciseRepository.createExerciseEntriesFromTemplate(
+              newPlan.id,
+              userId,
+              today
+            );
+          }
+        } else {
+          log(
+            'info',
+            'createWorkoutPlanTemplate service - Skipping exercise entry creation (inactive, sequential, or prompt mode).'
+          );
+        }
+        return newPlan;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log(
+          'error',
+          `Error creating workout plan template for user ${userId}: ${message}`,
+          error
+        );
+        throw new Error('Failed to create workout plan template.', {
+          cause: error,
+        });
+      }
     }
-  });
+  );
 }
 
 async function getWorkoutPlanTemplatesByUserId(userId: string) {
@@ -488,182 +525,194 @@ async function updateWorkoutPlanTemplate(
   const presetIds = effectiveAssignments.map(
     (assignment) => assignment.workout_preset_id
   );
-  return withWorkoutPresetSessionLocks(userId, presetIds, async (locksHeld) => {
-    let assignmentWeights: Map<WorkoutPlanAssignmentInput, number>;
-    if (updateData.assignments) {
-      assignmentWeights = await validateAndNormalizeAssignments(
-        updateData.assignments,
+  await assertReferencedPresetsAccessible(effectiveAssignments, userId);
+  return withWorkoutPresetSessionLocks(
+    userId,
+    presetIds,
+    async ({ client: lockClient, heldLockKeys }) => {
+      let assignmentWeights: Map<WorkoutPlanAssignmentInput, number>;
+      if (updateData.assignments) {
+        assignmentWeights = await validateAndNormalizeAssignments(
+          updateData.assignments,
+          scheduleType,
+          userId,
+          lockClient ?? undefined
+        );
+      } else {
+        assignmentWeights = await getAssignmentSetWeights(
+          effectiveAssignments,
+          userId,
+          lockClient ?? undefined
+        );
+      }
+      const today = await resolveTemplateStartDay(
+        userId,
+        updateData.currentClientDate
+      );
+      const effectiveStartDate =
+        updateData.start_date !== undefined
+          ? updateData.start_date
+          : existingTemplate?.start_date;
+      const effectiveEndDate =
+        updateData.end_date !== undefined
+          ? updateData.end_date
+          : existingTemplate?.end_date;
+      assertWorkoutPlanDateRange(effectiveStartDate, effectiveEndDate, today);
+      const effectiveEntryMode: 'prompt' | 'prefill' =
+        scheduleType === 'sequential'
+          ? 'prompt'
+          : updateData.entry_mode !== undefined
+            ? updateData.entry_mode
+            : existingTemplate?.entry_mode === 'prefill'
+              ? 'prefill'
+              : 'prompt';
+      const effectiveIsActive =
+        updateData.is_active !== undefined
+          ? Boolean(updateData.is_active)
+          : Boolean(existingTemplate?.is_active);
+      assertGeneratedSetBudget({
+        assignments: effectiveAssignments,
+        weights: assignmentWeights,
+        isActive: effectiveIsActive,
         scheduleType,
-        userId
-      );
-    } else {
-      assignmentWeights = await getAssignmentSetWeights(
-        effectiveAssignments,
-        userId
-      );
-    }
-    const today = await resolveTemplateStartDay(
-      userId,
-      updateData.currentClientDate
-    );
-    const effectiveStartDate =
-      updateData.start_date !== undefined
-        ? updateData.start_date
-        : existingTemplate?.start_date;
-    const effectiveEndDate =
-      updateData.end_date !== undefined
-        ? updateData.end_date
-        : existingTemplate?.end_date;
-    assertWorkoutPlanDateRange(effectiveStartDate, effectiveEndDate, today);
-    const effectiveEntryMode: 'prompt' | 'prefill' =
-      scheduleType === 'sequential'
-        ? 'prompt'
-        : updateData.entry_mode !== undefined
-          ? updateData.entry_mode
-          : existingTemplate?.entry_mode === 'prefill'
-            ? 'prefill'
-            : 'prompt';
-    const effectiveIsActive =
-      updateData.is_active !== undefined
-        ? Boolean(updateData.is_active)
-        : Boolean(existingTemplate?.is_active);
-    assertGeneratedSetBudget({
-      assignments: effectiveAssignments,
-      weights: assignmentWeights,
-      isActive: effectiveIsActive,
-      scheduleType,
-      entryMode: effectiveEntryMode,
-      startDate: effectiveStartDate,
-      endDate: effectiveEndDate,
-      today,
-    });
-    // When a prefill plan is updated, remove the entries it generated so they
-    // can be regenerated. A prompt or sequential plan never generates entries;
-    // every row linked to it was logged by the user, so there is nothing to
-    // remove.
-    const storedPlanGeneratesEntries =
-      !existingTemplate ||
-      (existingTemplate.schedule_type !== 'sequential' &&
-        existingTemplate.entry_mode !== 'prompt');
-    const shouldUnlinkHistoricalEntries =
-      existingTemplate?.schedule_type === 'weekly' &&
-      updateData.schedule_type === 'sequential';
-    if (shouldUnlinkHistoricalEntries) {
-      log(
-        'info',
-        `updateWorkoutPlanTemplate service - Unlinking historical exercise entries for template ${templateId} on transition to sequential`
-      );
-    }
-    const payload =
-      updateData.schedule_type === 'sequential'
-        ? { ...updateData, entry_mode: 'prompt' as const }
-        : updateData;
-    // The destructive part (removing generated entries, updating the plan)
-    // runs in a single transaction so a failure cannot leave the diary emptied
-    // while the plan itself is unchanged. Regeneration runs after the commit;
-    // it is idempotent (per assignment and day), so a failed regeneration can
-    // be healed by the next update or a retry.
-    const client = await getClient(userId); // User-specific operation
-    let removedEntries = 0;
-    let updatedPlan: WorkoutPlanTemplateRow;
-    try {
-      await client.query('BEGIN');
-      if (storedPlanGeneratesEntries) {
+        entryMode: effectiveEntryMode,
+        startDate: effectiveStartDate,
+        endDate: effectiveEndDate,
+        today,
+      });
+      // When a prefill plan is updated, remove the entries it generated so they
+      // can be regenerated. A prompt or sequential plan never generates entries;
+      // every row linked to it was logged by the user, so there is nothing to
+      // remove.
+      const storedPlanGeneratesEntries =
+        !existingTemplate ||
+        (existingTemplate.schedule_type !== 'sequential' &&
+          existingTemplate.entry_mode !== 'prompt');
+      const shouldUnlinkHistoricalEntries =
+        existingTemplate?.schedule_type === 'weekly' &&
+        updateData.schedule_type === 'sequential';
+      if (shouldUnlinkHistoricalEntries) {
         log(
           'info',
-          `updateWorkoutPlanTemplate service - Deleting generated exercise entries for template ${templateId}`
+          `updateWorkoutPlanTemplate service - Unlinking historical exercise entries for template ${templateId} on transition to sequential`
         );
-        removedEntries = await deleteExerciseEntriesByTemplateIdWithClient(
+      }
+      const payload =
+        updateData.schedule_type === 'sequential'
+          ? { ...updateData, entry_mode: 'prompt' as const }
+          : updateData;
+      // The destructive part (removing generated entries, updating the plan)
+      // runs in a single transaction so a failure cannot leave the diary emptied
+      // while the plan itself is unchanged. Regeneration runs after the commit;
+      // it is idempotent (per assignment and day), so a failed regeneration can
+      // be healed by the next update or a retry.
+      const ownsClient = !lockClient;
+      const client = lockClient ?? (await getClient(userId)); // User-specific operation
+      let removedEntries = 0;
+      let updatedPlan: WorkoutPlanTemplateRow;
+      try {
+        await client.query('BEGIN');
+        if (storedPlanGeneratesEntries) {
+          log(
+            'info',
+            `updateWorkoutPlanTemplate service - Deleting generated exercise entries for template ${templateId}`
+          );
+          removedEntries = await deleteExerciseEntriesByTemplateIdWithClient(
+            client,
+            templateId,
+            userId,
+            today
+          );
+        } else {
+          log(
+            'info',
+            `updateWorkoutPlanTemplate service - Template ${templateId} does not generate entries (prompt or sequential), nothing to delete`
+          );
+        }
+        updatedPlan = await updateWorkoutPlanTemplateWithClient(
           client,
           templateId,
           userId,
-          today
+          payload,
+          shouldUnlinkHistoricalEntries
         );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        const message = error instanceof Error ? error.message : String(error);
+        log(
+          'error',
+          `Error updating workout plan template ${templateId} for user ${userId}: ${message}`,
+          error
+        );
+        throw new Error('Failed to update workout plan template.', {
+          cause: error,
+        });
+      } finally {
+        if (ownsClient) client.release();
+      }
+      log(
+        'info',
+        'updateWorkoutPlanTemplate service - updatedPlan:',
+        updatedPlan
+      );
+      let createdEntries = 0;
+      let regenerationFailed = false;
+      if (
+        updatedPlan.is_active &&
+        updatedPlan.schedule_type !== 'sequential' &&
+        updatedPlan.entry_mode === 'prefill'
+      ) {
+        log(
+          'info',
+          `updateWorkoutPlanTemplate service - Updated plan is active, weekly, and prefill, creating exercise entries from template ${updatedPlan.id}`
+        );
+        try {
+          createdEntries =
+            heldLockKeys.length > 0
+              ? await createExerciseEntriesFromTemplate(
+                  updatedPlan.id,
+                  userId,
+                  today,
+                  {
+                    presetLockKeysHeld: heldLockKeys,
+                    ...(lockClient ? { client: lockClient } : {}),
+                  }
+                )
+              : await createExerciseEntriesFromTemplate(
+                  updatedPlan.id,
+                  userId,
+                  today
+                );
+        } catch (error) {
+          // The plan update itself is committed; a failed regeneration must not
+          // fail the whole request. createExerciseEntriesFromTemplate dedupes per
+          // assignment and day, so the missing rows are filled in on retry.
+          regenerationFailed = true;
+          log(
+            'error',
+            `updateWorkoutPlanTemplate service - Failed to regenerate entries for template ${updatedPlan.id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            error
+          );
+        }
       } else {
         log(
           'info',
-          `updateWorkoutPlanTemplate service - Template ${templateId} does not generate entries (prompt or sequential), nothing to delete`
+          'updateWorkoutPlanTemplate service - Skipping exercise entry creation (inactive, sequential, or prompt mode).'
         );
       }
-      updatedPlan = await updateWorkoutPlanTemplateWithClient(
-        client,
-        templateId,
-        userId,
-        payload,
-        shouldUnlinkHistoricalEntries
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      const message = error instanceof Error ? error.message : String(error);
-      log(
-        'error',
-        `Error updating workout plan template ${templateId} for user ${userId}: ${message}`,
-        error
-      );
-      throw new Error('Failed to update workout plan template.', {
-        cause: error,
-      });
-    } finally {
-      client.release();
+      return {
+        ...updatedPlan,
+        regenerated_entries: {
+          removed: removedEntries,
+          created: createdEntries,
+        },
+        ...(regenerationFailed ? { regeneration_failed: true } : {}),
+      };
     }
-    log(
-      'info',
-      'updateWorkoutPlanTemplate service - updatedPlan:',
-      updatedPlan
-    );
-    let createdEntries = 0;
-    let regenerationFailed = false;
-    if (
-      updatedPlan.is_active &&
-      updatedPlan.schedule_type !== 'sequential' &&
-      updatedPlan.entry_mode === 'prefill'
-    ) {
-      log(
-        'info',
-        `updateWorkoutPlanTemplate service - Updated plan is active, weekly, and prefill, creating exercise entries from template ${updatedPlan.id}`
-      );
-      try {
-        createdEntries = locksHeld
-          ? await createExerciseEntriesFromTemplate(
-              updatedPlan.id,
-              userId,
-              today,
-              { presetLocksHeld: true }
-            )
-          : await createExerciseEntriesFromTemplate(
-              updatedPlan.id,
-              userId,
-              today
-            );
-      } catch (error) {
-        // The plan update itself is committed; a failed regeneration must not
-        // fail the whole request. createExerciseEntriesFromTemplate dedupes per
-        // assignment and day, so the missing rows are filled in on retry.
-        regenerationFailed = true;
-        log(
-          'error',
-          `updateWorkoutPlanTemplate service - Failed to regenerate entries for template ${updatedPlan.id}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          error
-        );
-      }
-    } else {
-      log(
-        'info',
-        'updateWorkoutPlanTemplate service - Skipping exercise entry creation (inactive, sequential, or prompt mode).'
-      );
-    }
-    return {
-      ...updatedPlan,
-      regenerated_entries: {
-        removed: removedEntries,
-        created: createdEntries,
-      },
-      ...(regenerationFailed ? { regeneration_failed: true } : {}),
-    };
-  });
+  );
 }
 
 async function deleteWorkoutPlanTemplate(

@@ -19,10 +19,13 @@ describe('workout preset lock keys', () => {
     vi.clearAllMocks();
   });
 
-  it('canonicalizes leading-zero integer preset IDs onto one key', () => {
+  it('canonicalizes leading-zero and signed integer preset IDs onto one key', () => {
     expect(workoutPresetLockKey(7)).toBe('workout_preset:7');
     expect(workoutPresetLockKey('07')).toBe('workout_preset:7');
     expect(workoutPresetLockKey('0007')).toBe('workout_preset:7');
+    expect(workoutPresetLockKey('+7')).toBe('workout_preset:7');
+    expect(workoutPresetLockKey(' +007 ')).toBe('workout_preset:7');
+    expect(workoutPresetLockKey('-007')).toBe('workout_preset:-7');
     expect(workoutPresetLockKey('abc')).toBe('workout_preset:abc');
   });
 
@@ -38,19 +41,22 @@ describe('workout preset lock keys', () => {
       release: vi.fn(),
     };
     vi.mocked(getClient).mockResolvedValue(client as never);
-    let held = false;
+    let heldClient: unknown = null;
+    let heldKeys: readonly string[] = [];
 
     const result = await withWorkoutPresetSessionLocks(
       'user-1',
       ['07', 11, 7],
-      async (locksHeld) => {
-        held = locksHeld;
+      async ({ client: lockClient, heldLockKeys }) => {
+        heldClient = lockClient;
+        heldKeys = heldLockKeys;
         return 'ok';
       }
     );
 
     expect(result).toBe('ok');
-    expect(held).toBe(true);
+    expect(heldClient).toBe(client);
+    expect(heldKeys).toEqual(['workout_preset:11', 'workout_preset:7']);
     expect(client.query).toHaveBeenNthCalledWith(
       1,
       'SELECT pg_advisory_lock(hashtext($1))',
@@ -71,17 +77,41 @@ describe('workout preset lock keys', () => {
       'SELECT pg_advisory_unlock(hashtext($1))',
       ['workout_preset:11']
     );
-    expect(client.release).toHaveBeenCalledWith(undefined);
+    expect(client.release).toHaveBeenCalledTimes(1);
   });
 
   it('runs directly without a client when there are no preset IDs', async () => {
-    const held = await withWorkoutPresetSessionLocks(
+    const context = await withWorkoutPresetSessionLocks(
       'user-1',
       [null, undefined, ''],
-      async (locksHeld) => locksHeld
+      async (lockContext) => lockContext
     );
 
-    expect(held).toBe(false);
+    expect(context).toEqual({ client: null, heldLockKeys: [] });
     expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects a second concurrent lock-holding plan write from the same user', async () => {
+    const client = {
+      query: vi.fn(async () => ({ rows: [] })),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValue(client as never);
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const first = withWorkoutPresetSessionLocks('user-1', ['+7'], async () => {
+      await gate;
+      return 'first';
+    });
+
+    await expect(
+      withWorkoutPresetSessionLocks('user-1', [7], async () => 'second')
+    ).rejects.toMatchObject({ status: 429 });
+
+    finish();
+    await expect(first).resolves.toBe('first');
+    expect(getClient).toHaveBeenCalledTimes(1);
   });
 });

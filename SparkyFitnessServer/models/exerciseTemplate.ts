@@ -38,7 +38,7 @@ async function createExerciseEntriesFromTemplate(
   templateId: string | number,
   userId: string,
   today: string,
-  options: { presetLocksHeld?: boolean } = {}
+  options: { presetLockKeysHeld?: readonly string[]; client?: PoolClient } = {}
 ) {
   const { default: exerciseService } =
     await import('../services/exerciseService.js');
@@ -46,7 +46,8 @@ async function createExerciseEntriesFromTemplate(
     'info',
     `createExerciseEntriesFromTemplate called for templateId: ${templateId}, userId: ${userId}`
   );
-  const client = await getClient(userId); // User-specific operation
+  const ownsClient = !options.client;
+  const client = options.client ?? (await getClient(userId)); // User-specific operation
   let created = 0;
   const lockedPresetKeys: string[] = [];
   let lockReleaseFailed = false;
@@ -121,17 +122,17 @@ async function createExerciseEntriesFromTemplate(
     // Hold every referenced preset still across the snapshot, the set-count
     // preflight and generation so a concurrent edit cannot reject a plan after
     // earlier sessions were written.
-    if (!options.presetLocksHeld) {
-      const presetKeys = getWorkoutPresetLockKeys(
-        template.assignments.map(
-          (a: { workout_preset_id?: number | string | null }) =>
-            a.workout_preset_id
-        )
-      );
-      for (const key of presetKeys) {
-        await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
-        lockedPresetKeys.push(key);
-      }
+    const heldKeys = new Set(options.presetLockKeysHeld ?? []);
+    const presetKeys = getWorkoutPresetLockKeys(
+      template.assignments.map(
+        (a: { workout_preset_id?: number | string | null }) =>
+          a.workout_preset_id
+      )
+    );
+    for (const key of presetKeys) {
+      if (heldKeys.has(key)) continue;
+      await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
+      lockedPresetKeys.push(key);
     }
     // Rows still linked to an assignment at this point survived the cleanup in
     // deleteExerciseEntriesByTemplateId: a workout the user logged, a generated
@@ -348,7 +349,9 @@ async function createExerciseEntriesFromTemplate(
         );
       }
     }
-    client.release(lockReleaseFailed ? true : undefined);
+    if (ownsClient) {
+      client.release(lockReleaseFailed ? true : undefined);
+    }
   }
 }
 

@@ -464,8 +464,29 @@ describe('workoutPlanTemplateService', () => {
       expect(
         exerciseRepository.createExerciseEntriesFromTemplate
       ).toHaveBeenCalledWith(TEMPLATE_ID, USER_ID, '2026-09-10', {
-        presetLocksHeld: true,
+        presetLockKeysHeld: ['workout_preset:11'],
+        client: mockClient,
       });
+    });
+
+    it('rejects an inaccessible preset before taking any advisory lock', async () => {
+      vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockResolvedValue(
+        null
+      );
+
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Foreign Preset Plan',
+          start_date: '2026-09-10',
+          end_date: '2026-09-17',
+          assignments: [{ day_of_week: 4, workout_preset_id: 999 }],
+        })
+      ).rejects.toThrow('Workout Preset with ID 999 not found.');
+      expect(mockClient.query).not.toHaveBeenCalledWith(
+        'SELECT pg_advisory_lock(hashtext($1))',
+        expect.anything()
+      );
+      expect(getClient).not.toHaveBeenCalled();
     });
 
     it('creates active weekly plan with entry_mode prompt and does NOT materialize entries', async () => {

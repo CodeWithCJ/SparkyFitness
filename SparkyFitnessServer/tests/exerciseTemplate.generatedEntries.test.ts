@@ -299,7 +299,7 @@ describe('createExerciseEntriesFromTemplate', () => {
     ]);
 
     await createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY, {
-      presetLocksHeld: true,
+      presetLockKeysHeld: ['workout_preset:11'],
     });
 
     const sqls = client.query.mock.calls.map((call) =>
@@ -317,6 +317,51 @@ describe('createExerciseEntriesFromTemplate', () => {
         workoutPlanAssignmentId: 8,
       }
     );
+  });
+
+  it('acquires any preset lock added by a concurrent template update that the caller does not hold', async () => {
+    const client = mockClient([
+      {
+        rows: [
+          {
+            id: TEMPLATE_ID,
+            user_id: USER_ID,
+            start_date: TODAY,
+            end_date: TODAY,
+            is_active: true,
+            assignments: [
+              {
+                id: 8,
+                day_of_week: 3,
+                workout_preset_id: 11,
+                exercise_id: null,
+              },
+            ],
+          },
+        ],
+      },
+      {}, // advisory lock for preset 11
+      { rows: [] },
+      { rows: [{ assignment_id: 8, set_count: 1 }] },
+      { rows: [{ set_count: 1 }] },
+    ]);
+
+    await createExerciseEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY, {
+      presetLockKeysHeld: ['workout_preset:7'],
+    });
+
+    const lockCall = client.query.mock.calls.find((call) =>
+      normalize(String((call as unknown as QueryCall)[0])).includes(
+        'SELECT pg_advisory_lock(hashtext($1))'
+      )
+    ) as unknown as QueryCall | undefined;
+    expect(lockCall?.[1]).toEqual(['workout_preset:11']);
+    const unlockCall = client.query.mock.calls.find((call) =>
+      normalize(String((call as unknown as QueryCall)[0])).includes(
+        'SELECT pg_advisory_unlock(hashtext($1))'
+      )
+    ) as unknown as QueryCall | undefined;
+    expect(unlockCall?.[1]).toEqual(['workout_preset:11']);
   });
 
   it('does not generate a second row for a day that already has one for the assignment', async () => {

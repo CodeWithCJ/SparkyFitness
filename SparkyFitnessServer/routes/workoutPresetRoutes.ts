@@ -13,6 +13,11 @@ function sendValidationError(res: any, message: any, error: any) {
     details: error.flatten(),
   });
 }
+/** Route params must be a canonical positive integer serial ID. */
+function parseWorkoutPresetId(raw: unknown): string | null {
+  const value = typeof raw === 'string' ? raw : String(raw ?? '');
+  return /^[1-9]\d*$/.test(value) ? value : null;
+}
 /**
  * @swagger
  * /workout-presets:
@@ -206,9 +211,13 @@ router.get('/search', authenticate, async (req, res, next) => {
  */
 router.get('/:id', authenticate, async (req, res, next) => {
   try {
+    const presetId = parseWorkoutPresetId(req.params.id);
+    if (!presetId) {
+      return res.status(400).json({ error: 'Invalid workout preset ID.' });
+    }
     const preset = await workoutPresetService.getWorkoutPresetById(
       req.userId,
-      req.params.id
+      presetId
     );
     res.status(200).json(preset);
   } catch (error) {
@@ -274,9 +283,13 @@ router.put('/:id', authenticate, async (req, res, next) => {
         parsedBody.error
       );
     }
+    const presetId = parseWorkoutPresetId(req.params.id);
+    if (!presetId) {
+      return res.status(400).json({ error: 'Invalid workout preset ID.' });
+    }
     const updatedPreset = await workoutPresetService.updateWorkoutPreset(
       req.userId,
-      req.params.id,
+      presetId,
       parsedBody.data
     );
     res.status(200).json(updatedPreset);
@@ -325,9 +338,13 @@ router.put('/:id', authenticate, async (req, res, next) => {
  */
 router.delete('/:id', authenticate, async (req, res, next) => {
   try {
+    const presetId = parseWorkoutPresetId(req.params.id);
+    if (!presetId) {
+      return res.status(400).json({ error: 'Invalid workout preset ID.' });
+    }
     const result = await workoutPresetService.deleteWorkoutPreset(
       req.userId,
-      req.params.id
+      presetId
     );
     res.status(200).json(result);
   } catch (error) {
