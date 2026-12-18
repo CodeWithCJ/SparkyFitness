@@ -104,6 +104,8 @@ BEGIN
     'water_intake_entries',
     'daily_completeness_status',
     'journal_entries',
+    'journal_entry_photos',
+    'journal_user_settings',
     'custom_food_source_config',
     'weekly_goal_plans',
     'workout_plan_assignment_sets',
@@ -888,9 +890,13 @@ SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');
 SELECT create_diary_policy('water_intake_entries');
--- Daily completeness markers and journal notes (#2503, #4033) follow diary access.
+-- Daily completeness markers (#2503) follow diary access.
 SELECT create_diary_policy('daily_completeness_status');
-SELECT create_diary_policy('journal_entries');
+-- Journal notes, pictures, and reflection prompts (#4033) are personal:
+-- owner-only, never delegated, even with Manage Diary or View Reports.
+SELECT create_owner_policy('journal_entries');
+SELECT create_owner_policy('journal_entry_photos');
+SELECT create_owner_policy('journal_user_settings');
 
 -- Admin-only instance-wide custom food source config (#2455). No user row is
 -- exposed to non-admins; only the owner pool and admins may read or change it.

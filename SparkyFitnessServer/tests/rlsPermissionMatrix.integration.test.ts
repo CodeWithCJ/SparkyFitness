@@ -225,6 +225,9 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
     action_tags: 'owner',
+    journal_entries: 'owner',
+    journal_entry_photos: 'owner',
+    journal_user_settings: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
@@ -246,7 +249,6 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     water_intake: 'diary',
     water_intake_entries: 'diary',
     daily_completeness_status: 'diary',
-    journal_entries: 'diary',
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',

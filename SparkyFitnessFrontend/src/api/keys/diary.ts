@@ -82,6 +82,9 @@ export const journalKeys = {
     endDate?: string;
     category?: string;
     search?: string;
+    tag?: string;
+    status?: string;
+    limit?: number;
   }) =>
     [
       ...journalKeys.lists(),
@@ -89,5 +92,9 @@ export const journalKeys = {
       filters.endDate ?? '',
       filters.category ?? '',
       filters.search ?? '',
+      filters.tag ?? '',
+      filters.status ?? '',
     ] as const,
+  stats: (today: string) => [...journalKeys.all, 'stats', today] as const,
+  prompts: () => [...journalKeys.all, 'prompts'] as const,
 };

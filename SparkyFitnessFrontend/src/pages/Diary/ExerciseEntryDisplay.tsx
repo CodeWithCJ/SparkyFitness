@@ -288,7 +288,7 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
                         className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-500 dark:text-gray-400 cursor-help"
                         aria-label={t(
                           'exerciseCard.calorieBurnExcluded.tooltip',
-                          'Excluded from daily burn (overlaps with wearable workout)'
+                          'Excluded from daily burn because it overlaps with another workout.'
                         )}
                       >
                         <Info className="w-3 h-3" />

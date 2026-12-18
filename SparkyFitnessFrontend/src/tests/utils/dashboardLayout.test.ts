@@ -30,7 +30,6 @@ describe('buildWidgetKeys', () => {
       'challenges',
       'caffeine',
       'bloodAlcohol',
-      'journal',
     ]);
   });
 });

@@ -90,6 +90,10 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     backgroundColor = .black
     arView.frame = bounds
     arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    // ARSCNView needs a non-nil scene to draw the camera feed and run its
+    // render delegate. Without it the view stays black and emits no scale
+    // updates, so the badge stays on "Detecting table..." forever.
+    arView.scene = SCNScene()
     arView.session = arSession
     arView.delegate = self
     arView.automaticallyUpdatesLighting = true

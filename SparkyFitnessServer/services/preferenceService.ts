@@ -574,10 +574,18 @@ function getDefaultPreferences() {
  * preferences reads fall back to defaults on any error, which would show
  * features the person turned off (#3487). So no general preferences response
  * carries them, and an app never picks them up from there.
+ *
+ * Journal prompts live in the owner-only journal_user_settings table and are
+ * read and written through the journal prompts routes only. Any legacy
+ * journal_prompts field on a preference row is stripped here too.
  */
 function withoutFeatureChoices<T extends object>(row: T): T {
-  const copy: T & { feature_choices?: unknown } = { ...row };
+  const copy: T & {
+    feature_choices?: unknown;
+    journal_prompts?: unknown;
+  } = { ...row };
   delete copy.feature_choices;
+  delete copy.journal_prompts;
   return copy;
 }
 async function updateUserPreferences(

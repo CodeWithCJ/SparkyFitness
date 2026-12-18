@@ -114,7 +114,7 @@ describe('ExerciseEntryDisplay calorie burn deduplication', () => {
     expect(screen.getByText('Not counted')).toBeInTheDocument();
     expect(
       screen.getByLabelText(
-        'Excluded from daily burn (overlaps with wearable workout)'
+        'Excluded from daily burn because it overlaps with another workout.'
       )
     ).toBeInTheDocument();
   });

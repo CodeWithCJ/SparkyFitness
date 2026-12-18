@@ -28,7 +28,12 @@ const uploadsSecurityHeaders = {
   'Content-Disposition': 'attachment',
 };
 
-const SENSITIVE_UPLOAD_SUBTREES = new Set(['check-in', 'pregnancy']);
+const SENSITIVE_UPLOAD_SUBTREES = new Set([
+  'check-in',
+  'journal',
+  'pregnancy',
+  'symptoms',
+]);
 
 function buildApp() {
   const app = express();
@@ -103,6 +108,15 @@ describe('public uploads static mounts', () => {
     '/uploads/check-in/user-1/2026-01-01/front.png',
     '/api/uploads/check-in/user-1/2026-01-01/front.png',
   ])('denies unauthenticated check-in photos via %s', async (url) => {
+    const res = await request(buildApp()).get(url);
+    expect(res.status).toBe(404);
+  });
+
+  it.each([
+    '/uploads/journal/user-1/photo.png',
+    '/api/uploads/journal/user-1/photo.png',
+  ])('denies unauthenticated journal pictures via %s', async (url) => {
+    await seed(decodeURIComponent(url).replace(/^\/(api\/)?uploads\//, ''));
     const res = await request(buildApp()).get(url);
     expect(res.status).toBe(404);
   });

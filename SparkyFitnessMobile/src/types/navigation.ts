@@ -101,6 +101,7 @@ export type TabParamList = {
 export type RootStackParamList = {
   Onboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList>;
+  Journal: undefined;
   FamilyMembers: { copySource: FamilyCopySource } | undefined;
   FamilyDiary: { familyUser: FamilyDiaryUser; date?: string };
   FamilyMealDetail: {

@@ -564,6 +564,7 @@ const uploadsStaticOptions = {
 // through their authenticated, ownership-checked routes:
 //   GET /api/measurements/check-in-photos/file/:id   (check-in)
 //   GET /api/v2/pregnancy/photos/file/:id            (pregnancy)
+// Journal pictures are served only by GET /api/v2/journal/photos/file/:id.
 // Check-in is delegatable via the 'checkin' permission; pregnancy is
 // owner-only reproductive-health data and is never shared or delegated, so its
 // route deliberately carries no permission middleware.
@@ -573,6 +574,7 @@ const uploadsStaticOptions = {
 // both the behavior and the source ordering.
 const SENSITIVE_UPLOAD_SUBTREES = new Set([
   'check-in',
+  'journal',
   'pregnancy',
   'symptoms',
 ]);

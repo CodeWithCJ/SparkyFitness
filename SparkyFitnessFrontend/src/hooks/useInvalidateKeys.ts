@@ -90,6 +90,9 @@ export const useFoodEntryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+    // Food is one of the Day completeness categories, so its pill must refresh
+    // with the diary instead of waiting for the 5-minute staleTime.
+    queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });
     queryClient.invalidateQueries({ queryKey: foodKeys.all });

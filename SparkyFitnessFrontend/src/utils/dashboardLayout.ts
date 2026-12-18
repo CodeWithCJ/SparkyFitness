@@ -2,7 +2,7 @@
  * Shared types and helpers for the customizable Diary widget grid.
  *
  * Widget keys are stable identifiers used as the react-grid-layout item `i`:
- *   - 'energy' | 'nutrition' | 'water' | 'exercise' | 'journal' (fixed widgets)
+ *   - 'energy' | 'nutrition' | 'water' | 'exercise' (fixed widgets)
  *   - 'meal:<mealTypeId>' (one per visible, user-configurable meal type)
  *
  * The DB stores whatever layout the user arranges. On load we reconcile the
@@ -294,7 +294,6 @@ export function buildWidgetKeys(
     'challenges',
     'caffeine',
     'bloodAlcohol',
-    'journal',
   ];
 }
 
@@ -342,15 +341,6 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     minW: 4,
     minH: 7,
   });
-  lg.push({
-    i: 'journal',
-    x: 0,
-    y: lgY + 34,
-    w: 12,
-    h: 10,
-    minW: 4,
-    minH: 6,
-  });
   // md (10 cols): energy + nutrition top row, water below, then meals.
   const md: WidgetLayout[] = [
     { i: 'energy', x: 0, y: 0, w: 4, h: 10, minW: 2, minH: 6 },
@@ -377,16 +367,6 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     minW: 4,
     minH: 7,
   });
-  md.push({
-    i: 'journal',
-    x: 0,
-    y: mdY + 34,
-    w: 10,
-    h: 10,
-    minW: 4,
-    minH: 6,
-  });
-
   // sm / xs: single column, everything stacked.
   const stacked = (cols: number): WidgetLayout[] => {
     const out: WidgetLayout[] = [];
@@ -407,7 +387,6 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     push('challenges', 7, 4);
     push('caffeine', 11, 7);
     push('bloodAlcohol', 12, 7);
-    push('journal', 10, 6);
     return out;
   };
 

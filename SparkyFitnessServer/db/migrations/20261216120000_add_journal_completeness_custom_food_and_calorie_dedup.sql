@@ -16,6 +16,46 @@ ALTER TABLE public.user_preferences
   ADD CONSTRAINT user_preferences_calorie_burn_dedup_mode_check
   CHECK (calorie_burn_dedup_mode IN ('off', 'prefer_wearable', 'prefer_sparky'));
 
+-- #4033: Personalized reflection prompts for the Journal editor; NULL uses the
+-- built-in localized prompts. Stored apart from general preferences so they
+-- get the same owner-only RLS boundary as journal notes and pictures.
+CREATE TABLE IF NOT EXISTS public.journal_user_settings (
+  user_id UUID PRIMARY KEY REFERENCES public."user"(id) ON DELETE CASCADE,
+  journal_prompts TEXT[],
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT journal_user_settings_prompts_check
+    CHECK (journal_prompts IS NULL OR cardinality(journal_prompts) <= 20)
+);
+
+DROP TRIGGER IF EXISTS update_journal_user_settings_updated_at
+  ON public.journal_user_settings;
+CREATE TRIGGER update_journal_user_settings_updated_at
+  BEFORE UPDATE ON public.journal_user_settings
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+
+-- Move prompts out of user_preferences when a dev database already applied the
+-- first version of this migration, then remove the old column.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'user_preferences'
+       AND column_name = 'journal_prompts'
+  ) THEN
+    INSERT INTO public.journal_user_settings (user_id, journal_prompts)
+    SELECT user_id, journal_prompts
+      FROM public.user_preferences
+     WHERE journal_prompts IS NOT NULL
+    ON CONFLICT (user_id) DO UPDATE
+      SET journal_prompts = EXCLUDED.journal_prompts;
+    ALTER TABLE public.user_preferences
+      DROP CONSTRAINT IF EXISTS user_preferences_journal_prompts_check;
+    ALTER TABLE public.user_preferences DROP COLUMN journal_prompts;
+  END IF;
+END $$;
+
 -- Past days keep the dedup mode they were logged with (#1795).
 ALTER TABLE public.user_calorie_rule_history
   ADD COLUMN IF NOT EXISTS calorie_burn_dedup_mode TEXT NOT NULL DEFAULT 'off';
@@ -207,31 +247,104 @@ CREATE TRIGGER update_daily_completeness_status_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 
--- #4033: General-purpose daily/weekly journal notes, separate from symptoms.
+-- #4033: General-purpose journal notes, separate from symptoms. The Journal
+-- tab adds a Markdown editor, tags, drafts, an entry time and pictures.
 CREATE TABLE IF NOT EXISTS public.journal_entries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
   entry_date DATE NOT NULL,
-  category TEXT NOT NULL DEFAULT 'general',
-  entry_text TEXT NOT NULL,
+  entry_time TIME NOT NULL DEFAULT '12:00',
+  category TEXT NOT NULL DEFAULT 'reflection',
+  title TEXT NOT NULL DEFAULT '',
+  entry_text TEXT NOT NULL DEFAULT '',
+  tags TEXT[] NOT NULL DEFAULT '{}',
+  is_draft BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT journal_entries_category_check
-    CHECK (category IN ('diet', 'weight', 'exercise', 'general')),
-  CONSTRAINT journal_entries_entry_text_not_blank
-    CHECK (char_length(btrim(entry_text)) > 0)
+    CHECK (char_length(btrim(category)) BETWEEN 1 AND 40),
+  CONSTRAINT journal_entries_content_check
+    CHECK (char_length(btrim(title)) > 0 OR char_length(btrim(entry_text)) > 0)
 );
 
-CREATE INDEX IF NOT EXISTS idx_journal_entries_user_date
-  ON public.journal_entries (user_id, entry_date DESC, created_at DESC);
+-- Bring an earlier copy of this table up to date when a dev database already
+-- applied the first version of this migration.
+ALTER TABLE public.journal_entries
+  ADD COLUMN IF NOT EXISTS entry_time TIME NOT NULL DEFAULT '12:00',
+  ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS is_draft BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE public.journal_entries
+  ALTER COLUMN entry_text SET DEFAULT '',
+  ALTER COLUMN category SET DEFAULT 'reflection';
+
+ALTER TABLE public.journal_entries
+  DROP CONSTRAINT IF EXISTS journal_entries_entry_text_not_blank;
+
+ALTER TABLE public.journal_entries
+  DROP CONSTRAINT IF EXISTS journal_entries_category_check;
+
+UPDATE public.journal_entries
+   SET category = CASE category
+     WHEN 'diet' THEN 'nutrition'
+     WHEN 'exercise' THEN 'fitness'
+     ELSE 'general'
+   END
+ WHERE category IN ('diet', 'weight', 'exercise');
+
+ALTER TABLE public.journal_entries
+  ADD CONSTRAINT journal_entries_category_check
+  CHECK (char_length(btrim(category)) BETWEEN 1 AND 40);
+
+ALTER TABLE public.journal_entries
+  DROP CONSTRAINT IF EXISTS journal_entries_content_check;
+ALTER TABLE public.journal_entries
+  ADD CONSTRAINT journal_entries_content_check
+  CHECK (char_length(btrim(title)) > 0 OR char_length(btrim(entry_text)) > 0);
+
+DROP INDEX IF EXISTS idx_journal_entries_user_date;
+CREATE INDEX IF NOT EXISTS idx_journal_entries_user_timeline
+  ON public.journal_entries (user_id, entry_date DESC, entry_time DESC, created_at DESC, id DESC);
 
 CREATE INDEX IF NOT EXISTS idx_journal_entries_user_category_date
   ON public.journal_entries (user_id, category, entry_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_journal_entries_tags
+  ON public.journal_entries USING GIN (tags);
 
 DROP TRIGGER IF EXISTS update_journal_entries_updated_at
   ON public.journal_entries;
 CREATE TRIGGER update_journal_entries_updated_at
   BEFORE UPDATE ON public.journal_entries
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+
+-- Pictures placed inside journal entries. The entry Markdown holds the picture
+-- link; this table holds the private file and the saved display size.
+CREATE TABLE IF NOT EXISTS public.journal_entry_photos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
+  journal_entry_id UUID REFERENCES public.journal_entries(id) ON DELETE CASCADE,
+  file_path TEXT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  caption TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT journal_entry_photos_dimensions_check
+    CHECK ((width IS NULL OR width > 0) AND (height IS NULL OR height > 0))
+);
+
+CREATE INDEX IF NOT EXISTS idx_journal_entry_photos_entry
+  ON public.journal_entry_photos (journal_entry_id);
+CREATE INDEX IF NOT EXISTS idx_journal_entry_photos_user
+  ON public.journal_entry_photos (user_id);
+
+DROP TRIGGER IF EXISTS update_journal_entry_photos_updated_at
+  ON public.journal_entry_photos;
+CREATE TRIGGER update_journal_entry_photos_updated_at
+  BEFORE UPDATE ON public.journal_entry_photos
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 

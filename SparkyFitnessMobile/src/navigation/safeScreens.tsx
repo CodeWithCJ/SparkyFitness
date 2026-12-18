@@ -173,6 +173,7 @@ import FamilyMembersScreen from '../screens/FamilyMembersScreen';
 import FamilyDiaryScreen from '../screens/FamilyDiaryScreen';
 import FamilyMealDetailScreen from '../screens/FamilyMealDetailScreen';
 import FamilyCopyReviewScreen from '../screens/FamilyCopyReviewScreen';
+import JournalScreen from '../screens/JournalScreen';
 import { withErrorBoundary } from '../components/ScreenErrorBoundary';
 
 // Onboarding — no Go Back (initial route for new users)
@@ -355,6 +356,7 @@ export const SafeGlp1Tracker = withErrorBoundary(Glp1TrackerScreen, 'Glp1Tracker
 export const SafeGlp1PenForm = withErrorBoundary(Glp1PenFormScreen, 'Glp1PenForm', { canGoBack: true });
 export const SafeGlp1TitrationForm = withErrorBoundary(Glp1TitrationFormScreen, 'Glp1TitrationForm', { canGoBack: true });
 
+export const SafeJournal = withErrorBoundary(JournalScreen, 'Journal', { canGoBack: true });
 export const SafeMoodLog = withErrorBoundary(MoodLogScreen, 'MoodLog', { canGoBack: true });
 export const SafeMoodDay = withErrorBoundary(MoodDayScreen, 'MoodDay', { canGoBack: true });
 export const SafeSymptomLog = withErrorBoundary(SymptomLogScreen, 'SymptomLog', { canGoBack: true });
