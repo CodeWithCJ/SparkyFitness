@@ -93,6 +93,8 @@ describe('coachRepository', () => {
     await coachRepository.getWeightSeries('user-1', 14, '2026-06-11');
     const [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).toContain('entry_date >= ($3::date - $2::int)');
+    // Future-dated readings are not part of the trailing window.
+    expect(sql).toContain('entry_date <= $3::date');
     expect(sql).not.toContain('CURRENT_DATE');
     expect(params).toEqual(['user-1', 14, '2026-06-11']);
   });
@@ -101,6 +103,8 @@ describe('coachRepository', () => {
     await coachRepository.getDailyCalorieSeries('user-1', 14, '2026-06-11');
     const [sql, params] = mockClient.query.mock.calls[0];
     expect(sql).toContain('entry_date >= ($3::date - $2::int)');
+    // Planned meals on later days are not part of the trailing window.
+    expect(sql).toContain('entry_date <= $3::date');
     expect(sql).not.toContain('CURRENT_DATE');
     expect(params).toEqual(['user-1', 14, '2026-06-11']);
   });
@@ -114,6 +118,8 @@ describe('coachRepository', () => {
     // All three CTEs must carry the anchor — a single toContain would pass
     // with a half-fixed query.
     expect(sql.match(/entry_date >= \$3::date - \$2::int/g)).toHaveLength(3);
+    // ...and end on it, so planned days do not count as logged ones.
+    expect(sql.match(/entry_date <= \$3::date/g)).toHaveLength(3);
     // daily_mood is one row per day, so the LEFT JOIN cannot multiply food rows.
     const start = sql.indexOf('daily_mood AS (');
     const cte = sql.slice(
