@@ -1,7 +1,9 @@
 import { tool } from 'ai';
+import { isGtinBarcode } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import foodCoreService from '../../services/foodCoreService.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { formatServing, roundEnergy, roundNutrient } from './formatting.js';
 import {
   BARCODE_ACTIONS,
   barcodeSchema,
@@ -37,7 +39,7 @@ export function buildBarcodeTools(userId: string, tz: string) {
   return {
     sparky_get_barcode: tool({
       description:
-        'Look up a food product by its barcode (lookup_barcode). Searches your saved foods first, then configured external providers (OpenFoodFacts, FatSecret, etc.), and returns the matched food with per-serving macros. Read-only.',
+        'Look up a food product by its barcode (lookup_barcode). Searches your saved foods first, then configured external providers (OpenFoodFacts, FatSecret, etc.), and returns the matched food with per-serving macros. A store label code such as an Amazon FNSKU (letters and digits) is matched only against saved foods. Read-only.',
       inputSchema: barcodeInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -64,7 +66,9 @@ export function buildBarcodeTools(userId: string, tz: string) {
               )) as unknown as BarcodeResultView;
 
               if (result.source === 'not_found' || result.food === null) {
-                return `No food found for barcode ${args.barcode}.`;
+                return isGtinBarcode(args.barcode)
+                  ? `No food found for barcode ${args.barcode}.`
+                  : `No saved food has barcode ${args.barcode.toUpperCase()}.`;
               }
 
               const food = result.food;
@@ -78,7 +82,7 @@ export function buildBarcodeTools(userId: string, tz: string) {
                   ? `**${food.name}** (${food.brand})`
                   : `**${food.name}**`,
                 `- Source: ${result.source}`,
-                `- Per ${variant.serving_size} ${variant.serving_unit}: ${variant.calories} kcal, P ${variant.protein}g / C ${variant.carbs}g / F ${variant.fat}g`,
+                `- Per ${formatServing(variant.serving_size, variant.serving_unit)}: ${roundEnergy(variant.calories)} kcal, P ${roundNutrient(variant.protein)}g / C ${roundNutrient(variant.carbs)}g / F ${roundNutrient(variant.fat)}g`,
               ];
               if (food.id !== undefined && food.id !== null && food.id !== '') {
                 lines.push(`- ID: ${food.id}`);

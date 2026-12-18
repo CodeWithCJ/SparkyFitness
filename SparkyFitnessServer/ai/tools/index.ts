@@ -25,9 +25,11 @@ import { buildExerciseTools } from './exerciseTools.js';
 import { buildSleepScienceTools } from './sleepScienceTools.js';
 import { buildIntegrationsTools } from './integrationsTools.js';
 import { buildSyncedDataTools } from './syncedDataTools.js';
+import { buildProviderSyncTools } from './providerSyncTools.js';
 import { buildProgressPhotoTools } from './progressPhotoTools.js';
 import { buildBarcodeTools } from './barcodeTools.js';
 import { buildDashboardTools } from './dashboardTools.js';
+import { buildDayStatusTools } from './dayStatusTools.js';
 import { buildFavoritesTools } from './favoritesTools.js';
 import { buildFoodTools } from './foodTools.js';
 import { buildFoodAssistantTools } from './foodAssistantTools.js';
@@ -44,6 +46,7 @@ import type { FoodPhotoEstimateSink } from './foodPhotoEstimateSink.js';
 import { buildWizardTools } from './wizardTools.js';
 import { buildWorkoutPlanTools } from './workoutPlanTools.js';
 import { buildRunProgramTools } from './runProgramTools.js';
+import { buildWorkoutSplitTools } from './workoutSplitTools.js';
 
 /**
  * Tool surfaces the chatbot can expose:
@@ -109,11 +112,13 @@ const CATEGORY_BUILDERS: Record<
     (u, tz) => buildExerciseStatsTools(u, tz),
     (u, tz) => buildWorkoutPlanTools(u, tz),
     (u, tz) => buildRunProgramTools(u, tz),
+    (u, tz) => buildWorkoutSplitTools(u, tz),
   ],
   food: [
     (_u, _tz, ctx): ToolMap =>
       ctx?.foodResearchTool ? { web_search: ctx.foodResearchTool } : {},
     (u, tz) => buildFoodTools(u, tz),
+    (u, tz) => buildDayStatusTools(u, tz),
     (u, _tz, ctx) => buildFoodAssistantTools(u, ctx),
     (u, tz) => buildFavoritesTools(u, tz),
     (u, tz) => buildMealPlanTools(u, tz),
@@ -143,6 +148,7 @@ const CATEGORY_BUILDERS: Record<
     (u) => buildProfileTools(u),
     (u, tz) => buildHabitTools(u, tz),
     (u, tz) => buildIntegrationsTools(u, tz),
+    (u, tz) => buildProviderSyncTools(u, tz),
     (u, tz) => buildSyncedDataTools(u, tz),
   ],
   reports: [

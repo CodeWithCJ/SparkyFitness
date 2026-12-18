@@ -12,6 +12,7 @@ import {
 
 const t = (key: string, options: { defaultValue: string }) =>
   i18n.t(key, options);
+const allOn = () => true;
 
 describe('compare metric labels', () => {
   beforeAll(async () => {
@@ -56,7 +57,7 @@ describe('compareMetricSections', () => {
   });
 
   test('groups come in spec order', () => {
-    expect(compareMetricSections(t, 'day').map((s) => s.title)).toEqual([
+    expect(compareMetricSections(t, 'day', allOn).map((s) => s.title)).toEqual([
       'How you felt',
       'Sleep',
       'Meditation',
@@ -67,12 +68,12 @@ describe('compareMetricSections', () => {
   });
 
   test('week mode leaves out metrics without a weekly rule', () => {
-    const values = compareMetricSections(t, 'week').flatMap((s) =>
+    const values = compareMetricSections(t, 'week', allOn).flatMap((s) =>
       s.options.map((o) => o.value)
     );
     expect(values).not.toContain('meditationSessions7d');
     expect(values).toContain('meditated');
-    const day = compareMetricSections(t, 'day').flatMap((s) =>
+    const day = compareMetricSections(t, 'day', allOn).flatMap((s) =>
       s.options.map((o) => o.value)
     );
     expect(day).toContain('meditationSessions7d');
@@ -80,16 +81,28 @@ describe('compareMetricSections', () => {
   });
 
   test('since mode offers every metric but weight trend, weekly form or not', () => {
-    const values = compareMetricSections(t, 'since').flatMap((s) =>
+    const values = compareMetricSections(t, 'since', allOn).flatMap((s) =>
       s.options.map((o) => o.value)
     );
     expect(values).toContain('meditationSessions7d');
     expect(values).not.toContain('weightTrend');
-    expect(values).toHaveLength(COMPARE_METRIC_KEYS.length - 1);
+    expect(values).not.toContain('vo2Max');
+    expect(values).toHaveLength(COMPARE_METRIC_KEYS.length - 2);
+  });
+
+  test('leaves out the Meditation group while mindfulness is off (#3487)', () => {
+    const mindfulnessOff = (feature: string) => feature !== 'mindfulness';
+    const sections = compareMetricSections(t, 'day', mindfulnessOff);
+    expect(sections.map((s) => s.title)).not.toContain('Meditation');
+    const values = sections.flatMap((s) => s.options.map((o) => o.value));
+    expect(values).not.toContain('meditated');
+    expect(values).not.toContain('meditationMinutes');
+    expect(values).not.toContain('meditationSessions7d');
+    expect(values).toHaveLength(COMPARE_METRIC_KEYS.length - 3);
   });
 
   test('exclude removes a metric', () => {
-    const values = compareMetricSections(t, 'day', 'mood').flatMap((s) =>
+    const values = compareMetricSections(t, 'day', allOn, 'mood').flatMap((s) =>
       s.options.map((o) => o.value)
     );
     expect(values).not.toContain('mood');

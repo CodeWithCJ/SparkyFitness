@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,10 +14,12 @@ import {
 } from 'recharts';
 import { Activity } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { parseISO } from 'date-fns';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { calculateBaseline, getHRVStatus } from '@/utils/reportUtil';
 import { useHealthMetricSamples } from '@/hooks/useGenericHealth';
 import { samplesForDay } from '@/utils/healthMetricSamples';
+import { useIsMounted } from '@/hooks/useIsMounted';
 
 interface HRVDataPoint {
   date: string;
@@ -30,19 +32,14 @@ interface HRVCardProps {
 
 interface TransformedData {
   date: string;
-  displayDate: string;
   hrv: number | null;
 }
 
 const HRVCard = ({ data }: HRVCardProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, formatTime } = usePreferences();
-  const [isMounted, setIsMounted] = useState(false);
+  const isMounted = useIsMounted();
   const [showIntraday, setShowIntraday] = useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
 
   // Transform and process data
   const { transformedData, latestHRV, baseline, stats } = useMemo(() => {
@@ -64,7 +61,6 @@ const HRVCard = ({ data }: HRVCardProps) => {
 
     const transformed: TransformedData[] = validData.map((entry) => ({
       date: entry.date,
-      displayDate: formatDateInUserTimezone(parseISO(entry.date), 'MMM dd'),
       hrv: entry.avg_overnight_hrv!,
     }));
 
@@ -77,7 +73,7 @@ const HRVCard = ({ data }: HRVCardProps) => {
     };
 
     return { transformedData: transformed, latestHRV, baseline, stats };
-  }, [data, formatDateInUserTimezone]);
+  }, [data]);
 
   const latestDate = transformedData[transformedData.length - 1]?.date;
   const { data: hrvSampleBuckets = [] } = useHealthMetricSamples(
@@ -266,13 +262,20 @@ const HRVCard = ({ data }: HRVCardProps) => {
               </ComposedChart>
             ) : (
               <ComposedChart data={transformedData}>
+                <YearBoundaryLines
+                  points={dateAxisPoints(transformedData.map((d) => d.date))}
+                  mode="point"
+                />
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
                   stroke="hsl(var(--border))"
                 />
                 <XAxis
-                  dataKey="displayDate"
+                  dataKey="date"
+                  tickFormatter={(date) =>
+                    formatDateInUserTimezone(date, 'MMM dd')
+                  }
                   fontSize={10}
                   tickLine={false}
                   stroke="hsl(var(--muted-foreground))"
@@ -287,6 +290,9 @@ const HRVCard = ({ data }: HRVCardProps) => {
                   tick={{ fill: 'hsl(var(--muted-foreground))' }}
                 />
                 <Tooltip
+                  labelFormatter={(date) =>
+                    formatDateInUserTimezone(String(date), 'MMM dd, yyyy')
+                  }
                   contentStyle={{
                     backgroundColor: 'hsl(var(--background))',
                     border: '1px solid hsl(var(--border))',

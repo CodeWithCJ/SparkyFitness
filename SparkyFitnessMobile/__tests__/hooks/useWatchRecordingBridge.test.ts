@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react-native';
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
+    isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     isReachable: jest.fn(() => true),
     updateRecordingState: jest.fn(() => Promise.resolve()),
     addListener: jest.fn(),
@@ -12,6 +14,9 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { default_distance_unit: 'km' } }),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+jest.mock('../../src/services/healthkit/watchRunEntries', () => ({
+  noteWatchRunEntry: jest.fn(),
+}));
 jest.mock('../../src/services/gpsRecordingService', () => ({
   useGpsRecording: jest.fn(),
   hydrate: jest.fn(() => Promise.resolve()),
@@ -23,15 +28,19 @@ jest.mock('../../src/services/gpsRecordingService', () => ({
   noteLiveHeartRate: jest.fn(() => Promise.resolve()),
   elapsedSeconds: jest.fn(() => 0),
   wasRecordingDiscarded: jest.fn(() => false),
+  savedRecordingEntryId: jest.fn(() => null),
 }));
 
 import { useWatchRecordingBridge } from '../../src/hooks/useWatchRecordingBridge';
 import * as service from '../../src/services/gpsRecordingService';
 import { useLiveHeartRateStore } from '../../src/stores/liveHeartRateStore';
+import { noteWatchRunEntry } from '../../src/services/healthkit/watchRunEntries';
 
 const watch = (
   jest.requireMock('../../modules/watch-connectivity') as {
     default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
       isReachable: jest.Mock;
       updateRecordingState: jest.Mock;
       addListener: jest.Mock;
@@ -76,6 +85,9 @@ function setSnapshot(
 
 beforeEach(() => {
   jest.clearAllMocks();
+  watch.isSupported.mockReturnValue(true);
+  watch.isPaired.mockReturnValue(true);
+  watch.isReachable.mockReturnValue(true);
   handlers = {};
   watch.addListener.mockImplementation(
     (name: string, handler: (payload: unknown) => void) => {
@@ -398,6 +410,60 @@ describe('useWatchRecordingBridge', () => {
     expect(useLiveHeartRateStore.getState().reading).toBeNull();
   });
 
+  describe('the watch saves its own workout to Apple Health', () => {
+    const keepRecording = (rerender: (props?: unknown) => void) => {
+      setSnapshot({ ...baseSession, status: 'finished' });
+      rerender({});
+      setSnapshot({
+        ...baseSession,
+        status: 'finished',
+        savedEntryId: 'entry-1',
+      });
+      rerender({});
+      setSnapshot(null);
+      rerender({});
+    };
+
+    it('keeps a saved recording the watch sent readings for out of write-back', () => {
+      setSnapshot(baseSession);
+      const { rerender } = renderHook(() => useWatchRecordingBridge(true));
+      handlers.onRecordingHeartRate({
+        sessionId: 'rec-1',
+        clientId: 'batch-1',
+        samples: [{ t: '2026-10-06T10:00:00.000Z', bpm: 141 }],
+      });
+
+      keepRecording(rerender);
+
+      expect(noteWatchRunEntry).toHaveBeenCalledWith('entry-1');
+    });
+
+    it('does the same for readings that arrive after the recording was kept', () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(
+        'entry-1'
+      );
+
+      handlers.onRecordingHeartRate({
+        sessionId: 'rec-1',
+        clientId: 'batch-late',
+        samples: [{ t: '2026-10-06T10:05:00.000Z', bpm: 120 }],
+      });
+
+      expect(noteWatchRunEntry).toHaveBeenCalledWith('entry-1');
+    });
+
+    it('still writes back a recording the watch never sent readings for', () => {
+      setSnapshot(baseSession);
+      const { rerender } = renderHook(() => useWatchRecordingBridge(true));
+
+      keepRecording(rerender);
+
+      expect(noteWatchRunEntry).not.toHaveBeenCalled();
+    });
+  });
+
   it('stores heart-rate batches with their ids and times in epoch ms', () => {
     setSnapshot(baseSession);
     renderHook(() => useWatchRecordingBridge(true));
@@ -413,5 +479,33 @@ describe('useWatchRecordingBridge', () => {
       'batch-1',
       [{ t: Date.UTC(2026, 9, 6, 10, 0, 0), bpm: 141 }]
     );
+  });
+
+  it('skips sending recording state when no watch is paired while hydrating persisted recordings and keeping inbound listeners', () => {
+    watch.isPaired.mockReturnValue(false);
+    setSnapshot(baseSession);
+    renderHook(() => useWatchRecordingBridge(true, false));
+
+    expect(mockedService.hydrate).toHaveBeenCalledTimes(1);
+    expect(watch.updateRecordingState).not.toHaveBeenCalled();
+    expect(handlers.onRecordingHeartRate).toBeDefined();
+  });
+
+  it('replaces or omits non-finite numeric fields in recording state', () => {
+    setSnapshot({
+      ...baseSession,
+      startedAt: NaN,
+      pausedMs: Infinity,
+      pausedAt: NaN,
+    });
+    renderHook(() => useWatchRecordingBridge(true));
+
+    expect(watch.updateRecordingState).toHaveBeenCalledTimes(1);
+    const payload = watch.updateRecordingState.mock.calls[0][0];
+    expect(payload.startedAt).toBe(0);
+    expect(payload.pausedMs).toBe(0);
+    expect(payload.distanceMeters).toBe(0);
+    expect(payload).not.toHaveProperty('pausedAt');
+    expect(payload).not.toHaveProperty('paceSeconds');
   });
 });

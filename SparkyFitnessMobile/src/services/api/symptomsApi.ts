@@ -138,11 +138,15 @@ export const fetchSymptomEntriesDetailed = (
     operation: 'list symptom entries with details',
   });
 
-export const fetchOngoingEpisodes = (): Promise<SymptomEntryResponse[]> =>
+/** `serverConfig` pins the read to one saved server; otherwise the active one. */
+export const fetchOngoingEpisodes = (
+  serverConfig?: ServerConfig
+): Promise<SymptomEntryResponse[]> =>
   apiFetch<SymptomEntryResponse[]>({
     endpoint: `${BASE}/entries/ongoing`,
     serviceName: SERVICE,
     operation: 'list ongoing episodes',
+    serverConfig,
   });
 
 export const fetchSymptomEntry = (id: string): Promise<SymptomEntryResponse> =>

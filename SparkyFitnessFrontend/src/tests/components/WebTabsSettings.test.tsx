@@ -38,14 +38,20 @@ jest.mock('@/hooks/useCycle', () => ({
 }));
 
 let mockFeaturesOff = new Set<FeatureKey>();
-jest.mock('@/hooks/Settings/useWebFeatures', () => ({
-  useWebFeatures: () => ({
-    isEnabled: (key: FeatureKey) =>
-      key === 'cycle'
-        ? mockCycleSettings?.enabled === true
-        : !mockFeaturesOff.has(key),
-  }),
-}));
+jest.mock('@/hooks/Settings/useWebFeatures', () => {
+  const isEnabled = (key: FeatureKey) =>
+    key === 'cycle'
+      ? mockCycleSettings?.enabled === true
+      : !mockFeaturesOff.has(key);
+  return {
+    useWebFeatures: () => ({
+      isEnabled,
+      // Someone acting for the owner sees every feature's entry points.
+      isShown: (key: FeatureKey) =>
+        mockEditState === 'actingOnBehalf' || isEnabled(key),
+    }),
+  };
+});
 
 let mockChallengesAvailable = false;
 jest.mock('@/hooks/Challenges/useChallenges', () => ({
@@ -55,15 +61,19 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
   }),
 }));
 
+const mockManageFeatures = jest.fn();
+
 function renderSettings() {
   return render(
     <Accordion type="multiple" defaultValue={['web-tabs']}>
       <AccordionItem value="web-tabs">
-        <WebTabsSettings />
+        <WebTabsSettings onManageFeatures={mockManageFeatures} />
       </AccordionItem>
     </Accordion>
   );
 }
+
+const cycleOn = { enabled: true, mode: 'standard', discreet_mode: false };
 
 describe('WebTabsSettings', () => {
   beforeEach(() => {
@@ -75,24 +85,75 @@ describe('WebTabsSettings', () => {
     mockChallengesAvailable = false;
   });
 
-  it('keeps a tab of a feature turned off in Features, with a note', () => {
+  it('leaves out the tab of a feature turned off in Features, and says so once', () => {
+    mockCycleSettings = cycleOn;
     mockFeaturesOff = new Set<FeatureKey>(['labResults']);
     renderSettings();
-    const labs = screen.getByRole('switch', { name: 'Lab results' });
-    expect(labs).toBeChecked();
-    expect(labs).toBeEnabled();
-    expect(labs).toHaveAccessibleDescription(
-      'Not shown: turned off in Features.'
-    );
     expect(
-      screen.getAllByText('Not shown: turned off in Features.')
-    ).toHaveLength(1);
+      screen.queryByRole('switch', { name: 'Lab results' })
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(8);
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    expect(mockSetTabHidden).not.toHaveBeenCalled();
   });
 
-  it('adds no note while every feature is on', () => {
+  it('leaves out the Medications row while medications is off, keeping its choice', () => {
+    mockHidden = new Set<WebHideableTabId>(['medications']);
+    mockFeaturesOff = new Set<FeatureKey>(['medications']);
     renderSettings();
     expect(
-      screen.queryByText('Not shown: turned off in Features.')
+      screen.queryByRole('switch', { name: 'Medications' })
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(8);
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    expect(mockSetTabHidden).not.toHaveBeenCalled();
+  });
+
+  it('opens Features from the line', () => {
+    mockFeaturesOff = new Set<FeatureKey>(['labResults']);
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    expect(mockManageFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about features while every one is on', () => {
+    mockCycleSettings = cycleOn;
+    renderSettings();
+    expect(
+      screen.queryByText('Some features are turned off')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Manage' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('leaves cycle out while it is off, and says some features are off', () => {
+    mockCycleSettings = { ...cycleOn, enabled: false };
+    renderSettings();
+    expect(screen.queryByText('Cycle')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Features, above/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Some features are turned off')
+    ).toBeInTheDocument();
+  });
+
+  it('does not offer to manage features while acting for someone else', () => {
+    mockEditState = 'actingOnBehalf';
+    mockFeaturesOff = new Set<FeatureKey>(['labResults']);
+    renderSettings();
+    expect(
+      screen.queryByText('Some features are turned off')
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists the Medications row, off limits, to someone acting for the owner, whatever the owner's choice", () => {
+    mockEditState = 'actingOnBehalf';
+    mockFeaturesOff = new Set<FeatureKey>(['medications']);
+    renderSettings();
+    expect(screen.getByRole('switch', { name: 'Medications' })).toBeDisabled();
+    expect(screen.getAllByRole('switch')).toHaveLength(9);
+    expect(
+      screen.queryByText('Some features are turned off')
     ).not.toBeInTheDocument();
   });
 
@@ -109,7 +170,7 @@ describe('WebTabsSettings', () => {
   it('shows a switch, on, for each tab that can be hidden', () => {
     renderSettings();
     const switches = screen.getAllByRole('switch');
-    expect(switches).toHaveLength(7);
+    expect(switches).toHaveLength(9);
     switches.forEach((toggle) => expect(toggle).toBeChecked());
     expect(screen.getByLabelText('Lab results')).toBeInTheDocument();
     expect(screen.queryByLabelText('Diary')).not.toBeInTheDocument();
@@ -165,15 +226,11 @@ describe('WebTabsSettings', () => {
   });
 
   it('shows cycle with its state and no switch of its own', () => {
-    mockCycleSettings = {
-      enabled: true,
-      mode: 'standard',
-      discreet_mode: false,
-    };
+    mockCycleSettings = cycleOn;
     renderSettings();
     expect(screen.getByText('Cycle')).toBeInTheDocument();
     expect(screen.getByText('On')).toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(7);
+    expect(screen.getAllByRole('switch')).toHaveLength(9);
     expect(
       screen.getByText('Cycle is turned on or off in Features, above.')
     ).toBeInTheDocument();
@@ -184,16 +241,15 @@ describe('WebTabsSettings', () => {
     renderSettings();
     expect(screen.queryByText('Cycle')).not.toBeInTheDocument();
     expect(screen.queryByText(/Features, above/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Some features are turned off')
+    ).not.toBeInTheDocument();
   });
 
   it('calls cycle Wellness in discreet mode', () => {
-    mockCycleSettings = {
-      enabled: false,
-      mode: 'standard',
-      discreet_mode: true,
-    };
+    mockCycleSettings = { ...cycleOn, discreet_mode: true };
     renderSettings();
     expect(screen.queryByText('Cycle')).not.toBeInTheDocument();
-    expect(screen.getByText('Off')).toBeInTheDocument();
+    expect(screen.getByText('Wellness')).toBeInTheDocument();
   });
 });

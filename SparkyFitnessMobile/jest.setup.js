@@ -6,6 +6,19 @@ if (typeof globalThis.TextEncoder === 'undefined')
 if (typeof globalThis.TextDecoder === 'undefined')
   globalThis.TextDecoder = TextDecoder;
 
+// Node 26 has a global `ErrorEvent`, so react-test-renderer reports an
+// uncaught render error through `window.dispatchEvent`, which the native Jest
+// environment's `window` (an alias of the global object) does not have.
+// Returning true makes React fall back to console.error, as it did under jsdom.
+if (typeof window === 'object' && typeof window.dispatchEvent !== 'function') {
+  window.dispatchEvent = () => true;
+}
+
+// The native Jest environment flushes some async React updates later than
+// jsdom did, so `waitFor`/`findBy*` can need a little over RNTL's default one
+// second after a rejected request. This only raises the failure deadline.
+require('@testing-library/react-native').configure({ asyncUtilTimeout: 3000 });
+
 // Deterministic expo-localization: tests read the device language through
 // getLocales(). The localization suite overrides the return value per test;
 // the default here keeps every other test environment-agnostic (en-US).
@@ -77,6 +90,7 @@ jest.mock('react-native-nitro-modules', () => ({
 // Mock @kingstinct/react-native-healthkit
 jest.mock('@kingstinct/react-native-healthkit', () => ({
   requestAuthorization: jest.fn().mockResolvedValue(true),
+  requestPerObjectReadAuthorization: jest.fn().mockResolvedValue(undefined),
   queryQuantitySamples: jest.fn(),
   queryQuantitySamplesWithAnchor: jest.fn().mockResolvedValue({
     samples: [],
@@ -347,6 +361,7 @@ jest.mock('react-native-gesture-handler', () => {
       Simultaneous: makeChainableGesture,
       Exclusive: makeChainableGesture,
       Native: makeChainableGesture,
+      Manual: makeChainableGesture,
     },
     Swipeable: View,
     TouchableOpacity: View,
@@ -432,9 +447,26 @@ jest.mock('react-native-reanimated', () => {
       ScrollView,
       createAnimatedComponent: (Component) => Component,
     },
-    useSharedValue: (init) => React.useRef({ value: init }).current,
+    useSharedValue: (init) =>
+      React.useRef({
+        value: init,
+        get() {
+          return this.value;
+        },
+        set(next) {
+          this.value = typeof next === 'function' ? next(this.value) : next;
+        },
+      }).current,
     useAnimatedStyle: (fn) => fn(),
-    useDerivedValue: (fn) => ({ value: fn() }),
+    useDerivedValue: (fn) => {
+      const value = fn();
+      return {
+        value,
+        get() {
+          return value;
+        },
+      };
+    },
     // Linear map between the first and last stops, clamped — enough for the
     // synchronous worklet the useAnimatedStyle mock runs.
     interpolate: (value, input, output) => {
@@ -1010,4 +1042,11 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseAsync: jest.fn(() =>
     Promise.reject(new Error('expo-sqlite is not available in tests'))
   ),
+}));
+
+// Native module; a test that cares about the lock asserts on these mocks.
+jest.mock('expo-screen-orientation', () => ({
+  lockAsync: jest.fn(() => Promise.resolve()),
+  unlockAsync: jest.fn(() => Promise.resolve()),
+  OrientationLock: { PORTRAIT_UP: 3, LANDSCAPE: 5 },
 }));

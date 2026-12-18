@@ -3,10 +3,13 @@ import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 import type {
   FoodPhotoEstimateErrorCode,
   FoodPhotoEstimateResponse,
+  FoodPhotoScaleContext,
   BarcodeLookupResponse,
   NormalizedFood,
   NutritionLabelScanResult,
 } from '@workspace/shared';
+import { readSavedBarcodeResult } from '../../offline/foodLibrary';
+import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { addLog } from '../LogService';
 import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
@@ -71,7 +74,7 @@ export async function _lookupBarcode(
   barcode: string
 ): Promise<BarcodeLookupResult> {
   return apiFetch<BarcodeLookupResult>({
-    endpoint: `/api/foods/barcode/${barcode}`,
+    endpoint: `/api/foods/barcode/${encodeURIComponent(barcode)}`,
     serviceName: 'External Food Search',
     operation: 'barcode lookup',
   });
@@ -455,7 +458,7 @@ export async function _searchMealie(
 
 // --- V2 API (server-normalized) ---
 
-interface NormalizedFoodVariant {
+export interface NormalizedFoodVariant {
   id?: string;
   serving_size: number;
   serving_unit: string;
@@ -480,6 +483,7 @@ interface NormalizedFoodVariant {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   is_default: boolean;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
@@ -542,8 +546,10 @@ export function _transformNormalizedFood(
     caffeine_mg: v.caffeine_mg,
     water_ml: v.water_ml,
     alcohol_g: v.alcohol_g,
+    added_sugars: v.added_sugars,
     vitamin_a: v.vitamin_a,
     vitamin_c: v.vitamin_c,
+    custom_nutrients: v.custom_nutrients ?? undefined,
   });
 
   // FoodEntryAddScreen selects ext-0 (first variant) by default. Prefer the
@@ -566,6 +572,8 @@ export function _transformNormalizedFood(
     provider_external_id: food.provider_external_id,
     recipe_has_nutrition: food.recipe_has_nutrition,
     recipe_servings: food.recipe_servings,
+    has_core_nutrition: food.has_core_nutrition,
+    has_calories: food.has_calories,
     is_custom: food.is_custom,
     ...mapVariant(displayVariant),
     allergens: displayVariant.allergens,
@@ -581,6 +589,8 @@ export function _transformNormalizedFood(
     image_url: food.image_url ?? null,
     image_source_url: food.image_source_url ?? null,
     images: food.images,
+    health_score: food.health_score,
+    nutri_score_category: food.nutri_score_category,
   };
 }
 
@@ -651,7 +661,25 @@ interface V2BarcodeResponse {
   food: NormalizedFood | null;
 }
 
+/**
+ * Looks a barcode up. With the server unreachable it is answered from the
+ * foods kept on the phone (the person's own foods with that barcode); a
+ * barcode the phone does not know stays an error, since only the server
+ * can ask the providers.
+ */
 export async function lookupBarcodeV2(
+  barcode: string,
+  providerId?: string,
+  signal?: AbortSignal
+): Promise<BarcodeLookupResult> {
+  return withOfflineFallback<BarcodeLookupResult>({
+    fetch: () => lookupBarcodeOnServer(barcode, providerId, signal),
+    read: (db, serverConfigId) =>
+      readSavedBarcodeResult(db, serverConfigId, barcode),
+  });
+}
+
+async function lookupBarcodeOnServer(
   barcode: string,
   providerId?: string,
   signal?: AbortSignal
@@ -662,7 +690,7 @@ export async function lookupBarcodeV2(
   const response = await apiFetch<
     V2BarcodeResponse & Omit<BarcodeLookupResponse, 'food' | 'source'>
   >({
-    endpoint: `/api/v2/foods/barcode/${barcode}${qs ? `?${qs}` : ''}`,
+    endpoint: `/api/v2/foods/barcode/${encodeURIComponent(barcode)}${qs ? `?${qs}` : ''}`,
     serviceName: 'External Food Search',
     operation: 'barcode lookup (v2)',
     signal,
@@ -739,6 +767,8 @@ export interface EstimateFoodPhotoInput {
   description?: string;
   totalWeight?: number;
   weightUnit?: 'g' | 'oz';
+  /** ARKit table-plane size, when the photo was captured with AR scale. */
+  scaleContext?: FoodPhotoScaleContext;
   signal?: AbortSignal;
 }
 
@@ -795,6 +825,15 @@ export async function estimateFoodPhoto(
   if (input.description !== undefined) body.description = input.description;
   if (input.totalWeight !== undefined) body.total_weight = input.totalWeight;
   if (input.weightUnit !== undefined) body.weight_unit = input.weightUnit;
+  if (input.scaleContext !== undefined) {
+    body.scaleContext = {
+      frameWidthCm: input.scaleContext.frameWidthCm,
+      frameHeightCm: input.scaleContext.frameHeightCm,
+      ...(input.scaleContext.cameraDistanceCm !== undefined
+        ? { cameraDistanceCm: input.scaleContext.cameraDistanceCm }
+        : {}),
+    };
+  }
 
   let response: Response;
   try {

@@ -14,6 +14,7 @@ import {
 import {
   createGuardedDispatcher,
   createGuardedFetch,
+  createGuardedFetchWithWait,
   forNativeFetch,
   assertOutboundUrlShapeAndLiteralAllowed,
   getOutboundUrlBlockedError,
@@ -29,7 +30,7 @@ import {
   supportsTemperature,
 } from './modelCapabilities.js';
 
-const { Agent } = undici;
+const { Agent, EnvHttpProxyAgent } = undici;
 
 /**
  * Shared AI provider-dispatch helper.
@@ -47,6 +48,12 @@ export interface ProviderConfig {
   model_name?: string;
   custom_url?: string;
   reasoning_effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /**
+   * The service's own request timeout (30 to 1800 s), set by its owner for a
+   * slow model. Unset uses the defaults below. A call's explicit `timeoutMs`
+   * still wins.
+   */
+  request_timeout_seconds?: number;
 }
 
 export interface DispatchImage {
@@ -109,6 +116,8 @@ export type DispatchResult =
     };
 
 const DEFAULT_TIMEOUT_MS = 90_000;
+/** What undici waits for response headers and body chunks unless told otherwise. */
+const UNDICI_DEFAULT_WAIT_MS = 300_000;
 // Ollama and models using a custom URL are nearly always local, where the first
 // request often triggers a cold start: loading a multi-billion-parameter model
 // can take minutes on modest hardware, before inference begins. 120s was short
@@ -1145,12 +1154,24 @@ function isImageSizeOrPatchLimitError(status: number, body: string): boolean {
   );
 }
 
+/** The names an expired deadline surfaces as, on the request or while reading. */
+function isTimeoutFailure(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    name === 'HeadersTimeoutError' ||
+    name === 'BodyTimeoutError'
+  );
+}
+
 async function readResponse(response: Response): Promise<HttpOutcome> {
   if (!response.ok) {
     let body = '';
     try {
       body = await response.text();
-    } catch {
+    } catch (error) {
+      if (isTimeoutFailure(error)) return { error: timeoutError() };
       // best-effort; body stays empty
     }
     // A 400 naming a request parameter is otherwise surfaced as raw JSON the
@@ -1188,7 +1209,8 @@ async function readResponse(response: Response): Promise<HttpOutcome> {
   }
   try {
     return { data: await response.json() };
-  } catch {
+  } catch (error) {
+    if (isTimeoutFailure(error)) return { error: timeoutError() };
     return {
       error: {
         ok: false,
@@ -1204,9 +1226,56 @@ async function performFetch(
   timeoutMs: number,
   networkPolicy?: AiNetworkPolicy
 ): Promise<HttpOutcome> {
-  let response: Response | undefined;
-  const fetchImpl = networkPolicy ? createGuardedFetch(networkPolicy) : fetch;
+  // undici waits at most 300 s for response headers and between body chunks,
+  // whatever the abort signal says, so a longer allowance needs a dispatcher
+  // with its own waits (one request's worth of connections, closed after).
+  const longWait = timeoutMs > UNDICI_DEFAULT_WAIT_MS;
+  const ownGuarded =
+    networkPolicy && longWait
+      ? createGuardedFetchWithWait(networkPolicy, timeoutMs)
+      : null;
+  // Cloud providers carry no network policy. Their longer wait needs its own
+  // dispatcher too, proxy-aware when the server routes through a proxy.
+  const ownAgent = !networkPolicy && longWait ? waitingAgent(timeoutMs) : null;
+  const fetchImpl: typeof fetch = ownGuarded
+    ? ownGuarded.fetch
+    : networkPolicy
+      ? createGuardedFetch(networkPolicy)
+      : fetch;
+  try {
+    return await performFetchWith(
+      fetchImpl,
+      built,
+      timeoutMs,
+      ownAgent ? forNativeFetch(ownAgent) : undefined
+    );
+  } finally {
+    ownGuarded?.close();
+    void ownAgent?.destroy();
+  }
+}
 
+/** A one-request dispatcher whose header and body waits last `waitMs`. */
+function waitingAgent(
+  waitMs: number
+): InstanceType<typeof Agent> | InstanceType<typeof EnvHttpProxyAgent> {
+  const waits = { headersTimeout: waitMs, bodyTimeout: waitMs };
+  const proxied = Boolean(
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy
+  );
+  return proxied ? new EnvHttpProxyAgent(waits) : new Agent(waits);
+}
+
+async function performFetchWith(
+  fetchImpl: typeof fetch,
+  built: BuiltRequest,
+  timeoutMs: number,
+  dispatcher?: unknown
+): Promise<HttpOutcome> {
+  let response: Response | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
     try {
       response = await fetchImpl(built.url, {
@@ -1214,7 +1283,9 @@ async function performFetch(
         headers: built.headers,
         body: JSON.stringify(built.body),
         signal: AbortSignal.timeout(timeoutMs),
-      });
+        // undici-only option; absent, fetch uses its usual dispatcher.
+        ...(dispatcher ? { dispatcher } : {}),
+      } as RequestInit);
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') {
@@ -1283,12 +1354,20 @@ async function performOllama(
         headers: built.headers,
         body: JSON.stringify(built.body),
         redirect: 'manual',
+        // The agent's waits are per header and per chunk; this bounds the whole
+        // request to the same time, as the other providers are bounded.
+        signal: AbortSignal.timeout(timeoutMs),
         // @ts-expect-error undici dispatcher option is not in fetch DOM types
         dispatcher: forNativeFetch(agent),
       });
     } catch (error) {
       const name = (error as { name?: string } | null)?.name;
-      if (name === 'HeadersTimeoutError' || name === 'BodyTimeoutError') {
+      if (
+        name === 'TimeoutError' ||
+        name === 'AbortError' ||
+        name === 'HeadersTimeoutError' ||
+        name === 'BodyTimeoutError'
+      ) {
         return { error: timeoutError() };
       }
       const blockedError = getOutboundUrlBlockedError(error);
@@ -1320,6 +1399,10 @@ async function performOllama(
 
 function resolveTimeout(req: DispatchRequest, family: ProviderFamily): number {
   if (typeof req.timeoutMs === 'number') return req.timeoutMs;
+  const own = req.provider.request_timeout_seconds;
+  if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
+    return Math.round(own * 1000);
+  }
   if (family === 'ollama' || requiresCustomUrl(req.provider.service_type)) {
     return LOCAL_MODEL_TIMEOUT_MS;
   }

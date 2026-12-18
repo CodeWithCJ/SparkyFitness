@@ -683,6 +683,19 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
                   hint: stageShare(analytics.stagePct.rem),
                   testID: 'sleep-stage-rem',
                 },
+                // Only when some staged night also had unstaged sleep.
+                ...((analytics.stages.asleepSeconds ?? 0) > 0
+                  ? [
+                      {
+                        label: t('sleep.stage.asleep', {
+                          defaultValue: 'Asleep (unspecified)',
+                        }),
+                        value: formatSeconds(analytics.stages.asleepSeconds, t),
+                        hint: stageShare(analytics.stagePct.asleep),
+                        testID: 'sleep-stage-asleep',
+                      },
+                    ]
+                  : []),
                 {
                   label: t('sleepAnalytics.stageAwake', {
                     defaultValue: 'Awake',

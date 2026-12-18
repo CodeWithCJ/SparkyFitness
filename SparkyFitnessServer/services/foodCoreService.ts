@@ -2,6 +2,10 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
+import { FOOD_IMPORT_MAX_ROWS, isGtinBarcode } from '@workspace/shared';
+import { signedInUserIdOr } from '../db/poolManager.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
+import { describeError } from '../utils/errors.js';
 import {
   sanitizeCustomNutrients,
   normalizeBarcode,
@@ -19,23 +23,31 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
-import { sanitizeBoolean } from '../models/food.js';
+import { parseNumeric, sanitizeBoolean } from '../models/food.js';
 import type {
   BulkImportFoodData,
   FoodInput,
   FoodUpdate,
 } from '../models/food.js';
-import type { FoodVariantInput } from '../types/nutrition.js';
+import type { FoodVariantInput, NutrientValue } from '../types/nutrition.js';
 import {
   removeOrphanedImages,
   removeEntityImageDir,
 } from '../middleware/imageUpload.js';
 import { resolveImageInput, toImageArray } from '../utils/imageLocalizer.js';
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
 import {
   alcoholGramsForServing,
   BARCODE_FALLBACK_PROVIDER_ID,
+  getFoodProviderMetadata,
+  type FoodProviderType,
+  withFoodHealthScore,
 } from '@workspace/shared';
+import {
+  FOOD_PROVIDER_ADAPTERS,
+  type ProviderCallContext,
+} from '../integrations/foodProviders/index.js';
 
 /** A food row as returned by the repository. */
 interface FoodRow {
@@ -85,8 +97,8 @@ async function searchFoods(
         mealType
       );
       return {
-        recentFoods,
-        topFoods,
+        recentFoods: recentFoods.map(withFoodHealthScore),
+        topFoods: topFoods.map(withFoodHealthScore),
       };
     } else {
       // Otherwise, perform a regular search
@@ -106,7 +118,7 @@ async function searchFoods(
         checkCustom,
         limit // Pass the limit to the repository search function
       );
-      return { searchResults: foods };
+      return { searchResults: foods.map(withFoodHealthScore) };
     }
   } catch (error) {
     log(
@@ -163,8 +175,22 @@ async function refreshExistingExternalFoodMetadata(
     metadata.is_quick_food = false;
   }
 
+  const backfilled =
+    sameProviderIdentity &&
+    (await foodRepository.backfillMissingComposition(
+      existingFood.id,
+      authenticatedUserId,
+      foodData
+    ));
+
   if (Object.keys(metadata).length === 0) {
-    return existingFood;
+    if (!backfilled) return existingFood;
+    return (
+      (await foodRepository.getFoodById(
+        existingFood.id,
+        authenticatedUserId
+      )) ?? existingFood
+    );
   }
 
   // updateFood localizes the images it just stored and returns the row with
@@ -175,7 +201,14 @@ async function refreshExistingExternalFoodMetadata(
     authenticatedUserId,
     metadata
   );
-  return updatedFood ?? { ...existingFood, ...metadata };
+  const merged = { ...existingFood, ...(updatedFood ?? metadata) };
+  // The UPDATE returns the bare foods row; keep what the lookup joined
+  // (default_variant and its aliases), unless the backfill changed it.
+  if (!backfilled) return merged;
+  return (
+    (await foodRepository.getFoodById(existingFood.id, authenticatedUserId)) ??
+    merged
+  );
 }
 
 function deriveAlcoholGramsIfMissing<
@@ -210,12 +243,248 @@ function deriveAlcoholGramsIfMissing<
   return data;
 }
 
-async function createFood(authenticatedUserId: string, foodData: FoodInput) {
+const FOOD_CLIENT_ID_INDEX = 'idx_foods_user_client_id';
+
+const OFF_VERIFY_TIMEOUT_MS = 10_000;
+
+type OffServing = Record<string, unknown> & {
+  serving_size?: unknown;
+  serving_unit?: unknown;
+};
+
+interface VerifiedOffFood {
+  provider_nutriscore_grade?: string | null;
+  fruit_veg_legume_percent?: number | null;
+  nutri_score_category?: string | null;
+  default_variant?: OffServing | null;
+}
+
+// The serving nutrients a Nutri-Score grade is computed from (fat sets the
+// saturated-fat ratio of the fat, oil and nut table), with the slack allowed
+// per 100 g/ml in each one's unit. OFF rounds per-100 values to 0.1 g and whole
+// kcal/mg, and a client's per-serving rounding grows by 100 / serving size, so
+// honest servings from about 12 g/ml pass; smaller ones lose the grade.
+const OFF_GRADE_NUTRIENT_SLACK = {
+  calories: 5,
+  fat: 0.5,
+  sugars: 0.5,
+  saturated_fat: 0.5,
+  sodium: 5,
+  protein: 0.5,
+  dietary_fiber: 0.5,
+} as const;
+const OFF_GRADE_NUTRIENTS = Object.keys(OFF_GRADE_NUTRIENT_SLACK) as Array<
+  keyof typeof OFF_GRADE_NUTRIENT_SLACK
+>;
+const OFF_MATCH_RELATIVE_TOLERANCE = 0.02;
+const FRUIT_VEG_LEGUME_SLACK_PERCENT = 0.1;
+// Density is unknown, so only a serving in OFF's own g or ml compares.
+const OFF_COMPARABLE_UNITS = new Set(['g', 'ml']);
+
+const isUnset = (value: unknown): boolean =>
+  value === null || value === undefined || value === '';
+// Parsed exactly as the save parses it, so the check sees the stored number.
+const finiteNumber = (value: unknown): number | null => {
+  if (isUnset(value)) return null;
+  const n = parseNumeric(value as NutrientValue);
+  return n !== null && Number.isFinite(n) ? n : null;
+};
+const positiveNumber = (value: unknown): number | null => {
+  const n = finiteNumber(value);
+  return n !== null && n > 0 ? n : null;
+};
+// Unset scores as 0, as in the scorer; a value that does not parse is NaN and fails the match.
+const amountOrZero = (value: unknown): number =>
+  isUnset(value) ? 0 : (finiteNumber(value) ?? Number.NaN);
+const withinOffTolerance = (
+  actual: number,
+  expected: number,
+  absolute: number
+): boolean =>
+  Number.isFinite(actual) &&
+  Number.isFinite(expected) &&
+  Math.abs(actual - expected) <=
+    Math.max(Math.abs(expected) * OFF_MATCH_RELATIVE_TOLERANCE, absolute);
+
+/** A serving's size when it is positive and in g or ml matching `unit`. */
+function comparableServingSize(
+  serving: OffServing | FoodInput | null | undefined,
+  unit: string
+): number | null {
+  const servingUnit = String(serving?.serving_unit ?? '').toLowerCase();
+  return OFF_COMPARABLE_UNITS.has(servingUnit) && servingUnit === unit
+    ? positiveNumber(serving?.serving_size)
+    : null;
+}
+
+/**
+ * Whether the saved serving carries Open Food Facts' own composition. A grade
+ * describes OFF's nutrients, so a food whose values were changed before saving
+ * scores from its own values instead. Both sides are compared per 100 g/ml,
+ * so neither a tiny nor a huge serving can stretch the tolerance.
+ */
+function matchesOffComposition(
+  food: FoodInput,
+  verified: VerifiedOffFood
+): boolean {
+  const offServing = verified.default_variant;
+  const unit = String(offServing?.serving_unit ?? '').toLowerCase();
+  const foodSize = comparableServingSize(food, unit);
+  const offSize = comparableServingSize(offServing, unit);
+  if (!offServing || foodSize === null || offSize === null) return false;
+  // A per-food input, not per serving: unset scores as 0, same as the scorer.
+  const sameFruitVegLegume = withinOffTolerance(
+    amountOrZero(food.fruit_veg_legume_percent),
+    amountOrZero(verified.fruit_veg_legume_percent),
+    FRUIT_VEG_LEGUME_SLACK_PERCENT
+  );
+  return (
+    sameFruitVegLegume &&
+    OFF_GRADE_NUTRIENTS.every((key) =>
+      withinOffTolerance(
+        (amountOrZero((food as unknown as Record<string, unknown>)[key]) *
+          100) /
+          foodSize,
+        (amountOrZero(offServing[key]) * 100) / offSize,
+        OFF_GRADE_NUTRIENT_SLACK[key]
+      )
+    )
+  );
+}
+
+type OffVerification =
+  | { status: 'verified'; food: VerifiedOffFood }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
+// OFF product ids are barcodes; anything else would be pasted into the OFF URL.
+const OFF_PRODUCT_ID = /^\d{1,20}$/;
+
+async function fetchVerifiedOffFood(
+  credentialUserId: string,
+  externalId: string
+): Promise<OffVerification> {
+  if (!OFF_PRODUCT_ID.test(externalId)) return { status: 'not_found' };
+  // No Open Food Facts source switched on: no outbound call, and no grade.
+  if (
+    !(await externalProviderService.getActiveOpenFoodFactsProviderId(
+      credentialUserId
+    ))
+  ) {
+    return { status: 'unavailable' };
+  }
   try {
+    // No user or provider: the official OFF host, without a session. A base
+    // URL the person configured could answer with any grade.
+    const answer = await searchOpenFoodFactsByBarcodeFields(
+      externalId,
+      undefined,
+      'en',
+      undefined,
+      undefined,
+      'personal',
+      AbortSignal.timeout(OFF_VERIFY_TIMEOUT_MS)
+    );
+    return answer.status === 1 && answer.product
+      ? {
+          status: 'verified',
+          food: mapOpenFoodFactsProduct(answer.product, { autoScale: false }),
+        }
+      : { status: 'not_found' };
+  } catch (error) {
+    log(
+      'warn',
+      `Open Food Facts verification failed for ${externalId}:`,
+      error
+    );
+    return { status: 'unavailable' };
+  }
+}
+
+/**
+ * Client payloads never set the provider Nutri-Score grade. A claim to be an
+ * Open Food Facts food is re-fetched from OFF and the grade is taken from that
+ * response, only when the saved serving matches OFF's composition. The check
+ * asks the official OFF host, and only while the signed-in person has an
+ * active OFF source. When none is active, or OFF is down or times out, the
+ * identity and the client's category are kept and only the grade is dropped;
+ * the identity is cleared only when OFF reports the product does not exist.
+ * Other provider types carry no scoring trust and keep the client-supplied
+ * identity that dedup and refresh-from-source rely on.
+ */
+async function withTrustedProvenance(
+  credentialUserId: string,
+  foodData: FoodInput
+): Promise<FoodInput> {
+  const food = { ...foodData };
+  delete food.provider_nutriscore_grade;
+  if (food.provider_type !== 'openfoodfacts') return food;
+
+  const verification: OffVerification = food.provider_external_id
+    ? await fetchVerifiedOffFood(
+        credentialUserId,
+        String(food.provider_external_id)
+      )
+    : { status: 'not_found' };
+  if (verification.status === 'unavailable') return food;
+  if (verification.status === 'not_found') {
+    food.provider_type = null;
+    food.provider_external_id = null;
+    return food;
+  }
+  const verified = verification.food;
+  // Clients send 'general' as their default, so only a specific table they
+  // chose beats the one OFF verified.
+  if (!food.nutri_score_category || food.nutri_score_category === 'general') {
+    food.nutri_score_category =
+      verified.nutri_score_category ?? food.nutri_score_category ?? null;
+  }
+  // The grade is only valid for the category OFF scored it under.
+  const sameCategory =
+    (food.nutri_score_category ?? 'general') ===
+    (verified.nutri_score_category ?? 'general');
+  food.provider_nutriscore_grade =
+    sameCategory && matchesOffComposition(food, verified)
+      ? (verified.provider_nutriscore_grade ?? null)
+      : null;
+  return food;
+}
+
+// The first argument owns the new food. The Open Food Facts check uses the
+// signed-in person's own provider settings, never a delegated owner's.
+async function createFood(
+  authenticatedUserId: string,
+  clientFoodData: FoodInput,
+  credentialUserId: string = signedInUserIdOr(authenticatedUserId)
+) {
+  return withFoodHealthScore(
+    await createFoodRow(authenticatedUserId, clientFoodData, credentialUserId)
+  );
+}
+
+async function createFoodRow(
+  authenticatedUserId: string,
+  clientFoodData: FoodInput,
+  credentialUserId: string
+) {
+  try {
+    // A repeat of a request that already created the food (the phone's answer
+    // was lost) gets that food back and nothing is created twice.
+    if (clientFoodData.client_id) {
+      const stored = await foodRepository.findFoodByClientId(
+        authenticatedUserId,
+        clientFoodData.client_id
+      );
+      if (stored) return stored;
+    }
+    // An existing food keeps its stored grade; OFF is asked only for a new one.
+    const foodData: FoodInput = { ...clientFoodData };
+    delete foodData.provider_nutriscore_grade;
     if (foodData.barcode) {
       const existingFood = await foodRepository.findFoodByBarcode(
         foodData.barcode,
-        authenticatedUserId
+        authenticatedUserId,
+        { includeFamily: false }
       );
       // A selected provider product has its own identity. Another source's
       // barcode match must not replace that choice or overwrite a custom food.
@@ -248,15 +517,32 @@ async function createFood(authenticatedUserId: string, foodData: FoodInput) {
         );
       }
     }
-    const processedFoodData = deriveAlcoholGramsIfMissing(foodData);
-    const newFood = await foodRepository.createFood({
-      ...processedFoodData,
-      glycemic_index: processedFoodData.glycemic_index || null,
-      custom_nutrients: sanitizeCustomNutrients(
-        processedFoodData.custom_nutrients
-      ),
-    });
-    return newFood;
+    const processedFoodData = deriveAlcoholGramsIfMissing(
+      await withTrustedProvenance(credentialUserId, foodData)
+    );
+    try {
+      const newFood = await foodRepository.createFood({
+        ...processedFoodData,
+        glycemic_index: processedFoodData.glycemic_index || null,
+        custom_nutrients: sanitizeCustomNutrients(
+          processedFoodData.custom_nutrients
+        ),
+      });
+      return newFood;
+    } catch (insertError) {
+      // Two copies of the same request raced; the other one won.
+      if (
+        foodData.client_id &&
+        isUniqueViolationOn(insertError, FOOD_CLIENT_ID_INDEX)
+      ) {
+        const winner = await foodRepository.findFoodByClientId(
+          authenticatedUserId,
+          foodData.client_id
+        );
+        if (winner) return winner;
+      }
+      throw insertError;
+    }
   } catch (error) {
     log(
       'error',
@@ -281,12 +567,12 @@ async function getFoodById(authenticatedUserId: string, foodId: string) {
       );
       if (publicFood && !publicFood.is_custom) {
         // Assuming public foods are not custom
-        return publicFood;
+        return withFoodHealthScore(publicFood);
       }
       throw new Error('Food not found.');
     }
     const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
-    return food;
+    return food && withFoodHealthScore(food);
   } catch (error) {
     log(
       'error',
@@ -322,9 +608,17 @@ async function updateFood(
         : ((await foodRepository.getFoodById(foodId, foodOwnerId))?.images ??
           []);
 
+    // Provenance is set at import time only; an edit must not forge or rewrite it.
+    const {
+      provider_nutriscore_grade: _forgedGrade,
+      provider_type: _forgedType,
+      provider_external_id: _forgedExternalId,
+      ...editableFoodData
+    } = foodData;
+
     // Update the food's main details
     const updatedFood = await foodRepository.updateFood(foodId, foodOwnerId, {
-      ...foodData,
+      ...editableFoodData,
       custom_nutrients: sanitizeCustomNutrients(foodData.custom_nutrients),
     });
     if (!updatedFood) {
@@ -334,13 +628,11 @@ async function updateFood(
     // Drop upload files the user removed. Best-effort: a failed unlink must not
     // fail the update, since the database already reflects the new list.
     if (previousImages) {
-      await removeOrphanedImages(previousImages, updatedFood.images).catch(
-        (error) =>
-          log(
-            'warn',
-            `Error removing orphaned images for food ${foodId}:`,
-            error
-          )
+      await removeOrphanedImages(previousImages, updatedFood.images, {
+        domain: 'foods',
+        entityId: foodId,
+      }).catch((error) =>
+        log('warn', `Error removing orphaned images for food ${foodId}:`, error)
       );
     }
     // The food_entries table now holds the snapshot of nutrient data.
@@ -432,11 +724,11 @@ async function deleteFood(
       `deleteFood: Deletion impact for food ${foodId}: ${JSON.stringify(deletionImpact)}`
     );
 
-    // meal_foods, meal_plans, meal_plan_template_assignments and food_favorites
-    // all cascade from the library row for EVERY user, not just this one. Diary
-    // entries would survive, but another user's meals and meal plans would
-    // silently lose the food -- so when anyone else still references it, hiding
-    // is the only honest option.
+    // Deleting the library row cascades into other accounts' meals, meal plans,
+    // plan templates, favorites and recipe mappings, and unlinks their water
+    // containers (food and variant). Diary entries would survive (food_id is
+    // SET NULL). So when anyone else still references the food, hiding is the
+    // only honest option.
     if (deletionImpact.otherUserReferences > 0) {
       log(
         'info',
@@ -447,7 +739,7 @@ async function deleteFood(
       });
       return {
         message:
-          'Food is used by other users, so it was hidden rather than deleted. Their history, meals and meal plans are unaffected.',
+          'Food is used by other users, so it was hidden rather than deleted.',
         status: 'hidden',
       };
     }
@@ -525,7 +817,7 @@ async function getFoodsWithPagination(
         providerType
       ),
     ]);
-    return { foods, totalCount };
+    return { foods: foods.map(withFoodHealthScore), totalCount };
   } catch (error) {
     log(
       'error',
@@ -601,6 +893,52 @@ async function getFoodVariantById(
   }
 }
 
+/**
+ * A default-serving edit clears the OFF grade. When the serving now matches
+ * OFF again (the user saved a "refresh from source"), OFF's grade is put back.
+ * Best effort: the serving is already saved, so a failure here only logs.
+ */
+async function restoreVerifiedOffGrade(userId: string, foodId: string) {
+  try {
+    await putBackVerifiedOffGrade(userId, foodId);
+  } catch (error) {
+    log(
+      'warn',
+      `Restoring the Open Food Facts grade failed for food ${foodId}: ${describeError(error)}`
+    );
+  }
+}
+
+async function putBackVerifiedOffGrade(userId: string, foodId: string) {
+  const { food, inputs: inputsBefore } =
+    await foodRepository.getFoodWithGradedInputs(foodId, userId);
+  if (
+    food?.provider_type !== 'openfoodfacts' ||
+    !food.provider_external_id ||
+    food.provider_nutriscore_grade
+  ) {
+    return;
+  }
+  const checked = await withTrustedProvenance(signedInUserIdOr(userId), {
+    ...food,
+    ...food.default_variant,
+  } as FoodInput);
+  // withTrustedProvenance swaps a 'general' category for OFF's; a stored food
+  // keeps its own, so the grade only fits when the two already agree.
+  const sameStoredCategory =
+    (checked.nutri_score_category ?? 'general') ===
+    (food.nutri_score_category ?? 'general');
+  if (checked.provider_nutriscore_grade && sameStoredCategory) {
+    // Skipped when an edit landed while OFF was being asked.
+    await foodRepository.restoreProviderGrade(
+      foodId,
+      userId,
+      checked.provider_nutriscore_grade,
+      inputsBefore
+    );
+  }
+}
+
 /** Updates a variant the user owns, including its custom nutrient amounts. */
 async function updateFoodVariant(
   authenticatedUserId: string,
@@ -673,6 +1011,9 @@ async function updateFoodVariant(
     if (!updatedVariant) {
       throw new Error('Food variant not found.');
     }
+    if (updatedVariant.is_default) {
+      await restoreVerifiedOffGrade(authenticatedUserId, variant.food_id);
+    }
     return updatedVariant;
   } catch (error) {
     log(
@@ -707,11 +1048,32 @@ async function deleteFoodVariant(
         'Forbidden: You do not have permission to delete this food variant.'
       );
     }
+    const variants = await foodRepository.getFoodVariantsByFoodId(
+      variant.food_id,
+      authenticatedUserId
+    );
+    if (variants.length <= 1) {
+      throw new Error('Cannot delete the last remaining serving size.');
+    }
+    if (variant.is_default) {
+      throw new Error(
+        'Cannot delete the default serving size. Set another serving as default first.'
+      );
+    }
     const success = await foodRepository.deleteFoodVariant(
       variantId,
       authenticatedUserId
     );
     if (!success) {
+      const current = await foodRepository.getFoodVariantById(
+        variantId,
+        authenticatedUserId
+      );
+      if (current?.is_default) {
+        throw new Error(
+          'Cannot delete the default serving size. Set another serving as default first.'
+        );
+      }
       throw new Error('Food variant not found.');
     }
     return true;
@@ -842,19 +1204,36 @@ async function getFoodDeletionImpact(
     throw error;
   }
 }
-async function importFoodsInBulk(
+const foodImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another food import is already running. Please try again shortly.',
+});
+
+function foodImportError(message: string, status: number): Error {
+  const error = new Error(message) as Error & { status?: number };
+  error.status = status;
+  return error;
+}
+
+function withFoodImportSlot<T>(
+  userId: string,
+  run: (release: () => void) => Promise<T>
+): Promise<T> {
+  return foodImportSlots.run(userId, run);
+}
+
+async function importFoodsInBulkUnlocked(
   authenticatedUserId: string,
   foodDataArray: BulkImportFoodData[],
-  overwrite = false
+  overwrite: boolean
 ) {
   try {
-    if (!foodDataArray) {
-      log('error', 'importFoodsInBulk: No food data provided.');
-      throw new Error('No food data provided.');
-    }
     return await foodRepository.createFoodsInBulk(
       authenticatedUserId,
-      foodDataArray.map((food) => ({
+      // The bulk insert never writes a grade; provider_type is import-only.
+      foodDataArray.map(({ provider_type: _forgedType, ...food }) => ({
         ...food,
         glycemic_index: food.glycemic_index || null,
         custom_nutrients: sanitizeCustomNutrients(food.custom_nutrients),
@@ -869,6 +1248,30 @@ async function importFoodsInBulk(
     );
     throw error;
   }
+}
+
+async function importFoodsInBulk(
+  authenticatedUserId: string,
+  foodDataArray: BulkImportFoodData[],
+  overwrite = false
+) {
+  if (!Array.isArray(foodDataArray)) {
+    throw foodImportError('Food data must be an array.', 400);
+  }
+  if (foodDataArray.length > FOOD_IMPORT_MAX_ROWS) {
+    throw foodImportError(
+      `Too many foods in one request (maximum ${FOOD_IMPORT_MAX_ROWS}).`,
+      400
+    );
+  }
+  for (const food of foodDataArray) {
+    if (!food || typeof food !== 'object' || Array.isArray(food)) {
+      throw foodImportError('Each food must be an object.', 400);
+    }
+  }
+  return withFoodImportSlot(signedInUserIdOr(authenticatedUserId), () =>
+    importFoodsInBulkUnlocked(authenticatedUserId, foodDataArray, overwrite)
+  );
 }
 async function getFoodsNeedingReview(authenticatedUserId: string) {
   try {
@@ -919,10 +1322,11 @@ async function updateSnapshotForVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
     glycemic_index: variant.glycemic_index,
     custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
   };
-  const { replacedEntryImages } =
+  const { replacedEntryImages, syncedEntryIds } =
     await foodRepository.updateFoodEntriesSnapshot(
       authenticatedUserId,
       String(food.id),
@@ -934,13 +1338,19 @@ async function updateSnapshotForVariant(
   // removeOrphanedImages re-checks each path against the diary before
   // unlinking, so a copy still in use elsewhere is left alone.
   if (replacedEntryImages.length > 0) {
-    await removeOrphanedImages(replacedEntryImages, []).catch((error) => {
-      log(
-        'error',
-        `Error removing replaced diary entry images for food ${food.id}:`,
-        error
-      );
-    });
+    const owners = (syncedEntryIds ?? []).map((entityId) => ({
+      domain: 'food_entries' as const,
+      entityId,
+    }));
+    await removeOrphanedImages(replacedEntryImages, [], owners).catch(
+      (error) => {
+        log(
+          'error',
+          `Error removing replaced diary entry images for food ${food.id}:`,
+          error
+        );
+      }
+    );
   }
   await foodRepository.clearUserIgnoredUpdate(
     authenticatedUserId,
@@ -1070,6 +1480,16 @@ async function lookupBarcode(
         source: 'local',
         food: localFood,
         ...sourceMetadata('local', 'Saved food'),
+      };
+    }
+    // A store label (Code 128 / Code 39, e.g. an Amazon FNSKU) is not a GTIN:
+    // it is found only among the person's own and shared foods, never sent to
+    // a provider.
+    if (!isGtinBarcode(barcode)) {
+      return {
+        source: 'not_found',
+        food: null,
+        ...(options.includeProviderMetadata ? { providerId: null } : {}),
       };
     }
     // Load user preferences once for provider resolution, language, and auto-scale
@@ -1236,6 +1656,62 @@ async function lookupBarcode(
           'warn',
           `YAZIO barcode lookup failed for ${barcode}:`,
           captureSurfaceable(yazioError)
+        );
+      }
+    }
+    // Try other registered barcode providers via generic adapter
+    if (
+      provider &&
+      provider.provider_type !== 'fatsecret' &&
+      provider.provider_type !== 'usda' &&
+      provider.provider_type !== 'yazio' &&
+      provider.provider_type !== 'openfoodfacts' &&
+      FOOD_PROVIDER_ADAPTERS[provider.provider_type as FoodProviderType]
+        ?.lookupBarcode &&
+      getFoodProviderMetadata(provider.provider_type)?.supportsBarcode
+    ) {
+      try {
+        const adapter =
+          FOOD_PROVIDER_ADAPTERS[provider.provider_type as FoodProviderType];
+        const ctx: ProviderCallContext = {
+          userId,
+          credentialUserId,
+          providerId: provider.id,
+          credentials: {
+            app_id: provider.app_id ?? undefined,
+            app_key: provider.app_key ?? undefined,
+            base_url: provider.base_url ?? undefined,
+            is_active: provider.is_active ?? undefined,
+            provider_options:
+              (provider.provider_options as Record<string, unknown>) ??
+              undefined,
+          },
+          language,
+          autoScale,
+          signal: options.signal,
+        };
+        const mappedFood = await adapter.lookupBarcode!(ctx, barcode);
+        options.signal?.throwIfAborted();
+        if (mappedFood) {
+          const rawFood =
+            (mappedFood as { barcode_raw?: unknown }).barcode_raw ?? mappedFood;
+          return {
+            source: provider.provider_type,
+            food: mappedFood,
+            barcode_raw: rawFood,
+            ...sourceMetadata(
+              provider.id,
+              provider.provider_name ??
+                getFoodProviderMetadata(provider.provider_type)?.displayName ??
+                provider.provider_type
+            ),
+          };
+        }
+      } catch (adapterError) {
+        log(
+          'warn',
+          `${provider.provider_type} barcode lookup failed for ${barcode}:`,
+          captureSurfaceable(adapterError)
         );
       }
     }

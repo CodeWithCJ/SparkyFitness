@@ -12,12 +12,16 @@ import { getActiveServerConfig } from '../../src/services/storage';
 import { useUpdateWorkoutPreset } from '../../src/hooks/useWorkoutPresetMutations';
 import { fireSuccessHaptic } from '../../src/services/haptics';
 import type { PresetSessionResponse } from '@workspace/shared';
-import type { RootStackParamList } from '../../src/types/navigation';
+import type {
+  RootStackParamList,
+  RootStackScreenProps,
+} from '../../src/types/navigation';
 import type {
   WorkoutPreset,
   WorkoutPresetSet,
 } from '../../src/types/workoutPresets';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
@@ -170,23 +174,26 @@ const baseParams: RootStackParamList['WorkoutComplete'] = {
   plannedSetValues: {},
 };
 
+type WorkoutCompleteProps = RootStackScreenProps<'WorkoutComplete'>;
+
 const navigation = {
   goBack: jest.fn(),
   navigate: jest.fn(),
+  popTo: jest.fn(),
   replace: jest.fn(),
   canGoBack: jest.fn(() => true),
   addListener: jest.fn(() => jest.fn()),
-} as any;
+} satisfies Partial<WorkoutCompleteProps['navigation']>;
 
 function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const route = {
+  const route: WorkoutCompleteProps['route'] = {
     key: 'WorkoutComplete-1',
     name: 'WorkoutComplete',
     params: { ...baseParams, ...paramOverrides },
-  } as any;
+  };
   return render(
     <SafeAreaProvider
       initialMetrics={{
@@ -195,7 +202,10 @@ function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
       }}
     >
       <QueryClientProvider client={queryClient}>
-        <WorkoutCompleteScreen navigation={navigation} route={route} />
+        <WorkoutCompleteScreen
+          navigation={navigation as WorkoutCompleteProps['navigation']}
+          route={route}
+        />
       </QueryClientProvider>
     </SafeAreaProvider>
   );
@@ -240,9 +250,19 @@ describe('WorkoutCompleteScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Trening ukończony')).toBeTruthy();
-    expect(screen.getByText('Gotowe')).toBeTruthy();
-    expect(screen.getByText('1 rekord osobisty')).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutComplete.title'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'workoutComplete.actions.done'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        catalogText('pl', 'workoutComplete.labels.personalRecordCount_one', {
+          formattedCount: 1,
+        })
+      )
+    ).toBeTruthy();
 
     await act(async () => {
       await i18n.changeLanguage('en');
@@ -353,18 +373,18 @@ describe('WorkoutCompleteScreen', () => {
   });
 
   it.each([
-    [1, '1 rekord osobisty'],
-    [2, '2 rekordy osobiste'],
-    [5, '5 rekordów osobistych'],
-    [22, '22 rekordy osobiste'],
-    [25, '25 rekordów osobistych'],
-  ])(
+    [1, 'one'],
+    [2, 'few'],
+    [5, 'many'],
+    [22, 'few'],
+    [25, 'many'],
+  ] as const)(
     'renders the Polish personal record plural for %s',
-    async (count, expected) => {
+    async (count, form) => {
       await i18n.changeLanguage('pl');
       const prSetIds: Record<string, true> = {};
       const session = makeSession();
-      const sets = Array.from({ length: count as number }, (_, index) =>
+      const sets = Array.from({ length: count }, (_, index) =>
         makeSet(10_000 + index, { weight: 100 + index })
       );
       session.exercises = [makeExercise('ex-pr', 'Bench Press', sets)];
@@ -380,7 +400,15 @@ describe('WorkoutCompleteScreen', () => {
         prSetIds,
       });
 
-      expect(getByText(expected as string)).toBeTruthy();
+      expect(
+        getByText(
+          catalogText(
+            'pl',
+            `workoutComplete.labels.personalRecordCount_${form}`,
+            { formattedCount: count }
+          )
+        )
+      ).toBeTruthy();
     }
   );
 
@@ -489,15 +517,18 @@ describe('WorkoutCompleteScreen', () => {
     expect(queryByText('Max HR')).toBeNull();
   });
 
-  it('Done returns to the Diary tab', () => {
-    const { getByText } = renderScreen();
+  it.each([{ focusStyle: false }, { focusStyle: true }])(
+    'Done dismisses the summary and returns to the Diary tab ($focusStyle)',
+    ({ focusStyle }) => {
+      const { getByText } = renderScreen({ focusStyle });
 
-    fireEvent.press(getByText('Done'));
+      fireEvent.press(getByText('Done'));
 
-    expect(navigation.navigate).toHaveBeenCalledWith('Tabs', {
-      screen: 'Diary',
-    });
-  });
+      expect(navigation.popTo).toHaveBeenCalledWith('Tabs', {
+        screen: 'Diary',
+      });
+    }
+  );
 
   it('Save as Preset opens the prefilled preset create form', () => {
     const { getByText } = renderScreen();

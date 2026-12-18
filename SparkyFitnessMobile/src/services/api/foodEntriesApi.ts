@@ -4,6 +4,7 @@ import type { FoodEntry } from '../../types/foodEntries';
 import type { ServerConfig } from '../storage';
 import type {
   LastCookedFoodEntry,
+  MoveDiaryEntriesBody,
   LastCookedFoodEntryResponse,
   CopyReviewedFoodEntriesFromUserPayload,
   CopySelectedFoodEntriesFromUserPayload,
@@ -46,6 +47,7 @@ export interface CreateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
@@ -53,6 +55,12 @@ export interface CreateFoodEntryPayload {
   custom_nutrients?: Record<string, string | number> | null;
   // Meal entry
   meal_id?: string;
+  /**
+   * Replay key (uuid). The server answers a repeat of the same key with the
+   * entry it already stored and logs nothing, so a request sent again after a
+   * lost answer cannot log twice.
+   */
+  client_id?: string;
 }
 
 /**
@@ -75,7 +83,9 @@ export const fetchFoodEntriesRange = async (
  * Creates a food entry.
  */
 export const createFoodEntry = async (
-  payload: CreateFoodEntryPayload
+  payload: CreateFoodEntryPayload,
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig
 ): Promise<FoodEntry> => {
   return apiFetch<FoodEntry>({
     endpoint: '/api/food-entries/',
@@ -83,6 +93,7 @@ export const createFoodEntry = async (
     operation: 'create food entry',
     method: 'POST',
     body: payload,
+    serverConfig,
   });
 };
 
@@ -120,6 +131,7 @@ export interface UpdateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
@@ -149,12 +161,41 @@ export const fetchLastCookedFoodEntry = async (
   }
 };
 
+/** The amount and unit last logged for a food on its own (#3929). */
+export interface LastLoggedPortion {
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+}
+
+/**
+ * What the person last logged for a food, for the "last used" starting
+ * quantity. Null when the food was never logged on its own, and on a server
+ * that predates the endpoint.
+ */
+export const fetchLastLoggedPortion = async (
+  foodId: string
+): Promise<LastLoggedPortion | null> => {
+  try {
+    const response = await apiFetch<LastLoggedPortion | null>({
+      endpoint: `/api/food-entries/last-portion/${encodeURIComponent(foodId)}`,
+      serviceName: 'Food Entries API',
+      operation: 'fetch last logged portion',
+    });
+    return response ?? null;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+};
+
 /**
  * Updates a food entry by ID.
  */
 export const updateFoodEntry = async (
   id: string,
-  payload: UpdateFoodEntryPayload
+  payload: UpdateFoodEntryPayload,
+  serverConfig?: ServerConfig
 ): Promise<FoodEntry> => {
   return apiFetch<FoodEntry>({
     endpoint: `/api/food-entries/${id}`,
@@ -162,20 +203,39 @@ export const updateFoodEntry = async (
     operation: 'update food entry',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 };
 
 /**
  * Deletes a food entry by ID.
  */
-export const deleteFoodEntry = async (id: string): Promise<void> => {
+export const deleteFoodEntry = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   await apiFetch<void>({
     endpoint: `/api/food-entries/${id}`,
     serviceName: 'Food Entries API',
     operation: 'delete food entry',
     method: 'DELETE',
+    serverConfig,
   });
 };
+
+export async function moveDiaryEntries(
+  body: MoveDiaryEntriesBody,
+  serverConfig: ServerConfig
+): Promise<void> {
+  await apiFetch<void>({
+    endpoint: '/api/food-entries/move',
+    serviceName: 'Food Entries API',
+    operation: 'move diary entries',
+    method: 'POST',
+    body,
+    serverConfig,
+  });
+}
 
 export interface CopyFoodEntriesPayload {
   sourceDate: string;
@@ -190,7 +250,9 @@ export interface CopyFoodEntriesPayload {
  * entries are left untouched.
  */
 export const copyFoodEntries = async (
-  payload: CopyFoodEntriesPayload
+  payload: CopyFoodEntriesPayload,
+  /** Pins the account a multi-day copy started for (#2920). */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   await apiFetch<unknown>({
     endpoint: '/api/food-entries/copy',
@@ -198,6 +260,7 @@ export const copyFoodEntries = async (
     operation: 'copy food entries',
     method: 'POST',
     body: payload,
+    serverConfig,
   });
 };
 

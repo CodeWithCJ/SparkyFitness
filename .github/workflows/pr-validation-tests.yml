@@ -11,6 +11,9 @@ on:
       - ".github/scripts/pr-validation.test.cjs"
       - ".github/scripts/automation-allowlist.cjs"
       - ".github/scripts/automation-allowlist.test.cjs"
+      - ".github/scripts/strip-invalid-plurals.cjs"
+      - ".github/scripts/strip-invalid-plurals.test.cjs"
+      - ".github/workflows/sync-translations.yml"
       - ".github/workflows/pr-validation.yml"
       - ".github/workflows/pr-validation-tests.yml"
   push:
@@ -23,6 +26,9 @@ on:
       - ".github/scripts/pr-validation.test.cjs"
       - ".github/scripts/automation-allowlist.cjs"
       - ".github/scripts/automation-allowlist.test.cjs"
+      - ".github/scripts/strip-invalid-plurals.cjs"
+      - ".github/scripts/strip-invalid-plurals.test.cjs"
+      - ".github/workflows/sync-translations.yml"
       - ".github/workflows/pr-validation.yml"
       - ".github/workflows/pr-validation-tests.yml"
 
@@ -39,6 +45,6 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "26"
       - run: pnpm install --filter . --frozen-lockfile --ignore-scripts
-      - run: node --test .github/scripts/pr-validation.test.cjs .github/scripts/automation-allowlist.test.cjs
+      - run: node --test .github/scripts/pr-validation.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs

@@ -6,9 +6,13 @@ import { z } from 'zod';
 import {
   CALORIE_CYCLING_MAX_OFFSET,
   CALORIE_CYCLING_MODES,
+  CALORIE_BURN_DEDUP_MODES,
   CHART_SCALE_MODES,
+  FRONT_OF_PACK_REGIONS,
+  FRONT_OF_PACK_WARNINGS,
   MAX_CALORIE_SAFETY_FLOOR,
   MIN_CALORIE_SAFETY_FLOOR,
+  NUTRI_SCORE_CATEGORIES,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
   recipeImportSyncPreviewSchema,
@@ -105,6 +109,102 @@ const options = {
             unit: { type: 'string' },
             ref_range_low: { type: 'number', nullable: true },
             ref_range_high: { type: 'number', nullable: true },
+          },
+        },
+        Immunization: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            user_id: { type: 'string', format: 'uuid' },
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
+            source: { type: 'string', enum: ['manual', 'import'] },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+        },
+        ImmunizationInput: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['vaccine_name', 'administered_on'],
+          description:
+            'next_due_on must not be before administered_on. The record is always stored as source manual.',
+          properties: {
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
+          },
+        },
+        ImmunizationImportRecord: {
+          type: 'object',
+          required: [
+            'vaccine_name',
+            'administered_on',
+            'dose_number',
+            'lot_number',
+            'administered_by',
+            'site',
+          ],
+          description:
+            "One reviewed vaccine. Every field must be present; the optional ones accept null. administered_on must not be after the person's today.",
+          properties: {
+            vaccine_name: { type: 'string', minLength: 1, maxLength: 200 },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20,
+              nullable: true,
+            },
+            lot_number: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+            administered_by: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 200,
+              nullable: true,
+            },
+            site: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              nullable: true,
+            },
+          },
+        },
+        ImmunizationUpdate: {
+          type: 'object',
+          additionalProperties: false,
+          description:
+            'Send only the fields to change; null clears an optional field. next_due_on must not be before administered_on.',
+          properties: {
+            vaccine_name: { type: 'string' },
+            vaccine_code: { type: 'string', nullable: true },
+            administered_on: { type: 'string', format: 'date' },
+            dose_number: { type: 'integer', nullable: true },
+            lot_number: { type: 'string', nullable: true },
+            administered_by: { type: 'string', nullable: true },
+            site: { type: 'string', nullable: true },
+            next_due_on: { type: 'string', format: 'date', nullable: true },
+            notes: { type: 'string', nullable: true },
           },
         },
         LabMarkerUpdate: {
@@ -466,6 +566,61 @@ const options = {
             is_quick_food: {
               type: 'boolean',
               description: 'Indicates if the food is marked for quick access.',
+            },
+            nutri_score_category: {
+              type: 'string',
+              nullable: true,
+              enum: [...NUTRI_SCORE_CATEGORIES],
+              description:
+                'Nutri-Score table used for this food. Null is scored with the general table. Editable by the user; Open Food Facts imports set it from the product categories.',
+            },
+            fruit_veg_legume_percent: {
+              type: 'number',
+              nullable: true,
+              minimum: 0,
+              maximum: 100,
+              description:
+                'Share of fruit, vegetables and legumes used by Nutri-Score. Null is scored as 0.',
+            },
+            provider_nutriscore_grade: {
+              type: 'string',
+              nullable: true,
+              enum: ['a', 'b', 'c', 'd', 'e'],
+              readOnly: true,
+              description:
+                'Nutri-Score grade published by Open Food Facts; preferred over the computed grade. Set only by the Open Food Facts import path: create and update requests never store a client-sent value.',
+            },
+            health_score: {
+              type: 'object',
+              readOnly: true,
+              description:
+                'Computed on read. nutri_score is null when the default serving has no weight/volume basis; warnings lists the front-of-pack "high in" warnings for every supported region.',
+              properties: {
+                nutri_score: {
+                  type: 'object',
+                  nullable: true,
+                  properties: {
+                    grade: { type: 'string', enum: ['a', 'b', 'c', 'd', 'e'] },
+                    score: { type: 'integer', nullable: true },
+                    source: { type: 'string', enum: ['provider', 'computed'] },
+                  },
+                },
+                warnings: {
+                  type: 'object',
+                  properties: Object.fromEntries(
+                    ['brazil', 'chile', 'mexico'].map((region) => [
+                      region,
+                      {
+                        type: 'array',
+                        items: {
+                          type: 'string',
+                          enum: [...FRONT_OF_PACK_WARNINGS],
+                        },
+                      },
+                    ])
+                  ),
+                },
+              },
             },
             created_at: {
               type: 'string',
@@ -1050,6 +1205,44 @@ const options = {
               enum: ['ACTIVE', 'COMPLETED'],
               description: 'The status of the fasting log.',
             },
+            outcome: {
+              type: 'string',
+              nullable: true,
+              enum: [
+                'completed',
+                'ended_early',
+                'extended',
+                'interrupted',
+                'manual',
+                null,
+              ],
+              description: 'How the fast ended (optional).',
+            },
+            end_reason: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Main reason the fast ended (optional), for example hunger or social.',
+            },
+            secondary_reasons: {
+              type: 'array',
+              nullable: true,
+              items: { type: 'string' },
+              description: 'Other reasons that contributed (optional).',
+            },
+            difficulty: {
+              type: 'integer',
+              nullable: true,
+              minimum: 0,
+              maximum: 10,
+              description: 'How hard the fast was, 0 to 10 (optional).',
+            },
+            notes: {
+              type: 'string',
+              nullable: true,
+              description:
+                'Free-text note about how the fast ended (optional).',
+            },
             created_at: {
               type: 'string',
               format: 'date-time',
@@ -1101,6 +1294,39 @@ const options = {
                     maximum: 9999.99,
                     description:
                       'Kg added to each successive working set within one session (negative ramps down; warm-up and drop sets skipped). Null = off. Separate from the between-session progression increment.',
+                  },
+                  failures_allowed: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                    maximum: 5,
+                    description:
+                      'Weight progression only: consecutive sessions that may miss the goal before a deload (0 deloads after the first miss). Null = off.',
+                  },
+                  deload_percent: {
+                    type: 'number',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 50,
+                    description:
+                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10.',
+                  },
+                  amrap_bonus_reps: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 100,
+                    description:
+                      'Weight progression only: reps on the last working AMRAP set that earn a larger increment. Null = off.',
+                  },
+                  amrap_bonus_multiplier: {
+                    type: 'number',
+                    nullable: true,
+                    minimum: 1,
+                    exclusiveMinimum: true,
+                    maximum: 5,
+                    description:
+                      'Multiple of the increment the AMRAP bonus adds. Null = 2.',
                   },
                   sets: {
                     type: 'array',
@@ -1565,11 +1791,58 @@ const options = {
               description:
                 'One raw percentage per weekday, index 0 = Sunday. The server scales the pattern so the week totals the daily goal x 7 while that goal is steady, keeps cycled days at or above the safety floor, and moves carbs (fat only once a low day uses up all of its carbs). When the daily goal is already at or below the safety floor (or the floor is disabled and the pattern is even), every day stays at the daily goal.',
             },
+            exercise_macro_split_mode: {
+              type: 'string',
+              enum: ['goal', 'custom'],
+              description:
+                'How calories earned back from exercise are split across the macros (#1955), used while adjust_macros_with_exercise is on: goal scales percentage macros; custom adds the grams of exercise_macro_split on top of the day’s macros.',
+            },
+            exercise_macro_split: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 100 },
+              minItems: 3,
+              maxItems: 3,
+              description:
+                'Protein, carbs and fat percentages of the earned-back calories. Must add up to 100.',
+            },
+            breastfeeding_mode: {
+              type: 'string',
+              enum: ['off', 'exclusive', 'partial'],
+              description:
+                'Extra calories while breastfeeding (#1929). Owner only.',
+            },
+            breastfeeding_baby_birth_date: {
+              type: 'string',
+              format: 'date',
+              nullable: true,
+              description:
+                'Birth date the extra calories are worked out from. Owner only; never in goal or summary responses.',
+            },
+            breastfeeding_kcal_override: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 1500,
+              nullable: true,
+              description:
+                'Own number of extra kcal per day instead of the calculated one. Owner only.',
+            },
             chart_scale_mode: {
               type: 'string',
               enum: [...CHART_SCALE_MODES],
               description:
                 'Date-axis layout for report charts. Time spaces points by elapsed time so gaps stay visible; point spaces entries evenly.',
+            },
+            calorie_burn_dedup_mode: {
+              type: 'string',
+              enum: [...CALORIE_BURN_DEDUP_MODES],
+              description:
+                'Which source counts when a SparkyFitness-logged workout and a synced wearable workout overlap: off (default, both count), prefer_wearable or prefer_sparky.',
+            },
+            front_of_pack_region: {
+              type: 'string',
+              enum: [...FRONT_OF_PACK_REGIONS],
+              description:
+                'Which regional front-of-pack warning set food views show: none, Brazil (ANVISA), Chile or Mexico. Food responses carry every region in health_score.warnings; this only picks the one displayed.',
             },
             food_search_all_providers_default: {
               type: 'boolean',
@@ -1970,6 +2243,43 @@ const options = {
               type: 'array',
               items: { $ref: '#/components/schemas/MatchedCourseGroup' },
             },
+          },
+        },
+        BestEffortsResponse: {
+          type: 'object',
+          required: ['efforts', 'runsAnalyzed', 'truncated'],
+          properties: {
+            efforts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: [
+                  'id',
+                  'distanceMeters',
+                  'seconds',
+                  'activityId',
+                  'activityName',
+                  'achievedAt',
+                  'startMeters',
+                  'endMeters',
+                ],
+                properties: {
+                  id: {
+                    type: 'string',
+                    enum: ['1k', '1mi', '5k', '10k', 'half_marathon'],
+                  },
+                  distanceMeters: { type: 'number' },
+                  seconds: { type: 'number' },
+                  activityId: { type: 'string' },
+                  activityName: { type: 'string' },
+                  achievedAt: { type: 'string', description: 'YYYY-MM-DD' },
+                  startMeters: { type: 'number' },
+                  endMeters: { type: 'number' },
+                },
+              },
+            },
+            runsAnalyzed: { type: 'number' },
+            truncated: { type: 'boolean' },
           },
         },
       },

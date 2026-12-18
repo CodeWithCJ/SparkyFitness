@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { NormalizedFoodSchema } from './FoodLookup.api.zod.ts';
 
 export const BARCODE_FALLBACK_PROVIDER_ID = 'openfoodfacts-fallback';
-export const barcodeValueSchema = z.string().regex(/^\d{8,14}$/);
 export const barcodeProviderSchema = z.object({
   id: z.union([z.string().uuid(), z.literal(BARCODE_FALLBACK_PROVIDER_ID)]),
   name: z.string(),

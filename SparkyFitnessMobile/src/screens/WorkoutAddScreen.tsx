@@ -53,7 +53,10 @@ import {
   SAVING_LABEL,
   type HeaderItem,
 } from '../hooks/useScreenHeader';
-import { canReorderDraftExercises } from '../utils/workoutSession';
+import {
+  canReorderDraftExercises,
+  normalizeWeightUnit,
+} from '../utils/workoutSession';
 import { addLog } from '../services/LogService';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -96,6 +99,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseNotes,
@@ -190,30 +194,23 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
   } = useUpdateWorkout({ quietWhenServerAway: true });
   const isPending = isCreating || isUpdating;
   const { preferences, isLoading: isPreferencesLoading } = usePreferences();
-  const weightUnit = preferences?.default_weight_unit ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { getImageSource } = useExerciseImageSource();
-  const submission = getWorkoutDraftSubmission(
-    state,
-    weightUnit as 'kg' | 'lbs',
-    distanceUnit
-  );
+  const submission = getWorkoutDraftSubmission(state, weightUnit, distanceUnit);
 
   // Populate the edit form once after the preferences query settles so
   // the initial unit conversion is correct without overwriting later edits.
-  // Tracked in state (not a ref) so the loading gate below re-renders
-  // deterministically once population completes.
-  const [hasPopulatedEdit, setHasPopulatedEdit] = useState(false);
+  // The reducer marks the draft as populated, so the loading gate below
+  // re-renders from state without a second state update in the effect.
+  const hasPopulatedEdit = state.populatedFromSession === true;
   useEffect(() => {
     if (!isEditMode || !session || hasPopulatedEdit || isPreferencesLoading) {
       return;
     }
 
-    // One-time initialization from the async-loaded session; setting state
-    // synchronously here is intentional and mirrors the populate() side effect.
-    setHasPopulatedEdit(true);
-    populate(session, weightUnit as 'kg' | 'lbs', distanceUnit);
+    populate(session, weightUnit, distanceUnit);
   }, [
     isEditMode,
     session,
@@ -237,7 +234,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     hasPopulatedPresetRef.current = true;
     const populatedIds = populateFromPreset(
       preset,
-      weightUnit as 'kg' | 'lbs',
+      weightUnit,
       distanceUnit,
       initialDate
     );
@@ -564,7 +561,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <WorkoutFormExerciseList
                   ref={exerciseListRef}
                   exercises={state.exercises}
-                  weightUnit={weightUnit as 'kg' | 'lbs'}
+                  weightUnit={weightUnit}
                   distanceUnit={distanceUnit}
                   getImageSource={getImageSource}
                   excludePresetEntryId={session?.id}
@@ -574,6 +571,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   onDeactivateSet={deactivateSet}
                   onRegisterAccessoryHandle={onRegisterAccessoryHandle}
                   updateSetField={updateSetField}
+                  switchExerciseUnit={switchExerciseUnit}
                   updateSetMeta={updateSetMeta}
                   removeSet={removeSet}
                   onAddSet={handleAddSet}

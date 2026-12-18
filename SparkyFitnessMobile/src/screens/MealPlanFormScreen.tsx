@@ -16,8 +16,10 @@ import {
   useMealPlanNutrition,
   useMeals,
   useMealTypes,
+  usePreferences,
   useUpdateMealPlan,
 } from '../hooks';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { consumePendingMealPlanSelection } from '../services/mealPlanSelection';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -40,7 +42,7 @@ import {
 } from '../utils/mealPlanForm';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel } from '../utils/energyUnit';
-import { energyFromKcal } from '@workspace/shared';
+import { energyFromKcal, toDisplayCarbs } from '@workspace/shared';
 
 type MealPlanFormScreenProps = RootStackScreenProps<'MealPlanForm'>;
 
@@ -76,6 +78,15 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
+  const displayPlanCarbs = (totals: MealPlanNutritionTotals) =>
+    showNetCarbs
+      ? toDisplayCarbs(totals.carbs, totals.fiber, 'excluding_fiber')
+      : totals.carbs;
   const usesNativeHeader = useNativeIOSHeadersActive();
   const [dangerColor, caloriesColor, proteinColor, carbsColor, fatColor] =
     useCSSVariable([
@@ -400,7 +411,9 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
     },
     {
       key: 'carbs',
-      label: t('mealPlans.carbsLabel', { defaultValue: 'Carbs' }),
+      label: showNetCarbs
+        ? t('mealPlans.netCarbsLabel', { defaultValue: 'Net Carbs' })
+        : t('mealPlans.carbsLabel', { defaultValue: 'Carbs' }),
       unit: 'g',
       color: carbsColor,
     },
@@ -451,7 +464,7 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
                   ),
                   unit: energyUnitLabel(energyUnit, t),
                   protein: formatNutritionValue(totals.protein),
-                  carbs: formatNutritionValue(totals.carbs),
+                  carbs: formatNutritionValue(displayPlanCarbs(totals)),
                   fat: formatNutritionValue(totals.fat),
                 })}
               </Text>
@@ -644,7 +657,9 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
             const value = formatNutritionValue(
               stat.key === 'calories'
                 ? energyFromKcal(dayTotals.calories, energyUnit)
-                : dayTotals[stat.key]
+                : stat.key === 'carbs'
+                  ? displayPlanCarbs(dayTotals)
+                  : dayTotals[stat.key]
             );
             return (
               <NutritionStat
@@ -739,7 +754,9 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
                     ),
                     unit: energyUnitLabel(energyUnit, t),
                     protein: formatNutritionValue(sectionTotals.protein),
-                    carbs: formatNutritionValue(sectionTotals.carbs),
+                    carbs: formatNutritionValue(
+                      displayPlanCarbs(sectionTotals)
+                    ),
                     fat: formatNutritionValue(sectionTotals.fat),
                   }
                 )}
@@ -747,7 +764,7 @@ const MealPlanFormScreen: React.FC<MealPlanFormScreenProps> = ({
                 {t('mealPlans.mealTypeMacros', {
                   defaultValue: '{{protein}} g P · {{carbs}} g C · {{fat}} g F',
                   protein: formatNutritionValue(sectionTotals.protein),
-                  carbs: formatNutritionValue(sectionTotals.carbs),
+                  carbs: formatNutritionValue(displayPlanCarbs(sectionTotals)),
                   fat: formatNutritionValue(sectionTotals.fat),
                 })}
               </Text>

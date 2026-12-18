@@ -50,7 +50,7 @@ export const listRecipeMappings = async (
 ) =>
   recipeImportSavedMappingsResponseSchema.parse(
     await request(
-      `/mealie/${encodeURIComponent(providerId)}/mappings?${new URLSearchParams({ page: String(page) })}`,
+      `/${encodeURIComponent(providerId)}/mappings?${new URLSearchParams({ page: String(page) })}`,
       undefined,
       serverConfig
     )
@@ -62,7 +62,7 @@ export const forgetRecipeMapping = async (
 ) =>
   recipeImportForgetMappingResponseSchema.parse(
     await request(
-      `/mealie/${encodeURIComponent(providerId)}/mappings/${encodeURIComponent(mappingId)}`,
+      `/${encodeURIComponent(providerId)}/mappings/${encodeURIComponent(mappingId)}`,
       undefined,
       serverConfig,
       'DELETE'
@@ -71,17 +71,19 @@ export const forgetRecipeMapping = async (
 export const browseRecipes = async (
   providerId: string,
   search: string,
-  page: number
+  page: number,
+  providerType = 'mealie'
 ) =>
   recipeImportBrowseFromFoodSearch(
-    await searchNormalizedExternalFoods('mealie', search, page, providerId)
+    await searchNormalizedExternalFoods(providerType, search, page, providerId),
+    providerType
   );
 export const previewRecipe = (payload: RecipeImportPreviewRequest) =>
-  request<RecipeImportPreview>('/mealie/preview', payload);
+  request<RecipeImportPreview>('/preview', payload);
 export const suggestRecipe = (payload: RecipeImportSuggestionRequest) =>
-  request<RecipeImportSuggestionResponse>('/mealie/suggest', payload);
+  request<RecipeImportSuggestionResponse>('/suggest', payload);
 export const saveRecipe = (payload: RecipeImportSaveRequest) =>
-  request<RecipeImportSaveResponse>('/mealie/save', payload);
+  request<RecipeImportSaveResponse>('/save', payload);
 export const syncRecipeNutrition = (
   mealId: string,
   serverConfig?: ServerConfig,

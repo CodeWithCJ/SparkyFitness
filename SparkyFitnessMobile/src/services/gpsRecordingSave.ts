@@ -26,7 +26,7 @@ import { assignShoeToExerciseEntry, fetchShoes } from './api/shoesApi';
 import { findShoeThatReachedLimit } from './shoeWear';
 import type { ShoeResponse } from '@workspace/shared';
 import { buildActivitySetsPayload } from '../utils/workoutSession';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import {
   computeLaps,
   computeSplits,
@@ -60,13 +60,10 @@ const FALLBACK_CALORIES_PER_HOUR: Record<DiaryActivity, number> = {
   jumpRope: 700,
 };
 
-/**
- * Finds the library exercise a recording is logged against, creating a cardio
- * one when the library has none of that name.
- */
-export async function resolveRecordingExercise(
+/** The library exercise a recording of `activity` is logged against, if there is one. */
+async function findRecordingExercise(
   activity: DiaryActivity
-): Promise<Exercise> {
+): Promise<Exercise | undefined> {
   const name = EXERCISE_NAMES[activity];
   // Jump rope covers no distance - it is duration-only.
   const modality = activity === 'jumpRope' ? 'duration' : 'duration_distance';
@@ -76,17 +73,47 @@ export async function resolveRecordingExercise(
   // A jump rope must be duration-only. Falling back to any other "Jump Rope"
   // would snapshot its modality onto the entry, and a duration_distance one
   // gives a distance-less workout a route card and distance fields.
-  const best =
+  return (
     matches.find((exercise) => exercise.modality === modality) ??
-    (activity === 'jumpRope' ? undefined : matches[0]);
+    (activity === 'jumpRope' ? undefined : matches[0])
+  );
+}
+
+/**
+ * Finds the library exercise a recording is logged against, creating a cardio
+ * one when the library has none of that name.
+ */
+export async function resolveRecordingExercise(
+  activity: DiaryActivity
+): Promise<Exercise> {
+  const best = await findRecordingExercise(activity);
   if (best) return best;
   return createExercise({
-    name,
+    name: EXERCISE_NAMES[activity],
     category: 'cardio',
-    modality,
+    modality: activity === 'jumpRope' ? 'duration' : 'duration_distance',
     calories_per_hour: FALLBACK_CALORIES_PER_HOUR[activity],
     description: null,
   });
+}
+
+/**
+ * Calories per hour the server will apply to a recording of `activity`: a
+ * saved entry with no calories of its own is worth the logged exercise's
+ * `calories_per_hour` times its minutes for a cardio exercise with a rate.
+ * Older servers do not trim the category before applying that rate, so omit
+ * the estimate for padded categories as well as non-cardio exercises.
+ * With no exercise yet, the one created at save carries the fallback rate.
+ */
+export async function recordingCaloriesPerHour(
+  activity: DiaryActivity
+): Promise<number | null> {
+  const exercise = await findRecordingExercise(activity);
+  if (!exercise) return FALLBACK_CALORIES_PER_HOUR[activity];
+  const cardio = exercise.category?.toLowerCase() === 'cardio';
+  return cardio && exercise.calories_per_hour > 0
+    ? exercise.calories_per_hour
+    : null;
 }
 
 /**
@@ -183,7 +210,11 @@ export async function saveRecordedActivity(
 ): Promise<SavedRecording> {
   const indoor = session.indoor === true;
   const started = new Date(session.startedAt);
+  // Date, time and zone are read together, before any await: a zone change
+  // during the save must not pair one zone's day with another's time.
   const entryDate = toLocalDateString(started);
+  const entryTime = `${pad(started.getHours())}:${pad(started.getMinutes())}`;
+  const recordTimezone = getDeviceTimezone();
   const durationSeconds = Math.max(1, Math.round(elapsedSeconds(session)));
   const trackPoints = indoor ? [] : toWorkoutGpsPoints(points);
   const hasRoute = trackPoints.length >= MIN_ROUTE_POINTS;
@@ -215,7 +246,9 @@ export async function saveRecordedActivity(
         : exercise.name,
       duration_minutes: Math.round((durationSeconds / 60) * 100) / 100,
       entry_date: entryDate,
-      entry_time: `${pad(started.getHours())}:${pad(started.getMinutes())}`,
+      entry_time: entryTime,
+      // The time above is read on this phone, which may not be in the profile's zone.
+      record_timezone: recordTimezone,
       distance: distanceKm,
       ...(form && {
         avg_cadence: form.avgCadence,
@@ -336,6 +369,7 @@ async function attachWatchHeartRate(
               t: new Date(sample.t).toISOString(),
               bpm: sample.bpm,
             })),
+            hrSource: 'watch' as const,
           }
         : {}),
       ...(appleZones ? { appleZones } : {}),

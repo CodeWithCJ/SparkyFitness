@@ -40,11 +40,11 @@ export const useUpdateUserFullName = () => {
           ? `User name updated to ${newFullName} successfully.`
           : 'User name updated successfully.';
 
-        // Use the translation key, but ensure our dynamic message is used as defaultValue if needed.
-        // We pass 'name' for interpolation, assuming '{{name}}' is the placeholder in the translation/defaultValue.
+        // The English text names {{currentFullName}}, and only the new name is
+        // known here.
         return t('admin.userManagement.fullNameUpdated', {
-          name: newFullName, // Pass the new name for interpolation
-          defaultValue: descriptiveMessage, // Use the constructed dynamic message
+          currentFullName: newFullName,
+          defaultValue: descriptiveMessage,
         });
       },
     },
@@ -59,7 +59,11 @@ export const useDeleteUser = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
     meta: {
       errorMessage: t('error', 'Error'),
-      successMessage: t('admin.userManagement.deleteSuccess', 'User deleted.'),
+      successMessage: (_data: unknown, variables: unknown) =>
+        t('admin.userManagement.deleteSuccess', {
+          userId: variables as string,
+          defaultValue: 'User with ID {{userId}} deleted successfully.',
+        }),
     },
   });
 };
@@ -129,6 +133,57 @@ export const useUpdateUserRole = () => {
       role: 'user' | 'admin';
     }) => userManagementService.updateUserRole(userId, role),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
+  });
+};
+
+export const useSeedSampleData = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.seedSampleData(userId),
+    // The reset rewrites the account's food, water, workout, sleep, weight and
+    // health records, so every cached page can be stale. The account may be the
+    // admin's own, which is why this is not limited to the user list.
+    onSuccess: () => queryClient.invalidateQueries(),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        const name = userName || t('admin.userManagement.unknownUser', 'User');
+        return t('admin.userManagement.seedSampleDataSuccess', {
+          userName: name,
+          defaultValue: `Sample data reset for ${name}.`,
+        });
+      },
+    },
+  });
+};
+
+export const useRemoveSampleData = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId }: { userId: string; userName: string }) =>
+      userManagementService.removeSampleData(userId),
+    onSuccess: () => queryClient.invalidateQueries(),
+    meta: {
+      errorMessage: t('error', 'Error'),
+      successMessage: (_data: unknown, variables: unknown) => {
+        const { userName } = variables as {
+          userId: string;
+          userName: string;
+        };
+        const name = userName || t('admin.userManagement.unknownUser', 'User');
+        return t('admin.userManagement.removeSampleDataSuccess', {
+          userName: name,
+          defaultValue: `Sample data removed from ${name}'s account.`,
+        });
+      },
+    },
   });
 };
 

@@ -26,7 +26,12 @@ import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
-import { toHourMinute, energyFromKcal } from '@workspace/shared';
+import {
+  computeFoodNutritionDelta,
+  toHourMinute,
+  energyFromKcal,
+} from '@workspace/shared';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -124,7 +129,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const isMealImagePending = isSettingMealImage || isClearingMealImage;
   const { mealTypes } = useMealTypes();
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const [name, setName] = useState<string | null>(null);
   // null means "untouched", matching the other fields on this screen.
@@ -254,6 +261,11 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     mealId: foodEntryMealId,
     entryDate: meal?.entry_date ?? '',
     onSuccess: () => {
+      invalidateUpdateCache(effectiveDate ?? undefined);
+      navigation.goBack();
+    },
+    // Kept on the phone: the day is read again with the meal on it.
+    onKeptOnPhone: () => {
       invalidateUpdateCache(effectiveDate ?? undefined);
       navigation.goBack();
     },
@@ -406,7 +418,26 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       })),
     };
 
-    updateMeal(payload);
+    // The meal as one Diary entry while the save waits on the phone: the
+    // totals are the ones this screen shows for the saved amounts.
+    updateMeal(payload, {
+      food_name: effectiveName,
+      meal_type: payload.meal_type,
+      meal_type_id: effectiveMealId,
+      quantity,
+      unit: meal.unit,
+      entry_date: effectiveDate,
+      entry_time: effectiveEntryTime || null,
+      notes: effectiveNotes.trim() || null,
+      calories: baseTotals.calories * templateScale * scaleFactor,
+      protein: baseTotals.protein * templateScale * scaleFactor,
+      carbs: baseTotals.carbs * templateScale * scaleFactor,
+      fat: baseTotals.fat * templateScale * scaleFactor,
+      dietary_fiber:
+        baseTotals.fiber != null
+          ? baseTotals.fiber * templateScale * scaleFactor
+          : undefined,
+    });
   };
 
   // Diary drill-in, so the left slot stays a back chevron (not a modal X).
@@ -456,6 +487,30 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
+      {effectiveDate && (
+        <LiveDailyTotalsStrip
+          date={effectiveDate}
+          delta={computeFoodNutritionDelta(
+            {
+              calories: scaledCalories,
+              protein: scaledProtein,
+              carbs: scaledCarbs,
+              fat: scaledFat,
+              fiber: scaledFiber ?? 0,
+            },
+            effectiveDate === initialDate
+              ? {
+                  calories: meal.calories,
+                  protein: meal.protein,
+                  carbs: meal.carbs,
+                  fat: meal.fat,
+                  fiber: meal.dietary_fiber ?? 0,
+                }
+              : null
+          )}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
 
       <ScrollView
         className="flex-1"

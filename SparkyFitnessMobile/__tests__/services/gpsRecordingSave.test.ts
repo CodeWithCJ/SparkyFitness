@@ -15,6 +15,7 @@ import {
   markRecordingSaved,
 } from '../../src/services/gpsRecordingService';
 import {
+  recordingCaloriesPerHour,
   resolveRecordingExercise,
   saveRecordedActivity,
 } from '../../src/services/gpsRecordingSave';
@@ -26,6 +27,7 @@ import {
 import type { RecordedPoint } from '../../src/utils/gpsRecording';
 import type { RecordingSession } from '../../src/services/gpsRecordingService';
 import type { Exercise } from '../../src/types/exercise';
+import * as dateUtils from '../../src/utils/dateUtils';
 
 jest.mock('../../src/services/api/exerciseApi');
 jest.mock('../../src/services/api/shoesApi');
@@ -145,7 +147,77 @@ describe('resolveRecordingExercise', () => {
   });
 });
 
+describe('recordingCaloriesPerHour', () => {
+  it.each(['cardio', 'Cardio'])(
+    'uses the library calorie rate for category %j',
+    async (category) => {
+      mockedSearch.mockResolvedValue([
+        exercise({
+          id: 'c',
+          name: 'Running',
+          category,
+          calories_per_hour: 720,
+        }),
+      ]);
+      expect(await recordingCaloriesPerHour('run')).toBe(720);
+      expect(mockedCreateExercise).not.toHaveBeenCalled();
+    }
+  );
+
+  it('omits a padded category rate that older servers may ignore', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: ' Cardio ',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is the fallback rate when the library has none, without creating one', async () => {
+    mockedSearch.mockResolvedValue([]);
+    expect(await recordingCaloriesPerHour('walk')).toBe(250);
+    expect(mockedCreateExercise).not.toHaveBeenCalled();
+  });
+
+  it('is null for a non-cardio exercise, which the server values another way', async () => {
+    mockedSearch.mockResolvedValue([
+      exercise({
+        id: 'c',
+        name: 'Running',
+        category: 'strength',
+        calories_per_hour: 720,
+      }),
+    ]);
+    expect(await recordingCaloriesPerHour('run')).toBeNull();
+  });
+});
+
 describe('saveRecordedActivity', () => {
+  it('sends the zone read with the date, even if the zone changes during the save', async () => {
+    const zone = jest
+      .spyOn(dateUtils, 'getDeviceTimezone')
+      .mockReturnValue('America/Los_Angeles');
+    mockedSearch.mockImplementationOnce(async (name: string) => {
+      // The phone lands in another zone while the save is under way.
+      zone.mockReturnValue('Asia/Tokyo');
+      return [{ id: 'ex-1', name, modality: 'duration_distance' } as Exercise];
+    });
+    try {
+      await saveRecordedActivity(session, points, 'km');
+      expect(mockedCreateEntry.mock.calls[0][0]).toMatchObject({
+        entry_date: '2026-10-06',
+        entry_time: '07:05',
+        record_timezone: 'America/Los_Angeles',
+      });
+    } finally {
+      zone.mockRestore();
+    }
+  });
+
   it('logs the entry, then attaches the route and per-km splits', async () => {
     const saved = await saveRecordedActivity(session, points, 'km');
 
@@ -158,6 +230,8 @@ describe('saveRecordedActivity', () => {
       exercise_id: 'ex-1',
       entry_date: '2026-10-06',
       entry_time: '07:05',
+      // The time is read on this phone, so its zone travels with it.
+      record_timezone: expect.any(String),
       duration_minutes: 25,
     });
     expect(entry.distance).toBeCloseTo(2.5, 2);
@@ -245,6 +319,7 @@ describe('saveRecordedActivity', () => {
         { t: new Date(T0).toISOString(), bpm: 120 },
         { t: new Date(T0 + 30_000).toISOString(), bpm: 130 },
       ],
+      hrSource: 'watch',
     });
   });
 

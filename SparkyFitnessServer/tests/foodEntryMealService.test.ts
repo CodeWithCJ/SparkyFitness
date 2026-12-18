@@ -22,10 +22,11 @@ vi.mock('../models/foodRepository.js', () => ({
 
 vi.mock('../models/foodEntryMealRepository.js', () => ({
   default: {
-    createFoodEntryMeal: vi.fn(),
+    createFoodEntryMealWithClient: vi.fn(),
     updateFoodEntryMeal: vi.fn(),
     moveFoodEntryMealToMealType: vi.fn(),
     getFoodEntryMealById: vi.fn(),
+    getFoodEntryMealsByDate: vi.fn(),
     getFoodEntryMealComponents: vi.fn(),
   },
 }));
@@ -42,6 +43,7 @@ vi.mock('../config/logging.js', () => ({
 
 import {
   createFoodEntryMeal,
+  getFoodEntryMealsByDate,
   getFoodEntryMealWithComponents,
   moveFoodEntryMealToMealType,
   updateFoodEntryMeal,
@@ -53,6 +55,110 @@ import mealRepository from '../models/mealRepository.js';
 describe('foodEntryMealService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('getFoodEntryMealsByDate', () => {
+    it('keeps unknown added sugars null on a component and scales a known zero', async () => {
+      vi.mocked(
+        foodEntryMealRepository.getFoodEntryMealsByDate
+      ).mockResolvedValue([{ id: 'meal-1' }]);
+      const component = {
+        quantity: 50,
+        serving_size: 100,
+        serving_unit: 'g',
+        unit: 'g',
+      };
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { ...component, food_name: 'Unknown', added_sugars: null },
+        { ...component, food_name: 'Measured zero', added_sugars: 0 },
+        { ...component, food_name: 'Known', added_sugars: 10 },
+      ]);
+
+      const [meal] = await getFoodEntryMealsByDate(
+        'user-1',
+        'user-1',
+        '2026-11-19'
+      );
+
+      expect(
+        meal.foods.map((f: { added_sugars: number | null }) => f.added_sugars)
+      ).toEqual([null, 0, 5]);
+      expect(meal.added_sugars).toBeNull();
+    });
+
+    it('sums added sugars when every component reports it', async () => {
+      vi.mocked(
+        foodEntryMealRepository.getFoodEntryMealsByDate
+      ).mockResolvedValue([{ id: 'meal-1' }]);
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: 0 },
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: 10 },
+      ]);
+
+      const [meal] = await getFoodEntryMealsByDate(
+        'user-1',
+        'user-1',
+        '2026-11-19'
+      );
+
+      expect(meal.added_sugars).toBe(5);
+    });
+
+    it('keeps the meal added sugars total null when no component reports it', async () => {
+      vi.mocked(
+        foodEntryMealRepository.getFoodEntryMealsByDate
+      ).mockResolvedValue([{ id: 'meal-1' }]);
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: null },
+      ]);
+
+      const [meal] = await getFoodEntryMealsByDate(
+        'user-1',
+        'user-1',
+        '2026-11-19'
+      );
+
+      expect(meal.added_sugars).toBeNull();
+    });
+  });
+
+  describe('getFoodEntryMealWithComponents', () => {
+    it('keeps the meal added sugars total null when no component reports it', async () => {
+      vi.mocked(foodEntryMealRepository.getFoodEntryMealById).mockResolvedValue(
+        { id: 'meal-1', quantity: 1 }
+      );
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: null },
+      ]);
+
+      const meal = await getFoodEntryMealWithComponents('user-1', 'meal-1');
+
+      expect(meal?.added_sugars).toBeNull();
+    });
+
+    it('makes the meal total unknown when one component is unknown', async () => {
+      vi.mocked(foodEntryMealRepository.getFoodEntryMealById).mockResolvedValue(
+        { id: 'meal-1', quantity: 1 }
+      );
+      vi.mocked(
+        foodRepository.getFoodEntryComponentsByFoodEntryMealId
+      ).mockResolvedValue([
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: 10 },
+        { quantity: 50, serving_size: 100, unit: 'g', added_sugars: null },
+      ]);
+
+      const meal = await getFoodEntryMealWithComponents('user-1', 'meal-1');
+
+      expect(meal?.added_sugars).toBeNull();
+    });
   });
 
   describe('createFoodEntryMeal', () => {
@@ -75,12 +181,12 @@ describe('foodEntryMealService', () => {
       });
 
       // Mock createFoodEntryMeal repository
-      (foodEntryMealRepository.createFoodEntryMeal as any).mockImplementation(
-        (data: any) => ({
-          id: 'new-meal-entry-id',
-          ...data,
-        })
-      );
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
 
       // Mock getFoodById & getFoodVariantById
       (foodRepository.getFoodById as any).mockResolvedValue({
@@ -111,7 +217,10 @@ describe('foodEntryMealService', () => {
 
       expect(result.name).toBe('Template Meal Name');
       expect(result.description).toBe('Template Description');
-      expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledWith(
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           name: 'Template Meal Name',
           description: 'Template Description',
@@ -130,8 +239,73 @@ describe('foodEntryMealService', () => {
             variant_id: 'variant-1',
           }),
         ],
-        'user-1'
+        'user-1',
+        { client: expect.anything() }
       );
+    });
+
+    it('rolls back the parent when writing the components fails, on one connection', async () => {
+      (mealRepository.getMealById as any).mockResolvedValue({
+        id: 'template-1',
+        name: 'Template Meal Name',
+        serving_size: 1,
+        total_servings: 1,
+        foods: [
+          {
+            food_id: 'food-1',
+            variant_id: 'variant-1',
+            quantity: 100,
+            unit: 'g',
+          },
+        ],
+      });
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
+      (foodRepository.getFoodById as any).mockResolvedValue({
+        id: 'food-1',
+        name: 'Food Name',
+        default_variant: { id: 'variant-1' },
+      });
+      (foodRepository.getFoodVariantById as any).mockResolvedValue({
+        id: 'variant-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 150,
+      });
+      const boom = new Error('component insert failed');
+      (foodRepository.bulkCreateFoodEntries as any).mockRejectedValueOnce(boom);
+      transactionClient.query.mockClear();
+      transactionClient.release.mockClear();
+
+      await expect(
+        createFoodEntryMeal('user-1', 'user-1', {
+          meal_template_id: 'template-1',
+          meal_type_id: 'breakfast-id',
+          meal_type: 'breakfast',
+          entry_date: '2026-06-19',
+          quantity: 1,
+          unit: 'serving',
+          _clientMealModelVersion: 2,
+        })
+      ).rejects.toBe(boom);
+
+      const statements = transactionClient.query.mock.calls.map((call) =>
+        String(call[0])
+      );
+      expect(statements).toEqual(['BEGIN', 'ROLLBACK']);
+      expect(transactionClient.release).toHaveBeenCalledTimes(1);
+      // Both writers got the exact connection the transaction runs on.
+      expect(
+        (foodEntryMealRepository.createFoodEntryMealWithClient as any).mock
+          .calls[0][0]
+      ).toBe(transactionClient);
+      expect(
+        (foodRepository.bulkCreateFoodEntries as any).mock.calls[0][2]
+      ).toEqual({ client: transactionClient });
     });
 
     it('falls back to food default_variant when foodItem variant_id is missing or null', async () => {
@@ -151,12 +325,12 @@ describe('foodEntryMealService', () => {
         ],
       });
 
-      (foodEntryMealRepository.createFoodEntryMeal as any).mockImplementation(
-        (data: any) => ({
-          id: 'new-meal-entry-id',
-          ...data,
-        })
-      );
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
 
       (foodRepository.getFoodById as any).mockResolvedValue({
         id: 'food-no-variant',
@@ -187,7 +361,8 @@ describe('foodEntryMealService', () => {
             quantity: 100,
           }),
         ],
-        'user-1'
+        'user-1',
+        { client: expect.anything() }
       );
     });
   });
@@ -299,12 +474,12 @@ describe('foodEntryMealService', () => {
         }
       );
 
-      (foodEntryMealRepository.createFoodEntryMeal as any).mockImplementation(
-        (data: any) => ({
-          id: 'new-meal-entry-id',
-          ...data,
-        })
-      );
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
 
       (foodRepository.getFoodById as any).mockResolvedValue({
         id: 'rice',
@@ -342,7 +517,74 @@ describe('foodEntryMealService', () => {
             quantity: 100,
           }),
         ],
-        'user-1'
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
+
+    it('keeps unknown added sugars as null for a deleted sub-meal snapshot', async () => {
+      (mealRepository.getMealById as any).mockImplementation((id: string) =>
+        Promise.resolve(
+          id === 'parent-template'
+            ? {
+                id: 'parent-template',
+                name: 'Big Bowl',
+                serving_size: 1.0,
+                total_servings: 1.0,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: null,
+                    food_name: 'Gone',
+                    quantity: 1,
+                    unit: 'serving',
+                    calories: 200,
+                    added_sugars: null,
+                  },
+                  {
+                    item_type: 'meal',
+                    child_meal_id: null,
+                    food_name: 'Gone too',
+                    quantity: 1,
+                    unit: 'serving',
+                    calories: 100,
+                    added_sugars: 3,
+                  },
+                ],
+              }
+            : null
+        )
+      );
+      (
+        foodEntryMealRepository.createFoodEntryMealWithClient as any
+      ).mockImplementation((_client: unknown, data: any) => ({
+        id: 'new-meal-entry-id',
+        ...data,
+      }));
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'parent-template',
+        meal_type_id: 'lunch-id',
+        meal_type: 'lunch',
+        entry_date: '2026-07-01',
+        quantity: 1,
+        unit: 'serving',
+        _clientMealModelVersion: 2,
+      });
+
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            food_name: 'Gone',
+            added_sugars: null,
+            quantity: 1,
+            serving_size: 1,
+            serving_unit: 'serving',
+          }),
+          expect.objectContaining({ food_name: 'Gone too', added_sugars: 3 }),
+        ],
+        'user-1',
+        { client: expect.anything() }
       );
     });
   });
@@ -759,7 +1001,9 @@ describe('foodEntryMealService', () => {
         calories: 20,
       });
 
-      vi.mocked(foodEntryMealRepository.createFoodEntryMeal).mockResolvedValue({
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockResolvedValue({
         id: 'entry-soup-1',
         user_id: 'user-1',
         meal_type_id: 'lunch-id',
@@ -778,7 +1022,10 @@ describe('foodEntryMealService', () => {
       });
 
       // Assert snapshot field (250 * 8 = 2000 ml total yield) was saved into food_entry_meals repository
-      expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledWith(
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           entry_total_servings: 2000,
           quantity: 500,
@@ -796,7 +1043,8 @@ describe('foodEntryMealService', () => {
             quantity: 500,
           }),
         ],
-        'user-1'
+        'user-1',
+        { client: expect.anything() }
       );
     });
 

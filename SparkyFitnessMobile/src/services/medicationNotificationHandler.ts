@@ -22,13 +22,17 @@ import {
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
-import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
-import { addDays } from '../utils/dateUtils';
+import type {
+  MedicationDetail,
+  MedicationEntry,
+  MedicationEntryStatus,
+} from '@workspace/shared';
+import { addDays, getDeviceTimezone } from '../utils/dateUtils';
 import {
   belongsToOtherServer,
-  currentServerId,
+  currentServerConfig,
 } from './notificationServerScope';
-import { isDoseLogged } from '../utils/medications';
+import { doseEntryLookup, isDoseLogged } from '../utils/medications';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   acknowledgeNativeMedicationActionResults,
@@ -37,11 +41,7 @@ import {
   isNativeMedicationActionClaimed,
 } from './medicationNativeBridge';
 import { syncNativeMedicationSnoozeMinutes } from './medicationNativeSync';
-import i18n, {
-  getDeviceLanguage,
-  initializeI18n,
-  normalizeLanguage,
-} from '../localization/i18n';
+import i18n, { ensureI18nInitialized } from '../localization/i18n';
 
 export const MEDICATION_NOTIFICATION_TASK_NAME =
   'MEDICATION_NOTIFICATION_ACTION_TASK';
@@ -264,12 +264,21 @@ async function removePendingAction(record: {
   });
 }
 
-async function readSnoozedReminders(): Promise<
-  SnoozedMedicationReminderRecord[]
+/**
+ * The stored records, or null when the store could not be read. Unreadable
+ * contents count as none, as they always have: the next write replaces them.
+ */
+async function tryReadSnoozedReminders(): Promise<
+  SnoozedMedicationReminderRecord[] | null
 > {
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(SNOOZED_MEDICATION_REMINDERS_KEY);
-    if (!raw) return [];
+    raw = await AsyncStorage.getItem(SNOOZED_MEDICATION_REMINDERS_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return [];
+  try {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
       ? (parsed as SnoozedMedicationReminderRecord[])
@@ -277,6 +286,12 @@ async function readSnoozedReminders(): Promise<
   } catch {
     return [];
   }
+}
+
+async function readSnoozedReminders(): Promise<
+  SnoozedMedicationReminderRecord[]
+> {
+  return (await tryReadSnoozedReminders()) ?? [];
 }
 
 async function writeSnoozedReminders(
@@ -297,6 +312,25 @@ async function writeSnoozedReminders(
   }
 }
 
+// Stale snooze records: their snoozed copies were cancelled, but the store
+// could not be read or written to forget them. Kept in memory only, for as
+// long as the app runs: the reconcile's snooze sync leaves them out, so they do
+// not keep a dose silent, and the next write that works removes them.
+// `snoozeClearToRetry` is a clear that could neither read nor write: every
+// record stored then is stale, and a new snooze finishes that clear when it is
+// recorded, so until then every stored record is stale.
+let snoozeRemovalsToRetry = new Set<string>();
+let snoozeClearToRetry = false;
+
+function isStaleSnoozeRecord(item: SnoozedMedicationReminderRecord): boolean {
+  return snoozeClearToRetry || snoozeRemovalsToRetry.has(item.baseKey);
+}
+
+function forgetStaleSnoozeRecords(): void {
+  snoozeRemovalsToRetry = new Set();
+  snoozeClearToRetry = false;
+}
+
 async function recordSnoozedReminder(
   baseKey: string,
   entryDate: string,
@@ -304,9 +338,77 @@ async function recordSnoozedReminder(
 ): Promise<boolean> {
   return withPendingActionsLock(async () => {
     const existing = await readSnoozedReminders();
-    const filtered = existing.filter((item) => item.baseKey !== baseKey);
-    filtered.push({ baseKey, entryDate, doses });
-    return writeSnoozedReminders(filtered);
+    // Stale records go with this write, so a slot snoozed again since keeps
+    // its new record.
+    const kept = existing.filter(
+      (item) => item.baseKey !== baseKey && !isStaleSnoozeRecord(item)
+    );
+    kept.push({ baseKey, entryDate, doses });
+    const written = await writeSnoozedReminders(kept);
+    if (written) forgetStaleSnoozeRecords();
+    return written;
+  });
+}
+
+/**
+ * Forgets every snoozed reminder record, for when every medication reminder
+ * has just been cancelled (reminders or Medications turned off, or the
+ * account changed). A record left behind would still mark its slot as snoozed
+ * once they are back on the same day, and that dose would then get no
+ * reminder at all. Answers false when the store could not be written; the
+ * records are then stale for as long as the app runs (see above).
+ */
+export async function clearSnoozedMedicationReminders(): Promise<boolean> {
+  return withPendingActionsLock(async () => {
+    const existing = await tryReadSnoozedReminders();
+    const written = await writeSnoozedReminders([]);
+    if (written) {
+      forgetStaleSnoozeRecords();
+    } else if (existing === null) {
+      snoozeClearToRetry = true;
+    } else {
+      for (const item of existing) snoozeRemovalsToRetry.add(item.baseKey);
+    }
+    return written;
+  });
+}
+
+/**
+ * Forgets the snooze records of these reminders, for when their snoozed copies
+ * were cancelled (those of a server switched away from): a record left behind
+ * would keep that dose silent for the rest of the day once its server is back.
+ * Stale records go with it. Answers false when the store could not be read or
+ * written; those keys are then stale (see above).
+ */
+export async function removeSnoozedMedicationReminders(
+  baseKeys: Iterable<string>
+): Promise<boolean> {
+  const requested = new Set(baseKeys);
+  if (
+    requested.size === 0 &&
+    snoozeRemovalsToRetry.size === 0 &&
+    !snoozeClearToRetry
+  ) {
+    return true;
+  }
+  return withPendingActionsLock(async () => {
+    // Which records are stale is read under the lock: a slot snoozed again
+    // while this waited is not any more.
+    const existing = await tryReadSnoozedReminders();
+    let written = false;
+    if (existing !== null) {
+      const kept = existing.filter(
+        (item) => !requested.has(item.baseKey) && !isStaleSnoozeRecord(item)
+      );
+      written =
+        kept.length === existing.length || (await writeSnoozedReminders(kept));
+    }
+    if (written) {
+      forgetStaleSnoozeRecords();
+    } else {
+      for (const key of requested) snoozeRemovalsToRetry.add(key);
+    }
+    return written;
   });
 }
 
@@ -337,10 +439,16 @@ export async function syncSnoozedMedicationReminders(
   desiredKeys: Set<string>,
   activeSnoozeNotifications: Notifications.NotificationContent[] = [],
   ownedMedicationIds?: Set<string>,
-  todayEntries?: MedicationEntry[]
+  todayEntries?: MedicationEntry[],
+  medications?: readonly MedicationDetail[],
+  timezone: string = getDeviceTimezone()
 ): Promise<Set<string>> {
   return withPendingActionsLock(async () => {
-    const existing = await readSnoozedReminders();
+    const read = await tryReadSnoozedReminders();
+    const stored = read ?? [];
+    // Stale records (see above) are not snoozes any more: left out here, and
+    // dropped by the write below.
+    const existing = stored.filter((item) => !isStaleSnoozeRecord(item));
     const candidates = new Map<
       string,
       {
@@ -381,7 +489,16 @@ export async function syncSnoozedMedicationReminders(
       }
     }
 
-    if (candidates.size === 0) return new Set<string>();
+    if (candidates.size === 0) {
+      // Only stale records, if any, were stored: they go now.
+      if (
+        read !== null &&
+        (stored.length === 0 || (await writeSnoozedReminders([])))
+      ) {
+        forgetStaleSnoozeRecords();
+      }
+      return new Set<string>();
+    }
 
     const entriesByDate = new Map<string, Promise<MedicationEntry[] | null>>();
     const getEntriesForDate = (
@@ -434,12 +551,21 @@ export async function syncSnoozedMedicationReminders(
       }
 
       const entriesForDate = await getEntriesForDate(candidate.entryDate);
+      const loggedEntry =
+        entriesForDate === null
+          ? null
+          : doseEntryLookup(
+              medications,
+              entriesForDate,
+              candidate.entryDate,
+              timezone
+            );
       const hasUnloggedDose =
-        entriesForDate === null ||
+        loggedEntry === null ||
         candidate.doses.some(
           (d) =>
             (!ownedMedicationIds || ownedMedicationIds.has(d.medicationId)) &&
-            !isDoseLogged(entriesForDate, d.medicationId, d.scheduleId)
+            !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
       if (hasUnloggedDose) {
         retainedBaseKeys.add(candidate.baseKey);
@@ -449,8 +575,13 @@ export async function syncSnoozedMedicationReminders(
     const retainedStorage = existing.filter((item) =>
       retainedBaseKeys.has(item.baseKey)
     );
-    if (retainedStorage.length !== existing.length) {
-      await writeSnoozedReminders(retainedStorage);
+    // With nothing to write, no stale record was stored either.
+    if (
+      read !== null &&
+      (retainedStorage.length === stored.length ||
+        (await writeSnoozedReminders(retainedStorage)))
+    ) {
+      forgetStaleSnoozeRecords();
     }
     return retainedBaseKeys;
   });
@@ -464,10 +595,18 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
   // account. Queued records belonging to another account must be retained in
   // storage so they can be replayed when that account is active again, while
   // never writing another account's doses into the current account.
+  //
+  // The account is taken once here and every request below is sent with it. A
+  // request without it goes to whichever account is signed in when it goes
+  // out, so a switch on the same server mid-replay would write a press checked
+  // against one account with another's credentials.
+  const serverConfig = await currentServerConfig();
+  if (!serverConfig) return false;
   let ownedMedicationIds: Set<string>;
   let activeUserIds: Set<string>;
+  let medications: MedicationDetail[];
   try {
-    const medications = await listMedications();
+    medications = await listMedications({ serverConfig });
     ownedMedicationIds = new Set(medications.map((m) => m.id));
     activeUserIds = new Set(
       medications
@@ -482,7 +621,7 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
 
   const resolvedIds = new Set<string>();
   let anySucceeded = false;
-  const activeServerId = await currentServerId();
+  const activeServerId = serverConfig.id;
 
   for (const record of pending) {
     const dedupeKey = actionDedupeId(record);
@@ -527,10 +666,17 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           ...(ownedDoses.length === 1
             ? { medicationId: ownedDoses[0].medicationId }
             : {}),
+          serverConfig,
         });
 
+        const loggedEntry = doseEntryLookup(
+          medications,
+          existing,
+          record.entryDate,
+          getDeviceTimezone()
+        );
         const unlogged = ownedDoses.filter(
-          (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
 
         if (unlogged.length > 0) {
@@ -540,13 +686,16 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
               : undefined;
           await Promise.all(
             unlogged.map((d) =>
-              createEntry({
-                medication_id: d.medicationId,
-                schedule_id: d.scheduleId,
-                status: record.status,
-                entry_date: record.entryDate,
-                taken_at: takenAt,
-              })
+              createEntry(
+                {
+                  medication_id: d.medicationId,
+                  schedule_id: d.scheduleId,
+                  status: record.status,
+                  entry_date: record.entryDate,
+                  taken_at: takenAt,
+                },
+                serverConfig
+              )
             )
           );
         }
@@ -686,20 +835,13 @@ async function handleSnoozeNotificationAction(
     // Fall back to in-memory default if storage rehydration fails in headless mode.
   }
 
-  try {
-    if (!i18n.isInitialized) {
-      const prefsLang = useAppPreferencesStore.getState()?.languagePreference;
-      const targetLang = normalizeLanguage(
-        data?.locale ??
-          (prefsLang && prefsLang !== 'system'
-            ? prefsLang
-            : getDeviceLanguage())
-      );
-      await initializeI18n(targetLang);
-    }
-  } catch {
-    // Fall back to default English strings if i18n init fails in headless mode.
-  }
+  // The stored language preference, not the reminder's `locale` (only `pl`
+  // or `en`): this run's i18n setup is also what a background task in the
+  // same headless runtime writes other reminders with. Falls back to the
+  // English strings if i18n cannot be set up headless.
+  await ensureI18nInitialized(
+    useAppPreferencesStore.getState()?.languagePreference ?? data?.locale
+  );
 
   try {
     await ensureMedicationReminderChannel();
@@ -1071,7 +1213,10 @@ async function handleNotificationAction(
 
     // A reminder made for another saved server is not written to this one:
     // keep it queued until that server is active again.
-    if (belongsToOtherServer(serverId, await currentServerId())) {
+    // The account is taken once: the check below and every request after it
+    // use the same one, even if the signed-in account changes meanwhile.
+    const serverConfig = await currentServerConfig();
+    if (belongsToOtherServer(serverId, serverConfig?.id ?? null)) {
       await enqueuePendingAction({
         key,
         notificationId,
@@ -1093,7 +1238,8 @@ async function handleNotificationAction(
     // the signed-in account owns, whether or not the reminder carries identity
     // fields; if ownership cannot be checked (offline) the press is queued, and
     // the replay checks it the same way.
-    const medications = await listMedications();
+    if (!serverConfig) throw new Error('Server configuration not found.');
+    const medications = await listMedications({ serverConfig });
     const ownedIds = new Set(medications.map((m) => m.id));
     const activeUserIds = new Set(
       medications
@@ -1136,10 +1282,17 @@ async function handleNotificationAction(
       fromDate: entryDate,
       toDate: entryDate,
       ...(doses.length === 1 ? { medicationId: doses[0].medicationId } : {}),
+      serverConfig,
     });
 
+    const loggedEntry = doseEntryLookup(
+      medications,
+      existing,
+      entryDate,
+      getDeviceTimezone()
+    );
     const unlogged = doses.filter(
-      (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+      (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
     );
 
     if (unlogged.length === 0) {
@@ -1152,13 +1305,16 @@ async function handleNotificationAction(
 
     await Promise.all(
       unlogged.map((d) =>
-        createEntry({
-          medication_id: d.medicationId,
-          schedule_id: d.scheduleId,
-          status,
-          entry_date: entryDate,
-          taken_at: takenAt,
-        })
+        createEntry(
+          {
+            medication_id: d.medicationId,
+            schedule_id: d.scheduleId,
+            status,
+            entry_date: entryDate,
+            taken_at: takenAt,
+          },
+          serverConfig
+        )
       )
     );
 

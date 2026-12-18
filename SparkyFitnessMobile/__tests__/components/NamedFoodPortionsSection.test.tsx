@@ -86,4 +86,26 @@ describe('named food portions', () => {
     fireEvent.press(screen.getByText('Add portion'));
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a'.repeat(41), 'Use 40 characters or fewer.'],
+    ['Slice', 'This food already has that unit.'],
+    ['cup', 'This food already has that unit.'],
+  ])('explains why %s cannot be added', (name, message) => {
+    const onChange = jest.fn();
+    const screen = render(
+      <NamedFoodPortionsSection
+        items={[]}
+        onChange={onChange}
+        servingUnit="g"
+        otherUnits={['slice']}
+      />
+    );
+    fireEvent.press(screen.getByText('+ Add portion'));
+    fireEvent.changeText(screen.getByLabelText('Portion name'), name);
+    fireEvent.changeText(screen.getByLabelText('Portion amount'), '150');
+    expect(screen.getByText(message)).toBeTruthy();
+    fireEvent.press(screen.getByText('Add portion'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

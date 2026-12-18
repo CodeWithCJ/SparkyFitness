@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -9,17 +10,24 @@ import DailyProgress from './DailyProgress';
 import WaterIntake from './WaterIntake';
 import CaffeineCard from './CaffeineCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
+import DailyScoresCard from './DailyScoresCard';
+import WeightWidgetCard from './WeightWidgetCard';
+import { hasVisibleScores } from './dailyScoresVisibility';
+import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import ExerciseCard from './ExerciseCard';
+import DailyCompletenessBar from './DailyCompletenessBar';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Activity,
   Flame,
   Salad,
   Droplet,
   Coffee,
   Wine,
+  Scale,
   UtensilsCrossed,
   Dumbbell,
   HeartPulse,
@@ -177,33 +185,38 @@ const Diary = () => {
   );
 
   // Handle navigation for opening food search dialog
+  const requestedMealType =
+    (location.state as { openFoodSearchForMeal?: string } | null)
+      ?.openFoodSearchForMeal &&
+    availableMealTypes &&
+    availableMealTypes.length > 0
+      ? (location.state as { openFoodSearchForMeal: string })
+          .openFoodSearchForMeal
+      : null;
+
+  // Set which meal dialog should open
+  useOnChange([requestedMealType], () => {
+    if (requestedMealType) setOpenFoodSearchForMealType(requestedMealType);
+  });
+
   useEffect(() => {
-    const state = location.state as { openFoodSearchForMeal?: string };
-    debug(loggingLevel, '[Diary] Location state:', state);
-    if (
-      state?.openFoodSearchForMeal &&
-      availableMealTypes &&
-      availableMealTypes.length > 0
-    ) {
-      const mealType = state.openFoodSearchForMeal;
+    debug(loggingLevel, '[Diary] Location state:', location.state);
+    if (requestedMealType) {
       info(
         loggingLevel,
-        `Diary: Opening food search for meal type: ${mealType}`
+        `Diary: Opening food search for meal type: ${requestedMealType}`
       );
       debug(
         loggingLevel,
-        `[Diary] Setting openFoodSearchForMealType to: ${mealType}`
+        `[Diary] Setting openFoodSearchForMealType to: ${requestedMealType}`
       );
-
-      // Set which meal dialog should open
-      setOpenFoodSearchForMealType(mealType);
 
       // Clear the navigation state for next render
       navigate(location.pathname, { replace: true, state: {} });
     }
   }, [
     location.state,
-    availableMealTypes,
+    requestedMealType,
     loggingLevel,
     navigate,
     location.pathname,
@@ -409,6 +422,10 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
+  // The card is left out of the grid when none of the three scores has data
+  // (the card shares this query, so it costs no extra request).
+  const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
+  const showDailyScores = hasVisibleScores(dailyScoresData);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
@@ -442,6 +459,7 @@ const Diary = () => {
             selectedDate={selectedDate}
             dayTotals={dayTotals as unknown as DayTotals}
             goals={effectiveGoals}
+            foodEntries={foodEntries}
             calorieBudget={
               summaryData?.calorieBalance
                 ? getCalorieBudget(
@@ -453,6 +471,7 @@ const Diary = () => {
             energyUnit={energyUnit}
             convertEnergy={convertEnergy}
             customNutrients={customNutrients}
+            exerciseMacroAdded={summaryData?.exerciseMacroAdded}
           />
         ),
       },
@@ -464,23 +483,44 @@ const Diary = () => {
       },
     ];
 
-    list.push({
-      key: 'healthMetrics',
-      title: t('diary.wearableHealthSummary', 'Daily Wearable Health Summary'),
-      icon: HeartPulse,
-      render: () => (
-        <DailyHealthMetricsCard
-          metrics={todaysHealthMetrics}
-          isLoading={loadingHealthMetrics}
-        />
-      ),
-    });
+    if (todaysHealthMetrics) {
+      list.push({
+        key: 'healthMetrics',
+        title: t(
+          'diary.wearableHealthSummary',
+          'Daily Wearable Health Summary'
+        ),
+        icon: HeartPulse,
+        render: () => (
+          <DailyHealthMetricsCard
+            metrics={todaysHealthMetrics}
+            isLoading={loadingHealthMetrics}
+          />
+        ),
+      });
+    }
+
+    if (showDailyScores) {
+      list.push({
+        key: 'dailyScores',
+        title: t('dailyScores.title', 'Daily scores'),
+        icon: Activity,
+        // The three cards carry their own frames, and sit apart from the meal
+        // timeline, so no frame and no rail.
+        seamless: true,
+        rail: false,
+        render: () => (
+          <DailyScoresCard date={selectedDate} userId={activeUserId} />
+        ),
+      });
+    }
 
     for (const mealTypeObj of visibleMealTypes) {
       list.push({
         key: mealWidgetKey(mealTypeObj.id),
         title: mealTypeObj.name,
         icon: UtensilsCrossed,
+        seamless: true,
         render: () => (
           <MealCard
             meal={{
@@ -491,6 +531,7 @@ const Diary = () => {
                 effectiveGoals
               ),
               selectedDate: selectedDate,
+              defaultTime: mealTypeObj.default_time ?? null,
             }}
             totals={getMealTotals(
               mealTypeObj.name,
@@ -533,6 +574,16 @@ const Diary = () => {
         />
       ),
     });
+
+    // Owner only: the body data is the owner's own.
+    if (!isActingOnBehalf) {
+      list.push({
+        key: 'weight',
+        title: t('diary.weight.title', 'Weight'),
+        icon: Scale,
+        render: () => <WeightWidgetCard />,
+      });
+    }
 
     // Only for someone in a challenge, on their own account, while the admin
     // switch is on; everyone else never sees an empty tile for it.
@@ -585,6 +636,7 @@ const Diary = () => {
     loadingHealthMetrics,
     isActingOnBehalf,
     myChallenges,
+    showDailyScores,
     t,
   ]);
 
@@ -608,6 +660,8 @@ const Diary = () => {
           />
         </div>
       </div>
+
+      <DailyCompletenessBar date={selectedDate} />
 
       {effectiveGoals && (
         <DiaryWidgetGrid

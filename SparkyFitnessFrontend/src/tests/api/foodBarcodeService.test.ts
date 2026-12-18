@@ -23,6 +23,15 @@ describe('barcode APIs', () => {
     });
   });
 
+  it('encodes the barcode in the lookup path', async () => {
+    jest.mocked(apiCall).mockResolvedValue({ source: 'none', food: null });
+    await searchBarcodeV2('A/B 1');
+    expect(apiCall).toHaveBeenCalledWith('/v2/foods/barcode/A%2FB%201', {
+      method: 'GET',
+      params: {},
+    });
+  });
+
   it('loads alternatives for the existing barcode and validates their result status', async () => {
     const result = {
       results: [
