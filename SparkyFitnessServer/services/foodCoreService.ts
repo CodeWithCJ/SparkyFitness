@@ -23,7 +23,7 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
-import { sanitizeBoolean, sanitizeNumeric } from '../models/food.js';
+import { parseNumeric, sanitizeBoolean } from '../models/food.js';
 import type {
   BulkImportFoodData,
   FoodInput,
@@ -285,7 +285,7 @@ const isUnset = (value: unknown): boolean =>
 // Parsed exactly as the save parses it, so the check sees the stored number.
 const finiteNumber = (value: unknown): number | null => {
   if (isUnset(value)) return null;
-  const n = sanitizeNumeric(value as NutrientValue);
+  const n = parseNumeric(value as NutrientValue);
   return n !== null && Number.isFinite(n) ? n : null;
 };
 const positiveNumber = (value: unknown): number | null => {

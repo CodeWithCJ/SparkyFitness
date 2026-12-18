@@ -1248,6 +1248,9 @@ export async function processGarminNutritionData(
           if (!foodMeta || !nutritionContent) continue;
 
           const garminFoodId = String(foodMeta.foodId);
+          const sourceId = `${mealDate}:${mappedMealType}:${garminFoodId}:${foodIdx}`;
+          // Kept even if the write below is rejected, so the stored entry survives stale cleanup.
+          syncedSourceIds.push(sourceId);
           const mappedNutrition = mapGarminNutrition(nutritionContent);
 
           let food = await foodRepository.findFoodByProviderExternalId(
@@ -1289,7 +1292,6 @@ export async function processGarminNutritionData(
 
           const foodId = food.id;
           const variantId = food.default_variant_id || food.default_variant?.id;
-          const sourceId = `${mealDate}:${mappedMealType}:${garminFoodId}:${foodIdx}`;
 
           await foodEntryRepository.createFoodEntry(
             {
@@ -1310,7 +1312,6 @@ export async function processGarminNutritionData(
             },
             userId
           );
-          syncedSourceIds.push(sourceId);
           processedEntries++;
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);

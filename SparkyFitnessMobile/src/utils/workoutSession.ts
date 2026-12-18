@@ -5,7 +5,6 @@ import type {
   ExerciseEntrySetResponse,
   ExerciseModality,
   ExerciseRecentSessionSet,
-  ExerciseStatsResponse,
   EntryExerciseSnapshotResponse,
   ExerciseLoadConvention,
   ExerciseSessionResponse,
@@ -44,6 +43,8 @@ import {
   liveExerciseConfigFromPreset,
   resolveAssumedSetValues,
   resolveLiveAssumedSetValues,
+  buildPresetStartExercises,
+  makeDefaultStartSet as makeSharedDefaultStartSet,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 // Type-only, so the store's runtime import of this module stays acyclic.
@@ -94,21 +95,17 @@ export {
   resolveAssumedSetValues,
   resolveLiveAssumedSetValues,
 } from '@workspace/shared';
+// What a live start from a preset is built from (`utils/presetLiveStart.ts`),
+// shared with the server's suggested-targets endpoint.
+export {
+  earlierSessionSetsOf,
+  extractPlannedSetValues,
+} from '@workspace/shared';
 export type {
   AssumedSetValues,
   LiveExerciseConfig,
   PlannedSetValues,
 } from '@workspace/shared';
-
-/**
- * The sets of each recent session before the last one, newest first, which
- * progression reads to count consecutive failed sessions (#3834).
- */
-export function earlierSessionSetsOf(
-  stats: Pick<ExerciseStatsResponse, 'recentSessions'> | null | undefined
-): ExerciseRecentSessionSet[][] {
-  return (stats?.recentSessions ?? []).slice(1).map((s) => s.sets);
-}
 
 export const CATEGORY_ICON_MAP: Record<string, IconName> = {
   Strength: 'exercise-weights',
@@ -2042,84 +2039,14 @@ export function makeDefaultStartSet(
   setNumber: number,
   modality: ExerciseModality
 ): ExerciseEntrySetRequest {
-  return {
-    set_number: setNumber,
-    set_type: 'normal',
-    reps: null,
-    weight: null,
-    duration: null,
-    distance: null,
-    rest_time: isCardioModality(modality) ? 0 : getDefaultRestSec(),
-    notes: null,
-    rpe: null,
-    completed_at: null,
-  };
+  return makeSharedDefaultStartSet(setNumber, modality, getDefaultRestSec());
 }
 
+/** The preset's exercises for a live start, with the lifter's default rest. */
 export function buildPresetStartExercisesPayload(
   preset: WorkoutPreset
 ): PresetSessionExerciseRequest[] {
-  // Interval presets schedule rest after each cardio work phase, so a cardio
-  // set's configured rest must survive; elsewhere cardio takes no set rest.
-  const keepCardioRest = preset.workout_format === 'interval';
-  return preset.exercises.map((exercise, index) => {
-    const modality = resolveSnapshotModality(exercise);
-    return {
-      exercise_id: exercise.exercise_id,
-      sort_order: index,
-      duration_minutes: 0,
-      notes: null,
-      // Live sessions started from a preset inherit its superset grouping.
-      superset_group: exercise.superset_group ?? null,
-      sets:
-        exercise.sets.length === 0
-          ? [makeDefaultStartSet(1, modality)]
-          : exercise.sets.map((set, setIndex) => ({
-              set_number: setIndex + 1,
-              set_type: set.set_type ?? 'normal',
-              reps: set.reps ?? null,
-              weight: set.weight ?? null,
-              duration: set.duration ?? null,
-              // Distance is only meaningful on cardio sets; elsewhere a stored
-              // value is junk that must not seed the session.
-              distance: isCardioModality(modality)
-                ? (set.distance ?? null)
-                : null,
-              // Cardio takes no between-set rest, except in interval presets
-              // where an explicit rest is the interval's rest phase.
-              rest_time:
-                isCardioModality(modality) && !keepCardioRest
-                  ? 0
-                  : (set.rest_time ?? (isCardioModality(modality) ? 0 : null)),
-              notes: set.notes ?? null,
-              rpe: null,
-              completed_at: null,
-            })),
-    };
-  });
-}
-
-/**
- * The plan's values per set, positional with `exercises`, before
- * {@link stripPlannedSetValues} empties them for the create payload.
- * `preferOverHistory` marks every captured set so its placeholders show the
- * plan before the last session (Workout Settings → "Use planned values as
- * placeholders", read once at live start).
- */
-export function extractPlannedSetValues(
-  exercises: PresetSessionExerciseRequest[],
-  opts?: { preferOverHistory?: boolean }
-): PlannedSetValues[][] {
-  const preferOverHistory = opts?.preferOverHistory === true;
-  return exercises.map((exercise) =>
-    (exercise.sets || []).map((set) => ({
-      weight: set.weight ?? null,
-      reps: set.reps ?? null,
-      duration: set.duration ?? null,
-      distance: set.distance ?? null,
-      ...(preferOverHistory ? { preferOverHistory: true } : {}),
-    }))
-  );
+  return buildPresetStartExercises(preset, getDefaultRestSec());
 }
 
 export function stripPlannedSetValues(

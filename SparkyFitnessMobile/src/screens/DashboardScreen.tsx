@@ -42,6 +42,8 @@ import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import { useCustomReportList } from '../hooks/useCustomReports';
+import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
 import CustomWaterAmountSheet, {
@@ -105,6 +107,8 @@ import {
   trainingLoadRootQueryKey,
   dailyScoresRootQueryKey,
   waterContainersQueryKey,
+  customReportsQueryKey,
+  customReportDataQueryKeyRoot,
   externalProvidersQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
@@ -411,6 +415,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
   );
+  const pinnedCustomReportIds = useAppPreferencesStore(
+    (s) => s.pinnedCustomReportIds
+  );
+  const { reports: savedCustomReports } = useCustomReportList({
+    enabled: isConnected && pinnedCustomReportIds.length > 0,
+  });
+  const pinnedCustomReports = useMemo(
+    () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
+    [savedCustomReports, pinnedCustomReportIds]
+  );
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
   // fetched); its place and switch are kept for when the feature comes back.
@@ -614,6 +628,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       invalidateIntakeKinetics(queryClient),
       // HydrationCard water containers / quick-add drinks can change on web or another device.
       queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
+      // Pinned custom charts read saved reports and their data, which can change on the web.
+      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
+      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
       // The + sheet's Sync items follow the connected providers, which can be
       // connected or removed on the website.
       queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
@@ -1203,7 +1220,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                         style={{ marginLeft: 2 }}
                       />
                     </Pressable>
-                    {visibleTrends.length > 0 && (
+                    {(visibleTrends.length > 0 ||
+                      pinnedCustomReports.length > 0) && (
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
@@ -1229,6 +1247,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
+                      customReports={pinnedCustomReports}
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />

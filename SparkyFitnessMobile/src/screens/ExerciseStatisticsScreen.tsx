@@ -44,10 +44,12 @@ import TrainingLoadCard from '../components/exerciseStats/TrainingLoadCard';
 import RunEstimatesCard from '../components/exerciseStats/RunEstimatesCard';
 import FitnessFatigueCard from '../components/exerciseStats/FitnessFatigueCard';
 import SportLoadCard from '../components/exerciseStats/SportLoadCard';
+import WatchTrainingCard from '../components/exerciseStats/WatchTrainingCard';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
 import { sportLoadRange } from '../utils/trainingCalendar';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useRunEstimates } from '../hooks/useRunEstimates';
+import { useWatchTraining } from '../hooks/useWatchTraining';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import MuscleFigure, {
   MUSCLE_HEAT_COLORS,
@@ -158,6 +160,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();
   const fitnessFatigue = useFitnessFatigue();
+  const watchTraining = useWatchTraining(isSectionShown('exercise.load'));
   const sportRange = sportLoadRange(getTodayDate());
   const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
@@ -230,6 +233,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
         isLoading={fitnessFatigue.isLoading}
         isError={fitnessFatigue.isError}
       />
+      <WatchTrainingCard summary={watchTraining.summary} />
       <SportLoadCard
         data={sportLoad.data}
         isLoading={sportLoad.isLoading}

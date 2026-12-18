@@ -20,6 +20,16 @@ jest.mock('../../src/hooks', () => ({
   useWorkoutPlans: jest.fn(),
 }));
 
+const mockGarminLinked = jest.fn(() => false);
+const mockSendPlan = jest.fn();
+jest.mock('../../src/hooks/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked(),
+  useSendStrengthPlanToGarmin: () => ({
+    mutate: mockSendPlan,
+    isPending: false,
+  }),
+}));
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -130,6 +140,7 @@ function renderScreen() {
 describe('WorkoutPlanDetailScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGarminLinked.mockReturnValue(false);
     mockUsePlans.mockReturnValue({
       workoutPlans: [plan],
       isLoading: false,
@@ -240,5 +251,15 @@ describe('WorkoutPlanDetailScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('WorkoutPlanForm', {
       template: plan,
     });
+  });
+
+  test('sends a weekly plan to Garmin only when Garmin is linked', () => {
+    const { queryByTestId, unmount } = renderScreen();
+    expect(queryByTestId('workout-plan-send-to-garmin')).toBeNull();
+    unmount();
+    mockGarminLinked.mockReturnValue(true);
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('workout-plan-send-to-garmin'));
+    expect(mockSendPlan).toHaveBeenCalledWith('plan-1');
   });
 });

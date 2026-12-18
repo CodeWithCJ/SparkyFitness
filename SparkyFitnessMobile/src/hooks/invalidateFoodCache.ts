@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
   dailySummaryRootQueryKey,
@@ -17,6 +18,10 @@ export function invalidateFoodCache(
   queryClient: QueryClient,
   entryDate?: string
 ) {
+  // Pinned custom charts plot calories, macros and water from these entries.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   if (entryDate) {
     void queryClient.invalidateQueries({

@@ -42,6 +42,12 @@ function thirtyDayWindowStart(end: string): string {
   return addDays(end, -29);
 }
 
+function roundedOrNull(value: string | number | null | undefined) {
+  return value === null || value === undefined
+    ? null
+    : Number(Number(value).toFixed(1));
+}
+
 async function getHealthSummary(
   userId: string,
   startDate: string,
@@ -85,6 +91,18 @@ async function getHealthSummary(
     startDate,
     end
   );
+  // A failure confined to the heart vitals read leaves those values null
+  // instead of withholding the rest of the summary.
+  const heart = await coachRepository
+    .getHeartVitalsInRange(userId, startDate, end)
+    .catch((error: unknown) => {
+      log('warn', '[Coach Tool] getHealthSummary heart vitals failed:', error);
+      return {
+        avg_resting_heart_rate: null,
+        avg_hrv: null,
+        avg_workout_heart_rate: null,
+      };
+    });
   // Resolved rather than summed: a device "Active Calories" row already contains the
   // logged workouts beside it, so SUM(calories_burned) overstates the period.
   const resolvedBurned = await getResolvedExerciseCaloriesTotal(
@@ -112,6 +130,9 @@ async function getHealthSummary(
       latest_weight: weight
         ? { weight: Number(weight.weight), date: dayString(weight.entry_date) }
         : null,
+      avg_resting_heart_rate: roundedOrNull(heart.avg_resting_heart_rate),
+      avg_hrv_ms: roundedOrNull(heart.avg_hrv),
+      avg_workout_heart_rate: roundedOrNull(heart.avg_workout_heart_rate),
     },
     hydration: {
       total_water_ml: Number(water.total_water),
@@ -615,7 +636,7 @@ export function buildCoachTools(userId: string, tz: string) {
   return {
     sparky_get_health_summary: tool({
       description:
-        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once.",
+        "Get a summary of the user's health status (Nutrition, Fitness, Vitals including weight, resting heart rate, overnight HRV and average workout heart rate, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once.",
       inputSchema: GetHealthSummarySchema,
       execute: async (rawArgs) => {
         const rawArgsWithDefaults = {

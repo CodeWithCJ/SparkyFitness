@@ -159,6 +159,22 @@ export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
 export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
   [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
 
+export const customReportsQueryKey = ['customReports'] as const;
+
+export const customReportDataQueryKeyRoot = ['customReportData'] as const;
+
+export const customReportDataQueryKey = (
+  metrics: readonly string[],
+  startDate: string,
+  endDate: string
+) =>
+  [
+    ...customReportDataQueryKeyRoot,
+    metrics.join(','),
+    startDate,
+    endDate,
+  ] as const;
+
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>
@@ -463,6 +479,9 @@ export const runEstimatesQueryKey = (today: string) =>
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
+export const watchTrainingRootQueryKey = ['watchTraining'] as const;
+export const watchTrainingQueryKey = (start: string, end: string) =>
+  [...watchTrainingRootQueryKey, start, end] as const;
 export const trainingCalendarRootQueryKey = ['trainingCalendar'] as const;
 export const trainingCalendarQueryKey = (start: string, end: string) =>
   [...trainingCalendarRootQueryKey, start, end] as const;
@@ -628,3 +647,5 @@ export const bloodPressureRangeQueryKey = (
   startDate: string,
   endDate: string
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
+
+export const garminLinkedQueryKey = ['garminLinked'] as const;
