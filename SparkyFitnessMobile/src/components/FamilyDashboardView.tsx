@@ -47,6 +47,7 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
   const { data, error, isError, isLoading, refetch } = useFamilyDailySummary({
     familyUserId: familyUser.userId,
     date,
+    refetchOnFocus: true,
   });
   const displayName = familyDiaryUserName(
     familyUser,
