@@ -24,7 +24,7 @@ const readingOf = (
 ): number | null => {
   const raw =
     metric === 'hrv'
-      ? (sample.rmssd_ms ?? sample.sdnn_ms)
+      ? (sample['rmssd_ms'] ?? sample['sdnn_ms'])
       : sample[SLEEP_NIGHT_SAMPLE_METRICS[metric]];
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
   // Garmin marks an unmeasurable stress reading with a negative level, and
@@ -58,7 +58,8 @@ export function nightSeriesFromSamples(
       for (const raw of row.samples) {
         if (typeof raw !== 'object' || raw === null) continue;
         const sample = raw as Record<string, unknown>;
-        const ms = typeof sample.t === 'string' ? Date.parse(sample.t) : NaN;
+        const ms =
+          typeof sample['t'] === 'string' ? Date.parse(sample['t']) : NaN;
         if (!Number.isFinite(ms) || ms < bedtimeMs || ms > wakeMs) continue;
         const value = readingOf(metric, sample);
         if (value === null || byTime.has(ms)) continue;
@@ -84,17 +85,17 @@ export function nightSeriesFromStored(
   for (const raw of stored) {
     if (typeof raw !== 'object' || raw === null) continue;
     const point = raw as Record<string, unknown>;
-    const ms = typeof point.t === 'string' ? Date.parse(point.t) : NaN;
+    const ms = typeof point['t'] === 'string' ? Date.parse(point['t']) : NaN;
     if (!Number.isFinite(ms) || ms < bedtimeMs || ms > wakeMs) continue;
     const clean: SleepSeriesPoint = { t: new Date(ms).toISOString() };
-    if (typeof point.v === 'number' && Number.isFinite(point.v)) {
-      clean.v = point.v;
+    if (typeof point['v'] === 'number' && Number.isFinite(point['v'])) {
+      clean.v = point['v'];
     }
     if (
-      typeof point.end === 'string' &&
-      Number.isFinite(Date.parse(point.end))
+      typeof point['end'] === 'string' &&
+      Number.isFinite(Date.parse(point['end']))
     ) {
-      clean.end = new Date(Date.parse(point.end)).toISOString();
+      clean.end = new Date(Date.parse(point['end'])).toISOString();
     }
     out.push({ ms, point: clean });
   }
