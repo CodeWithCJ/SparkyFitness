@@ -236,10 +236,11 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     (metric) => metric !== 'pace' || streamPace
   );
   const streamHeartRate = streams.available.includes('heartRate');
-  const bestPaceSeconds =
-    paceSeries.length > 0
-      ? Math.min(...paceSeries.map((p) => p.paceSeconds))
-      : null;
+  // "Best" on the telemetry pace chart comes from the points it plots.
+  const bestPaceSeconds = streams.points.reduce<number | null>((best, point) => {
+    const pace = activityStreamPace(point.speed, unitMeters);
+    return pace != null && (best == null || pace < best) ? pace : best;
+  }, null);
   const peak = detail.heartRate.reduce((max, p) => Math.max(max, p.bpm), 0);
   const average =
     detail.heartRate.length > 0
