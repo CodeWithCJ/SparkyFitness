@@ -372,15 +372,18 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     (s) => s.warmupDumbbellRounding
   );
   // The bar a barbell exercise's warm-ups never go under.
-  const { inventory: plateInventory } = usePlateInventory(weightUnit);
+  const { inventory: plateInventory, isLoading: plateInventoryLoading } =
+    usePlateInventory(weightUnit);
   // The plate-loaded machines and bars the person linked to exercises.
   const { machines: gymMachines } = useGymMachines();
   const { links: equipmentLinks, isLoading: equipmentLinksLoading } =
     useExerciseEquipmentLinks();
+  // Until the plates and bars and the links are read, the person's own bar
+  // and the one remembered for the exercise are unknown.
+  const warmupEquipmentLoading = plateInventoryLoading || equipmentLinksLoading;
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
-      // Until the links are read, a bar remembered for the exercise is unknown.
-      if (!warmupCalculatorEnabled || equipmentLinksLoading) return false;
+      if (!warmupCalculatorEnabled || warmupEquipmentLoading) return false;
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return false;
       const ex = session?.exercises.find((e) => e.id === entryId);
@@ -430,12 +433,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       plateInventory,
       exerciseConfigs,
       equipmentLinks,
-      equipmentLinksLoading,
+      warmupEquipmentLoading,
     ]
   );
   const handleAddWarmups = useCallback(
     (entryId: string) => {
-      if (equipmentLinksLoading) return;
+      if (warmupEquipmentLoading) return;
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return;
       const ex = session?.exercises.find((e) => e.id === entryId);
@@ -469,7 +472,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       plateInventory,
       exerciseConfigs,
       equipmentLinks,
-      equipmentLinksLoading,
+      warmupEquipmentLoading,
     ]
   );
 

@@ -1,7 +1,11 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import {
+  EQUIPMENT_LINKS_LOAD_WAIT_MS,
+  useExerciseEquipmentLinkChoice,
+  useLoadExerciseEquipmentLinks,
+} from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import {
   clearExerciseEquipmentLink,
   fetchExerciseEquipmentLinks,
@@ -129,5 +133,40 @@ describe('useExerciseEquipmentLinkChoice', () => {
     act(() => result.current.edit('e1'));
     expect(result.current.choice).toBe('automatic');
     expect(fetchExerciseEquipmentLinks).not.toHaveBeenCalled();
+  });
+});
+
+describe('useLoadExerciseEquipmentLinks', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('returns the links that arrive in time', async () => {
+    (fetchExerciseEquipmentLinks as jest.Mock).mockResolvedValue({
+      links: [{ exercise_id: 'e1', bar_id: 'ssb', gym_machine_id: null }],
+    });
+    const { result } = renderHook(() => useLoadExerciseEquipmentLinks(), {
+      wrapper,
+    });
+    await expect(result.current()).resolves.toEqual([
+      { exercise_id: 'e1', bar_id: 'ssb', gym_machine_id: null },
+    ]);
+  });
+
+  it('gives up on links that do not arrive in time', async () => {
+    jest.useFakeTimers();
+    (fetchExerciseEquipmentLinks as jest.Mock).mockReturnValue(
+      new Promise(() => {})
+    );
+    const { result } = renderHook(() => useLoadExerciseEquipmentLinks(), {
+      wrapper,
+    });
+    const loaded = result.current();
+    await act(async () => {
+      jest.advanceTimersByTime(EQUIPMENT_LINKS_LOAD_WAIT_MS);
+    });
+    await expect(loaded).resolves.toEqual([]);
   });
 });
