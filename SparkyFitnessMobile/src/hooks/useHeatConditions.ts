@@ -20,35 +20,54 @@ export interface HeatConditions {
 /** The forecast is hourly, so a reading this recent is still the current one. */
 const STALE_MS = 15 * 60 * 1000;
 
+type Place = { lat: number; lon: number };
+
+/** The phone's last known place when location access was already given. */
+async function readLastKnownPlace(): Promise<Place | null> {
+  try {
+    const permission = await Location.getForegroundPermissionsAsync();
+    if (!permission.granted) return null;
+    const last = await Location.getLastKnownPositionAsync();
+    return last
+      ? { lat: last.coords.latitude, lon: last.coords.longitude }
+      : null;
+  } catch (error) {
+    addLog(`[Heat] Could not read the last known place: ${error}`, 'DEBUG');
+    return null;
+  }
+}
+
+/** The forecast is rounded to two decimals, so only a real move counts. */
+const samePlace = (a: Place, b: Place) =>
+  a.lat.toFixed(2) === b.lat.toFixed(2) &&
+  a.lon.toFixed(2) === b.lon.toFixed(2);
+
 /**
  * The phone's last known place, read only when location access was already
  * given (never asks for it). Null until known, or when there is none.
  */
 function useLastKnownPlace(enabled: boolean) {
-  const [place, setPlace] = useState<{ lat: number; lon: number } | null>(null);
-  const refresh = useCallback(async () => {
-    try {
-      const permission = await Location.getForegroundPermissionsAsync();
-      if (!permission.granted) return;
-      const last = await Location.getLastKnownPositionAsync();
-      if (!last) return;
-      const lat = last.coords.latitude;
-      const lon = last.coords.longitude;
-      // The forecast is rounded to two decimals, so only a real move counts.
-      setPlace((current) =>
-        current &&
-        current.lat.toFixed(2) === lat.toFixed(2) &&
-        current.lon.toFixed(2) === lon.toFixed(2)
-          ? current
-          : { lat, lon }
-      );
-    } catch (error) {
-      addLog(`[Heat] Could not read the last known place: ${error}`, 'DEBUG');
-    }
+  const [place, setPlace] = useState<Place | null>(null);
+  const accept = useCallback((next: Place | null) => {
+    if (!next) return;
+    setPlace((current) =>
+      current && samePlace(current, next) ? current : next
+    );
   }, []);
+  const refresh = useCallback(
+    () => readLastKnownPlace().then(accept),
+    [accept]
+  );
   useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, refresh]);
+    if (!enabled) return;
+    let active = true;
+    void readLastKnownPlace().then((next) => {
+      if (active) accept(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [enabled, accept]);
   return { place: enabled ? place : null, refresh };
 }
 
