@@ -9,6 +9,7 @@ import locale_esTranslation from './locales/es/translation.json';
 import locale_frTranslation from './locales/fr/translation.json';
 import locale_huTranslation from './locales/hu/translation.json';
 import locale_itTranslation from './locales/it/translation.json';
+import locale_koTranslation from './locales/ko/translation.json';
 import locale_lvTranslation from './locales/lv/translation.json';
 import locale_nb_NOTranslation from './locales/nb-NO/translation.json';
 import locale_nlTranslation from './locales/nl/translation.json';
@@ -27,6 +28,7 @@ export const RESOURCE_MAP = {
   "fr": { translation: locale_frTranslation },
   "hu": { translation: locale_huTranslation },
   "it": { translation: locale_itTranslation },
+  "ko": { translation: locale_koTranslation },
   "lv": { translation: locale_lvTranslation },
   "nb-NO": { translation: locale_nb_NOTranslation },
   "nl": { translation: locale_nlTranslation },

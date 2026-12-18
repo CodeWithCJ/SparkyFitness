@@ -38,6 +38,12 @@
       "displayNameKey": "settings.language.italian",
       "defaultDisplayName": "Italiano"
     },
+    "ko": {
+      "languageCode": "ko",
+      "intlLocale": "ko-KR",
+      "displayNameKey": "settings.language.korean",
+      "defaultDisplayName": "한국어"
+    },
     "lv": {
       "languageCode": "lv",
       "intlLocale": "lv-LV",

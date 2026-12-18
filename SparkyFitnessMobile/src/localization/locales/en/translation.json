@@ -160,6 +160,7 @@
       "brazilianPortuguese": "Português (Brasil)",
       "russian": "Русский",
       "turkish": "Türkçe",
+      "korean": "한국어",
       "pickerHint": "Opens language selection menu",
       "changeFailed": "Couldn't change the language",
       "managedByIOS": "Managed by iOS",
