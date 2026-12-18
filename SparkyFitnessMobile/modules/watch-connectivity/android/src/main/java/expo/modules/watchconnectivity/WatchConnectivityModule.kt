@@ -1190,9 +1190,7 @@ internal object WatchConnectivityHub {
       }
     }
     if (saveOutcome == 0) {
-      // A failed save, not an account change: the Garmin watches keep the
-      // figures of the account still signed in.
-      clearServerCredentials(appCtx, clearGarmin = false)
+      clearServerCredentials(appCtx)
       return
     }
     flushQueuedInboundEvents(appCtx)
@@ -1201,7 +1199,7 @@ internal object WatchConnectivityHub {
     }
   }
 
-  fun clearServerCredentials(context: Context, clearGarmin: Boolean = true) {
+  fun clearServerCredentials(context: Context) {
     val appCtx = context.applicationContext
     synchronized(credentialsStateLock) {
       invalidateCredentialsStateLocked(appCtx, newOwnerId = null)
@@ -1209,9 +1207,10 @@ internal object WatchConnectivityHub {
         purgeInboundQueueLocked(appCtx, retainOwnerId = "")
       }
     }
-    // On an account change the Garmin watches hold the previous account's
-    // figures too (GarminLink keeps no server credentials of its own).
-    if (clearGarmin) GarminLink.clearAccount(appCtx)
+    // The Garmin watches are not emptied here, nor on an owner revoke in
+    // setTelemetryOwner: JS also gets here when a read of the active server
+    // fails for a moment, and garminSync would not know the watches were
+    // emptied. A real account change clears them from JS (clearGarminAccount).
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
       syncCredentialsTransport(appCtx, forcePublish = false)
     }
@@ -11499,8 +11498,6 @@ internal object WatchConnectivityHub {
       revoke
     }
     if (shouldRevoke) {
-      // An account change, as in clearServerCredentials.
-      GarminLink.clearAccount(appCtx)
       scope.launch(start = CoroutineStart.UNDISPATCHED) {
         syncCredentialsTransport(appCtx, forcePublish = false)
       }

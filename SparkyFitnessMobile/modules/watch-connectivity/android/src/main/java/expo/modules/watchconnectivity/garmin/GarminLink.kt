@@ -822,14 +822,14 @@ internal object GarminLink {
   }
 
   /**
-   * Part of an account change (`clearGarminAccount`, `clearServerCredentials`,
-   * and an owner change in `setTelemetryOwner`):
-   * forget the cached snapshot, answer waiting sends `failed` and empty every
-   * connected watch. The delete is written at once (`commit`), as the Wear OS
-   * credentials are on an account change, so the previous account's snapshot
-   * cannot come back from disk when the process ends right after. [onDone]
-   * runs on the main thread once that is queued, with what went wrong when
-   * the delete could not be written; the watches are emptied either way.
+   * Part of an account change (`clearGarminAccount`, which JS calls on every
+   * identity change): forget the cached snapshot, answer waiting sends
+   * `failed` and empty every connected watch. The delete is written at once
+   * (`commit`), as the Wear OS credentials are on an account change, so the
+   * previous account's snapshot cannot come back from disk when the process
+   * ends right after. [onDone] runs on the main thread once that is queued,
+   * with what went wrong when the delete could not be written; the watches
+   * are emptied either way.
    */
   fun clearAccount(context: Context, onDone: (Throwable?) -> Unit = {}) {
     val appCtx = context.applicationContext

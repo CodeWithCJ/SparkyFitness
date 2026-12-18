@@ -1743,7 +1743,11 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     headers: Record<string, string>,
     expectedOwnerId?: string
   ): Promise<void>;
-  /** Also clears the Garmin account, as `clearGarminAccount` does. */
+  /**
+   * Leaves the Garmin watches as they are: a failed read of the active server
+   * also lands here, and an account change empties them through
+   * `clearGarminAccount`.
+   */
   clearServerCredentials?(): Promise<void>;
   /**
    * Garmin Connect is installed, so a Garmin watch can be reached, or the
