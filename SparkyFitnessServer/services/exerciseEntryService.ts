@@ -278,6 +278,10 @@ async function importExerciseEntriesFromCsv(
  * `seriesSource` names the provider the stored heart rate series is kept
  * under; the Google Health sync passes its own name when it attaches a
  * tracker's readings to a workout logged in SparkyFitness.
+ *
+ * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
+ * session has heart rate by the time the entry's row is locked. Returns
+ * whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -290,8 +294,9 @@ async function attachWatchTelemetryToExerciseEntry(
   strideLengthCm?: number | null,
   avgCadence?: number | null,
   seriesSource = 'SparkyFitness Watch',
-  hrSource?: HeartRateSource
-): Promise<void> {
+  hrSource?: HeartRateSource,
+  options: { onlyIfSessionHasNoHeartRate?: boolean } = {}
+): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
   // matches zero rows, or write HR zones under the caller's user_id onto
@@ -381,9 +386,11 @@ async function attachWatchTelemetryToExerciseEntry(
     }));
   }
 
+  const onlyIfSessionHasNoHeartRate =
+    options.onlyIfSessionHasNoHeartRate === true;
   if (hrSamples && hrSamples.length > 0) {
     const accepted = hrSamples;
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
+    return exerciseEntryRepository.applyWatchTelemetryAtomically(
       exerciseEntryId,
       userId,
       actingUserId,
@@ -397,19 +404,20 @@ async function attachWatchTelemetryToExerciseEntry(
           accepted,
           seriesSource
         ),
-      sessionZones
-    );
-  } else {
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      undefined,
-      sessionZones
+      sessionZones,
+      onlyIfSessionHasNoHeartRate
     );
   }
+  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+    exerciseEntryId,
+    userId,
+    actingUserId,
+    fields,
+    zones,
+    undefined,
+    sessionZones,
+    onlyIfSessionHasNoHeartRate
+  );
 }
 
 /**
