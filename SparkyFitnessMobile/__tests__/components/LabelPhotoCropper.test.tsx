@@ -279,12 +279,14 @@ describe('nutrition label crop review', () => {
     ).toBe(false);
     // Finger went down at 20% / 30%, then moved to 60% / 80% where the drag is
     // granted; React Native reports zero deltas at the grant.
-    fireEvent(surface, 'touchStart', {
-      nativeEvent: {
-        locationX: image.width * 0.2,
-        locationY: image.height * 0.3,
-      },
-    });
+    act(() =>
+      surface.props.onTouchStart({
+        nativeEvent: {
+          locationX: image.width * 0.2,
+          locationY: image.height * 0.3,
+        },
+      })
+    );
     const event = {
       nativeEvent: {
         locationX: image.width * 0.6,
