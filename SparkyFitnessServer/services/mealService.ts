@@ -6,7 +6,7 @@ import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
-import { sanitizeAddedSugars } from '../models/food.js';
+import { sanitizeNumeric, sanitizeNutrientFields } from '../models/food.js';
 import { roundMealServingValue } from '@workspace/shared';
 import type { MealTypes } from '@workspace/shared';
 
@@ -154,9 +154,13 @@ async function validateMealIngredients(
 ) {
   if (!Array.isArray(foods)) return;
   for (const item of foods) {
-    // Every ingredient, snapshots included: logging the meal copies this into other users' diaries.
-    if (item && item.added_sugars !== undefined) {
-      item.added_sugars = sanitizeAddedSugars(item.added_sugars);
+    // Every ingredient, snapshots included: logging the meal copies these into other users' diaries.
+    if (item) {
+      sanitizeNutrientFields(item);
+      item.quantity = sanitizeNumeric(item.quantity, 'Ingredient quantity');
+      if (item.quantity === null) {
+        throw new ValidationError('Ingredient quantity is required.');
+      }
     }
     if (isMealIngredient(item)) {
       if (!item.child_meal_id) {
