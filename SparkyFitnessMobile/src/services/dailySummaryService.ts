@@ -6,7 +6,10 @@ import {
   calculateFiber,
   calculateCustomNutrientTotals,
 } from './api/foodEntriesApi';
-import { fetchDailySummary } from './api/dailySummaryApi';
+import {
+  fetchDailySummary,
+  type DailySummaryApiResponse,
+} from './api/dailySummaryApi';
 import {
   readWaitingForDay,
   withoutDeleted,
@@ -109,6 +112,26 @@ export function applyWaitingToRawData(
   };
 }
 
+export function rawFromDailySummaryResponse(
+  data: DailySummaryApiResponse,
+  foodEntries: FoodEntry[] = data.foodEntries
+): DailySummaryRawData {
+  return {
+    goals: data.goals,
+    foodEntries,
+    exerciseEntries: data.exerciseSessions,
+    waterIntake: { water_ml: data.waterIntake },
+    waterIntakeBreakdown: data.waterIntakeBreakdown ?? null,
+    stepCalories: data.stepCalories ?? 0,
+    calorieBalance: data.calorieBalance,
+    supplementTotals: data.supplementTotals,
+    adjustedGoals: data.adjustedGoals ?? null,
+    calorieCycling: data.calorieCycling,
+    breastfeeding: data.breastfeeding,
+    exerciseMacroAdded: data.exerciseMacroAdded,
+  };
+}
+
 export async function loadDailySummaryRawData(
   date: string
 ): Promise<DailySummaryRawData> {
@@ -125,20 +148,7 @@ export async function loadDailySummaryRawData(
     throw error;
   });
 
-  const raw: DailySummaryRawData = {
-    goals: data.goals,
-    foodEntries,
-    exerciseEntries: data.exerciseSessions,
-    waterIntake: { water_ml: data.waterIntake },
-    waterIntakeBreakdown: data.waterIntakeBreakdown ?? null,
-    stepCalories: data.stepCalories ?? 0,
-    calorieBalance: data.calorieBalance,
-    supplementTotals: data.supplementTotals,
-    adjustedGoals: data.adjustedGoals ?? null,
-    calorieCycling: data.calorieCycling,
-    breastfeeding: data.breastfeeding,
-    exerciseMacroAdded: data.exerciseMacroAdded,
-  };
+  const raw = rawFromDailySummaryResponse(data, foodEntries);
   return applyWaitingToRawData(raw, await readWaitingForDay(date));
 }
 
