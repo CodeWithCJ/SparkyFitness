@@ -11,6 +11,7 @@ import type {
   ExerciseRecentSessionSet,
   FoodPhotoEstimateResponse,
   FoodPhotoLogItem,
+  FoodPhotoScaleContext,
   ImmunizationResponse,
   IndividualSessionResponse,
   MedicationEntry,
@@ -20,6 +21,7 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
 } from '@workspace/shared';
@@ -100,6 +102,7 @@ export type TabParamList = {
 export type RootStackParamList = {
   Onboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList>;
+  Journal: undefined;
   FamilyMembers: { copySource: FamilyCopySource } | undefined;
   FamilyDiary: { familyUser: FamilyDiaryUser; date?: string };
   FamilyMealDetail: {
@@ -140,9 +143,12 @@ export type RootStackParamList = {
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
   WorkoutSplits: undefined;
-  WorkoutSplitImport: { splitId: string };
+  WorkoutFinder: undefined;
+  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
+  /** Every built-in program to look through without changing the current one. */
+  RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
@@ -354,6 +360,8 @@ export type RootStackParamList = {
   MoodReport: undefined;
   HeartRateReport: undefined;
   CompareReport: undefined;
+  CustomReports: undefined;
+  CustomReportEdit: { reportId?: string } | undefined;
   CardioSession: {
     session: ExerciseActivityQueryItem;
     distanceUnit: 'km' | 'miles';
@@ -669,6 +677,8 @@ export type FoodPhotoFlowParamList = {
     initialDescription?: string;
     initialTotalWeight?: string;
     initialWeightUnit?: 'g' | 'oz';
+    /** ARKit table-plane scale measured when the photo was captured (#3131). */
+    scaleContext?: FoodPhotoScaleContext;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };
@@ -681,6 +691,7 @@ export type FoodPhotoFlowParamList = {
       description?: string;
       totalWeight?: number;
       weightUnit?: 'g' | 'oz';
+      scaleContext?: FoodPhotoScaleContext;
     };
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;

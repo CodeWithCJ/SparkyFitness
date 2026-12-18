@@ -17,6 +17,21 @@ import {
 } from '../middleware/imageUpload.js';
 const router = express.Router();
 const mealUpdateRateLimiter = createUserRateLimiter(60, 60_000);
+const mealCreateRateLimiter = createUserRateLimiter(60, 60_000);
+
+const enforceMealCreateRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = mealCreateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many meal creations. Please try again shortly.' });
+    return;
+  }
+  next();
+};
 
 const enforceMealUpdateRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = mealUpdateRateLimiter.hit(
@@ -348,38 +363,47 @@ router.delete('/plan/:id', authenticate, async (req, res, next) => {
  *       403:
  *         description: User does not have permission to create a meal.
  */
-router.post('/', authenticate, uploadImages, async (req, res, next) => {
-  try {
-    const newMeal = await mealService.createMeal(
-      req.userId,
-      parseMealBody(req)
-    );
+// codeql[js/missing-rate-limiting] enforceMealCreateRateLimit (createUserRateLimiter) bounds per-user creations; CodeQL only recognizes express-rate-limit.
+router.post(
+  '/',
+  // codeql[js/missing-rate-limiting] enforceMealCreateRateLimit below bounds per-user creations.
+  authenticate,
+  enforceMealCreateRateLimit,
+  uploadImages,
+  // codeql[js/missing-rate-limiting] enforceMealCreateRateLimit above bounds per-user creations.
+  async (req, res, next) => {
+    try {
+      const newMeal = await mealService.createMeal(
+        req.userId,
+        parseMealBody(req)
+      );
 
-    // Files were staged before the meal had an id; move them in now and
-    // persist the resulting web paths alongside any images already set.
-    const uploadedPaths = await finalizeUploadedImages(
-      stagedFilesFrom(req),
-      'meals',
-      newMeal.id
-    );
-    if (uploadedPaths.length > 0) {
-      // The client's `images` array carries __new__<n> placeholders marking
-      // where each upload belongs, so a reordered list keeps its order.
-      const merged = applyImageOrder(newMeal.images, uploadedPaths);
-      const updated = await mealService.updateMeal(req.userId, newMeal.id, {
-        images: merged,
-      });
-      newMeal.images = updated?.images ?? merged;
+      // Files were staged before the meal had an id; move them in now and
+      // persist the resulting web paths alongside any images already set.
+      const uploadedPaths = await finalizeUploadedImages(
+        stagedFilesFrom(req),
+        'meals',
+        newMeal.id
+      );
+      if (uploadedPaths.length > 0) {
+        // The client's `images` array carries __new__<n> placeholders marking
+        // where each upload belongs, so a reordered list keeps its order.
+        const merged = applyImageOrder(newMeal.images, uploadedPaths);
+        const updated = await mealService.updateMeal(req.userId, newMeal.id, {
+          images: merged,
+        });
+        newMeal.images = updated?.images ?? merged;
+      }
+
+      res.status(201).json(newMeal);
+    } catch (error) {
+      log('error', 'Error creating meal:', error);
+      next(error);
+    } finally {
+      await cleanupStagedImages(req);
     }
-
-    res.status(201).json(newMeal);
-  } catch (error) {
-    log('error', 'Error creating meal:', error);
-    next(error);
-  } finally {
-    await cleanupStagedImages(req);
   }
-});
+);
 /**
  * @swagger
  * /meals:

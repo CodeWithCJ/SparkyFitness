@@ -47,6 +47,8 @@ export const CACHE_COLLECTIONS = {
   externalProviders: 'external_providers',
   /** The person's immunization records (one document). */
   immunizations: 'immunizations',
+  /** The person's saved custom reports (one document). */
+  customReports: 'custom_reports',
   /** Markers the offline pack writes about itself. */
   pack: 'pack',
 } as const;

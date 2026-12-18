@@ -41,6 +41,10 @@ Your day against your own hardest day. The anchor is the 95th-percentile day of 
 
 The bands describe the day; they never set a target. Under 10 is rest, 10 to 39 light, 40 to 69 moderate, 70 to 89 hard, 90 and above very hard.
 
+**Walking counts too.** Each day's walking outside workouts is added to that day's load, the same walking load Strain works out from your steps (brisk and slower walking as above, from the source with the most steps that day). It feeds the Training Load card (this week, the 4-week average and the ratio; the response's `acuteWalking` says how much of this week was walking) and the fitness / fatigue / form curve behind Recovery and the training calendar. So two days of 20,000 and 12,000 steps with no workout now show up as a bigger week and as fatigue, not as nothing. Walking is never counted twice with a workout: steps recorded during a workout, or inside a logged workout's time, are left out. It is the same daily figure Strain adds to your anchor history, so the three views never disagree about a day's walking. A day with at least 60 points of walking (about 30 minutes brisk, or 6,000 slower steps) is not a rest day in "days since your last session"; an ordinary day of moving about the house still is.
+
+Recovery itself still scores only your body (HRV, resting heart rate and sleep). A big walking week shows there through form, which is shown beside the score and feeds the **overreaching** note (HRV up, resting heart rate down and tired form), not through a weight of its own.
+
 ## Sleep
 
 Every night gets a SparkyFitness score, from any source. A device's own score is kept beside it, and the screen shows the device's number when there is one, labelled with the source. Sparky's score stands in for a night the source did not score.
@@ -69,7 +73,7 @@ The score is held at 69 or below when the HRV part or the resting rate part fall
 
 ## Training load
 
-Recovery, strain and sleep sit beside a training-load card that compares this week with your usual week. The acute:chronic ratio is descriptive: it says how the week compares, not whether you are at risk.
+Recovery, strain and sleep sit beside a training-load card that compares this week with your usual week. The acute:chronic ratio is descriptive: it says how the week compares, not whether you are at risk. Walking outside workouts counts too, the same walking Strain counts, so a 20,000-step day with no logged workout shows in the load. A walk you logged as a workout is counted once, by the workout. Steps already synced count from the next time the reports load; no resync is needed.
 
 ## API and upgrading
 

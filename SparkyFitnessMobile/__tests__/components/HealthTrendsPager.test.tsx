@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import PagerView from 'react-native-pager-view';
 import HealthTrendsPager from '../../src/components/HealthTrendsPager';
@@ -91,6 +92,18 @@ jest.mock('../../src/components/MoodLineChart', () => {
   return {
     __esModule: true,
     default: () => ReactModule.createElement(View, { testID: 'mood-chart' }),
+  };
+});
+
+jest.mock('../../src/components/reports/CustomReportTrendPage', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ report }: { report: { id: string } }) =>
+      ReactModule.createElement(View, {
+        testID: `custom-${report.id}-chart`,
+      }),
   };
 });
 
@@ -740,6 +753,65 @@ describe('Expenditure page', () => {
     expect(screen.getByTestId('weight-chart').props.trendOptions).toEqual({
       method: 'ema',
       alpha: 0.2,
+    });
+  });
+
+  describe('pinned custom reports', () => {
+    const reports = [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ] as unknown as PagerProps['customReports'];
+
+    test('adds one page per pinned report after the built-in graphs', () => {
+      renderPager({
+        visibleTrends: ['steps', 'sleep'],
+        sleep: sleepSeries,
+        customReports: reports,
+      });
+      expect(chartOrder()).toEqual([
+        'steps-chart',
+        'sleep-chart',
+        'custom-a-chart',
+        'custom-b-chart',
+      ]);
+      expect(dots()).toHaveLength(4);
+    });
+
+    test('shows a pinned report when no built-in graph has data', () => {
+      renderPager({
+        steps: emptySeries(),
+        visibleTrends: ['steps'],
+        customReports: reports,
+      });
+      expect(chartOrder()).toEqual(['custom-a-chart', 'custom-b-chart']);
+    });
+
+    test('shows a pinned report even with every built-in graph hidden', () => {
+      renderPager({ visibleTrends: [], customReports: reports });
+      expect(chartOrder()).toEqual(['custom-a-chart', 'custom-b-chart']);
+    });
+
+    test('gives a pager with a pinned report the taller height', () => {
+      renderPager({
+        visibleTrends: ['steps', 'sleep'],
+        sleep: sleepSeries,
+        customReports: reports,
+      });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(480);
+    });
+
+    test('keeps the standard height with nothing pinned', () => {
+      renderPager({ visibleTrends: ['steps', 'sleep'], sleep: sleepSeries });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(350);
+    });
+
+    test('is unchanged with nothing pinned', () => {
+      renderPager({ visibleTrends: ['steps'] });
+      expect(chartOrder()).toEqual(['steps-chart']);
     });
   });
 });

@@ -1,5 +1,8 @@
 import { preferencesKeys } from '@/api/keys/settings';
+import { garminKeys } from '@/api/keys/integrations';
+import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
 import {
+  getGarminHeartRateZones,
   getHeartRateZones,
   updateHeartRateZones,
 } from '@/api/Settings/heartRateZones';
@@ -69,4 +72,29 @@ export const useResolvedHeartRateZones = () => {
       bands: heartRateDisplayBands(resolved.zones, displayZones),
     };
   }, [data]);
+};
+
+/** Whether a Garmin Connect account is linked (shares the status query's cache). */
+export const useGarminLinkedForZones = () => {
+  const { user } = useAuth();
+  const { data } = useQuery({
+    queryKey: garminKeys.status,
+    queryFn: fetchGarminStatus,
+    enabled: !!user,
+  });
+  return Boolean(data?.isLinked);
+};
+
+/** Reads the zones set on the linked Garmin account; the caller decides what to apply. */
+export const useGarminHeartRateZonesMutation = () => {
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: getGarminHeartRateZones,
+    meta: {
+      errorMessage: t(
+        'settings.heartRateZones.garminFailed',
+        'Could not read heart rate zones from Garmin Connect.'
+      ),
+    },
+  });
 };

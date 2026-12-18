@@ -3,6 +3,7 @@ import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 import type {
   FoodPhotoEstimateErrorCode,
   FoodPhotoEstimateResponse,
+  FoodPhotoScaleContext,
   BarcodeLookupResponse,
   NormalizedFood,
   NutritionLabelScanResult,
@@ -766,6 +767,8 @@ export interface EstimateFoodPhotoInput {
   description?: string;
   totalWeight?: number;
   weightUnit?: 'g' | 'oz';
+  /** ARKit table-plane size, when the photo was captured with AR scale. */
+  scaleContext?: FoodPhotoScaleContext;
   signal?: AbortSignal;
 }
 
@@ -822,6 +825,15 @@ export async function estimateFoodPhoto(
   if (input.description !== undefined) body.description = input.description;
   if (input.totalWeight !== undefined) body.total_weight = input.totalWeight;
   if (input.weightUnit !== undefined) body.weight_unit = input.weightUnit;
+  if (input.scaleContext !== undefined) {
+    body.scaleContext = {
+      frameWidthCm: input.scaleContext.frameWidthCm,
+      frameHeightCm: input.scaleContext.frameHeightCm,
+      ...(input.scaleContext.cameraDistanceCm !== undefined
+        ? { cameraDistanceCm: input.scaleContext.cameraDistanceCm }
+        : {}),
+    };
+  }
 
   let response: Response;
   try {

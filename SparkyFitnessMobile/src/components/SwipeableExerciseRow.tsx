@@ -17,6 +17,7 @@ import {
   getSourceLabel,
   getWorkoutSummary,
   getFirstImage,
+  isSessionCalorieExcluded,
   buildSessionSubtitle,
   getWorkoutSessionStatusLabel,
 } from '../utils/workoutSession';
@@ -110,6 +111,7 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
 
   const { name, duration, calories } = getWorkoutSummary(session, t);
   const sourceLabel = getSourceLabel(session.source);
+  const calorieExcluded = isSessionCalorieExcluded(session);
   const canEdit = canEditGroupedWorkout(session.source);
   const iconName = getWorkoutIcon(session);
   const firstImage = getFirstImage(session);
@@ -185,6 +187,22 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
                       >
                         {t('offline.status.pending', {
                           defaultValue: 'Waiting to upload',
+                        })}
+                      </Text>
+                    </View>
+                  )}
+                  {calorieExcluded && (
+                    <View
+                      testID="calorie-not-counted-pill"
+                      className="rounded-full px-1.5 py-0.5"
+                      style={{ backgroundColor: `${textMuted}20` }}
+                    >
+                      <Text
+                        className="text-xs font-medium"
+                        style={{ color: textMuted }}
+                      >
+                        {t('exerciseRow.notCounted', {
+                          defaultValue: 'Not counted',
                         })}
                       </Text>
                     </View>

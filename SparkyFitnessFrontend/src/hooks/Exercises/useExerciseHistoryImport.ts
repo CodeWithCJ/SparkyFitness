@@ -4,6 +4,8 @@ import { format, parse } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { useImportExerciseHistoryMutation } from '@/hooks/Exercises/useExercises';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { HttpApiError } from '@/api/api';
 import type {
   CsvRow,
   HistoryGroupedExerciseEntry,
@@ -18,6 +20,8 @@ import {
   parseCsv,
   suggestHeaderMapping,
   MAX_CSV_FILE_SIZE_BYTES,
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   isDayString,
   type DecimalFormat,
   type CsvFormatOptions,
@@ -69,6 +73,40 @@ interface ImportError {
   };
 }
 
+/** Splits entries so each request stays under the server's row and nested-item caps. */
+export function buildExerciseHistoryImportBatches(
+  entries: HistoryImportEntry[]
+): HistoryImportEntry[][] {
+  const batches: HistoryImportEntry[][] = [];
+  let current: HistoryImportEntry[] = [];
+  let nestedItems = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      batches.push(current);
+      current = [];
+      nestedItems = 0;
+    }
+  };
+  for (const entry of entries) {
+    const entryNested =
+      (Array.isArray(entry.sets) ? entry.sets.length : 0) +
+      (Array.isArray(entry.activity_details)
+        ? entry.activity_details.length
+        : 0);
+    if (
+      current.length >= EXERCISE_IMPORT_MAX_ROWS ||
+      (current.length > 0 &&
+        nestedItems + entryNested > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS)
+    ) {
+      flush();
+    }
+    current.push(entry);
+    nestedItems += entryNested;
+  }
+  flush();
+  return batches;
+}
+
 const dropdownFields = new Set([
   'exercise_force',
   'exercise_level',
@@ -95,6 +133,7 @@ export function useExerciseHistoryImport(
 ) {
   const { t } = useTranslation();
   const { dateFormat, weightUnit, distanceUnit } = usePreferences();
+  const { activeUserId } = useActiveUser();
   const { mutateAsync: importAsCsv } = useImportExerciseHistoryMutation();
 
   const [loading, setLoading] = useState(false);
@@ -530,12 +569,41 @@ export function useExerciseHistoryImport(
     }
 
     setLoading(true);
+    const importOwnerUserId = activeUserId;
+    const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
+      ...entry,
+      entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
+    }));
+    const batches = buildExerciseHistoryImportBatches(entries);
+    let completedEntries = 0;
+    let completedBatches = 0;
     try {
-      const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
-        ...entry,
-        entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
-      }));
-      await importAsCsv(entries);
+      for (const batch of batches) {
+        let attempt = 0;
+        for (;;) {
+          try {
+            await importAsCsv({
+              entries: batch,
+              ownerUserId: importOwnerUserId,
+            });
+            break;
+          } catch (error: unknown) {
+            if (
+              error instanceof HttpApiError &&
+              error.status === 429 &&
+              attempt < 2
+            ) {
+              attempt += 1;
+              const retryAfterMs = Math.max(1, error.retryAfter ?? 1) * 1000;
+              await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+              continue;
+            }
+            throw error;
+          }
+        }
+        completedEntries += batch.length;
+        completedBatches += 1;
+      }
       onImportComplete();
     } catch (error: unknown) {
       const importError = error as ImportError;
@@ -549,6 +617,13 @@ export function useExerciseHistoryImport(
         });
       } else if (error instanceof Error) {
         errorMessage = error.message;
+      }
+      if (completedBatches > 0) {
+        errorMessage += ` ${t(
+          'exercise.importHistoryCSV.partialBatchesImported',
+          '{{completed}} of {{total}} entries were already imported from earlier batches.',
+          { completed: completedEntries, total: entries.length }
+        )}`;
       }
 
       toast({

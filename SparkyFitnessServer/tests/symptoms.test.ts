@@ -1039,6 +1039,19 @@ describe('Symptom Service', () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it('rejects more than 20 treatments', async () => {
+    spyCreate();
+    await expect(
+      symptomService.createEntry('testUser', {
+        symptom_name_snapshot: 'Migraine',
+        treatments: Array.from({ length: 21 }, (_, index) => ({
+          kind: 'relief' as const,
+          name_snapshot: `Treatment ${index}`,
+        })),
+      })
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it('rejects custom field values that do not match the definition', async () => {
     spyCreate();
     vi.spyOn(symptomRepository, 'getCustomSymptomById').mockResolvedValue(

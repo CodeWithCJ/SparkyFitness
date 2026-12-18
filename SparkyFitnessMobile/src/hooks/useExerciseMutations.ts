@@ -34,6 +34,7 @@ import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
 import {
+  customReportDataQueryKeyRoot,
   suggestedExercisesQueryKey,
   dailySummaryRootQueryKey,
   workoutPresetsQueryKey,
@@ -60,6 +61,8 @@ export function invalidateExerciseLibraryCaches(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['workoutPresetsLibrary'] });
   void qc.invalidateQueries({ queryKey: ['workoutPresetSearch'] });
   void qc.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+  // A delete that purges history changes what pinned custom charts plot.
+  void qc.invalidateQueries({ queryKey: customReportDataQueryKeyRoot });
   void qc.invalidateQueries({ queryKey: exerciseHistoryQueryKey });
   void qc.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
 }

@@ -185,6 +185,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
       },
       null,
       undefined,
+      false,
       false
     );
   });
@@ -211,6 +212,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
       { stride_length_cm: 104.5, avg_cadence: 124 },
       null,
       undefined,
+      false,
       false
     );
   });
@@ -228,6 +230,33 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(
       exerciseEntryRepository.applyWatchTelemetryAtomically
     ).not.toHaveBeenCalled();
+  });
+
+  it('passes the session recheck through and returns whether it wrote', async () => {
+    vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mockResolvedValueOnce(false);
+
+    const written = await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'Fitbit',
+      undefined,
+      { onlyIfSessionHasNoHeartRate: true }
+    );
+
+    expect(written).toBe(false);
+    const call = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls[0]!;
+    expect(call[7]).toBe(true);
   });
 
   it('hands the proposed snapshot to the atomic writer', async () => {
@@ -252,6 +281,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
       }),
       expect.any(Array),
       expect.any(Function),
+      false,
       false
     );
   });
@@ -314,7 +344,8 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
           },
         ],
         undefined,
-        true
+        true,
+        false
       );
     });
 
@@ -338,6 +369,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
         expect.objectContaining({ calories_burned: 312 }),
         null,
         undefined,
+        false,
         false
       );
     });
@@ -587,7 +619,7 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
   it('writes no series when the snapshot was rejected', async () => {
     vi.mocked(
       exerciseEntryRepository.applyWatchTelemetryAtomically
-    ).mockResolvedValue(undefined);
+    ).mockResolvedValue(true);
     await attachWatchTelemetryToExerciseEntry(
       userId,
       userId,
@@ -610,8 +642,12 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
 
   it('does not fail the post when the series cannot be stored', async () => {
     vi.mocked(upsertSamplesByDay).mockRejectedValueOnce(new Error('db down'));
-    await expect(
-      attachWatchTelemetryToExerciseEntry(userId, userId, entryId, series(150))
-    ).resolves.toBeUndefined();
+    // Resolves: a lost series never fails the post.
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150)
+    );
   });
 });

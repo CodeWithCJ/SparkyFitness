@@ -104,6 +104,11 @@ BEGIN
     'user_water_containers',
     'water_intake',
     'water_intake_entries',
+    'daily_completeness_status',
+    'journal_entries',
+    'journal_entry_photos',
+    'journal_user_settings',
+    'custom_food_source_config',
     'weekly_goal_plans',
     'workout_plan_assignment_sets',
     'workout_plan_template_assignments',
@@ -987,6 +992,23 @@ SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');
 SELECT create_diary_policy('water_intake_entries');
+-- Daily completeness markers (#2503) follow diary access.
+SELECT create_diary_policy('daily_completeness_status');
+-- Journal notes, pictures, and reflection prompts (#4033) are personal:
+-- owner-only, never delegated, even with Manage Diary or View Reports.
+SELECT create_owner_policy('journal_entries');
+SELECT create_owner_policy('journal_entry_photos');
+SELECT create_owner_policy('journal_user_settings');
+
+-- Admin-only instance-wide custom food source config (#2455). No user row is
+-- exposed to non-admins; only the owner pool and admins may read or change it.
+DROP POLICY IF EXISTS admin_only_select ON public.custom_food_source_config;
+DROP POLICY IF EXISTS admin_only_modify ON public.custom_food_source_config;
+CREATE POLICY admin_only_select ON public.custom_food_source_config FOR SELECT TO PUBLIC
+USING (is_admin());
+CREATE POLICY admin_only_modify ON public.custom_food_source_config FOR ALL TO PUBLIC
+USING (is_admin())
+WITH CHECK (is_admin());
 
 -- Library access tables
 SELECT create_library_policy('exercises', 'shared_with_public', ARRAY['can_view_exercise_library', 'can_manage_diary']);

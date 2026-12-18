@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVE_WALKING_DAY_LOAD,
+  allDayActivityLoad,
+  computeFitnessFatigue,
   computeTrainingLoad,
+  CURVE_DAYS,
+  dayWalkingLoad,
   percentMaxFloors,
   sessionLoad,
 } from '@workspace/shared';
@@ -126,5 +131,127 @@ describe('computeTrainingLoad', () => {
       TODAY
     );
     expect(load.status).toBe('noData');
+  });
+});
+
+describe('computeTrainingLoad with walking', () => {
+  const steadyMonth = [
+    run('2026-09-20', 30),
+    run('2026-09-27', 30),
+    run('2026-10-04', 30),
+    run('2026-10-11', 30),
+  ];
+
+  it('adds each day of walking to its week and says how much of this week was walking', () => {
+    const load = computeTrainingLoad(steadyMonth, TODAY, FLOORS_190, [
+      { day: '2026-09-21', load: 40 },
+      { day: '2026-10-12', load: 220 },
+      { day: '2026-10-13', load: 130 },
+    ]);
+    expect(load.weeks.map((w) => w.load)).toEqual([100, 60, 60, 410]);
+    expect(load.acute).toBe(410);
+    expect(load.acuteWalking).toBe(350);
+    // A big walking week reads well above the usual, with no workout added.
+    expect(load.status).toBe('spike');
+    expect(load.recovery).toBe('takeRest');
+  });
+
+  it('counts a walking-only history, with no workout logged', () => {
+    const walking = Array.from({ length: 28 }, (_, i) => ({
+      day: `2026-09-${String(16 + i).padStart(2, '0')}`,
+      load: 50,
+    })).filter((w) => w.day <= '2026-09-30');
+    const october = Array.from({ length: 13 }, (_, i) => ({
+      day: `2026-10-${String(1 + i).padStart(2, '0')}`,
+      load: 50,
+    }));
+    const load = computeTrainingLoad([], TODAY, FLOORS_190, [
+      ...walking,
+      ...october,
+    ]);
+    expect(load.status).toBe('steady');
+    expect(load.acute).toBe(350);
+  });
+
+  it('keeps an ordinary day of moving about the house a rest day', () => {
+    const load = computeTrainingLoad(steadyMonth, TODAY, FLOORS_190, [
+      { day: '2026-10-13', load: ACTIVE_WALKING_DAY_LOAD - 1 },
+    ]);
+    expect(load.restDays).toBe(2);
+    const active = computeTrainingLoad(steadyMonth, TODAY, FLOORS_190, [
+      { day: '2026-10-13', load: ACTIVE_WALKING_DAY_LOAD },
+    ]);
+    expect(active.restDays).toBe(0);
+  });
+
+  it('ignores walking outside the window and loads that are not numbers', () => {
+    const load = computeTrainingLoad(steadyMonth, TODAY, FLOORS_190, [
+      { day: '2026-09-01', load: 500 },
+      { day: '2026-10-14', load: 500 },
+      { day: '2026-10-12', load: Number.NaN },
+      { day: '2026-10-12', load: -5 },
+    ]);
+    expect(load.weeks.map((w) => w.load)).toEqual([60, 60, 60, 60]);
+    expect(load.acuteWalking).toBe(0);
+  });
+});
+
+describe('computeFitnessFatigue with walking', () => {
+  it('adds walking to the day it was walked', () => {
+    const curve = computeFitnessFatigue(
+      [run('2026-10-12', 30)],
+      TODAY,
+      FLOORS_190,
+      CURVE_DAYS,
+      [
+        { day: '2026-10-12', load: 100 },
+        { day: '2026-10-13', load: 80 },
+      ]
+    );
+    const byDay = new Map(curve.points.map((p) => [p.day, p.load]));
+    expect(byDay.get('2026-10-12')).toBe(160);
+    expect(byDay.get('2026-10-13')).toBe(80);
+    expect(curve.status).toBe('learning');
+  });
+
+  it('has a curve from walking alone', () => {
+    const curve = computeFitnessFatigue([], TODAY, FLOORS_190, CURVE_DAYS, [
+      { day: '2026-10-13', load: 80 },
+    ]);
+    expect(curve.status).not.toBe('noData');
+    expect(curve.today?.load).toBe(80);
+  });
+});
+
+describe('dayWalkingLoad', () => {
+  const at = (minute: number) =>
+    new Date(Date.UTC(2026, 9, 13, 12, minute)).toISOString();
+  const brisk = Array.from({ length: 30 }, (_, minute) => ({
+    t: at(minute),
+    steps: 110,
+    seconds: 60,
+  }));
+
+  it('is the walking part of the all-day load, with no heart rate', () => {
+    expect(dayWalkingLoad(brisk)).toBe(
+      allDayActivityLoad([], brisk, []).walkingLoad
+    );
+    expect(dayWalkingLoad(brisk)).toBeGreaterThan(0);
+  });
+
+  it('leaves out the minutes inside a logged workout', () => {
+    const workout = {
+      startMs: Date.parse(at(0)),
+      endMs: Date.parse(at(30)),
+    };
+    expect(dayWalkingLoad(brisk, [workout])).toBe(0);
+  });
+
+  it('counts slower walking a little and sitting not at all', () => {
+    const slow = [{ t: at(0), steps: 900, seconds: 900 }];
+    const sitting = [{ t: at(0), steps: 300, seconds: 900 }];
+    expect(dayWalkingLoad(slow)).toBeGreaterThan(0);
+    expect(dayWalkingLoad(slow)).toBeLessThan(dayWalkingLoad(brisk));
+    expect(dayWalkingLoad(sitting)).toBe(0);
   });
 });

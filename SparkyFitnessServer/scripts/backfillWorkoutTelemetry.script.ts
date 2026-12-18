@@ -124,7 +124,13 @@ async function run() {
         if (!activityData || !row.exercise_entry_id || !row.entry_date)
           continue;
 
-        const telemetryFields = extractGarminTelemetryFields(activityData);
+        // Only what Garmin reported: a null would blank a value another
+        // source stored.
+        const telemetryFields = Object.fromEntries(
+          Object.entries(extractGarminTelemetryFields(activityData)).filter(
+            ([, value]) => value !== null
+          )
+        );
         const laps = extractGarminLaps(activityData);
         const gpsPoints = extractGarminGpsPoints(activityData);
         const hrZones = extractGarminHrZones(activityData);

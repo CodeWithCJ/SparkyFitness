@@ -163,15 +163,14 @@ describe('exercise model search query builder', () => {
     const calls = mockClient.query.mock.calls;
     expect(calls).toHaveLength(5);
     for (const [sql, params] of calls) {
-      expect(sql).toContain('equipment::jsonb ?| ARRAY[');
+      expect(sql).toMatch(/equipment::jsonb \?\| \$\d+::text\[\]/);
       expect(sql).toContain('FROM exercise_equipment_links l');
       expect(sql).toContain('l.exercise_id = exercises.id');
-      // Tags exactly as given, then the bar kinds and machine flag that count
-      // as them, then whose links.
+      // Tags exactly as given (one bounded array), then the bar kinds and
+      // machine flag that count as them, then whose links.
       expect(params).toEqual(
         expect.arrayContaining([
-          'barbell',
-          'machine',
+          ['barbell', 'machine'],
           ['barbell', 'womens', 'trap', 'other'],
           true,
           'user-1',
@@ -230,6 +229,39 @@ describe('exercise model search query builder', () => {
   });
 
   describe('searchExercisesPaginated', () => {
+    it('passes equipment filters as one bounded text[] parameter', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({ rows: [] });
+      const huge = Array.from({ length: 500 }, (_, index) => `eq-${index}`);
+
+      await exerciseDb.searchExercisesPaginated(
+        null,
+        'user-1',
+        huge,
+        undefined,
+        10,
+        0
+      );
+
+      const [countSql, countParams] = mockClient.query.mock.calls[0];
+      expect(countSql).toContain('equipment::jsonb ?| $1::text[]');
+      // The tags, then the link match (no bar kind or machine counts as
+      // these names) and whose links.
+      expect(countParams).toEqual([huge.slice(0, 20), [], false, 'user-1']);
+
+      const [selectSql, selectParams] = mockClient.query.mock.calls[1];
+      expect(selectSql).toContain('equipment::jsonb ?| $1::text[]');
+      expect(selectParams).toEqual([
+        huge.slice(0, 20),
+        [],
+        false,
+        'user-1',
+        10,
+        0,
+      ]);
+    });
+
     it('combines split search, counting, and paginated queries correctly', async () => {
       // Mock first query (COUNT) and second query (SELECT)
       mockClient.query

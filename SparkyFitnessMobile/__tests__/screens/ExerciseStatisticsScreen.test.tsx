@@ -74,6 +74,15 @@ jest.mock('../../src/hooks/useRunEstimates', () => ({
     isError: false,
   }),
 }));
+const mockWatchSummary = jest.fn();
+jest.mock('../../src/hooks/useWatchTraining', () => ({
+  useWatchTraining: (enabled: boolean) => ({
+    summary: enabled ? mockWatchSummary() : null,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 jest.mock('../../src/hooks/useFitnessFatigue', () => ({
   useFitnessFatigue: () => ({
     data: undefined,
@@ -276,6 +285,7 @@ describe('ExerciseStatisticsScreen', () => {
       isError: false,
     });
     navigation.navigate.mockReset();
+    mockWatchSummary.mockReturnValue(null);
     mockGender = null;
     mockUseCardioSessions.mockReturnValue(cardioResult());
     mockUseMobilitySessions.mockReturnValue(mobilityResult());
@@ -705,6 +715,25 @@ describe('ExerciseStatisticsScreen', () => {
     expect(screen.getAllByTestId('training-load-bar')).toHaveLength(4);
     // The load by sport card has its own window too, so an empty range keeps it.
     expect(screen.getByText('Load by Sport')).toBeTruthy();
+  });
+
+  it("shows the watch's own training figures with the load cards", () => {
+    mockWatchSummary.mockReturnValue({
+      recoveryHours: 18,
+      enduranceScore: { value: 6120, day: '2026-10-07', change: 85 },
+      hillScore: null,
+      intensityMinutes: 96,
+      intensityDays: 5,
+    });
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    expect(screen.getByText('From your watch')).toBeTruthy();
+    expect(screen.getByText('18 h')).toBeTruthy();
+    expect(screen.getByText('Up 85 in 4 weeks')).toBeTruthy();
+  });
+
+  it('has no watch card for an account without those figures', () => {
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    expect(screen.queryByTestId('watch-training-card')).toBeNull();
   });
 
   it('keeps showing cached stats when a refetch fails', () => {

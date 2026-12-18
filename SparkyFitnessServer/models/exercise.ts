@@ -45,13 +45,12 @@ function equipmentFilterSql(
   userId: string | null | undefined,
   firstParam: number
 ): { clause: string; params: QueryParam[] } {
-  const placeholders = values.map((_, i) => `$${firstParam + i}`).join(',');
   const { barKinds, machine } = linkMatchesForEquipment(values);
-  const kindsParam = firstParam + values.length;
+  const kindsParam = firstParam + 1;
   const machineParam = kindsParam + 1;
   const userParam = machineParam + 1;
   return {
-    clause: `(equipment::jsonb ?| ARRAY[${placeholders}]
+    clause: `(equipment::jsonb ?| $${firstParam}::text[]
       OR EXISTS (
         SELECT 1 FROM exercise_equipment_links l
         LEFT JOIN plate_bars b ON b.user_id = l.user_id AND b.id = l.bar_id
@@ -61,10 +60,23 @@ function equipmentFilterSql(
           AND (b.kind = ANY($${kindsParam}::text[])
                OR ($${machineParam}::boolean AND m.plate_loaded))
       ))`,
-    params: [...values, barKinds, machine, userId ?? null],
+    params: [[...values], barKinds, machine, userId ?? null],
   };
 }
 
+const MAX_EQUIPMENT_FILTER_VALUES = 20;
+
+function normalizeEquipmentFilter(
+  filter: string[] | null | undefined
+): string[] {
+  if (!Array.isArray(filter) || filter.length === 0) return [];
+  // Equipment names are stored verbatim on custom exercises; keep the bound
+  // values unchanged so filtering by the same name still matches them.
+  return filter
+    .slice(0, MAX_EQUIPMENT_FILTER_VALUES)
+    .filter((value): value is string => typeof value === 'string')
+    .filter((value) => value.length > 0);
+}
 /**
  * How a request's `health_activity_type` (#1750) is written. Omitted keeps the
  * stored value; null, '' or 'automatic' clears it back to Automatic; a known
@@ -247,9 +259,10 @@ async function getExercisesWithPagination(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
       const equipment = equipmentFilterSql(
-        equipmentFilter,
+        normalizedEquipment,
         targetUserId,
         paramIndex
       );
@@ -348,9 +361,10 @@ async function countExercises(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
       const equipment = equipmentFilterSql(
-        equipmentFilter,
+        normalizedEquipment,
         targetUserId,
         paramIndex
       );
@@ -465,8 +479,13 @@ async function searchExercises(
     whereClauses.push(...searchClauses);
     const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, userId, paramIndex);
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      const equipment = equipmentFilterSql(
+        normalizedEquipment,
+        userId,
+        paramIndex
+      );
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
       paramIndex += equipment.params.length;
@@ -561,8 +580,13 @@ async function searchExercisesPaginated(
     whereClauses.push(...searchClauses);
     const queryParams: QueryParam[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      const equipment = equipmentFilterSql(equipmentFilter, userId, paramIndex);
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      const equipment = equipmentFilterSql(
+        normalizedEquipment,
+        userId,
+        paramIndex
+      );
       whereClauses.push(equipment.clause);
       queryParams.push(...equipment.params);
       paramIndex += equipment.params.length;
