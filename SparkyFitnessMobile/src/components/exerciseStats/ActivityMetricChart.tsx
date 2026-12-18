@@ -249,14 +249,21 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
           series.zoneBands &&
           series.zoneBands.length > 0 &&
           !series.inverted ? (
-            <HeartRateZoneLine
-              points={points[key]}
-              bands={series.zoneBands}
-              chartBounds={chartBounds}
-              yScale={yScale}
-              strokeWidth={2}
-              curveType="linear"
-            />
+            // Per run of readings, as below: a lone reading is a dot, and the
+            // zone guides are drawn once, with the first run.
+            readingRuns(points[key]).map((run, index) => (
+              <HeartRateZoneLine
+                key={index}
+                points={run}
+                rangePoints={points[key]}
+                bands={series.zoneBands ?? []}
+                chartBounds={chartBounds}
+                yScale={yScale}
+                showZoneLines={index === 0}
+                strokeWidth={2}
+                curveType="linear"
+              />
+            ))
           ) : (
             // One mark per run of readings: a lone reading between two gaps is
             // a dot, not a line the chart would drop.

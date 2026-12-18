@@ -382,6 +382,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             metrics={streamMetrics.filter(
               (metric) => metric !== 'gradeAdjustedPace'
             )}
+            overlayMetrics={streamMetrics}
             bestPaceSeconds={bestPaceSeconds}
             laps={laps}
             selectedLap={selectedLap}

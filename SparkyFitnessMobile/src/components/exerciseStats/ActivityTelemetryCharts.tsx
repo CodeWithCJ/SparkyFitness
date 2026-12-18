@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -43,6 +49,8 @@ interface ActivityTelemetryChartsProps {
   unitMeters: number;
   /** Charts to draw, in order; each must be in `streams.available`; overlays are offered from the same list. */
   metrics: readonly ActivityStreamMetric[];
+  /** Metrics an overlay may draw, when wider than the charts drawn (grade-adjusted pace is an overlay only); defaults to `metrics`. */
+  overlayMetrics?: readonly ActivityStreamMetric[];
   /** Best pace in seconds per unit, from the pace windows the splits use. */
   bestPaceSeconds: number | null;
   /** The workout's laps, shaded behind the charts. */
@@ -74,6 +82,7 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
   distanceUnit,
   unitMeters,
   metrics,
+  overlayMetrics = metrics,
   bestPaceSeconds,
   laps,
   selectedLap,
@@ -150,6 +159,14 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
     setScrubPoints(points);
     setScrubIndex(null);
   }
+  // The reset above clears the crosshairs; tell the route map too, after the
+  // commit rather than by updating the parent during render.
+  const lastPointsRef = useRef(points);
+  useEffect(() => {
+    if (lastPointsRef.current === points) return;
+    lastPointsRef.current = points;
+    onScrub?.(null);
+  }, [points, onScrub]);
   const handleScrub = useCallback(
     (index: number | null) => {
       setScrubIndex(index);
@@ -488,8 +505,15 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       ) : null}
       {metrics.map((metric) => {
         const descriptor = descriptors[metric];
-        const overlay = activityChartOverlay(overlays, sport, metric, metrics);
-        const choices = metrics.filter((candidate) => candidate !== metric);
+        const overlay = activityChartOverlay(
+          overlays,
+          sport,
+          metric,
+          overlayMetrics
+        );
+        const choices = overlayMetrics.filter(
+          (candidate) => candidate !== metric
+        );
         return (
           <View
             key={metric}

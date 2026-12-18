@@ -153,6 +153,24 @@ describe('heartRateDrift', () => {
     expect(drift?.percent).toBeCloseTo(4.76, 1);
   });
 
+  it('does not count the interval around a stop separator', () => {
+    // 21 readings 120 s apart, each pair split by an empty stop point.
+    const points: ActivityStreamPoint[] = [];
+    for (let i = 0; i < 21; i++) {
+      if (i > 0) {
+        points.push(
+          point(i * 120 - 60, {
+            speed: null,
+            heartRate: null,
+            elevation: null,
+          })
+        );
+      }
+      points.push(point(i * 120));
+    }
+    expect(heartRateDrift(points, speed)).toBeNull();
+  });
+
   it('needs 20 minutes with both readings', () => {
     const { points } = buildActivityStreams(track(19 * 60));
     expect(heartRateDrift(points, speed)).toBeNull();
