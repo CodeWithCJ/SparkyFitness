@@ -104,12 +104,16 @@ const FamilyDashboardSummary: React.FC<FamilyDashboardSummaryProps> = ({
           exerciseCaloriesGoal={summary.exerciseCaloriesGoal}
         />
       ) : null}
-      <HydrationGauge
-        consumed={summary.waterConsumed}
-        goal={summary.waterGoal}
-        fromFoodMl={summary.waterFromFood}
-        unit={preferences?.water_display_unit || 'ml'}
-      />
+      {/* Without check-in access (or after a failed water read) the server
+          sends no breakdown and a placeholder 0, which is not a measured zero. */}
+      {data.waterIntakeBreakdown ? (
+        <HydrationGauge
+          consumed={summary.waterConsumed}
+          goal={summary.waterGoal}
+          fromFoodMl={summary.waterFromFood}
+          unit={preferences?.water_display_unit || 'ml'}
+        />
+      ) : null}
     </View>
   );
 };

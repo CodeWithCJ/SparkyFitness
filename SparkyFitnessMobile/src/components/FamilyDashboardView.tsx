@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
@@ -15,6 +21,8 @@ import { useVerticalBar } from '../hooks/useVerticalBar';
 
 interface FamilyDashboardViewProps {
   familyUser: FamilyDiaryUser;
+  /** The Dashboard's tab re-tap scrolls this to the top. */
+  scrollRef?: React.Ref<ScrollViewInstance>;
   date: string;
   bottomPadding: number;
 }
@@ -26,6 +34,7 @@ interface FamilyDashboardViewProps {
  */
 const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
   familyUser,
+  scrollRef,
   date,
   bottomPadding,
 }) => {
@@ -48,8 +57,14 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
   useEffect(() => {
     if (isError && error instanceof ApiError && error.statusCode === 403) {
       void queryClient.invalidateQueries({ queryKey: familyUsersQueryKey });
+      // A denial holds for every day of this member, so drop the other cached
+      // days instead of letting them show data access no longer allows.
+      queryClient.removeQueries({
+        queryKey: ['familyDailySummary', familyUser.userId],
+        predicate: (query) => query.state.status !== 'pending',
+      });
     }
-  }, [error, isError, queryClient]);
+  }, [error, isError, queryClient, familyUser.userId]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -87,6 +102,7 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
 
   return (
     <ScrollView
+      ref={scrollRef}
       testID="family-dashboard-view"
       className="flex-1 bg-background"
       style={{ flex: 1 }}
