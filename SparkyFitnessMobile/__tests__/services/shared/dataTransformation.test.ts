@@ -2,6 +2,7 @@ import {
   createTransformHealthRecords,
   createHydrationTransformer,
   createBloodPressureTransformer,
+  createGetDateString,
   extractDirectValue,
   type TransformHealthRecordsConfig,
   type ValueTransformer,
@@ -375,5 +376,29 @@ describe('extractDirectValue', () => {
     expect(extractDirectValue({ rate: '49,51' }, 'rate')).toBe(49.51);
     expect(extractDirectValue({ rate: 12 }, 'rate')).toBe(12);
     expect(extractDirectValue({ rate: 'abc' }, 'rate')).toBeNull();
+  });
+});
+
+describe('createGetDateString', () => {
+  const getDateString = createGetDateString('[Test]');
+
+  beforeEach(() => mockAddLog.mockClear());
+
+  test('formats a valid timestamp as a local day', () => {
+    expect(getDateString(new Date(2026, 4, 3, 12, 0, 0))).toBe('2026-05-03');
+  });
+
+  test('returns null for empty input without logging', () => {
+    expect(getDateString(undefined)).toBeNull();
+    expect(getDateString('')).toBeNull();
+    expect(mockAddLog).not.toHaveBeenCalled();
+  });
+
+  test('returns null and warns for an unparseable date', () => {
+    expect(getDateString('not-a-date')).toBeNull();
+    expect(mockAddLog).toHaveBeenCalledWith(
+      expect.stringContaining('Could not convert date: not-a-date'),
+      'WARNING'
+    );
   });
 });
