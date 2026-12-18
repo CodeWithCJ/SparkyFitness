@@ -205,6 +205,7 @@ fun NewActiveWorkoutView(
 
   // Keep user on Set page when step changes or plan first arms
   LaunchedEffect(currentStep?.setId) {
+    keypadField = null // the phone moved on: an open sheet belongs to the set it was opened for
     val targetIdx = pageKinds.indexOf(NewWorkoutPageKind.SET)
     if (targetIdx >= 0 && pagerState.currentPage != targetIdx) {
       pagerState.scrollToPage(targetIdx)
@@ -461,6 +462,7 @@ fun NewActiveWorkoutView(
 
     if (keypadOverlayVisible) {
       val field = keypadField!!
+      val openedSetId = remember(field) { currentStep.setId }
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
       val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
@@ -487,7 +489,7 @@ fun NewActiveWorkoutView(
         allowZero = setValueAllowsZero(field, currentStep.bodyweight),
         startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
-          when (field) {
+          if (currentStep.setId == openedSetId) when (field) {
             "weight" -> workoutStore.setValue(currentStep.setId, weightKg = unit.toKg(entered), notifyPhone = true)
             "distance" -> workoutStore.setValue(currentStep.setId, distanceKm = entered / carryFactor, notifyPhone = true)
             else -> workoutStore.setValue(currentStep.setId, reps = entered, notifyPhone = true)
@@ -2529,6 +2531,7 @@ private fun EditPreviousSetOverlay(
     } else {
       index = index.coerceIn(0, logged.lastIndex)
       selectedId = logged[index].setId
+      editingField = null
     }
   }
 
