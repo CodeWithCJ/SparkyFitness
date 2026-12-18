@@ -89,6 +89,36 @@ export function workoutPresetLockKey(presetId: number | string): string {
   return `workout_preset:${String(presetId)}`;
 }
 
+/**
+ * Takes the transaction-scoped preset lock without letting a waiting save pin
+ * a pooled connection behind a long plan regeneration. A lock timeout becomes a
+ * retryable 409; the timeout is restored once the lock is held so a caller's
+ * enclosing transaction keeps its own behavior.
+ */
+export async function acquireWorkoutPresetTransactionLock(
+  client: PoolClient,
+  presetId: number | string
+): Promise<void> {
+  await client.query("SET LOCAL lock_timeout = '2s'");
+  try {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      workoutPresetLockKey(presetId),
+    ]);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === '55P03') {
+      throw Object.assign(
+        new Error(
+          'This workout preset is busy with another request. Please try again shortly.'
+        ),
+        { status: 409, code: 'WORKOUT_PRESET_BUSY' }
+      );
+    }
+    throw error;
+  }
+  await client.query('SET LOCAL lock_timeout = 0');
+}
+
 /** Unique, sorted lock keys for the given preset IDs (sorted to avoid deadlocks). */
 export function getWorkoutPresetLockKeys(
   presetIds: ReadonlyArray<number | string | null | undefined>

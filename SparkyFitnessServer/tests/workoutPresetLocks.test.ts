@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getClient } from '../db/poolManager.js';
 import {
+  acquireWorkoutPresetTransactionLock,
   getWorkoutPresetLockKeys,
   withWorkoutPresetSessionLocks,
   workoutPresetLockKey,
@@ -27,6 +28,51 @@ describe('workout preset lock keys', () => {
     expect(workoutPresetLockKey(' +007 ')).toBe('workout_preset:7');
     expect(workoutPresetLockKey('-007')).toBe('workout_preset:-7');
     expect(workoutPresetLockKey('abc')).toBe('workout_preset:abc');
+  });
+
+  it('bounds the preset transaction lock wait and restores the timeout', async () => {
+    const client = {
+      query: vi.fn(async () => ({ rows: [] })),
+      release: vi.fn(),
+    };
+
+    await acquireWorkoutPresetTransactionLock(client as never, '07');
+
+    expect(client.query).toHaveBeenNthCalledWith(
+      1,
+      "SET LOCAL lock_timeout = '2s'"
+    );
+    expect(client.query).toHaveBeenNthCalledWith(
+      2,
+      'SELECT pg_advisory_xact_lock(hashtext($1))',
+      ['workout_preset:7']
+    );
+    expect(client.query).toHaveBeenNthCalledWith(
+      3,
+      'SET LOCAL lock_timeout = 0'
+    );
+  });
+
+  it('maps a preset lock timeout to a retryable 409', async () => {
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.startsWith('SELECT pg_advisory_xact_lock')) {
+          throw Object.assign(
+            new Error('canceling statement due to lock timeout'),
+            {
+              code: '55P03',
+            }
+          );
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+
+    await expect(
+      acquireWorkoutPresetTransactionLock(client as never, 7)
+    ).rejects.toMatchObject({ status: 409, code: 'WORKOUT_PRESET_BUSY' });
+    expect(client.query).toHaveBeenCalledTimes(2);
   });
 
   it('deduplicates and sorts preset lock keys', () => {
