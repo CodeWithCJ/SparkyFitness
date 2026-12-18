@@ -274,6 +274,61 @@ def project_body_battery_fallback(body_battery_data, current_date):
     return records
 
 
+RACE_PREDICTION_FLAT_FIELDS = {
+    "time5K": "race_prediction_5k",
+    "time10K": "race_prediction_10k",
+    "timeHalfMarathon": "race_prediction_half_marathon",
+    "timeMarathon": "race_prediction_marathon",
+}
+
+RACE_PREDICTION_LIST_TYPES = {
+    "FIVE_K": "race_prediction_5k",
+    "TEN_K": "race_prediction_10k",
+    "HALF_MARATHON": "race_prediction_half_marathon",
+    "MARATHON": "race_prediction_marathon",
+}
+
+
+def _positive_seconds(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def project_race_predictions(race_predictions_data, current_date):
+    """Build a race_predictions record from Garmin get_race_predictions().
+
+    The latest-predictions endpoint returns one time per distance as flat
+    fields (time5K, time10K, timeHalfMarathon, timeMarathon, in seconds); the
+    older racePredictionList shape is still accepted. Returns None unless at
+    least one time is a positive number.
+    """
+    if not isinstance(race_predictions_data, dict):
+        return None
+
+    entry = {}
+    for source_key, field in RACE_PREDICTION_FLAT_FIELDS.items():
+        seconds = _positive_seconds(race_predictions_data.get(source_key))
+        if seconds is not None:
+            entry[field] = seconds
+
+    legacy_list = race_predictions_data.get("racePredictionList")
+    if isinstance(legacy_list, list):
+        for prediction in legacy_list:
+            if not isinstance(prediction, dict):
+                continue
+            field = RACE_PREDICTION_LIST_TYPES.get(prediction.get("raceType"))
+            seconds = _positive_seconds(prediction.get("predictedTime"))
+            if field and seconds is not None and field not in entry:
+                entry[field] = seconds
+
+    if not entry:
+        return None
+    return {"date": current_date, **entry}
+
+
 def safe_convert(value, conversion_func):
     """Safely apply a conversion function to a value, returning None if the value is None."""
     return conversion_func(value) if value is not None else None
