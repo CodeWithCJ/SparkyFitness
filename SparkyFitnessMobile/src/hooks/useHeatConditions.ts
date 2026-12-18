@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -63,18 +63,22 @@ function useLastKnownPlace(enabled: boolean) {
       current && samePlace(current, next) ? current : next
     );
   }, []);
-  const refresh = useCallback(
-    () => readLastKnownPlace().then(accept),
-    [accept]
-  );
+  // Only the newest read counts; a disable invalidates any read in flight.
+  const generation = useRef(0);
+  const refresh = useCallback(() => {
+    const id = ++generation.current;
+    return readLastKnownPlace().then((next) => {
+      if (id === generation.current) accept(next);
+    });
+  }, [accept]);
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
+    const id = ++generation.current;
     void readLastKnownPlace().then((next) => {
-      if (active) accept(next);
+      if (id === generation.current) accept(next);
     });
     return () => {
-      active = false;
+      generation.current++;
     };
   }, [enabled, accept]);
   return { place: enabled ? place : null, refresh };
@@ -104,9 +108,9 @@ export function useHeatConditions(enabled: boolean): HeatConditions | null {
   // then the forecast for it.
   const refreshAll = useCallback(() => {
     void refresh();
-    void refetch();
-  }, [refresh, refetch]);
-  useRefetchOnForeground(refreshAll, enabled && place !== null);
+    if (place !== null) void refetch();
+  }, [refresh, refetch, place]);
+  useRefetchOnForeground(refreshAll, enabled);
   useEffect(() => {
     if (!enabled) return;
     const timer = setInterval(() => void refresh(), STALE_MS);
