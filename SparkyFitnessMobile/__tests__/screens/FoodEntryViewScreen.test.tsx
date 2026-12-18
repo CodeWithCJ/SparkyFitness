@@ -25,8 +25,15 @@ jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
 }));
 
+jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
+  useRefetchOnFocus: jest.fn(),
+}));
+
 jest.mock('../../src/hooks', () => ({
-  useNutrientDisplayPreferences: jest.fn(() => ({ preferences: [] })),
+  useNutrientDisplayPreferences: jest.fn(() => ({
+    preferences: [],
+    refetch: jest.fn(),
+  })),
   useMealTypes: jest.fn(),
   usePreferences: jest.fn(() => ({
     preferences: undefined,

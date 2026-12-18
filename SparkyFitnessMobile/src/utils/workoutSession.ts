@@ -221,6 +221,34 @@ export function getSessionCalories(session: ExerciseSessionResponse): number {
   return entryCaloriesCounted(session);
 }
 
+/** Calories this session adds to the daily totals after deduplication (#2613). */
+function getSessionCountedCalories(session: ExerciseSessionResponse): number {
+  if (session.type === 'preset') {
+    return session.exercises.reduce(
+      (sum, e) =>
+        sum + (e.calorie_counted === false ? 0 : entryCaloriesCounted(e)),
+      0
+    );
+  }
+  return session.calorie_counted === false ? 0 : entryCaloriesCounted(session);
+}
+
+/** True when the daily balance excludes this session's calories (#2613). */
+export function isSessionCalorieExcluded(
+  session: ExerciseSessionResponse
+): boolean {
+  if (session.type === 'preset') {
+    return (
+      session.exercises.length > 0 &&
+      session.exercises.every(
+        (e) => e.calorie_counted === false || entryCaloriesCounted(e) <= 0
+      ) &&
+      session.exercises.some((e) => e.calorie_counted === false)
+    );
+  }
+  return session.calorie_counted === false;
+}
+
 // --- Exercise stats (single-pass over sessions array) ---
 
 export interface ExerciseStats {
@@ -239,7 +267,7 @@ export function calculateExerciseStats(
   let durationMinutes = 0;
 
   for (const session of sessions) {
-    const sessionCals = getSessionCalories(session);
+    const sessionCals = getSessionCountedCalories(session);
     caloriesBurned += sessionCals;
 
     if (session.type === 'preset') {

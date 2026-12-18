@@ -8,7 +8,26 @@ import {
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import exerciseService from '../services/exerciseService.js';
 import { log } from '../config/logging.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+const workoutSessionWriteRateLimiter = createUserRateLimiter(60, 60_000);
+const enforceWorkoutSessionWriteRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = workoutSessionWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many workout session writes. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 const presetEntryIdParamSchema = z.object({
   id: z.string().uuid(),
 });
@@ -92,32 +111,37 @@ function handleRouteError(error: any, res: any, next: any) {
  *       404:
  *         description: Workout preset not found.
  */
-router.post('/', isAuthenticated, async (req, res, next) => {
-  try {
-    const parsedBody = createPresetSessionRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout payload.',
-        parsedBody.error
-      );
-    }
-    const { session, replayed } =
-      await exerciseService.createOrReplayGroupedWorkoutSession(
-        req.userId,
+router.post(
+  '/',
+  isAuthenticated,
+  enforceWorkoutSessionWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedBody = createPresetSessionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout payload.',
+          parsedBody.error
+        );
+      }
+      const { session, replayed } =
+        await exerciseService.createOrReplayGroupedWorkoutSession(
+          req.userId,
 
-        req.originalUserId || req.userId,
-        parsedBody.data
-      );
-    const response = presetSessionResponseSchema.parse(session);
-    // 200 tells a client that minted the id that this was a repeat: nothing
-    // was created and the stored session may be older than what it sent.
-    res.status(replayed ? 200 : 201).json(response);
-  } catch (error) {
-    log('error', 'Error creating grouped workout session:', error);
-    handleRouteError(error, res, next);
+          req.originalUserId || req.userId,
+          parsedBody.data
+        );
+      const response = presetSessionResponseSchema.parse(session);
+      // 200 tells a client that minted the id that this was a repeat: nothing
+      // was created and the stored session may be older than what it sent.
+      res.status(replayed ? 200 : 201).json(response);
+    } catch (error) {
+      log('error', 'Error creating grouped workout session:', error);
+      handleRouteError(error, res, next);
+    }
   }
-});
+);
 
 /**
  * @swagger
@@ -215,42 +239,47 @@ router.get('/:id', isAuthenticated, async (req, res, next) => {
  *       409:
  *         description: Nested exercise edits are not supported for synced/imported grouped workouts.
  */
-router.put('/:id', isAuthenticated, async (req, res, next) => {
-  try {
-    const parsedParams = presetEntryIdParamSchema.safeParse(req.params);
-    if (!parsedParams.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout id.',
-        parsedParams.error
-      );
-    }
-    const parsedBody = updatePresetSessionRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout update payload.',
-        parsedBody.error
-      );
-    }
-    const groupedWorkout = await exerciseService.updateGroupedWorkoutSession(
-      req.userId,
+router.put(
+  '/:id',
+  isAuthenticated,
+  enforceWorkoutSessionWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedParams = presetEntryIdParamSchema.safeParse(req.params);
+      if (!parsedParams.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout id.',
+          parsedParams.error
+        );
+      }
+      const parsedBody = updatePresetSessionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout update payload.',
+          parsedBody.error
+        );
+      }
+      const groupedWorkout = await exerciseService.updateGroupedWorkoutSession(
+        req.userId,
 
-      req.originalUserId || req.userId,
-      parsedParams.data.id,
-      parsedBody.data
-    );
-    const response = presetSessionResponseSchema.parse(groupedWorkout);
-    res.status(200).json(response);
-  } catch (error) {
-    log(
-      'error',
-      `Error updating grouped workout session ${req.params.id}:`,
-      error
-    );
-    handleRouteError(error, res, next);
+        req.originalUserId || req.userId,
+        parsedParams.data.id,
+        parsedBody.data
+      );
+      const response = presetSessionResponseSchema.parse(groupedWorkout);
+      res.status(200).json(response);
+    } catch (error) {
+      log(
+        'error',
+        `Error updating grouped workout session ${req.params.id}:`,
+        error
+      );
+      handleRouteError(error, res, next);
+    }
   }
-});
+);
 /**
  * @swagger
  * /exercise-preset-entries/{id}:

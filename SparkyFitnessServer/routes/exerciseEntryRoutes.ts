@@ -23,6 +23,7 @@ import {
   demoUploadGuard,
 } from '../middleware/demoGuardMiddleware.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { isValidUuid } from '../utils/uuidUtils.js';
 import { fileURLToPath } from 'url';
 import {
@@ -33,6 +34,11 @@ import {
   setExerciseEntryEffortRequestSchema,
   setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   isEntryTimeString,
   isValidTimeZone,
 } from '@workspace/shared';
@@ -43,6 +49,59 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const enforceExerciseImportRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = exerciseImportRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many exercise import requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+const fromPlanRateLimiter = createUserRateLimiter(30, 60_000);
+const enforceFromPlanRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = fromPlanRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error:
+        'Too many workout plan logging requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+function validateExerciseNestedArrays(
+  value: { sets?: unknown; activity_details?: unknown },
+  label: string
+): string | null {
+  if (
+    value.sets !== undefined &&
+    (!Array.isArray(value.sets) || value.sets.length > EXERCISE_ENTRY_MAX_SETS)
+  ) {
+    return `${label} sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`;
+  }
+  if (
+    value.activity_details !== undefined &&
+    (!Array.isArray(value.activity_details) ||
+      value.activity_details.length > EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+  ) {
+    return `${label} activity_details must be an array of at most ${EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS} items.`;
+  }
+  return null;
+}
+
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
   : path.join(__dirname, '../uploads');
@@ -399,6 +458,11 @@ router.post(
             .json({ error: 'Invalid format for activity_details.' });
         }
       }
+      const nestedError = validateExerciseNestedArrays(
+        entryData,
+        'Exercise entry'
+      );
+      if (nestedError) return res.status(400).json({ error: nestedError });
       const uuidRegex =
         /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
       if (exercise_id && !uuidRegex.test(exercise_id)) {
@@ -567,34 +631,73 @@ router.post(
  *       500:
  *         description: Failed to log workout from plan.
  */
-router.post('/from-plan', authenticate, async (req, res, next) => {
-  try {
-    const { workout_plan_assignment_id, entry_date, exercises } = req.body;
-    const loggedEntries = [];
-    for (const exerciseData of exercises) {
-      const newEntry = await exerciseService.createExerciseEntry(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        {
-          exercise_id: exerciseData.exercise_id,
-          duration_minutes: exerciseData.duration_minutes,
-          calories_burned: exerciseData.calories_burned,
-          entry_date,
-          notes: exerciseData.notes,
-          sets: exerciseData.sets,
-          reps: exerciseData.reps,
-          weight: exerciseData.weight,
-          workout_plan_assignment_id,
+router.post(
+  '/from-plan',
+  authenticate,
+  enforceFromPlanRateLimit,
+  async (req, res, next) => {
+    try {
+      const { workout_plan_assignment_id, entry_date, exercises } = req.body;
+      if (
+        !Array.isArray(exercises) ||
+        exercises.length === 0 ||
+        exercises.length > EXERCISE_SESSION_MAX_EXERCISES
+      ) {
+        return res.status(400).json({
+          error: `exercises must be an array of 1 to ${EXERCISE_SESSION_MAX_EXERCISES} items.`,
+        });
+      }
+      let totalSets = 0;
+      for (const exerciseData of exercises) {
+        if (
+          !exerciseData ||
+          typeof exerciseData !== 'object' ||
+          Array.isArray(exerciseData)
+        ) {
+          return res
+            .status(400)
+            .json({ error: 'Each plan exercise must be an object.' });
         }
-      );
-      loggedEntries.push(newEntry);
+        const nestedError = validateExerciseNestedArrays(
+          exerciseData,
+          'Plan exercise'
+        );
+        if (nestedError) return res.status(400).json({ error: nestedError });
+        if (Array.isArray(exerciseData.sets)) {
+          totalSets += exerciseData.sets.length;
+        }
+      }
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        return res.status(400).json({
+          error: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+        });
+      }
+      const loggedEntries = [];
+      for (const exerciseData of exercises) {
+        const newEntry = await exerciseService.createExerciseEntry(
+          req.userId,
+
+          req.originalUserId || req.userId,
+          {
+            exercise_id: exerciseData.exercise_id,
+            duration_minutes: exerciseData.duration_minutes,
+            calories_burned: exerciseData.calories_burned,
+            entry_date,
+            notes: exerciseData.notes,
+            sets: exerciseData.sets,
+            reps: exerciseData.reps,
+            weight: exerciseData.weight,
+            workout_plan_assignment_id,
+          }
+        );
+        loggedEntries.push(newEntry);
+      }
+      res.status(201).json(loggedEntries);
+    } catch (error) {
+      next(error);
     }
-    res.status(201).json(loggedEntries);
-  } catch (error) {
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /exercise-entries/history/{exerciseId}:
@@ -824,6 +927,11 @@ router.put(
           .json({ error: 'Invalid format for activity_details.' });
       }
     }
+    const nestedError = validateExerciseNestedArrays(
+      updateData,
+      'Exercise entry'
+    );
+    if (nestedError) return res.status(400).json({ error: nestedError });
     if (updateData.distance === '') {
       // FormData cannot carry null; an empty string is the client's explicit
       // "clear distance" — without it the omitted field would fall back to
@@ -1924,34 +2032,61 @@ router.delete('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Failed to import exercise entries.
  */
-router.post('/import-history-csv', authenticate, async (req, res, next) => {
-  try {
-    const { entries } = req.body;
-    if (!entries || !Array.isArray(entries)) {
-      return res
-        .status(400)
-        .json({ error: 'Invalid data format. Expected an array of entries.' });
-    }
-    const result = await exerciseEntryService.importExerciseEntriesFromCsv(
-      req.userId,
+// Per-user limiter below bounds imports; CodeQL only models express-rate-limit.
+router.post(
+  '/import-history-csv',
+  authenticate,
+  enforceExerciseImportRateLimit,
+  async (req, res, next) => {
+    try {
+      const { entries } = req.body;
+      if (!entries || !Array.isArray(entries)) {
+        return res.status(400).json({
+          error: 'Invalid data format. Expected an array of entries.',
+        });
+      }
+      if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+        return res.status(400).json({
+          error: `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
+        });
+      }
+      const result = await exerciseEntryService.importExerciseEntriesFromCsv(
+        req.userId,
 
-      req.originalUserId || req.userId,
-      entries
-    );
-    res.status(201).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.status === 409) {
-      return (
-        res
-          .status(409)
-          // @ts-expect-error TS(2571): Object is of type 'unknown'.
-          .json({ error: error.message, details: error.details })
+        req.originalUserId || req.userId,
+        entries
       );
+      res.status(201).json(result);
+    } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 429) {
+        return res.status(429).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Too many exercise import requests. Please try again shortly.',
+        });
+      }
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 400) {
+        return res.status(400).json({
+          error:
+            error instanceof Error ? error.message : 'Invalid import request.',
+        });
+      }
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 409) {
+        return (
+          res
+            .status(409)
+            // @ts-expect-error TS(2571): Object is of type 'unknown'.
+            .json({ error: error.message, details: error.details })
+        );
+      }
+      next(error);
     }
-    next(error);
   }
-});
+);
 // Memory storage: FIT files are decoded from the buffer and never hit disk.
 // Real activity files are ~0.1-5MB; the limits bound worst-case buffering.
 // No fileFilter — a filter error aborts the whole batch, so non-FIT files are

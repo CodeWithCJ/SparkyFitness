@@ -105,6 +105,27 @@ describe('ExerciseEntryDisplay workout effort', () => {
   });
 });
 
+describe('ExerciseEntryDisplay calorie burn deduplication', () => {
+  it('shows a muted not-counted badge when the server excluded the entry', () => {
+    renderCard(
+      makeEntry({ calorie_counted: false, deduplicated_by: 'garmin-1' })
+    );
+
+    expect(screen.getByText('Not counted')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(
+        'Excluded from daily burn because it overlaps with another workout.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('shows no badge when the entry counts', () => {
+    renderCard(makeEntry({ calorie_counted: true }));
+
+    expect(screen.queryByText('Not counted')).not.toBeInTheDocument();
+  });
+});
+
 describe('ExerciseEntryDisplay recorded strength duration', () => {
   it('shows recorded duration_minutes instead of summing preset rest timers', () => {
     renderCard(

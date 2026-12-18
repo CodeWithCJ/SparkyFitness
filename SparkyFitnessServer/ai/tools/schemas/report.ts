@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { optionalDateSchema, withDayNote } from './common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  optionalDateSchema,
+  toolDateRangeError,
+  withDayNote,
+} from './common.js';
 
 const getWeeklyReportSchema = z
   .object({
@@ -30,8 +35,19 @@ export const manageReportInput = z.object({
   ),
 });
 
-export const dailyReportSchema = z.object({
-  date: optionalDateSchema.optional(),
-  start_date: optionalDateSchema.optional(),
-  end_date: optionalDateSchema.optional(),
-});
+export const dailyReportSchema = z
+  .object({
+    date: optionalDateSchema.optional(),
+    start_date: optionalDateSchema.optional(),
+    end_date: optionalDateSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      !value.start_date ||
+      !value.end_date ||
+      toolDateRangeError(value.start_date, value.end_date) === null,
+    {
+      message: `Date range too large (maximum ${MAX_TOOL_DATE_RANGE_DAYS} days).`,
+      path: ['end_date'],
+    }
+  );

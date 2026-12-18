@@ -4,10 +4,13 @@ import { zodSchema } from 'ai';
 import { z } from 'zod';
 import {
   DAY_TIMEZONE_NOTE,
+  MAX_TOOL_DATE_RANGE_DAYS,
   dateSchema,
   optionalDateSchema,
+  toolDateRangeError,
   withDayNote,
 } from '../ai/tools/schemas/common.js';
+import { exerciseDateRangeSchema } from '../ai/tools/exerciseTools.js';
 import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
@@ -1074,6 +1077,118 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+
+  it('manageWorkoutPlansSchema rejects workout plan date ranges wider than the shared maximum', () => {
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Too Long',
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    // Partial bounds (omitted start or end) are validated by the
+    // timezone-aware service against the stored plan, not against UTC today.
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Far Future',
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe('ranged tool date limits', () => {
+  it('rejects date ranges wider than the shared maximum', () => {
+    const start = '2020-01-01';
+    const end = '2026-12-31';
+    expect(toolDateRangeError(start, end)).toContain(
+      String(MAX_TOOL_DATE_RANGE_DAYS)
+    );
+    expect(
+      dailyReportSchema.safeParse({ start_date: start, end_date: end }).success
+    ).toBe(false);
+    expect(
+      GetHealthSummarySchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+    expect(
+      exerciseDateRangeSchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+  });
+
+  it('accepts a range within the maximum and rejects reversed ranges', () => {
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      GetHealthSummarySchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-12-31', '2026-01-01')).toContain(
+      'on or before'
+    );
+  });
+
+  it('defers range checks for keywords and timestamps normalized in execute', () => {
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: 'yesterday',
+      }).success
+    ).toBe(true);
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01T00:00:00Z',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-01-01', 'yesterday')).toBeNull();
+    expect(toolDateRangeError('2026-01-01', '2026-01-01t00:00:00')).toBeNull();
+  });
+
+  it('requires canonical dates once normalization has run', () => {
+    expect(
+      toolDateRangeError('2026-01-01', 'yesterday', undefined, {
+        allowDeferred: false,
+      })
+    ).toContain('YYYY-MM-DD');
+    expect(
+      toolDateRangeError('2026-01-01', '2026-01-01', undefined, {
+        allowDeferred: false,
+      })
+    ).toBeNull();
   });
 });
 

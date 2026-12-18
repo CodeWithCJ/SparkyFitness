@@ -8,6 +8,11 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import * as poolManagerNamed from '../db/poolManager.js';
 import foodRepository, { sanitizeNumeric } from '../models/food.js';
+import {
+  FOOD_IMPORT_MAX_IMAGES_PER_FOOD,
+  FOOD_IMPORT_MAX_ROWS,
+  FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
+} from '@workspace/shared';
 
 const UID = 'user-1';
 
@@ -212,6 +217,41 @@ describe('createFoodsInBulk — health score inputs', () => {
     expect(blank.params.at(-1)).toBeNull();
   });
 
+  it('merges duplicate pending serving rows using overwrite COALESCE order', async () => {
+    const calls = await runCreateImport([
+      {
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 100,
+        protein: 5,
+      },
+      {
+        serving_size: 100,
+        serving_unit: 'g',
+        protein: 8,
+      },
+    ]);
+    const variantInserts = calls.filter((c) =>
+      c.sql.includes('INSERT INTO food_variants')
+    );
+    expect(variantInserts).toHaveLength(1);
+    // food_id, serving_size, serving_unit, is_default, calories, protein
+    expect(variantInserts[0]!.params[4]).toBe(100);
+    expect(variantInserts[0]!.params[5]).toBe(8);
+  });
+
+  it('preserves the selected default serving across duplicate rows', async () => {
+    const calls = await runCreateImport([
+      { serving_size: 100, serving_unit: 'g', is_default: true },
+      { serving_size: 100, serving_unit: 'g', is_default: false },
+    ]);
+    const variantInserts = calls.filter((c) =>
+      c.sql.includes('INSERT INTO food_variants')
+    );
+    expect(variantInserts).toHaveLength(1);
+    expect(variantInserts[0]!.params[3]).toBe(true);
+  });
+
   it('rejects added sugars that overflow to Infinity', async () => {
     await expect(
       runCreateImport([
@@ -303,6 +343,59 @@ describe('createFoodsInBulk — health score inputs', () => {
  * that wrote the food first would hold the opposite pair and could deadlock
  * against that edit, so it must lock the servings before it touches the food.
  */
+describe('createFoodsInBulk — import bounds', () => {
+  it('rejects non-array and oversized imports before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(UID, 'nope' as never)
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    await expect(
+      foodRepository.createFoodsInBulk(
+        UID,
+        Array.from({ length: FOOD_IMPORT_MAX_ROWS + 1 }, (_, index) => ({
+          name: `Food ${index}`,
+        })) as never
+      )
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many variants for one food before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(
+        UID,
+        Array.from(
+          { length: FOOD_IMPORT_MAX_VARIANTS_PER_FOOD + 1 },
+          (_, index) => ({
+            name: 'Oats',
+            brand: 'Acme',
+            serving_size: index + 1,
+            serving_unit: 'g',
+          })
+        ) as never
+      )
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many remote images for one food before touching the database', async () => {
+    await expect(
+      foodRepository.createFoodsInBulk(UID, [
+        {
+          name: 'Oats',
+          brand: 'Acme',
+          serving_size: 100,
+          serving_unit: 'g',
+          images: Array.from(
+            { length: FOOD_IMPORT_MAX_IMAGES_PER_FOOD + 1 },
+            (_, index) => `https://example.com/${index}.jpg`
+          ),
+        },
+      ] as never)
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+});
+
 describe('createFoodsInBulk — overwrite lock order', () => {
   it('locks the servings, then the food, before writing either', async () => {
     const calls = await runOverwriteImport({

@@ -171,6 +171,7 @@ async function updateUserPreferences(
         breastfeeding_baby_birth_date = CASE WHEN $82 THEN $81::date ELSE breastfeeding_baby_birth_date END,
         breastfeeding_kcal_override = CASE WHEN $84 THEN $83::smallint ELSE breastfeeding_kcal_override END,
         front_of_pack_region = COALESCE($85, front_of_pack_region),
+        calorie_burn_dedup_mode = COALESCE($86, calorie_burn_dedup_mode),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -260,6 +261,7 @@ async function updateUserPreferences(
         preferenceData.breastfeeding_kcal_override,
         preferenceData.breastfeeding_kcal_override !== undefined,
         preferenceData.front_of_pack_region,
+        preferenceData.calorie_burn_dedup_mode,
       ]
     );
     return result.rows[0];
@@ -386,6 +388,7 @@ async function upsertUserPreferences(
        breastfeeding_baby_birth_date,
        breastfeeding_kcal_override,
        front_of_pack_region,
+       calorie_burn_dedup_mode,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -453,6 +456,7 @@ async function upsertUserPreferences(
        $81::date,
        $83::smallint,
        COALESCE($85, 'none'),
+       COALESCE($86, 'off'),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -542,6 +546,7 @@ async function upsertUserPreferences(
        breastfeeding_baby_birth_date = CASE WHEN $82 THEN EXCLUDED.breastfeeding_baby_birth_date ELSE user_preferences.breastfeeding_baby_birth_date END,
        breastfeeding_kcal_override = CASE WHEN $84 THEN EXCLUDED.breastfeeding_kcal_override ELSE user_preferences.breastfeeding_kcal_override END,
        front_of_pack_region = COALESCE($85, user_preferences.front_of_pack_region),
+       calorie_burn_dedup_mode = COALESCE($86, user_preferences.calorie_burn_dedup_mode),
        updated_at = now()
      RETURNING *`,
       [
@@ -630,6 +635,7 @@ async function upsertUserPreferences(
         preferenceData.breastfeeding_kcal_override,
         preferenceData.breastfeeding_kcal_override !== undefined,
         preferenceData.front_of_pack_region,
+        preferenceData.calorie_burn_dedup_mode,
       ]
     );
     return result.rows[0];

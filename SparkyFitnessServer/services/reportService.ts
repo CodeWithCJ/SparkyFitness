@@ -63,6 +63,7 @@ import {
 import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { getDailyWalkingLoads } from './walkingLoadService.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import { parseJsonArrayField } from '../utils/exerciseJsonFields.js';
 
@@ -1030,8 +1031,9 @@ export { getNutritionTrendsWithGoals };
 export { getExerciseDashboardData };
 /**
  * Acute against chronic training load over the last four weeks, from every
- * logged workout (cardio and strength). Intensity is judged against the person's
- * heart rate zones (their own settings, else their date of birth).
+ * logged workout (cardio and strength) plus walking outside workouts (the
+ * steps samples, as Strain counts them). Intensity is judged against the
+ * person's heart rate zones (their own settings, else their date of birth).
  */
 async function getTrainingLoad(
   authenticatedUserId: string,
@@ -1040,15 +1042,13 @@ async function getTrainingLoad(
   try {
     const timezone = await loadUserTimezone(targetUserId);
     const today = todayInZone(timezone);
-    const [sessions, zones] = await Promise.all([
-      reportRepository.getTrainingLoadSessions(
-        targetUserId,
-        addDays(today, -(LOAD_WEEKS * 7 - 1)),
-        today
-      ),
+    const start = addDays(today, -(LOAD_WEEKS * 7 - 1));
+    const [sessions, zones, walking] = await Promise.all([
+      reportRepository.getTrainingLoadSessions(targetUserId, start, today),
       heartRateZoneService.resolveZonesForUser(targetUserId),
+      getDailyWalkingLoads(targetUserId, start, today, timezone),
     ]);
-    return computeTrainingLoad(sessions, today, zones.floors);
+    return computeTrainingLoad(sessions, today, zones.floors, walking);
   } catch (error) {
     log(
       'error',
@@ -1069,7 +1069,8 @@ const READINESS_BASELINE_DAYS = 60;
 const RUNNING_RESTING_HR_BASELINE_DAYS = 14;
 
 /**
- * The fitness / fatigue / form curve over the 90 days up to `day` and that
+ * The fitness / fatigue / form curve over the 90 days up to `day` (logged
+ * workouts plus walking outside them, as the training load) and that
  * morning's readiness score: the last seven nights of HRV and resting heart
  * rate against the person's usual from the 60 nights before them, recent sleep
  * against their need, and last night's respiration and skin temperature as
@@ -1083,12 +1084,10 @@ async function buildFitnessFatigue(
   sleepNeedHours?: number | null
 ): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
   const recentStart = addDays(day, -(RECENT_NIGHTS - 1));
-  const [sessions, zones, vitals, storedNeed] = await Promise.all([
-    reportRepository.getTrainingLoadSessions(
-      userId,
-      addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1)),
-      day
-    ),
+  const curveStart = addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1));
+  const timezone = await loadUserTimezone(userId);
+  const [sessions, zones, vitals, storedNeed, walking] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, curveStart, day),
     heartRateZoneService.resolveZonesForUser(userId),
     reportRepository.getReadinessVitals(
       userId,
@@ -1099,8 +1098,15 @@ async function buildFitnessFatigue(
     sleepNeedHours === undefined
       ? sleepScienceRepository.getDailyNeed(userId, day)
       : null,
+    getDailyWalkingLoads(userId, curveStart, day, timezone),
   ]);
-  const fitnessFatigue = computeFitnessFatigue(sessions, day, zones.floors);
+  const fitnessFatigue = computeFitnessFatigue(
+    sessions,
+    day,
+    zones.floors,
+    CURVE_DAYS,
+    walking
+  );
   const readiness = computeReadiness({
     fitnessFatigue,
     ...vitals,
@@ -1191,7 +1197,11 @@ async function getRunningEstimates(
         }).sport === 'running'
     );
     return computeRunningEstimates(runs, today, {
-      restingHeartRate: vitals.restingHeartRate?.baseline ?? zones.restingHr,
+      // A reading with no baseline nights (a new watch) has no usual yet.
+      restingHeartRate:
+        vitals.restingHeartRate && vitals.restingHeartRate.nights > 0
+          ? vitals.restingHeartRate.baseline
+          : zones.restingHr,
       maxHeartRate: zones.maxHr,
       // bodyWeightOnDay falls back to a later reading; power only wants one on or before today.
       bodyWeightKg: bodyWeightOnDay(

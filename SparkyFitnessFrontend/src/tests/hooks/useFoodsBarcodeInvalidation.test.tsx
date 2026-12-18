@@ -4,13 +4,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { barcodeKeys } from '@/api/keys/barcodes';
 import {
   useCreateFoodDatabaseItemMutation,
+  useCreateFoodMutation,
   useDeleteFoodMutation,
 } from '@/hooks/Foods/useFoods';
 import { createFood, deleteFood } from '@/api/Foods/foodService';
+import { createFoodEntry } from '@/api/Diary/foodEntryService';
+import { dailyCompletenessKeys } from '@/api/keys/diary';
 
 jest.mock('@/api/Foods/foodService', () => ({
   createFood: jest.fn(),
   deleteFood: jest.fn(),
+}));
+jest.mock('@/api/Diary/foodEntryService', () => ({
+  createFoodEntry: jest.fn(),
+  loadMiniNutritionTrendData: jest.fn(),
 }));
 jest.mock('@/i18n', () => ({
   __esModule: true,
@@ -62,6 +69,25 @@ describe('food mutations refresh cached barcode results', () => {
     );
     for (const key of keys)
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it('refreshes the diary and Day completeness after adding a food to a meal', async () => {
+    jest.mocked(createFoodEntry).mockResolvedValue(undefined);
+    const completenessKey = dailyCompletenessKeys.day('2026-12-17');
+    client.setQueryData(completenessKey, []);
+    const { result } = renderHook(() => useCreateFoodMutation(), { wrapper });
+    await act(async () =>
+      result.current.mutateAsync({
+        foodData: {
+          food_id: 'food-1',
+          meal_type: 'breakfast',
+          quantity: 1,
+          unit: 'g',
+          entry_date: '2026-12-17',
+        },
+      })
+    );
+    expect(client.getQueryState(completenessKey)?.isInvalidated).toBe(true);
   });
 
   it('drops stale local matches after deleting a food', async () => {

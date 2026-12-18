@@ -7,6 +7,7 @@ import {
   VitalsEntriesInitializer,
   DailyHealthMetrics,
   DailyHealthMetricsInitializer,
+  MAX_STEP_INTERVAL_SECONDS,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
@@ -82,6 +83,100 @@ export async function getHealthMetricSamples(
       [userId, metric, startDate, endDate]
     )) as { rows: HealthMetricSamples[] };
     return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/** Most intervals read from one stored day row, as in Strain's step reader, so the work per request has a fixed bound. */
+const MAX_WALKING_STEP_SAMPLES_PER_DAY = 5000;
+
+/** One day's walking steps outside workouts, from the provider that counted the most steps. */
+export interface DayWalkingSteps {
+  /** The person's local day, YYYY-MM-DD. */
+  day: string;
+  /** Every step that provider counted outside workouts that day. */
+  totalSteps: number;
+  /** Its intervals at `minCadence` steps a minute or faster, in no order. */
+  samples: { t: string; steps: number; seconds: number }[];
+}
+
+/**
+ * Per-interval `steps` samples for a range of days, reduced in SQL to what a
+ * walking load needs, so a 90-day report does not load every minute of every
+ * day. For each day only the provider that counted the most steps is used (a
+ * phone and a Garmin watch syncing the same walk would otherwise both count
+ * it), and of that provider's samples only those at `minCadence` steps a
+ * minute or faster come back (slower ones earn no walking
+ * load). Days with no steps are absent.
+ */
+export async function getWalkingStepsByDay(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  minCadence: number
+): Promise<DayWalkingSteps[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `WITH day_rows AS (
+         SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, source_provider, samples
+         FROM health_metric_samples
+         WHERE user_id = $1 AND metric = 'steps'
+           AND entry_date BETWEEN $2 AND $3
+       ),
+       interval_samples AS (
+         SELECT r.day, r.source_provider, x.t, x.steps, x.seconds
+         FROM day_rows r
+         CROSS JOIN LATERAL (
+           SELECT s->>'t' AS t,
+                  (s->>'steps')::float8 AS steps,
+                  (s->>'seconds')::float8 AS seconds
+           FROM jsonb_array_elements(r.samples) s
+           WHERE jsonb_typeof(s) = 'object'
+             AND jsonb_typeof(s->'steps') = 'number'
+             AND jsonb_typeof(s->'seconds') = 'number'
+             AND (s->>'seconds')::float8 <= ${MAX_STEP_INTERVAL_SECONDS}
+             AND s->>'t' IS NOT NULL
+             AND s->>'ex' IS NULL
+           LIMIT ${MAX_WALKING_STEP_SAMPLES_PER_DAY}
+         ) x
+       ),
+       best AS (
+         SELECT DISTINCT ON (day) day, source_provider, SUM(steps) AS total
+         FROM interval_samples
+         GROUP BY day, source_provider
+         HAVING SUM(steps) > 0
+         ORDER BY day, SUM(steps) DESC, source_provider
+       )
+       SELECT b.day, b.total,
+              COALESCE(
+                jsonb_agg(jsonb_build_array(i.t, i.steps, i.seconds))
+                  FILTER (WHERE i.seconds > 0 AND i.steps * 60 >= $4 * i.seconds),
+                '[]'::jsonb
+              ) AS walking
+       FROM best b
+       JOIN interval_samples i
+         ON i.day = b.day AND i.source_provider = b.source_provider
+       GROUP BY b.day, b.total
+       ORDER BY b.day`,
+      [userId, startDate, endDate, minCadence]
+    )) as {
+      rows: {
+        day: string;
+        total: string | number;
+        walking: [string, number, number][];
+      }[];
+    };
+    return res.rows.map((row) => ({
+      day: row.day,
+      totalSteps: Number(row.total),
+      samples: row.walking.map(([t, steps, seconds]) => ({
+        t,
+        steps: Number(steps),
+        seconds: Number(seconds),
+      })),
+    }));
   } finally {
     client.release();
   }

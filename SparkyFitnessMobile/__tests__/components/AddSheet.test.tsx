@@ -96,6 +96,7 @@ function renderAddSheet(
     onAddProgressPhotos: jest.fn(),
     onAddSymptoms: jest.fn(),
     onAskSparky: jest.fn(),
+    onAddJournal: jest.fn(),
     ...overrides,
   };
   const utils = render(<AddSheet ref={ref} {...props} />);
@@ -276,6 +277,28 @@ describe('AddSheet', () => {
 
     expect(onAddProgressPhotos).toHaveBeenCalledTimes(1);
     expect(onDismissWithoutAction).not.toHaveBeenCalled();
+  });
+
+  it('invokes onAddJournal when the Journal row is pressed', () => {
+    const onAddJournal = jest.fn();
+    const onDismissWithoutAction = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onAddJournal,
+      onDismissWithoutAction,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Journal'));
+    act(() => mockBottomSheetControls.onDismiss?.());
+
+    expect(onAddJournal).toHaveBeenCalledTimes(1);
+    expect(onDismissWithoutAction).not.toHaveBeenCalled();
+  });
+
+  it('leaves the Journal row out when it has no handler', () => {
+    const { queryByText } = renderAddSheet({ onAddJournal: undefined });
+
+    expect(queryByText('Journal')).toBeNull();
   });
 
   it('invokes onSyncHealthData when the Sync Health button is pressed', () => {
