@@ -14,6 +14,7 @@ import { log } from '../config/logging.js';
 import type {
   NutrientValue,
   FoodEntryInput,
+  FoodEntrySnapshot,
   FoodVariantInput,
   MealFoodInput,
 } from '../types/nutrition.js';
@@ -1042,37 +1043,9 @@ async function updateFoodEntry(
       !options.preserveSnapshot ||
       (entryData.variant_id !== undefined &&
         entryData.variant_id !== existingEntry.variant_id);
-    let newSnapshotData;
+    let newSnapshotData: FoodEntrySnapshot;
     if (shouldRefreshSnapshot && food && variant) {
-      newSnapshotData = {
-        food_name: food.name,
-        brand_name: food.brand,
-        serving_size: variant.serving_size,
-        serving_unit: variant.serving_unit,
-        calories: variant.calories,
-        protein: variant.protein,
-        carbs: variant.carbs,
-        fat: variant.fat,
-        saturated_fat: variant.saturated_fat,
-        polyunsaturated_fat: variant.polyunsaturated_fat,
-        monounsaturated_fat: variant.monounsaturated_fat,
-        trans_fat: variant.trans_fat,
-        cholesterol: variant.cholesterol,
-        sodium: variant.sodium,
-        potassium: variant.potassium,
-        dietary_fiber: variant.dietary_fiber,
-        sugars: variant.sugars,
-        vitamin_a: variant.vitamin_a,
-        vitamin_c: variant.vitamin_c,
-        calcium: variant.calcium,
-        iron: variant.iron,
-        caffeine_mg: variant.caffeine_mg,
-        water_ml: variant.water_ml,
-        alcohol_g: variant.alcohol_g,
-        added_sugars: variant.added_sugars,
-        glycemic_index: variant.glycemic_index,
-        custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
-      };
+      newSnapshotData = buildFoodEntrySnapshot(food, variant);
     } else {
       // No linked food, or food/variant deleted — preserve existing entry's snapshot
       newSnapshotData = {
@@ -1105,6 +1078,8 @@ async function updateFoodEntry(
         custom_nutrients: sanitizeCustomNutrients(
           existingEntry.custom_nutrients
         ),
+        allergens: existingEntry.allergens,
+        traces: existingEntry.traces,
       };
     }
     // Apply inline nutrition overrides if provided by the client

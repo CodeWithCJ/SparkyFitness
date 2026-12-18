@@ -29,6 +29,20 @@ describe('buildFoodEntrySnapshot', () => {
     expect(snapshot.caffeine_mg).toBeUndefined();
   });
 
+  it('carries allergens and traces through from the variant', () => {
+    const snapshot = buildFoodEntrySnapshot(
+      { name: 'Muesli', brand: null },
+      {
+        serving_size: 50,
+        serving_unit: 'g',
+        allergens: ['en:gluten'],
+        traces: ['en:nuts'],
+      }
+    );
+    expect(snapshot.allergens).toEqual(['en:gluten']);
+    expect(snapshot.traces).toEqual(['en:nuts']);
+  });
+
   it('carries water_ml through from the variant', () => {
     const snapshot = buildFoodEntrySnapshot(
       { name: 'Coconut Water', brand: null },
