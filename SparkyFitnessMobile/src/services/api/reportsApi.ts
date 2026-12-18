@@ -1,6 +1,7 @@
 import {
   adaptiveTdeeRangeResponseSchema,
   type AdaptiveTdeeRangeResponse,
+  type DailyScoresRangeResponse,
   type DailyScoresResponse,
   type ExerciseDashboardSummary,
   type RunningEstimatesResponse,
@@ -93,6 +94,19 @@ export const fetchDailyScores = (date: string): Promise<DailyScoresResponse> =>
     endpoint: `/api/reports/daily-scores?date=${encodeURIComponent(date)}`,
     serviceName: 'Reports API',
     operation: 'fetch daily scores',
+  });
+
+/** Recovery, Strain and Sleep for every day from `start` to `end` (at most 31 days). */
+export const fetchDailyScoresRange = (
+  start: string,
+  end: string
+): Promise<DailyScoresRangeResponse> =>
+  apiFetch<DailyScoresRangeResponse>({
+    endpoint: `/api/reports/daily-scores/range?start=${encodeURIComponent(
+      start
+    )}&end=${encodeURIComponent(end)}`,
+    serviceName: 'Reports API',
+    operation: 'fetch daily scores range',
   });
 
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>

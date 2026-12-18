@@ -3,6 +3,13 @@ import '@testing-library/jest-dom';
 import type { DailyScoresResponse } from '@workspace/shared';
 import { DailyScoresView } from '@/pages/Diary/DailyScoresCard';
 
+jest.mock('@/pages/Diary/DailyScoresTrend', () => ({
+  __esModule: true,
+  default: ({ tone, end }: { tone: string; end: string }) => (
+    <div data-testid="daily-scores-trend" data-tone={tone} data-end={end} />
+  ),
+}));
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
@@ -149,6 +156,9 @@ describe('DailyScoresView', () => {
     expect(
       screen.getByRole('tab', { name: /Recovery/, selected: true })
     ).toBeInTheDocument();
+    const trend = screen.getByTestId('daily-scores-trend');
+    expect(trend).toHaveAttribute('data-tone', 'recovery');
+    expect(trend).toHaveAttribute('data-end', '2026-11-02');
   });
 
   it('says whose score a night has when the source gave none', () => {

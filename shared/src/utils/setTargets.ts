@@ -4,7 +4,9 @@
  * preset's plan and its progression, deload, adaptive, ramp and warm-up
  * settings, and the linked machine's weight stack. Pure and unit-aware;
  * weights are kg. The mobile app's live workout reads its placeholders from
- * here (re-exported by `SparkyFitnessMobile/src/utils/workoutSession.ts`).
+ * here (re-exported by `SparkyFitnessMobile/src/utils/workoutSession.ts`), the
+ * web workout player fills its sets from it and the server's suggested-targets
+ * endpoint answers with it.
  */
 import type { ExerciseRecentSessionSet } from '../schemas/api/ExerciseEntries.api.zod.ts';
 import type { PresetExerciseMachine } from '../schemas/api/GymMachines.api.zod.ts';
