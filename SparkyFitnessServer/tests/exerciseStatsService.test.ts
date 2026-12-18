@@ -1924,7 +1924,13 @@ describe('exerciseStatsService', () => {
       const id = '44444444-4444-4444-8444-444444444444';
       const rows = { rows: [ride(id, 'Cached Ride', '2026-12-05')] };
       mockClient.query.mockResolvedValueOnce(rows).mockResolvedValueOnce({
-        rows: [{ exercise_entry_id: id, points: track(180, 60) }],
+        rows: [
+          {
+            exercise_entry_id: id,
+            points: track(180, 60),
+            track_version: `v-${id}`,
+          },
+        ],
       });
       await exerciseStatsService.getPowerCurve('user-123', 90);
 
