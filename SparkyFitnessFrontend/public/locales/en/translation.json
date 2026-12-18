@@ -9218,7 +9218,7 @@
   "editFoodEntry": {
     "title": "Edit Food Entry",
     "description": "Edit the quantity and serving unit for your food entry.",
-    "latestVariantNote": "Note: Updating this entry will use the latest available variant details for the food, not the original snapshot.",
+    "latestVariantNote": "Note: The quantity, unit or serving changed, so saving refreshes this entry's nutrition from the food's current details instead of the logged values.",
     "deletedFoodNote": "This food is no longer in your food database. Showing details saved in this diary entry.",
     "quantity": "Quantity",
     "unit": "Unit",
