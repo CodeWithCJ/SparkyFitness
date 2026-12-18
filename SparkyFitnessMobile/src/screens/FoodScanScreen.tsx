@@ -661,6 +661,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       if (!photo) throw new Error('Failed to prepare label photo');
       if (!labelScanActive.current || !navigation.isFocused()) return;
       const onDeviceResult = await scanLabelOnDevice(photo.base64);
+      // Cancel may have been pressed while the on-device scan ran: do not
+      // upload the photo for a server scan nobody is waiting for.
+      if (
+        !onDeviceResult &&
+        (!labelScanActive.current || !navigation.isFocused())
+      )
+        return;
       const result =
         onDeviceResult ??
         (await scanNutritionLabel(photo.base64, 'image/jpeg'));
@@ -708,11 +715,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         })
       );
     } catch {
-      if (
-        isCaptureLabelMode &&
-        (!labelScanActive.current || !navigation.isFocused())
-      )
-        return;
+      if (!labelScanActive.current || !navigation.isFocused()) return;
       Toast.show({
         type: 'error',
         text1: t('common.error', { defaultValue: 'Error' }),
