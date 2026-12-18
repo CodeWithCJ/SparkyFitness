@@ -218,7 +218,7 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
           entryDate={entry.entry_date}
           zone={zone}
           isMainSleep={isMainSleep}
-          showSkinTemperature={skinTemperature == null}
+          showSkinTemperature={skinTemperature?.deviation == null}
           temperatureUnit={temperatureUnitFor(preferences)}
           timeAsleepSeconds={entry.time_asleep_in_seconds}
         />

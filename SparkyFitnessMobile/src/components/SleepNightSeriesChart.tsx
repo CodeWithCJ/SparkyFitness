@@ -11,6 +11,7 @@ import ChartTouchOverlay, {
   EMPTY_CHART_TOUCH_LAYOUT,
   createChartTouchLayoutSignature,
   type ChartTouchLayout,
+  type TouchPoint,
 } from './ChartTouchOverlay';
 import {
   CHART_LABEL_FONT_SIZE,
@@ -100,13 +101,22 @@ const SleepNightSeriesChart: React.FC<SleepNightSeriesChartProps> = ({
     );
   }, []);
 
-  const handleSelect = useCallback(
-    (index: number) => {
-      const point = valued[index];
-      if (point) onSelectMs(Date.parse(point.t));
+  // The shared time comes from where the finger is on the night's axis, not
+  // from the nearest reading, so every chart applies its own nearest-point
+  // limit to the same moment.
+  const handlePointMove = useCallback(
+    (point: TouchPoint) => {
+      const bounds = touchLayout.chartBounds;
+      if (!bounds || bounds.right <= bounds.left) return;
+      const fraction = Math.min(
+        1,
+        Math.max(0, (point.x - bounds.left) / (bounds.right - bounds.left))
+      );
+      onSelectMs(bedtimeMs + fraction * (wakeMs - bedtimeMs));
     },
-    [onSelectMs, valued]
+    [bedtimeMs, onSelectMs, touchLayout.chartBounds, wakeMs]
   );
+  const handleSelect = useCallback(() => {}, []);
 
   const held =
     selectedMs != null
@@ -203,6 +213,7 @@ const SleepNightSeriesChart: React.FC<SleepNightSeriesChartProps> = ({
         <ChartTouchOverlay
           layout={touchLayout}
           onSelect={handleSelect}
+          onPointMove={handlePointMove}
           onClear={() => onSelectMs(null)}
           testIDPrefix={testID ? `${testID}-touch` : undefined}
         />

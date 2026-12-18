@@ -1138,13 +1138,23 @@ export async function processGarminSleepData(
         (deviceDetails !== null && deviceDetails !== undefined) ||
         (overnightSeries !== null && overnightSeries !== undefined)
       ) {
-        await storeSleepDeviceDetails(
-          userId,
-          actingUserId,
-          result.id,
-          deviceDetails,
-          overnightSeries
-        );
+        // Optional enrichment: the night is saved, so a failed detail write
+        // is logged and retried by the next sync, not counted as a failure.
+        try {
+          await storeSleepDeviceDetails(
+            userId,
+            actingUserId,
+            result.id,
+            deviceDetails,
+            overnightSeries
+          );
+        } catch (detailsError: unknown) {
+          log(
+            'error',
+            `Error storing Garmin sleep device details for user ${userId}:`,
+            detailsError
+          );
+        }
       }
       processedResults.push({ status: 'success', data: result });
     } catch (error: unknown) {
