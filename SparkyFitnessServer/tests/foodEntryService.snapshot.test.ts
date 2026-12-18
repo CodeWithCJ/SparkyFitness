@@ -108,6 +108,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       calories: 999,
       protein: 99,
     });
+    expect(getClient).toHaveBeenCalled();
   });
 
   it('keeps the stored snapshot, adjusted values included, when only the note changes', async () => {
@@ -175,6 +176,37 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     expect(snapshot).toBeUndefined();
   });
 
+  it('keeps the stored variant on a photo-only save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      images: ['/uploads/food_entries/photo.jpg'],
+    });
+
+    const entry = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0]?.[3];
+    expect(entry?.variant_id).toBeNull();
+  });
+
+  it('skips the linked hydration sync on a photo-only save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      images: ['/uploads/food_entries/photo.jpg'],
+    });
+
+    expect(getClient).not.toHaveBeenCalled();
+  });
+
   it('writes the stored snapshot with the override when a nutrient is edited without a refresh', async () => {
     vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
       id: OLD_VARIANT_ID,
@@ -226,5 +258,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       calories: 120,
       protein: 5,
     });
+    const entry = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0]?.[3];
+    expect(entry?.variant_id).toBe(NEW_VARIANT_ID);
   });
 });

@@ -1161,7 +1161,9 @@ async function updateFoodEntry(
       {
         ...entryData,
         meal_type_id: entryData.meal_type_id ?? existingEntry.meal_type_id,
-        variant_id: variantIdToUse,
+        // null keeps the stored variant, so a save that leaves the snapshot
+        // alone cannot revert a concurrent variant change under it.
+        variant_id: newSnapshotData || variantChanged ? variantIdToUse : null,
         // undefined preserves the stored time; an explicit null clears it
         entry_time:
           entryData.entry_time !== undefined
@@ -1194,6 +1196,18 @@ async function updateFoodEntry(
       ).catch((unlinkError) =>
         log('warn', 'Error removing replaced food entry image:', unlinkError)
       );
+    }
+
+    // The ledger is derived from the row returned above; a save that changed
+    // none of its inputs could write back water a concurrent edit replaced.
+    const changesHydrationInputs =
+      newSnapshotData !== undefined ||
+      editsSnapshotInputs ||
+      variantChanged ||
+      (entryData.entry_date !== undefined &&
+        entryData.entry_date !== existingEntry.entry_date);
+    if (!changesHydrationInputs) {
+      return updatedEntry;
     }
 
     // #2115: If this food entry is linked to a water intake ledger row,
