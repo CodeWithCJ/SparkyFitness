@@ -1539,6 +1539,10 @@
       "set": "第 {{number}} 組",
       "warmup": "熱身",
       "reps_other": "{{count}} 次"
+    },
+    "heartRateSource": {
+      "watch": "手錶",
+      "headphones": "耳機"
     }
   },
   "foodSearchDialog": {
@@ -2452,6 +2456,10 @@
         "vaccine": "疫苗",
         "dose": "劑次",
         "futureSkipped": "{{count}} 筆日期在未來"
+      },
+      "cycle": {
+        "title": "週期紀錄（Flo 或 CSV）",
+        "description": "從 Flo 的資料匯出或 CSV 檔案匯入您的經期、症狀、心情與檢驗紀錄。"
       }
     },
     "developerResources": {
@@ -3350,7 +3358,29 @@
       "shareFoods": "新食物預設公開分享",
       "shareFoodsHint": "新食物的分享開關預設為開啟。您仍可逐一食物變更。",
       "shareExercises": "新動作預設公開分享",
-      "shareExercisesHint": "新動作的分享開關預設為開啟。您仍可逐一動作變更。"
+      "shareExercisesHint": "新動作會套用這個已儲存的分享預設值。建立後，您仍可從動作清單逐一變更。",
+      "carbBasisLabel": "碳水營養標籤格式",
+      "carbBasis": {
+        "total": "總碳水化合物（美國）",
+        "excludingFiber": "不含纖維（英國／歐盟）"
+      },
+      "servingUnitLabel": "預設食物份量單位",
+      "servingUnit": {
+        "metric": "公制（g／ml）",
+        "imperial": "英制（oz／fl oz）"
+      }
+    },
+    "webhooks": {
+      "title": "Webhook",
+      "description": "當您記錄食物、運動、水分、檢視或完成斷食時，會收到 HTTP POST 通知。",
+      "name": "名稱",
+      "url": "端點網址",
+      "secret": "簽章密鑰（選填）",
+      "add": "新增 Webhook",
+      "created": "Webhook 建立成功。",
+      "test": "測試",
+      "testSuccess": "Webhook 測試成功。",
+      "testFailed": "Webhook 測試失敗。"
     }
   },
   "admin": {
@@ -3510,7 +3540,8 @@
       "error": "錯誤",
       "logoUploadFailed": "提供者已建立，但 Logo 上傳失敗.",
       "logo2": "{{display_name}} 標誌",
-      "loadFailed": "無法載入 OIDC 供應商。"
+      "loadFailed": "無法載入 OIDC 供應商。",
+      "trustEmailVerified": "信任提供者的 email_verified 宣告"
     },
     "userManagement": {
       "title": "使用者管理",
@@ -5756,6 +5787,10 @@
     "firstMeasurementDayError": "找不到您第一次量測的紀錄。",
     "medicationMarks": {
       "toggle": "標示藥物劑量變更"
+    },
+    "sourceMarkers": {
+      "legend": "來源：",
+      "tooltip": "來源：{{source}}"
     }
   },
   "sleepHealth": {
@@ -6048,7 +6083,8 @@
     "total": "總計",
     "showAll": "顯示全部（{{count}}）",
     "sleepDebtDisclaimerPersonalized": "*睡眠債根據你的個人化睡眠需求 {{time}} 計算.",
-    "total2": "總計："
+    "total2": "總計：",
+    "asleep": "已睡（未細分）"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "匯出成 CSV 檔",
@@ -7661,7 +7697,20 @@
       "unknownScopeDescription": "要求「{{scope}}」權限。",
       "unverifiedClient": "未驗證的應用程式",
       "unverifiedClientDescription": "SparkyFitness 尚未驗證此應用程式的身分，名稱與網站由應用程式自行提供。"
-    }
+    },
+    "verifyEmailTitle": "電子郵件驗證",
+    "verifyingEmail": "正在驗證您的電子郵件地址…",
+    "verifyEmailSuccess": "您的電子郵件已驗證完成！",
+    "verifyEmailFailed": "電子郵件驗證失敗。連結可能已過期。",
+    "verifyEmailMissingToken": "缺少驗證權杖。",
+    "verificationEmailSent": "驗證郵件已寄出！請檢查您的收件匣。",
+    "verificationEmailResent": "驗證郵件已重新寄出！",
+    "resendVerificationEmail": "重新寄送驗證郵件",
+    "resendingVerification": "寄送中…",
+    "resendVerificationFailed": "重新寄送驗證郵件失敗。",
+    "checkInbox": "帳戶已建立！登入前，請檢查您的電子郵件並點選驗證連結。",
+    "continueToApp": "繼續前往 App",
+    "backToLogin": "返回登入"
   },
   "copied": "已複製！",
   "copyFoodEntryDialog": {
@@ -7786,7 +7835,11 @@
       "errorLoading": "無法載入偏好。",
       "retry": "重試",
       "calorieThresholdWithUnit": "熱量門檻（{{unit}}）",
-      "off": "此網站已關閉斷食。您的設定會保留：開啟後即可在此變更。"
+      "off": "此網站已關閉斷食。您的設定會保留：開啟後即可在此變更。",
+      "mealDuration": "用餐時長",
+      "mealDurationOff": "關閉",
+      "mealDurationMinutes": "{{minutes}} 分鐘",
+      "mealDurationHint": "您平常吃一餐需要多久。自動斷食會在您記錄最後一項食物後，經過這段時間才開始，而用餐時間本身照常計算。"
     },
     "endFastDialog": {
       "fastCompleted": "斷食完成！🎉",
@@ -8374,10 +8427,7 @@
     "primaryUpdated": "主要容器已更新.",
     "modeLinked": "按一下即可將下方食物記錄到日記中，並計入其水分。",
     "modePlain": "按一下即可計入此容量的純水。",
-    "linkFood": "連結食物項目",
-    "linkedFood": "已連結食物",
     "unlinkFood": "取消連結",
-    "searchFood": "搜尋要連結的食物",
     "selectMealType": "餐別",
     "selectMealTypePlaceholder": "選擇餐別（選填）",
     "hydrationFactor": "水分係數",
@@ -8437,9 +8487,6 @@
     "now": "現在",
     "setMealDefault": "設為餐次預設（{{time}}）",
     "default": "預設",
-    "customUnit": "自訂單位...",
-    "unitName": "單位名稱",
-    "unitNamePlaceholder": "例如：片、條、匙",
     "numberPlaceholder": "例如：1",
     "manualConversion": "這些單位無法自動換算 — 請輸入 1 {{unit}} 等於多少 {{baseUnit}}.",
     "aiEstimateConfidence": "AI 估算（信賴度：{{confidence}}）",
@@ -8464,7 +8511,6 @@
     "loadingUnits": "正在載入單位...",
     "quantity": "數量",
     "unit": "單位",
-    "customUnit": "自訂單位...",
     "meal": "餐次",
     "selectMeal": "選擇餐次",
     "timeOptional": "時間（選用）",
@@ -8474,8 +8520,6 @@
     "now": "現在",
     "setMealDefault": "設為餐次預設（{{time}}）",
     "default": "預設",
-    "unitName": "單位名稱",
-    "unitNamePlaceholder": "例如：片、條、匙",
     "numberPlaceholder": "例如：1",
     "manualConversion": "這些單位無法自動換算 — 請輸入 1 {{unit}} 等於多少 {{baseUnit}}.",
     "aiEstimateConfidence": "AI 估算（信賴度：{{confidence}}）",
@@ -10148,7 +10192,9 @@
     },
     "level": "等級：",
     "force": "力量類型：",
-    "mechanic": "動作機制："
+    "mechanic": "動作機制：",
+    "bodyweightPercentage": "體重百分比",
+    "bodyweightPercentageHelp": "此動作舉起您體重的百分比（預設 100%）。"
   },
   "foodSearch": {
     "barcodeScanner": {
@@ -10218,7 +10264,8 @@
       "vitC": "維生素 C",
       "iron": "鐵",
       "calcium": "鈣",
-      "gi": "GI"
+      "gi": "GI",
+      "netCarbs": "淨碳水"
     },
     "providerNutrientViewer": {
       "alreadyMapped": "已對應",
@@ -12852,7 +12899,32 @@
     "photo": "照片",
     "photoOf": "{{name}} 的照片",
     "photoHint": "每部器材一張照片。移除後即可選擇另一張。",
-    "failedToSavePhoto": "無法儲存照片。"
+    "failedToSavePhoto": "無法儲存照片。",
+    "stack": {
+      "title": "配重片組",
+      "hint": "器材上標示的重量。連結到此器材的動作，建議重量只會使用這些數值。",
+      "from": "從",
+      "step": "級距",
+      "to": "到",
+      "rangeFieldLabel": "範圍 {{number}}：{{field}}",
+      "removeRange": "移除範圍 {{number}}",
+      "addOns": "附加重量",
+      "addOnsHint": "可加在任何位置上的小重量，例如 2.5 kg 槓片。",
+      "addOnLabel": "附加重量 {{number}}",
+      "removeAddOn": "移除附加重量 {{number}}",
+      "issueIncomplete": "每個範圍都要填寫從、級距與到（單一重量不需要級距）。",
+      "issueRangeOrder": "範圍不可在起點以下結束。",
+      "issueRangeEnd": "範圍 {{number}} 沒有落在其任一級距上。請在 {{below}} 或 {{above}} {{unit}} 結束。若需要更大重量，請再加一個範圍。",
+      "issueRangeOverlap": "範圍 {{first}} 與 {{second}} 重疊。每個範圍都必須在其下方範圍的終點以上開始。",
+      "issueTooMany": "這些位置數超過一組配重片可能的數量。請檢查級距。",
+      "issueInvalid": "每個重量都要填大於 0 的數字。",
+      "span": "片組 {{lightest}}–{{heaviest}} {{unit}}",
+      "unitKg": "kg",
+      "unitLb": "lb",
+      "addRange": "+ 新增範圍",
+      "addAddOn": "+ 新增附加重量",
+      "preview_other": "{{weights}} {{unit}} · {{count}} 個重量"
+    }
   },
   "workoutSplits": {
     "card": {
@@ -12995,5 +13067,55 @@
       "success": "運動已新增。可在您的預設與計畫中找到。",
       "fromFile": "從檔案匯入"
     }
+  },
+  "cycleImport": {
+    "skip": {
+      "periodBadStart": "開始日期無法辨識的經期",
+      "periodEndsBeforeStart": "結束早於開始的經期",
+      "periodTooLong": "超過 15 天的經期（僅匯入前 15 天）",
+      "badDate": "日期無法辨識的紀錄",
+      "noCategory": "沒有類型的紀錄",
+      "futureDate": "未來的日子"
+    },
+    "intro": "從其他 App 匯入您的經期紀錄。選擇 Flo 在您索取資料時提供的 JSON 檔案（請先解壓縮），或一個 CSV 檔案；您可選擇欄位與日期格式。您已經記錄的內容不會被變更。",
+    "downloadTemplate": "下載 CSV 範本",
+    "chooseFile": "檔案（Flo .json 或 .csv）",
+    "unreadable": "{{file}} 不是 Flo 匯出檔或 CSV，或其中沒有可匯入的內容。",
+    "previewFlo": "Flo 匯出檔",
+    "previewCsv": "CSV 檔案",
+    "periods": "經期：{{count}}",
+    "flowDays": "有經血的日子：{{count}}",
+    "symptoms": "症狀：{{count}}",
+    "moods": "有記錄心情的日子：{{count}}",
+    "tests": "排卵與驗孕測試：{{count}}",
+    "unmatchedTitle": "檔案有記錄但 SparkyFitness 未追蹤",
+    "unmatchedItem": "{{name}} × {{count}}",
+    "unmatchedMore": "還有 {{count}} 項",
+    "keepUnmatched": "保留這些於每天的備註",
+    "skippedTitle": "未匯入",
+    "skippedItem": "{{reason}}：{{count}}",
+    "failed": "匯入未完成。請檢查您的週期紀錄後再試：匯入兩次不會重複新增。",
+    "done": "匯入完成",
+    "doneSummary": "已新增 {{flowDays}} 天有經血、{{symptoms}} 個症狀、{{moods}} 個心情、{{tests}} 個測試、{{bodySigns}} 項分泌物或性慾紀錄，以及 {{notes}} 則備註。",
+    "bodySigns": "分泌物與性慾：{{count}}",
+    "changeColumns": "選擇欄位",
+    "noDays": "無法讀取任何日期。請檢查日期格式與欄位。",
+    "needDateColumn": "請選擇哪一欄是日期。",
+    "field": {
+      "date": "必填。日期，使用上方選擇的日期格式。",
+      "flow": "spotting、light、medium 或 heavy。yes 視為 medium。",
+      "symptoms": "例如 cramps 或 headache，以 ; 分隔",
+      "moods": "例如 happy 或 sad，以 ; 分隔",
+      "ovulation_test": "negative、low、high 或 peak。",
+      "pregnancy_test": "negative、faint 或 positive。",
+      "intercourse": "protected、unprotected 或 yes。",
+      "notes": "任何文字。"
+    },
+    "otherColumns": "其他欄位。已勾選的會保留於每天的備註。",
+    "ambiguousDates": "這些日期也可能解讀為 {{format}}。請查看預覽。",
+    "tooLarge": "此檔案太大，無法一次匯入（上限 10,000 天與 50,000 個症狀）。請拆分後分批匯入。",
+    "range_other": "{{count}} 天，{{from}} 至 {{to}}",
+    "import_other": "匯入 {{count}} 天",
+    "keptExisting_other": "{{count}} 個數值原本已記錄，已照原樣保留。"
   }
 }

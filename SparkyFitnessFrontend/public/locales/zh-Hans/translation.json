@@ -1539,6 +1539,10 @@
       "set": "第 {{number}} 组",
       "warmup": "热身",
       "reps_other": "{{count}} 次"
+    },
+    "heartRateSource": {
+      "watch": "手表",
+      "headphones": "耳机"
     }
   },
   "foodSearchDialog": {
@@ -2452,6 +2456,10 @@
         "vaccine": "疫苗",
         "dose": "剂次",
         "futureSkipped": "{{count}} 条日期在未来"
+      },
+      "cycle": {
+        "title": "周期记录（Flo 或 CSV）",
+        "description": "从 Flo 的数据导出或 CSV 文件导入你的经期、症状、心情和检验记录。"
       }
     },
     "developerResources": {
@@ -3350,7 +3358,29 @@
       "shareFoods": "新食物默认公开分享",
       "shareFoodsHint": "新食物的分享开关默认为开启。你仍可逐个食物更改。",
       "shareExercises": "新动作默认公开分享",
-      "shareExercisesHint": "新动作的分享开关默认为开启。你仍可逐个动作更改。"
+      "shareExercisesHint": "新动作会使用这个已保存的分享默认值。创建后，你仍可从动作列表逐个更改。",
+      "carbBasisLabel": "碳水营养标签格式",
+      "carbBasis": {
+        "total": "总碳水化合物（美国）",
+        "excludingFiber": "不含纤维（英国／欧盟）"
+      },
+      "servingUnitLabel": "默认食物份量单位",
+      "servingUnit": {
+        "metric": "公制（g／ml）",
+        "imperial": "英制（oz／fl oz）"
+      }
+    },
+    "webhooks": {
+      "title": "Webhook",
+      "description": "当你记录食物、运动、水分、检视或完成断食时，会收到 HTTP POST 通知。",
+      "name": "名称",
+      "url": "端点网址",
+      "secret": "签名密钥（可选）",
+      "add": "添加 Webhook",
+      "created": "Webhook 创建成功。",
+      "test": "测试",
+      "testSuccess": "Webhook 测试成功。",
+      "testFailed": "Webhook 测试失败。"
     }
   },
   "admin": {
@@ -3510,7 +3540,8 @@
       "error": "错误",
       "logoUploadFailed": "提供方已创建，但 Logo 上传失败.",
       "logo2": "{{display_name}} 徽标",
-      "loadFailed": "无法加载 OIDC 服务商。"
+      "loadFailed": "无法加载 OIDC 服务商。",
+      "trustEmailVerified": "信任提供者的 email_verified 声明"
     },
     "userManagement": {
       "title": "用户管理",
@@ -5756,6 +5787,10 @@
     "firstMeasurementDayError": "找不到你第一次测量的记录。",
     "medicationMarks": {
       "toggle": "标示药物剂量变化"
+    },
+    "sourceMarkers": {
+      "legend": "来源：",
+      "tooltip": "来源：{{source}}"
     }
   },
   "sleepHealth": {
@@ -6048,7 +6083,8 @@
     "total": "总计",
     "showAll": "显示全部（{{count}}）",
     "sleepDebtDisclaimerPersonalized": "*睡眠债根据你的个性化睡眠需求 {{time}} 计算.",
-    "total2": "总计："
+    "total2": "总计：",
+    "asleep": "已睡（未细分）"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "导出为 CSV 文件",
@@ -7829,7 +7865,20 @@
       "unknownScopeDescription": "请求「{{scope}}」权限。",
       "unverifiedClient": "未验证的应用",
       "unverifiedClientDescription": "SparkyFitness 尚未验证该应用的身份，名称与网站由应用自行提供。"
-    }
+    },
+    "verifyEmailTitle": "邮箱验证",
+    "verifyingEmail": "正在验证你的邮箱地址…",
+    "verifyEmailSuccess": "你的邮箱已验证完成！",
+    "verifyEmailFailed": "邮箱验证失败。链接可能已过期。",
+    "verifyEmailMissingToken": "缺少验证令牌。",
+    "verificationEmailSent": "验证邮件已发送！请检查你的收件箱。",
+    "verificationEmailResent": "验证邮件已重新发送！",
+    "resendVerificationEmail": "重新发送验证邮件",
+    "resendingVerification": "正在发送…",
+    "resendVerificationFailed": "重新发送验证邮件失败。",
+    "checkInbox": "账户已创建！登录前，请检查你的邮箱并点击验证链接。",
+    "continueToApp": "继续前往 App",
+    "backToLogin": "返回登录"
   },
   "copied": "已复制！",
   "copyFoodEntryDialog": {
@@ -7954,7 +8003,11 @@
       "errorLoading": "无法加载偏好。",
       "retry": "重试",
       "calorieThresholdWithUnit": "热量阈值（{{unit}}）",
-      "off": "该网站已关闭断食。你的设置会保留：开启后即可在此更改。"
+      "off": "该网站已关闭断食。你的设置会保留：开启后即可在此更改。",
+      "mealDuration": "用餐时长",
+      "mealDurationOff": "关闭",
+      "mealDurationMinutes": "{{minutes}} 分钟",
+      "mealDurationHint": "你平常吃一餐需要多久。自动断食会在你记录最后一项食物后，经过这段时间才开始，而用餐时间本身照常计算。"
     },
     "endFastDialog": {
       "fastCompleted": "断食完成！🎉",
@@ -8542,10 +8595,7 @@
     "primaryUpdated": "主容器已更新.",
     "modeLinked": "按一下即可将下方食物记录到日记中，并计入其水分。",
     "modePlain": "按一下即可计入此容量的纯净水。",
-    "linkFood": "关联食物条目",
-    "linkedFood": "已关联食物",
     "unlinkFood": "取消关联",
-    "searchFood": "搜索要关联的食物",
     "selectMealType": "餐别",
     "selectMealTypePlaceholder": "选择餐别（选填）",
     "hydrationFactor": "水分系数",
@@ -8605,9 +8655,6 @@
     "now": "现在",
     "setMealDefault": "设为餐次默认（{{time}}）",
     "default": "默认",
-    "customUnit": "自定义单位...",
-    "unitName": "单位名称",
-    "unitNamePlaceholder": "例如：片、条、勺",
     "numberPlaceholder": "例如：1",
     "manualConversion": "这些单位无法自动换算 — 请输入 1 {{unit}} 等于多少 {{baseUnit}}.",
     "aiEstimateConfidence": "AI 估算（置信度：{{confidence}}）",
@@ -8632,7 +8679,6 @@
     "loadingUnits": "正在加载单位...",
     "quantity": "数量",
     "unit": "单位",
-    "customUnit": "自定义单位...",
     "meal": "餐次",
     "selectMeal": "选择餐次",
     "timeOptional": "时间（可选）",
@@ -8642,8 +8688,6 @@
     "now": "现在",
     "setMealDefault": "设为餐次默认（{{time}}）",
     "default": "默认",
-    "unitName": "单位名称",
-    "unitNamePlaceholder": "例如：片、条、勺",
     "numberPlaceholder": "例如：1",
     "manualConversion": "这些单位无法自动换算 — 请输入 1 {{unit}} 等于多少 {{baseUnit}}.",
     "aiEstimateConfidence": "AI 估算（置信度：{{confidence}}）",
@@ -10148,7 +10192,9 @@
     },
     "level": "等级：",
     "force": "力量类型：",
-    "mechanic": "动作机制："
+    "mechanic": "动作机制：",
+    "bodyweightPercentage": "体重百分比",
+    "bodyweightPercentageHelp": "该动作举起你体重的百分比（默认 100%）。"
   },
   "foodSearch": {
     "barcodeScanner": {
@@ -10218,7 +10264,8 @@
       "vitC": "维生素 C",
       "iron": "铁",
       "calcium": "钙",
-      "gi": "GI"
+      "gi": "GI",
+      "netCarbs": "净碳水"
     },
     "providerNutrientViewer": {
       "alreadyMapped": "已映射",
@@ -12852,7 +12899,32 @@
     "photo": "照片",
     "photoOf": "{{name}} 的照片",
     "photoHint": "每台器械一张照片。移除后即可选择另一张。",
-    "failedToSavePhoto": "无法保存照片。"
+    "failedToSavePhoto": "无法保存照片。",
+    "stack": {
+      "title": "配重片组",
+      "hint": "器械上标出的重量。关联到该器械的动作，建议重量只会使用这些数值。",
+      "from": "从",
+      "step": "级距",
+      "to": "到",
+      "rangeFieldLabel": "范围 {{number}}：{{field}}",
+      "removeRange": "移除范围 {{number}}",
+      "addOns": "附加重量",
+      "addOnsHint": "可加在任何位置上的小重量，例如 2.5 kg 杠片。",
+      "addOnLabel": "附加重量 {{number}}",
+      "removeAddOn": "移除附加重量 {{number}}",
+      "issueIncomplete": "每个范围都要填写从、级距和到（单一重量不需要级距）。",
+      "issueRangeOrder": "范围不能在起点以下结束。",
+      "issueRangeEnd": "范围 {{number}} 没有落在它的任一阶距上。请在 {{below}} 或 {{above}} {{unit}} 结束。如果需要更大重量，请再加一个范围。",
+      "issueRangeOverlap": "范围 {{first}} 和 {{second}} 重叠。每个范围都必须在其下方范围的终点以上开始。",
+      "issueTooMany": "这些位置数超过一组配重片可能的数量。请检查级距。",
+      "issueInvalid": "每个重量都要填大于 0 的数字。",
+      "span": "片组 {{lightest}}–{{heaviest}} {{unit}}",
+      "unitKg": "kg",
+      "unitLb": "lb",
+      "addRange": "+ 添加范围",
+      "addAddOn": "+ 添加附加重量",
+      "preview_other": "{{weights}} {{unit}} · {{count}} 个重量"
+    }
   },
   "workoutSplits": {
     "card": {
@@ -12995,5 +13067,55 @@
       "success": "运动已添加。可在你的预设和计划中找到。",
       "fromFile": "从文件导入"
     }
+  },
+  "cycleImport": {
+    "skip": {
+      "periodBadStart": "开始日期无法识别的经期",
+      "periodEndsBeforeStart": "结束早于开始的经期",
+      "periodTooLong": "超过 15 天的经期（只导入前 15 天）",
+      "badDate": "日期无法识别的记录",
+      "noCategory": "没有类型的记录",
+      "futureDate": "未来的日子"
+    },
+    "intro": "从其他 App 导入你的经期记录。选择 Flo 在你索取数据时提供的 JSON 文件（请先解压），或一个 CSV 文件；你可以选择列和日期格式。你已经记录的内容不会被更改。",
+    "downloadTemplate": "下载 CSV 模板",
+    "chooseFile": "文件（Flo .json 或 .csv）",
+    "unreadable": "{{file}} 不是 Flo 导出文件或 CSV，或其内容没有可导入的项目。",
+    "previewFlo": "Flo 导出文件",
+    "previewCsv": "CSV 文件",
+    "periods": "经期：{{count}}",
+    "flowDays": "有经血的天数：{{count}}",
+    "symptoms": "症状：{{count}}",
+    "moods": "有记录心情的天数：{{count}}",
+    "tests": "排卵和验孕测试：{{count}}",
+    "unmatchedTitle": "文件有记录但 SparkyFitness 未追踪",
+    "unmatchedItem": "{{name}} × {{count}}",
+    "unmatchedMore": "还有 {{count}} 项",
+    "keepUnmatched": "将这些保留在每天的备注",
+    "skippedTitle": "未导入",
+    "skippedItem": "{{reason}}：{{count}}",
+    "failed": "导入未完成。请检查你的周期记录后重试：导入两次不会重复添加。",
+    "done": "导入完成",
+    "doneSummary": "已添加 {{flowDays}} 天有经血、{{symptoms}} 个症状、{{moods}} 个心情、{{tests}} 个测试、{{bodySigns}} 项分泌物或性欲记录，以及 {{notes}} 条备注。",
+    "bodySigns": "分泌物和性欲：{{count}}",
+    "changeColumns": "选择列",
+    "noDays": "无法读取任何日期。请检查日期格式和列。",
+    "needDateColumn": "请选择哪一列是日期。",
+    "field": {
+      "date": "必填。日期，使用上方选择的日期格式。",
+      "flow": "spotting、light、medium 或 heavy。yes 视为 medium。",
+      "symptoms": "例如 cramps 或 headache，用 ; 分隔",
+      "moods": "例如 happy 或 sad，用 ; 分隔",
+      "ovulation_test": "negative、low、high 或 peak。",
+      "pregnancy_test": "negative、faint 或 positive。",
+      "intercourse": "protected、unprotected 或 yes。",
+      "notes": "任何文本。"
+    },
+    "otherColumns": "其他列。已勾选的会保留在每天的备注。",
+    "ambiguousDates": "这些日期也可能解读为 {{format}}。请查看预览。",
+    "tooLarge": "该文件太大，无法一次导入（上限 10,000 天和 50,000 个症状）。请拆分后分批导入。",
+    "range_other": "{{count}} 天，{{from}} 至 {{to}}",
+    "import_other": "导入 {{count}} 天",
+    "keptExisting_other": "{{count}} 个数值原本已记录，已按原样保留。"
   }
 }

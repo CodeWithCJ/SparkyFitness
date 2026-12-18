@@ -19,6 +19,13 @@
       "actionPrompt": "请点击以下链接登录：",
       "expiry": "此链接将在 {{expiresInMinutes}} 分钟后失效，且仅能使用一次。",
       "ignoreNotice": "如果你没有提出此请求，请忽略此邮件。"
+    },
+    "emailVerification": {
+      "subject": "验证你的 SparkyFitness 邮箱地址",
+      "intro": "请验证你 SparkyFitness 账户的邮箱地址。",
+      "actionPrompt": "点击下方链接验证你的邮箱地址：",
+      "expiry": "该链接将在 {{expiresInMinutes}} 分钟后失效。",
+      "ignoreNotice": "如果你没有创建过账户，可以放心忽略此邮件。"
     }
   }
 }
