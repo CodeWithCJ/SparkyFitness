@@ -81,7 +81,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     );
 
     const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
-    expect(call?.[3]).toMatchObject({ quantity: 50 });
+    expect(call?.[3]).toMatchObject({ quantity: 50, unit: undefined });
     expect(call?.[4]).toBeUndefined();
   });
 
@@ -157,6 +157,29 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
       .calls[0]?.[4];
     expect(snapshot).toBeUndefined();
+  });
+
+  it('sends a resent unchanged quantity, unit and date as undefined on a note save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      quantity: 75,
+      unit: 'g',
+      entry_date: '2026-09-15',
+      notes: 'with lemon',
+    });
+
+    const entry = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0]?.[3];
+    expect(entry?.quantity).toBeUndefined();
+    expect(entry?.unit).toBeUndefined();
+    expect(entry?.entry_date).toBeUndefined();
+    expect(entry?.notes).toBe('with lemon');
+    expect(getClient).not.toHaveBeenCalled();
   });
 
   it('passes no snapshot for a photo-only save, so a concurrent quantity edit is not overwritten', async () => {
