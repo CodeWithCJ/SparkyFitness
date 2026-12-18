@@ -1061,6 +1061,9 @@ async function updateFoodEntry(
     );
     const shouldRefreshSnapshot =
       variantChanged || (!options.preserveSnapshot && editsSnapshotInputs);
+    const overridesNutrition =
+      entryData.custom_nutrients !== undefined ||
+      NUTRITION_OVERRIDE_FIELDS.some((field) => entryData[field] !== undefined);
     let newSnapshotData;
     if (shouldRefreshSnapshot && food && variant) {
       newSnapshotData = {
@@ -1092,8 +1095,10 @@ async function updateFoodEntry(
         glycemic_index: variant.glycemic_index,
         custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
       };
-    } else {
-      // No linked food, or food/variant deleted — preserve existing entry's snapshot
+    } else if (overridesNutrition) {
+      // Otherwise no snapshot is passed and the UPDATE leaves the stored one
+      // alone: writing back the values read above would undo a nutrition edit
+      // committed in between (a photo save racing a quantity edit).
       newSnapshotData = {
         food_name: existingEntry.food_name,
         brand_name: existingEntry.brand_name,
@@ -1127,15 +1132,18 @@ async function updateFoodEntry(
       };
     }
     // Apply inline nutrition overrides if provided by the client
-    for (const field of NUTRITION_OVERRIDE_FIELDS) {
-      if (entryData[field] !== undefined) {
-        (newSnapshotData as Record<string, unknown>)[field] = entryData[field];
+    if (newSnapshotData) {
+      for (const field of NUTRITION_OVERRIDE_FIELDS) {
+        if (entryData[field] !== undefined) {
+          (newSnapshotData as Record<string, unknown>)[field] =
+            entryData[field];
+        }
       }
-    }
-    if (entryData.custom_nutrients !== undefined) {
-      newSnapshotData.custom_nutrients = sanitizeCustomNutrients(
-        entryData.custom_nutrients
-      );
+      if (entryData.custom_nutrients !== undefined) {
+        newSnapshotData.custom_nutrients = sanitizeCustomNutrients(
+          entryData.custom_nutrients
+        );
+      }
     }
     const parentSync =
       options.syncParentMeal &&
