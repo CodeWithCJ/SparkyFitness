@@ -133,10 +133,9 @@ function timeWeighted(
   read: (point: ActivityStreamPoint) => number | null,
   from = 0,
   to = points.length
-): { mean: number; seconds: number; bucketSeconds: number } | null {
+): { mean: number; seconds: number } | null {
   let sum = 0;
   let seconds = 0;
-  let bucketSeconds = 0;
   for (let i = Math.max(1, from); i < to; i++) {
     const value = read(points[i] as ActivityStreamPoint);
     if (value == null) continue;
@@ -144,9 +143,32 @@ function timeWeighted(
     if (step == null) continue;
     sum += value * step;
     seconds += step;
-    bucketSeconds = (points[i] as ActivityStreamPoint).bucketSeconds ?? 0;
   }
-  return seconds > 0 ? { mean: sum / seconds, seconds, bucketSeconds } : null;
+  return seconds > 0 ? { mean: sum / seconds, seconds } : null;
+}
+
+/**
+ * Seconds of recording the qualifying points cover: each unbroken stretch of
+ * them counts from its first raw sample to its last (a bucket's own span when
+ * averaged), so a stop or a point that does not qualify ends a stretch.
+ */
+function recordedSeconds(
+  points: readonly ActivityStreamPoint[],
+  qualifies: (point: ActivityStreamPoint) => boolean
+): number {
+  let total = 0;
+  let from: number | null = null;
+  let to = 0;
+  for (const point of points) {
+    if (!qualifies(point) || isStopPoint(point)) {
+      if (from != null) total += to - from;
+      from = null;
+      continue;
+    }
+    if (from == null) from = point.spanStart ?? point.elapsedSeconds;
+    to = point.spanEnd ?? point.elapsedSeconds;
+  }
+  return from != null ? total + (to - from) : total;
 }
 
 /**
@@ -210,9 +232,13 @@ export function heartRateDrift(
       : null;
   };
   const total = timeWeighted(points, both);
-  // Averaged chart buckets are timestamped at their centres, so the span they
-  // cover is one bucket wider than the gaps between them; raw samples add 0.
-  if (!total || total.seconds + total.bucketSeconds < MIN_DRIFT_SECONDS) {
+  // The recorded span of the qualifying stretches, from each stretch's first
+  // to last raw sample: averaged buckets are timestamped at their centres, so
+  // the gaps between those would undercount it.
+  if (
+    !total ||
+    recordedSeconds(points, (point) => both(point) != null) < MIN_DRIFT_SECONDS
+  ) {
     return null;
   }
 

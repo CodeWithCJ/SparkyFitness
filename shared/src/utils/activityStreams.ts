@@ -64,11 +64,13 @@ export interface ActivityStreamPoint {
   lat: number | null;
   lon: number | null;
   /**
-   * Seconds of recording one averaged chart bucket stands for; absent on a
-   * point that is a single raw sample. Buckets are timestamped at their
-   * centres, so effort measures add one width to the span the points cover.
+   * Elapsed seconds of the first and last raw sample an averaged chart bucket
+   * stands for; absent on a point that is a single raw sample (its own
+   * `elapsedSeconds`). A bucket is timestamped at its centre, so effort
+   * measures read the recorded span from these instead.
    */
-  bucketSeconds?: number;
+  spanStart?: number;
+  spanEnd?: number;
 }
 
 export interface ActivityStreams {
@@ -389,7 +391,9 @@ export function buildActivityStreams(
     for (const bucket of buckets) {
       if (bucket.length === 0) continue;
       const point = averageBucket(bucket, start);
-      point.bucketSeconds = bucketMs / 1000;
+      point.spanStart = ((bucket[0] as ParsedSample).t - start) / 1000;
+      point.spanEnd =
+        ((bucket[bucket.length - 1] as ParsedSample).t - start) / 1000;
       points.push(point);
     }
   });
