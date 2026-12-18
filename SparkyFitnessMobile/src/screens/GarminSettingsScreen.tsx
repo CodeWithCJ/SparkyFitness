@@ -172,6 +172,12 @@ function deliveryHint(
       defaultValue: 'Talking to the Connect IQ simulator over ADB.',
     });
   }
+  if (delivery === 'simulatorStopped') {
+    return t('garminSettings.deliverySimulatorStopped', {
+      defaultValue:
+        'Not sending to the Connect IQ simulator. The phone still listens for it on port 7381 until you force stop the app and open it again.',
+    });
+  }
   return null;
 }
 

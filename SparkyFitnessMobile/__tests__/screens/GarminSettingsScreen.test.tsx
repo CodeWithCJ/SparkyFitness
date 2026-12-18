@@ -322,6 +322,10 @@ describe('GarminSettingsScreen', () => {
       'Keep SparkyFitness open in the background to receive from your watch.',
     ],
     ['simulator', 'Talking to the Connect IQ simulator over ADB.'],
+    [
+      'simulatorStopped',
+      'Not sending to the Connect IQ simulator. The phone still listens for it on port 7381 until you force stop the app and open it again.',
+    ],
   ] as const)(
     "a ready link with '%s' delivery says what it means",
     async (delivery, note) => {

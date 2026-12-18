@@ -1464,10 +1464,13 @@ export interface GarminDevice {
  * native side falls back to it whenever the binder delivery cannot be used
  * (Garmin has not approved it yet, an older Garmin Connect). `simulator`:
  * the development switch is on, so the link talks to the Connect IQ simulator
- * on a computer over ADB (`setGarminSimulator`). `none`: the link is not
- * ready, so nothing is delivered.
+ * on a computer over ADB (`setGarminSimulator`). `simulatorStopped`: the
+ * switch was turned off while the link runs on the simulator's SDK, so
+ * nothing is sent to it any more, but its ADB listener stays open until the
+ * process ends. `none`: the link is not ready, so nothing is delivered.
  */
-export type GarminDelivery = 'binder' | 'broadcast' | 'simulator' | 'none';
+export type GarminDelivery =
+  'binder' | 'broadcast' | 'simulator' | 'simulatorStopped' | 'none';
 
 /** The Garmin link as the native side sees it. */
 export interface GarminStatus {

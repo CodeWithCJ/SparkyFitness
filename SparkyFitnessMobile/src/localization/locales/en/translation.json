@@ -8281,6 +8281,7 @@
     "deliveryBinder": "Garmin Connect can wake SparkyFitness to receive from your watch.",
     "deliveryBroadcast": "Keep SparkyFitness open in the background to receive from your watch.",
     "deliverySimulator": "Talking to the Connect IQ simulator over ADB.",
+    "deliverySimulatorStopped": "Not sending to the Connect IQ simulator. The phone still listens for it on port 7381 until you force stop the app and open it again.",
     "developerTitle": "Development",
     "simulatorTitle": "Connect IQ simulator (ADB)",
     "simulatorHint": "Talk to the Connect IQ simulator on your computer instead of a watch. Run adb forward tcp:7381 tcp:7381, then choose Connection > Start in the simulator. Use a trusted network: while it is on, the phone listens for the simulator.",

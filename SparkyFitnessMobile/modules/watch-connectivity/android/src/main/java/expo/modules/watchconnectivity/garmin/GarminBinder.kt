@@ -17,7 +17,33 @@ internal enum class GarminDelivery(val wire: String) {
   BROADCAST("broadcast"),
   /** Talking to the Connect IQ simulator over ADB (development only). */
   SIMULATOR("simulator"),
-  NONE("none")
+  NONE("none"),
+
+  /**
+   * The simulator switch was turned off while this process runs on the
+   * simulator's SDK: nothing is sent to it any more, but its ADB listener
+   * stays open until the process ends ([GarminSimulatorPolicy]).
+   */
+  SIMULATOR_STOPPED("simulatorStopped")
+}
+
+/**
+ * The simulator's SDK cannot close its ADB listener within a process, so the
+ * switch decides what the link does with it: while the switch is off, a link
+ * running on that SDK sends nothing and answers no resync, and says so.
+ */
+internal object GarminSimulatorPolicy {
+  /** Whether the link may send to, or resync, its watches. */
+  fun serves(simulator: Boolean, switchOn: Boolean): Boolean = !simulator || switchOn
+
+  fun delivery(sdkReady: Boolean, simulator: Boolean, switchOn: Boolean, binderMode: Boolean): GarminDelivery =
+    when {
+      !sdkReady -> GarminDelivery.NONE
+      simulator && switchOn -> GarminDelivery.SIMULATOR
+      simulator -> GarminDelivery.SIMULATOR_STOPPED
+      binderMode -> GarminDelivery.BINDER
+      else -> GarminDelivery.BROADCAST
+    }
 }
 
 /** What the last attempt at binder delivery showed. */

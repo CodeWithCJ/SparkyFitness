@@ -15,7 +15,41 @@ class GarminBinderTest {
 
   @Test
   fun deliveryWireStringsMatchTheJsContract() {
-    assertEquals(listOf("binder", "broadcast", "simulator", "none"), GarminDelivery.values().map { it.wire })
+    assertEquals(
+      listOf("binder", "broadcast", "simulator", "none", "simulatorStopped"),
+      GarminDelivery.values().map { it.wire }
+    )
+  }
+
+  @Test
+  fun aSimulatorTheSwitchTurnedOffGetsNothingAndSaysSo() {
+    // The simulator's listener stays open until the process ends, but with
+    // the switch off nothing more is sent to it.
+    assertFalse(GarminSimulatorPolicy.serves(simulator = true, switchOn = false))
+    assertTrue(GarminSimulatorPolicy.serves(simulator = true, switchOn = true))
+    // Watches through Garmin Connect never depend on the switch.
+    assertTrue(GarminSimulatorPolicy.serves(simulator = false, switchOn = false))
+
+    assertEquals(
+      GarminDelivery.SIMULATOR_STOPPED,
+      GarminSimulatorPolicy.delivery(sdkReady = true, simulator = true, switchOn = false, binderMode = false)
+    )
+    assertEquals(
+      GarminDelivery.SIMULATOR,
+      GarminSimulatorPolicy.delivery(sdkReady = true, simulator = true, switchOn = true, binderMode = false)
+    )
+    assertEquals(
+      GarminDelivery.NONE,
+      GarminSimulatorPolicy.delivery(sdkReady = false, simulator = true, switchOn = false, binderMode = false)
+    )
+    assertEquals(
+      GarminDelivery.BINDER,
+      GarminSimulatorPolicy.delivery(sdkReady = true, simulator = false, switchOn = false, binderMode = true)
+    )
+    assertEquals(
+      GarminDelivery.BROADCAST,
+      GarminSimulatorPolicy.delivery(sdkReady = true, simulator = false, switchOn = true, binderMode = false)
+    )
   }
 
   @Test

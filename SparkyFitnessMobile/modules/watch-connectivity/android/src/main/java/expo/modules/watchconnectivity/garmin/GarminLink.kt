@@ -420,8 +420,11 @@ internal object GarminLink {
       }
       if (simulator) {
         // The ADB connection cannot be closed (see simulatorChosen); with the
-        // flags cleared it is gone at the next start of the app.
-        Log.i(TAG, "Garmin link stays on the simulator until the app starts again")
+        // switch cleared nothing more is sent to it (serves), and the
+        // listener is gone at the next start of the app.
+        Log.i(TAG, "Garmin link stops sending to the simulator; its listener stays until the app starts again")
+        publishStatus()
+        pump()
         onDone()
         return@post
       }
@@ -504,9 +507,24 @@ internal object GarminLink {
       if (running != null && running != isSimulatorOn(appCtx)) {
         Log.i(TAG, "Garmin simulator switch saved; it takes effect when the app starts again")
       }
+      // A link on the simulator's SDK stops (or resumes) sending at once,
+      // though its ADB listener stays open until the process ends.
+      if (simulator) {
+        publishStatus()
+        pump()
+      }
       startFromJs(appCtx, onStatus)
     }
   }
+
+  /** The saved simulator switch, as this process reads it now. */
+  private fun simulatorSwitchOn(): Boolean {
+    val ctx = appContext ?: return false
+    return isSimulatorOn(ctx)
+  }
+
+  /** Whether the link sends to its watches (see [GarminSimulatorPolicy]). */
+  private fun serves(): Boolean = GarminSimulatorPolicy.serves(simulator, simulator && simulatorSwitchOn())
 
   private fun saveSimulator(context: Context, on: Boolean) {
     try {
@@ -1529,8 +1547,9 @@ internal object GarminLink {
    */
   private fun resync(entry: DeviceEntry, reason: GarminResyncReason) {
     // A watch that is away, or a service that is not ready, gets its turn
-    // when it connects or the service is ready (`connected` / `ready`).
-    if (!sdkReady || !entry.connected) return
+    // when it connects or the service is ready (`connected` / `ready`). A
+    // simulator the switch turned off gets nothing (serves).
+    if (!sdkReady || !entry.connected || !serves()) return
     // A listener on a module that is no longer the active one (destroyed
     // before OnStopObserving ran) counts as none.
     val listener = resyncListener?.takeIf { it === WatchConnectivityHub.activeModule }
@@ -1640,7 +1659,7 @@ internal object GarminLink {
       if (index < 0) return
       val job = queue.removeAt(index)
       val entry = devices[job.deviceId]
-      if (entry == null || !entry.connected) {
+      if (entry == null || !entry.connected || !serves()) {
         complete(job, GarminSendResult.NOT_CONNECTED)
         continue
       }
@@ -1803,12 +1822,7 @@ internal object GarminLink {
         "app" to entry.app.wire
       )
     }
-    val delivery = when {
-      !sdkReady -> GarminDelivery.NONE
-      simulator -> GarminDelivery.SIMULATOR
-      binderMode -> GarminDelivery.BINDER
-      else -> GarminDelivery.BROADCAST
-    }
+    val delivery = GarminSimulatorPolicy.delivery(sdkReady, simulator, simulatorSwitchOn(), binderMode)
     val next = statusMap(state, error, deviceList, delivery)
     if (next == currentStatus) return
     currentStatus = next
