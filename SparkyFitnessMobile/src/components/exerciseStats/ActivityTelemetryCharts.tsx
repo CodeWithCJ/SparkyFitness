@@ -272,15 +272,8 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       ) : null}
       {metrics.map((metric) => {
         const descriptor = descriptors[metric];
-        const overlay = activityChartOverlay(
-          overlays,
-          sport,
-          metric,
-          metrics
-        );
-        const choices = metrics.filter(
-          (candidate) => candidate !== metric
-        );
+        const overlay = activityChartOverlay(overlays, sport, metric, metrics);
+        const choices = metrics.filter((candidate) => candidate !== metric);
         return (
           <View
             key={metric}
