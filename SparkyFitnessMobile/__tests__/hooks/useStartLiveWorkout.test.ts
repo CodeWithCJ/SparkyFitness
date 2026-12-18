@@ -631,6 +631,64 @@ describe('useStartLiveWorkout', () => {
     }
   });
 
+  it('reads plates and bars a save made stale, so a remembered new bar is found', async () => {
+    const inventory = (bars: { id: string; weight: number }[]) => ({
+      id: 'inv-1',
+      user_id: 'user-1',
+      weight_unit: 'kg' as const,
+      bars: bars.map((bar) => ({
+        ...bar,
+        name: null,
+        kind: 'barbell' as const,
+      })),
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      created_at: '2026-11-01T00:00:00Z',
+      updated_at: '2026-11-01T00:00:00Z',
+    });
+    // The cache predates the new bar; saving it marked the cache stale while
+    // no screen watched it.
+    appQueryClient.setQueryData(plateInventoryQueryKey, {
+      inventory: inventory([{ id: 'b1', weight: 15 }]),
+    });
+    await appQueryClient.invalidateQueries({
+      queryKey: plateInventoryQueryKey,
+    });
+    jest.mocked(fetchPlateInventory).mockResolvedValueOnce({
+      inventory: inventory([
+        { id: 'b1', weight: 15 },
+        { id: 'new', weight: 25 },
+      ]),
+    });
+    jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValueOnce({
+      links: [{ exercise_id: 'ex-1', bar_id: 'new', gym_machine_id: null }],
+    });
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    try {
+      await act(async () => {
+        await result.current.startLiveWorkout({
+          exercises: EXERCISES,
+          exerciseConfigs: [{}],
+        });
+      });
+
+      expect(fetchPlateInventory).toHaveBeenCalledTimes(1);
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 25 });
+    } finally {
+      appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+    }
+  });
+
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
     // Nothing cached yet (a start from the watch before any screen loaded
     // preferences): the start reads the account's unit before it builds the

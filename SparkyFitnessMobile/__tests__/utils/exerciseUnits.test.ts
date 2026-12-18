@@ -1,9 +1,10 @@
-import { presetInventory } from '@workspace/shared';
+import { presetInventory, warmupBarWeightKg } from '@workspace/shared';
 import {
   exerciseDistanceUnit,
   exerciseWeightUnit,
   inventoryForExerciseUnit,
   toggleWorkoutUnits,
+  warmupInventoryForExerciseUnit,
   WORKOUT_UNITS_KEY,
 } from '../../src/utils/exerciseUnits';
 
@@ -62,6 +63,23 @@ describe('exerciseUnits', () => {
       expect(inventoryForExerciseUnit(kg, 'kg', 'kg')).toBe(kg);
       const lb = presetInventory('lbs');
       expect(inventoryForExerciseUnit(lb, 'lbs', 'kg')).toBe(lb);
+    });
+
+    it('keeps a remembered bar from the saved kg plates for an exercise shown in lb', () => {
+      const saved = presetInventory('kg');
+      saved.bars = [
+        ...saved.bars,
+        { id: 'ssb', name: 'Safety squat bar', kind: 'barbell', weight: 25 },
+      ];
+      const link = { bar_id: 'ssb', gym_machine_id: null };
+      const inventory = warmupInventoryForExerciseUnit(
+        saved,
+        'lbs',
+        'kg',
+        link
+      );
+      expect(inventory).toBe(saved);
+      expect(warmupBarWeightKg(['barbell'], inventory, link)).toBe(25);
     });
   });
 });

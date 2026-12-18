@@ -170,15 +170,19 @@ function cachedPlateInventory() {
 
 /**
  * The saved plate inventory for a live start, read when the cache has none
- * yet. A barbell exercise's warm-ups are floored at the bar fixed into its
- * live config at start (and "Update preset?" saves them against it), so it
- * must be the person's own bar, not the standard set a cold cache gives.
- * `fetchPlateInventory` falls back to the phone's offline copy; null when
- * nothing is saved or it cannot be read, and the standard set applies.
+ * yet or it was marked stale. A barbell exercise's warm-ups are floored at
+ * the bar fixed into its live config at start (and "Update preset?" saves
+ * them against it), so it must be the person's own bar, not the standard set
+ * a cold cache gives. `fetchPlateInventory` falls back to the phone's offline
+ * copy; null when nothing is saved or it cannot be read, and the standard set
+ * applies.
  */
 async function loadPlateInventoryForStart() {
   try {
-    const response = await queryClient.ensureQueryData({
+    // fetchQuery, not ensureQueryData, as for the links: a save marks the
+    // inventory stale while no screen watches it, and a bar remembered since
+    // must be found in it.
+    const response = await queryClient.fetchQuery({
       queryKey: plateInventoryQueryKey,
       queryFn: fetchPlateInventory,
     });
