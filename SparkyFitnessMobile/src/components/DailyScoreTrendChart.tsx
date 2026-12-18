@@ -17,7 +17,7 @@ import ChartTouchOverlay, {
   type ChartTouchLayout,
 } from './ChartTouchOverlay';
 import { formatDateLabel } from '../utils/dateUtils';
-import { formatLocalizedNumber } from '../localization';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 
 export type DailyScoreTrendRange = '7d' | '30d';
 
@@ -53,8 +53,8 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
   isLoading,
   isError,
 }) => {
-  const { t, i18n } = useTranslation();
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
+  const { t } = useTranslation();
+  const dateLocale = useAppLocale();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
   const textMuted = useCSSVariable('--color-text-muted') as string;
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);

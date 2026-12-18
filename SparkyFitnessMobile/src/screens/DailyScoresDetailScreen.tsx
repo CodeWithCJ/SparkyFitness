@@ -22,7 +22,7 @@ import DailyScoreTrendChart, {
 } from '../components/DailyScoreTrendChart';
 import { useToday } from '../hooks/useDeviceClock';
 import { formatDateLabel } from '../utils/dateUtils';
-import { formatLocalizedNumber } from '../localization';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
   recoveryHeroLabel,
@@ -115,10 +115,10 @@ const HeroBanner: React.FC<HeroBannerProps> = ({
 const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   route,
 }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const today = useToday();
   const date = route.params?.date ?? today;
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
+  const dateLocale = useAppLocale();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const textMuted = useCSSVariable('--color-text-muted') as string;
@@ -336,7 +336,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           <Text className="text-sm text-text-secondary mt-1">
             {t('dailyScores.dialogHint', {
               defaultValue:
-                "A closer look at today's contributors. Every score is relative to your own recent history.",
+                "A closer look at what contributed. Every score is relative to your own recent history.",
             })}
           </Text>
         </View>
@@ -469,7 +469,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                 <Text className="text-sm text-text-secondary mb-3">
                   {t('dailyScores.strainNoData', {
                     defaultValue:
-                      'No workouts or heart rate recorded for today.',
+                      'No workouts or heart rate recorded for this day.',
                   })}
                 </Text>
               ) : (

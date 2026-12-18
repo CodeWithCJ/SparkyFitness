@@ -10752,7 +10752,7 @@
     "sleep": "Sleep",
     "eyebrow": "Behind your numbers",
     "dialogTitle": "What moved your scores",
-    "dialogHint": "A closer look at today's contributors. Every score is relative to your own recent history.",
+    "dialogHint": "A closer look at what contributed. Every score is relative to your own recent history.",
     "heroSub": "Your personal daily score · out of 100",
     "hrv": "Heart rate variability",
     "restingHeartRate": "Resting heart rate",
@@ -10809,7 +10809,7 @@
       "hard": "Hard",
       "veryHard": "Very hard"
     },
-    "strainNoData": "No workouts or heart rate recorded for today.",
+    "strainNoData": "No workouts or heart rate recorded for this day.",
     "strainCardio": "Cardio workouts",
     "strainLifting": "Lifting",
     "strainOutside": "Outside workouts",
