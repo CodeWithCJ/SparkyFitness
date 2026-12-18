@@ -6123,6 +6123,13 @@ class WorkoutSessionStore(private val context: Context) {
   val usesMiles: Boolean
     get() = checkInStore?.watchContext?.value?.distanceUnit == "mi"
 
+  /**
+   * What an open number sheet must still match when it saves: the set and the units, read live,
+   * because the phone can change any of them before the sheet is drawn again.
+   */
+  fun sheetTarget(setId: String? = currentStep?.setId): Triple<String?, WeightUnit, Boolean> =
+    Triple(setId, weightUnit, usesMiles)
+
   private fun usesNewWorkoutView(): Boolean =
     checkInStore?.watchContext?.value?.effectiveNewWorkout == true
 

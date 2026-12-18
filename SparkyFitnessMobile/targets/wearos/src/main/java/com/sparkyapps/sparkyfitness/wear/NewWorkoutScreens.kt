@@ -470,7 +470,7 @@ fun NewActiveWorkoutView(
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
       val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
-      val opened = remember(field) { Triple(currentStep.setId, unit, carryFactor) }
+      val opened = remember(field) { workoutStore.sheetTarget() }
       val carrySuffix = stringResource(
         if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m
       )
@@ -494,7 +494,7 @@ fun NewActiveWorkoutView(
         allowZero = setValueAllowsZero(field, currentStep.bodyweight),
         startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
-          if (opened == Triple(currentStep.setId, unit, carryFactor)) when (field) {
+          if (workoutStore.sheetTarget() == opened) when (field) {
             "weight" -> workoutStore.setValue(currentStep.setId, weightKg = unit.toKg(entered), notifyPhone = true)
             "distance" -> workoutStore.setValue(currentStep.setId, distanceKm = entered / carryFactor, notifyPhone = true)
             else -> workoutStore.setValue(currentStep.setId, reps = entered, notifyPhone = true)
@@ -2570,7 +2570,7 @@ private fun EditPreviousSetOverlay(
 
   if (editingField != null && step.setId == selectedId) {
     val field = editingField!!
-    val openedUnits = remember(field) { unit to carryFactor }
+    val opened = remember(field) { workoutStore.sheetTarget(step.setId) }
     val initialVal = when (field) {
       "weight" -> (curWeightKg ?: 0.0).let { unit.displayedFromKg(it) }
       "distance" -> (curDistKm ?: 0.05) * carryFactor
@@ -2590,7 +2590,8 @@ private fun EditPreviousSetOverlay(
       allowZero = setValueAllowsZero(field, step.bodyweight),
       startWithKeypad = keypadFirst,
       onConfirm = { entered ->
-        if (openedUnits != (unit to carryFactor)) {
+        // The phone can unlog this set or switch units before the next frame: check both live.
+        if (step.setId !in workoutStore.loggedSetOrder.value || workoutStore.sheetTarget(step.setId) != opened) {
           editingField = null
           return@WatchNumberSheet
         }

@@ -752,12 +752,11 @@ private fun ActiveWorkoutView(
   if (showKeypadFor != null) {
     val mode = showKeypadFor!!
     val editedStep = steps.getOrNull(stepIndex)
-    // The phone can move the workout on to the next set or switch units while this is open:
-    // never save into that set or read the number in the new unit.
-    val shown = Triple(editedStep?.setId, weightUnit, watchCtx.distanceUnit)
-    val opened = remember { shown }
-    LaunchedEffect(shown) {
-      if (shown != opened) showKeypadFor = null
+    // The phone can move the workout on or switch units while this is open: close, and never save
+    // into another set or in another unit.
+    val opened = remember { workoutStore.sheetTarget() }
+    LaunchedEffect(editedStep?.setId, weightUnit, watchCtx.distanceUnit) {
+      if (workoutStore.sheetTarget() != opened) showKeypadFor = null
     }
     val bodyweight = editedStep?.bodyweight == true
     val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
@@ -782,8 +781,7 @@ private fun ActiveWorkoutView(
       allowZero = setValueAllowsZero(mode, bodyweight),
       startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
-        // setDraftWeight converts with the live unit, so also drop a tap from before a switch not yet drawn.
-        if (shown == opened && workoutStore.weightUnit == opened.second) {
+        if (workoutStore.sheetTarget() == opened) {
           when (mode) {
             "reps" -> workoutStore.setDraftReps(v.roundToInt())
             "distance" -> editedStep?.let { workoutStore.setValue(it.setId, distanceKm = v / carryFactor, notifyPhone = true) }
