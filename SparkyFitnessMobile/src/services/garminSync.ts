@@ -99,6 +99,17 @@ export interface GarminSync {
    * account was cleared still drops it.
    */
   resync(deviceId: string): Promise<void>;
+  /**
+   * For a start of this runtime (the bridge's first link): a watch that was
+   * already connected raised no connect event JS heard, so one that missed
+   * the last account clear while the phone was off would keep that account's
+   * figures. Before anything is published, each connected watch this runtime
+   * has sent nothing gets `accountCleared` when nothing is cached for the
+   * signed-in account (signed out, or only another account's copy); a copy
+   * for this account, or one that cannot be read, sends nothing, as the first
+   * publish follows.
+   */
+  clearStaleWatches(): Promise<void>;
   /** The link and its watches as the native side reports them. */
   updateStatus(status: GarminStatus): void;
   /** Starts the native link (`startGarmin()`) and takes its status. */
@@ -257,6 +268,12 @@ interface WatchState {
  */
 type CacheRead = GarminSnapshotMessage | 'empty' | 'unreadable';
 
+/**
+ * What a send does when nothing has been published yet: nothing, replay the
+ * cache (`accountCleared` when it is empty), or only the `accountCleared`.
+ */
+type WithoutLatest = 'skip' | 'replay' | 'clearIfEmpty';
+
 export function createGarminSync(deps: GarminSyncDeps): GarminSync {
   let latest: GarminSnapshotPayload | null = null;
   let publishedOwner: string | null = null;
@@ -306,12 +323,17 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
   /**
    * Queues a send of the latest snapshot to one watch. Sends to one watch
    * never overlap, so its record is updated in the order the watch got them.
-   * `replayCache`: with no latest snapshot when the send runs, send the
-   * native cache's copy instead, or `accountCleared` when nothing is cached.
+   * `withoutLatest`: with no latest snapshot when the send runs, what to send
+   * from the native cache instead (`WithoutLatest`).
    */
-  function enqueue(deviceId: string, replayCache = false): Promise<void> {
+  function enqueue(
+    deviceId: string,
+    withoutLatest: WithoutLatest = 'skip'
+  ): Promise<void> {
     const state = watchState(deviceId);
-    const run = state.tail.then(() => sendLatest(deviceId, state, replayCache));
+    const run = state.tail.then(() =>
+      sendLatest(deviceId, state, withoutLatest)
+    );
     // `sendLatest` handles its own failures; this only keeps the chain alive
     // should one slip through.
     state.tail = run.catch((error: unknown) => {
@@ -381,10 +403,10 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
   async function sendLatest(
     deviceId: string,
     state: WatchState,
-    replayCache: boolean
+    withoutLatest: WithoutLatest
   ): Promise<void> {
-    if (latest === null && replayCache) {
-      await sendWithoutLatest(deviceId, state);
+    if (latest === null && withoutLatest !== 'skip') {
+      await sendWithoutLatest(deviceId, state, withoutLatest === 'replay');
     }
     // A publish that landed while the cached copy was read or sent is newer,
     // so it follows (in full: the replay is never recorded).
@@ -524,7 +546,8 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
    */
   async function sendWithoutLatest(
     deviceId: string,
-    state: WatchState
+    state: WatchState,
+    replay: boolean
   ): Promise<void> {
     const generation = state.generation;
     const cached = await readCache();
@@ -538,6 +561,8 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
     ) {
       return;
     }
+    // Only clearing: this account's copy waits for the first publish.
+    if (!replay && cached !== 'empty') return;
     const message = cached === 'empty' ? ACCOUNT_CLEARED_MESSAGE : cached;
     const result = await deliver(deviceId, message);
     if (generation !== state.generation || result === 'sent') return;
@@ -640,7 +665,17 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
 
   function resync(deviceId: string): Promise<void> {
     forget(deviceId);
-    return enqueue(deviceId, true);
+    return enqueue(deviceId, 'replay');
+  }
+
+  async function clearStaleWatches(): Promise<void> {
+    if (latest !== null) return;
+    const sends = (devices ?? [])
+      .filter(
+        (device) => device.connected && watchState(device.id).delivered === null
+      )
+      .map((device) => enqueue(device.id, 'clearIfEmpty'));
+    await Promise.all(sends);
   }
 
   async function publish(
@@ -701,6 +736,7 @@ export function createGarminSync(deps: GarminSyncDeps): GarminSync {
     publish,
     accountEpoch: () => accountEpoch,
     resync,
+    clearStaleWatches,
     updateStatus(status) {
       devicesVersion += 1;
       applyStatus(status);

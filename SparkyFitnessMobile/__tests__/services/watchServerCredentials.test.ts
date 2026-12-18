@@ -232,22 +232,37 @@ describe('watchServerCredentials', () => {
     it('waits for a sync queued after its own, so a superseded call does not answer early', async () => {
       (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
       (getActiveServerConfig as jest.Mock).mockResolvedValue(config);
-      const order: string[] = [];
+      const releases: (() => void)[] = [];
       (WatchConnectivity?.setServerCredentials as jest.Mock).mockImplementation(
-        async () => {
-          order.push('credentials written');
-        }
+        () =>
+          new Promise<void>((resolve) => {
+            releases.push(resolve);
+          })
       );
+      const flush = async () => {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      };
 
-      const recorded = recordSignedInWatchAccount().then(() => {
-        order.push('recorded');
+      let recorded = false;
+      const recording = recordSignedInWatchAccount().then(() => {
+        recorded = true;
       });
-      // A context push starts its own sync meanwhile and supersedes it.
-      const pushed = syncWatchServerCredentials();
-      await Promise.all([recorded, pushed]);
+      // Recording's own sync is writing the credentials.
+      await flush();
+      expect(releases).toHaveLength(1);
 
-      expect(order[order.length - 1]).toBe('recorded');
-      expect(order).toContain('credentials written');
+      // A context push queues its sync behind it and supersedes it.
+      const pushed = syncWatchServerCredentials();
+      releases[0]();
+      await flush();
+      // Recording's own write is done, but the push's write has started and
+      // not finished: recording must still be waiting.
+      expect(releases).toHaveLength(2);
+      expect(recorded).toBe(false);
+
+      releases[1]();
+      await Promise.all([recording, pushed]);
+      expect(recorded).toBe(true);
     });
   });
 });

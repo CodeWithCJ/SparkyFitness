@@ -210,6 +210,33 @@ class GarminProtocolTest {
   }
 
   @Test
+  fun aGoalsTopicWithoutItsNutrientRowsAlwaysFits() {
+    // What JS caches when the whole message does not fit: the envelope and the
+    // calorie figures only. Every field left is a number, a fixed word or a
+    // day, plus the owner (a server configuration id, 13 digits today), so
+    // even with an owner twenty times longer and the widest numbers the
+    // message stays a fraction of the cap.
+    val trimmed = snapshotFromJs(nutrients = 0).apply {
+      put("owner", "9".repeat(256))
+      put("pushedAt", Double.MAX_VALUE)
+      put("topics", hashMapOf<String, Any?>(
+        "goals" to hashMapOf<String, Any?>(
+          "energyUnit" to "kJ",
+          "day" to "2026-11-19",
+          "consumed" to -Double.MAX_VALUE,
+          "burned" to -Double.MAX_VALUE,
+          "remaining" to -Double.MAX_VALUE,
+          "progress" to -Double.MAX_VALUE,
+          "nutrients" to ArrayList<Any?>()
+        )
+      ))
+    }
+    val outbound = GarminOutboundMessage.prepare(trimmed)
+    assertTrue(outbound.fits())
+    assertTrue(outbound.estimatedBytes < 1024)
+  }
+
+  @Test
   fun messagesOverTheCapDoNotFit() {
     val small = GarminOutboundMessage.prepare(snapshotFromJs())
     assertTrue(small.fits())

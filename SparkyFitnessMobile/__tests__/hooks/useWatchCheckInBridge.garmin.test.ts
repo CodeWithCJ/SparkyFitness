@@ -158,6 +158,7 @@ function fakeGarminSync(): jest.Mocked<GarminSync> {
     publish: jest.fn(() => Promise.resolve()),
     accountEpoch: jest.fn(() => 0),
     resync: jest.fn(() => Promise.resolve()),
+    clearStaleWatches: jest.fn(() => Promise.resolve()),
     updateStatus: jest.fn(),
     start: jest.fn(() => Promise.resolve()),
     refreshDevices: jest.fn(() => Promise.resolve()),
@@ -428,6 +429,21 @@ describe('subscribeGarminSync', () => {
     expect(watch.addListener).toHaveBeenCalledTimes(2);
     expect(garmin.start).toHaveBeenCalledTimes(1);
     expect(garmin.refreshDevices).toHaveBeenCalledTimes(1);
+  });
+
+  test('empties stale watches once, after the first start and read, not on each foreground', async () => {
+    subscribeGarminSync();
+    await flush();
+
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
+    expect(garmin.refreshDevices.mock.invocationCallOrder[0]).toBeLessThan(
+      garmin.clearStaleWatches.mock.invocationCallOrder[0]
+    );
+
+    await foreground();
+    await foreground();
+
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
   });
 
   test('each foreground starts the link again and reads the watches, without listening twice', async () => {

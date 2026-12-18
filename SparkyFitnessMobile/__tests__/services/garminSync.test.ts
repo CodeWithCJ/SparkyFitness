@@ -617,6 +617,78 @@ describe('createGarminSync', () => {
     });
   });
 
+  describe('clearStaleWatches', () => {
+    const cachedMessage: GarminSnapshotMessage = {
+      type: 'snapshot',
+      v: 1,
+      pushedAt: 500,
+      today: '2026-11-19',
+      owner: 'server-1',
+      topics: { goals: goals(900) },
+    };
+
+    test('signed out, each connected watch gets accountCleared once', async () => {
+      const h = harness([device('1'), device('2', { connected: false })]);
+      h.recordAccount.mockResolvedValue(null);
+
+      await h.sync.clearStaleWatches();
+
+      expect(h.sendMessage.mock.calls).toEqual([['1', ACCOUNT_CLEARED]]);
+    });
+
+    test("only another account's copy cached: the watch is emptied", async () => {
+      const h = harness();
+      h.getCache.mockResolvedValue({ ...cachedMessage, owner: 'server-2' });
+
+      await h.sync.clearStaleWatches();
+
+      expect(h.sendMessage.mock.calls).toEqual([['1', ACCOUNT_CLEARED]]);
+    });
+
+    test("this account's copy, or one that cannot be read, sends nothing", async () => {
+      const own = harness();
+      own.getCache.mockResolvedValue(cachedMessage);
+      await own.sync.clearStaleWatches();
+      expect(own.sendMessage).not.toHaveBeenCalled();
+
+      const unreadable = harness();
+      unreadable.getCache.mockRejectedValue(new Error('unusable'));
+      await unreadable.sync.clearStaleWatches();
+      expect(unreadable.sendMessage).not.toHaveBeenCalled();
+    });
+
+    test('after a publish it sends nothing more', async () => {
+      const h = harness();
+      h.recordAccount.mockResolvedValue(null);
+      await h.publish(snapshot());
+      h.sendMessage.mockClear();
+
+      await h.sync.clearStaleWatches();
+
+      expect(h.sendMessage).not.toHaveBeenCalled();
+      expect(h.recordAccount).not.toHaveBeenCalled();
+    });
+
+    test('an account clear while the cache is read turns it away', async () => {
+      const h = harness();
+      let answer: (owner: string | null) => void = () => {};
+      h.recordAccount.mockImplementation(
+        () =>
+          new Promise<string | null>((resolve) => {
+            answer = resolve;
+          })
+      );
+
+      const clearing = h.sync.clearStaleWatches();
+      await flush();
+      await h.sync.clearAccount();
+      answer(null);
+      await clearing;
+
+      expect(h.sendMessage).not.toHaveBeenCalled();
+    });
+  });
+
   test('a snapshot without topics still sends its envelope in full, so the owner arrives', async () => {
     const h = harness();
     const bare: GarminSnapshotPayload = {

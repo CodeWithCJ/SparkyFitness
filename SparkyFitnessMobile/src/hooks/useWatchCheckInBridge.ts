@@ -324,6 +324,7 @@ export function subscribeGarminSync(
       return;
     }
     linked = garmin;
+    const firstLink = !subscriptions;
     if (!subscriptions) {
       subscriptions = [
         watch.addListener('onGarminResync', ({ deviceId }) => {
@@ -337,8 +338,13 @@ export function subscribeGarminSync(
     onAvailable?.(true);
     // Listening before starting, so the status events the start causes are
     // not missed. An answer that lands after a newer status event is dropped
-    // by the sync itself, so this needs no guard of its own.
-    void garmin.start().then(() => garmin.refreshDevices());
+    // by the sync itself, so this needs no guard of its own. On the first
+    // link, a watch that connected before JS listened heard nothing: one
+    // that missed the last account clear gets it now (`clearStaleWatches`).
+    void garmin
+      .start()
+      .then(() => garmin.refreshDevices())
+      .then(() => (firstLink ? garmin.clearStaleWatches() : undefined));
   };
 
   link();
